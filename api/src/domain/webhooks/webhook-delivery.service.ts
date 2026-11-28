@@ -16,9 +16,6 @@ export class WebhookDeliveryService {
     if (!delivery) {
       throw new NotFoundException(`Delivery ${deliveryId} was not found for this organization`);
     }
-    if (delivery.eventType === 'webhook.test') {
-      throw new BadRequestException('A test event is tried once; send a new one from its endpoint instead');
-    }
     if (delivery.status !== 'DEAD_LETTER') {
       throw new BadRequestException(`Only a DEAD_LETTER delivery can be replayed (current status: ${delivery.status})`);
     }

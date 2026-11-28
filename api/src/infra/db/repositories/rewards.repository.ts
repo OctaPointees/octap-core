@@ -1596,7 +1596,7 @@ export class RewardsRepository {
   }
 
   /**
-   * `activateEach` over every voucher of the campaign (OCT-340), refused once it is ENDED or ARCHIVED, or once its window is over (OCT-343).
+   * `activateEach` over every voucher of the campaign (OCT-340), refused once it is ENDED or ARCHIVED.
    * The program check belongs to the caller.
    */
   async activateCampaignVouchers(

@@ -30,11 +30,6 @@ export interface RegisterWebhookEndpointRequest {
   description?: string;
 }
 
-/** `POST …/webhooks/endpoints/:id/test`: the text the test event carries, 1–500 characters. */
-export interface SendWebhookTestEventRequest {
-  message: string;
-}
-
 export interface WebhookDeliveryDto {
   /** This delivery (to replay it). Not the event's id: one event goes to every endpoint. */
   id: string;
@@ -134,13 +129,11 @@ export interface BudgetLowEventData {
 
 /**
  * `webhook.test`: sent on request from the console to one endpoint only, to check that it receives
- * and verifies OctaP's deliveries. Signed like any other event, but tried once, never retried: the
- * sender sends another to try again. Nothing happened in the organization: ignore it beyond
- * acknowledging it.
+ * and verifies OctaP's deliveries. Signed and retried like any other event. Nothing happened in
+ * the organization: ignore it beyond acknowledging it.
  */
 export interface WebhookTestEventData {
   endpointId: string;
-  /** The text the sender typed in the console. */
   message: string;
 }
 

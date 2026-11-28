@@ -112,8 +112,7 @@ describe('console webhooks and refund policy, from a Google session', () => {
         ctx
           .http()
           .post(hooks(`/endpoints/${endpointId}/test`))
-          .set(as(a))
-          .send({ message: 'ping' }),
+          .set(as(a)),
       201,
       'developer',
     ],

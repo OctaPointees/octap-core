@@ -26,23 +26,6 @@ describe('WebhookDeliveryService.list / replay', () => {
     await expect(service.replay('org-2', 'dlv-1')).rejects.toThrow(/was not found/);
   });
 
-  it('refuses to replay a test event: the sender sends a new one instead', async () => {
-    const resetForReplay = vi.fn();
-    const service = new WebhookDeliveryService(
-      stub<WebhooksRepository>({
-        findDeliveryForOrganization: async () => ({
-          id: 'dlv-3',
-          organizationId: 'org-1',
-          status: 'DEAD_LETTER',
-          eventType: 'webhook.test',
-        }),
-        resetForReplay,
-      }),
-    );
-    await expect(service.replay('org-1', 'dlv-3')).rejects.toMatchObject({ status: 400 });
-    expect(resetForReplay).not.toHaveBeenCalled();
-  });
-
   it('refuses to replay a delivery that is not dead-lettered', async () => {
     const service = new WebhookDeliveryService(
       stub<WebhooksRepository>({

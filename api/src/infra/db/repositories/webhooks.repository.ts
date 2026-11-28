@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, lte, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { organizationEvents } from '../schema/events.schema.js';
 import { webhookEndpoints, webhookDeliveries } from '../schema/webhooks.schema.js';
 import { withTenant } from '../rls.js';
 import { recordAudit } from './audit.repository.js';
@@ -107,29 +106,6 @@ export class WebhooksRepository {
         where: and(eq(webhookEndpoints.id, endpointId), eq(webhookEndpoints.organizationId, organizationId)),
       }),
     );
-  }
-
-  /**
-   * Seconds since this endpoint's last test event was queued, `null` before its first. Locks the
-   * endpoint row FOR UPDATE first, so two test requests for one endpoint take turns and the second
-   * sees the first: the caller keeps the lock until its transaction commits.
-   */
-  async secondsSinceLastTest(organizationId: string, endpointId: string, db: DrizzleDb): Promise<number | null> {
-    return withTenant(db, organizationId, async (tx) => {
-      await tx
-        .select({ id: webhookEndpoints.id })
-        .from(webhookEndpoints)
-        .where(and(eq(webhookEndpoints.id, endpointId), eq(webhookEndpoints.organizationId, organizationId)))
-        .for('update');
-      const [row] = await tx
-        .select({
-          seconds: sql<number | null>`extract(epoch from now() - max(${webhookDeliveries.createdAt}))::float8`,
-        })
-        .from(webhookDeliveries)
-        .innerJoin(organizationEvents, eq(organizationEvents.id, webhookDeliveries.eventId))
-        .where(and(eq(webhookDeliveries.endpointId, endpointId), eq(organizationEvents.type, 'webhook.test')));
-      return row?.seconds ?? null;
-    });
   }
 
   async findEndpointById(endpointId: string) {

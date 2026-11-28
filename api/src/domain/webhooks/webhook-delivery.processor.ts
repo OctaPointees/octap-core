@@ -12,10 +12,7 @@ function backoffFor(attemptCount: number): Date {
   return new Date(Date.now() + minutes * 60_000);
 }
 
-/**
- * Carries one claimed delivery through signing, the HTTP attempt, and the retry/dead-letter decision.
- * A `webhook.test` delivery is never retried: it dead-letters on its first failure.
- */
+/** Carries one claimed delivery through signing, the HTTP attempt, and the retry/dead-letter decision. */
 @Injectable()
 export class WebhookDeliveryProcessor {
   private readonly logger = new Logger(WebhookDeliveryProcessor.name);
@@ -61,11 +58,6 @@ export class WebhookDeliveryProcessor {
     responseStatus: number | null,
     error: string,
   ): Promise<void> {
-    // A test event is tried once: the sender sees the result and sends another to try again.
-    if (delivery.eventType === 'webhook.test') {
-      await this.repo.markDeadLetter(delivery.id, responseStatus, error);
-      return;
-    }
     if (delivery.attemptCount >= MAX_DELIVERY_ATTEMPTS) {
       this.logger.error(`delivery ${delivery.id} exhausted retries, dead-lettering: ${error}`);
       await this.repo.markDeadLetter(delivery.id, responseStatus, error);
