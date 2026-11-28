@@ -166,12 +166,6 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
       .body;
     expect(history.items.map((item: { transactionType: string }) => item.transactionType)).toEqual(['REDEEM', 'EARN']);
     expect(history.items.every((item: { isSandbox: boolean }) => item.isSandbox)).toBe(true);
-    // The sandbox history takes the same from/to window.
-    const historyIn = (query: Record<string, string>) =>
-      ctx.http().get(`/v1/credits/members/${memberId}/transactions`).query(query).set(sandbox);
-    expect((await historyIn({ from: '2000-01-01T00:00:00Z' }).expect(200)).body.items).toHaveLength(2);
-    expect((await historyIn({ from: '2999-01-01T00:00:00Z' }).expect(200)).body.items).toEqual([]);
-    await historyIn({ to: 'not-a-date' }).expect(400);
     const liveHistory = (await ctx.http().get(`/v1/credits/members/${memberId}/transactions`).set(live).expect(200))
       .body;
     expect(liveHistory.items).toEqual([]);

@@ -57,8 +57,8 @@ export class MembersService {
    * confirms it). Owner or Business Developer; another organization's member is a 404.
    */
   transactions(userId: string, orgId: string, memberId: string, query: Record<string, unknown>) {
-    if (Object.keys(query).some((key) => !['limit', 'cursor', 'from', 'to'].includes(key)))
-      throw new BadRequestException('Only limit, cursor, from and to are supported');
+    if (Object.keys(query).some((key) => !['limit', 'cursor'].includes(key)))
+      throw new BadRequestException('Only limit and cursor are supported');
     return this.run(async () => {
       await this.members.detail(userId, orgId, memberId);
       return this.credits.listTransactions(orgId, memberId, query);

@@ -10,9 +10,6 @@
   { campaignId })` puts a batch's vouchers in a campaign. `VoucherDto.campaignId`, and
   `credits.earned` webhooks carry `campaignId` when a campaign boosted the earn. Needs
   `@octap/contracts` with the campaign types.
-- Transactions by date: `listOrganizationTransactions({ from, to })` and `listTransactions(memberId,
-  { from, to })` keep the transactions created from `from` (included) to `to` (excluded), ISO 8601
-  date-times with an offset or Z. Needs `@octap/contracts` with the `from`/`to` query fields.
 - `listCampaigns({ live })` and `getCampaign(id)` (`GET /v1/campaigns`, `read` scope): a POS lists
   the campaigns that boost an earn right now, so the cashier can pick one.
 

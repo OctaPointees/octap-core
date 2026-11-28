@@ -1552,24 +1552,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "description": "Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": false,
-            "description": "Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z.",
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -1729,24 +1711,6 @@
             "name": "memberId",
             "in": "query",
             "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": false,
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
             "schema": {
               "type": "string"
             }
@@ -5949,24 +5913,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": false,
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -6195,22 +6141,6 @@
           },
           {
             "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "to",
             "in": "query",
             "required": false,
             "schema": {
@@ -10097,14 +10027,6 @@
           },
           "memberId": {
             "type": "string"
-          },
-          "from": {
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
-            "type": "string"
-          },
-          "to": {
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
-            "type": "string"
           }
         }
       },
@@ -12348,14 +12270,6 @@
           },
           "memberId": {
             "type": "string"
-          },
-          "from": {
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
-            "type": "string"
-          },
-          "to": {
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
-            "type": "string"
           }
         }
       },
@@ -12489,12 +12403,6 @@
             "type": "string"
           },
           "cursor": {
-            "type": "string"
-          },
-          "from": {
-            "type": "string"
-          },
-          "to": {
             "type": "string"
           }
         }
@@ -13382,14 +13290,6 @@
             "type": "number"
           },
           "cursor": {
-            "type": "string"
-          },
-          "from": {
-            "description": "Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z.",
-            "type": "string"
-          },
-          "to": {
-            "description": "Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z.",
             "type": "string"
           }
         }

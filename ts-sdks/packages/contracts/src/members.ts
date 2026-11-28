@@ -6,17 +6,10 @@ export interface MemberDirectoryQuery {
   status?: 'ACTIVE' | 'BLOCKED';
   externalMemberId?: string;
 }
-/**
- * `GET …/members/{memberId}/transactions`: `limit` 1–100 (default 25), `cursor` from the last page,
- * and an optional `from`/`to` window.
- */
+/** `GET …/members/{memberId}/transactions`: `limit` 1–100 (default 25), `cursor` from the last page. */
 export interface MemberTransactionQuery {
   limit?: number;
   cursor?: string;
-  /** Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z. */
-  from?: string;
-  /** Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z. */
-  to?: string;
 }
 export interface MemberProfile {
   id: string;

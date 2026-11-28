@@ -37,8 +37,4 @@ export interface OrganizationTransactionQueryDto {
   type?: 'EARN' | 'REDEEM' | 'REVERSAL' | 'TRANSFER' | 'EXPIRY' | 'ADJUSTMENT';
   status?: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
   memberId?: string;
-  /** ISO 8601 date-time with an offset or Z: only transactions created at or after it. */
-  from?: string;
-  /** ISO 8601 date-time with an offset or Z: only transactions created before it. */
-  to?: string;
 }
