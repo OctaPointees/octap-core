@@ -50,9 +50,10 @@ const idemKey = (organizationId: string, idempotencyKey: string): string =>
   `pos-redeem:idem:${organizationId}:${idempotencyKey}`;
 
 /**
- * Customer-signed on-chain redemption shared by POS and paid voucher claims.
- * RewardsRepository reserves points and stock atomically, then calls sponsorReservation;
- * both channels use finalize and the same indexer/reconciler settlement methods.
+ * Real on-chain customer-signed redemption (OCT-55) — `RedemptionService`/`/v1/credits/redeem`
+ * stays untouched and keeps serving voucher claims (an internal points ledger debit, no chain
+ * interaction, no customer signature needed). This is a separate action: cashing points out at
+ * POS, which `credit_account::redeem` requires the beneficiary's own signature for.
  *
  * Two calls, not one, because the chain's own gas-sponsorship lifecycle has a signing step in
  * between that belongs to the customer's device, not this process:
@@ -108,15 +109,6 @@ export class PosRedemptionService {
       throw new BadRequestException(err instanceof Error ? err.message : 'Failed to reserve redemption');
     }
 
-    return this.sponsorReservation(organizationId, request, reserved);
-  }
-
-  async sponsorReservation(
-    organizationId: string,
-    request: ReservePosRedemptionRequest,
-    reserved: Awaited<ReturnType<CreditsRepository['reservePosRedemption']>>,
-    reference?: string,
-  ): Promise<ReservePosRedemptionResponse> {
     const { transaction, accountId, isNew, submittedDigest } = reserved;
 
     if (transaction.status !== 'PENDING') {
@@ -170,7 +162,7 @@ export class PosRedemptionService {
       beneficiaryAddress,
       accountId,
       cost: BigInt(request.pointsAmount),
-      reference: new TextEncoder().encode(reference ?? transaction.receiptReference ?? transaction.id),
+      reference: new TextEncoder().encode(transaction.id),
     });
 
     const entry: CachedReserve = {
@@ -227,8 +219,6 @@ export class PosRedemptionService {
         throw new ConflictException('This reserved redemption was released; reserve again');
       }
     }
-
-    if (!operationId) throw new ConflictException('Redemption is settled or another digest is already being resolved');
 
     let executed: { digest: string };
     try {

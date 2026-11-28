@@ -8,12 +8,9 @@ import type {
   CreditBalanceSnapshot,
   LoyaltyTransactionDto,
   CreateVoucherRequest,
-  UpdateVoucherRequest,
   VoucherDto,
   ClaimVoucherRequest,
   ClaimVoucherResponse,
-  FinalizePosRedemptionRequest,
-  FinalizePosRedemptionResponse,
   RedeemVoucherRequest,
   RedeemVoucherResponse,
   VoucherOwnershipDto,
@@ -199,11 +196,6 @@ export class OctaPointClient {
     return this.request<VoucherDto>('/v1/rewards/vouchers', 'POST', request, options);
   }
 
-  /** Edit a reward or set its status to DRAFT, ACTIVE or PAUSED. */
-  async updateVoucher(voucherId: string, request: UpdateVoucherRequest, options?: RequestOptions): Promise<VoucherDto> {
-    return this.request<VoucherDto>(`/v1/rewards/vouchers/${voucherId}`, 'PATCH', request, options);
-  }
-
   /**
    * List all vouchers for the organization.
    */
@@ -219,7 +211,7 @@ export class OctaPointClient {
   }
 
   /**
-   * Reserve a voucher; paid claims return customer-signable bytes and remain RESERVED until chain confirmation.
+   * Claim a voucher for a member, deducting points if required.
    */
   async claimVoucher(
     voucherId: string,
@@ -227,16 +219,6 @@ export class OctaPointClient {
     options?: RequestOptions,
   ): Promise<ClaimVoucherResponse> {
     return this.request<ClaimVoucherResponse>(`/v1/rewards/vouchers/${voucherId}/claim`, 'POST', request, options);
-  }
-
-  /** Read persisted claim state after finalize or asynchronous chain recovery. */
-  async getVoucherClaim(ownershipId: string): Promise<ClaimVoucherResponse> {
-    return this.request<ClaimVoucherResponse>(`/v1/rewards/claims/${ownershipId}`, 'GET');
-  }
-
-  /** The customer signs returned transactionBytes with their zkLogin session; no merchant key is needed by finalize. */
-  async finalizeVoucherClaim(request: FinalizePosRedemptionRequest): Promise<FinalizePosRedemptionResponse> {
-    return this.request<FinalizePosRedemptionResponse>('/v1/credits/redeem/finalize', 'POST', request);
   }
 
   /**

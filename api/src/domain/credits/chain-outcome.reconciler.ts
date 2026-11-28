@@ -201,13 +201,11 @@ export class ChainOutcomeReconciler {
         operation.idempotencyKey,
       );
       if (loyaltyTx) {
-        const released = await this.creditsRepo.failPosRedemptionOnChain({
+        await this.creditsRepo.failPosRedemptionOnChain({
           loyaltyTransactionId: loyaltyTx.id,
           organizationEndUserId: payload.organizationEndUserId,
           pointsAmount: payload.pointsAmount,
-          ...(!operation.suiTxDigest ? { onlyIfUnsubmitted: true } : {}),
         });
-        if (released === false) return 'waiting';
       }
     }
     await this.operationsRepo.settleFromChain(operation.id, 'FAILED', reason);

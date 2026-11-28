@@ -228,18 +228,10 @@ export class CheckpointIndexerProcessor {
   ): Promise<EventOutcome> {
     // POS redemption passes the loyalty transaction id as `reference` (pos-redemption.service.ts).
     const loyaltyTransactionId = decodeBytesField(event.json?.reference);
-    const claimId = loyaltyTransactionId?.startsWith('voucher-claim-')
-      ? loyaltyTransactionId.slice('voucher-claim-'.length)
-      : null;
-    if (
-      !loyaltyTransactionId ||
-      !(UUID_PATTERN.test(loyaltyTransactionId) || (claimId && UUID_PATTERN.test(claimId)))
-    ) {
+    if (!loyaltyTransactionId || !UUID_PATTERN.test(loyaltyTransactionId)) {
       return 'skipped';
     }
-    const loyaltyTx = claimId
-      ? await this.creditsRepo.findVoucherClaimTransaction(claimId)
-      : await this.creditsRepo.getLoyaltyTransactionById(loyaltyTransactionId);
+    const loyaltyTx = await this.creditsRepo.getLoyaltyTransactionById(loyaltyTransactionId);
     if (
       !loyaltyTx ||
       loyaltyTx.transactionType !== 'REDEEM' ||
