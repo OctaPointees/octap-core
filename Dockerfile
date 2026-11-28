@@ -53,6 +53,8 @@ COPY --from=build /app/ts-sdks/packages/mcp/package.json ts-sdks/packages/mcp/
 COPY --from=build /app/ts-sdks/packages/mcp/dist ts-sdks/packages/mcp/dist
 COPY docker/postgres-init docker/postgres-init
 COPY scripts/migrate.mjs scripts/
+# The operator tool (docs: infra/README.md), run as a one-off task: it bootstraps the first System Admin.
+COPY scripts/console-operator.mjs scripts/
 
 USER node
 EXPOSE 3000
