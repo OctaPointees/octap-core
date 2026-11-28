@@ -3,7 +3,6 @@ import { and, asc, desc, eq, lte, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { webhookEndpoints, webhookDeliveries } from '../schema/webhooks.schema.js';
 import { withTenant } from '../rls.js';
-import { recordAudit } from './audit.repository.js';
 import { inTenantOf, tenantOf } from './tenant-lookup.js';
 
 /**
@@ -79,14 +78,6 @@ export class WebhooksRepository {
   ) {
     return withTenant(db, params.organizationId, async (tx) => {
       const [created] = await tx.insert(webhookEndpoints).values(params).returning();
-      await recordAudit(tx, {
-        organizationId: params.organizationId,
-        action: 'webhook_endpoint.registered',
-        targetType: 'webhook_endpoint',
-        targetId: created.id,
-        // Only the origin: a webhook path often carries a token, and this row can never be purged.
-        changes: { origin: new URL(created.url).origin },
-      });
       return created;
     });
   }
@@ -121,23 +112,11 @@ export class WebhooksRepository {
     db: DrizzleDb = this.db,
   ) {
     return withTenant(db, organizationId, async (tx) => {
-      const [before] = await tx
-        .select({ status: webhookEndpoints.status })
-        .from(webhookEndpoints)
-        .where(eq(webhookEndpoints.id, endpointId))
-        .for('update');
       const [updated] = await tx
         .update(webhookEndpoints)
         .set({ status, updatedAt: new Date() })
         .where(eq(webhookEndpoints.id, endpointId))
         .returning();
-      if (before && before.status !== status)
-        await recordAudit(tx, {
-          organizationId,
-          action: status === 'ACTIVE' ? 'webhook_endpoint.enabled' : 'webhook_endpoint.disabled',
-          targetType: 'webhook_endpoint',
-          targetId: endpointId,
-        });
       return updated;
     });
   }
@@ -149,12 +128,6 @@ export class WebhooksRepository {
         .set({ secret, updatedAt: new Date() })
         .where(eq(webhookEndpoints.id, endpointId))
         .returning();
-      await recordAudit(tx, {
-        organizationId,
-        action: 'webhook_endpoint.secret_rotated',
-        targetType: 'webhook_endpoint',
-        targetId: endpointId,
-      });
       return updated;
     });
   }
@@ -283,13 +256,6 @@ export class WebhooksRepository {
         })
         .where(eq(webhookDeliveries.id, id))
         .returning({ id: webhookDeliveries.id });
-      if (updated)
-        await recordAudit(tx, {
-          organizationId,
-          action: 'webhook_delivery.replayed',
-          targetType: 'webhook_delivery',
-          targetId: id,
-        });
       return updated && deliveryWithEvent(tx, updated.id);
     });
   }
