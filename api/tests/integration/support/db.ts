@@ -146,10 +146,9 @@ export async function seedCredential(
     scopes = ['read', 'write'],
     expiresAt,
     status,
-    environment = 'LIVE',
-  }: { scopes?: string[]; expiresAt?: Date; status?: 'ACTIVE' | 'REVOKED'; environment?: 'LIVE' | 'SANDBOX' } = {},
+  }: { scopes?: string[]; expiresAt?: Date; status?: 'ACTIVE' | 'REVOKED' } = {},
 ) {
-  const { raw, prefix, hash } = generateApiKey(environment);
+  const { raw, prefix, hash } = generateApiKey();
   const [credential] = await db
     .insert(schema.apiCredentials)
     .values({
@@ -159,7 +158,6 @@ export async function seedCredential(
       keyHash: hash,
       scopes,
       expiresAt,
-      environment,
       ...(status ? { status } : {}),
     })
     .returning();
