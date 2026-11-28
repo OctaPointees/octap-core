@@ -6,18 +6,21 @@ System Admin Google-authenticated platform routes:
   status and literal name/slug search (`q`). Returns safe organization/program state
   and the latest provisioning operation; no private CCCD, signer keys or capabilities.
 - GET `/v1/platform/organizations/:id`: same safe detail and provisioning state.
+- Both return `program`: the program's current terms (`status`, `earnBps`, `expiryDays`,
+  `initialBudget`, `policyVersion`), or null before one is set up. The console's
+  GET `/v1/console/organizations/:id` returns the same `program` to Owners and Business Developers.
 - GET `/v1/platform/owner-candidates?q=...`: up to 25 existing Google-bound users,
   searched by name/email (2–160 characters). Returns ID/name/email only.
 - POST `/v1/platform/organizations`: existing onboarding input plus `ownerUserId`.
   Creates a PENDING_APPROVAL application, attributed to the admin, with the chosen
   initial Owner recorded separately. Approval uses OCT-208/OCT-39's existing atomic
   workflow; it grants Owner to that user, not implicitly to the requesting admin.
-- POST `/v1/platform/organizations/:id/provision`: accepts a durable worker command
-  for an ACTIVE organization. Body: `earnBps` (0–10000), `expiryDays` (1–3650),
-  `totalBudget` (positive safe integer), `shardCount` (1–16), and `idempotencyKey`
-  (8–128 letters/digits/period/underscore/colon/hyphen). Other fields are rejected.
-  Same key/config replays the command; conflicting payload returns 409. A pending,
-  processing or unknown command, or any existing program reservation, blocks a new one.
+
+Programs are not provisioned by a platform route. The Owner proposes the terms in a
+`PROVISION_PROGRAM` change request and a System Admin approves it (see
+`domain/administration/README.md`); approval queues the durable worker command. The merchant
+chooses its commercial terms and OctaP executes them. The shard count is Core's
+(`PROGRAM_SHARD_COUNT` on the worker, 1–16, default 1).
 
 Self-service applications and Owner profile updates continue using existing console
 routes. Organization status, display-name review, transfer and deactivation are governed
@@ -36,10 +39,12 @@ and AWS credentials stay off Web/HTTP. See docs/kms-signer.md for signer setup.
 of their own, the one deployment that holds the program-admin key (OCT-321).
 
 State: PENDING -> PROCESSING -> SUBMITTED (program ACTIVE). Pre-chain prerequisite
-failure becomes FAILED and can be submitted again under a new key. Once chain calls
+failure becomes FAILED, and the Owner may request a new set-up. Once chain calls
 are attempted, any failure becomes UNKNOWN, including lost persistence after success.
 Stale PROCESSING jobs older than 30 minutes become UNKNOWN. UNKNOWN is never claimed
-or automatically resubmitted, and blocks replacement commands for that organization.
+or automatically resubmitted, and blocks new set-up requests for that organization. Every
+outcome, the stale sweep included, records `program.provisioned` or `program.provision.failed`
+in the same transaction as the status.
 
 The existing provisioning adapter performs multiple chain stages. A transport error
 may leave partial on-chain effects even if its program reservation was released.

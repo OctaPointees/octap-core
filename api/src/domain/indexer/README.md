@@ -134,14 +134,15 @@ accounts when they sign in again. Plan it before a demo, not during one.
    `scripts/console-operator.mjs --action bootstrap-admin` (see `docs/console-google-login.md`,
    "Operator commands and audit"; never pass the token as an argument).
 5. The Owner signs in to the Console and applies for the organization; the System Admin approves it.
-6. Provision it on-chain and issue its admin key (`docs/console-google-login.md`, "After
+6. Set up its program: the Owner submits a `PROVISION_PROGRAM` change request with the program
+   terms, a System Admin approves it, and the worker with `ORG_PROVISION_WORKER_ENABLED=true`
+   provisions it on-chain. Then issue its admin key (`docs/console-google-login.md`, "After
    organization approval"):
    ```text
-   node --env-file=.env scripts/provision-program.mjs ORGANIZATION_UUID EARN_BPS EXPIRY_DAYS TOTAL_BUDGET SHARD_COUNT
    node --env-file=.env scripts/seed-dev-credential.mjs ORGANIZATION_UUID CREDENTIAL_NAME
    ```
    Provisioning spends gas from the program-admin and issuer signers, so fund them first.
-7. Start the worker. With no `loyalty_transactions` and no cursor row, it starts at the stream
-   head on its own.
+7. Start the worker (if not already running for step 6). With no `loyalty_transactions` and no
+   cursor row, it starts at the stream head on its own.
 8. Recreate the demo data through the product: the Owner creates vouchers in the Console, and
    customers sign in again to become members.

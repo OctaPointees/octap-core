@@ -8,6 +8,7 @@ import type {
   ConsoleVoucherPatch,
   GovernanceProposal,
   GovernanceRequestListQuery,
+  ConsoleChangeRequestListQuery,
   MemberDirectoryQuery,
   MemberProfilePatch,
   MemberTransactionQuery,
@@ -16,7 +17,6 @@ import type {
   OrganizationSettingsInput,
   PlatformOrganizationInput,
   PlatformOrganizationListQuery,
-  ProvisionOrganizationInput,
   ReviewDecisionInput,
   ActivateVoucherBatchRequest,
   CreateCampaignRequest,
@@ -44,6 +44,7 @@ export type ConsoleVoucherPatchBodyDto = Wire<ConsoleVoucherPatch>;
 export type ReviewDecisionBodyDto = Wire<ReviewDecisionInput>;
 export type GovernanceProposalBodyDto = Wire<GovernanceProposal>;
 export type GovernanceRequestListQueryDto = Wire<GovernanceRequestListQuery>;
+export type ConsoleChangeRequestListQueryDto = Wire<ConsoleChangeRequestListQuery>;
 export type OrganizationApplicationBodyDto = Wire<OrganizationApplicationInput>;
 export type OrganizationProfileBodyDto = Wire<OrganizationProfileInput>;
 export type OrganizationSettingsBodyDto = Wire<OrganizationSettingsInput>;
@@ -60,7 +61,6 @@ export type MemberProfilePatchBodyDto = Wire<MemberProfilePatch>;
 export type MemberTransactionQueryDto = Wire<MemberTransactionQuery>;
 export type PlatformOrganizationListQueryDto = Wire<PlatformOrganizationListQuery>;
 export type PlatformOrganizationBodyDto = Wire<PlatformOrganizationInput>;
-export type ProvisionOrganizationBodyDto = Wire<ProvisionOrganizationInput>;
 export type RequestLogListQueryDto = Wire<RequestLogListQuery>;
 export type RequestLogFiltersQueryDto = Wire<RequestLogFilters>;
 export type RequestLogTailQueryDto = Wire<RequestLogTailQuery>;

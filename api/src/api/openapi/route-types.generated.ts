@@ -28,6 +28,8 @@ import type { WebhooksController } from '../rest/webhooks.controller.js';
 
 export type ConsoleChangeRequestsController_propose_Response = Awaited<ReturnType<ConsoleChangeRequestsController['propose']>>;
 export type ConsoleChangeRequestsController_propose_Body = Parameters<ConsoleChangeRequestsController['propose']>[2];
+export type ConsoleChangeRequestsController_list_Response = Awaited<ReturnType<ConsoleChangeRequestsController['list']>>;
+export type ConsoleChangeRequestsController_list_Query = Parameters<ConsoleChangeRequestsController['list']>[2];
 export type PlatformChangeRequestsController_list_Response = Awaited<ReturnType<PlatformChangeRequestsController['list']>>;
 export type PlatformChangeRequestsController_list_Query = Parameters<PlatformChangeRequestsController['list']>[1];
 export type PlatformChangeRequestsController_propose_Response = Awaited<ReturnType<PlatformChangeRequestsController['propose']>>;
@@ -208,8 +210,6 @@ export type PlatformOrganizationsController_create_Response = Awaited<ReturnType
 export type PlatformOrganizationsController_create_Body = Parameters<PlatformOrganizationsController['create']>[1];
 export type PlatformOrganizationsController_owners_Response = Awaited<ReturnType<PlatformOrganizationsController['owners']>>;
 export type PlatformOrganizationsController_owners_Query = { "q"?: Parameters<PlatformOrganizationsController['owners']>[1] };
-export type PlatformOrganizationsController_provision_Response = Awaited<ReturnType<PlatformOrganizationsController['provision']>>;
-export type PlatformOrganizationsController_provision_Body = Parameters<PlatformOrganizationsController['provision']>[2];
 export type OrganizationResolutionController_resolve_Response = Awaited<ReturnType<OrganizationResolutionController['resolve']>>;
 export type RewardsController_getRefundPolicy_Response = Awaited<ReturnType<RewardsController['getRefundPolicy']>>;
 export type RewardsController_getRefundPolicyHistory_Response = Awaited<ReturnType<RewardsController['getRefundPolicyHistory']>>;

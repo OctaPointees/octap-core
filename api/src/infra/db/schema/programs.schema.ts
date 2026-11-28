@@ -5,7 +5,7 @@ import { organizations } from './organizations.schema.js';
 
 /**
  * PROGRAM: one organization's on-chain loyalty program. Created once by `domain/programs`'
- * provisioning flow (`scripts/provision-program.mjs`) — a new policy version is a new on-chain
+ * provisioning flow (an approved `PROVISION_PROGRAM` change request) — a new policy version is a new on-chain
  * object and a new `policyVersionId`/`earnBps`/`expiryMs`, not a mutation of this row.
  *
  * The row is inserted as a `PROVISIONING` reservation *before* any chain call, so the unique
