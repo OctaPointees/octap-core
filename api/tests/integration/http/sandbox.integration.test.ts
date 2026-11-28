@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { createTestApp } from '../support/app.js';
 import {
   getOwnership,
@@ -166,6 +166,12 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
       .body;
     expect(history.items.map((item: { transactionType: string }) => item.transactionType)).toEqual(['REDEEM', 'EARN']);
     expect(history.items.every((item: { isSandbox: boolean }) => item.isSandbox)).toBe(true);
+    // The sandbox history takes the same from/to window.
+    const historyIn = (query: Record<string, string>) =>
+      ctx.http().get(`/v1/credits/members/${memberId}/transactions`).query(query).set(sandbox);
+    expect((await historyIn({ from: '2000-01-01T00:00:00Z' }).expect(200)).body.items).toHaveLength(2);
+    expect((await historyIn({ from: '2999-01-01T00:00:00Z' }).expect(200)).body.items).toEqual([]);
+    await historyIn({ to: 'not-a-date' }).expect(400);
     const liveHistory = (await ctx.http().get(`/v1/credits/members/${memberId}/transactions`).set(live).expect(200))
       .body;
     expect(liveHistory.items).toEqual([]);
@@ -271,8 +277,17 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
 
   it('sends a webhook test event to one endpoint only, from an Owner or a Business Developer', async () => {
     const [target] = await ctx.db.select().from(schema.webhookEndpoints);
-    const test = (actor: Actor, endpointId = target.id) =>
-      ctx.http().post(`/v1/console/organizations/${orgId}/webhooks/endpoints/${endpointId}/test`).set(as(actor));
+    const test = (actor: Actor, endpointId = target.id, message = 'Hello from staging') =>
+      ctx
+        .http()
+        .post(`/v1/console/organizations/${orgId}/webhooks/endpoints/${endpointId}/test`)
+        .set(as(actor))
+        .send({ message });
+    /** Moves every test delivery back past the 10-second window, as if time had passed. */
+    const later = () =>
+      ctx.db
+        .update(schema.webhookDeliveries)
+        .set({ createdAt: sql`${schema.webhookDeliveries.createdAt} - interval '11 seconds'` });
     const [other] = await ctx.db
       .insert(schema.webhookEndpoints)
       .values({ organizationId: orgId, url: 'https://other.example.com', secret: 's2' })
@@ -287,11 +302,32 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
       .select()
       .from(schema.organizationEvents)
       .where(eq(schema.organizationEvents.id, res.body.eventId));
-    expect(event).toMatchObject({ type: 'webhook.test', payload: expect.objectContaining({ endpointId: target.id }) });
+    expect(event).toMatchObject({
+      type: 'webhook.test',
+      payload: { endpointId: target.id, message: 'Hello from staging' },
+    });
     expect(deliveries.some((delivery) => delivery.endpointId === other.id)).toBe(false);
 
+    // One per endpoint every 10 seconds, whoever sends it; another endpoint has its own window.
+    const throttled = await test('developer').expect(429);
+    expect(Number(throttled.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+    expect(Number(throttled.headers['retry-after'])).toBeLessThanOrEqual(10);
+    expect(await rows.deliveries()).toHaveLength(1);
+    await test('owner', other.id).expect(201);
+    await later();
     await test('developer').expect(201);
-    expect(await rows.deliveries()).toHaveLength(2);
+    expect(await rows.deliveries()).toHaveLength(3);
+    await later();
+
+    // A test is never replayed: sending another is the retry.
+    await ctx.db.update(schema.webhookDeliveries).set({ status: 'DEAD_LETTER' });
+    await ctx
+      .http()
+      .post(`/v1/console/organizations/${orgId}/webhooks/deliveries/${deliveries[0].id}/replay`)
+      .set(as('owner'))
+      .expect(400);
+
+    await test('owner', target.id, '   ').expect(400);
     await test('owner', randomUUID()).expect(404);
     await ctx.db
       .update(schema.webhookEndpoints)

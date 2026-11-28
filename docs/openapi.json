@@ -1552,6 +1552,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1711,6 +1729,24 @@
             "name": "memberId",
             "in": "query",
             "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
             "schema": {
               "type": "string"
             }
@@ -4354,7 +4390,17 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleWebhooksController_sendTestEvent_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/console/organizations/{organizationId}/webhooks/deliveries": {
@@ -5903,6 +5949,24 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6131,6 +6195,22 @@
           },
           {
             "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
             "in": "query",
             "required": false,
             "schema": {
@@ -10017,6 +10097,14 @@
           },
           "memberId": {
             "type": "string"
+          },
+          "from": {
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+            "type": "string"
+          },
+          "to": {
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
+            "type": "string"
           }
         }
       },
@@ -11919,6 +12007,18 @@
           "url"
         ]
       },
+      "ConsoleWebhooksController_sendTestEvent_Body": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "description": "1–500 characters, delivered as the event's `data.message`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
       "ConsoleWebhooksController_sendTestEvent_Response": {
         "type": "object",
         "properties": {
@@ -12248,6 +12348,14 @@
           },
           "memberId": {
             "type": "string"
+          },
+          "from": {
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+            "type": "string"
+          },
+          "to": {
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
+            "type": "string"
           }
         }
       },
@@ -12381,6 +12489,12 @@
             "type": "string"
           },
           "cursor": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
             "type": "string"
           }
         }
@@ -13268,6 +13382,14 @@
             "type": "number"
           },
           "cursor": {
+            "type": "string"
+          },
+          "from": {
+            "description": "Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z.",
+            "type": "string"
+          },
+          "to": {
+            "description": "Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z.",
             "type": "string"
           }
         }

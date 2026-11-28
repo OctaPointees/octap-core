@@ -93,6 +93,34 @@ describe('WebhookDeliveryProcessor', () => {
     expect(scheduleRetry).toHaveBeenCalledWith('dlv-1', expect.any(Date), null, 'aborted');
   });
 
+  it.each([
+    ['a non-2xx response', async () => ({ ok: false, status: 502 }), 502, 'HTTP 502'],
+    [
+      'a network error',
+      async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+      null,
+      'connect ECONNREFUSED',
+    ],
+  ])(
+    'a test event is tried once: %s dead-letters it on the first attempt',
+    async (_label, fetchImpl, status, error) => {
+      const markDeadLetter = vi.fn(async () => {});
+      vi.stubGlobal('fetch', fetchImpl);
+
+      await new WebhookDeliveryProcessor(
+        stub<WebhooksRepository>({
+          findEndpointById: async () => activeEndpoint(),
+          markDeadLetter,
+          scheduleRetry: () => expect.fail('a test event is never retried'),
+        }),
+      ).process({ ...delivery(1), eventType: 'webhook.test' });
+
+      expect(markDeadLetter).toHaveBeenCalledWith('dlv-1', status, error);
+    },
+  );
+
   it('exhausting the attempt cap dead-letters instead of retrying again', async () => {
     const markDeadLetter = vi.fn(async () => {});
     vi.stubGlobal('fetch', async () => ({ ok: false, status: 500 }));
