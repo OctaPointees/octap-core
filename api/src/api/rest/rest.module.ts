@@ -6,24 +6,8 @@ import { RewardsController } from './rewards.controller.js';
 import { ApiCredentialsController } from './api-credentials.controller.js';
 import { WebhooksController } from './webhooks.controller.js';
 import { IdentityController } from './identity.controller.js';
-import { ConsoleIdentityController } from './console-identity.controller.js';
-import {
-  ConsoleOrganizationsController,
-  PlatformOrganizationRequestsController,
-} from './console-organizations.controller.js';
-import { ConsoleAccessGuard } from './console-access.guard.js';
 @Module({
   imports: [DomainModule, AuthModule],
-  providers: [ConsoleAccessGuard],
-  controllers: [
-    CreditsController,
-    RewardsController,
-    ApiCredentialsController,
-    WebhooksController,
-    IdentityController,
-    ConsoleIdentityController,
-    ConsoleOrganizationsController,
-    PlatformOrganizationRequestsController,
-  ],
+  controllers: [CreditsController, RewardsController, ApiCredentialsController, WebhooksController, IdentityController],
 })
 export class RestModule {}
