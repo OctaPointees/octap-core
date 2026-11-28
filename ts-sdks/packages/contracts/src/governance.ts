@@ -8,7 +8,8 @@ export type GovernanceRequestType =
   | 'SUSPEND'
   | 'REINSTATE'
   | 'UPDATE_IDENTITY'
-  | 'UPDATE_EARN_RATE';
+  | 'UPDATE_EARN_RATE'
+  | 'PROVISION_PROGRAM';
 /**
  * `UPDATE_IDENTITY` replaces an organization's legal details once a System Admin approves it. Send
  * at least one field; `organizationType` only classifies an organization that has none yet. The
@@ -21,10 +22,23 @@ export interface GovernanceProposal {
   requestType: GovernanceRequestType;
   reason: string;
   /**
-   * `amount` for `BUDGET_TOP_UP`; `earnBps` (0–10000, points per 10,000 units of purchase) for
-   * `UPDATE_EARN_RATE`, which replaces the organization's base earn rate once approved.
+   * The program terms are the merchant's to choose and are proposed by the organization's Owner
+   * only; a System Admin approves or rejects them with a reason, and never proposes them:
+   * - `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty
+   *   program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how
+   *   long earned points last; never changes afterwards), `totalBudget` a positive whole number of
+   *   points it may issue.
+   * - `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.
+   * - `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.
    */
-  payload: { name?: string; targetUserId?: string; amount?: number; earnBps?: number } & IdentityChangePayload;
+  payload: {
+    name?: string;
+    targetUserId?: string;
+    amount?: number;
+    earnBps?: number;
+    expiryDays?: number;
+    totalBudget?: number;
+  } & IdentityChangePayload;
 }
 export interface GovernanceRequest {
   id: string;

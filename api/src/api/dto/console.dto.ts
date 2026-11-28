@@ -16,7 +16,6 @@ import type {
   OrganizationSettingsInput,
   PlatformOrganizationInput,
   PlatformOrganizationListQuery,
-  ProvisionOrganizationInput,
   ReviewDecisionInput,
   ActivateVoucherBatchRequest,
   CreateCampaignRequest,
@@ -60,7 +59,6 @@ export type MemberProfilePatchBodyDto = Wire<MemberProfilePatch>;
 export type MemberTransactionQueryDto = Wire<MemberTransactionQuery>;
 export type PlatformOrganizationListQueryDto = Wire<PlatformOrganizationListQuery>;
 export type PlatformOrganizationBodyDto = Wire<PlatformOrganizationInput>;
-export type ProvisionOrganizationBodyDto = Wire<ProvisionOrganizationInput>;
 export type RequestLogListQueryDto = Wire<RequestLogListQuery>;
 export type RequestLogFiltersQueryDto = Wire<RequestLogFilters>;
 export type RequestLogTailQueryDto = Wire<RequestLogTailQuery>;

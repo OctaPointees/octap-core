@@ -561,7 +561,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {
-        "description": "`amount` for `BUDGET_TOP_UP`; `earnBps` (0–10000, points per 10,000 units of purchase) for\n`UPDATE_EARN_RATE`, which replaces the organization's base earn rate once approved.",
+        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.",
         "allOf": [
           {
             "type": "object",
@@ -576,6 +576,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "type": "number"
               },
               "earnBps": {
+                "type": "number"
+              },
+              "expiryDays": {
+                "type": "number"
+              },
+              "totalBudget": {
                 "type": "number"
               }
             }
@@ -635,6 +641,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "BUDGET_TOP_UP",
           "CREATE_ORGANIZATION",
           "DEACTIVATE",
+          "PROVISION_PROGRAM",
           "REINSTATE",
           "SUSPEND",
           "TRANSFER_OWNERSHIP",
@@ -1637,6 +1644,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ],
         "type": "string"
       },
+      "program": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ProgramTerms"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "nationalIdLast4": {
         "type": "string"
       },
@@ -1698,6 +1715,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "name",
       "organizationType",
       "persona",
+      "program",
       "representativeName",
       "slug",
       "status",
@@ -3884,6 +3902,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "enum": [
       "BUDGET_TOP_UP",
       "DEACTIVATE",
+      "PROVISION_PROGRAM",
       "REINSTATE",
       "SUSPEND",
       "TRANSFER_OWNERSHIP",
@@ -4733,6 +4752,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                     "BUDGET_TOP_UP",
                     "CREATE_ORGANIZATION",
                     "DEACTIVATE",
+                    "PROVISION_PROGRAM",
                     "REINSTATE",
                     "SUSPEND",
                     "TRANSFER_OWNERSHIP",
@@ -4841,7 +4861,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {
-        "description": "`amount` for `BUDGET_TOP_UP`; `earnBps` (0–10000, points per 10,000 units of purchase) for\n`UPDATE_EARN_RATE`, which replaces the organization's base earn rate once approved.",
+        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.",
         "allOf": [
           {
             "type": "object",
@@ -4856,6 +4876,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "type": "number"
               },
               "earnBps": {
+                "type": "number"
+              },
+              "expiryDays": {
+                "type": "number"
+              },
+              "totalBudget": {
                 "type": "number"
               }
             }
@@ -4915,6 +4941,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "BUDGET_TOP_UP",
           "CREATE_ORGANIZATION",
           "DEACTIVATE",
+          "PROVISION_PROGRAM",
           "REINSTATE",
           "SUSPEND",
           "TRANSFER_OWNERSHIP",
@@ -5346,15 +5373,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "slug": {
         "type": "string"
       },
-      "status": {
-        "enum": [
-          "ACTIVE",
-          "ARCHIVED",
-          "PENDING_APPROVAL",
-          "SUSPENDED"
-        ],
-        "type": "string"
-      },
       "organizationType": {
         "anyOf": [
           {
@@ -5369,6 +5387,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           }
         ]
       },
+      "representativeName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "legalName": {
         "type": [
           "null",
@@ -5381,21 +5405,30 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "representativeName": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
       "logoUrl": {
         "type": [
           "null",
           "string"
         ]
       },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "ARCHIVED",
+          "PENDING_APPROVAL",
+          "SUSPENDED"
+        ],
+        "type": "string"
+      },
       "createdAt": {
         "type": "string",
         "format": "date-time"
+      },
+      "programControlId": {
+        "type": [
+          "null",
+          "string"
+        ]
       },
       "programStatus": {
         "type": [
@@ -5403,10 +5436,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "programControlId": {
-        "type": [
-          "null",
-          "string"
+      "program": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ProgramTerms"
+          },
+          {
+            "type": "null"
+          }
         ]
       }
     },
@@ -5417,6 +5454,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "logoUrl",
       "name",
       "organizationType",
+      "program",
       "programControlId",
       "programStatus",
       "provisioning",
@@ -5507,15 +5545,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "slug": {
               "type": "string"
             },
-            "status": {
-              "enum": [
-                "ACTIVE",
-                "ARCHIVED",
-                "PENDING_APPROVAL",
-                "SUSPENDED"
-              ],
-              "type": "string"
-            },
             "organizationType": {
               "anyOf": [
                 {
@@ -5530,6 +5559,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 }
               ]
             },
+            "representativeName": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
             "legalName": {
               "type": [
                 "null",
@@ -5542,21 +5577,30 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "string"
               ]
             },
-            "representativeName": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
             "logoUrl": {
               "type": [
                 "null",
                 "string"
               ]
             },
+            "status": {
+              "enum": [
+                "ACTIVE",
+                "ARCHIVED",
+                "PENDING_APPROVAL",
+                "SUSPENDED"
+              ],
+              "type": "string"
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time"
+            },
+            "programControlId": {
+              "type": [
+                "null",
+                "string"
+              ]
             },
             "programStatus": {
               "type": [
@@ -5564,10 +5608,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "string"
               ]
             },
-            "programControlId": {
-              "type": [
-                "null",
-                "string"
+            "program": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ProgramTerms"
+                },
+                {
+                  "type": "null"
+                }
               ]
             }
           },
@@ -5578,6 +5626,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "logoUrl",
             "name",
             "organizationType",
+            "program",
             "programControlId",
             "programStatus",
             "provisioning",
@@ -5629,48 +5678,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "id"
       ]
     }
-  },
-  "PlatformOrganizationsController_provision_Body": {
-    "type": "object",
-    "properties": {
-      "earnBps": {
-        "type": "number"
-      },
-      "expiryDays": {
-        "type": "number"
-      },
-      "totalBudget": {
-        "type": "number"
-      },
-      "shardCount": {
-        "type": "number"
-      },
-      "idempotencyKey": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "earnBps",
-      "expiryDays",
-      "idempotencyKey",
-      "shardCount",
-      "totalBudget"
-    ]
-  },
-  "PlatformOrganizationsController_provision_Response": {
-    "type": "object",
-    "properties": {
-      "operationId": {
-        "type": "string"
-      },
-      "status": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "operationId",
-      "status"
-    ]
   },
   "Record_string_unknown": {
     "type": "object"
@@ -7735,6 +7742,38 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "publishedAt",
       "publishedDigest",
       "version"
+    ]
+  },
+  "ProgramTerms": {
+    "description": "An organization's loyalty program terms, as approved through `PROVISION_PROGRAM` and later\n`UPDATE_EARN_RATE` requests. `status` is `PROVISIONING` while the chain calls run, then `ACTIVE`.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string"
+      },
+      "earnBps": {
+        "description": "Points per 10,000 units of purchase.",
+        "type": "number"
+      },
+      "expiryDays": {
+        "description": "How long earned points last. Set once, at provisioning; never changes.",
+        "type": "number"
+      },
+      "initialBudget": {
+        "description": "The issuance budget set at provisioning, before any top-up (see the budget read for the live figure).",
+        "type": "number"
+      },
+      "policyVersion": {
+        "description": "1 at provisioning; each applied earn-rate change adds one.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "earnBps",
+      "expiryDays",
+      "initialBudget",
+      "policyVersion",
+      "status"
     ]
   },
   "LatencyPercentiles": {

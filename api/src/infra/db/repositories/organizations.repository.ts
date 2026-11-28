@@ -1,13 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, or } from 'drizzle-orm';
-import type { ProvisionOrganizationInput } from '@octap/contracts';
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, lt, or } from 'drizzle-orm';
+import type { ProgramChangeFailureOutcome, ProgramTerms } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { programs } from '../schema/programs.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { operations } from '../schema/operations.schema.js';
-import { acceptCommand } from './operations.repository.js';
-import { ConsoleConflictError, ConsoleNotFoundError, requireSystemAdmin } from './console-access.js';
+import { recordEvent } from './events.repository.js';
+import { ConsoleNotFoundError, requireSystemAdmin } from './console-access.js';
 export const ORGANIZATION_PROVISION_COMMAND = 'ORGANIZATION_PROGRAM_PROVISION';
 export const ORGANIZATION_BUDGET_TOP_UP_COMMAND = 'ORGANIZATION_BUDGET_TOP_UP';
 /** An approved `UPDATE_EARN_RATE` request: rotates the program's active policy (OCT-341). */
@@ -19,6 +19,54 @@ export const ORGANIZATION_ADMIN_COMMANDS = [
   ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
 ];
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
+type Operation = typeof operations.$inferSelect;
+/** How an organization worker command ended: applied (SUBMITTED), refused before the chain, or unknown. */
+export type AdminCommandOutcome = 'SUBMITTED' | ProgramChangeFailureOutcome;
+
+const DAY_MS = 86_400_000;
+/** A program row's terms as the console and the platform read them; null without a program. */
+export function programTermsOf(
+  program: { status: string; earnBps: number; expiryMs: number; totalBudget: number; policyVersion: number } | null,
+): ProgramTerms | null {
+  if (!program) return null;
+  return {
+    status: program.status,
+    earnBps: program.earnBps,
+    expiryDays: program.expiryMs / DAY_MS,
+    initialBudget: program.totalBudget,
+    policyVersion: program.policyVersion,
+  };
+}
+/** Selected beside an organization through a left join on `programs`, so each may be null. */
+const programFields = {
+  programEarnBps: programs.earnBps,
+  programExpiryMs: programs.expiryMs,
+  programTotalBudget: programs.totalBudget,
+  programPolicyVersion: programs.policyVersion,
+};
+interface ProgramColumns {
+  programStatus: string | null;
+  programEarnBps: number | null;
+  programExpiryMs: number | null;
+  programTotalBudget: number | null;
+  programPolicyVersion: number | null;
+}
+function withProgram<T extends ProgramColumns>(row: T) {
+  const { programEarnBps, programExpiryMs, programTotalBudget, programPolicyVersion, ...rest } = row;
+  return {
+    ...rest,
+    program:
+      row.programStatus === null
+        ? null
+        : programTermsOf({
+            status: row.programStatus,
+            earnBps: programEarnBps!,
+            expiryMs: programExpiryMs!,
+            totalBudget: programTotalBudget!,
+            policyVersion: programPolicyVersion!,
+          }),
+  };
+}
 const fields = {
   id: organizations.id,
   name: organizations.name,
@@ -32,6 +80,7 @@ const fields = {
   createdAt: organizations.createdAt,
   programStatus: programs.status,
   programControlId: programs.programControlId,
+  ...programFields,
 };
 @Injectable()
 export class OrganizationsRepository {
@@ -75,7 +124,10 @@ export class OrganizationsRepository {
         rows.map((row) => row.id),
       );
       return {
-        items: rows.map((row) => ({ ...row, provisioning: progress.find((job) => job.tenantId === row.id) ?? null })),
+        items: rows.map((row) => ({
+          ...withProgram(row),
+          provisioning: progress.find((job) => job.tenantId === row.id) ?? null,
+        })),
         nextCursor: more ? rows.at(-1)!.id : null,
       };
     });
@@ -89,7 +141,7 @@ export class OrganizationsRepository {
         .leftJoin(programs, eq(programs.organizationId, organizations.id))
         .where(eq(organizations.id, orgId));
       if (!org) throw new ConsoleNotFoundError('Organization not found');
-      return { ...org, provisioning: (await this.progress(tx, [orgId]))[0] ?? null };
+      return { ...withProgram(org), provisioning: (await this.progress(tx, [orgId]))[0] ?? null };
     });
   }
   owners(actor: string, q: string) {
@@ -117,59 +169,115 @@ export class OrganizationsRepository {
     if (!org) throw new ConsoleNotFoundError('Active organization not found');
     return org;
   }
-  enqueue(actor: string, orgId: string, input: ProvisionOrganizationInput) {
+  /**
+   * Settles an organization worker command and records the event that tells the Owner how their
+   * approved request ended, in one transaction, so the status and the event never disagree. The
+   * event reaches the console stream and the organization's webhooks. SUBMITTED and FAILED settle
+   * a PROCESSING or UNKNOWN command (an operator may settle one by hand); UNKNOWN only a PROCESSING
+   * one. A command already settled is left alone and sends nothing.
+   */
+  async settle(operation: Operation, outcome: AdminCommandOutcome, errorMessage: string | null = null) {
     return this.db.transaction(async (tx) => {
-      await this.admin(tx, actor);
-      const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId)).for('update');
-      if (!org) throw new ConsoleNotFoundError('Organization not found');
-      if (org.status !== 'ACTIVE')
-        throw new ConsoleConflictError('Approve or reinstate this organization before provisioning');
-      const existing = await tx.query.operations.findFirst({
-        where: and(eq(operations.tenantId, orgId), eq(operations.idempotencyKey, input.idempotencyKey)),
-      });
-      if (existing && existing.commandType !== ORGANIZATION_PROVISION_COMMAND)
-        throw new ConsoleConflictError('Idempotency key belongs to another command');
-      if (!existing) {
-        const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, orgId) });
-        if (program) throw new ConsoleConflictError('Organization already has a program or an unresolved reservation');
-        const pending = await tx.query.operations.findFirst({
-          where: and(
-            eq(operations.tenantId, orgId),
-            eq(operations.commandType, ORGANIZATION_PROVISION_COMMAND),
-            inArray(operations.status, ['PENDING', 'PROCESSING', 'UNKNOWN']),
+      const [settled] = await tx
+        .update(operations)
+        .set({ status: outcome, errorMessage, updatedAt: new Date() })
+        .where(
+          and(
+            eq(operations.id, operation.id),
+            inArray(operations.commandType, ORGANIZATION_ADMIN_COMMANDS),
+            inArray(operations.status, outcome === 'UNKNOWN' ? ['PROCESSING'] : ['PROCESSING', 'UNKNOWN']),
           ),
-        });
-        if (pending)
-          throw new ConsoleConflictError(
-            'Provisioning is pending or requires reconciliation; do not submit another command',
-          );
-      }
-      const { idempotencyKey, ...config } = input;
-      const result = await acceptCommand(tx, {
-        tenantId: orgId,
-        idempotencyKey,
-        commandType: ORGANIZATION_PROVISION_COMMAND,
-        payload: config,
-      });
-      if (result.isNew)
-        await tx
-          .update(operations)
-          .set({ payload: { ...config, requestedById: actor } })
-          .where(eq(operations.id, result.operation.id));
-      return { operationId: result.operation.id, status: result.operation.status };
+        )
+        .returning();
+      if (!settled) return false;
+      await this.recordOutcome(tx, settled, outcome, errorMessage);
+      return true;
     });
   }
-  async finish(id: string, status: 'SUBMITTED' | 'FAILED', errorMessage: string | null = null) {
-    await this.db
-      .update(operations)
-      .set({ status, errorMessage, updatedAt: new Date() })
-      .where(
-        and(
-          eq(operations.id, id),
-          inArray(operations.commandType, ORGANIZATION_ADMIN_COMMANDS),
-          inArray(operations.status, ['PROCESSING', 'UNKNOWN']),
-        ),
-      );
+  /**
+   * Flips organization commands a worker claimed and then abandoned (PROCESSING for longer than
+   * `olderThanMs`) to UNKNOWN, telling each Owner. Never retried: the chain may have applied them.
+   */
+  async recoverStale(olderThanMs: number): Promise<number> {
+    const message =
+      'The worker stopped while applying this change, which may have reached the chain. Operator reconciliation is required.';
+    return this.db.transaction(async (tx) => {
+      const stale = await tx
+        .update(operations)
+        .set({ status: 'UNKNOWN', errorMessage: message, updatedAt: new Date() })
+        .where(
+          and(
+            eq(operations.status, 'PROCESSING'),
+            inArray(operations.commandType, ORGANIZATION_ADMIN_COMMANDS),
+            lt(operations.updatedAt, new Date(Date.now() - olderThanMs)),
+          ),
+        )
+        .returning();
+      for (const operation of stale) await this.recordOutcome(tx, operation, 'UNKNOWN', message);
+      return stale.length;
+    });
+  }
+  /** The event for `operation` ending in `outcome`, by command type. */
+  private async recordOutcome(tx: Tx, operation: Operation, outcome: AdminCommandOutcome, message: string | null) {
+    const payload = operation.payload as Record<string, unknown>;
+    const organizationId = operation.tenantId;
+    const changeRequestId = typeof payload.changeRequestId === 'string' ? payload.changeRequestId : null;
+    const number = (key: string) => Number(payload[key]);
+    const reason = message ?? 'The change was not applied.';
+    switch (operation.commandType) {
+      case ORGANIZATION_PROVISION_COMMAND:
+        if (outcome === 'SUBMITTED')
+          await recordEvent(tx, {
+            organizationId,
+            type: 'program.provisioned',
+            payload: {
+              changeRequestId,
+              earnBps: number('earnBps'),
+              expiryDays: number('expiryDays'),
+              initialBudget: number('totalBudget'),
+            },
+          });
+        else
+          await recordEvent(tx, {
+            organizationId,
+            type: 'program.provision.failed',
+            payload: { changeRequestId, outcome, reason },
+          });
+        return;
+      case ORGANIZATION_BUDGET_TOP_UP_COMMAND:
+        if (outcome === 'SUBMITTED')
+          await recordEvent(tx, {
+            organizationId,
+            type: 'budget.topped_up',
+            payload: { changeRequestId, amount: number('amount') },
+          });
+        else
+          await recordEvent(tx, {
+            organizationId,
+            type: 'budget.top_up.failed',
+            payload: { changeRequestId, amount: number('amount'), outcome, reason },
+          });
+        return;
+      case ORGANIZATION_EARN_RATE_CHANGE_COMMAND:
+        if (outcome === 'SUBMITTED')
+          await recordEvent(tx, {
+            organizationId,
+            type: 'program.earn_rate.changed',
+            payload: {
+              changeRequestId,
+              earnBps: number('earnBps'),
+              previousEarnBps: typeof payload.previousEarnBps === 'number' ? payload.previousEarnBps : null,
+              policyVersion: number('fromPolicyVersion') + 1,
+            },
+          });
+        else
+          await recordEvent(tx, {
+            organizationId,
+            type: 'program.earn_rate.failed',
+            payload: { changeRequestId, earnBps: number('earnBps'), outcome, reason },
+          });
+        return;
+    }
   }
   async active(orgId: string) {
     const org = await this.db.query.organizations.findFirst({

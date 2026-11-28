@@ -29,6 +29,7 @@ import { acceptCommand } from './operations.repository.js';
 import {
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
   ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
+  ORGANIZATION_PROVISION_COMMAND,
 } from './organizations.repository.js';
 import { programs } from '../schema/programs.schema.js';
 import { operations } from '../schema/operations.schema.js';
@@ -151,7 +152,71 @@ export class GovernanceRepository {
       tenantId: orgId,
       idempotencyKey: `earn-rate-change-${requestId}`,
       commandType: ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
-      payload: { earnBps: payload.earnBps, fromPolicyVersion: program.policyVersion, changeRequestId: requestId },
+      payload: {
+        earnBps: payload.earnBps,
+        fromPolicyVersion: program.policyVersion,
+        previousEarnBps: program.earnBps,
+        changeRequestId: requestId,
+      },
+    });
+  }
+  /**
+   * Refuses setting up a program for an organization that has one, has one being set up, or has a
+   * set-up whose chain outcome is unknown and still needs an operator. Checked at proposal and again
+   * at approval; the caller holds the organization row FOR UPDATE, which serializes both.
+   */
+  private async assertNoProgram(tx: Tx, orgId: string) {
+    const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, orgId) });
+    if (program) throw new ConsoleConflictError('This organization already has a loyalty program');
+    const [inFlight] = await tx
+      .select({ id: operations.id })
+      .from(operations)
+      .where(
+        and(
+          eq(operations.tenantId, orgId),
+          eq(operations.commandType, ORGANIZATION_PROVISION_COMMAND),
+          inArray(operations.status, ['PENDING', 'PROCESSING', 'UNKNOWN']),
+        ),
+      );
+    if (inFlight)
+      throw new ConsoleConflictError(
+        'The program is still being set up or needs operator reconciliation; do not request another',
+      );
+  }
+  /** Checks a `PROVISION_PROGRAM` proposal: no program yet, and no other set-up waiting for review. */
+  private async provisionPayload(tx: Tx, orgId: string) {
+    await this.assertNoProgram(tx, orgId);
+    const [open] = await tx
+      .select({ id: organizationChangeRequests.id })
+      .from(organizationChangeRequests)
+      .where(
+        and(
+          eq(organizationChangeRequests.organizationId, orgId),
+          eq(organizationChangeRequests.requestType, 'PROVISION_PROGRAM'),
+          eq(organizationChangeRequests.status, 'PENDING'),
+        ),
+      );
+    if (open) throw new ConsoleConflictError('This organization already has a program set-up waiting for review');
+  }
+  /** Queues an approved `PROVISION_PROGRAM` for the worker holding the program admin key. */
+  private async queueProvision(
+    tx: Tx,
+    orgId: string,
+    requestId: string,
+    payload: { earnBps?: number; expiryDays?: number; totalBudget?: number },
+  ) {
+    await this.assertNoProgram(tx, orgId);
+    // The worker holding the program admin key executes it; this process never signs.
+    await acceptCommand(tx, {
+      tenantId: orgId,
+      idempotencyKey: `program-provision-${requestId}`,
+      commandType: ORGANIZATION_PROVISION_COMMAND,
+      payload: {
+        earnBps: payload.earnBps,
+        expiryDays: payload.expiryDays,
+        totalBudget: payload.totalBudget,
+        changeRequestId: requestId,
+      },
     });
   }
   /** Applies an approved `UPDATE_IDENTITY` request, refusing it if the details moved since submission. */
@@ -221,6 +286,7 @@ export class GovernanceRepository {
         input.requestType === 'UPDATE_EARN_RATE'
           ? await this.earnRatePayload(tx, orgId, input.payload.earnBps!)
           : undefined;
+      if (input.requestType === 'PROVISION_PROGRAM') await this.provisionPayload(tx, orgId);
       const payload = {
         ...(identity ?? input.payload),
         ...earnRate,
@@ -331,6 +397,8 @@ export class GovernanceRepository {
         expectedName?: string;
         amount?: number;
         earnBps?: number;
+        expiryDays?: number;
+        totalBudget?: number;
         expectedPolicyVersion?: number;
       };
       if (approve) {
@@ -408,6 +476,9 @@ export class GovernanceRepository {
           }
           case 'UPDATE_EARN_RATE':
             await this.queueEarnRateChange(tx, org.id, request.id, payload);
+            break;
+          case 'PROVISION_PROGRAM':
+            await this.queueProvision(tx, org.id, request.id, payload);
             break;
           case 'UPDATE_IDENTITY':
             await this.applyIdentity(tx, org, request.id, request.payload as IdentityPayload);

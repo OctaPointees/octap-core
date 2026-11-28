@@ -59,7 +59,8 @@ shards directly.
 ## Programs
 
 There is no committed program. Each organization's `ProgramControl`, `PolicyVersion`,
-`IssuerCap` and operation/budget shards are created by `scripts/provision-program.mjs` (signed by
+`IssuerCap` and operation/budget shards are created by the worker for an approved `PROVISION_PROGRAM`
+change request (signed by
 the program admin signer, which keeps that program's `AdminCap`) and recorded in that
 organization's `programs` row — the API reads them from there for every earn, never from source.
 

@@ -21,6 +21,7 @@ Every event has this shape, and `data` depends on `type`:
 | [`voucher.granted`](#vouchergranted) | The chain recorded a grant or free claim | Exactly one per voucher is queued |
 | [`voucher.redeemed`](#voucherredeemed) | The customer signed and the chain marked a voucher used | Exactly one per voucher is queued |
 | [`budget.low`](#budgetlow) | The issuance budget crossed 80% or 95% used | Checked every few minutes, one per crossing |
+| [`program.provisioned` and the other program and budget changes](#program-and-budget-changes) | A change your Owner requested and OctaP approved was applied, or was not | Queued when the worker finishes |
 | [`voucher.created` and the other voucher events](#voucher-lifecycle-events) | A voucher was created, submitted, returned, activated, failed to publish, paused or archived | Queued with the change |
 
 Queued events can still be retried, so your receiver may see the same `id` more than once.
@@ -134,6 +135,21 @@ Your [issuance budget](/concepts/issuance-budget/) is running low. [Request a to
 | `threshold` | `80 \| 95` | The percentage used that was crossed |
 | `remaining` | `number` | Points left across all shards |
 | `capacity` | `number` | Initial budget plus every applied top-up |
+
+## Program and budget changes
+
+Your program's terms are yours to choose: your Owner requests each change in the console, an OctaP System Admin approves or rejects it, and a worker applies it on the chain. These events report how an approved change ended.
+
+| Event | Sent when | Fields |
+| --- | --- | --- |
+| `program.provisioned` | Your program is live and earns can start | `changeRequestId`, `earnBps`, `expiryDays`, `initialBudget` |
+| `program.provision.failed` | The program was not set up | `changeRequestId`, `outcome`, `reason` |
+| `program.earn_rate.changed` | New earns use the new rate | `changeRequestId`, `earnBps`, `previousEarnBps`, `policyVersion` |
+| `program.earn_rate.failed` | The rate was not changed | `changeRequestId`, `earnBps`, `outcome`, `reason` |
+| `budget.topped_up` | `amount` points were added to the issuance budget | `changeRequestId`, `amount` |
+| `budget.top_up.failed` | The top-up was not applied | `changeRequestId`, `amount`, `outcome`, `reason` |
+
+`outcome` is `FAILED` when nothing reached the chain, so your Owner can request it again. It is `UNKNOWN` when the change may have reached the chain: OctaP never retries it, an operator checks the chain, and no other change of the same kind is approved until then. `changeRequestId` is null only for a change made before requests carried it.
 
 ## Voucher lifecycle events
 

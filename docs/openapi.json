@@ -770,66 +770,6 @@
         "description": "**Auth:** console user (Google ID token), System Admin only."
       }
     },
-    "/v1/platform/organizations/{id}/provision": {
-      "post": {
-        "operationId": "PlatformOrganizationsController_provision",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformOrganizationsController_provision_Response"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Request rejected. `message` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Platform Organizations"
-        ],
-        "security": [
-          {
-            "consoleSession": []
-          }
-        ],
-        "x-octap-auth": {
-          "kind": "console",
-          "platformAdminOnly": true
-        },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PlatformOrganizationsController_provision_Body"
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/organizations/resolve/{slug}": {
       "get": {
         "operationId": "OrganizationResolutionController_resolve",
@@ -9380,7 +9320,7 @@
             "type": "string"
           },
           "payload": {
-            "description": "`amount` for `BUDGET_TOP_UP`; `earnBps` (0–10000, points per 10,000 units of purchase) for\n`UPDATE_EARN_RATE`, which replaces the organization's base earn rate once approved.",
+            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.",
             "allOf": [
               {
                 "type": "object",
@@ -9395,6 +9335,12 @@
                     "type": "number"
                   },
                   "earnBps": {
+                    "type": "number"
+                  },
+                  "expiryDays": {
+                    "type": "number"
+                  },
+                  "totalBudget": {
                     "type": "number"
                   }
                 }
@@ -9454,6 +9400,7 @@
               "BUDGET_TOP_UP",
               "CREATE_ORGANIZATION",
               "DEACTIVATE",
+              "PROVISION_PROGRAM",
               "REINSTATE",
               "SUSPEND",
               "TRANSFER_OWNERSHIP",
@@ -10456,6 +10403,16 @@
             ],
             "type": "string"
           },
+          "program": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgramTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "nationalIdLast4": {
             "type": "string"
           },
@@ -10517,6 +10474,7 @@
           "name",
           "organizationType",
           "persona",
+          "program",
           "representativeName",
           "slug",
           "status",
@@ -12703,6 +12661,7 @@
         "enum": [
           "BUDGET_TOP_UP",
           "DEACTIVATE",
+          "PROVISION_PROGRAM",
           "REINSTATE",
           "SUSPEND",
           "TRANSFER_OWNERSHIP",
@@ -13552,6 +13511,7 @@
                         "BUDGET_TOP_UP",
                         "CREATE_ORGANIZATION",
                         "DEACTIVATE",
+                        "PROVISION_PROGRAM",
                         "REINSTATE",
                         "SUSPEND",
                         "TRANSFER_OWNERSHIP",
@@ -13660,7 +13620,7 @@
             "type": "string"
           },
           "payload": {
-            "description": "`amount` for `BUDGET_TOP_UP`; `earnBps` (0–10000, points per 10,000 units of purchase) for\n`UPDATE_EARN_RATE`, which replaces the organization's base earn rate once approved.",
+            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.",
             "allOf": [
               {
                 "type": "object",
@@ -13675,6 +13635,12 @@
                     "type": "number"
                   },
                   "earnBps": {
+                    "type": "number"
+                  },
+                  "expiryDays": {
+                    "type": "number"
+                  },
+                  "totalBudget": {
                     "type": "number"
                   }
                 }
@@ -13734,6 +13700,7 @@
               "BUDGET_TOP_UP",
               "CREATE_ORGANIZATION",
               "DEACTIVATE",
+              "PROVISION_PROGRAM",
               "REINSTATE",
               "SUSPEND",
               "TRANSFER_OWNERSHIP",
@@ -14165,15 +14132,6 @@
           "slug": {
             "type": "string"
           },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "ARCHIVED",
-              "PENDING_APPROVAL",
-              "SUSPENDED"
-            ],
-            "type": "string"
-          },
           "organizationType": {
             "anyOf": [
               {
@@ -14188,6 +14146,12 @@
               }
             ]
           },
+          "representativeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "legalName": {
             "type": [
               "null",
@@ -14200,21 +14164,30 @@
               "string"
             ]
           },
-          "representativeName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "logoUrl": {
             "type": [
               "null",
               "string"
             ]
           },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "ARCHIVED",
+              "PENDING_APPROVAL",
+              "SUSPENDED"
+            ],
+            "type": "string"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "programControlId": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "programStatus": {
             "type": [
@@ -14222,10 +14195,14 @@
               "string"
             ]
           },
-          "programControlId": {
-            "type": [
-              "null",
-              "string"
+          "program": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgramTerms"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -14236,6 +14213,7 @@
           "logoUrl",
           "name",
           "organizationType",
+          "program",
           "programControlId",
           "programStatus",
           "provisioning",
@@ -14326,15 +14304,6 @@
                 "slug": {
                   "type": "string"
                 },
-                "status": {
-                  "enum": [
-                    "ACTIVE",
-                    "ARCHIVED",
-                    "PENDING_APPROVAL",
-                    "SUSPENDED"
-                  ],
-                  "type": "string"
-                },
                 "organizationType": {
                   "anyOf": [
                     {
@@ -14349,6 +14318,12 @@
                     }
                   ]
                 },
+                "representativeName": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
                 "legalName": {
                   "type": [
                     "null",
@@ -14361,21 +14336,30 @@
                     "string"
                   ]
                 },
-                "representativeName": {
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                },
                 "logoUrl": {
                   "type": [
                     "null",
                     "string"
                   ]
                 },
+                "status": {
+                  "enum": [
+                    "ACTIVE",
+                    "ARCHIVED",
+                    "PENDING_APPROVAL",
+                    "SUSPENDED"
+                  ],
+                  "type": "string"
+                },
                 "createdAt": {
                   "type": "string",
                   "format": "date-time"
+                },
+                "programControlId": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
                 },
                 "programStatus": {
                   "type": [
@@ -14383,10 +14367,14 @@
                     "string"
                   ]
                 },
-                "programControlId": {
-                  "type": [
-                    "null",
-                    "string"
+                "program": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProgramTerms"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 }
               },
@@ -14397,6 +14385,7 @@
                 "logoUrl",
                 "name",
                 "organizationType",
+                "program",
                 "programControlId",
                 "programStatus",
                 "provisioning",
@@ -14448,48 +14437,6 @@
             "id"
           ]
         }
-      },
-      "PlatformOrganizationsController_provision_Body": {
-        "type": "object",
-        "properties": {
-          "earnBps": {
-            "type": "number"
-          },
-          "expiryDays": {
-            "type": "number"
-          },
-          "totalBudget": {
-            "type": "number"
-          },
-          "shardCount": {
-            "type": "number"
-          },
-          "idempotencyKey": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "earnBps",
-          "expiryDays",
-          "idempotencyKey",
-          "shardCount",
-          "totalBudget"
-        ]
-      },
-      "PlatformOrganizationsController_provision_Response": {
-        "type": "object",
-        "properties": {
-          "operationId": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "operationId",
-          "status"
-        ]
       },
       "Record_string_unknown": {
         "type": "object"
@@ -16554,6 +16501,38 @@
           "publishedAt",
           "publishedDigest",
           "version"
+        ]
+      },
+      "ProgramTerms": {
+        "description": "An organization's loyalty program terms, as approved through `PROVISION_PROGRAM` and later\n`UPDATE_EARN_RATE` requests. `status` is `PROVISIONING` while the chain calls run, then `ACTIVE`.",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "earnBps": {
+            "description": "Points per 10,000 units of purchase.",
+            "type": "number"
+          },
+          "expiryDays": {
+            "description": "How long earned points last. Set once, at provisioning; never changes.",
+            "type": "number"
+          },
+          "initialBudget": {
+            "description": "The issuance budget set at provisioning, before any top-up (see the budget read for the live figure).",
+            "type": "number"
+          },
+          "policyVersion": {
+            "description": "1 at provisioning; each applied earn-rate change adds one.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "earnBps",
+          "expiryDays",
+          "initialBudget",
+          "policyVersion",
+          "status"
         ]
       },
       "LatencyPercentiles": {

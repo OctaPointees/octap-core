@@ -20,6 +20,7 @@ import {
   parseIdentityChange,
   type IdentityChange,
 } from '#infra/db/organization-identity.rules.js';
+import { programTermsProblem } from '../organizations/program-terms.js';
 const REQUEST_TYPES = [
   'UPDATE_PROFILE',
   'TRANSFER_OWNERSHIP',
@@ -29,7 +30,13 @@ const REQUEST_TYPES = [
   'BUDGET_TOP_UP',
   'UPDATE_IDENTITY',
   'UPDATE_EARN_RATE',
+  'PROVISION_PROGRAM',
 ];
+/**
+ * The commercial terms of the loyalty program: the merchant chooses them, so only the
+ * organization's Owner proposes them, and a System Admin only approves or rejects.
+ */
+const OWNER_PROPOSED = ['PROVISION_PROGRAM', 'BUDGET_TOP_UP', 'UPDATE_EARN_RATE'];
 @Injectable()
 export class AdministrationService {
   constructor(private readonly governance: GovernanceRepository) {}
@@ -43,6 +50,10 @@ export class AdministrationService {
     if (!platform && body?.requestType === 'UPDATE_PROFILE')
       throw new BadRequestException('Use the organization profile endpoint to change the display name directly');
     if (!REQUEST_TYPES.includes(String(body?.requestType))) throw new BadRequestException('Invalid request type');
+    if (platform && OWNER_PROPOSED.includes(String(body.requestType)))
+      throw new ForbiddenException(
+        "Program terms are proposed by the organization's Owner; a System Admin approves or rejects them",
+      );
     const payload = body.payload ?? {};
     if (!payload || typeof payload !== 'object' || Array.isArray(payload))
       throw new BadRequestException('Invalid payload');
@@ -56,9 +67,11 @@ export class AdministrationService {
             ? ['amount']
             : body.requestType === 'UPDATE_EARN_RATE'
               ? ['earnBps']
-              : body.requestType === 'UPDATE_IDENTITY'
-                ? [...IDENTITY_FIELDS]
-                : [];
+              : body.requestType === 'PROVISION_PROGRAM'
+                ? ['earnBps', 'expiryDays', 'totalBudget']
+                : body.requestType === 'UPDATE_IDENTITY'
+                  ? [...IDENTITY_FIELDS]
+                  : [];
     if (Object.keys(input).some((key) => !allowed.includes(key)))
       throw new BadRequestException('Unexpected request fields');
     if (
@@ -78,6 +91,10 @@ export class AdministrationService {
       (!Number.isSafeInteger(input.earnBps) || (input.earnBps as number) < 0 || (input.earnBps as number) > 10000)
     )
       throw new BadRequestException('An earn rate must be a whole number of basis points from 0 to 10000');
+    if (body.requestType === 'PROVISION_PROGRAM') {
+      const problem = programTermsProblem(input);
+      if (problem) throw new BadRequestException(problem);
+    }
     let identity: IdentityChange | undefined;
     if (body.requestType === 'UPDATE_IDENTITY') {
       try {

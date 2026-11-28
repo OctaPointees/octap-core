@@ -17,6 +17,8 @@ import {
 } from '../schema/auth.schema.js';
 import { organizations, apiCredentials, organizationIdentityDetails } from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
+import { programs } from '../schema/programs.schema.js';
+import { programTermsOf } from './organizations.repository.js';
 
 import {
   ConsoleAccessError,
@@ -257,6 +259,7 @@ export class ConsoleOrganizationsRepository {
               .from(organizationIdentityDetails)
               .where(eq(organizationIdentityDetails.organizationId, organizationId))
           : [];
+      const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, organizationId) });
       return {
         id: org.id,
         name: org.name,
@@ -270,6 +273,7 @@ export class ConsoleOrganizationsRepository {
         ...(membership.role === 'OWNER' ? { nationalIdLast4: masked[0]?.last4 ?? null } : {}),
         status: org.status,
         persona: membership.role === 'OWNER' ? ('BUSINESS_OWNER' as const) : ('BUSINESS_DEVELOPER' as const),
+        program: programTermsOf(program ?? null),
       };
     });
   }

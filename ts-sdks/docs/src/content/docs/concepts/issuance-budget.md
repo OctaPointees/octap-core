@@ -9,7 +9,7 @@ A budget is a number of points, not money. A top-up raises that number, and no p
 
 ## How it works
 
-1. **It is set once.** An OctaP System Admin sets the initial budget when your program is provisioned.
+1. **You set it once.** Your Owner chooses the initial budget, with the earn rate and point expiry, in the `PROVISION_PROGRAM` change request that sets up your program. An OctaP System Admin approves or rejects it.
 2. **Earns use it.** A confirmed earn subtracts its points. Reversing an earn whose points weren't spent returns them.
 3. **It doesn't reset.** The budget covers the life of the program, not a month.
 
@@ -42,7 +42,7 @@ Authorization: Bearer <Google ID token>
 { "requestType": "BUDGET_TOP_UP", "payload": { "amount": 50000 }, "reason": "Campaign in December" }
 ```
 
-An OctaP System Admin then approves or rejects it at `POST /v1/platform/change-requests/:id/approve` or `/reject`, with a required reason. The approver and reason are stored. After approval, a worker applies the top-up on the chain, and it appears in `recentTopUps`.
+An OctaP System Admin then approves or rejects it at `POST /v1/platform/change-requests/:id/approve` or `/reject`, with a required reason. The approver and reason are stored. After approval, a worker applies the top-up on the chain, and it appears in `recentTopUps`. The [`budget.topped_up`](/reference/webhook-events/#program-and-budget-changes) or `budget.top_up.failed` event tells you how it ended. OctaP never proposes a top-up for you, and the budget only grows.
 
 | `recentTopUps[].status` | Meaning |
 | --- | --- |
