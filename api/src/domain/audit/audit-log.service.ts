@@ -1,7 +1,12 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuditActorType, AuditLogEntry, AuditLogPage } from '@octap/contracts';
-import { AuditRepository, type AuditQuery, type AuditRow } from '#infra/db/repositories/audit.repository.js';
-import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import {
+  AuditRepository,
+  recordPlatformRead,
+  type AuditQuery,
+  type AuditRow,
+} from '#infra/db/repositories/audit.repository.js';
+import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 
 const ACTOR_TYPES: AuditActorType[] = ['USER', 'CREDENTIAL', 'SYSTEM'];
@@ -12,7 +17,8 @@ const KEYS = ['limit', 'cursor', 'from', 'to', 'actorType', 'actorId', 'action',
 
 /**
  * Reads the organization's audit log (OCT-333). Owner only: it shows what every member of the
- * team and every key did, which a Business Developer is not meant to oversee.
+ * team and every key did, which a Business Developer is not meant to oversee. A System Admin reads
+ * any organization's (OCT-352), and that read is itself recorded in the log.
  */
 @Injectable()
 export class AuditLogService {
@@ -22,14 +28,7 @@ export class AuditLogService {
   ) {}
 
   async list(userId: string, organizationId: string, input: Record<string, unknown>): Promise<AuditLogPage> {
-    const unknown = Object.keys(input).filter((key) => !KEYS.includes(key));
-    if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
-    const limit = input.limit === undefined ? 50 : Number(input.limit);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
-    const cursor = input.cursor === undefined ? undefined : input.cursor;
-    if (cursor !== undefined && (typeof cursor !== 'string' || !UUID.test(cursor)))
-      throw new BadRequestException('Invalid cursor');
-    const query = parseQuery(input);
+    const { query, limit, cursor } = parseInput(input);
     let page: Awaited<ReturnType<AuditRepository['page']>>;
     try {
       page = await this.organizations.withOwnerAccess(userId, organizationId, (tx) =>
@@ -43,6 +42,40 @@ export class AuditLogService {
     if (!page) throw new BadRequestException('Invalid cursor');
     return { items: page.rows.map(toEntry), nextCursor: page.nextCursor };
   }
+
+  /**
+   * Platform: any organization's audit log, in any status, with the same filters and paging. The
+   * read is recorded in that log (`platform.audit_log.read`) in the same transaction, after the page
+   * is read, so the page never shows its own read.
+   */
+  async listForPlatform(userId: string, organizationId: string, input: Record<string, unknown>): Promise<AuditLogPage> {
+    const { query, limit, cursor } = parseInput(input);
+    let page: Awaited<ReturnType<AuditRepository['page']>>;
+    try {
+      page = await this.organizations.withPlatformAdmin(userId, organizationId, async (tx) => {
+        const read = await this.audit.page(tx, organizationId, query, limit, cursor);
+        if (read) await recordPlatformRead(tx, organizationId, 'platform.audit_log.read', { filters: input });
+        return read;
+      });
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      throw error;
+    }
+    if (!page) throw new BadRequestException('Invalid cursor');
+    return { items: page.rows.map(toEntry), nextCursor: page.nextCursor };
+  }
+}
+
+function parseInput(input: Record<string, unknown>) {
+  const unknown = Object.keys(input).filter((key) => !KEYS.includes(key));
+  if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
+  const limit = input.limit === undefined ? 50 : Number(input.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
+  const cursor = input.cursor === undefined ? undefined : input.cursor;
+  if (cursor !== undefined && (typeof cursor !== 'string' || !UUID.test(cursor)))
+    throw new BadRequestException('Invalid cursor');
+  return { query: parseQuery(input), limit, cursor: cursor as string | undefined };
 }
 
 function parseQuery(input: Record<string, unknown>): AuditQuery {

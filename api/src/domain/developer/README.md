@@ -24,6 +24,17 @@ Best effort, like `lastUsedAt`: a failed write is logged, never retried, never s
 **RLS.** The tenant role may only `SELECT` and `INSERT` rows: a merchant cannot edit or delete its
 history. The retention sweep deletes as the connection's own role.
 
+**Platform reads** (OCT-352). A System Admin reads calls across organizations at
+`GET /v1/platform/request-logs`, `/summary`, `/timeseries`, `/errors` and `/:requestId`, with the
+console's filters plus `organizationId`. Across organizations the reads run as the connection's
+own role, on purpose and only after the System Admin check
+(`ConsoleOrganizationsRepository.withPlatformAdmin`); with `organizationId` they run under that
+organization's tenant context like the console's. Each item names its organization, the summary
+adds the 20 busiest organizations, and error groups are per organization. Keys show only their
+name and prefix. A read of one organization (narrowed with `organizationId`, or one call's
+detail) records `platform.request_log.read` in that organization's audit log. The live tail stays
+console-only. The 30-day retention applies here too.
+
 **Tests** drain in-flight writes (`drainRequestLogWrites`) before truncating the database: a write
 landing during the truncate deadlocks with it.
 

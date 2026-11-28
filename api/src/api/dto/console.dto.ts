@@ -1,4 +1,8 @@
 import type {
+  PlatformOrganizationAnalyticsQuery,
+  PlatformRequestLogFilters,
+  PlatformRequestLogListQuery,
+  PlatformRequestLogTimeseriesQuery,
   ConsoleCredentialInput,
   ConsoleCredentialPatch,
   ConsoleGoogleLoginInput,
@@ -68,3 +72,7 @@ export type RequestLogTimeseriesQueryDto = Wire<RequestLogTimeseriesQuery>;
 export type AuditLogQueryDto = Wire<AuditLogQuery>;
 export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
+export type PlatformOrganizationAnalyticsQueryDto = Wire<PlatformOrganizationAnalyticsQuery>;
+export type PlatformRequestLogFiltersQueryDto = Wire<PlatformRequestLogFilters>;
+export type PlatformRequestLogListQueryDto = Wire<PlatformRequestLogListQuery>;
+export type PlatformRequestLogTimeseriesQueryDto = Wire<PlatformRequestLogTimeseriesQuery>;

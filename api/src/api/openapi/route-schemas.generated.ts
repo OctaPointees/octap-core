@@ -5168,6 +5168,650 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "warningThreshold"
     ]
   },
+  "PlatformObservabilityController_organizationAuditLog_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "actorType": {
+        "description": "A console user, an API key, or OctaP itself (a worker, the chain indexer).",
+        "enum": [
+          "CREDENTIAL",
+          "SYSTEM",
+          "USER"
+        ],
+        "type": "string"
+      },
+      "actorId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      },
+      "targetType": {
+        "type": "string"
+      },
+      "targetId": {
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_organizationAuditLog_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AuditLogEntry"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "PlatformObservabilityController_organizationFigures_Query": {
+    "type": "object",
+    "properties": {
+      "page": {
+        "description": "From 1.",
+        "type": "number"
+      },
+      "limit": {
+        "description": "1–100, default 25.",
+        "type": "number"
+      },
+      "sort": {
+        "description": "Default `earned`. Figures sort largest first, `name` A to Z.",
+        "enum": [
+          "activeMembers",
+          "earned",
+          "enrolledMembers",
+          "name",
+          "redeemed"
+        ],
+        "type": "string"
+      },
+      "from": {
+        "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+        "type": "string"
+      },
+      "to": {
+        "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_organizationFigures_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformOrganizationAnalytics"
+        }
+      },
+      "page": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "total": {
+        "description": "Organizations listed (every one past its application: ACTIVE, SUSPENDED or ARCHIVED).",
+        "type": "number"
+      }
+    },
+    "required": [
+      "from",
+      "items",
+      "limit",
+      "page",
+      "to",
+      "total"
+    ]
+  },
+  "PlatformObservabilityController_organizationSummary_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+        "type": "string"
+      },
+      "to": {
+        "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_organizationSummary_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "circulation": {
+        "$ref": "#/components/schemas/ProgramCirculation"
+      },
+      "engagement": {
+        "$ref": "#/components/schemas/ProgramEngagement"
+      },
+      "vouchers": {
+        "$ref": "#/components/schemas/VoucherPerformance"
+      },
+      "dailyTrend": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ProgramAnalyticsDay"
+        }
+      }
+    },
+    "required": [
+      "circulation",
+      "dailyTrend",
+      "engagement",
+      "from",
+      "to",
+      "vouchers"
+    ]
+  },
+  "PlatformObservabilityController_platformSummary_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+        "type": "string"
+      },
+      "to": {
+        "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_platformSummary_Response": {
+    "description": "`GET /v1/platform/analytics/summary`: the console summary's figures, summed over every organization.",
+    "type": "object",
+    "properties": {
+      "activeOrganizations": {
+        "description": "Organizations currently ACTIVE.",
+        "type": "number"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "circulation": {
+        "$ref": "#/components/schemas/ProgramCirculation"
+      },
+      "engagement": {
+        "$ref": "#/components/schemas/ProgramEngagement"
+      },
+      "vouchers": {
+        "$ref": "#/components/schemas/VoucherPerformance"
+      },
+      "dailyTrend": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ProgramAnalyticsDay"
+        }
+      }
+    },
+    "required": [
+      "activeOrganizations",
+      "circulation",
+      "dailyTrend",
+      "engagement",
+      "from",
+      "to",
+      "vouchers"
+    ]
+  },
+  "PlatformObservabilityController_requestLogErrors_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "credentialId": {
+        "type": "string"
+      },
+      "category": {
+        "description": "What part of the API a call belongs to, from its route.",
+        "enum": [
+          "credits",
+          "organizations",
+          "other",
+          "refund-policy",
+          "vouchers",
+          "webhooks"
+        ],
+        "type": "string"
+      },
+      "method": {
+        "type": "string"
+      },
+      "status": {
+        "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[0-9]*$"
+          },
+          {
+            "enum": [
+              "2xx",
+              "3xx",
+              "4xx",
+              "5xx",
+              "failed",
+              "succeeded"
+            ],
+            "type": "string"
+          }
+        ]
+      },
+      "route": {
+        "description": "Exact route template, e.g. from a summary row.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_requestLogErrors_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/PlatformRequestLogErrorGroup"
+    }
+  },
+  "PlatformObservabilityController_requestLogList_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "page": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "credentialId": {
+        "type": "string"
+      },
+      "category": {
+        "description": "What part of the API a call belongs to, from its route.",
+        "enum": [
+          "credits",
+          "organizations",
+          "other",
+          "refund-policy",
+          "vouchers",
+          "webhooks"
+        ],
+        "type": "string"
+      },
+      "method": {
+        "type": "string"
+      },
+      "status": {
+        "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[0-9]*$"
+          },
+          {
+            "enum": [
+              "2xx",
+              "3xx",
+              "4xx",
+              "5xx",
+              "failed",
+              "succeeded"
+            ],
+            "type": "string"
+          }
+        ]
+      },
+      "route": {
+        "description": "Exact route template, e.g. from a summary row.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_requestLogList_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformRequestLogEntry"
+        }
+      },
+      "page": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "total": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "items",
+      "limit",
+      "page",
+      "total"
+    ]
+  },
+  "PlatformObservabilityController_requestLogSummary_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "credentialId": {
+        "type": "string"
+      },
+      "category": {
+        "description": "What part of the API a call belongs to, from its route.",
+        "enum": [
+          "credits",
+          "organizations",
+          "other",
+          "refund-policy",
+          "vouchers",
+          "webhooks"
+        ],
+        "type": "string"
+      },
+      "method": {
+        "type": "string"
+      },
+      "status": {
+        "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[0-9]*$"
+          },
+          {
+            "enum": [
+              "2xx",
+              "3xx",
+              "4xx",
+              "5xx",
+              "failed",
+              "succeeded"
+            ],
+            "type": "string"
+          }
+        ]
+      },
+      "route": {
+        "description": "Exact route template, e.g. from a summary row.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_requestLogSummary_Response": {
+    "description": "The console summary, plus the 20 busiest organizations (empty when filtered to one).",
+    "type": "object",
+    "properties": {
+      "byOrganization": {
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/RequestLogStats"
+            },
+            {
+              "$ref": "#/components/schemas/PlatformOrganizationRef"
+            }
+          ]
+        }
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "totals": {
+        "$ref": "#/components/schemas/RequestLogStats"
+      },
+      "byCategory": {
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/RequestLogStats"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "$ref": "#/components/schemas/RequestLogCategory"
+                }
+              },
+              "required": [
+                "category"
+              ]
+            }
+          ]
+        }
+      },
+      "byRoute": {
+        "description": "The 20 busiest endpoints.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/RequestLogStats"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string"
+                },
+                "route": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "method",
+                "route"
+              ]
+            }
+          ]
+        }
+      },
+      "byCredential": {
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/RequestLogStats"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "credential": {
+                  "$ref": "#/components/schemas/RequestLogCredentialRef"
+                }
+              },
+              "required": [
+                "credential"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "byCategory",
+      "byCredential",
+      "byOrganization",
+      "byRoute",
+      "from",
+      "to",
+      "totals"
+    ]
+  },
+  "PlatformObservabilityController_requestLogTimeseries_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "interval": {
+        "enum": [
+          "15m",
+          "1d",
+          "1h",
+          "1m",
+          "5m"
+        ],
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "credentialId": {
+        "type": "string"
+      },
+      "category": {
+        "description": "What part of the API a call belongs to, from its route.",
+        "enum": [
+          "credits",
+          "organizations",
+          "other",
+          "refund-policy",
+          "vouchers",
+          "webhooks"
+        ],
+        "type": "string"
+      },
+      "method": {
+        "type": "string"
+      },
+      "status": {
+        "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[0-9]*$"
+          },
+          {
+            "enum": [
+              "2xx",
+              "3xx",
+              "4xx",
+              "5xx",
+              "failed",
+              "succeeded"
+            ],
+            "type": "string"
+          }
+        ]
+      },
+      "route": {
+        "description": "Exact route template, e.g. from a summary row.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_requestLogTimeseries_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "interval": {
+        "$ref": "#/components/schemas/RequestLogInterval"
+      },
+      "buckets": {
+        "description": "Every bucket in the window, empty ones included, oldest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RequestLogBucket"
+        }
+      }
+    },
+    "required": [
+      "buckets",
+      "from",
+      "interval",
+      "to"
+    ]
+  },
+  "PlatformObservabilityController_requestLog_Response": {
+    "allOf": [
+      {
+        "$ref": "#/components/schemas/RequestLogDetail"
+      },
+      {
+        "$ref": "#/components/schemas/PlatformOrganizationRef"
+      }
+    ]
+  },
   "PlatformOrganizationOwnersController_bootstrap_Body": {
     "type": "object",
     "properties": {
@@ -7956,6 +8600,87 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "PlatformOrganizationAnalytics": {
+    "description": "One organization's figures in the window. An organization with no activity shows zeros.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "slug": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "earned": {
+        "description": "CONFIRMED earns in the window.",
+        "type": "number"
+      },
+      "redeemed": {
+        "description": "CONFIRMED redemptions in the window.",
+        "type": "number"
+      },
+      "activeMembers": {
+        "description": "Distinct members with a CONFIRMED earn or redeem in the window.",
+        "type": "number"
+      },
+      "enrolledMembers": {
+        "description": "Everyone ever enrolled, regardless of the window.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "activeMembers",
+      "earned",
+      "enrolledMembers",
+      "name",
+      "organizationId",
+      "redeemed",
+      "slug",
+      "status"
+    ]
+  },
+  "PlatformOrganizationRef": {
+    "description": "The organization a logged call belongs to.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationName": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "organizationId",
+      "organizationName"
+    ]
+  },
+  "PlatformRequestLogEntry": {
+    "allOf": [
+      {
+        "$ref": "#/components/schemas/RequestLogEntry"
+      },
+      {
+        "$ref": "#/components/schemas/PlatformOrganizationRef"
+      }
+    ]
+  },
+  "PlatformRequestLogErrorGroup": {
+    "description": "Failed calls grouped by organization, endpoint, status and error code.",
+    "allOf": [
+      {
+        "$ref": "#/components/schemas/RequestLogErrorGroup"
+      },
+      {
+        "$ref": "#/components/schemas/PlatformOrganizationRef"
+      }
+    ]
+  },
   "LatencyPercentiles": {
     "type": "object",
     "properties": {
@@ -8036,6 +8761,79 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "id",
       "keyPrefix",
       "name"
+    ]
+  },
+  "RequestLogDetail": {
+    "description": "One row with everything recorded about it, including a non-2xx response's full error body.",
+    "type": "object",
+    "properties": {
+      "errorBody": {},
+      "requestId": {
+        "description": "The correlation id (`X-Request-Id` on the response): quote it to OctaP support.",
+        "type": "string"
+      },
+      "method": {
+        "type": "string"
+      },
+      "route": {
+        "description": "The route template, e.g. `/v1/credits/members/:memberId/balance`: groups calls to the same endpoint.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The path called, without its query string, with only UUID parameters filled in: any other value\nstays its placeholder (`:memberId`), so no free text or personal data is kept.",
+        "type": "string"
+      },
+      "statusCode": {
+        "type": "number"
+      },
+      "latencyMs": {
+        "type": "number"
+      },
+      "category": {
+        "$ref": "#/components/schemas/RequestLogCategory"
+      },
+      "errorCode": {
+        "description": "The `code` of a non-2xx response's error body, when it had one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "errorMessage": {
+        "description": "The `message` of a non-2xx response's error body.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "credential": {
+        "$ref": "#/components/schemas/RequestLogCredentialRef"
+      },
+      "userAgent": {
+        "description": "The caller's `User-Agent`, e.g. the SDK and its version.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "category",
+      "createdAt",
+      "credential",
+      "errorBody",
+      "errorCode",
+      "errorMessage",
+      "latencyMs",
+      "method",
+      "path",
+      "requestId",
+      "route",
+      "statusCode",
+      "userAgent"
     ]
   },
   "RequestLogEntry": {

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { apiRequestLogs } from '../schema/request-logs.schema.js';
-import { apiCredentials } from '../schema/organizations.schema.js';
+import { apiCredentials, organizations } from '../schema/organizations.schema.js';
 import { withTenant } from '../rls.js';
 
 export type ApiRequestLog = typeof apiRequestLogs.$inferSelect;
@@ -65,9 +65,20 @@ function flatten(rows: { row: ApiRequestLog; credentialName: string; credentialK
 }
 
 /**
- * The request log (OCT-298). `record` and every read run under the organization's RLS context, so
- * Postgres itself hides other organizations' calls. `deleteExpired` is the one RLS exception: the
- * retention sweep trims every organization at once.
+ * One organization, read under its tenant context, or `null`: every organization, a System Admin's
+ * platform read on the connection's own role (OCT-352), whose caller has checked that role
+ * (`ConsoleOrganizationsRepository.withPlatformAdmin`).
+ */
+type Scope = string | null;
+function scoped<T>(tx: DrizzleDb, organizationId: Scope, work: (db: DrizzleDb) => Promise<T>): Promise<T> {
+  return organizationId ? withTenant(tx, organizationId, (db) => work(db)) : work(tx);
+}
+
+/**
+ * The request log (OCT-298). `record` and every read of one organization run under its RLS context,
+ * so Postgres itself hides other organizations' calls. The exceptions are explicit: the retention
+ * sweep (`deleteExpired`) trims every organization at once, and a System Admin's platform read
+ * passes `null` for every organization.
  */
 @Injectable()
 export class RequestLogsRepository {
@@ -78,8 +89,8 @@ export class RequestLogsRepository {
   }
 
   /** Newest first. `total` counts every row the filters match, for the pager. */
-  async list(tx: DrizzleDb, organizationId: string, query: RequestLogQuery, page: number, limit: number) {
-    return withTenant(tx, organizationId, async (db) => {
+  async list(tx: DrizzleDb, organizationId: Scope, query: RequestLogQuery, page: number, limit: number) {
+    return scoped(tx, organizationId, async (db) => {
       const where = this.filters(organizationId, query);
       const [{ total }] = await db.select({ total: count() }).from(apiRequestLogs).where(where);
       const rows = await db
@@ -94,13 +105,13 @@ export class RequestLogsRepository {
     });
   }
 
-  async findByRequestId(tx: DrizzleDb, organizationId: string, requestId: string): Promise<RequestLogRow | undefined> {
-    return withTenant(tx, organizationId, async (db) => {
+  async findByRequestId(tx: DrizzleDb, organizationId: Scope, requestId: string): Promise<RequestLogRow | undefined> {
+    return scoped(tx, organizationId, async (db) => {
       const rows = await db
         .select(withCredential)
         .from(apiRequestLogs)
         .innerJoin(apiCredentials, eq(apiCredentials.id, apiRequestLogs.credentialId))
-        .where(and(eq(apiRequestLogs.organizationId, organizationId), eq(apiRequestLogs.requestId, requestId)));
+        .where(and(this.filters(organizationId, {}), eq(apiRequestLogs.requestId, requestId)));
       return flatten(rows)[0];
     });
   }
@@ -162,8 +173,9 @@ export class RequestLogsRepository {
     return Number(row.xmin);
   }
 
-  async summary(tx: DrizzleDb, organizationId: string, query: RequestLogQuery, topRoutes: number) {
-    return withTenant(tx, organizationId, async (db) => {
+  /** With `null`, also the busiest organizations (`topRoutes` of them); otherwise `byOrganization` is empty. */
+  async summary(tx: DrizzleDb, organizationId: Scope, query: RequestLogQuery, topRoutes: number) {
+    return scoped(tx, organizationId, async (db) => {
       const where = this.filters(organizationId, query);
       const [totals] = await db.select(stats).from(apiRequestLogs).where(where);
       const byCategory = await db
@@ -201,7 +213,16 @@ export class RequestLogsRepository {
         ...rest,
         credential: byId.get(credentialId) ?? { id: credentialId, name: '', keyPrefix: '' },
       }));
-      return { totals, byCategory, byRoute, byCredential };
+      const byOrganization = organizationId
+        ? []
+        : await db
+            .select({ organizationId: apiRequestLogs.organizationId, ...stats })
+            .from(apiRequestLogs)
+            .where(where)
+            .groupBy(apiRequestLogs.organizationId)
+            .orderBy(desc(sql`count(*)`), asc(apiRequestLogs.organizationId))
+            .limit(topRoutes);
+      return { totals, byCategory, byRoute, byCredential, byOrganization };
     });
   }
 
@@ -209,8 +230,8 @@ export class RequestLogsRepository {
    * Every `intervalSeconds` bucket from `query.from` to `query.to`, empty ones included. Buckets are
    * aligned on `query.from`, so the first one starts exactly there.
    */
-  async timeseries(tx: DrizzleDb, organizationId: string, query: RequestLogQuery, intervalSeconds: number) {
-    return withTenant(tx, organizationId, async (db) => {
+  async timeseries(tx: DrizzleDb, organizationId: Scope, query: RequestLogQuery, intervalSeconds: number) {
+    return scoped(tx, organizationId, async (db) => {
       const step = sql.raw(`'${intervalSeconds} seconds'::interval`);
       const from = query.from.toISOString();
       const to = query.to.toISOString();
@@ -231,11 +252,12 @@ export class RequestLogsRepository {
     });
   }
 
-  /** Failed calls grouped by endpoint, status and error code, most frequent first. */
-  async errorGroups(tx: DrizzleDb, organizationId: string, query: RequestLogQuery, limit: number) {
-    return withTenant(tx, organizationId, (db) =>
+  /** Failed calls grouped by organization, endpoint, status and error code, most frequent first. */
+  async errorGroups(tx: DrizzleDb, organizationId: Scope, query: RequestLogQuery, limit: number) {
+    return scoped(tx, organizationId, (db) =>
       db
         .select({
+          organizationId: apiRequestLogs.organizationId,
           method: apiRequestLogs.method,
           route: apiRequestLogs.route,
           statusCode: apiRequestLogs.statusCode,
@@ -250,7 +272,13 @@ export class RequestLogsRepository {
         })
         .from(apiRequestLogs)
         .where(and(this.filters(organizationId, query), gte(apiRequestLogs.statusCode, 400)))
-        .groupBy(apiRequestLogs.method, apiRequestLogs.route, apiRequestLogs.statusCode, apiRequestLogs.errorCode)
+        .groupBy(
+          apiRequestLogs.organizationId,
+          apiRequestLogs.method,
+          apiRequestLogs.route,
+          apiRequestLogs.statusCode,
+          apiRequestLogs.errorCode,
+        )
         .orderBy(desc(sql`count(*)`), desc(sql`max(${apiRequestLogs.createdAt})`))
         .limit(limit),
     );
@@ -270,8 +298,24 @@ export class RequestLogsRepository {
     return deleted.length;
   }
 
-  private filters(organizationId: string, query: Partial<RequestLogQuery>): SQL | undefined {
-    const conditions: (SQL | undefined)[] = [eq(apiRequestLogs.organizationId, organizationId)];
+  /**
+   * Platform only, on the connection's own role (the tenant role cannot read `organizations`): the
+   * names of the organizations whose calls a platform read returned.
+   */
+  async organizationNames(tx: DrizzleDb, ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return new Map();
+    const rows = await tx
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations)
+      .where(inArray(organizations.id, unique));
+    return new Map(rows.map((row) => [row.id, row.name]));
+  }
+
+  private filters(organizationId: Scope, query: Partial<RequestLogQuery>): SQL | undefined {
+    const conditions: (SQL | undefined)[] = [
+      organizationId ? eq(apiRequestLogs.organizationId, organizationId) : undefined,
+    ];
     if (query.from) conditions.push(gte(apiRequestLogs.createdAt, query.from));
     if (query.to) conditions.push(lt(apiRequestLogs.createdAt, query.to));
     if (query.credentialId) conditions.push(eq(apiRequestLogs.credentialId, query.credentialId));
