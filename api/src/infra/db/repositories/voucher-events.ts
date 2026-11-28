@@ -39,13 +39,7 @@ function lifecycleData(voucher: Voucher): VoucherLifecycleEventData {
  */
 export function recordVoucherEvent(
   tx: DrizzleDb,
-  type:
-    | 'voucher.created'
-    | 'voucher.activated'
-    | 'voucher.publish.failed'
-    | 'voucher.paused'
-    | 'voucher.archived'
-    | 'voucher.expired',
+  type: 'voucher.created' | 'voucher.activated' | 'voucher.publish.failed' | 'voucher.paused' | 'voucher.archived',
   voucher: Voucher,
 ) {
   return recordEvent(tx, { organizationId: voucher.organizationId, type, payload: lifecycleData(voucher) });
