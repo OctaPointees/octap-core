@@ -27,7 +27,6 @@ import type {
   RequestLogTimeseriesQuery,
   AuditLogQuery,
   EvidencePeriodQuery,
-  ProgramAnalyticsQuery,
 } from '@octap/contracts';
 
 // The same fields as `T`, as an anonymous object type. The console and platform services still take
@@ -65,4 +64,3 @@ export type RequestLogTailQueryDto = Wire<RequestLogTailQuery>;
 export type RequestLogTimeseriesQueryDto = Wire<RequestLogTimeseriesQuery>;
 export type AuditLogQueryDto = Wire<AuditLogQuery>;
 export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
-export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
