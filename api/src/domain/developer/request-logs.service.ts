@@ -108,8 +108,7 @@ export class RequestLogsService {
     allowOnly(input, FILTER_KEYS);
     const query = window(input);
     const result = await this.read(userId, orgId, (tx) => this.logs.summary(tx, orgId, query, TOP_ROUTES));
-    const { from, to, totals, byCategory, byRoute, byCredential } = toSummary(query, result, new Map());
-    return { from, to, totals, byCategory, byRoute, byCredential };
+    return toSummary(query, result);
   }
 
   /**
@@ -133,11 +132,10 @@ export class RequestLogsService {
   /** Platform: calls across organizations, newest first, or one organization's with `organizationId`. */
   async listForPlatform(userId: string, input: Query): Promise<PlatformRequestLogPage> {
     allowOnly(input, [...PLATFORM_KEYS, 'page', 'limit']);
-    const organizationId = organizationOf(input);
     const query = window(input);
     const page = integer(input.page, 'page', 1, 1, 10_000);
     const limit = integer(input.limit, 'limit', 50, 1, 100);
-    return this.platformRead(userId, organizationId, 'list', input, async (tx) => {
+    return this.platformRead(userId, 'list', input, async (tx, organizationId) => {
       const { rows, total } = await this.logs.list(tx, organizationId, query, page, limit);
       const names = await this.logs.organizationNames(
         tx,
@@ -154,7 +152,7 @@ export class RequestLogsService {
 
   /** Platform: one call, in whichever organization made it. Recorded as a read of that organization. */
   async detailForPlatform(userId: string, requestId: string): Promise<PlatformRequestLogDetail> {
-    const detail = await this.platformRead(userId, null, 'detail', {}, async (tx) => {
+    const detail = await this.platformRead(userId, 'detail', {}, async (tx) => {
       const row = await this.logs.findByRequestId(tx, null, requestId);
       if (!row) return undefined;
       await recordPlatformRead(tx, row.organizationId, 'platform.request_log.read', { view: 'detail', requestId });
@@ -167,32 +165,29 @@ export class RequestLogsService {
 
   async summaryForPlatform(userId: string, input: Query): Promise<PlatformRequestLogSummary> {
     allowOnly(input, PLATFORM_KEYS);
-    const organizationId = organizationOf(input);
     const query = window(input);
-    return this.platformRead(userId, organizationId, 'summary', input, async (tx) => {
+    return this.platformRead(userId, 'summary', input, async (tx, organizationId) => {
       const result = await this.logs.summary(tx, organizationId, query, TOP_ROUTES);
-      const names = await this.logs.organizationNames(
-        tx,
-        result.byOrganization.map((row) => row.organizationId),
-      );
-      return toSummary(query, result, names);
+      const names = await this.logs.organizationNames(tx, [
+        ...result.byOrganization.map((row) => row.organizationId),
+        ...result.byCredential.map((row) => row.organizationId),
+      ]);
+      return toPlatformSummary(query, result, names);
     });
   }
 
   async timeseriesForPlatform(userId: string, input: Query): Promise<RequestLogTimeseries> {
     allowOnly(input, [...PLATFORM_KEYS, 'interval']);
-    const organizationId = organizationOf(input);
     const { query, interval } = bucketed(input);
-    return this.platformRead(userId, organizationId, 'timeseries', input, async (tx) =>
+    return this.platformRead(userId, 'timeseries', input, async (tx, organizationId) =>
       toTimeseries(query, interval, await this.logs.timeseries(tx, organizationId, query, INTERVALS[interval])),
     );
   }
 
   async errorsForPlatform(userId: string, input: Query): Promise<PlatformRequestLogErrorGroup[]> {
     allowOnly(input, PLATFORM_KEYS);
-    const organizationId = organizationOf(input);
     const query = window(input);
-    return this.platformRead(userId, organizationId, 'errors', input, async (tx) => {
+    return this.platformRead(userId, 'errors', input, async (tx, organizationId) => {
       const groups = await this.logs.errorGroups(tx, organizationId, query, ERROR_GROUPS);
       const names = await this.logs.organizationNames(
         tx,
@@ -203,19 +198,27 @@ export class RequestLogsService {
   }
 
   /**
-   * A System Admin, on one transaction. Narrowed to one organization (which must exist), the read
-   * is recorded in its audit log in that transaction, with the view and filters, never the data.
+   * A System Admin, on one transaction. The read covers one organization when it names one
+   * (`organizationId`, which must exist) or names a key (`credentialId`: a key belongs to one
+   * organization), and then it is recorded in that organization's audit log in the same
+   * transaction, with the view and filters, never the data. `action` gets that organization, or
+   * `null` for every organization.
    */
   private async platformRead<T>(
     userId: string,
-    organizationId: string | null,
     view: string,
     input: Query,
-    action: (tx: DrizzleDb) => Promise<T>,
+    action: (tx: DrizzleDb, organizationId: string | null) => Promise<T>,
   ): Promise<T> {
+    const named = organizationOf(input);
     try {
-      return await this.organizations.withPlatformAdmin(userId, organizationId, async (tx) => {
-        const result = await action(tx);
+      return await this.organizations.withPlatformAdmin(userId, named, async (tx) => {
+        const organizationId =
+          named ??
+          (typeof input.credentialId === 'string'
+            ? await this.logs.organizationOfCredential(tx, input.credentialId)
+            : null);
+        const result = await action(tx, organizationId);
         if (organizationId) {
           const filters = Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'organizationId'));
           await recordPlatformRead(tx, organizationId, 'platform.request_log.read', { view, filters });
@@ -413,7 +416,7 @@ function toTimeseries(
   };
 }
 
-function toSummary(query: RequestLogQuery, result: Summary, names: Map<string, string>): PlatformRequestLogSummary {
+function toSummary(query: RequestLogQuery, result: Summary): RequestLogSummary {
   return {
     from: query.from.toISOString(),
     to: query.to.toISOString(),
@@ -424,6 +427,21 @@ function toSummary(query: RequestLogQuery, result: Summary, names: Map<string, s
     })),
     byRoute: result.byRoute.map(({ method, route, ...raw }) => ({ method, route, ...toStats(raw) })),
     byCredential: result.byCredential.map(({ credential, ...raw }) => ({ credential, ...toStats(raw) })),
+  };
+}
+
+function toPlatformSummary(
+  query: RequestLogQuery,
+  result: Summary,
+  names: Map<string, string>,
+): PlatformRequestLogSummary {
+  return {
+    ...toSummary(query, result),
+    byCredential: result.byCredential.map(({ credential, organizationId, ...raw }) => ({
+      credential,
+      ...orgRef(organizationId, names),
+      ...toStats(raw),
+    })),
     byOrganization: result.byOrganization.map(({ organizationId, ...raw }) => ({
       ...orgRef(organizationId, names),
       ...toStats(raw),

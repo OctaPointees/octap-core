@@ -1,10 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { aliasedTable, and, asc, count, desc, eq, gte, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
+import { aliasedTable, and, asc, count, desc, eq, gte, inArray, lt, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { loyaltyTransactions } from '../schema/credits.schema.js';
 import { organizationEndUsers } from '../schema/members.schema.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
+import { organizationChangeRequests } from '../schema/auth.schema.js';
 import { withTenant } from '../rls.js';
 
 export interface AnalyticsRange {
@@ -217,7 +218,7 @@ export class ProgramAnalyticsRepository {
   }
 
   /**
-   * Platform only: every organization past its application (ACTIVE, SUSPENDED or ARCHIVED) with its
+   * Platform only: every organization past an approved application (ACTIVE, SUSPENDED or ARCHIVED) with its
    * figures in the window, zeros included, sorted and paged. Ties go by name, then id.
    */
   async byOrganization(
@@ -248,12 +249,28 @@ export class ProgramAnalyticsRepository {
     const enrolled = tx
       .select({
         organizationId: organizationEndUsers.organizationId,
-        enrolledMembers: sql<number>`count(*)::int`.as('enrolled_members'),
+        enrolledMembers: count().as('enrolled_members'),
       })
       .from(organizationEndUsers)
       .groupBy(organizationEndUsers.organizationId)
       .as('enrolled');
-    const listed = ne(organizations.status, 'PENDING_APPROVAL');
+    // An application still waiting, or one a System Admin rejected (ARCHIVED under a `rejected-` slug),
+    // never became an organization.
+    const listed = and(
+      ne(organizations.status, 'PENDING_APPROVAL'),
+      notExists(
+        tx
+          .select({ id: organizationChangeRequests.id })
+          .from(organizationChangeRequests)
+          .where(
+            and(
+              eq(organizationChangeRequests.organizationId, organizations.id),
+              eq(organizationChangeRequests.requestType, 'CREATE_ORGANIZATION'),
+              eq(organizationChangeRequests.status, 'REJECTED'),
+            ),
+          ),
+      ),
+    );
     const figures = {
       earned: sql<string>`coalesce(${activity.earned}, 0)`,
       redeemed: sql<string>`coalesce(${activity.redeemed}, 0)`,

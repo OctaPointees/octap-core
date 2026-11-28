@@ -5281,7 +5281,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "number"
       },
       "total": {
-        "description": "Organizations listed (every one past its application: ACTIVE, SUSPENDED or ARCHIVED).",
+        "description": "Organizations listed: every approved one (ACTIVE, SUSPENDED or ARCHIVED), never a pending or rejected application.",
         "type": "number"
       }
     },
@@ -5604,9 +5604,33 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     }
   },
   "PlatformObservabilityController_requestLogSummary_Response": {
-    "description": "The console summary, plus the 20 busiest organizations (empty when filtered to one).",
+    "description": "The console summary, plus the 20 busiest organizations (empty when narrowed to one). Each key names\nits organization; across organizations only the 20 busiest keys are listed.",
     "type": "object",
     "properties": {
+      "byCredential": {
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/RequestLogStats"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "credential": {
+                  "$ref": "#/components/schemas/RequestLogCredentialRef"
+                }
+              },
+              "required": [
+                "credential"
+              ]
+            },
+            {
+              "$ref": "#/components/schemas/PlatformOrganizationRef"
+            }
+          ]
+        }
+      },
       "byOrganization": {
         "type": "array",
         "items": {
@@ -5671,27 +5695,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               "required": [
                 "method",
                 "route"
-              ]
-            }
-          ]
-        }
-      },
-      "byCredential": {
-        "type": "array",
-        "items": {
-          "allOf": [
-            {
-              "$ref": "#/components/schemas/RequestLogStats"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "credential": {
-                  "$ref": "#/components/schemas/RequestLogCredentialRef"
-                }
-              },
-              "required": [
-                "credential"
               ]
             }
           ]

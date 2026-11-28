@@ -167,6 +167,26 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       }).expect(200);
       expect(byName.body).toMatchObject({ page: 2, limit: 1, total: 3, items: [{ organizationId: orgB }] });
 
+      // A rejected application never became an organization either.
+      const rejected = await ctx
+        .http()
+        .post('/v1/console/organization-requests')
+        .set(as('developer'))
+        .send({
+          name: 'Never Was',
+          slug: 'never-was',
+          organizationType: 'INDIVIDUAL_HOUSEHOLD',
+          representativeName: 'Dev',
+        })
+        .expect(201);
+      await ctx
+        .http()
+        .post(`/v1/platform/change-requests/${rejected.body.id}/reject`)
+        .set(as('admin'))
+        .send({ reason: 'Not a real business' })
+        .expect(201);
+      expect((await get('/v1/platform/analytics/organizations', 'admin', WINDOW)).body.total).toBe(3);
+
       // An application still waiting for approval is not an organization yet.
       await seedOrganization(ctx.db, { name: 'Pending', slug: 'pending-one', status: 'PENDING_APPROVAL' });
       expect((await get('/v1/platform/analytics/organizations', 'admin', WINDOW)).body.total).toBe(3);
@@ -213,6 +233,39 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       await get(`/v1/platform/organizations/${randomUUID()}/audit-log`).expect(404);
       await get(`/v1/platform/organizations/${orgA}/audit-log`, 'admin', { limit: '0' }).expect(400);
       expect(await auditRows(orgA, 'platform.audit_log.read')).toHaveLength(1);
+    });
+
+    it('records an organization application from the moment it is made', async () => {
+      const application = await ctx
+        .http()
+        .post('/v1/console/organization-requests')
+        .set(as('developer'))
+        .send({
+          name: 'New Shop',
+          slug: 'new-shop',
+          organizationType: 'INDIVIDUAL_HOUSEHOLD',
+          representativeName: 'Dev',
+        })
+        .expect(201);
+      await ctx
+        .http()
+        .post(`/v1/platform/change-requests/${application.body.id}/approve`)
+        .set(as('admin'))
+        .send({ reason: 'Verified' })
+        .expect(201);
+      const [request] = await ctx.db
+        .select()
+        .from(schema.organizationChangeRequests)
+        .where(eq(schema.organizationChangeRequests.id, application.body.id));
+      const trail = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.organizationId, request.organizationId!))
+        .orderBy(schema.auditLog.sequence);
+      expect(trail.map((row) => [row.action, row.actorId])).toEqual([
+        ['change_request.proposed', ids.developer],
+        ['change_request.approved', ids.admin],
+      ]);
     });
 
     it("records the platform's decisions on a change request in the organization's audit log", async () => {
@@ -288,6 +341,16 @@ describe('platform observability: analytics, audit log and request logs for a Sy
         { actorId: ids.admin, changes: { view: 'list', filters: { status: '4xx' } } },
       ]);
       expect(await auditRows(orgB, 'platform.request_log.read')).toEqual([]);
+      // A key belongs to one organization: filtering by it is a read of that organization.
+      const [keyB] = await ctx.db
+        .select()
+        .from(schema.apiCredentials)
+        .where(eq(schema.apiCredentials.organizationId, orgB));
+      const byKey = await get('/v1/platform/request-logs', 'admin', { credentialId: keyB.id }).expect(200);
+      expect(byKey.body).toMatchObject({ total: 1, items: [{ requestId: calls.b200 }] });
+      expect(await auditRows(orgB, 'platform.request_log.read')).toMatchObject([
+        { changes: { view: 'list', filters: { credentialId: keyB.id } } },
+      ]);
       await get('/v1/platform/request-logs', 'admin', { organizationId: randomUUID() }).expect(404);
       await get('/v1/platform/request-logs', 'admin', { organizationId: 'nope' }).expect(400);
       await get('/v1/platform/request-logs', 'admin', { tail: 'x' }).expect(400);
@@ -300,6 +363,12 @@ describe('platform observability: analytics, audit log and request logs for a Sy
         expect.objectContaining({ organizationId: orgA, organizationName: 'Alpha Cafe', requests: 2, clientErrors: 1 }),
         expect.objectContaining({ organizationId: orgB, organizationName: 'Beta Books', requests: 1, clientErrors: 0 }),
       ]);
+      expect(summary.body.byCredential).toHaveLength(2);
+      expect(summary.body.byCredential[0]).toMatchObject({
+        organizationId: orgA,
+        organizationName: 'Alpha Cafe',
+        requests: 2,
+      });
       const narrowed = await get('/v1/platform/request-logs/summary', 'admin', { organizationId: orgB }).expect(200);
       expect(narrowed.body).toMatchObject({ totals: { requests: 1 }, byOrganization: [] });
 

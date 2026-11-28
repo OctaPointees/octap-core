@@ -112,6 +112,13 @@ export class ConsoleOrganizationsRepository {
           payload: { initialOwnerId: userId, requestedSlug: input.slug },
         })
         .returning();
+      await recordChangeRequestAudit(tx, {
+        organizationId: org.id,
+        changeRequestId: request.id,
+        requestType: 'CREATE_ORGANIZATION',
+        outcome: 'proposed',
+        reason: null,
+      });
       return request.id;
     });
   }

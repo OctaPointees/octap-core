@@ -173,7 +173,10 @@ export class RequestLogsRepository {
     return Number(row.xmin);
   }
 
-  /** With `null`, also the busiest organizations (`topRoutes` of them); otherwise `byOrganization` is empty. */
+  /**
+   * With `null`, `byCredential` holds only the `topRoutes` busiest keys, and `byOrganization` the
+   * busiest organizations; otherwise every key, and `byOrganization` is empty.
+   */
   async summary(tx: DrizzleDb, organizationId: Scope, query: RequestLogQuery, topRoutes: number) {
     return scoped(tx, organizationId, async (db) => {
       const where = this.filters(organizationId, query);
@@ -191,12 +194,15 @@ export class RequestLogsRepository {
         .groupBy(apiRequestLogs.method, apiRequestLogs.route)
         .orderBy(desc(sql`count(*)`), asc(apiRequestLogs.route), asc(apiRequestLogs.method))
         .limit(topRoutes);
-      const perCredential = await db
-        .select({ credentialId: apiRequestLogs.credentialId, ...stats })
+      // Every key of one organization; across organizations, only the busiest, each with its own.
+      const credentials = db
+        .select({ credentialId: apiRequestLogs.credentialId, organizationId: apiRequestLogs.organizationId, ...stats })
         .from(apiRequestLogs)
         .where(where)
-        .groupBy(apiRequestLogs.credentialId)
-        .orderBy(desc(sql`count(*)`));
+        .groupBy(apiRequestLogs.credentialId, apiRequestLogs.organizationId)
+        .orderBy(desc(sql`count(*)`), asc(apiRequestLogs.credentialId))
+        .$dynamic();
+      const perCredential = organizationId ? await credentials : await credentials.limit(topRoutes);
       const names = perCredential.length
         ? await db
             .select({ id: apiCredentials.id, name: apiCredentials.name, keyPrefix: apiCredentials.keyPrefix })
@@ -282,6 +288,15 @@ export class RequestLogsRepository {
         .orderBy(desc(sql`count(*)`), desc(sql`max(${apiRequestLogs.createdAt})`))
         .limit(limit),
     );
+  }
+
+  /** Platform only: the organization a key belongs to, if the key exists. */
+  async organizationOfCredential(tx: DrizzleDb, credentialId: string): Promise<string | null> {
+    const [row] = await tx
+      .select({ organizationId: apiCredentials.organizationId })
+      .from(apiCredentials)
+      .where(eq(apiCredentials.id, credentialId));
+    return row?.organizationId ?? null;
   }
 
   /** RLS exception (every organization): deletes up to `limit` rows older than `before`. */

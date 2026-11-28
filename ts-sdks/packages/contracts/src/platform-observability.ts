@@ -1,5 +1,6 @@
 import type { ProgramAnalyticsQuery, ProgramAnalyticsSummary } from './analytics.js';
 import type {
+  RequestLogCredentialRef,
   RequestLogDetail,
   RequestLogEntry,
   RequestLogErrorGroup,
@@ -57,13 +58,14 @@ export interface PlatformOrganizationAnalyticsPage {
   items: PlatformOrganizationAnalytics[];
   page: number;
   limit: number;
-  /** Organizations listed (every one past its application: ACTIVE, SUSPENDED or ARCHIVED). */
+  /** Organizations listed: every approved one (ACTIVE, SUSPENDED or ARCHIVED), never a pending or rejected application. */
   total: number;
 }
 
 /**
- * Request-log filters across organizations. With `organizationId`, the read covers that
- * organization only and is recorded in its audit log.
+ * Request-log filters across organizations. With `organizationId`, or a `credentialId` (a key
+ * belongs to one organization), the read covers that organization only and is recorded in its
+ * audit log.
  */
 export interface PlatformRequestLogFilters extends RequestLogFilters {
   /** @format uuid */
@@ -95,8 +97,12 @@ export interface PlatformRequestLogPage {
 
 export type PlatformRequestLogDetail = RequestLogDetail & PlatformOrganizationRef;
 
-/** The console summary, plus the 20 busiest organizations (empty when filtered to one). */
-export interface PlatformRequestLogSummary extends RequestLogSummary {
+/**
+ * The console summary, plus the 20 busiest organizations (empty when narrowed to one). Each key names
+ * its organization; across organizations only the 20 busiest keys are listed.
+ */
+export interface PlatformRequestLogSummary extends Omit<RequestLogSummary, 'byCredential'> {
+  byCredential: (RequestLogStats & { credential: RequestLogCredentialRef } & PlatformOrganizationRef)[];
   byOrganization: (RequestLogStats & PlatformOrganizationRef)[];
 }
 
