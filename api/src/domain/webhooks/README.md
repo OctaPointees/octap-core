@@ -9,7 +9,8 @@ Signed event delivery to merchant-registered endpoints.
   without changing its id or its event's id.
 - `webhook-delivery.worker.ts` / `.processor.ts`: polls due deliveries, signs the exact request
   body with the endpoint's secret, POSTs it, and retries with backoff up to `MAX_DELIVERY_ATTEMPTS`
-  before dead-lettering. Registered only in `api/src/worker.module.ts`, same rule as every worker.
+  before dead-lettering. A `webhook.test` delivery is tried once and dead-letters on its first
+  failure. Registered only in `api/src/worker.module.ts`, same rule as every worker.
 - `webhook-signing.util.ts`: HMAC-SHA256 signing/verification shared by the processor and tests.
   `ts-sdks/packages/node/src/webhooks.ts` has the receiver-side equivalent for merchants.
 
@@ -66,7 +67,7 @@ Events (types in `@octap/contracts`' `WebhookEvent`):
 | `voucher.archived` | its batch was archived before it went live | `RewardsRepository.archiveVoucherBatch` |
 | `voucher.expired` | its claim window closed while ACTIVE, PAUSED or DEPLETED; now EXPIRED | `expireDueVouchers` (sweep or read) |
 | `voucher.member_expired` | a customer's voucher reached its own deadline unused; now EXPIRED | `expireDueVouchers` (sweep or read) |
-| `webhook.test` | an Owner or Business Developer sent a test ping from the console; delivered to that one endpoint only | `EventsRepository.recordTestEvent` |
+| `webhook.test` | an Owner or Business Developer sent a test ping from the console with their own `message`; delivered to that one endpoint only, tried once, never replayed; one per endpoint every 10 seconds (429 with `Retry-After`) | `EventsRepository.recordTestEvent` |
 
 Voucher lifecycle events carry the voucher as it is right after the change (`VoucherLifecycleEventData`:
 `status` including `ARCHIVED`, `publishStatus`, `createdBy`, `activatedBy`, `updatedAt`). An approval
