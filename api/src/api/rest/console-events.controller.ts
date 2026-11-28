@@ -31,13 +31,7 @@ export class ConsoleEventsController {
   constructor(private readonly events: ConsoleEventStreamService) {}
 
   @Get()
-  @EventStream({
-    description:
-      'Server-Sent Events. Each message: `id` is the event `sequence`, `event` its type, `data` an ' +
-      '`OrganizationStreamEvent` (`@octap/contracts`) as JSON. `stream.*` messages are about the ' +
-      'stream itself. Send `Last-Event-ID` to resume.',
-    resumable: true,
-  })
+  @EventStream()
   async stream(
     @Req() req: StreamRequest,
     @Res() res: StreamResponse,
