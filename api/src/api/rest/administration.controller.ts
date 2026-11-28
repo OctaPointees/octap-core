@@ -2,11 +2,6 @@ import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Query, Req, 
 import { AdministrationService } from '#domain/administration/administration.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
-import type {
-  GovernanceProposalBodyDto,
-  GovernanceRequestListQueryDto,
-  ReviewDecisionBodyDto,
-} from '../dto/console.dto.js';
 @Public()
 @UseGuards(ConsoleAccessGuard)
 @Controller('v1/console/organizations/:organizationId/change-requests')
@@ -17,7 +12,7 @@ export class ConsoleChangeRequestsController {
   propose(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
-    @Body() body: GovernanceProposalBodyDto,
+    @Body() body: Record<string, unknown>,
   ) {
     return this.administration.propose(req.consoleIdentity.user.id, orgId, body, false);
   }
@@ -30,7 +25,7 @@ export class PlatformChangeRequestsController {
   constructor(private readonly administration: AdministrationService) {}
   @Get('change-requests')
   @Header('Cache-Control', 'no-store')
-  list(@Req() req: ConsoleRequest, @Query() query: GovernanceRequestListQueryDto) {
+  list(@Req() req: ConsoleRequest, @Query() query: Record<string, unknown>) {
     return this.administration.list(req.consoleIdentity.user.id, query);
   }
   @Post('organizations/:organizationId/change-requests')
@@ -38,18 +33,18 @@ export class PlatformChangeRequestsController {
   propose(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
-    @Body() body: GovernanceProposalBodyDto,
+    @Body() body: Record<string, unknown>,
   ) {
     return this.administration.propose(req.consoleIdentity.user.id, orgId, body, true);
   }
   @Post('change-requests/:id/approve')
   @Header('Cache-Control', 'no-store')
-  approve(@Req() req: ConsoleRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReviewDecisionBodyDto) {
+  approve(@Req() req: ConsoleRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: unknown }) {
     return this.administration.decide(req.consoleIdentity.user.id, id, true, body?.reason);
   }
   @Post('change-requests/:id/reject')
   @Header('Cache-Control', 'no-store')
-  reject(@Req() req: ConsoleRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReviewDecisionBodyDto) {
+  reject(@Req() req: ConsoleRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: unknown }) {
     return this.administration.decide(req.consoleIdentity.user.id, id, false, body?.reason);
   }
 }
