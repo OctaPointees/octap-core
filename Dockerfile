@@ -28,8 +28,12 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:24-bookworm-slim
 # NO_COLOR: plain log lines, so CloudWatch shows text rather than terminal colour codes.
+# NODE_EXTRA_CA_CERTS: Node also trusts Amazon RDS's CAs, so a DATABASE_URL with sslmode=verify-full
+# checks RDS's certificate and host name (OCT-339, infra/README.md). It changes nothing for a
+# database without TLS, such as local Postgres.
 ENV NODE_ENV=production \
     NO_COLOR=1 \
+    NODE_EXTRA_CA_CERTS=/app/certs/rds-global-bundle.pem \
     API_HOST=0.0.0.0 \
     API_PORT=3000
 WORKDIR /app
@@ -51,6 +55,7 @@ COPY --from=build /app/ts-sdks/packages/node/package.json ts-sdks/packages/node/
 COPY --from=build /app/ts-sdks/packages/node/dist ts-sdks/packages/node/dist
 COPY --from=build /app/ts-sdks/packages/mcp/package.json ts-sdks/packages/mcp/
 COPY --from=build /app/ts-sdks/packages/mcp/dist ts-sdks/packages/mcp/dist
+COPY infra/certs/rds-global-bundle.pem certs/
 COPY docker/postgres-init docker/postgres-init
 COPY scripts/migrate.mjs scripts/
 # The operator tool (docs: infra/README.md), run as a one-off task: it bootstraps the first System Admin.

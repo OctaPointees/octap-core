@@ -48,7 +48,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    ```
 
 2. **`DATABASE_URL`: nothing to do.** Terraform generates the database password and writes the
-   whole URL (with `sslmode=require`: RDS refuses connections without TLS) into the secret. Both
+   whole URL (with `sslmode=verify-full`: see "The database's certificate") into the secret. Both
    are write-only, so the password is never in state. For a new password, bump
    `db_password_version` and apply. If an apply fails halfway, bump `db_password_version` again:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
@@ -155,6 +155,34 @@ It needs the database, so it runs as a one-off task of the API's task definition
    ```
 
    The token passes as an environment override, so it is visible in the task's details and in CloudTrail until it expires; the tool never prints it. The result and the audit records (no token) are in `/octap/staging/api`.
+
+## The database's certificate (OCT-339)
+
+`DATABASE_URL` uses `sslmode=verify-full`: postgres.js connects over TLS and Node checks that RDS's
+certificate is signed by an Amazon RDS CA and names the database's host. A host that can't show
+such a certificate, such as something intercepting traffic inside the VPC, is refused.
+
+Node only trusts its own CA list, so the image adds AWS's RDS CA bundle:
+`infra/certs/rds-global-bundle.pem`, copied to `/app/certs/` and named by `NODE_EXTRA_CA_CERTS`
+(`Dockerfile`). Nothing in Core's code changes, and local Postgres, which has no `sslmode` in its
+URL, still connects without TLS.
+
+**Updating the bundle.** AWS publishes it at
+`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`. It covers every region and every
+CA RDS uses, including the one the instance uses today (`rds-ca-rsa2048-g1`, valid until
+2027-11-28). Replace the file with a fresh download when AWS announces a new CA, or before changing
+the instance's CA, then deploy before switching:
+
+```sh
+curl -fsS https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o infra/certs/rds-global-bundle.pem
+aws rds describe-db-instances --db-instance-identifier octap-staging --query 'DBInstances[0].CACertificateIdentifier'
+```
+
+**Changing the URL** means bumping `db_password_version`: the URL carries the password and both are
+write-only, so the secret only takes a new URL together with a new password. Running tasks keep
+their old connection settings until they restart, so restart the services right after the apply
+(`aws ecs update-service --force-new-deployment` for `api`, `worker` and `org-worker`), or new
+connections fail with the old password.
 
 ## Deploys (OCT-322)
 
