@@ -155,6 +155,17 @@ describe('issuance budget', () => {
       });
     });
 
+    it('keeps one top-up waiting for review at a time', async () => {
+      const first = await propose(5000).expect(201);
+      const second = await propose(700).expect(409);
+      expect(second.body.message).toContain('waiting for review');
+      await decide(first.body.id, 'reject').expect(201);
+      const afterReject = await propose(700).expect(201);
+      await decide(afterReject.body.id).expect(201);
+      await propose(300).expect(201);
+      expect(await topUpOperations()).toMatchObject([{ payload: { amount: 700 } }]);
+    });
+
     it('queues nothing when rejected or when there is no active program', async () => {
       const rejected = await propose(5000).expect(201);
       await decide(rejected.body.id, 'reject').expect(201);

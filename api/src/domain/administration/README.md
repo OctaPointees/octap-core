@@ -49,7 +49,8 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   is stored encrypted in `organization_change_request_secrets`, never in the payload (only its last
   four digits); approval copies the ciphertext into `organization_identity_details`, and either
   decision deletes the row. See `docs/console-google-login.md`.
-- BUDGET_TOP_UP: `{amount}` is a positive whole number of points. Owner-only proposal. The budget only grows.
+- BUDGET_TOP_UP: `{amount}` is a positive whole number of points. Owner-only proposal. Only one can wait for review at a time (409); ask again
+  after the decision. The budget only grows.
   Approval needs an active program and queues one durable command in the same transaction, which the
   worker with `ORG_PROVISION_WORKER_ENABLED=true` executes. An unknown chain outcome becomes UNKNOWN and is
   never retried. A top-up raises how many points may be issued; no money moves.

@@ -204,6 +204,23 @@ export class GovernanceRepository {
       );
     if (open) throw new ConsoleConflictError('This organization already has a program set-up waiting for review');
   }
+  /**
+   * One top-up waits for review at a time, like every other program request, so two can't be
+   * approved by accident. The caller holds the organization row FOR UPDATE.
+   */
+  private async assertNoPendingTopUp(tx: Tx, orgId: string) {
+    const [open] = await tx
+      .select({ id: organizationChangeRequests.id })
+      .from(organizationChangeRequests)
+      .where(
+        and(
+          eq(organizationChangeRequests.organizationId, orgId),
+          eq(organizationChangeRequests.requestType, 'BUDGET_TOP_UP'),
+          eq(organizationChangeRequests.status, 'PENDING'),
+        ),
+      );
+    if (open) throw new ConsoleConflictError('This organization already has a budget top-up waiting for review');
+  }
   /** Queues an approved `PROVISION_PROGRAM` for the worker holding the program admin key. */
   private async queueProvision(
     tx: Tx,
@@ -293,6 +310,7 @@ export class GovernanceRepository {
           ? await this.earnRatePayload(tx, orgId, input.payload.earnBps!)
           : undefined;
       if (input.requestType === 'PROVISION_PROGRAM') await this.provisionPayload(tx, orgId);
+      if (input.requestType === 'BUDGET_TOP_UP') await this.assertNoPendingTopUp(tx, orgId);
       const payload = {
         ...(identity ?? input.payload),
         ...earnRate,
