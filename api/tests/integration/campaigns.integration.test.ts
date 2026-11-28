@@ -357,6 +357,10 @@ describe('campaigns', () => {
         .send({ campaignId: due, items: [voucher('LATE-BATCH')] })
         .expect(409);
 
+      // Activating its vouchers is refused the same way, before any sweep.
+      await act(due, 'vouchers/activate').expect(409);
+      expect(await statusOf(due)).toBe('ACTIVE');
+
       const archived = (await act(due, 'vouchers/archive').expect(201)).body;
       expect(archived.campaign).toMatchObject({ id: due, status: 'ENDED' });
       expect(archived.vouchers.map((v: { code: string }) => v.code)).toEqual(['IN-TIME']);

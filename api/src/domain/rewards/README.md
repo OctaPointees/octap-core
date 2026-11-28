@@ -77,7 +77,10 @@ A campaign whose `endsAt` has passed becomes `ENDED` by itself (OCT-343), with a
 audit row from the system (`reason: 'window_ended'`). `CampaignCloseWorker` sweeps every
 organization at start and every `CAMPAIGN_CLOSE_SWEEP_INTERVAL_MS` (60 s by default), and every
 campaign read (list and detail, console and API key) first closes that organization's due campaigns
-(`CampaignsRepository.closeDueFor`), so no read shows `ACTIVE` or `PAUSED` for one that is over.
+(`CampaignsRepository.closeDueFor`), unless another transaction holds the row (an earn's share
+lock, an Owner's transition): then the read can still return `ACTIVE`, with `earnBoostLive: false`,
+and the next read or sweep closes it. Anything that acts on a campaign (an earn, a new voucher,
+activating its vouchers) checks `endsAt` itself, so none of them relies on the close having run.
 Both skip rows another transaction holds and repeat the status condition in the update, like voucher
 expiry. An earn checks `endsAt` itself, so it never waits on either. A `DRAFT` past its window stays
 `DRAFT`: it can't be activated, only archived. Pausing a campaign whose window is over is refused.

@@ -1428,12 +1428,14 @@ export class RewardsRepository {
   ): Promise<VoucherBatchActionRow[]> {
     return withTenant(db, organizationId, async (tx) => {
       const [campaign] = await tx
-        .select({ status: campaigns.status })
+        .select({ status: campaigns.status, endsAt: campaigns.endsAt })
         .from(campaigns)
         .where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.id, campaignId)))
         .for('share');
       if (!campaign) throw notFound('Campaign not found');
-      if (refuseClosed && (campaign.status === 'ENDED' || campaign.status === 'ARCHIVED')) throw conflict(refuseClosed);
+      // A window that is over counts as closed even before the sweep or a read ends it (OCT-343).
+      const closed = campaign.status === 'ENDED' || campaign.status === 'ARCHIVED' || campaign.endsAt < new Date();
+      if (refuseClosed && closed) throw conflict(refuseClosed);
       return this.eachVoucherWhere(tx, organizationId, eq(vouchers.campaignId, campaignId), act);
     });
   }
