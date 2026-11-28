@@ -296,7 +296,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     expect([200, 204]).toContain((await confirmed('delete', `${org}/api-credentials/${credential.id}`, {})).status);
     expect((await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/disable`, {})).status).toBe(201);
     expect((await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/enable`, {})).status).toBe(201);
-    const tested = await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/test`, {});
+    const tested = await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/test`, { message: 'Till 2' });
     expect(tested.body).toMatchObject({ eventType: 'webhook.test', status: 'PENDING' });
 
     const imported = await confirmed('post', `${org}/voucher-batches`, { name: 'Tet', items: [reward] });

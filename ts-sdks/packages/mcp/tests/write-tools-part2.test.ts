@@ -286,12 +286,18 @@ describe('MCP write tools, part 2 (OCT-314)', () => {
     expect(await prepared(mcp, writes, 'enable_webhook_endpoint', { endpointId: ENDPOINT })).toMatchObject({
       path: `${ORG}/webhooks/endpoints/${ENDPOINT}/enable`,
     });
-    expect(await prepared(mcp, writes, 'send_test_webhook', { endpointId: ENDPOINT })).toMatchObject({
+    expect(
+      await prepared(mcp, writes, 'send_test_webhook', { endpointId: ENDPOINT, message: 'Testing the till' }),
+    ).toMatchObject({
       method: 'POST',
       path: `${ORG}/webhooks/endpoints/${ENDPOINT}/test`,
+      body: { message: 'Testing the till' },
       summary:
-        'Send a webhook.test event to https://hooks.example/octap. Check list_webhook_deliveries for the result.',
+        'Send a webhook.test event to https://hooks.example/octap with the message "Testing the till". Check ' +
+        'list_webhook_deliveries for the result.',
     });
+    // Core requires the message (#110), so the tool does too.
+    expect((await prepared(mcp, writes, 'send_test_webhook', { endpointId: ENDPOINT })).error).toBeDefined();
     expect(await prepared(mcp, writes, 'replay_webhook_delivery', { deliveryId: DELIVERY })).toMatchObject({
       path: `${ORG}/webhooks/deliveries/${DELIVERY}/replay`,
       summary: expect.stringContaining('credits.earned event'),

@@ -960,17 +960,30 @@ export function registerWriteTools(
 
   prepare(
     'send_test_webhook',
-    'Send a webhook.test event to one endpoint through the normal signed delivery, to check the receiver ' +
-      'works. Nothing else changes.',
-    z.object({ endpointId: z.string().uuid().describe('From list_webhook_endpoints') }).strict(),
+    'Send a webhook.test event carrying a message to one endpoint, through the normal signed delivery, to ' +
+      'check the receiver works. It is tried once, and Core limits how often one endpoint can be tested. ' +
+      'Nothing else changes.',
+    z
+      .object({
+        endpointId: z.string().uuid().describe('From list_webhook_endpoints'),
+        message: z
+          .string()
+          .trim()
+          .min(1)
+          .max(500)
+          .describe('What the receiver gets in the event, e.g. "Testing the new till"'),
+      })
+      .strict(),
     async (args, signal) => {
       const endpoint = (await core.consoleWebhookEndpoints!({ signal })).find((item) => item.id === args.endpointId);
       if (!endpoint) throw new WriteInputError('No webhook endpoint with this id. Use list_webhook_endpoints.');
       return {
         method: 'POST',
         path: core.organizationPath(`/webhooks/endpoints/${encodeURIComponent(args.endpointId)}/test`),
-        body: {},
-        summary: `Send a webhook.test event to ${withoutQuery(endpoint.url)}. Check list_webhook_deliveries for the result.`,
+        body: { message: args.message },
+        summary:
+          `Send a webhook.test event to ${withoutQuery(endpoint.url)} with the message "${args.message}". Check ` +
+          'list_webhook_deliveries for the result.',
       };
     },
     ['consoleWebhookEndpoints'],

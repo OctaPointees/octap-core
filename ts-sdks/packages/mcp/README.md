@@ -205,7 +205,7 @@ records it in the audit log as the user, like a change from the Console.
 | `update_organization_display` | Display name or logo (legal details go through the System Admin) | ✅ | — |
 | `enable_webhook_endpoint`, `disable_webhook_endpoint` | Start or stop sending events to an endpoint; registering one or rotating its secret is never offered | ✅ | — |
 | `replay_webhook_delivery` | Send a failed delivery again | ✅ | ✅ |
-| `send_test_webhook` | A `webhook.test` event to one endpoint | ✅ | ✅ |
+| `send_test_webhook` | A `webhook.test` event with your message to one endpoint, tried once | ✅ | ✅ |
 | `confirm_change` | Makes a prepared change (the only tool that writes) | ✅ | ✅ |
 
 The prepare tools are annotated `readOnlyHint: true` (they change nothing); `confirm_change` is
