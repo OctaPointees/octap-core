@@ -19,7 +19,7 @@ import type {
   EarnPointsResponse,
   IssuanceBudgetDto,
   CreditBalanceSnapshot,
-  LoyaltyTransactionPage,
+  LoyaltyTransactionDto,
   ReverseTransactionResponse,
   ReservePosRedemptionResponse,
   FinalizePosRedemptionResponse,
@@ -111,8 +111,7 @@ export class CreditsController {
     @Tenant() tenant: TenantContext,
     @Param('memberId') memberId: string,
     @Query('limit') limit?: string,
-    @Query('cursor') cursor?: string,
-  ): Promise<LoyaltyTransactionPage> {
-    return this.creditsService.listTransactions(tenant.organizationId, memberId, { limit, cursor });
+  ): Promise<LoyaltyTransactionDto[]> {
+    return this.creditsService.listTransactions(tenant.organizationId, memberId, limit ? Number(limit) : 50);
   }
 }

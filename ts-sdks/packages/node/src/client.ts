@@ -4,7 +4,7 @@ import type {
   EarnPointsResponse,
   IssuanceBudgetDto,
   CreditBalanceSnapshot,
-  LoyaltyTransactionPage,
+  LoyaltyTransactionDto,
   CreateVoucherRequest,
   UpdateVoucherRequest,
   VoucherDto,
@@ -233,19 +233,18 @@ export class OctaPointClient {
   }
 
   /**
-   * One page of a member's loyalty transactions, newest first. `limit` 1–100 (default 25). Pass the
-   * returned `nextCursor` as `cursor` for the next page; it is `null` on the last page.
+   * List loyalty transactions for a member.
    */
   async listTransactions(
     memberId: string,
-    options?: RequestOptions & { limit?: number; cursor?: string },
-  ): Promise<LoyaltyTransactionPage> {
-    return this.request<LoyaltyTransactionPage>(
+    options?: RequestOptions & { limit?: number },
+  ): Promise<LoyaltyTransactionDto[]> {
+    return this.request<LoyaltyTransactionDto[]>(
       `/v1/credits/members/${encodeURIComponent(memberId)}/transactions`,
       'GET',
       undefined,
       options,
-      { limit: options?.limit, cursor: options?.cursor },
+      { limit: options?.limit },
     );
   }
 
