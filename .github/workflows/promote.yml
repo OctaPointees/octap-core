@@ -1,0 +1,100 @@
+# Promotes dev to main by fast-forward, so main's history is exactly dev's up to that point.
+#
+# Releasing is opening a PR from dev into main and getting it approved by someone with write access
+# who didn't open it. This workflow then checks that the PR's head is still dev's latest commit,
+# that the required checks passed on it, and that main is behind it, and moves main there. GitHub
+# then marks the PR merged by itself. Don't press the merge button: squash or rebase would give
+# main new commits that dev doesn't have.
+#
+# The push uses a GitHub App token, because the main ruleset only lets that App past "changes must
+# go through a pull request". Needs PROMOTE_APP_ID (variable) and PROMOTE_APP_PRIVATE_KEY (secret).
+name: Promote dev to main
+on:
+  pull_request_review:
+    types: [submitted]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The approved dev → main PR to promote
+        required: true
+
+concurrency:
+  group: promote-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The checks a promoted commit must have passed (their names on the commit), one per line.
+  REQUIRED_CHECKS: |
+    typescript
+    image
+    terraform
+
+jobs:
+  promote:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.review.state == 'approved' &&
+       github.event.pull_request.base.ref == 'main' &&
+       github.event.pull_request.head.ref == 'dev' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.PROMOTE_APP_ID }}
+          private-key: ${{ secrets.PROMOTE_APP_PRIVATE_KEY }}
+      - name: Check the PR
+        id: check
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          [ "$(jq -r .state <<<"$pr")" = open ] || { echo "::error::PR #$PR isn't open."; exit 1; }
+          [ "$(jq -r .base.ref <<<"$pr")" = main ] && [ "$(jq -r .head.ref <<<"$pr")" = dev ] \
+            || { echo "::error::PR #$PR isn't dev → main."; exit 1; }
+          head=$(jq -r .head.sha <<<"$pr"); author=$(jq -r .user.login <<<"$pr")
+
+          dev=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)
+          [ "$head" = "$dev" ] || { echo "::error::dev moved since the PR was approved. Re-approve to promote $dev."; exit 1; }
+
+          # An approval counts only from someone with write access who isn't the PR's author, and
+          # only on the commit being promoted.
+          approved=""
+          for reviewer in $(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --paginate \
+              --jq ".[] | select(.state == \"APPROVED\" and .commit_id == \"$head\") | .user.login" | sort -u); do
+            [ "$reviewer" = "$author" ] && continue
+            permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$reviewer/permission" --jq .permission)
+            case "$permission" in admin | maintain | write) approved="$reviewer" ;; esac
+          done
+          [ -n "$approved" ] || { echo "::error::No approval on $head from someone with write access other than $author."; exit 1; }
+
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" --paginate --jq '.check_runs[]')
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            conclusion=$(jq -rs --arg n "$name" '[.[] | select(.name == $n)] | sort_by(.completed_at) | last | .conclusion // "missing"' <<<"$runs")
+            [ "$conclusion" = success ] || { echo "::error::Check \"$name\" on $head is $conclusion."; exit 1; }
+          done <<<"$REQUIRED_CHECKS"
+
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "Promoting $head (PR #$PR, approved by $approved)."
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+      - name: Fast-forward main
+        env:
+          HEAD_SHA: ${{ steps.check.outputs.head }}
+        run: |
+          set -euo pipefail
+          git fetch origin dev
+          git merge-base --is-ancestor origin/main "$HEAD_SHA" \
+            || { echo "::error::main has commits that dev doesn't, so it can't be fast-forwarded. Bring them into dev first."; exit 1; }
+          git push origin "$HEAD_SHA:refs/heads/main"
+          echo "main is now $HEAD_SHA." >> "$GITHUB_STEP_SUMMARY"
