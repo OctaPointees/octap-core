@@ -94,11 +94,6 @@ batch ones: one loop (`RewardsRepository.eachVoucherWhere`) over the campaign's 
 the batch's, with the same rules per voucher. Console only: `ConsoleCampaignsService`,
 `api/rest/console-campaigns.controller.ts`.
 
-None of a campaign's vouchers goes live once the campaign is `ENDED`, `ARCHIVED` or over
-(`RewardsRepository.refuseClosedCampaign`): activating one alone or in a batch, submitting it for
-approval and approving it are a 409, as the campaign's own `vouchers/activate` is. A voucher already
-published keeps its own dates, so pausing and resuming it are unchanged.
-
 ## What lives where
 
 | What | Source of truth | PostgreSQL's part |

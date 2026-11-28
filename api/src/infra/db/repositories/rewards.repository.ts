@@ -221,10 +221,6 @@ const neverPublished = (voucher: Voucher): boolean =>
   (voucher.status === 'DRAFT' || voucher.status === 'PAUSED') &&
   (voucher.publishStatus === 'NOT_PUBLISHED' || voucher.publishStatus === 'FAILED');
 
-/** ENDED, ARCHIVED, or over before the sweep or a read has ended it (OCT-343). */
-const campaignClosed = (campaign: { status: string; endsAt: Date }) =>
-  campaign.status === 'ENDED' || campaign.status === 'ARCHIVED' || campaign.endsAt < new Date();
-
 /**
  * Every method runs under the voucher's organization's RLS context (`withTenant`), so Postgres itself
  * hides other organizations' vouchers and the vouchers members hold. Methods that start from an id
@@ -517,7 +513,6 @@ export class RewardsRepository {
           changes: { fields: edited },
         });
       if (requestedStatus === 'ACTIVE' && !onChain) {
-        await this.refuseClosedCampaign(tx, organizationId, current);
         const activation = await this.activation(tx, organizationId, actor);
         // While approval is required, an Owner's activation is the approval of whatever the draft holds,
         // so it must be the draft they reviewed: a Business Developer may have edited it since.
@@ -575,7 +570,6 @@ export class RewardsRepository {
       if (expiresTooSoon(current)) throw invalid('A voucher must stay valid for at least 24 hours to be activated');
       if (!(await this.approvalRequired(tx, organizationId)))
         throw conflict('This organization does not require approval: activate the voucher instead');
-      await this.refuseClosedCampaign(tx, organizationId, current);
       return this.queueApproval(tx, current, { role: 'DEVELOPER', userId });
     });
   }
@@ -627,7 +621,6 @@ export class RewardsRepository {
         // Nothing edits a voucher while it waits, so this only guards against a path that would.
         if (pending.snapshot && canonicalJson(pending.snapshot) !== canonicalJson(approvalSnapshot(current)))
           throw conflict('The voucher changed after it was submitted; reject it, or have it submitted again');
-        await this.refuseClosedCampaign(tx, organizationId, current);
       }
       await tx
         .update(voucherApprovalRequests)
@@ -1441,7 +1434,8 @@ export class RewardsRepository {
         .for('share');
       if (!campaign) throw notFound('Campaign not found');
       // A window that is over counts as closed even before the sweep or a read ends it (OCT-343).
-      if (refuseClosed && campaignClosed(campaign)) throw conflict(refuseClosed);
+      const closed = campaign.status === 'ENDED' || campaign.status === 'ARCHIVED' || campaign.endsAt < new Date();
+      if (refuseClosed && closed) throw conflict(refuseClosed);
       return this.eachVoucherWhere(tx, organizationId, eq(vouchers.campaignId, campaignId), act);
     });
   }
@@ -1480,7 +1474,6 @@ export class RewardsRepository {
       if (expiresTooSoon(current)) throw invalid('A voucher must stay valid for at least 24 hours to be activated');
       if (current.totalSupply !== null && current.claimedCount >= current.totalSupply)
         throw conflict('An exhausted voucher cannot be activated');
-      await this.refuseClosedCampaign(tx, organizationId, current);
       // Like `activation`, but a Business Developer is queued, not refused: a batch's activation is
       // its submission when approval is required (OCT-59).
       const queue = actor.role !== 'OWNER' && required;
@@ -1683,24 +1676,6 @@ export class RewardsRepository {
     // Over but not closed yet by the sweep or a read (OCT-343): it is ended all the same.
     if (campaign.endsAt < new Date())
       throw conflict(`This campaign ended at ${campaign.endsAt.toISOString()} and takes no new vouchers`);
-  }
-
-  /**
-   * A campaign's voucher goes live only while the campaign is open: activating, submitting or
-   * approving one whose campaign is ENDED or ARCHIVED, or whose window is over, is a 409, as
-   * `activateCampaignVouchers` refuses the whole campaign. The campaign row is locked FOR SHARE, so it
-   * cannot close until the voucher is queued. A published voucher keeps its own dates: resuming one is
-   * not refused here.
-   */
-  private async refuseClosedCampaign(tx: DrizzleDb, organizationId: string, voucher: Voucher) {
-    if (!voucher.campaignId) return;
-    const [campaign] = await tx
-      .select({ status: campaigns.status, endsAt: campaigns.endsAt })
-      .from(campaigns)
-      .where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.id, voucher.campaignId)))
-      .for('share');
-    if (campaign && campaignClosed(campaign))
-      throw conflict("This voucher's campaign is closed, so the voucher can no longer be activated");
   }
 
   private async lockBatch(tx: DrizzleDb, organizationId: string, batchId: string): Promise<VoucherBatch> {
