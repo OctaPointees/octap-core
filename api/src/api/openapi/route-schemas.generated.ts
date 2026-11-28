@@ -1278,6 +1278,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "memberId": {
         "type": "string"
+      },
+      "from": {
+        "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+        "type": "string"
+      },
+      "to": {
+        "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
+        "type": "string"
       }
     }
   },
@@ -3521,6 +3529,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "memberId": {
         "type": "string"
+      },
+      "from": {
+        "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+        "type": "string"
+      },
+      "to": {
+        "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
+        "type": "string"
       }
     }
   },
@@ -3654,6 +3670,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
         "type": "string"
       }
     }
@@ -4541,6 +4563,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "number"
       },
       "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "description": "Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z.",
+        "type": "string"
+      },
+      "to": {
+        "description": "Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z.",
         "type": "string"
       }
     }

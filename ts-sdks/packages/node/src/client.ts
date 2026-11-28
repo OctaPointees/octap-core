@@ -226,8 +226,9 @@ export class OctaPointClient {
   /**
    * Your organization's points history, newest first: every member's earns, redemptions and
    * reversals, each confirmed one with its Sui `blockchainDigest` and `confirmedAt`, so you can link
-   * a customer to the public proof. Filter by `type`, `status` or `memberId`; pass `nextCursor` back
-   * as `cursor` for the next page. A cursor stays valid when its row's status changes.
+   * a customer to the public proof. Filter by `type`, `status` or `memberId`, and by a time window
+   * with `from` (included) and `to` (excluded); pass `nextCursor` back as `cursor` for the next page.
+   * A cursor stays valid when its row's status changes.
    */
   async listOrganizationTransactions(
     query: OrganizationTransactionQuery = {},
@@ -239,6 +240,8 @@ export class OctaPointClient {
       type: query.type,
       status: query.status,
       memberId: query.memberId,
+      from: query.from,
+      to: query.to,
     });
   }
 
@@ -306,18 +309,19 @@ export class OctaPointClient {
 
   /**
    * One page of a member's loyalty transactions, newest first. `limit` 1–100 (default 25). Pass the
-   * returned `nextCursor` as `cursor` for the next page; it is `null` on the last page.
+   * returned `nextCursor` as `cursor` for the next page; it is `null` on the last page. `from`
+   * (included) and `to` (excluded), ISO 8601 date-times with an offset or Z, keep a time window.
    */
   async listTransactions(
     memberId: string,
-    options?: RequestOptions & { limit?: number; cursor?: string },
+    options?: RequestOptions & { limit?: number; cursor?: string; from?: string; to?: string },
   ): Promise<LoyaltyTransactionPage> {
     return this.request<LoyaltyTransactionPage>(
       `/v1/credits/members/${encodeURIComponent(memberId)}/transactions`,
       'GET',
       undefined,
       options,
-      { limit: options?.limit, cursor: options?.cursor },
+      { limit: options?.limit, cursor: options?.cursor, from: options?.from, to: options?.to },
     );
   }
 

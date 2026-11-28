@@ -27,6 +27,7 @@ import { pointsForPurchase } from '../credits/earn.service.js';
 import { campaignBoost } from '../credits/campaign-boost.js';
 import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import { assertValidReserveRequest } from '../credits/pos-redemption.service.js';
+import { parseTransactionRange } from '../credits/transaction-range.js';
 import { mapMemberEligibilityError } from '../credits/member-eligibility-error.js';
 
 /** A digest the sandbox issued. Finalize routes on it, since a finalize carries no key. */
@@ -151,15 +152,16 @@ export class SandboxCreditsService {
   async listTransactions(
     organizationId: string,
     organizationEndUserId: string,
-    query: { limit?: unknown; cursor?: unknown } = {},
+    query: { limit?: unknown; cursor?: unknown; from?: unknown; to?: unknown } = {},
   ): Promise<LoyaltyTransactionPage> {
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
     const cursor = query.cursor === undefined || query.cursor === '' ? undefined : query.cursor;
     if (cursor !== undefined && (typeof cursor !== 'string' || !UUID_PATTERN.test(cursor)))
       throw new BadRequestException('Invalid cursor');
+    const range = parseTransactionRange(query);
     await this.assertMember(organizationId, organizationEndUserId);
-    const page = await this.sandbox.listByMember(organizationId, organizationEndUserId, limit, cursor);
+    const page = await this.sandbox.listByMember(organizationId, organizationEndUserId, limit, cursor, range);
     if (!page) throw new BadRequestException('Invalid cursor');
     return { items: page.rows.map(toTransactionDto), nextCursor: page.nextCursor };
   }

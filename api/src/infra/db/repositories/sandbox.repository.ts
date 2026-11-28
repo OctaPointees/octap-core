@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, lt, sql, gte } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { sandboxCreditBalances, sandboxLoyaltyTransactions } from '../schema/sandbox.schema.js';
 import { withTenant } from '../rls.js';
@@ -224,9 +224,16 @@ export class SandboxRepository {
 
   /**
    * Newest first; `null` when `cursor` is not one of this member's sandbox transactions. Releases
-   * abandoned holds first, as `balance` does, so history and balance agree.
+   * abandoned holds first, as `balance` does, so history and balance agree. `range` keeps the rows
+   * created from `range.from` (included) to `range.to` (excluded).
    */
-  async listByMember(organizationId: string, organizationEndUserId: string, limit: number, cursor?: string) {
+  async listByMember(
+    organizationId: string,
+    organizationEndUserId: string,
+    limit: number,
+    cursor?: string,
+    range: { from?: Date; to?: Date } = {},
+  ) {
     return withTenant(this.db, organizationId, async (tx) => {
       await this.releaseAbandoned(tx, organizationEndUserId);
       const ofMember = and(
@@ -246,6 +253,8 @@ export class SandboxRepository {
         .where(
           and(
             ofMember,
+            range.from ? gte(sandboxLoyaltyTransactions.createdAt, range.from) : undefined,
+            range.to ? lt(sandboxLoyaltyTransactions.createdAt, range.to) : undefined,
             cursor
               ? sql`(${sandboxLoyaltyTransactions.createdAt}, ${sandboxLoyaltyTransactions.id}) < (select a.created_at, a.id from ${sandboxLoyaltyTransactions} a where a.id = ${cursor})`
               : undefined,
