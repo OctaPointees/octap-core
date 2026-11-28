@@ -181,8 +181,49 @@ aws rds describe-db-instances --db-instance-identifier octap-staging --query 'DB
 **Changing the URL** means bumping `db_password_version`: the URL carries the password and both are
 write-only, so the secret only takes a new URL together with a new password. Running tasks keep
 their old connection settings until they restart, so restart the services right after the apply
-(`aws ecs update-service --force-new-deployment` for `api`, `worker` and `org-worker`), or new
+(`aws ecs update-service --force-new-deployment` for `api`, `worker` and `org-worker`; `mcp` has no database), or new
 connections fail with the old password.
+
+## The MCP server at mcp.octap.biz (OCT-307)
+
+`octap-mcp serve-http` runs as the `mcp` service, behind the API's load balancer: requests for
+`mcp.octap.biz` go to it (a host rule and its own certificate, `staging/mcp.tf`), everything else to
+the API. It stores nothing and has no secrets: each request carries a console user's MCP token,
+which it checks with Core, and it calls Core as that user. Anyone with a console account connects
+with:
+
+```sh
+claude mcp add --transport http octap https://mcp.octap.biz/mcp
+```
+
+Sign-in happens on Core, which needs two settings:
+
+- `MCP_OAUTH_ISSUER_URL`, `https://api.octap.biz`: set by Terraform (`staging/api.tf`).
+- `MCP_OAUTH_SIGNING_KEY`, 32 random bytes in base64, a new one, never a local one. It signs MCP
+  client registrations, so changing it makes every connected client register again. Generate and
+  store it in one go, so it's never printed or saved anywhere else:
+
+  ```sh
+  aws secretsmanager put-secret-value --secret-id octap-staging/MCP_OAUTH_SIGNING_KEY \
+    --secret-string "$(openssl rand -base64 32)"
+  ```
+
+  Then add `MCP_OAUTH_SIGNING_KEY` to `api_feature_secrets` and apply.
+
+The server reads Core's sign-in metadata when it starts and exits if Core doesn't publish it yet, so
+the first time, Core goes first: apply the API with the key (`-target=aws_ecs_service.api`), then
+everything.
+
+The server refuses a request whose `Host` isn't `mcp.octap.biz` (403 `invalid_host`, a guard
+against DNS rebinding). The load balancer's health checks carry the task's IP as `Host`, so their
+403 is what "healthy" means here.
+
+Check it:
+
+```sh
+curl -s https://mcp.octap.biz/.well-known/oauth-protected-resource/mcp   # points at api.octap.biz
+curl -si -X POST https://mcp.octap.biz/mcp | head -5                     # 401 with WWW-Authenticate
+```
 
 ## Deploys (OCT-322)
 
@@ -192,13 +233,13 @@ approved `dev` → `main` PR, which `.github/workflows/promote.yml` fast-forward
 is never used). So releasing to staging is approving that PR. The job assumes `octap-staging-deploy` through
 GitHub's OIDC; the role trusts only `repo:OctaPointees/octap-core:ref:refs/heads/main`
 (`deploy_branch`), so no AWS keys are stored in GitHub. It can push to ECR, run the migrate task,
-roll out the three services and write the deployed tag, nothing else (`staging/deploy.tf`).
+roll out the four services and write the deployed tag, nothing else (`staging/deploy.tf`).
 
 The job builds the image, tags it with the commit's short SHA and pushes it, then runs
 `infra/deploy.sh`:
 
 1. **Migrations**, as a one-off task. If they fail, it stops and nothing else changes.
-2. **`api`, `worker`, `org-worker`** each get a copy of their current task definition with the new
+2. **`api`, `mcp`, `worker`, `org-worker`** each get a copy of their current task definition with the new
    image. ECS's circuit breaker rolls back a service whose new tasks don't turn healthy, and the job
    fails. A service that did roll out stays on the new version; the next deploy (or an `apply`)
    brings them together again.

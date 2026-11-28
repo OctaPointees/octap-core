@@ -8,8 +8,8 @@ locals {
   github_oidc_host  = "token.actions.githubusercontent.com"
   # The tag every task definition here runs: the one the last deploy wrote (below).
   image = "${aws_ecr_repository.core.repository_url}:${aws_ssm_parameter.image_tag.insecure_value}"
-  # The services a deploy rolls out. The mcp service joins in OCT-307.
-  deployed_services = concat([aws_ecs_service.api.name], [for s in aws_ecs_service.worker : s.name])
+  # The services a deploy rolls out.
+  deployed_services = concat([aws_ecs_service.api.name, aws_ecs_service.mcp.name], [for s in aws_ecs_service.worker : s.name])
 }
 
 # The image tag that's deployed. The pipeline writes it after a deploy succeeds, and Terraform reads

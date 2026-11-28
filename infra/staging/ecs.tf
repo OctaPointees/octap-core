@@ -1,5 +1,5 @@
-# The ECS cluster and the one-off migration task (OCT-319). The api service (api.tf, OCT-320)
-# and the workers (workers.tf, OCT-321) run here; the mcp service joins in OCT-307.
+# The ECS cluster and the one-off migration task (OCT-319). The api service (api.tf, OCT-320), the
+# workers (workers.tf, OCT-321) and the MCP server (mcp.tf, OCT-307) run here.
 
 resource "aws_ecs_cluster" "core" {
   name = var.name
