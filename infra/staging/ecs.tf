@@ -58,7 +58,7 @@ resource "aws_ecs_task_definition" "migrate" {
 
   container_definitions = jsonencode([{
     name      = "migrate"
-    image     = "${aws_ecr_repository.core.repository_url}:${var.image_tag}"
+    image     = local.image
     essential = true
     command   = ["node", "scripts/migrate.mjs"]
     secrets = [{

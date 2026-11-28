@@ -37,8 +37,9 @@ Postgres (RDS) and Redis (ElastiCache) have no public address; only tasks in the
 group reach them. Terraform creates the secrets in `terraform output secret_names`. Values other
 than `DATABASE_URL` are set by hand, never in a file in this repo:
 
-1. **An image in ECR.** Until the deploy pipeline exists (OCT-322), push one by hand, tagged with
-   its commit SHA, and put that SHA in `terraform.tfvars` as `image_tag`:
+1. **An image in ECR.** On a new environment, before the first deploy (see "Deploys"), push one by
+   hand, tagged with its commit SHA, and put that SHA in `terraform.tfvars` as `image_tag`. It only
+   seeds the deployed tag; after that, deploys set it:
 
    ```sh
    REPO=$(terraform output -raw ecr_repository_url); TAG=$(git rev-parse --short HEAD)
@@ -106,8 +107,8 @@ Terraform, DNS only: Cloudflare's proxy would cut a stream at 100 seconds.
 4. **Google sign-in.** Add `https://api.octap.biz` to the OAuth client's Authorized JavaScript
    origins (Google Cloud console). Terraform doesn't manage the client.
 
-Check it: `curl https://api.octap.biz/health` returns 200. A new `image_tag` rolls the service out;
-one that never turns healthy is rolled back by ECS.
+Check it: `curl https://api.octap.biz/health` returns 200. A deploy rolls the service out; a
+version that never turns healthy is rolled back by ECS.
 
 ## The workers (OCT-321)
 
@@ -155,9 +156,44 @@ It needs the database, so it runs as a one-off task of the API's task definition
 
    The token passes as an environment override, so it is visible in the task's details and in CloudTrail until it expires; the tool never prints it. The result and the audit records (no token) are in `/octap/staging/api`.
 
+## Deploys (OCT-322)
+
+A push to `main` deploys that commit, once every check in `.github/workflows/check.yml` passes (its
+`deploy` job). A push to `dev` or a PR doesn't. The job assumes `octap-staging-deploy` through
+GitHub's OIDC; the role trusts only `repo:OctaPointees/octap-core:ref:refs/heads/main`
+(`deploy_branch`), so no AWS keys are stored in GitHub. It can push to ECR, run the migrate task,
+roll out the three services and write the deployed tag, nothing else (`staging/deploy.tf`).
+
+The job builds the image, tags it with the commit's short SHA and pushes it, then runs
+`infra/deploy.sh`:
+
+1. **Migrations**, as a one-off task. If they fail, it stops and nothing else changes.
+2. **`api`, `worker`, `org-worker`** each get a copy of their current task definition with the new
+   image. ECS's circuit breaker rolls back a service whose new tasks don't turn healthy, and the job
+   fails. A service that did roll out stays on the new version; the next deploy (or an `apply`)
+   brings them together again.
+3. **The deployed tag**, `/octap-staging/image-tag` in SSM, is written last, only if all three
+   rolled out. Terraform reads its images from it, so an `apply` after a deploy keeps that image.
+   An `apply` does register one more revision of each task definition and restarts the services
+   once, because the revision it knows about is older than the deploy's.
+
+Deploys run one at a time. Migrations run before the new code, so the previous version must keep
+working on the new schema (add, don't rename or drop, in one step).
+
+**Rolling back** is deploying an older commit: re-run that commit's `deploy` job in GitHub Actions.
+Its image is still in ECR (the last 20 are kept), so it isn't rebuilt. Migrations aren't undone.
+
+**Plans on PRs.** A PR that touches `infra/` gets a `terraform plan` of `staging/`
+(`.github/workflows/infra-plan.yml`), with the read-only `octap-staging-plan` role. Since the
+repository is public, its comment lists only the resources and actions, never the plan itself. It
+needs a Cloudflare token with Zone Read and DNS Read (secret `CLOUDFLARE_API_TOKEN_READ`) and the
+`terraform.tfvars` values (secret `TF_VAR_BUDGET_ALERT_EMAILS`; variables
+`TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, both JSON where they're lists).
+Without them it skips.
+
 ## Rules
 
-- `apply` is always run by hand, after reading the plan. Nothing applies automatically.
+- `apply` is always run by hand, after reading the plan. Deploys only change images (above).
 - No secrets in these files, in `terraform.tfvars` or in outputs. Secret values go into Secrets
   Manager by hand (OCT-319); Terraform only writes generated ones, write-only.
 - Commit `.terraform.lock.hcl`; never commit state, plans or `terraform.tfvars`.

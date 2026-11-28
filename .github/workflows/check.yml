@@ -103,7 +103,7 @@ jobs:
           exit 1
 
   # infra/ (OCT-316): formatting and a validate of each root module, without AWS credentials or a
-  # backend. `plan` against the real account comes with the deploy pipeline (OCT-322).
+  # backend. PRs that touch infra/ are also planned against the account (infra-plan.yml).
   terraform:
     runs-on: ubuntu-latest
     steps:
@@ -118,3 +118,48 @@ jobs:
             terraform -chdir=$dir init -backend=false -input=false
             terraform -chdir=$dir validate
           done
+
+  # Deploys a push to main to staging (OCT-322), once every check above has passed. The role trusts
+  # only this repository's main branch (infra/staging/deploy.tf): no AWS keys are stored here.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [typescript, image, terraform]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    # One deploy at a time. A newer push waits for the running one; one still waiting is replaced.
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ap-southeast-2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image tag
+        run: echo "IMAGE_TAG=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::967307910342:role/octap-staging-deploy
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      # Tags never move (ECR is immutable), so a re-run of this deploy reuses the image it pushed.
+      - name: Is the image in ECR already?
+        id: pushed
+        run: |
+          if aws ecr describe-images --repository-name octap-core --image-ids "imageTag=$IMAGE_TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.pushed.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: steps.pushed.outputs.exists != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: ${{ steps.ecr.outputs.registry }}/octap-core:${{ env.IMAGE_TAG }}
+          push: true
+          provenance: false
+          cache-from: type=gha
+      - name: Migrate and roll out
+        run: infra/deploy.sh

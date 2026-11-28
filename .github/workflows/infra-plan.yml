@@ -1,0 +1,97 @@
+# `terraform plan` of infra/staging for a PR that touches infra/ (OCT-322). It runs with a read-only
+# role (infra/staging/deploy.tf) and comments what would change. `apply` stays manual.
+#
+# The repository is public, so the comment lists only the resources and actions, which the code in
+# the PR already shows. The full plan stays out of the logs as well.
+#
+# Needs, in the repository's Actions settings:
+#   secret   CLOUDFLARE_API_TOKEN_READ   a Cloudflare token with Zone:Read and DNS:Read on octap.biz
+#   secret   TF_VAR_BUDGET_ALERT_EMAILS  the budget_alert_emails list, as JSON
+#   variable TF_VAR_CONSOLE_GOOGLE_CLIENT_ID, TF_VAR_API_FEATURE_SECRETS (JSON list)
+# Without the secrets, the job says so and skips.
+name: Infra plan
+on:
+  pull_request:
+    paths: [infra/**, .github/workflows/infra-plan.yml]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    # A fork's PR gets no OIDC token, and the role trusts only this repository.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      AWS_REGION: ap-southeast-2
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_READ }}
+      TF_VAR_budget_alert_emails: ${{ secrets.TF_VAR_BUDGET_ALERT_EMAILS }}
+      TF_VAR_console_google_client_id: ${{ vars.TF_VAR_CONSOLE_GOOGLE_CLIENT_ID }}
+      TF_VAR_api_feature_secrets: ${{ vars.TF_VAR_API_FEATURE_SECRETS || '[]' }}
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - name: Settings present?
+        id: ready
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$TF_VAR_budget_alert_emails" ] || [ -z "$TF_VAR_console_google_client_id" ]; then
+            echo "::notice::Skipping the plan: CLOUDFLARE_API_TOKEN_READ, TF_VAR_BUDGET_ALERT_EMAILS or TF_VAR_CONSOLE_GOOGLE_CLIENT_ID isn't set (see infra-plan.yml)."
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v4
+      - if: steps.ready.outputs.ok == 'true'
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.8
+          terraform_wrapper: false
+      - if: steps.ready.outputs.ok == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::967307910342:role/octap-staging-plan
+          aws-region: ${{ env.AWS_REGION }}
+      - if: steps.ready.outputs.ok == 'true'
+        name: Plan
+        working-directory: infra/staging
+        run: |
+          terraform init -input=false -lockfile=readonly >/dev/null
+          set +e
+          terraform plan -input=false -lock=false -no-color -detailed-exitcode -out=pr.tfplan >plan.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" = 1 ]; then
+            # The error, without the plan body: the first lines of each diagnostic.
+            grep -A3 '^Error' plan.log | head -40
+            exit 1
+          fi
+          terraform show -json pr.tfplan | jq -r '
+            [.resource_changes[] | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+             | "| `\(.address)` | \(.change.actions | join(" then ")) |"] as $rows
+            | if ($rows | length) == 0 then "No changes: staging matches this PR."
+              else "| Resource | Action |\n| --- | --- |\n" + ($rows | join("\n")) end' >changes.md
+      - if: steps.ready.outputs.ok == 'true'
+        name: Comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "<!-- infra-plan -->"
+            echo "### \`terraform plan\` of infra/staging at ${GITHUB_SHA::7}"
+            echo
+            cat infra/staging/changes.md
+            echo
+            echo "Read-only plan. \`apply\` is run by hand (infra/README.md)."
+          } >comment.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- infra-plan -->")) | .id' | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md >/dev/null
+          else
+            gh pr comment "$PR" --body-file comment.md
+          fi
