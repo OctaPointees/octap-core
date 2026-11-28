@@ -3180,6 +3180,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "url"
     ]
   },
+  "ConsoleWebhooksController_sendTestEvent_Body": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "description": "1–500 characters, delivered as the event's `data.message`.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
   "ConsoleWebhooksController_sendTestEvent_Response": {
     "type": "object",
     "properties": {
