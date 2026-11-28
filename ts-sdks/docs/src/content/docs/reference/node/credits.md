@@ -140,10 +140,20 @@ Lists a member's transactions, newest first, one page at a time.
 `GET /v1/credits/members/:memberId/transactions` · Scope: `read`
 
 ```ts
-listTransactions(memberId: string, options?: RequestOptions & { limit?: number; cursor?: string }): Promise<LoyaltyTransactionPage>
+listTransactions(memberId: string, options?: RequestOptions & { limit?: number; cursor?: string; from?: string; to?: string }): Promise<LoyaltyTransactionPage>
 ```
 
 Returns `{ items, nextCursor }`. `limit` is 1–100 and defaults to 25. To read the next page, pass `nextCursor` back as `cursor`; it is `null` on the last page. A `cursor` that is not one of this member's transactions is a 400.
+
+To read a time window, pass `from` (included) and `to` (excluded), each an ISO 8601 date-time with an offset or `Z`, such as `2026-11-01T00:00:00+07:00`. Either one may be left out. A malformed date, or a `from` that isn't before `to`, is a 400.
+
+```ts
+// Everything this member did in November 2026, Vietnam time.
+const november = await client.listTransactions(memberId, {
+  from: '2026-11-01T00:00:00+07:00',
+  to: '2026-12-01T00:00:00+07:00',
+});
+```
 
 ```ts
 let cursor: string | undefined;
@@ -171,6 +181,8 @@ listOrganizationTransactions(query?: OrganizationTransactionQuery, options?): Pr
 | `type` | `LoyaltyTxType` | Only this type, such as `EARN` |
 | `status` | `LoyaltyTxStatus` | Only this status, such as `CONFIRMED` |
 | `memberId` | `string` | Only this member |
+| `from` | `string` | Only transactions created at or after this ISO 8601 date-time (with an offset or `Z`) |
+| `to` | `string` | Only transactions created before this ISO 8601 date-time; after `from` |
 | `limit` | `number` | 1–100 |
 | `cursor` | `string` | `nextCursor` from the previous page |
 
