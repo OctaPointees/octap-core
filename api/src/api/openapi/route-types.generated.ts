@@ -28,6 +28,8 @@ import type { WebhooksController } from '../rest/webhooks.controller.js';
 
 export type ConsoleChangeRequestsController_propose_Response = Awaited<ReturnType<ConsoleChangeRequestsController['propose']>>;
 export type ConsoleChangeRequestsController_propose_Body = Parameters<ConsoleChangeRequestsController['propose']>[2];
+export type ConsoleChangeRequestsController_list_Response = Awaited<ReturnType<ConsoleChangeRequestsController['list']>>;
+export type ConsoleChangeRequestsController_list_Query = Parameters<ConsoleChangeRequestsController['list']>[2];
 export type PlatformChangeRequestsController_list_Response = Awaited<ReturnType<PlatformChangeRequestsController['list']>>;
 export type PlatformChangeRequestsController_list_Query = Parameters<PlatformChangeRequestsController['list']>[1];
 export type PlatformChangeRequestsController_propose_Response = Awaited<ReturnType<PlatformChangeRequestsController['propose']>>;

@@ -67,6 +67,47 @@ export interface GovernanceRequestListQuery {
   /** @format uuid */
   organizationId?: string;
 }
+/** `GET /v1/console/organizations/:id/change-requests` query: the organization's own requests. */
+export interface ConsoleChangeRequestListQuery {
+  /** 1–100, default 25. */
+  limit?: number;
+  /** The last page's `nextCursor`. @format uuid */
+  cursor?: string;
+  status?: GovernanceRequestStatus;
+  requestType?: GovernanceRequestType;
+}
+/**
+ * The worker command an approved program request queued (`PROVISION_PROGRAM`, `BUDGET_TOP_UP`,
+ * `UPDATE_EARN_RATE`). `PENDING`/`PROCESSING`: being applied. `SUBMITTED`: applied. `FAILED`: not
+ * applied, nothing reached the chain. `UNKNOWN`: may have reached the chain; OctaP is checking it.
+ */
+export interface ChangeRequestCommand {
+  operationId: string;
+  status: 'PENDING' | 'PROCESSING' | 'SUBMITTED' | 'FAILED' | 'UNKNOWN';
+  errorMessage: string | null;
+  updatedAt: string;
+}
+/** One of the organization's change requests, as its Owner and Business Developers see it. */
+export interface ConsoleChangeRequest {
+  id: string;
+  requestType: GovernanceRequestType | 'CREATE_ORGANIZATION';
+  status: GovernanceRequestStatus;
+  /** What was asked for. Never a CCCD: `UPDATE_IDENTITY` keeps only `nationalIdLast4`. */
+  payload: unknown;
+  requestedById: string;
+  /** The proposer's reason. */
+  requestReason: string | null;
+  /** The System Admin's reason; null while `PENDING`. */
+  reviewReason: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  /** Null for a request that queues no command, or one not approved. */
+  command: ChangeRequestCommand | null;
+}
+export interface ConsoleChangeRequestPage {
+  items: ConsoleChangeRequest[];
+  nextCursor: string | null;
+}
 /** Body of an approve or reject decision. */
 export interface ReviewDecisionInput {
   /** 1–1000 characters. */

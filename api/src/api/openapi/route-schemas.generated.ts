@@ -551,6 +551,64 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "$ref": "#/components/schemas/CampaignDto",
     "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it."
   },
+  "ConsoleChangeRequestsController_list_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "description": "1–100, default 25.",
+        "type": "number"
+      },
+      "cursor": {
+        "description": "The last page's `nextCursor`.",
+        "format": "uuid",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "APPROVED",
+          "CANCELLED",
+          "PENDING",
+          "REJECTED"
+        ],
+        "type": "string"
+      },
+      "requestType": {
+        "enum": [
+          "BUDGET_TOP_UP",
+          "DEACTIVATE",
+          "PROVISION_PROGRAM",
+          "REINSTATE",
+          "SUSPEND",
+          "TRANSFER_OWNERSHIP",
+          "UPDATE_EARN_RATE",
+          "UPDATE_IDENTITY",
+          "UPDATE_PROFILE"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleChangeRequestsController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConsoleChangeRequest"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
   "ConsoleChangeRequestsController_propose_Body": {
     "type": "object",
     "properties": {
@@ -3895,6 +3953,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "enum": [
       "SEALED",
       "SEALING"
+    ],
+    "type": "string"
+  },
+  "GovernanceRequestStatus": {
+    "enum": [
+      "APPROVED",
+      "CANCELLED",
+      "PENDING",
+      "REJECTED"
     ],
     "type": "string"
   },
@@ -7470,6 +7537,119 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "count",
       "sha256"
+    ]
+  },
+  "ChangeRequestCommand": {
+    "description": "The worker command an approved program request queued (`PROVISION_PROGRAM`, `BUDGET_TOP_UP`,\n`UPDATE_EARN_RATE`). `PENDING`/`PROCESSING`: being applied. `SUBMITTED`: applied. `FAILED`: not\napplied, nothing reached the chain. `UNKNOWN`: may have reached the chain; OctaP is checking it.",
+    "type": "object",
+    "properties": {
+      "operationId": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "FAILED",
+          "PENDING",
+          "PROCESSING",
+          "SUBMITTED",
+          "UNKNOWN"
+        ],
+        "type": "string"
+      },
+      "errorMessage": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "updatedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "errorMessage",
+      "operationId",
+      "status",
+      "updatedAt"
+    ]
+  },
+  "ConsoleChangeRequest": {
+    "description": "One of the organization's change requests, as its Owner and Business Developers see it.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "requestType": {
+        "enum": [
+          "BUDGET_TOP_UP",
+          "CREATE_ORGANIZATION",
+          "DEACTIVATE",
+          "PROVISION_PROGRAM",
+          "REINSTATE",
+          "SUSPEND",
+          "TRANSFER_OWNERSHIP",
+          "UPDATE_EARN_RATE",
+          "UPDATE_IDENTITY",
+          "UPDATE_PROFILE"
+        ],
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/GovernanceRequestStatus"
+      },
+      "payload": {
+        "description": "What was asked for. Never a CCCD: `UPDATE_IDENTITY` keeps only `nationalIdLast4`."
+      },
+      "requestedById": {
+        "type": "string"
+      },
+      "requestReason": {
+        "description": "The proposer's reason.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason; null while `PENDING`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "command": {
+        "description": "Null for a request that queues no command, or one not approved.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ChangeRequestCommand"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "command",
+      "createdAt",
+      "id",
+      "payload",
+      "requestReason",
+      "requestType",
+      "requestedById",
+      "reviewReason",
+      "reviewedAt",
+      "status"
     ]
   },
   "IdentityChangePayload": {

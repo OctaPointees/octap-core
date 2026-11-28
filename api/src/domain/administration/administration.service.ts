@@ -135,6 +135,33 @@ export class AdministrationService {
       throw error;
     }
   }
+  /** The organization's own requests, for an active Owner or Business Developer. */
+  async listOwn(actor: string, orgId: string, query: Record<string, unknown>) {
+    const limit = query.limit === undefined ? 25 : Number(query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('Invalid limit');
+    if (query.status !== undefined && !['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(String(query.status)))
+      throw new BadRequestException('Invalid status');
+    if (
+      query.requestType !== undefined &&
+      ![...REQUEST_TYPES, 'CREATE_ORGANIZATION'].includes(String(query.requestType))
+    )
+      throw new BadRequestException('Invalid request type');
+    if (query.cursor !== undefined && (typeof query.cursor !== 'string' || !uuid.test(query.cursor)))
+      throw new BadRequestException('Invalid cursor');
+    try {
+      return await this.governance.listOwn(actor, orgId, {
+        limit,
+        cursor: query.cursor as string | undefined,
+        status: query.status as string | undefined,
+        requestType: query.requestType as string | undefined,
+      });
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('Organization access is required');
+      if (error instanceof ConsoleValidationError) throw new BadRequestException(error.message);
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      throw error;
+    }
+  }
   async decide(actor: string, id: string, approve: boolean, reason: unknown) {
     const reviewReason = this.reason(reason);
     try {

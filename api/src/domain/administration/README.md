@@ -5,7 +5,15 @@ and approve/reject with a required reason. Decisions atomically apply the reques
 effect, store reviewer/time/reason, and reject terminal requests with 409.
 
 Owners submit POST `/v1/console/organizations/:id/change-requests`; System Admins use
-POST `/v1/platform/organizations/:id/change-requests`. GET `/v1/platform/change-requests`
+POST `/v1/platform/organizations/:id/change-requests`.
+
+GET `/v1/console/organizations/:id/change-requests` lists that organization's own requests, newest
+first, to its active Owner and Business Developers (read-only). Filters: `status`, `requestType`;
+`limit` 1–100 (default 25) and `cursor` (the last page's `nextCursor`; one from another organization
+is a 400). Each item has `requestReason` (the proposer's), `reviewReason` (the System Admin's, null
+while PENDING), `reviewedAt`, and `command`: the worker command an approved program request queued
+(`operationId`, `status` PENDING/PROCESSING/SUBMITTED/FAILED/UNKNOWN, `errorMessage`), else null.
+The payload never holds a CCCD (`UPDATE_IDENTITY` keeps only its last four digits). GET `/v1/platform/change-requests`
 supports status, organizationId, limit 1–100 and UUID cursor. POST `/:id/approve|reject`
 under that path requires `{reason}`. CREATE_ORGANIZATION decisions delegate to the
 existing onboarding transaction, including initial Owner assignment and rejected slug release.

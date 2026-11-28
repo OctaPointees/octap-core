@@ -388,4 +388,79 @@ describe('organization management and program set-up through change requests', (
     await worker.pollOnce();
     expect(await payloads('program.provision.failed')).toHaveLength(1);
   });
+  it("lists the organization's own requests to its Owner and Business Developers, with the command outcome", async () => {
+    const list = (query = '', actor = 'owner') =>
+      ctx.http().get(`/v1/console/organizations/${orgId}/change-requests${query}`).set('Authorization', auth(actor));
+    const rejected = await propose().expect(201);
+    await decide(rejected.body.id, 'reject').expect(201);
+    const approvedId = await approved();
+    const [job] = await claim();
+    await processor(vi.fn(async () => Promise.reject(new Error('Network lost')))).service.process(job);
+    // Another organization's request never shows.
+    const other = (await seedOrganization(ctx.db, { name: 'Other', slug: 'other-tenant' })).id;
+    await ctx.db
+      .insert(schema.organizationMemberships)
+      .values({ organizationId: other, systemUserId: ids.owner, role: 'OWNER' });
+    await propose(terms, 'owner', other).expect(201);
+
+    for (const actor of ['owner', 'developer']) {
+      const page = await list('', actor).expect(200);
+      expect(page.body).toMatchObject({ nextCursor: null });
+      expect(page.body.items).toMatchObject([
+        {
+          id: approvedId,
+          requestType: 'PROVISION_PROGRAM',
+          status: 'APPROVED',
+          payload: terms,
+          requestedById: ids.owner,
+          requestReason: 'Launching our loyalty program',
+          reviewReason: 'Terms reviewed',
+          reviewedAt: expect.any(String),
+          command: { operationId: job.id, status: 'UNKNOWN', errorMessage: expect.stringContaining('reconciliation') },
+        },
+        {
+          id: rejected.body.id,
+          status: 'REJECTED',
+          requestReason: 'Launching our loyalty program',
+          reviewReason: 'Terms reviewed',
+          command: null,
+        },
+      ]);
+    }
+    const waiting = await propose(terms, 'owner', other).expect(409);
+    expect(waiting.body.message).toContain('waiting for review');
+    const pending = await ctx
+      .http()
+      .get(`/v1/console/organizations/${other}/change-requests?status=PENDING&requestType=PROVISION_PROGRAM`)
+      .set('Authorization', auth('owner'))
+      .expect(200);
+    expect(pending.body.items).toMatchObject([
+      {
+        status: 'PENDING',
+        requestReason: 'Launching our loyalty program',
+        reviewReason: null,
+        reviewedAt: null,
+        command: null,
+      },
+    ]);
+
+    const first = await list('?limit=1').expect(200);
+    expect(first.body.items.map((item: { id: string }) => item.id)).toEqual([approvedId]);
+    const second = await list(`?limit=1&cursor=${first.body.nextCursor}`).expect(200);
+    expect(second.body).toEqual({ items: [expect.objectContaining({ id: rejected.body.id })], nextCursor: null });
+    expect((await list('?status=REJECTED').expect(200)).body.items).toHaveLength(1);
+    expect((await list('?requestType=BUDGET_TOP_UP').expect(200)).body.items).toEqual([]);
+
+    for (const query of ['?limit=0', '?limit=101', '?status=BAD', '?requestType=BAD', '?cursor=bad'])
+      await list(query).expect(400);
+    // A cursor from another organization is not a position here.
+    const foreign = (
+      await ctx.db
+        .select()
+        .from(schema.organizationChangeRequests)
+        .where(eq(schema.organizationChangeRequests.organizationId, other))
+    )[0];
+    await list(`?cursor=${foreign.id}`).expect(400);
+    await list('', 'admin').expect(403);
+  });
 });

@@ -8,6 +8,7 @@ import type {
   ConsoleVoucherPatch,
   GovernanceProposal,
   GovernanceRequestListQuery,
+  ConsoleChangeRequestListQuery,
   MemberDirectoryQuery,
   MemberProfilePatch,
   MemberTransactionQuery,
@@ -43,6 +44,7 @@ export type ConsoleVoucherPatchBodyDto = Wire<ConsoleVoucherPatch>;
 export type ReviewDecisionBodyDto = Wire<ReviewDecisionInput>;
 export type GovernanceProposalBodyDto = Wire<GovernanceProposal>;
 export type GovernanceRequestListQueryDto = Wire<GovernanceRequestListQuery>;
+export type ConsoleChangeRequestListQueryDto = Wire<ConsoleChangeRequestListQuery>;
 export type OrganizationApplicationBodyDto = Wire<OrganizationApplicationInput>;
 export type OrganizationProfileBodyDto = Wire<OrganizationProfileInput>;
 export type OrganizationSettingsBodyDto = Wire<OrganizationSettingsInput>;

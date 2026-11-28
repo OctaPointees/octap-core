@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, eq, gt, getTableColumns, inArray } from 'drizzle-orm';
-import type { GovernanceProposal } from '@octap/contracts';
+import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, or } from 'drizzle-orm';
+import type { ChangeRequestCommand, ConsoleChangeRequest, GovernanceProposal } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
   organizationChangeRequests,
@@ -34,6 +34,12 @@ import {
 import { programs } from '../schema/programs.schema.js';
 import { operations } from '../schema/operations.schema.js';
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
+/** The idempotency key prefix of the worker command each program request queues on approval. */
+const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
+  PROVISION_PROGRAM: 'program-provision-',
+  BUDGET_TOP_UP: 'budget-top-up-',
+  UPDATE_EARN_RATE: 'earn-rate-change-',
+};
 type Organization = typeof organizations.$inferSelect;
 const reviewer = alias(systemUsers, 'reviewer');
 
@@ -340,6 +346,98 @@ export class GovernanceRepository {
     if (!target?.subject || target.role !== 'BUSINESS_DEVELOPER' || target.status !== 'ACTIVE')
       throw new ConsoleConflictError('New Owner must be an active Google-bound Developer in this organization');
     return target;
+  }
+  /**
+   * The organization's own requests, newest first, for an active Owner or Business Developer, with the
+   * worker command an approved program request queued. The proposer's reason is the request's reason
+   * until a decision replaces it with the reviewer's (`payload.requestedReason` keeps the first).
+   */
+  listOwn(
+    actor: string,
+    orgId: string,
+    query: { limit: number; cursor?: string; status?: string; requestType?: string },
+  ): Promise<{ items: ConsoleChangeRequest[]; nextCursor: string | null }> {
+    return this.access.withAccess(actor, orgId, false, async (tx) => {
+      const after = query.cursor
+        ? await tx.query.organizationChangeRequests.findFirst({
+            where: and(
+              eq(organizationChangeRequests.id, query.cursor),
+              eq(organizationChangeRequests.organizationId, orgId),
+            ),
+          })
+        : undefined;
+      if (query.cursor && !after) throw new ConsoleValidationError('Invalid cursor');
+      const rows = await tx
+        .select()
+        .from(organizationChangeRequests)
+        .where(
+          and(
+            eq(organizationChangeRequests.organizationId, orgId),
+            query.status ? eq(organizationChangeRequests.status, query.status as 'PENDING') : undefined,
+            query.requestType
+              ? eq(organizationChangeRequests.requestType, query.requestType as 'BUDGET_TOP_UP')
+              : undefined,
+            after
+              ? or(
+                  lt(organizationChangeRequests.createdAt, after.createdAt),
+                  and(
+                    eq(organizationChangeRequests.createdAt, after.createdAt),
+                    lt(organizationChangeRequests.id, after.id),
+                  ),
+                )
+              : undefined,
+          ),
+        )
+        .orderBy(desc(organizationChangeRequests.createdAt), desc(organizationChangeRequests.id))
+        .limit(query.limit + 1);
+      const more = rows.length > query.limit;
+      if (more) rows.pop();
+      const keys = rows.flatMap((row) => {
+        const prefix = COMMAND_KEY_PREFIX[row.requestType];
+        return prefix ? [`${prefix}${row.id}`] : [];
+      });
+      const commands = keys.length
+        ? await tx
+            .select({
+              idempotencyKey: operations.idempotencyKey,
+              operationId: operations.id,
+              status: operations.status,
+              errorMessage: operations.errorMessage,
+              updatedAt: operations.updatedAt,
+            })
+            .from(operations)
+            .where(and(eq(operations.tenantId, orgId), inArray(operations.idempotencyKey, keys)))
+        : [];
+      const items = rows.map((row): ConsoleChangeRequest => {
+        const payload = (row.payload ?? {}) as Record<string, unknown>;
+        const command = commands.find((op) => op.idempotencyKey === `${COMMAND_KEY_PREFIX[row.requestType]}${row.id}`);
+        return {
+          id: row.id,
+          requestType: row.requestType,
+          status: row.status,
+          payload: row.payload,
+          requestedById: row.requestedById,
+          requestReason:
+            row.status === 'PENDING'
+              ? row.reason
+              : typeof payload.requestedReason === 'string'
+                ? payload.requestedReason
+                : null,
+          reviewReason: row.status === 'PENDING' ? null : row.reason,
+          reviewedAt: row.reviewedAt?.toISOString() ?? null,
+          createdAt: row.createdAt.toISOString(),
+          command: command
+            ? {
+                operationId: command.operationId,
+                status: command.status as ChangeRequestCommand['status'],
+                errorMessage: command.errorMessage,
+                updatedAt: command.updatedAt.toISOString(),
+              }
+            : null,
+        };
+      });
+      return { items, nextCursor: more ? rows.at(-1)!.id : null };
+    });
   }
   list(actor: string, query: { status?: string; cursor?: string; limit: number; organizationId?: string }) {
     return this.db.transaction(async (tx) => {
