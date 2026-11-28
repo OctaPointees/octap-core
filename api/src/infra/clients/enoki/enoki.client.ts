@@ -1,5 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { EnokiClient as MystenEnokiClient, EnokiClientError } from '@mysten/enoki/client';
+import { Injectable } from '@nestjs/common';
+import { EnokiClient as MystenEnokiClient } from '@mysten/enoki/client';
 import { publicKeyFromSuiBytes } from '@mysten/sui/verify';
 import { toBase64 } from '@mysten/sui/utils';
 import { requireEnv } from '../require-env.js';
@@ -12,43 +12,6 @@ export type EnokiNetwork = 'mainnet' | 'testnet' | 'devnet';
  * from the method itself is the portable way to name it.
  */
 export type ZkLoginProofResult = Awaited<ReturnType<MystenEnokiClient['createZkLoginZkp']>>;
-
-/** Enoki refused the id_token itself (malformed, expired, wrong audience), not this deployment. */
-export class EnokiTokenRejectedError extends Error {
-  constructor(readonly code: string) {
-    super(`Enoki rejected the id_token (${code})`);
-    this.name = 'EnokiTokenRejectedError';
-  }
-}
-
-/**
- * Observed from the live API: a malformed token gets 401 `jwt_error`, a token for an unregistered
- * audience gets 400 `invalid_client_id`, and a bad API key gets 401 `invalid_api_key`. Only known
- * token failures qualify, so a broken deployment or an unreadable error stays a 5xx.
- */
-function isTokenRejection(err: unknown): err is EnokiClientError {
-  return (
-    err instanceof EnokiClientError &&
-    (err.status === 400 || err.status === 401) &&
-    (err.code === 'invalid_client_id' || /jwt/i.test(err.code))
-  );
-}
-
-/** Runs a call that sends an id_token to Enoki, reporting a refused token as a typed error. */
-async function rejectingBadTokens<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (err: unknown) {
-    if (isTokenRejection(err)) {
-      // Also what a Google client ID missing from the Enoki portal looks like, so leave a trace.
-      if (err.code === 'invalid_client_id') {
-        new Logger('EnokiClient').warn('Enoki does not recognize this token audience; check the Enoki portal');
-      }
-      throw new EnokiTokenRejectedError(err.code);
-    }
-    throw err;
-  }
-}
 
 /**
  * Thin wrapper around `@mysten/enoki/client`'s low-level `EnokiClient`. `ENOKI_API_KEY` is an app
@@ -77,10 +40,10 @@ export class EnokiClient {
   /**
    * Resolves the zkLogin Sui address Enoki derives for a provider id_token (Google today).
    * Enoki itself validates the token's signature, issuer, and audience — this process never
-   * verifies a Google JWT on its own. Throws `EnokiTokenRejectedError` when the token is refused.
+   * verifies a Google JWT on its own.
    */
   async resolveZkLoginAddress(jwt: string): Promise<{ address: string; publicKey: string; salt: string }> {
-    return rejectingBadTokens(() => this.sdk.getZkLogin({ jwt }));
+    return this.sdk.getZkLogin({ jwt });
   }
 
   /**
@@ -108,15 +71,13 @@ export class EnokiClient {
     randomness: string;
     maxEpoch: number;
   }): Promise<ZkLoginProofResult> {
-    return rejectingBadTokens(() =>
-      this.sdk.createZkLoginZkp({
-        network: params.network ?? this.network,
-        jwt: params.jwt,
-        ephemeralPublicKey: publicKeyFromSuiBytes(params.ephemeralPublicKey),
-        randomness: params.randomness,
-        maxEpoch: params.maxEpoch,
-      }),
-    );
+    return this.sdk.createZkLoginZkp({
+      network: params.network ?? this.network,
+      jwt: params.jwt,
+      ephemeralPublicKey: publicKeyFromSuiBytes(params.ephemeralPublicKey),
+      randomness: params.randomness,
+      maxEpoch: params.maxEpoch,
+    });
   }
 
   /**

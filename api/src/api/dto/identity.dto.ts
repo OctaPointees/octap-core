@@ -3,11 +3,8 @@ export interface GoogleLoginBodyDto {
 }
 
 export interface EnrollMemberBodyDto {
-  idToken: string;
-}
-
-export interface VerifyCustomerBodyDto {
-  idToken: string;
+  endUserId: string;
+  externalMemberId?: string;
 }
 
 export interface ZkLoginNonceBodyDto {

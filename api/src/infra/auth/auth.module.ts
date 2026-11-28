@@ -15,7 +15,6 @@ import { ApiCredentialsService } from './api-credentials.service.js';
 @Module({
   imports: [PostgresModule, CacheModule],
   providers: [{ provide: APP_GUARD, useClass: ApiKeyGuard }, ApiCredentialsService],
-  // CacheModule: `@UseGuards(PublicRateLimitGuard)` resolves REDIS_CLIENT from the controller's module.
-  exports: [ApiCredentialsService, CacheModule],
+  exports: [ApiCredentialsService],
 })
 export class AuthModule {}
