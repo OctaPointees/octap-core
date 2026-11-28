@@ -6505,6 +6505,132 @@
         "description": "**Auth:** console user (Google ID token), System Admin only."
       }
     },
+    "/v1/platform/request-logs/tail": {
+      "get": {
+        "operationId": "PlatformObservabilityController_requestLogTail",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]*$"
+                },
+                {
+                  "enum": [
+                    "2xx",
+                    "3xx",
+                    "4xx",
+                    "5xx",
+                    "failed",
+                    "succeeded"
+                  ],
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "credentialId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "description": "What part of the API a call belongs to, from its route.",
+            "schema": {
+              "enum": [
+                "credits",
+                "organizations",
+                "other",
+                "refund-policy",
+                "vouchers",
+                "webhooks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "route",
+            "in": "query",
+            "required": false,
+            "description": "Exact route template, e.g. from a summary row.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformObservabilityController_requestLogTail_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Observability"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
     "/v1/platform/request-logs/{requestId}": {
       "get": {
         "operationId": "PlatformObservabilityController_requestLog",
@@ -15538,6 +15664,79 @@
           "from",
           "to",
           "totals"
+        ]
+      },
+      "PlatformObservabilityController_requestLogTail_Query": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "status": {
+            "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]*$"
+              },
+              {
+                "enum": [
+                  "2xx",
+                  "3xx",
+                  "4xx",
+                  "5xx",
+                  "failed",
+                  "succeeded"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "credentialId": {
+            "type": "string"
+          },
+          "category": {
+            "description": "What part of the API a call belongs to, from its route.",
+            "enum": [
+              "credits",
+              "organizations",
+              "other",
+              "refund-policy",
+              "vouchers",
+              "webhooks"
+            ],
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "route": {
+            "description": "Exact route template, e.g. from a summary row.",
+            "type": "string"
+          }
+        }
+      },
+      "PlatformObservabilityController_requestLogTail_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformRequestLogEntry"
+            }
+          },
+          "cursor": {
+            "description": "Opaque. Pass it back on the next poll, with the same filters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cursor",
+          "items"
         ]
       },
       "PlatformObservabilityController_requestLogTimeseries_Query": {

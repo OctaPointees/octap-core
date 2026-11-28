@@ -1,6 +1,7 @@
 import type { ProgramAnalyticsQuery, ProgramAnalyticsSummary } from './analytics.js';
 import type {
   RequestLogCredentialRef,
+  RequestLogTailQuery,
   RequestLogDetail,
   RequestLogEntry,
   RequestLogErrorGroup,
@@ -96,6 +97,22 @@ export interface PlatformRequestLogPage {
 }
 
 export type PlatformRequestLogDetail = RequestLogDetail & PlatformOrganizationRef;
+
+/**
+ * `GET /v1/platform/request-logs/tail`: the console's live tail across organizations, or one with
+ * `organizationId` (or a key's). Narrowed, it is recorded in that organization's audit log once,
+ * when the tail opens (the call without a cursor), not on every poll.
+ */
+export interface PlatformRequestLogTailQuery extends RequestLogTailQuery {
+  /** @format uuid */
+  organizationId?: string;
+}
+
+export interface PlatformRequestLogTail {
+  items: PlatformRequestLogEntry[];
+  /** Opaque. Pass it back on the next poll, with the same filters. */
+  cursor: string;
+}
 
 /**
  * The console summary, plus the 20 busiest organizations (empty when narrowed to one). Each key names

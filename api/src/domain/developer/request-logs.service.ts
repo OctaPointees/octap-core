@@ -16,6 +16,7 @@ import {
   type PlatformRequestLogErrorGroup,
   type PlatformRequestLogPage,
   type PlatformRequestLogSummary,
+  type PlatformRequestLogTail,
 } from '@octap/contracts';
 import {
   ConsoleAccessError,
@@ -66,7 +67,8 @@ type Query = Record<string, unknown>;
  *
  * A System Admin reads the same across organizations, or narrowed to one with `organizationId`
  * (OCT-352). A read of one organization's calls (narrowed, or one call's detail) is recorded in that
- * organization's audit log as `platform.request_log.read`. The live tail stays console-only.
+ * organization's audit log as `platform.request_log.read`. The live tail of one organization is
+ * recorded once, when it opens, not on every poll.
  */
 @Injectable()
 export class RequestLogsService {
@@ -163,6 +165,41 @@ export class RequestLogsService {
     return detail;
   }
 
+  /**
+   * Platform: the live tail, across organizations or narrowed to one. Same cursor as the console's.
+   * A narrowed tail is recorded when it opens; its polls are not, or the log would fill with them.
+   */
+  async tailForPlatform(userId: string, input: Query): Promise<PlatformRequestLogTail> {
+    allowOnly(input, ['cursor', 'organizationId', 'credentialId', 'category', 'method', 'status', 'route']);
+    const filters = filtersOf(input);
+    if (input.cursor === undefined) {
+      const start = await this.platformRead(userId, 'tail', input, (tx, organizationId) =>
+        this.logs.tailStart(tx, organizationId, Date.now()),
+      );
+      return { items: [], cursor: encodeCursor(start) };
+    }
+    const after = decodeCursor(input.cursor);
+    return this.platformRead(
+      userId,
+      'tail',
+      input,
+      async (tx, organizationId) => {
+        const rows = await this.logs.since(tx, organizationId, after, filters, TAIL_LIMIT);
+        const names = await this.logs.organizationNames(
+          tx,
+          rows.map((row) => row.organizationId),
+        );
+        const last = rows.at(-1);
+        const position = last ? { txId: last.txId, sequence: last.sequence, openedAt: after.openedAt } : after;
+        return {
+          items: rows.map((row) => ({ ...toEntry(row), ...orgRef(row.organizationId, names) })),
+          cursor: encodeCursor(position),
+        };
+      },
+      { record: false },
+    );
+  }
+
   async summaryForPlatform(userId: string, input: Query): Promise<PlatformRequestLogSummary> {
     allowOnly(input, PLATFORM_KEYS);
     const query = window(input);
@@ -209,6 +246,7 @@ export class RequestLogsService {
     view: string,
     input: Query,
     action: (tx: DrizzleDb, organizationId: string | null) => Promise<T>,
+    options: { record?: boolean } = {},
   ): Promise<T> {
     const named = organizationOf(input);
     try {
@@ -219,7 +257,7 @@ export class RequestLogsService {
             ? await this.logs.organizationOfCredential(tx, input.credentialId)
             : null);
         const result = await action(tx, organizationId);
-        if (organizationId) {
+        if (organizationId && options.record !== false) {
           const filters = Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'organizationId'));
           await recordPlatformRead(tx, organizationId, 'platform.request_log.read', { view, filters });
         }

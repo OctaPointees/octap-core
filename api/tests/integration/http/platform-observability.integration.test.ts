@@ -386,6 +386,51 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       expect(await auditRows(orgB, 'platform.request_log.read')).toMatchObject([{ changes: { view: 'summary' } }]);
     });
 
+    it('tails new calls across organizations, and records a narrowed tail once, when it opens', async () => {
+      const keyA = await seedCredential(ctx.db, orgA, { scopes: ['read'] });
+      const keyB = await seedCredential(ctx.db, orgB, { scopes: ['read'] });
+      const opened = await get('/v1/platform/request-logs/tail').expect(200);
+      expect(opened.body.items).toEqual([]);
+      const narrow = await get('/v1/platform/request-logs/tail', 'admin', { organizationId: orgB }).expect(200);
+      expect(await auditRows(orgB, 'platform.request_log.read')).toMatchObject([
+        { changes: { view: 'tail', filters: {} } },
+      ]);
+
+      const newA = await ctx.http().get('/v1/rewards/vouchers').set(withKey(keyA.rawKey)).expect(200);
+      const newB = await ctx.http().get('/v1/rewards/vouchers').set(withKey(keyB.rawKey)).expect(200);
+      await vi.waitFor(async () => expect(await logged()).toHaveLength(5), { timeout: 5000, interval: 50 });
+
+      const all = await vi.waitFor(
+        async () => {
+          const res = await get('/v1/platform/request-logs/tail', 'admin', { cursor: opened.body.cursor }).expect(200);
+          expect(res.body.items).toHaveLength(2);
+          return res;
+        },
+        { timeout: 5000, interval: 100 },
+      );
+      // Only what arrived after the tail opened, each with its organization.
+      expect(
+        all.body.items.map((item: { requestId: string; organizationName: string }) => [
+          item.requestId,
+          item.organizationName,
+        ]),
+      ).toEqual([
+        [newA.headers['x-request-id'], 'Alpha Cafe'],
+        [newB.headers['x-request-id'], 'Beta Books'],
+      ]);
+      const onlyB = await get('/v1/platform/request-logs/tail', 'admin', {
+        cursor: narrow.body.cursor,
+        organizationId: orgB,
+      }).expect(200);
+      expect(onlyB.body.items).toMatchObject([{ requestId: newB.headers['x-request-id'], organizationId: orgB }]);
+      // Polls are not recorded: still only the opening.
+      expect(await auditRows(orgB, 'platform.request_log.read')).toHaveLength(1);
+      const again = await get('/v1/platform/request-logs/tail', 'admin', { cursor: all.body.cursor }).expect(200);
+      expect(again.body.items).toEqual([]);
+      await get('/v1/platform/request-logs/tail', 'admin', { cursor: 'bogus' }).expect(400);
+      await get('/v1/platform/request-logs/tail', 'owner').expect(403);
+    });
+
     it('opens one call in whichever organization made it, and records the read there', async () => {
       const detail = await get(`/v1/platform/request-logs/${calls.b200}`).expect(200);
       expect(detail.body).toMatchObject({

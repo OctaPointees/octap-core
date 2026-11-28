@@ -3,6 +3,7 @@ import type {
   PlatformRequestLogFilters,
   PlatformRequestLogListQuery,
   PlatformRequestLogTimeseriesQuery,
+  PlatformRequestLogTailQuery,
   ConsoleCredentialInput,
   ConsoleCredentialPatch,
   ConsoleGoogleLoginInput,
@@ -76,3 +77,4 @@ export type PlatformOrganizationAnalyticsQueryDto = Wire<PlatformOrganizationAna
 export type PlatformRequestLogFiltersQueryDto = Wire<PlatformRequestLogFilters>;
 export type PlatformRequestLogListQueryDto = Wire<PlatformRequestLogListQuery>;
 export type PlatformRequestLogTimeseriesQueryDto = Wire<PlatformRequestLogTimeseriesQuery>;
+export type PlatformRequestLogTailQueryDto = Wire<PlatformRequestLogTailQuery>;

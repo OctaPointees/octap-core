@@ -7,6 +7,7 @@ import type {
   PlatformRequestLogErrorGroup,
   PlatformRequestLogPage,
   PlatformRequestLogSummary,
+  PlatformRequestLogTail,
   ProgramAnalyticsSummary,
   RequestLogTimeseries,
 } from '@octap/contracts';
@@ -20,6 +21,7 @@ import type {
   PlatformOrganizationAnalyticsQueryDto,
   PlatformRequestLogFiltersQueryDto,
   PlatformRequestLogListQueryDto,
+  PlatformRequestLogTailQueryDto,
   PlatformRequestLogTimeseriesQueryDto,
   ProgramAnalyticsQueryDto,
 } from '../dto/console.dto.js';
@@ -120,6 +122,19 @@ export class PlatformObservabilityController {
     @Query() query: PlatformRequestLogFiltersQueryDto,
   ): Promise<PlatformRequestLogErrorGroup[]> {
     return this.requestLogs.errorsForPlatform(req.consoleIdentity.user.id, query);
+  }
+
+  /**
+   * The live tail: poll with the returned cursor and the same filters; the first call (no cursor)
+   * starts it now. Narrowed to one organization, it is recorded there once, when it opens.
+   */
+  @Get('request-logs/tail')
+  @Header('Cache-Control', 'no-store')
+  requestLogTail(
+    @Req() req: ConsoleRequest,
+    @Query() query: PlatformRequestLogTailQueryDto,
+  ): Promise<PlatformRequestLogTail> {
+    return this.requestLogs.tailForPlatform(req.consoleIdentity.user.id, query);
   }
 
   /** One call by its request id, in whichever organization made it. Recorded in that organization. */

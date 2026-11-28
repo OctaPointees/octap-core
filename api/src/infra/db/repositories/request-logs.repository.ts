@@ -123,8 +123,8 @@ export class RequestLogsRepository {
    * older transaction was still open), so the position also carries `openedAt`: a call that arrived
    * before it is history, not live, and `since` leaves it out.
    */
-  async tailStart(tx: DrizzleDb, organizationId: string, openedAt: number): Promise<TailPosition> {
-    return withTenant(tx, organizationId, async (db) => ({
+  async tailStart(tx: DrizzleDb, organizationId: Scope, openedAt: number): Promise<TailPosition> {
+    return scoped(tx, organizationId, async (db) => ({
       txId: (await this.settledBelow(db)) - 1,
       sequence: Number.MAX_SAFE_INTEGER,
       openedAt,
@@ -140,12 +140,12 @@ export class RequestLogsRepository {
    */
   async since(
     tx: DrizzleDb,
-    organizationId: string,
+    organizationId: Scope,
     after: TailPosition,
     query: Omit<RequestLogQuery, 'from' | 'to'>,
     limit: number,
   ): Promise<RequestLogRow[]> {
-    return withTenant(tx, organizationId, async (db) => {
+    return scoped(tx, organizationId, async (db) => {
       const settled = await this.settledBelow(db);
       const rows = await db
         .select(withCredential)

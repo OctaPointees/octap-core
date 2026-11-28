@@ -5711,6 +5711,79 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "totals"
     ]
   },
+  "PlatformObservabilityController_requestLogTail_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "status": {
+        "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[0-9]*$"
+          },
+          {
+            "enum": [
+              "2xx",
+              "3xx",
+              "4xx",
+              "5xx",
+              "failed",
+              "succeeded"
+            ],
+            "type": "string"
+          }
+        ]
+      },
+      "credentialId": {
+        "type": "string"
+      },
+      "category": {
+        "description": "What part of the API a call belongs to, from its route.",
+        "enum": [
+          "credits",
+          "organizations",
+          "other",
+          "refund-policy",
+          "vouchers",
+          "webhooks"
+        ],
+        "type": "string"
+      },
+      "method": {
+        "type": "string"
+      },
+      "route": {
+        "description": "Exact route template, e.g. from a summary row.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_requestLogTail_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformRequestLogEntry"
+        }
+      },
+      "cursor": {
+        "description": "Opaque. Pass it back on the next poll, with the same filters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "cursor",
+      "items"
+    ]
+  },
   "PlatformObservabilityController_requestLogTimeseries_Query": {
     "type": "object",
     "properties": {
