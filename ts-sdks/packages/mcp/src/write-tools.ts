@@ -375,8 +375,8 @@ export function registerWriteTools(
     VOUCHER_ONLY,
     async (args, signal) => {
       const voucher = await core.consoleVoucher(args.voucherId, { signal });
-      // A campaign's voucher shouldn't go live once the campaign is over. Core doesn't check that for
-      // one voucher yet (only for a campaign's bulk action, OCT-343), so the tool refuses it here.
+      // A campaign's voucher can't go live once the campaign is over. Core refuses it too (409, #111);
+      // checking first keeps the user from confirming a change that can't happen.
       if (voucher.campaignId && typeof core.consoleCampaign === 'function') {
         const campaign = await core.consoleCampaign(voucher.campaignId, { signal });
         if (campaignOver(campaign))
@@ -557,7 +557,8 @@ export function registerWriteTools(
   prepare(
     'create_campaign',
     'Create a campaign as a DRAFT: a named, time-boxed promotion that boosts the earns naming it, groups ' +
-      'vouchers, or both. Nothing is boosted until an Owner activates it.',
+      'vouchers, or both. Nothing is boosted until an Owner activates it. A campaign without a boost only ' +
+      'groups vouchers: an earn that names it is refused (422).',
     z
       .object({
         name: z.string().trim().min(1).max(160).describe('e.g. "Tet 2027 double points"'),
@@ -596,8 +597,9 @@ export function registerWriteTools(
     [
       'activate_campaign',
       'activate',
-      'Activate (approve) a draft campaign (Owner). While it is in its window, earns that name it get its ' +
-        'boost. A paused one is resumed with resume_campaign.',
+      'Activate (approve) a draft campaign (Owner). Earns that name it get its boost from startsAt to endsAt; ' +
+        'one that names it before startsAt is refused (422), so activating early boosts nothing yet. A paused ' +
+        'one is resumed with resume_campaign.',
       (campaign: CampaignView) =>
         `earns that name it get ${boost(campaign.multiplierBps)} from ${campaign.startsAt} until ${campaign.endsAt}`,
     ],
@@ -634,6 +636,10 @@ export function registerWriteTools(
       CAMPAIGN_ONLY,
       async (args, signal) => {
         const campaign = await campaignById(args.campaignId, signal);
+        // Core's rules (CampaignsRepository TRANSITIONS), checked first so the user is never asked to
+        // confirm a change Core would refuse.
+        const problem = transitionProblem(action, campaign);
+        if (problem) throw new WriteInputError(`Campaign ${campaignLabel(campaign)} ${problem}.`);
         return {
           method: 'POST',
           path: campaignPath(args.campaignId, action),
@@ -1042,6 +1048,27 @@ export function registerWriteTools(
       },
     );
   }
+}
+
+const TRANSITION_FROM: Record<string, readonly string[]> = {
+  activate: ['DRAFT'],
+  pause: ['ACTIVE'],
+  resume: ['PAUSED'],
+  end: ['ACTIVE', 'PAUSED'],
+  archive: ['DRAFT', 'ACTIVE', 'PAUSED', 'ENDED'],
+};
+
+/**
+ * Why Core would refuse `action` on this campaign, or null. Activating or resuming needs time left
+ * (`endsAt` not reached); pausing, a window not yet past.
+ */
+function transitionProblem(action: string, campaign: CampaignView, now = Date.now()): string | null {
+  if (!TRANSITION_FROM[action]?.includes(campaign.status)) return `can't ${action} while it is ${campaign.status}`;
+  const endsAt = Date.parse(campaign.endsAt);
+  if ((action === 'activate' || action === 'resume') && endsAt <= now)
+    return 'has already reached its end time; end or archive it instead';
+  if (action === 'pause' && endsAt < now) return 'is past its end time; end or archive it instead';
+  return null;
 }
 
 /** The submission an Owner decides on; Core refuses it if it changed since (409). */

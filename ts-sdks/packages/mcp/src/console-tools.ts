@@ -394,7 +394,10 @@ export const CAMPAIGN = z.object({
   multiplier: nullableNumber.describe('The earn boost, e.g. 2 for double points; null: it only groups vouchers'),
   earnBoostLive: z
     .boolean()
-    .describe('Whether an earn that names this campaign is boosted right now: ACTIVE, in its window, with a boost'),
+    .describe(
+      'Whether an earn may name this campaign right now: ACTIVE, in its window, with a boost. When false, an earn ' +
+        'that names it is refused (422), never earned at the base rate, so send that earn without campaignId',
+    ),
   over: z.boolean().describe('Its window has passed, or it is ENDED or ARCHIVED: it takes no new vouchers'),
   approvedAt: nullableString.describe('When an Owner first activated it'),
 });
@@ -414,9 +417,12 @@ export function campaignOf(campaign: CampaignView, now = Date.now()): z.infer<ty
   };
 }
 
-/** Over: ENDED or ARCHIVED, or past `endsAt` before Core's sweep has ended it (OCT-343). */
+/**
+ * Over: ENDED or ARCHIVED, or past `endsAt` before Core's sweep has ended it (OCT-343). An earn at
+ * exactly `endsAt` is still boosted, so only a later moment counts.
+ */
 export function campaignOver(campaign: Pick<CampaignView, 'status' | 'endsAt'>, now = Date.now()): boolean {
-  return campaign.status === 'ENDED' || campaign.status === 'ARCHIVED' || Date.parse(campaign.endsAt) <= now;
+  return campaign.status === 'ENDED' || campaign.status === 'ARCHIVED' || Date.parse(campaign.endsAt) < now;
 }
 
 // -------------------------------------------------------------------------------------------------

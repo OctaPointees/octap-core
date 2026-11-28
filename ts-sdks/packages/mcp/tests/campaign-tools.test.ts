@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { OctaApiError, OctaPointClient, type VoucherDto } from '@octap/sdk';
 import type { PreparedChange } from '../src/console-client.js';
+import { campaignOver } from '../src/console-tools.js';
 import { toolsForPersona } from '../src/personas.js';
 import {
   MEMBER_TOOLS,
@@ -135,6 +136,10 @@ describe('campaign and program tools (OCT-314 part 3)', () => {
       campaigns: Array<{ status: string; over: boolean }>;
     };
     expect(listed.campaigns).toEqual([expect.objectContaining({ status: 'ACTIVE', over: true })]);
+    // Core still boosts an earn at exactly endsAt, so that moment isn't over yet.
+    const endsAt = '2027-02-10T00:00:00.000Z';
+    expect(campaignOver({ status: 'ACTIVE', endsAt }, Date.parse(endsAt))).toBe(false);
+    expect(campaignOver({ status: 'ACTIVE', endsAt }, Date.parse(endsAt) + 1)).toBe(true);
   });
 
   it('prepares each campaign change on its console route, with the campaign named', async () => {
@@ -176,21 +181,30 @@ describe('campaign and program tools (OCT-314 part 3)', () => {
       ).error,
     ).toContain('endsAt must be after startsAt');
 
+    // Each status change on a campaign Core would allow it from (CampaignsRepository TRANSITIONS).
+    for (const [tool, action, status] of [
+      ['activate_campaign', 'activate', 'DRAFT'],
+      ['pause_campaign', 'pause', 'ACTIVE'],
+      ['resume_campaign', 'resume', 'PAUSED'],
+      ['end_campaign', 'end', 'PAUSED'],
+      ['archive_campaign', 'archive', 'ENDED'],
+    ]) {
+      vi.mocked(client.consoleCampaign!).mockResolvedValueOnce(campaign({ status }));
+      expect(await prepared(mcp, writes, tool, { campaignId: CAMPAIGN })).toMatchObject({
+        method: 'POST',
+        path: `${ORG}/campaigns/${CAMPAIGN}/${action}`,
+        body: {},
+        summary: expect.stringContaining(`"Tet double points" (now ${status})`),
+      });
+    }
     for (const [tool, action] of [
-      ['activate_campaign', 'activate'],
-      ['pause_campaign', 'pause'],
-      ['resume_campaign', 'resume'],
-      ['end_campaign', 'end'],
-      ['archive_campaign', 'archive'],
       ['pause_campaign_vouchers', 'vouchers/pause'],
       ['resume_campaign_vouchers', 'vouchers/resume'],
       ['archive_campaign_vouchers', 'vouchers/archive'],
     ])
       expect(await prepared(mcp, writes, tool, { campaignId: CAMPAIGN })).toMatchObject({
-        method: 'POST',
         path: `${ORG}/campaigns/${CAMPAIGN}/${action}`,
         body: {},
-        summary: expect.stringContaining('"Tet double points" (now ACTIVE)'),
       });
 
     // Only the draft and waiting vouchers, as the user saw them.
@@ -204,6 +218,23 @@ describe('campaign and program tools (OCT-314 part 3)', () => {
       },
       summary: expect.stringContaining('2 vouchers (A, CCC)'),
     });
+  });
+
+  it('refuses a status change Core would refuse, before the user is asked to confirm it', async () => {
+    const { client, writes } = fakeCore();
+    const mcp = await connect(client);
+    const refused = async (tool: string, extra: Partial<CampaignDetailView>) => {
+      vi.mocked(client.consoleCampaign!).mockResolvedValueOnce(campaign(extra));
+      return (await prepared(mcp, writes, tool, { campaignId: CAMPAIGN })).error;
+    };
+    const past = { endsAt: '2020-01-01T00:00:00.000Z' };
+    expect(await refused('resume_campaign', { status: 'ENDED' })).toContain("can't resume while it is ENDED");
+    expect(await refused('activate_campaign', { status: 'ACTIVE' })).toContain("can't activate while it is ACTIVE");
+    expect(await refused('activate_campaign', { status: 'DRAFT', ...past })).toContain('reached its end time');
+    expect(await refused('pause_campaign', { status: 'ACTIVE', ...past })).toContain('past its end time');
+    expect(await refused('end_campaign', { status: 'DRAFT' })).toContain("can't end while it is DRAFT");
+    expect(await refused('archive_campaign', { status: 'ARCHIVED' })).toContain("can't archive while it is ARCHIVED");
+    expect(writes.prepareChange).not.toHaveBeenCalled();
   });
 
   it('puts a new voucher or a batch in a campaign that is not over, and refuses one that is', async () => {
