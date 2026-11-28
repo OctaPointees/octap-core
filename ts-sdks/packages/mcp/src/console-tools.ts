@@ -190,7 +190,7 @@ export interface ConsoleReads {
   listInvitations(options?: RequestOptions): Promise<InvitationView[]>;
   consoleCampaigns(includeArchived: boolean, options?: RequestOptions): Promise<CampaignView[]>;
   consoleCampaign(campaignId: string, options?: RequestOptions): Promise<CampaignDetailView>;
-  getProgram(options?: RequestOptions): Promise<ProgramView>;
+  consoleProgram(options?: RequestOptions): Promise<ProgramView>;
 }
 
 /** The member reads `get_member` uses besides `getMember`, which every Core client has. */
@@ -244,7 +244,7 @@ export const CONSOLE_READ: Record<ConsoleToolName, keyof ConsoleReads> = {
   list_invitations: 'listInvitations',
   list_campaigns: 'consoleCampaigns',
   get_campaign: 'consoleCampaign',
-  get_program: 'getProgram',
+  get_program: 'consoleProgram',
 };
 
 export const CONSOLE_TOOLS = Object.keys(CONSOLE_READ) as ConsoleToolName[];
@@ -756,7 +756,7 @@ export function registerConsoleTools<Name extends string>(
   }
 
   if (has('get_program')) {
-    const getProgram = call('getProgram');
+    const consoleProgram = call('consoleProgram');
     registerRead(
       server,
       'get_program',
@@ -781,7 +781,7 @@ export function registerConsoleTools<Name extends string>(
           policyPublishedAt: nullableString,
         }),
         run: async (_args, signal) => {
-          const program = await getProgram({ signal });
+          const program = await consoleProgram({ signal });
           return {
             status: program.status,
             earnRate: program.earnBps / 10_000,

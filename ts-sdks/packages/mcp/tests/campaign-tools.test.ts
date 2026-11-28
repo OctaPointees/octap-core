@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { OctaApiError, type VoucherDto } from '@octap/sdk';
+import { OctaApiError, OctaPointClient, type VoucherDto } from '@octap/sdk';
 import type { PreparedChange } from '../src/console-client.js';
 import { toolsForPersona } from '../src/personas.js';
 import {
+  MEMBER_TOOLS,
   createServer,
+  offeredTools,
   type CampaignDetailView,
   type ChangeInput,
   type ConsoleReads,
@@ -50,7 +52,7 @@ function fakeCore(overrides: Partial<ConsoleReads> = {}, answer: unknown = {}) {
       campaign(),
       campaign({ id: 'c-2', name: 'Grouping only', status: 'DRAFT', multiplierBps: null, earnBoostLive: false }),
     ]),
-    getProgram: vi.fn(async () => ({
+    consoleProgram: vi.fn(async () => ({
       programId: 'p-1',
       status: 'ACTIVE',
       earnBps: 100,
@@ -298,5 +300,14 @@ describe('campaign and program tools (OCT-314 part 3)', () => {
     expect(toolsForPersona('BUSINESS_OWNER', true)).toEqual(
       expect.arrayContaining(['activate_campaign', 'end_campaign', 'pause_campaign_vouchers']),
     );
+  });
+});
+
+describe('API-key (stdio) server', () => {
+  it('offers only the member tools, even where the SDK client has a method a console tool reads', () => {
+    // OctaPointClient has its own getProgram (GET /v1/credits/program); a console read with that name
+    // would turn into a tool here.
+    const tools = offeredTools(new OctaPointClient({ baseUrl: 'http://core.test' }) as unknown as CoreClientLike);
+    expect([...tools].sort()).toEqual([...MEMBER_TOOLS].sort());
   });
 });

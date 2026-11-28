@@ -159,7 +159,7 @@ export function consoleCoreClient(
       ),
     consoleCampaign: async (campaignId, options) =>
       get<CampaignDetailView>(`${organization}/campaigns/${encodeURIComponent(campaignId)}`, options),
-    getProgram: async (options) => get<ProgramView>(`${organization}/program`, options),
+    consoleProgram: async (options) => get<ProgramView>(`${organization}/program`, options),
     getBalance: (async (memberId: string, options?: RequestOptions) => {
       const detail = await get<{ balance: CreditBalanceSnapshot }>(member(memberId), options);
       return detail.balance;
