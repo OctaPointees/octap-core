@@ -2,7 +2,15 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { VoucherDto } from '@octap/sdk';
 import * as z from 'zod/v4';
 import type { PreparedChange } from './console-client.js';
-import { VOUCHER_DETAIL, voucherDetailOf, type ConsoleReads } from './console-tools.js';
+import {
+  CAMPAIGN,
+  VOUCHER_DETAIL,
+  campaignOf,
+  campaignOver,
+  voucherDetailOf,
+  type CampaignView,
+  type ConsoleReads,
+} from './console-tools.js';
 import { combineSignal, isOctaApiError, nullableString, result, type ToolExtra } from './tool-kit.js';
 
 interface RequestOptions {
@@ -45,6 +53,16 @@ export type WriteToolName =
   | 'pause_voucher_batch'
   | 'resume_voucher_batch'
   | 'archive_voucher_batch'
+  | 'create_campaign'
+  | 'activate_campaign'
+  | 'pause_campaign'
+  | 'resume_campaign'
+  | 'end_campaign'
+  | 'archive_campaign'
+  | 'activate_campaign_vouchers'
+  | 'pause_campaign_vouchers'
+  | 'resume_campaign_vouchers'
+  | 'archive_campaign_vouchers'
   | 'update_member_details'
   | 'block_member'
   | 'unblock_member'
@@ -73,6 +91,16 @@ export const WRITE_TOOLS: WriteToolName[] = [
   'pause_voucher_batch',
   'resume_voucher_batch',
   'archive_voucher_batch',
+  'create_campaign',
+  'activate_campaign',
+  'pause_campaign',
+  'resume_campaign',
+  'end_campaign',
+  'archive_campaign',
+  'activate_campaign_vouchers',
+  'pause_campaign_vouchers',
+  'resume_campaign_vouchers',
+  'archive_campaign_vouchers',
   'update_member_details',
   'block_member',
   'unblock_member',
@@ -154,14 +182,26 @@ const VOUCHER_FIELDS = {
     .describe("Days each customer's voucher stays usable after they get it; null: until expiresAt"),
 };
 
+const CAMPAIGN_ID = z.string().uuid().describe('From list_campaigns');
+
+const ITEM_FIELDS = {
+  code: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{1,64}$/)
+    .describe('A unique code in this organization, e.g. COFFEE10'),
+  ...VOUCHER_FIELDS,
+};
+
+/** One voucher of an import: a batch's vouchers join one campaign, named on the batch. */
+const ITEM_INPUT = z.object(ITEM_FIELDS).strict();
+
 const CREATE_INPUT = z
   .object({
-    code: z
-      .string()
-      .trim()
-      .regex(/^[A-Za-z0-9_-]{1,64}$/)
-      .describe('A unique code in this organization, e.g. COFFEE10'),
-    ...VOUCHER_FIELDS,
+    ...ITEM_FIELDS,
+    campaignId: CAMPAIGN_ID.optional().describe(
+      'Put it in this campaign (list_campaigns), one that is not over. Set only now; it never changes afterwards',
+    ),
   })
   .strict();
 
@@ -188,6 +228,7 @@ const APPLIED = z.object({
   done: z.literal(true),
   summary: z.string().describe('What was changed'),
   voucher: VOUCHER_DETAIL.nullable().describe('The voucher as it is now, when the change was to one voucher'),
+  campaign: CAMPAIGN.nullable().describe('The campaign as it is now, when the change was to a campaign'),
   outcomes: z
     .array(z.object({ code: nullableString, result: z.string(), reason: nullableString }))
     .nullable()
@@ -258,16 +299,33 @@ export function registerWriteTools(
     return { ...change, path: core.organizationPath(`/vouchers/${encodeURIComponent(voucherId)}${suffix ?? ''}`) };
   };
 
+  // --- Campaigns (OCT-340) ----------------------------------------------------------------------
+
+  const campaignLabel = (campaign: Pick<CampaignView, 'name' | 'status'>) =>
+    `"${campaign.name}" (now ${campaign.status})`;
+  /**
+   * The campaign a new voucher joins, refused here when it is over (Core refuses it too, 409): the
+   * summary names it, so the user sees which promotion the voucher goes into.
+   */
+  const joinable = async (campaignId: string | undefined, signal: AbortSignal): Promise<string> => {
+    if (!campaignId) return '';
+    if (typeof core.consoleCampaign !== 'function') return ` It joins campaign ${campaignId}.`;
+    const campaign = await core.consoleCampaign(campaignId, { signal });
+    if (campaignOver(campaign))
+      throw new WriteInputError(`Campaign ${campaignLabel(campaign)} is over and takes no new vouchers.`);
+    return ` It joins campaign ${campaignLabel(campaign)}, which runs until ${campaign.endsAt}.`;
+  };
+
   prepare(
     'create_voucher',
     'Create a new voucher as a DRAFT: customers cannot see or claim it until it is activated (or, for a ' +
-      'Business Developer, submitted and approved by an Owner).',
+      'Business Developer, submitted and approved by an Owner). It can join a campaign that is not over.',
     CREATE_INPUT,
-    async (args) => ({
+    async (args, signal) => ({
       method: 'POST',
       path: core.organizationPath('/vouchers'),
       body: definedOnly({ ...args, status: 'DRAFT' }),
-      summary: `Create a draft voucher ${describeFields(args)}.`,
+      summary: `Create a draft voucher ${describeFields(args)}.${await joinable(args.campaignId, signal)}`,
     }),
   );
 
@@ -315,9 +373,21 @@ export function registerWriteTools(
     'Make a voucher live: publish a draft (its terms go on-chain and cannot change afterwards), or resume a ' +
       'paused one. An Owner may; Core refuses a Business Developer where approval is required.',
     VOUCHER_ONLY,
-    async (args, signal) =>
-      voucherChange(args.voucherId, signal, (voucher) => ({
+    async (args, signal) => {
+      const voucher = await core.consoleVoucher(args.voucherId, { signal });
+      // A campaign's voucher shouldn't go live once the campaign is over. Core doesn't check that for
+      // one voucher yet (only for a campaign's bulk action, OCT-343), so the tool refuses it here.
+      if (voucher.campaignId && typeof core.consoleCampaign === 'function') {
+        const campaign = await core.consoleCampaign(voucher.campaignId, { signal });
+        if (campaignOver(campaign))
+          throw new WriteInputError(
+            `Voucher ${voucherLabel(voucher)} belongs to campaign ${campaignLabel(campaign)}, which is over, so ` +
+              'it should not go live.',
+          );
+      }
+      return {
         method: 'PATCH',
+        path: core.organizationPath(`/vouchers/${encodeURIComponent(args.voucherId)}`),
         // The voucher as the user saw it: Core refuses it (409) if it changed since, so no edit goes live
         // unseen. Required when an Owner activates while approval is on; ignored otherwise (OCT-324).
         body: { status: 'ACTIVE', expectedUpdatedAt: voucher.updatedAt },
@@ -326,7 +396,8 @@ export function registerWriteTools(
             ? `Resume voucher ${voucherLabel(voucher)}: members can claim it again.`
             : `Activate voucher ${voucherLabel(voucher)}: its terms are published on-chain and can't change ` +
               'afterwards, and members can claim it.',
-      })),
+      };
+    },
   );
 
   prepare(
@@ -389,17 +460,25 @@ export function registerWriteTools(
     z
       .object({
         name: z.string().trim().max(120).optional().describe('A label, e.g. the file name or "Tet 2027"'),
-        items: z.array(CREATE_INPUT).min(1).max(100),
+        items: z.array(ITEM_INPUT).min(1).max(100),
+        campaignId: CAMPAIGN_ID.optional().describe(
+          'Put every voucher this batch creates in this campaign (list_campaigns), one that is not over',
+        ),
       })
       .strict(),
-    async (args) => ({
+    async (args, signal) => ({
       method: 'POST',
       path: core.organizationPath('/voucher-batches'),
-      body: definedOnly({ name: args.name, items: args.items.map((item) => definedOnly(item)) }),
+      body: definedOnly({
+        name: args.name,
+        items: args.items.map((item) => definedOnly(item)),
+        campaignId: args.campaignId,
+      }),
       summary:
         `Import ${count(args.items.length, 'voucher')} as one draft batch${args.name ? ` "${args.name}"` : ''}: ` +
         args.items.map((item) => `${item.code} "${item.title}" (${item.pointsCost} points)`).join('; ') +
-        '. A code that already exists is reported and left as it is.',
+        '. A code that already exists is reported and left as it is.' +
+        (await joinable(args.campaignId, signal)).replace(' It joins', ' The new vouchers join'),
     }),
   );
 
@@ -465,6 +544,175 @@ export function registerWriteTools(
         };
       },
       ['consoleVoucherBatch'],
+    );
+  }
+
+  const campaignById = (campaignId: string, signal: AbortSignal) => core.consoleCampaign!(campaignId, { signal });
+  const campaignPath = (campaignId: string, action: string) =>
+    core.organizationPath(`/campaigns/${encodeURIComponent(campaignId)}/${action}`);
+  const CAMPAIGN_ONLY = z.object({ campaignId: CAMPAIGN_ID }).strict();
+  const boost = (multiplierBps: number | null) =>
+    multiplierBps === null ? 'no earn boost (it only groups vouchers)' : `${multiplierBps / 10_000}x points on earns`;
+
+  prepare(
+    'create_campaign',
+    'Create a campaign as a DRAFT: a named, time-boxed promotion that boosts the earns naming it, groups ' +
+      'vouchers, or both. Nothing is boosted until an Owner activates it.',
+    z
+      .object({
+        name: z.string().trim().min(1).max(160).describe('e.g. "Tet 2027 double points"'),
+        description: z.string().trim().max(2000).optional(),
+        startsAt: DATE,
+        endsAt: DATE.describe('After startsAt. The campaign ends by itself then'),
+        multiplier: z
+          .number()
+          .gt(1)
+          .max(10)
+          .optional()
+          .describe('The earn boost, e.g. 2 for double points (at most 10). Leave it out to only group vouchers'),
+      })
+      .strict()
+      .refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt), 'endsAt must be after startsAt'),
+    async (args) => {
+      const multiplierBps = args.multiplier === undefined ? null : Math.round(args.multiplier * 10_000);
+      return {
+        method: 'POST',
+        path: core.organizationPath('/campaigns'),
+        body: definedOnly({
+          name: args.name,
+          description: args.description,
+          startsAt: args.startsAt,
+          endsAt: args.endsAt,
+          multiplierBps: multiplierBps ?? undefined,
+        }),
+        summary:
+          `Create a draft campaign "${args.name}" from ${args.startsAt} to ${args.endsAt}, with ${boost(multiplierBps)}. ` +
+          'Nothing changes for members until an Owner activates it.',
+      };
+    },
+  );
+
+  const CAMPAIGN_ACTIONS = [
+    [
+      'activate_campaign',
+      'activate',
+      'Activate (approve) a draft campaign (Owner). While it is in its window, earns that name it get its ' +
+        'boost. A paused one is resumed with resume_campaign.',
+      (campaign: CampaignView) =>
+        `earns that name it get ${boost(campaign.multiplierBps)} from ${campaign.startsAt} until ${campaign.endsAt}`,
+    ],
+    [
+      'pause_campaign',
+      'pause',
+      'Pause an active campaign (Owner): earns that name it are refused until it is resumed. Its vouchers stay as they are.',
+      () => 'earns that name it are refused until it is resumed; its vouchers stay as they are',
+    ],
+    [
+      'resume_campaign',
+      'resume',
+      'Resume a paused campaign (Owner).',
+      (campaign: CampaignView) => `earns that name it get ${boost(campaign.multiplierBps)} again`,
+    ],
+    [
+      'end_campaign',
+      'end',
+      'End a campaign now, before its window is over (Owner). It cannot be restarted. Its vouchers stay as they are.',
+      () =>
+        "it can't be restarted; earns that name it are refused, and it takes no new vouchers. Its vouchers stay as they are",
+    ],
+    [
+      'archive_campaign',
+      'archive',
+      'Archive a campaign (Owner): it leaves the campaign list and cannot be used again.',
+      () => 'it leaves the campaign list and cannot be used again',
+    ],
+  ] as const;
+  for (const [name, action, description, effect] of CAMPAIGN_ACTIONS) {
+    prepare(
+      name,
+      description,
+      CAMPAIGN_ONLY,
+      async (args, signal) => {
+        const campaign = await campaignById(args.campaignId, signal);
+        return {
+          method: 'POST',
+          path: campaignPath(args.campaignId, action),
+          body: {},
+          summary: `${action[0].toUpperCase()}${action.slice(1)} campaign ${campaignLabel(campaign)}: ${effect(campaign)}.`,
+        };
+      },
+      ['consoleCampaign'],
+    );
+  }
+
+  prepare(
+    'activate_campaign_vouchers',
+    "Activate a campaign's draft and waiting vouchers, like a batch: for an Owner they are published on-chain " +
+      "(terms can't change afterwards) and go live; for a Business Developer, they go to an Owner for approval " +
+      'when approval is on. Refused once the campaign is over.',
+    CAMPAIGN_ONLY,
+    async (args, signal) => {
+      const campaign = await campaignById(args.campaignId, signal);
+      if (campaignOver(campaign))
+        throw new WriteInputError(`Campaign ${campaignLabel(campaign)} is over: its vouchers can't be activated.`);
+      const pending = (campaign.vouchers ?? []).filter(
+        (voucher) => voucher.status === 'DRAFT' || voucher.status === 'PENDING_APPROVAL',
+      );
+      if (pending.length === 0)
+        throw new WriteInputError(`Campaign ${campaignLabel(campaign)} has no draft or waiting voucher to activate.`);
+      return {
+        method: 'POST',
+        path: campaignPath(args.campaignId, 'vouchers/activate'),
+        // The vouchers as the user saw them, as for a batch (OCT-324).
+        body: { seen: pending.map((voucher) => ({ voucherId: voucher.id, updatedAt: voucher.updatedAt })) },
+        summary:
+          `Activate the vouchers of campaign ${campaignLabel(campaign)}: ${count(pending.length, 'voucher')} (` +
+          pending.map((voucher) => voucher.code).join(', ') +
+          "). For an Owner, their terms are published on-chain and can't change afterwards, and members can claim them.",
+      };
+    },
+    ['consoleCampaign'],
+  );
+
+  const CAMPAIGN_VOUCHER_ACTIONS = [
+    [
+      'pause_campaign_vouchers',
+      'pause',
+      "Pause every live voucher of a campaign (Owner). The campaign's earn boost is unchanged.",
+      "members can't claim them until resumed",
+    ],
+    [
+      'resume_campaign_vouchers',
+      'resume',
+      'Resume the paused vouchers of a campaign (Owner).',
+      'members can claim them again',
+    ],
+    [
+      'archive_campaign_vouchers',
+      'archive',
+      "Archive every voucher of a campaign: members can't claim them any more. The campaign itself is unchanged.",
+      "members can't claim them any more; the campaign itself is unchanged",
+    ],
+  ] as const;
+  for (const [name, action, description, effect] of CAMPAIGN_VOUCHER_ACTIONS) {
+    prepare(
+      name,
+      description,
+      CAMPAIGN_ONLY,
+      async (args, signal) => {
+        const campaign = await campaignById(args.campaignId, signal);
+        const vouchers = campaign.vouchers ?? [];
+        if (vouchers.length === 0) throw new WriteInputError(`Campaign ${campaignLabel(campaign)} has no vouchers.`);
+        return {
+          method: 'POST',
+          path: campaignPath(args.campaignId, `vouchers/${action}`),
+          body: {},
+          summary:
+            `${action[0].toUpperCase()}${action.slice(1)} the vouchers of campaign ${campaignLabel(campaign)} ` +
+            `(${count(vouchers.length, 'voucher')}): ${effect}.`,
+        };
+      },
+      ['consoleCampaign'],
     );
   }
 
@@ -769,7 +1017,8 @@ export function registerWriteTools(
             {
               done: true,
               summary: change.summary,
-              voucher: isVoucher(answer) ? voucherDetailOf(answer) : null,
+              voucher: isVoucher(answer) && !isCampaign(answer) ? voucherDetailOf(answer) : null,
+              campaign: campaignIn(answer),
               outcomes: outcomesOf(answer),
             },
             true,
@@ -828,6 +1077,18 @@ function withoutQuery(url: string): string {
   }
 }
 
+/** A campaign (`CampaignDto`): it has a window and a boost, which no voucher has. */
+function isCampaign(value: unknown): value is CampaignView {
+  return typeof value === 'object' && value !== null && 'endsAt' in value && 'multiplierBps' in value;
+}
+
+/** The campaign a change answered with: the campaign itself, or a campaign voucher action's `campaign`. */
+function campaignIn(answer: unknown) {
+  if (isCampaign(answer)) return campaignOf(answer);
+  const nested = (answer as { campaign?: unknown } | null)?.campaign;
+  return isCampaign(nested) ? campaignOf(nested) : null;
+}
+
 function isVoucher(value: unknown): value is VoucherDto {
   return (
     typeof value === 'object' && value !== null && typeof (value as VoucherDto).id === 'string' && 'status' in value
@@ -880,6 +1141,12 @@ function writeError(tool: string, error: unknown) {
         return text(`Core refused this change${reason ? `: ${reason}` : '.'}`);
       case 401:
         return text('The sign-in expired. Ask the user to sign in again from their MCP client.');
+      case 402:
+        // The organization's license (OCT-329): a feature its plan doesn't include, or a limit used up.
+        return text(
+          `The organization's license doesn't allow this${reason ? `: ${reason}` : '.'} An Owner can upgrade or ` +
+            'renew it in the console.',
+        );
       case 403:
         return text(
           `Core refused this change${reason ? `: ${reason}` : ''}. The signed-in role may not do this, or this ` +

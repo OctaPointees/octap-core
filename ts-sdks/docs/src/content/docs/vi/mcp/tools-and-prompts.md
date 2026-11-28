@@ -12,8 +12,8 @@ Các tool trong `@octap/mcp` chỉ đọc, trừ khi người dùng đã đăng 
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 15 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
-| **Business Owner** | Toàn bộ 15 tool của Developer + 4 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`) | Toàn bộ 5 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 24 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
+| **Business Owner** | Toàn bộ 24 tool của Developer + 4 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`) | Toàn bộ 5 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core luôn kiểm tra lại organization, quy tắc ghi và persona trên mỗi HTTP request.
 
@@ -77,6 +77,9 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `get_voucher` | Developer, Owner | `voucherId` (UUID) | Chi tiết đầy đủ của voucher, yêu cầu duyệt mới nhất và lý do từ chối (nếu có) |
 | `list_voucher_batches` | Developer, Owner | Tùy chọn `limit`, `cursor` | Các batch đã import kèm thống kê số lượng theo trạng thái |
 | `get_voucher_batch` | Developer, Owner | `batchId` (UUID) | Chi tiết một batch và các voucher bên trong |
+| `list_campaigns` | Developer, Owner | Tùy chọn `status`, `live`, `includeArchived` | Các chiến dịch với thời gian chạy, hệ số nhân điểm (`multiplier`), hệ số đang có hiệu lực hay không, và đã kết thúc (`over`) hay chưa |
+| `get_campaign` | Developer, Owner | `campaignId` (UUID) | Một chiến dịch và các voucher thuộc chiến dịch |
+| `get_program` | Developer, Owner | Không | Tỷ lệ tích điểm, thời hạn của điểm, và quy tắc on-chain có khớp hay không |
 
 ### Webhook, quản trị & nhân sự
 
@@ -118,6 +121,10 @@ Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** t
 | `activate_voucher_batch` | Phát hành các voucher nháp/đang chờ của lô, đúng như người dùng đã xem | ✅ | ✅ (gửi Owner duyệt khi bật duyệt) |
 | `pause_voucher_batch`, `resume_voucher_batch` | Tạm dừng hoặc mở lại việc nhận voucher của lô | ✅ | — |
 | `archive_voucher_batch` | Cất lô đi; voucher đang chạy vẫn chạy | ✅ | ✅ |
+| `create_campaign` | Một chiến dịch nháp mới: thời gian chạy, có hoặc không có hệ số nhân điểm | ✅ | ✅ |
+| `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Duyệt, tạm dừng, tiếp tục, kết thúc hoặc cất một chiến dịch | ✅ | — |
+| `activate_campaign_vouchers`, `archive_campaign_vouchers` | Các voucher của chiến dịch, như một lô; bị từ chối khi chiến dịch đã kết thúc | ✅ | ✅ |
+| `pause_campaign_vouchers`, `resume_campaign_vouchers` | Dừng hoặc mở lại việc nhận voucher của chiến dịch | ✅ | — |
 | `update_member_details` | Mã POS hoặc metadata của thành viên | ✅ | — |
 | `block_member`, `unblock_member` | Chặn hoặc bỏ chặn thành viên | ✅ | — |
 | `rename_api_key`, `revoke_api_key` | Theo tiền tố khóa; không bao giờ tạo khóa mới (bí mật sẽ lộ vào hội thoại) | ✅ | ✅ khóa chỉ đọc |

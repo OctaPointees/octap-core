@@ -321,6 +321,68 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     expect(audit.every((row) => row.actorType === 'USER' && row.actorId === userId)).toBe(true);
   });
 
+  it('makes every campaign change once confirmed, as the user, with the persona rules (part 3)', async () => {
+    const { token } = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: ownerOf });
+    const campaigns = `/v1/console/organizations/${ownerOf}/campaigns`;
+    const at = (hours: number) => new Date(Date.now() + hours * 3600_000).toISOString();
+    const confirmed = async (path: string, body: Record<string, unknown>, as = token, org = ownerOf) => {
+      const prepared = await prepare(as, org, { method: 'POST', path, body, summary: 'Change' });
+      expect(prepared.status).toBe(201);
+      return apply(as, 'post', path, body, prepared.body.confirmationId);
+    };
+
+    // Without a confirmation, a campaign route refuses an MCP token like any other.
+    await apply(token, 'post', campaigns, { name: 'x', startsAt: at(-1), endsAt: at(48) }).expect(403);
+
+    const created = await confirmed(campaigns, {
+      name: 'Weekend 2x',
+      startsAt: at(-1),
+      endsAt: at(48),
+      multiplierBps: 20_000,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ status: 'DRAFT', multiplierBps: 20_000 });
+    const id = created.body.id as string;
+
+    // A voucher made through MCP joins it.
+    const joined = await confirmed(vouchers(ownerOf), { ...reward, campaignId: id });
+    expect(joined.body).toMatchObject({ campaignId: id, status: 'DRAFT' });
+
+    for (const [action, status] of [
+      ['activate', 'ACTIVE'],
+      ['pause', 'PAUSED'],
+      ['resume', 'ACTIVE'],
+    ] as const) {
+      const moved = await confirmed(`${campaigns}/${id}/${action}`, {});
+      expect(moved.status).toBe(201);
+      expect(moved.body.status).toBe(status);
+    }
+    const archived = await confirmed(`${campaigns}/${id}/vouchers/archive`, {});
+    expect(archived.status).toBe(201);
+    expect(archived.body.vouchers).toMatchObject([{ code: 'coffee', outcome: 'archived' }]);
+    expect((await confirmed(`${campaigns}/${id}/end`, {})).body.status).toBe('ENDED');
+
+    const audit = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.organizationId, ownerOf), eq(schema.auditLog.targetId, id)));
+    expect(audit.length).toBeGreaterThan(0);
+    expect(audit.every((row) => row.actorType === 'USER' && row.actorId === userId)).toBe(true);
+
+    // A Developer creates one, but Core keeps activating it an Owner's.
+    const developer = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: developerOf });
+    const theirs = `/v1/console/organizations/${developerOf}/campaigns`;
+    const draft = await confirmed(
+      theirs,
+      { name: 'Draft', startsAt: at(-1), endsAt: at(48) },
+      developer.token,
+      developerOf,
+    );
+    expect(draft.status).toBe(201);
+    const activate = await confirmed(`${theirs}/${draft.body.id}/activate`, {}, developer.token, developerOf);
+    expect(activate.status).toBe(403);
+  });
+
   it("keeps Core's persona rules: a Developer can't approve through MCP", async () => {
     const { token } = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: developerOf });
     const draft = (

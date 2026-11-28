@@ -12,8 +12,8 @@ Tools in `@octap/mcp` are read-only, unless a signed-in user allows changes ([wr
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 15 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
-| **Business Owner** | All 15 Developer tools + 4 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`) | All 5 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 24 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
+| **Business Owner** | All 24 Developer tools + 4 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`) | All 5 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core re-checks the organization, the write rules, and the persona on every HTTP request.
 
@@ -77,6 +77,9 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `get_voucher` | Developer, Owner | `voucherId` (UUID) | Full voucher details, latest approval request, and rejection reason if rejected |
 | `list_voucher_batches` | Developer, Owner | Optional `limit`, `cursor` | Imported voucher batches with status counts |
 | `get_voucher_batch` | Developer, Owner | `batchId` (UUID) | Batch details and its vouchers |
+| `list_campaigns` | Developer, Owner | Optional `status`, `live`, `includeArchived` | Campaigns with their window, earn boost (`multiplier`), whether the boost is live now, and whether they are `over` |
+| `get_campaign` | Developer, Owner | `campaignId` (UUID) | One campaign and its vouchers |
+| `get_program` | Developer, Owner | None | Earn rate, how long points last, and whether the on-chain policy matches |
 
 ### Webhooks, governance & staff
 
@@ -118,6 +121,10 @@ Each change takes two steps. The tool named for it only **prepares** the change 
 | `activate_voucher_batch` | Publish a batch's draft and waiting vouchers, as the user saw them | ✅ | ✅ (goes to an Owner when approval is on) |
 | `pause_voucher_batch`, `resume_voucher_batch` | Stop or restart claims on a batch | ✅ | — |
 | `archive_voucher_batch` | Put a batch away; live vouchers stay live | ✅ | ✅ |
+| `create_campaign` | A new draft campaign: a window, and an earn boost or none | ✅ | ✅ |
+| `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Approve, pause, resume, end or put away a campaign | ✅ | — |
+| `activate_campaign_vouchers`, `archive_campaign_vouchers` | A campaign's vouchers, like a batch; refused once the campaign is over | ✅ | ✅ |
+| `pause_campaign_vouchers`, `resume_campaign_vouchers` | Stop or restart claims on a campaign's vouchers | ✅ | — |
 | `update_member_details` | A member's POS id or metadata | ✅ | — |
 | `block_member`, `unblock_member` | Stop or allow a member taking part here | ✅ | — |
 | `rename_api_key`, `revoke_api_key` | By key prefix; creating a key is never offered (its secret would land in the chat) | ✅ | ✅ read-only keys |

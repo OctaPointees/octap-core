@@ -34,6 +34,10 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'list_api_keys',
   'list_webhook_endpoints',
   'list_webhook_deliveries',
+  // Campaigns and the program (OCT-340, OCT-314 part 3): Core opens their reads to both personas.
+  'list_campaigns',
+  'get_campaign',
+  'get_program',
   // Insight reads (OCT-314 part 2): Core opens them to both personas.
   'list_transactions',
   'get_program_analytics',
@@ -60,7 +64,9 @@ export const PERSONA_TOOLS: Readonly<Record<Persona, readonly ToolName[]>> = {
  * Write tools (OCT-314), offered only to a connection the user allowed to make changes (`mcp:write`).
  * Both personas draft vouchers and batches, edit them, take them back and activate them (a Developer's
  * activation goes to an Owner where approval is on), archive batches, rename and revoke read-only API
- * keys, and replay a failed webhook delivery; a Developer submits a draft to an Owner. Pausing,
+ * keys, and replay a failed webhook delivery; a Developer submits a draft to an Owner. Both create a
+ * campaign as a draft and activate or archive its vouchers; activating, pausing, resuming, ending and
+ * archiving the campaign itself, and pausing or resuming its vouchers, are an Owner's (OCT-340). Pausing,
  * deciding an approval, members, the refund policy, settings, the organization's display and webhook
  * endpoints are an Owner's. As with reads, Core checks the persona again on every write.
  */
@@ -73,6 +79,9 @@ export const DEVELOPER_WRITE_TOOLS: readonly ToolName[] = [
   'import_vouchers',
   'activate_voucher_batch',
   'archive_voucher_batch',
+  'create_campaign',
+  'activate_campaign_vouchers',
+  'archive_campaign_vouchers',
   'rename_api_key',
   'revoke_api_key',
   'replay_webhook_delivery',
@@ -93,6 +102,16 @@ export const OWNER_WRITE_TOOLS: readonly ToolName[] = [
   'pause_voucher_batch',
   'resume_voucher_batch',
   'archive_voucher_batch',
+  'create_campaign',
+  'activate_campaign',
+  'pause_campaign',
+  'resume_campaign',
+  'end_campaign',
+  'archive_campaign',
+  'activate_campaign_vouchers',
+  'pause_campaign_vouchers',
+  'resume_campaign_vouchers',
+  'archive_campaign_vouchers',
   'update_member_details',
   'block_member',
   'unblock_member',

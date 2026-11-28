@@ -23,6 +23,8 @@ import { WRITE_TOOLS, canServeWrites, registerWriteTools, type WriteToolName } f
 
 export type {
   ApiKeyView,
+  CampaignDetailView,
+  CampaignView,
   ConnectionInfo,
   ConsoleReads,
   ConsoleToolName,
@@ -32,6 +34,7 @@ export type {
   MemberProfileView,
   MemberSearch,
   OrganizationView,
+  ProgramView,
   RefundPolicyVersionView,
   RefundPolicyView,
   StaffView,
@@ -254,6 +257,8 @@ function userMessage(text: string) {
 function registerPrompts(server: McpServer, tools: Set<ToolName>, allowedPrompts?: readonly PromptName[]) {
   const offers = (prompt: PromptName, ...needed: ToolName[]) =>
     (!allowedPrompts || allowedPrompts.includes(prompt)) && needed.every((tool) => tools.has(tool));
+  // Prompts mention campaigns (OCT-340) only when the session can read them.
+  const campaigns = tools.has('list_campaigns');
 
   if (offers('summarize_member', 'get_member_balance', 'list_member_transactions', 'list_member_vouchers')) {
     server.registerPrompt(
@@ -389,6 +394,9 @@ function registerPrompts(server: McpServer, tools: Set<ToolName>, allowedPrompts
           `Summarize how our loyalty program did over the last ${days ?? '7'} days with get_program_analytics, and ` +
             'compare it with the same length of time before it: points earned and redeemed, active versus enrolled ' +
             'members, and vouchers claimed, redeemed and expired unused. Point out anything that changed a lot. ' +
+            (campaigns
+              ? 'Also name the campaigns that were live in that time (list_campaigns) and their earn boost. '
+              : '') +
             'Use only the OctaP tools, and keep it under 12 lines.',
         ),
     );
@@ -424,7 +432,12 @@ function registerPrompts(server: McpServer, tools: Set<ToolName>, allowedPrompts
         userMessage(
           `Create a draft voucher from this description: "${description}". Work out the code, title, points ` +
             'cost, discount and dates; ask me for anything you cannot tell rather than guessing a price or a ' +
-            'date. Then call create_voucher, show me its summary word for word, and call confirm_change only if ' +
+            'date. ' +
+            (campaigns
+              ? 'If it is part of a promotion, check list_campaigns and offer to put it in a campaign that is not ' +
+                'over (campaignId). '
+              : '') +
+            'Then call create_voucher, show me its summary word for word, and call confirm_change only if ' +
             'I agree. It stays a draft: do not activate it unless I ask.',
         ),
     );

@@ -6,6 +6,8 @@ import {
 } from '@octap/sdk';
 import type {
   ApiKeyView,
+  CampaignDetailView,
+  CampaignView,
   ConnectionInfo,
   ConsoleReads,
   ConsoleWrites,
@@ -15,6 +17,7 @@ import type {
   MemberDetailView,
   MemberPageView,
   OrganizationView,
+  ProgramView,
   RefundPolicyVersionView,
   RefundPolicyView,
   StaffView,
@@ -149,6 +152,14 @@ export function consoleCoreClient(
       ),
     listStaff: async (options) => get<StaffView[]>(`${organization}/staff`, options),
     listInvitations: async (options) => get<InvitationView[]>(`${organization}/invitations`, options),
+    consoleCampaigns: async (includeArchived, options) =>
+      get<CampaignView[]>(
+        withQuery(`${organization}/campaigns`, { includeArchived: includeArchived || undefined }),
+        options,
+      ),
+    consoleCampaign: async (campaignId, options) =>
+      get<CampaignDetailView>(`${organization}/campaigns/${encodeURIComponent(campaignId)}`, options),
+    getProgram: async (options) => get<ProgramView>(`${organization}/program`, options),
     getBalance: (async (memberId: string, options?: RequestOptions) => {
       const detail = await get<{ balance: CreditBalanceSnapshot }>(member(memberId), options);
       return detail.balance;

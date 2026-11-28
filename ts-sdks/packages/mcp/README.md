@@ -153,6 +153,8 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `list_vouchers` | The reward catalog, filtered by status (e.g. `PENDING_APPROVAL`) or words in the title or code, with supply left |
 | `get_voucher` | One voucher in full, with its latest approval request and rejection reason |
 | `list_voucher_batches`, `get_voucher_batch` | Imported batches with their status counts, and one batch's vouchers |
+| `list_campaigns`, `get_campaign` | Campaigns (time-boxed promotions) with their window, earn boost, whether the boost is live and whether they are over, and one campaign's vouchers |
+| `get_program` | The loyalty program: earn rate, how long points last, and whether the on-chain rules match |
 | `get_budget` | Points budget left, share used, low-budget warning, lowest shard, recent top-ups |
 | `list_api_keys` | API keys with name, prefix, scopes, status, created and last used |
 | `get_refund_policy`, `get_refund_policy_history` | The current voucher refund policy, and earlier versions |
@@ -191,6 +193,10 @@ records it in the audit log as the user, like a change from the Console.
 | `activate_voucher_batch` | Publish a batch's draft and waiting vouchers, as the user saw them | ✅ | ✅ (goes to an Owner when approval is on) |
 | `pause_voucher_batch`, `resume_voucher_batch` | Stop or restart claims on a batch | ✅ | — |
 | `archive_voucher_batch` | Put a batch away; live vouchers stay live | ✅ | ✅ |
+| `create_campaign` | A new draft campaign: a window, and an earn boost or none (it only groups vouchers) | ✅ | ✅ |
+| `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Approve, pause, resume, end or put away a campaign | ✅ | — |
+| `activate_campaign_vouchers`, `archive_campaign_vouchers` | A campaign's vouchers, like a batch; refused once the campaign is over | ✅ | ✅ |
+| `pause_campaign_vouchers`, `resume_campaign_vouchers` | Stop or restart claims on a campaign's vouchers | ✅ | — |
 | `update_member_details` | A member's POS id or metadata | ✅ | — |
 | `block_member`, `unblock_member` | Stop or allow a member taking part here | ✅ | — |
 | `rename_api_key`, `revoke_api_key` | By key prefix; creating a key is never offered (its secret would land in the chat) | ✅ | ✅ read-only keys |
@@ -211,7 +217,7 @@ an elicitation round trip.
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| Business Developer | `get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries` | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
+| Business Developer | `get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries` | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
 | Business Owner | every Developer tool, plus `get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations` | every Developer prompt, plus `review_pending_vouchers`, `check_budget`, `review_console_access` |
 
 The map lives in [`src/personas.ts`](https://github.com/OctaPointees/octap-core/blob/dev/ts-sdks/packages/mcp/src/personas.ts). It decides what each persona sees, not what it may read: Core

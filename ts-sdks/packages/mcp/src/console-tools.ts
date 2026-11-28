@@ -128,6 +128,37 @@ export interface InvitationView {
   expiresAt?: string | null;
 }
 
+/** A campaign as the console lists it (`CampaignDto` in `@octap/contracts`, OCT-340). */
+export interface CampaignView {
+  id: string;
+  name: string;
+  description?: string | null;
+  status: string;
+  startsAt: string;
+  endsAt: string;
+  /** 20000 is 2x; null: it only groups vouchers. */
+  multiplierBps: number | null;
+  earnBoostLive: boolean;
+  approvedAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface CampaignDetailView extends CampaignView {
+  vouchers: VoucherDto[];
+}
+
+/** `GET …/program` (`ProgramEvidence`): the loyalty program and the on-chain policy behind it. */
+export interface ProgramView {
+  programId: string;
+  status: string;
+  earnBps: number;
+  expiryMs: number;
+  provisionedAt: string;
+  policyStatus: string;
+  policy: { version: number; earnBps: number; expiryMs: number; publishedAt: string | null } | null;
+}
+
 export interface MemberSearch {
   q?: string;
   externalMemberId?: string;
@@ -157,6 +188,9 @@ export interface ConsoleReads {
   ): Promise<RefundPolicyVersionView[]>;
   listStaff(options?: RequestOptions): Promise<StaffView[]>;
   listInvitations(options?: RequestOptions): Promise<InvitationView[]>;
+  consoleCampaigns(includeArchived: boolean, options?: RequestOptions): Promise<CampaignView[]>;
+  consoleCampaign(campaignId: string, options?: RequestOptions): Promise<CampaignDetailView>;
+  getProgram(options?: RequestOptions): Promise<ProgramView>;
 }
 
 /** The member reads `get_member` uses besides `getMember`, which every Core client has. */
@@ -185,7 +219,10 @@ export type ConsoleToolName =
   | 'list_webhook_deliveries'
   | 'get_refund_policy_history'
   | 'list_staff'
-  | 'list_invitations';
+  | 'list_invitations'
+  | 'list_campaigns'
+  | 'get_campaign'
+  | 'get_program';
 
 /** The read each console tool needs from the client. */
 export const CONSOLE_READ: Record<ConsoleToolName, keyof ConsoleReads> = {
@@ -205,6 +242,9 @@ export const CONSOLE_READ: Record<ConsoleToolName, keyof ConsoleReads> = {
   get_refund_policy_history: 'getRefundPolicyHistory',
   list_staff: 'listStaff',
   list_invitations: 'listInvitations',
+  list_campaigns: 'consoleCampaigns',
+  get_campaign: 'consoleCampaign',
+  get_program: 'getProgram',
 };
 
 export const CONSOLE_TOOLS = Object.keys(CONSOLE_READ) as ConsoleToolName[];
@@ -253,6 +293,7 @@ const VOUCHER_SUMMARY = z.object({
   startsAt: nullableString,
   expiresAt: nullableString,
   batchId: nullableString,
+  campaignId: nullableString.describe('The campaign it belongs to (get_campaign), null if none'),
   approvalStatus: nullableString.describe('The latest approval request: PENDING, APPROVED, REJECTED or WITHDRAWN'),
 });
 
@@ -274,6 +315,7 @@ function voucherSummaryOf(voucher: VoucherDto): z.infer<typeof VOUCHER_SUMMARY> 
     startsAt: orNull(voucher.startsAt),
     expiresAt: orNull(voucher.expiresAt),
     batchId: orNull(voucher.batchId),
+    campaignId: orNull(voucher.campaignId),
     approvalStatus: orNull(voucher.approval?.status),
   };
 }
@@ -338,6 +380,43 @@ function batchOf(batch: VoucherBatchDto): z.infer<typeof BATCH> {
     archivedAt: orNull(batch.archivedAt),
     statusCounts: counts,
   };
+}
+
+const CAMPAIGN_STATUSES = ['DRAFT', 'ACTIVE', 'PAUSED', 'ENDED', 'ARCHIVED'] as const;
+
+export const CAMPAIGN = z.object({
+  campaignId: z.string(),
+  name: z.string(),
+  description: nullableString,
+  status: z.string().describe(`One of ${CAMPAIGN_STATUSES.join(', ')}`),
+  startsAt: z.string(),
+  endsAt: z.string().describe('Once this has passed, the campaign is over: it ends by itself'),
+  multiplier: nullableNumber.describe('The earn boost, e.g. 2 for double points; null: it only groups vouchers'),
+  earnBoostLive: z
+    .boolean()
+    .describe('Whether an earn that names this campaign is boosted right now: ACTIVE, in its window, with a boost'),
+  over: z.boolean().describe('Its window has passed, or it is ENDED or ARCHIVED: it takes no new vouchers'),
+  approvedAt: nullableString.describe('When an Owner first activated it'),
+});
+
+export function campaignOf(campaign: CampaignView, now = Date.now()): z.infer<typeof CAMPAIGN> {
+  return {
+    campaignId: campaign.id,
+    name: campaign.name,
+    description: orNull(campaign.description),
+    status: campaign.status,
+    startsAt: campaign.startsAt,
+    endsAt: campaign.endsAt,
+    multiplier: campaign.multiplierBps === null ? null : campaign.multiplierBps / 10_000,
+    earnBoostLive: campaign.earnBoostLive,
+    over: campaignOver(campaign, now),
+    approvedAt: orNull(campaign.approvedAt),
+  };
+}
+
+/** Over: ENDED or ARCHIVED, or past `endsAt` before Core's sweep has ended it (OCT-343). */
+export function campaignOver(campaign: Pick<CampaignView, 'status' | 'endsAt'>, now = Date.now()): boolean {
+  return campaign.status === 'ENDED' || campaign.status === 'ARCHIVED' || Date.parse(campaign.endsAt) <= now;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -616,6 +695,103 @@ export function registerConsoleTools<Name extends string>(
         run: async (args, signal) => {
           const batch = await consoleVoucherBatch(args.batchId, { signal });
           return { ...batchOf(batch), vouchers: (batch.vouchers ?? []).map(voucherSummaryOf) };
+        },
+      },
+      projection,
+    );
+  }
+
+  if (has('list_campaigns')) {
+    const consoleCampaigns = call('consoleCampaigns');
+    registerRead(
+      server,
+      'list_campaigns',
+      {
+        description:
+          "List the organization's campaigns (time-boxed promotions, OCT-340): status, window, earn boost and " +
+          'whether the boost is live now. A campaign boosts the earns that name it, groups vouchers, or both. ' +
+          'Use live: true for only the campaigns boosting earns right now.',
+        input: z
+          .object({
+            status: z.enum(CAMPAIGN_STATUSES).optional(),
+            live: z.boolean().optional().describe('Only campaigns whose earn boost is live now'),
+            includeArchived: z.boolean().default(false).describe('Also list archived campaigns'),
+          })
+          .strict(),
+        output: z.object({ campaigns: z.array(CAMPAIGN) }),
+        run: async (args, signal) => {
+          const campaigns = await consoleCampaigns(args.includeArchived ?? false, { signal });
+          return {
+            campaigns: campaigns
+              .filter(
+                (campaign) =>
+                  (!args.status || campaign.status === args.status) &&
+                  (args.live === undefined || campaign.earnBoostLive === args.live),
+              )
+              .map((campaign) => campaignOf(campaign)),
+          };
+        },
+      },
+      projection,
+    );
+  }
+
+  if (has('get_campaign')) {
+    const consoleCampaign = call('consoleCampaign');
+    registerRead(
+      server,
+      'get_campaign',
+      {
+        description: "Read one campaign and every voucher that belongs to it, with each voucher's status and supply.",
+        input: z.object({ campaignId: z.string().uuid().describe('From list_campaigns') }).strict(),
+        output: CAMPAIGN.extend({ vouchers: z.array(VOUCHER_SUMMARY) }),
+        notFound: 'No campaign with this id in the connected organization. Use list_campaigns to look it up.',
+        run: async (args, signal) => {
+          const campaign = await consoleCampaign(args.campaignId, { signal });
+          return { ...campaignOf(campaign), vouchers: (campaign.vouchers ?? []).map(voucherSummaryOf) };
+        },
+      },
+      projection,
+    );
+  }
+
+  if (has('get_program')) {
+    const getProgram = call('getProgram');
+    registerRead(
+      server,
+      'get_program',
+      {
+        description:
+          "Read the organization's loyalty program: its status, the earn rate (points per 1 of purchase), how " +
+          'long points last, and whether the rules published on-chain match the ones OctaP applies.',
+        input: EMPTY_INPUT,
+        notFound:
+          'This organization has no loyalty program yet. A platform admin provisions it after the organization ' +
+          'is approved.',
+        output: z.object({
+          status: z.string(),
+          earnRate: z.number().describe('Points per 1 (VND) of purchase, e.g. 0.01 is 1 point per 100 VND'),
+          earnBps: z.number().describe('The same rate in basis points: 100 is 1%'),
+          pointsExpireAfterDays: z.number().describe('How many days points stay valid after they are earned'),
+          provisionedAt: z.string(),
+          onChainPolicy: z
+            .string()
+            .describe('MATCH: the chain holds the same rules; MISMATCH: it differs; UNAVAILABLE: not read'),
+          policyVersion: nullableNumber,
+          policyPublishedAt: nullableString,
+        }),
+        run: async (_args, signal) => {
+          const program = await getProgram({ signal });
+          return {
+            status: program.status,
+            earnRate: program.earnBps / 10_000,
+            earnBps: program.earnBps,
+            pointsExpireAfterDays: Math.round((program.expiryMs / 86_400_000) * 10) / 10,
+            provisionedAt: program.provisionedAt,
+            onChainPolicy: program.policyStatus,
+            policyVersion: orNull(program.policy?.version),
+            policyPublishedAt: orNull(program.policy?.publishedAt),
+          };
         },
       },
       projection,
