@@ -12,22 +12,11 @@ import {
 import { organizations, apiCredentials, organizationIdentityDetails } from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
 
-import {
-  ConsoleAccessError,
-  ConsoleConflictError,
-  ConsoleGoneError,
-  ConsoleNotFoundError,
-  ConsoleValidationError,
-  requireSystemAdmin,
-  withInitialOwners,
-} from './console-access.js';
-export {
-  ConsoleAccessError,
-  ConsoleConflictError,
-  ConsoleGoneError,
-  ConsoleNotFoundError,
-  ConsoleValidationError,
-} from './console-access.js';
+export class ConsoleAccessError extends Error {}
+export class ConsoleConflictError extends Error {}
+export class ConsoleGoneError extends Error {}
+export class ConsoleNotFoundError extends Error {}
+export class ConsoleValidationError extends Error {}
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 const hashToken = (token: string) => `sha256:${createHash('sha256').update(token).digest('hex')}`;
 function requestedSlug(payload: unknown, fallback: string) {
@@ -36,7 +25,6 @@ function requestedSlug(payload: unknown, fallback: string) {
   return typeof saved === 'string' && /^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/.test(saved) ? saved : fallback;
 }
 const applicationFields = {
-  requestedById: organizationChangeRequests.requestedById,
   id: organizationChangeRequests.id,
   organizationId: organizations.id,
   name: organizations.name,
@@ -79,14 +67,16 @@ export class ConsoleOrganizationsRepository {
     if (org?.status !== 'ACTIVE' || !membership) throw new ConsoleAccessError();
     return { org, membership };
   }
-  private admin = requireSystemAdmin;
-  async apply(userId: string, input: OrganizationApplicationInput, adminActorId?: string) {
+  private async admin(tx: Tx, userId: string) {
+    const [user] = await tx
+      .select({ role: systemUsers.systemRole })
+      .from(systemUsers)
+      .where(eq(systemUsers.id, userId))
+      .for('share');
+    if (user?.role !== 'SYSTEM_ADMIN') throw new ConsoleAccessError();
+  }
+  async apply(userId: string, input: OrganizationApplicationInput) {
     return this.db.transaction(async (tx) => {
-      if (adminActorId) {
-        await this.admin(tx, adminActorId);
-        const owner = await tx.query.systemUsers.findFirst({ where: eq(systemUsers.id, userId) });
-        if (!owner?.googleSubject) throw new ConsoleValidationError('Initial Owner must first sign in with Google');
-      }
       const { nationalId, ...publicDetails } = input;
       const [org] = await tx
         .insert(organizations)
@@ -99,7 +89,7 @@ export class ConsoleOrganizationsRepository {
         .insert(organizationChangeRequests)
         .values({
           organizationId: org.id,
-          requestedById: adminActorId ?? userId,
+          requestedById: userId,
           requestType: 'CREATE_ORGANIZATION',
           payload: { initialOwnerId: userId, requestedSlug: input.slug },
         })
@@ -130,11 +120,7 @@ export class ConsoleOrganizationsRepository {
         )
         .orderBy(desc(organizationChangeRequests.createdAt))
         .limit(100);
-      const withOwners = await withInitialOwners(tx, rows);
-      return withOwners.map(({ payload, ...row }) => ({
-        ...row,
-        slug: requestedSlug(payload, row.slug),
-      }));
+      return rows.map(({ payload, ...row }) => ({ ...row, slug: requestedSlug(payload, row.slug) }));
     });
   }
   async decide(userId: string, requestId: string, approve: boolean, reason?: string) {
@@ -167,14 +153,10 @@ export class ConsoleOrganizationsRepository {
           updatedAt: new Date(),
         })
         .where(eq(organizations.id, org.id));
-      if (approve) {
-        const initialOwnerId = (request.payload as { initialOwnerId?: string }).initialOwnerId ?? request.requestedById;
-        const owner = await tx.query.systemUsers.findFirst({ where: eq(systemUsers.id, initialOwnerId) });
-        if (!owner?.googleSubject) throw new ConsoleConflictError('Initial Owner must have a verified Google account');
+      if (approve)
         await tx
           .insert(organizationMemberships)
-          .values({ organizationId: org.id, systemUserId: initialOwnerId, role: 'OWNER' });
-      }
+          .values({ organizationId: org.id, systemUserId: request.requestedById, role: 'OWNER' });
       await tx
         .update(organizationChangeRequests)
         .set({

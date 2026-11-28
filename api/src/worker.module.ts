@@ -11,8 +11,6 @@ import { WebhookDeliveryProcessor } from './domain/webhooks/webhook-delivery.pro
 import { CheckpointIndexerWorker } from './domain/indexer/checkpoint-indexer.worker.js';
 import { CheckpointIndexerProcessor } from './domain/indexer/checkpoint-indexer.processor.js';
 import { ProgramsService } from './domain/programs/programs.service.js';
-import { OrganizationProvisioningWorker } from './domain/organizations/provisioning.worker.js';
-import { OrganizationProvisioningProcessor } from './domain/organizations/provisioning.processor.js';
 // Register <feature>.worker.ts / <feature>.processor.ts providers here, never in AppModule.
 // SuiModule and ProgramAdminModule are imported here only, not in infra/infrastructure.module.ts:
 // the internet-facing HTTP process (AppModule) has no reason to ever reach the issuer or program
@@ -22,8 +20,6 @@ import { OrganizationProvisioningProcessor } from './domain/organizations/provis
 @Module({
   imports: [DomainModule, InfrastructureModule, SuiModule, ProgramAdminModule],
   providers: [
-    OrganizationProvisioningWorker,
-    OrganizationProvisioningProcessor,
     ChainSubmitWorker,
     ChainSubmitProcessor,
     ChainOutcomeReconciler,

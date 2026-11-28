@@ -53,7 +53,7 @@ export class ConsoleOrganizationsService {
       nationalId: nationalId as string | undefined,
     };
   }
-  apply(userId: string, input: Record<string, unknown>, adminActorId?: string) {
+  apply(userId: string, input: Record<string, unknown>) {
     const profile = this.profileInput(input);
     const organizationType = input?.organizationType;
     if (organizationType !== 'INDIVIDUAL_HOUSEHOLD' && organizationType !== 'COMPANY')
@@ -81,15 +81,11 @@ export class ConsoleOrganizationsService {
     )
       throw new BadRequestException('Use a unique slug of 3–48 lowercase letters, numbers or hyphens');
     return this.run(async () => ({
-      id: await this.organizations.apply(
-        userId,
-        {
-          ...profile,
-          slug,
-          organizationType,
-        } satisfies OrganizationApplicationInput,
-        adminActorId,
-      ),
+      id: await this.organizations.apply(userId, {
+        ...profile,
+        slug,
+        organizationType,
+      } satisfies OrganizationApplicationInput),
     }));
   }
   applications(userId: string, platform = false) {
