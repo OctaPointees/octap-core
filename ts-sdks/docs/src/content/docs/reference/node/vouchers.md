@@ -169,11 +169,21 @@ Reads the policy the next published voucher takes.
 getVoucherRefundPolicy(options?): Promise<VoucherRefundPolicyDto>
 ```
 
+## setVoucherRefundPolicy
+
+Sets the policy for vouchers published from now on. [Settings](/guides/manage-vouchers/#refunds)
+
+`PUT /v1/rewards/refund-policy` · Scope: `admin`
+
+```ts
+setVoucherRefundPolicy(request: SetVoucherRefundPolicyRequest, options?): Promise<VoucherRefundPolicyDto>
+```
+
 ## listVoucherRefundPolicyHistory
 
-Lists policy versions, newest first. The Owner publishes a new version in the console; no API key can. [Settings](/guides/manage-vouchers/#refunds)
+Lists policy versions, newest first.
 
-`GET /v1/rewards/refund-policy/history` · Scope: `read`
+`GET /v1/rewards/refund-policy/history` · Scope: `admin`
 
 ```ts
 listVoucherRefundPolicyHistory(query?: { limit?: number; beforeVersion?: number }, options?): Promise<VoucherRefundPolicyDto[]>

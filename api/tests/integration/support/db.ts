@@ -137,7 +137,7 @@ export async function seedCredential(
   db: DrizzleDb,
   organizationId: string,
   {
-    scopes = ['read', 'write'],
+    scopes = ['read', 'write', 'admin'],
     expiresAt,
     status,
   }: { scopes?: string[]; expiresAt?: Date; status?: 'ACTIVE' | 'REVOKED' } = {},
