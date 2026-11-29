@@ -312,6 +312,33 @@ It needs the database, so it runs as a one-off task of the API's task definition
 
    The token passes as an environment override, so it is visible in the task's details and in CloudTrail until it expires; the tool never prints it. The result and the audit records (no token) are in `/octap/staging/api`.
 
+## The database from a laptop (OCT-357)
+
+Postgres has no public address. To open it in DBeaver or pgAdmin, turn on the tunnel host
+(`staging/db-tunnel.tf`): a `t4g.micro` with no inbound port, which AWS Systems Manager forwards
+through. It is free on the AWS free plan, about $10 a month after it, so turn it off when you're done.
+
+1. **Turn it on:** set `db_tunnel_enabled = true` in `terraform.tfvars`, then plan and apply. Give
+   the SSM agent a minute to register.
+2. **Open the tunnel** in your own terminal, with your AWS credentials and the
+   [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
+   It stays open while the command runs:
+
+   ```sh
+   eval "$(terraform output -raw db_tunnel_command)"
+   ```
+
+3. **Connect** DBeaver or pgAdmin to `localhost:15432`, with the user, password and database from
+   `DATABASE_URL`. Read it in your own terminal, never in a file or a chat:
+   `aws secretsmanager get-secret-value --secret-id octap-staging/DATABASE_URL --query SecretString --output text`.
+   Set SSL to `require`. To check the certificate too, use `verify-ca` with
+   `infra/certs/rds-global-bundle.pem` as the root certificate (`verify-full` fails: the name is
+   `localhost`, not the RDS endpoint).
+4. **Turn it off:** `db_tunnel_enabled = false`, then plan and apply.
+
+`octap_admin` owns the database, so a query here can change anything. Prefer reading; a fix to data
+goes through a migration or an operator script.
+
 ## Rules
 
 - `apply` is always run by hand, after reading the plan. Deploys only change images (above).
