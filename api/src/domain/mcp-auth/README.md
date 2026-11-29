@@ -48,7 +48,23 @@ still run. `GET /v1/console/mcp/token` tells the MCP server what a token is boun
 - **Idempotency.** The id is the idempotency key: `McpConfirmationInterceptor` keeps the answer for
   10 minutes, and a retry of the same request with the same id gets it back without running again.
 - **Audit.** The guard sets the user as the actor, so the change is in the audit log (OCT-333) like
-  one made from the Console. Which MCP host made it is not recorded yet (OCT-296).
+  one made from the Console, and the call is in the per-user MCP tool-call trail (OCT-296).
+
+## Connected apps (OCT-305)
+
+Each token from `POST /oauth/token` is also indexed under its user (`mcp-oauth:user:<userId>`, a sorted
+set of token hashes scored by expiry), so a user sees and ends their own connections with the Google
+console sign-in:
+
+- `GET /v1/console/mcp/connections` (`?organizationId=` for one organization): host name,
+  organization, persona, whether it can make changes, sign-in time and expiry, newest first. Each has
+  an opaque id, an HMAC of the token hash; never the token or its hash.
+- `DELETE /v1/console/mcp/connections/:connectionId` signs one out (`{ signedOut: 1 }`; 404 for an ended one or
+  another user's); `DELETE /v1/console/mcp/connections` signs out all of the user's (`{ signedOut }`).
+
+The index drops a token on revoke, on membership loss, on expiry and on sign-out. An MCP token can't
+reach these routes. Dashboard assistant tokens are not indexed: Core revokes them after each turn.
+Tokens issued before OCT-305 aren't listed; they expire within the hour.
 
 ## Configuration
 
@@ -60,6 +76,5 @@ add that origin to the authorized JavaScript origins of the `CONSOLE_GOOGLE_CLIE
 
 - No refresh tokens; tokens last one hour.
 - No MCP elicitation for writes yet: the confirmation is the host's own approval of `confirm_change`.
-- No per-user audit trail of tool calls yet (OCT-296).
 - One persona's tool set for everyone; persona-based tool sets are OCT-294.
 - A lost Redis signs everyone out; registered clients survive (they are stateless).
