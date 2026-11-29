@@ -314,6 +314,9 @@ It needs the database, so it runs as a one-off task of the API's task definition
 
 ## The database from a laptop (OCT-357)
 
+Teammates connecting for the first time: follow [CONNECTION_GUIDE.md](CONNECTION_GUIDE.md). This
+section is for turning the tunnel host on and off.
+
 Postgres has no public address. To open it in DBeaver or pgAdmin, turn on the tunnel host
 (`staging/db-tunnel.tf`): a `t4g.micro` with no inbound port, which AWS Systems Manager forwards
 through. It is free on the AWS free plan, about $10 a month after it, so turn it off when you're done.
