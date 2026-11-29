@@ -119,7 +119,7 @@ resource "aws_ecs_service" "worker" {
   name            = each.key
   cluster         = aws_ecs_cluster.core.id
   task_definition = aws_ecs_task_definition.worker[each.key].arn
-  desired_count   = 1
+  desired_count   = local.service_counts[each.key]
   launch_type     = "FARGATE"
 
   # Public subnets with a public address and no NAT, as the api service: the task pulls its image
@@ -139,5 +139,10 @@ resource "aws_ecs_service" "worker" {
   deployment_circuit_breaker {
     enable   = true
     rollback = true
+  }
+
+  # Staging's power switch (power.tf) sets the count; an apply must not undo a stop.
+  lifecycle {
+    ignore_changes = [desired_count]
   }
 }

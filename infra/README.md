@@ -342,6 +342,47 @@ through. It is free on the AWS free plan, about $10 a month after it, so turn it
 `octap_admin` owns the database, so a query here can change anything. Prefer reading; a fix to data
 goes through a migration or an operator script.
 
+## Starting and stopping staging (OCT-355)
+
+Staging bills by the hour, so it is stopped while nobody tests. The `octap-staging-power` Lambda
+(`staging/power.tf`, `staging/power/index.mjs`) does it with a role that reaches only the four
+services, the database and two parameters:
+
+| Action | What it does |
+| --- | --- |
+| `status` | Each service's running and desired tasks, the database state, `/health`, the deployed tag, and one word: `running`, `stopped`, `starting`, `stopping` or `half up` |
+| `stop` | Scales `api`, `mcp`, `worker` and `org-worker` to 0 tasks, then stops the database |
+| `start` | Starts the database and waits for it, scales the services back to their counts (`service_counts` in `power.tf`), then waits for `/health` to answer 200 |
+
+Run it with your AWS credentials until the Discord bot (OCT-356) does it:
+
+```sh
+# status (answers in a few seconds)
+aws lambda invoke --function-name octap-staging-power --cli-binary-format raw-in-base64-out \
+  --payload '{"action":"status"}' /dev/stdout
+
+# stop
+aws lambda invoke --function-name octap-staging-power --cli-binary-format raw-in-base64-out \
+  --payload '{"action":"stop"}' /dev/stdout
+
+# start: takes minutes, so invoke it without waiting, then poll status
+aws lambda invoke --function-name octap-staging-power --cli-binary-format raw-in-base64-out \
+  --invocation-type Event --payload '{"action":"start"}' /dev/stdout
+```
+
+In PowerShell, write the payload as `'{\"action\":\"status\"}'` and the output file as `out.json`.
+
+Stopped, staging still bills Redis, the load balancer, storage and the tunnel host if it is on.
+
+- **What it's meant to be** is kept in `/octap-staging/power-state` (`running` or `stopped`). AWS
+  starts a stopped database again after 7 days, so a daily schedule (01:00 in Vietnam, `enforce`)
+  stops it again while staging is meant to be stopped.
+- **`terraform apply` doesn't undo a stop:** the services ignore later changes to their task count.
+  Change a normal count in `service_counts`; it takes effect at the next `start`.
+- **A deploy refuses while staging is stopped** (`infra/deploy.sh`): the migrations need the
+  database. Start staging, then re-run the deploy job.
+- Logs: `MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/octap-staging-power --since 1h`.
+
 ## Rules
 
 - `apply` is always run by hand, after reading the plan. Deploys only change images (above).

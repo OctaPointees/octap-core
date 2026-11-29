@@ -156,6 +156,13 @@ data "aws_iam_policy_document" "deploy" {
     actions   = ["ssm:GetParameter", "ssm:PutParameter"]
     resources = [aws_ssm_parameter.image_tag.arn]
   }
+
+  # A deploy refuses while staging is stopped (infra/deploy.sh, OCT-355).
+  statement {
+    sid       = "PowerState"
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.power_state.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "deploy" {

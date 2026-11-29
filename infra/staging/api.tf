@@ -208,7 +208,7 @@ resource "aws_ecs_service" "api" {
   name            = "api"
   cluster         = aws_ecs_cluster.core.id
   task_definition = aws_ecs_task_definition.api.arn
-  desired_count   = 1
+  desired_count   = local.service_counts["api"]
   launch_type     = "FARGATE"
   # Boot (Nest, the first Postgres and Redis connections) before the first health check counts.
   health_check_grace_period_seconds = 60
@@ -234,4 +234,9 @@ resource "aws_ecs_service" "api" {
   }
 
   depends_on = [aws_lb_listener.https]
+
+  # Staging's power switch (power.tf) sets the count; an apply must not undo a stop.
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }

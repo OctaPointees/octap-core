@@ -4,3 +4,5 @@
 *.tfplan
 terraform.tfvars
 crash.log
+# The power Lambda's zip (staging/power.tf), built by every plan.
+.build/
