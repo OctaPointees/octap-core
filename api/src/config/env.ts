@@ -103,6 +103,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'WEBHOOK_DELIVERY_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'EVENT_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'REQUEST_LOG_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'MCP_TOOL_CALL_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'VOUCHER_EXPIRY_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CAMPAIGN_CLOSE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CONSOLE_EVENTS_POLL_INTERVAL_MS', kind: positive, readBy: API },

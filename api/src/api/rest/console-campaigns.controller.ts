@@ -2,14 +2,15 @@ import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Query, Req, 
 import type { CampaignDetailDto, CampaignDto, CampaignVoucherActionResponse } from '@octap/contracts';
 import { ConsoleCampaignsService } from '#domain/rewards/campaigns.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
-import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
+import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
 import type { ActivateVoucherBatchBodyDto, CreateCampaignBodyDto } from '../dto/console.dto.js';
 
 /**
  * Campaigns from the console (OCT-340): the Owner and a Business Developer list, read and create
  * them (as DRAFT); only the Owner activates (approves), pauses, resumes, ends or archives one. The
- * `vouchers/*` routes act on every voucher of the campaign, with the batch routes' rules.
- * See `ConsoleCampaignsService`.
+ * `vouchers/*` routes act on every voucher of the campaign, with the batch routes' rules. Every
+ * change is also open to an MCP host the user allowed to make changes, once confirmed (`@McpWritable`,
+ * OCT-314). See `ConsoleCampaignsService`.
  */
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -18,6 +19,7 @@ export class ConsoleCampaignsController {
   constructor(private readonly campaigns: ConsoleCampaignsService) {}
 
   @Post()
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   create(
     @Req() req: ConsoleRequest,
@@ -48,6 +50,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/activate')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   activate(
     @Req() req: ConsoleRequest,
@@ -58,6 +61,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/pause')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   pause(
     @Req() req: ConsoleRequest,
@@ -68,6 +72,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/resume')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   resume(
     @Req() req: ConsoleRequest,
@@ -78,6 +83,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/end')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   end(
     @Req() req: ConsoleRequest,
@@ -88,6 +94,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/archive')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   archive(
     @Req() req: ConsoleRequest,
@@ -98,6 +105,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/vouchers/activate')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   activateVouchers(
     @Req() req: ConsoleRequest,
@@ -109,6 +117,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/vouchers/pause')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   pauseVouchers(
     @Req() req: ConsoleRequest,
@@ -119,6 +128,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/vouchers/resume')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   resumeVouchers(
     @Req() req: ConsoleRequest,
@@ -129,6 +139,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/vouchers/archive')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   archiveVouchers(
     @Req() req: ConsoleRequest,

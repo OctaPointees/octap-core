@@ -1,9 +1,9 @@
 ---
 title: Tool và prompt MCP
-description: Danh sách các tool chỉ đọc, phân quyền theo persona, tham số đầu vào/ra và prompt dựng sẵn của @octap/mcp.
+description: Danh sách các tool đọc và ghi, phân quyền theo persona, tham số đầu vào/ra và prompt dựng sẵn của @octap/mcp.
 ---
 
-Mọi tool trong `@octap/mcp` đều chỉ đọc. Mỗi tool đều khai báo output schema và trả về dữ liệu có cấu trúc kèm JSON text.
+Các tool trong `@octap/mcp` chỉ đọc, trừ khi người dùng đã đăng nhập cho phép thay đổi (xem [tool ghi](#tool-ghi-serve-http-chỉ-khi-người-dùng-cho-phép-thay-đổi)). Mỗi tool đều khai báo output schema và trả về dữ liệu có cấu trúc kèm JSON text.
 
 ## Phạm vi theo chế độ & persona
 
@@ -12,10 +12,10 @@ Mọi tool trong `@octap/mcp` đều chỉ đọc. Mỗi tool đều khai báo o
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 15 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
-| **Business Owner** | Toàn bộ 15 tool của Developer + 4 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`) | Toàn bộ 5 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 24 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
+| **Business Owner** | Toàn bộ 24 tool của Developer + 4 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`) | Toàn bộ 5 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
-Core luôn kiểm tra lại organization, giới hạn chỉ đọc `GET` và persona trên mỗi HTTP request.
+Core luôn kiểm tra lại organization, quy tắc ghi và persona trên mỗi HTTP request.
 
 ---
 
@@ -77,6 +77,9 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `get_voucher` | Developer, Owner | `voucherId` (UUID) | Chi tiết đầy đủ của voucher, yêu cầu duyệt mới nhất và lý do từ chối (nếu có) |
 | `list_voucher_batches` | Developer, Owner | Tùy chọn `limit`, `cursor` | Các batch đã import kèm thống kê số lượng theo trạng thái |
 | `get_voucher_batch` | Developer, Owner | `batchId` (UUID) | Chi tiết một batch và các voucher bên trong |
+| `list_campaigns` | Developer, Owner | Tùy chọn `status`, `live`, `includeArchived` | Các chiến dịch với thời gian chạy, hệ số nhân điểm (`multiplier`), hệ số đang có hiệu lực hay không, và đã kết thúc (`over`) hay chưa |
+| `get_campaign` | Developer, Owner | `campaignId` (UUID) | Một chiến dịch và các voucher thuộc chiến dịch |
+| `get_program` | Developer, Owner | Không | Tỷ lệ tích điểm, thời hạn của điểm, và quy tắc on-chain có khớp hay không |
 
 ### Webhook, quản trị & nhân sự
 
@@ -88,6 +91,50 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `list_webhook_deliveries` | Developer, Owner | Tùy chọn `status` (`PENDING`, `DELIVERED`, `DEAD_LETTER`), `endpointId`, `limit`, `cursor` | Các lượt gửi gần đây kèm số lần thử, `lastResponseStatus`, `lastError` và `nextAttemptAt` |
 | `list_staff` | Owner | Không | Nhân sự có quyền vào Console (`name`, `email`, `persona`, `status`: active hoặc suspended) |
 | `list_invitations` | Owner | Không | Lời mời vào Console (`email`, `role`, `status`, `expiresAt`; ẩn token/link mời) |
+
+### Thống kê chương trình & tích hợp
+
+| Tool | Persona | Trả lời câu hỏi |
+| --- | --- | --- |
+| `list_transactions` | Developer, Owner | Giao dịch điểm của cả tổ chức, lọc theo loại, trạng thái hoặc thành viên, có phân trang |
+| `get_program_analytics` | Developer, Owner | Điểm phát, tiêu và đảo; thành viên hoạt động/đã đăng ký; voucher được nhận, dùng và hết hạn; xu hướng theo ngày |
+| `search_request_logs`, `get_request_log` | Developer, Owner | Các lời gọi API theo thời gian, trạng thái hoặc route, và một lời gọi theo request id |
+| `get_api_errors` | Developer, Owner | Các lời gọi lỗi, nhóm theo route, mã trạng thái và lỗi |
+| `get_api_usage` | Developer, Owner | Số request, tỉ lệ lỗi và độ trễ theo nhóm, route và API key |
+
+## Tool ghi (`serve-http`, chỉ khi người dùng cho phép thay đổi)
+
+Khi host xin scope `mcp:write`, trang đăng nhập của Core hiện ô **Also allow it to make changes** (mặc định không chọn). Chỉ khi người dùng chọn ô này thì các tool dưới đây mới xuất hiện; nếu không, kết nối vẫn chỉ đọc và Core từ chối mọi thao tác ghi.
+
+Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** thay đổi và trả về bản tóm tắt cùng `confirmationId`; chưa có gì thay đổi. **`confirm_change`** thực hiện thay đổi sau khi người dùng đồng ý. Mỗi xác nhận chỉ dùng được một lần, cho đúng request đó, trong 5 phút; gọi lại với cùng id sẽ nhận lại kết quả lần đầu, không thay đổi hai lần. Core kiểm tra lại persona khi ghi và lưu vào audit log dưới tên người dùng.
+
+| Tool | Chuẩn bị | Owner | Developer |
+| --- | --- | --- | --- |
+| `create_voucher` | Một voucher nháp mới | ✅ | ✅ |
+| `update_voucher` | Sửa trường (Developer: chỉ bản nháp) | ✅ | ✅ |
+| `submit_voucher` | Gửi bản nháp cho Owner duyệt | — | ✅ |
+| `withdraw_voucher` | Rút voucher đang chờ duyệt về nháp | ✅ | ✅ |
+| `activate_voucher` | Phát hành bản nháp, hoặc mở lại voucher đang tạm dừng | ✅ | khi Core cho phép |
+| `pause_voucher` | Tạm dừng nhận mới | ✅ | — |
+| `approve_voucher`, `reject_voucher` | Duyệt hoặc từ chối voucher đang chờ | ✅ | — |
+| `import_vouchers` | Tối đa 100 voucher thành một lô nháp; mã đã tồn tại được báo lại, không bị ghi đè | ✅ | ✅ |
+| `activate_voucher_batch` | Phát hành các voucher nháp/đang chờ của lô, đúng như người dùng đã xem | ✅ | ✅ (gửi Owner duyệt khi bật duyệt) |
+| `pause_voucher_batch`, `resume_voucher_batch` | Tạm dừng hoặc mở lại việc nhận voucher của lô | ✅ | — |
+| `archive_voucher_batch` | Cất lô đi; voucher đang chạy vẫn chạy | ✅ | ✅ |
+| `create_campaign` | Một chiến dịch nháp mới: thời gian chạy, có hoặc không có hệ số nhân điểm | ✅ | ✅ |
+| `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Duyệt, tạm dừng, tiếp tục, kết thúc hoặc cất một chiến dịch | ✅ | — |
+| `activate_campaign_vouchers`, `archive_campaign_vouchers` | Các voucher của chiến dịch, như một lô; bị từ chối khi chiến dịch đã kết thúc | ✅ | ✅ |
+| `pause_campaign_vouchers`, `resume_campaign_vouchers` | Dừng hoặc mở lại việc nhận voucher của chiến dịch | ✅ | — |
+| `update_member_details` | Mã POS hoặc metadata của thành viên | ✅ | — |
+| `block_member`, `unblock_member` | Chặn hoặc bỏ chặn thành viên | ✅ | — |
+| `rename_api_key`, `revoke_api_key` | Theo tiền tố khóa; không bao giờ tạo khóa mới (bí mật sẽ lộ vào hội thoại) | ✅ | ✅ khóa chỉ đọc |
+| `set_refund_policy` | Phiên bản chính sách hoàn mới, chỉ hiện các thay đổi | ✅ | — |
+| `set_voucher_approval_required` | Bật/tắt Owner duyệt voucher của Developer | ✅ | — |
+| `update_organization_display` | Tên hiển thị hoặc logo (thông tin pháp lý đi qua System Admin) | ✅ | — |
+| `enable_webhook_endpoint`, `disable_webhook_endpoint` | Bật/tắt gửi sự kiện tới endpoint; không bao giờ đăng ký hay xoay secret | ✅ | — |
+| `replay_webhook_delivery` | Gửi lại một lần giao thất bại | ✅ | ✅ |
+| `send_test_webhook` | Gửi sự kiện `webhook.test` kèm lời nhắn tới một endpoint, chỉ thử một lần | ✅ | ✅ |
+| `confirm_change` | Thực hiện thay đổi đã chuẩn bị | ✅ | ✅ |
 
 ---
 
@@ -105,3 +152,7 @@ Các MCP host có thể hiển thị trực tiếp các prompt sau cho người 
 | `check_budget` | Owner | Không | Kiểm tra ngân sách điểm còn lại và có cần nạp thêm hay không |
 | `check_webhooks` | Developer, Owner | Không | Nhóm các webhook delivery lỗi/đang retry theo endpoint và gợi ý nguyên nhân |
 | `review_console_access` | Owner | Không | Rà soát danh sách Owner, Business Developer, tài khoản bị tạm ngưng và lời mời đang chờ |
+| `draft_voucher` | Developer, Owner (cần `mcp:write`) | `description` | Tạo voucher nháp từ một câu mô tả, xác nhận trước khi tạo |
+| `program_summary` | Developer, Owner | `days` (tùy chọn, mặc định 7) | Chương trình hoạt động thế nào, so với kỳ trước |
+| `debug_integration` | Developer, Owner | Không | Các lời gọi API lỗi, nhóm theo nguyên nhân, kèm cách sửa |
+| `decide_pending_vouchers` | Owner (cần `mcp:write`) | Không | Duyệt hoặc từ chối từng voucher đang chờ, xác nhận từng cái |

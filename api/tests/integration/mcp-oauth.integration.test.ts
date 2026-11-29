@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
@@ -113,7 +113,14 @@ describe('MCP OAuth sign-in (OCT-293)', () => {
     return { clientId, code, token: tokens.body.access_token as string, tokens: tokens.body };
   }
 
-  const read = (token: string, path: string) => ctx.http().get(path).set('Authorization', `Bearer ${token}`);
+  // As the MCP server reads: each request names its tool call (OCT-296).
+  const read = (token: string, path: string) =>
+    ctx
+      .http()
+      .get(path)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-OctaP-MCP-Tool', 'test_read')
+      .set('X-OctaP-MCP-Call', randomUUID());
 
   it('publishes authorization server metadata', async () => {
     const metadata = (await ctx.http().get('/.well-known/oauth-authorization-server').expect(200)).body;
@@ -147,6 +154,8 @@ describe('MCP OAuth sign-in (OCT-293)', () => {
       .http()
       .patch(`/v1/console/organizations/${orgA}/members/${memberA}`)
       .set('Authorization', `Bearer ${token}`)
+      .set('X-OctaP-MCP-Tool', 'test_write')
+      .set('X-OctaP-MCP-Call', randomUUID())
       .send({ status: 'BLOCKED' })
       .expect(403);
     await read(token, '/v1/platform/organization-requests').expect(403);

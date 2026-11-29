@@ -1376,6 +1376,162 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "ConsoleMcpConfirmationsController_prepare_Body": {
+    "description": "`POST /v1/console/organizations/:organizationId/mcp/confirmations` (OCT-314), with an MCP token that\nhas `mcp:write`: a change to show the user before making it. Nothing changes yet.",
+    "type": "object",
+    "properties": {
+      "method": {
+        "enum": [
+          "DELETE",
+          "PATCH",
+          "POST",
+          "PUT"
+        ],
+        "type": "string"
+      },
+      "path": {
+        "description": "A console route of the token's organization, e.g. `/v1/console/organizations/<id>/vouchers`.",
+        "type": "string"
+      },
+      "body": {
+        "description": "The JSON body to send; `{}` when the route takes none.",
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "summary": {
+        "description": "What the change does, in words the user confirms (1-1000 characters).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "method",
+      "path",
+      "summary"
+    ]
+  },
+  "ConsoleMcpConfirmationsController_prepare_Response": {
+    "description": "A prepared change. The host shows `summary`, and only once the user agrees sends `method path` with\nexactly `body` and the header `X-Mcp-Confirmation: <confirmationId>`. The id works once, for that\nrequest only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string"
+      },
+      "method": {
+        "enum": [
+          "DELETE",
+          "PATCH",
+          "POST",
+          "PUT"
+        ],
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "body": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "body",
+      "confirmationId",
+      "expiresAt",
+      "method",
+      "path",
+      "summary"
+    ]
+  },
+  "ConsoleMcpConfirmationsController_read_Response": {
+    "description": "A prepared change. The host shows `summary`, and only once the user agrees sends `method path` with\nexactly `body` and the header `X-Mcp-Confirmation: <confirmationId>`. The id works once, for that\nrequest only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string"
+      },
+      "method": {
+        "enum": [
+          "DELETE",
+          "PATCH",
+          "POST",
+          "PUT"
+        ],
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "body": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "body",
+      "confirmationId",
+      "expiresAt",
+      "method",
+      "path",
+      "summary"
+    ]
+  },
+  "ConsoleMcpConnectionsController_list_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "description": "Only this organization's connections.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleMcpConnectionsController_list_Response": {
+    "description": "Newest sign-in first. `?organizationId=` lists only one organization's connections.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/McpConnection"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleMcpConnectionsController_signOutAll_Response": {
+    "description": "`DELETE /v1/console/mcp/connections` (all of the user's) or `…/{connectionId}` (one): how many were signed out.",
+    "type": "object",
+    "properties": {
+      "signedOut": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "signedOut"
+    ]
+  },
+  "ConsoleMcpConnectionsController_signOut_Response": {
+    "description": "`DELETE /v1/console/mcp/connections` (all of the user's) or `…/{connectionId}` (one): how many were signed out.",
+    "type": "object",
+    "properties": {
+      "signedOut": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "signedOut"
+    ]
+  },
   "ConsoleMcpTokenController_token_Response": {
     "description": "`GET /v1/console/mcp/token`: what an MCP access token is bound to, for the MCP server (an OAuth\nresource server) to check on every request. Answered only for a live token; any other is a 401.",
     "type": "object",
@@ -1389,6 +1545,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "scopes": {
+        "description": "`mcp` (read), plus `mcp:write` when the user allowed changes at sign-in (OCT-314).",
         "type": "array",
         "items": {
           "type": "string"
@@ -1398,7 +1555,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "organizationId": {
-        "description": "The one organization this token can read.",
+        "description": "The one organization this token can reach.",
         "type": "string"
       },
       "persona": {
@@ -1423,6 +1580,59 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "resource",
       "scopes",
       "userId"
+    ]
+  },
+  "ConsoleMcpToolCallsController_list_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "userId": {
+        "type": "string"
+      },
+      "tool": {
+        "type": "string"
+      },
+      "outcome": {
+        "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
+        "enum": [
+          "DENIED",
+          "ERROR",
+          "SUCCESS"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleMcpToolCallsController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/McpToolCallEntry"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
     ]
   },
   "ConsoleOrganizationsController_accept_Response": {
@@ -4205,6 +4415,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "credential": {
         "type": "string"
+      },
+      "allowWrite": {
+        "type": "boolean"
       }
     }
   },
@@ -4457,6 +4670,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "scope",
       "token_type"
     ]
+  },
+  "McpToolCallOutcome": {
+    "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
+    "enum": [
+      "DENIED",
+      "ERROR",
+      "SUCCESS"
+    ],
+    "type": "string"
   },
   "MembersController_detail_Response": {
     "type": "object",
@@ -8642,6 +8864,171 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "publishedAt",
       "publishedDigest",
       "version"
+    ]
+  },
+  "McpConnection": {
+    "description": "One MCP host signed in as the current user (OCT-305): `GET /v1/console/mcp/connections`. Never the\ntoken or its hash. Connections from before OCT-305 aren't listed until they expire (within an hour).",
+    "type": "object",
+    "properties": {
+      "id": {
+        "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
+        "type": "string"
+      },
+      "clientName": {
+        "description": "The name the host registered with, e.g. \"Claude Code\". Chosen by the host, so shown as given.",
+        "type": "string"
+      },
+      "organization": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona"
+      },
+      "canMakeChanges": {
+        "description": "Whether the connection may make changes (`mcp:write`), not only read.",
+        "type": "boolean"
+      },
+      "signedInAt": {
+        "description": "ISO 8601.",
+        "type": "string"
+      },
+      "expiresAt": {
+        "description": "ISO 8601. The host has to sign in again after this.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "canMakeChanges",
+      "clientName",
+      "expiresAt",
+      "id",
+      "organization",
+      "persona",
+      "signedInAt"
+    ]
+  },
+  "McpToolCallEntry": {
+    "type": "object",
+    "properties": {
+      "callId": {
+        "description": "The id the MCP server gave the call.",
+        "type": "string"
+      },
+      "occurredAt": {
+        "description": "When the call's first request reached Core.",
+        "type": "string"
+      },
+      "user": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "description": "The user's name or email as it is now; null once the user is removed.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "clientId": {
+        "description": "The MCP host's OAuth client id, or `octap-dashboard-assistant` for the dashboard assistant.",
+        "type": "string"
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona",
+        "description": "The persona the token was issued for."
+      },
+      "tool": {
+        "type": "string"
+      },
+      "outcome": {
+        "$ref": "#/components/schemas/McpToolCallOutcome"
+      },
+      "httpStatus": {
+        "description": "Core's HTTP status for the request the outcome comes from.",
+        "type": "number"
+      },
+      "requestId": {
+        "description": "That request's `X-Request-Id`, to match OctaP's own logs.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "write": {
+        "description": "Set by write tools only: what the call changed and how it was confirmed. Null on reads. The\nchange itself is in the audit log, under the same request id.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "targetType": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "targetId": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "confirmationId": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "idempotencyKey": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "confirmationId",
+              "idempotencyKey",
+              "targetId",
+              "targetType"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "callId",
+      "clientId",
+      "httpStatus",
+      "occurredAt",
+      "outcome",
+      "persona",
+      "requestId",
+      "tool",
+      "user",
+      "write"
     ]
   },
   "ProgramTerms": {

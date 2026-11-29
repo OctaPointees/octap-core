@@ -108,11 +108,14 @@ pages with a cursor and returns `{ transactions, nextCursor }`; `list_member_vou
 Not built yet, and not on a ticket: reads that need new Core routes (one transaction by id, an
 activity summary, paged member vouchers) and write tools.
 
+### Tool call trail (OCT-296)
+
+Over `serve-http`, every tool call is recorded in Core (`mcp_tool_calls`): who, which organization and persona, which MCP client and tool, and the outcome. The MCP server sends the tool name and a per-call id on every Core request (`X-OctaP-MCP-Tool`, `X-OctaP-MCP-Call`); Core refuses MCP-token requests without them and writes the record before it answers, so the MCP process cannot skip it. The stdio server with an API key is outside this trail: its calls are in the API key's request log.
+
 ### Deferred to future tickets
 
-1. **Durable audit trail (OCT-296):** Logging tool executions, caller identity, and tenant context to a persistent audit store (currently logs operational event names to `stderr` only).
-2. **End-user identity delegation:** Per-user session token exchange for loyalty chat interfaces.
-3. **Write workflows:** Campaign drafting, deterministic preview manifests, and human-in-the-loop approvals (OCT-229 follow-ups).
+1. **End-user identity delegation:** Per-user session token exchange for loyalty chat interfaces.
+2. **Write workflows:** Campaign drafting, deterministic preview manifests, and human-in-the-loop approvals (OCT-229 follow-ups).
 
 ## Proposed test plan and acceptance checks
 
