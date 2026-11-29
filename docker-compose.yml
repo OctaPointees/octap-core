@@ -18,6 +18,25 @@ services:
       timeout: 5s
       retries: 10
 
+  # The analytics copy (OCT-76): set CLICKHOUSE_URL=http://127.0.0.1:8123 (see .env.example) to use it.
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8-alpine
+    environment:
+      CLICKHOUSE_USER: octap
+      CLICKHOUSE_PASSWORD: octap
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '0'
+    ports:
+      - '8123:8123'
+    volumes:
+      - octap-clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8123/ping || exit 1']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   redis:
     image: redis:7-alpine
     ports:
@@ -33,3 +52,4 @@ services:
 volumes:
   octap-postgres-data:
   octap-redis-data:
+  octap-clickhouse-data:
