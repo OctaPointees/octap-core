@@ -199,7 +199,13 @@ describe('ConsoleAccessGuard', () => {
     await expect(
       refused.run({ method: 'GET', params: { organizationId: 'org-b' }, headers: mcpHeaders() }).result,
     ).rejects.toThrow('another organization');
-    expect(refused.record).toHaveBeenCalledWith(mcpToken, { tool: 'get_member', id: CALL }, 403);
+    expect(refused.record).toHaveBeenCalledWith(
+      mcpToken,
+      { tool: 'get_member', id: CALL },
+      403,
+      undefined,
+      expect.any(Number),
+    );
   });
 
   it('refuses an MCP request that names no tool call, and records nothing', async () => {

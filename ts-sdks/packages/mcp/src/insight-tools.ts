@@ -181,6 +181,7 @@ export interface McpToolCallView {
   outcome: string;
   httpStatus: number;
   requestId: string | null;
+  durationMs?: number;
   write: {
     targetType: string | null;
     targetId: string | null;
@@ -927,6 +928,9 @@ export function registerInsightTools<Name extends string>(
               tool: z.string(),
               outcome: z.string(),
               httpStatus: z.number(),
+              coreMs: nullableNumber.describe(
+                "Core's own time on the call; long gaps between calls are the host and the model",
+              ),
               changed: z.object({ targetType: nullableString, targetId: nullableString }).nullable(),
             }),
           ),
@@ -941,6 +945,7 @@ export function registerInsightTools<Name extends string>(
               tool: item.tool,
               outcome: item.outcome,
               httpStatus: item.httpStatus,
+              coreMs: orNull(item.durationMs),
               changed: item.write
                 ? { targetType: orNull(item.write.targetType), targetId: orNull(item.write.targetId) }
                 : null,
