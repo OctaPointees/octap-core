@@ -129,6 +129,7 @@ export interface MemberActivityView {
   from: string;
   to: string;
   points: Circulation;
+  lifetime: Circulation;
   transactions: { earns: number; redemptions: number };
   firstActivityAt: string | null;
   lastActivityAt: string | null;
@@ -809,14 +810,15 @@ export function registerInsightTools<Name extends string>(
           "One member's totals in one call: points earned, redeemed, reversed and net over a period (default the " +
           'last 30 days), how many earns and redemptions, their first and last activity ever, and vouchers held ' +
           'and used. Use it for any total or "how active is this member" question instead of paging through ' +
-          'list_member_transactions.',
+          'list_member_transactions. Confirmed transactions only: a pending earn is in the list but not here yet.',
         input: z.object({ memberId: z.string().uuid().describe('From find_member'), ...RANGE }).strict(),
         output: z.object({
           memberId: z.string(),
           from: z.string(),
           to: z.string(),
-          points: CIRCULATION,
-          transactions: z.object({ earns: z.number(), redemptions: z.number() }),
+          points: CIRCULATION.describe('In the period'),
+          lifetime: CIRCULATION.describe('Since they joined'),
+          transactions: z.object({ earns: z.number(), redemptions: z.number() }).describe('In the period'),
           firstActivityAt: nullableString,
           lastActivityAt: nullableString,
           vouchers: z.object({ held: z.number(), usedInWindow: z.number() }),
@@ -829,6 +831,7 @@ export function registerInsightTools<Name extends string>(
             from: value.from,
             to: value.to,
             points: circulationOf(value.points),
+            lifetime: circulationOf(value.lifetime),
             transactions: { earns: value.transactions.earns, redemptions: value.transactions.redemptions },
             firstActivityAt: orNull(value.firstActivityAt),
             lastActivityAt: orNull(value.lastActivityAt),

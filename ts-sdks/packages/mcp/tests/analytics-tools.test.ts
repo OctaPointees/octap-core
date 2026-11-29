@@ -68,6 +68,7 @@ function fakeCore() {
       memberId: MEMBER,
       ...RANGE,
       points: CIRCULATION,
+      lifetime: { ...CIRCULATION, earned: 500 },
       transactions: { earns: 1, redemptions: 1 },
       firstActivityAt: '2026-11-01T00:00:00.000Z',
       lastActivityAt: null,
@@ -176,6 +177,7 @@ describe('MCP summary and performance tools', () => {
     expect(answer.structuredContent).toMatchObject({
       memberId: MEMBER,
       points: CIRCULATION,
+      lifetime: { ...CIRCULATION, earned: 500 },
       lastActivityAt: null,
       vouchers: { held: 1, usedInWindow: 1 },
     });

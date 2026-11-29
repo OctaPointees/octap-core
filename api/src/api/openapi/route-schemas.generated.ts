@@ -110,7 +110,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     }
   },
   "ConsoleAnalyticsController_memberActivity_Response": {
-    "description": "`GET /v1/console/organizations/{organizationId}/analytics/members/{memberId}`: one member's activity\nin the window (default 30 days) and over all time, in one read, so nobody pages through their\ntransactions to add them up. CONFIRMED transactions only, counted as the program summary counts.",
+    "description": "`GET /v1/console/organizations/{organizationId}/analytics/members/{memberId}`: one member's activity\nin the window (default 30 days) and over all time, in one read, so nobody pages through their\ntransactions to add them up. CONFIRMED transactions only, counted as the program summary counts: a\nPENDING earn shows in their transaction list but not here until the chain confirms it.",
     "type": "object",
     "properties": {
       "memberId": {
@@ -125,6 +125,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "points": {
         "$ref": "#/components/schemas/ProgramCirculation",
         "description": "In the window."
+      },
+      "lifetime": {
+        "$ref": "#/components/schemas/ProgramCirculation",
+        "description": "The same over all time, since they joined."
       },
       "transactions": {
         "description": "CONFIRMED earns and redemptions in the window.",
@@ -176,6 +180,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "firstActivityAt",
       "from",
       "lastActivityAt",
+      "lifetime",
       "memberId",
       "points",
       "to",

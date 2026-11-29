@@ -111,7 +111,7 @@ export class ProgramAnalyticsService {
       this.analytics.memberActivity(tx, organizationId, memberId, range),
     );
     if (!activity) throw new NotFoundException('Member not found');
-    const { totals } = activity;
+    const { totals, lifetime } = activity;
     return {
       memberId,
       from: range.from.toISOString(),
@@ -121,6 +121,12 @@ export class ProgramAnalyticsService {
         redeemed: totals.redeemed,
         reversed: totals.reversedEarned + totals.reversedRedeemed,
         net: totals.earned - totals.redeemed - totals.reversedEarned + totals.reversedRedeemed,
+      },
+      lifetime: {
+        earned: lifetime.earned,
+        redeemed: lifetime.redeemed,
+        reversed: lifetime.reversedEarned + lifetime.reversedRedeemed,
+        net: lifetime.earned - lifetime.redeemed - lifetime.reversedEarned + lifetime.reversedRedeemed,
       },
       transactions: { earns: activity.earns, redemptions: activity.redemptions },
       firstActivityAt: activity.firstActivityAt?.toISOString() ?? null,

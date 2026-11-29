@@ -76,6 +76,8 @@ export interface CampaignFigures {
 /** One member's CONFIRMED activity, in a window and over all time. */
 export interface MemberActivity {
   totals: AnalyticsTotals;
+  /** The same sums over all time. */
+  lifetime: AnalyticsTotals;
   earns: number;
   redemptions: number;
   firstActivityAt: Date | null;
@@ -433,26 +435,16 @@ export class ProgramAnalyticsRepository {
         .where(and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.id, memberId)));
       if (!member) return null;
       const ofMember = eq(loyaltyTransactions.organizationEndUserId, memberId);
-      const inWindow = and(CONFIRMED_IN_RANGE(organizationId, range), ofMember);
-      const byType = await db
-        .select({
-          type: loyaltyTransactions.transactionType,
-          total: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
-          count: sql<number>`count(*)::int`,
-        })
-        .from(loyaltyTransactions)
-        .where(inWindow)
-        .groupBy(loyaltyTransactions.transactionType);
-      const original = aliasedTable(loyaltyTransactions, 'original');
-      const reversals = await db
-        .select({
-          type: original.transactionType,
-          total: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
-        })
-        .from(loyaltyTransactions)
-        .innerJoin(original, eq(original.id, loyaltyTransactions.reversesTransactionId))
-        .where(and(inWindow, eq(loyaltyTransactions.transactionType, 'REVERSAL')))
-        .groupBy(original.transactionType);
+      // Both read only this member's rows (loyalty_tx_org_member_created_idx), so all time stays cheap.
+      const window = await this.memberSums(db, and(CONFIRMED_IN_RANGE(organizationId, range), ofMember));
+      const allTime = await this.memberSums(
+        db,
+        and(
+          eq(loyaltyTransactions.organizationId, organizationId),
+          ofMember,
+          eq(loyaltyTransactions.status, 'CONFIRMED'),
+        ),
+      );
       const [span] = await db
         .select({
           first: sql<string | null>`min(${loyaltyTransactions.createdAt})`,
@@ -474,24 +466,53 @@ export class ProgramAnalyticsRepository {
         })
         .from(voucherOwnerships)
         .where(eq(voucherOwnerships.organizationEndUserId, memberId));
-      const sums = Object.fromEntries(byType.map((row) => [row.type, row]));
-      const reversed = Object.fromEntries(reversals.map((row) => [row.type, Number(row.total)]));
       return {
-        totals: {
-          earned: Number(sums.EARN?.total ?? 0),
-          redeemed: Number(sums.REDEEM?.total ?? 0),
-          reversedEarned: reversed.EARN ?? 0,
-          reversedRedeemed: reversed.REDEEM ?? 0,
-          activeMembers: sums.EARN || sums.REDEEM ? 1 : 0,
-        },
-        earns: sums.EARN?.count ?? 0,
-        redemptions: sums.REDEEM?.count ?? 0,
+        totals: window.totals,
+        lifetime: allTime.totals,
+        earns: window.earns,
+        redemptions: window.redemptions,
         firstActivityAt: span?.first ? new Date(span.first) : null,
         lastActivityAt: span?.last ? new Date(span.last) : null,
         vouchersHeld: held?.held ?? 0,
         vouchersUsed: held?.used ?? 0,
       };
     });
+  }
+
+  /** Sums by type, reversals split by the type they undo, and counts, for the rows `where` picks. */
+  private async memberSums(db: DrizzleDb, where: SQL | undefined) {
+    const byType = await db
+      .select({
+        type: loyaltyTransactions.transactionType,
+        total: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(loyaltyTransactions)
+      .where(where)
+      .groupBy(loyaltyTransactions.transactionType);
+    const original = aliasedTable(loyaltyTransactions, 'original');
+    const reversals = await db
+      .select({
+        type: original.transactionType,
+        total: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
+      })
+      .from(loyaltyTransactions)
+      .innerJoin(original, eq(original.id, loyaltyTransactions.reversesTransactionId))
+      .where(and(where, eq(loyaltyTransactions.transactionType, 'REVERSAL')))
+      .groupBy(original.transactionType);
+    const sums = Object.fromEntries(byType.map((row) => [row.type, row]));
+    const reversed = Object.fromEntries(reversals.map((row) => [row.type, Number(row.total)]));
+    return {
+      totals: {
+        earned: Number(sums.EARN?.total ?? 0),
+        redeemed: Number(sums.REDEEM?.total ?? 0),
+        reversedEarned: reversed.EARN ?? 0,
+        reversedRedeemed: reversed.REDEEM ?? 0,
+        activeMembers: sums.EARN || sums.REDEEM ? 1 : 0,
+      },
+      earns: sums.EARN?.count ?? 0,
+      redemptions: sums.REDEEM?.count ?? 0,
+    };
   }
 
   /** Platform only: how many organizations are ACTIVE now. */

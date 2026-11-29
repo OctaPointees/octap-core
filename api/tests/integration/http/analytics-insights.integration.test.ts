@@ -149,6 +149,7 @@ describe('analytics for the assistant: performance, segments, a member summary a
     expect(summary).toMatchObject({
       memberId: alice,
       points: { earned: 100, redeemed: 30, reversed: 20, net: 50 },
+      lifetime: { earned: 100, redeemed: 30, reversed: 20, net: 50 },
       transactions: { earns: 1, redemptions: 1 },
       lastActivityAt: daysAgo(4).toISOString(),
       vouchers: { held: 1, usedInWindow: 1 },
@@ -157,6 +158,12 @@ describe('analytics for the assistant: performance, segments, a member summary a
       firstActivityAt: null,
       lastActivityAt: null,
       transactions: { earns: 0, redemptions: 0 },
+    });
+    // Bob earned 45 days ago: nothing in the 30-day window, all of it in his lifetime totals.
+    expect((await read('owner', `members/${bob}`).expect(200)).body).toMatchObject({
+      points: { earned: 0, net: 0 },
+      lifetime: { earned: 400, redeemed: 0, reversed: 0, net: 400 },
+      lastActivityAt: daysAgo(45).toISOString(),
     });
     const other = await seedOrganization(ctx.db);
     const outsider = (await seedMember(ctx.db, other.id)).memberId;

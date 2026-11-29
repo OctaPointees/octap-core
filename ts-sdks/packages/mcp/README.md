@@ -181,7 +181,7 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `get_voucher_performance` | Each voucher's claims, redemptions and unused expiries in a period, most claimed first, optionally one campaign's |
 | `get_campaign_performance` | Each campaign running in a period: earns its multiplier boosted and their points, its vouchers claimed and redeemed |
 | `get_member_segments` | Members active (30 days), lapsing (to 90 days), dormant or never transacted |
-| `get_member_summary` | One member's totals in a period and their first and last activity, in one call: no paging through transactions to add up |
+| `get_member_summary` | One member's confirmed totals in a period and since they joined, and their first and last activity, in one call: no paging through transactions to add up |
 | `get_audit_log`, `list_mcp_tool_calls` | Owner only: who did what, and what AI assistants did (tool, outcome, what a confirmed change changed) |
 
 ### Write tools (`serve-http`, only when the user allows changes)

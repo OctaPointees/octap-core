@@ -191,7 +191,8 @@ export interface ProgramInsights {
 /**
  * `GET /v1/console/organizations/{organizationId}/analytics/members/{memberId}`: one member's activity
  * in the window (default 30 days) and over all time, in one read, so nobody pages through their
- * transactions to add them up. CONFIRMED transactions only, counted as the program summary counts.
+ * transactions to add them up. CONFIRMED transactions only, counted as the program summary counts: a
+ * PENDING earn shows in their transaction list but not here until the chain confirms it.
  */
 export interface MemberActivitySummary {
   memberId: string;
@@ -199,6 +200,8 @@ export interface MemberActivitySummary {
   to: string;
   /** In the window. */
   points: ProgramCirculation;
+  /** The same over all time, since they joined. */
+  lifetime: ProgramCirculation;
   /** CONFIRMED earns and redemptions in the window. */
   transactions: { earns: number; redemptions: number };
   /** Over all time: their first and last CONFIRMED earn or redemption; null if none. */
