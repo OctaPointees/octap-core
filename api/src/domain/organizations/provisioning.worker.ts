@@ -4,6 +4,7 @@ import {
   ORGANIZATION_ADMIN_COMMANDS,
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
   ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
+  OrganizationsRepository,
 } from '#infra/db/repositories/organizations.repository.js';
 import { BudgetTopUpProcessor } from './budget-top-up.processor.js';
 import { EarnRateChangeProcessor } from './earn-rate-change.processor.js';
@@ -17,6 +18,7 @@ export class OrganizationProvisioningWorker implements OnModuleInit, OnModuleDes
   private running = false;
   constructor(
     private readonly operations: OperationsRepository,
+    private readonly organizations: OrganizationsRepository,
     private readonly processor: OrganizationProvisioningProcessor,
     private readonly topUps: BudgetTopUpProcessor,
     private readonly earnRates: EarnRateChangeProcessor,
@@ -39,7 +41,7 @@ export class OrganizationProvisioningWorker implements OnModuleInit, OnModuleDes
     if (this.running) return;
     this.running = true;
     try {
-      await this.operations.recoverStaleProcessing(ORGANIZATION_ADMIN_COMMANDS, 30 * 60 * 1000);
+      await this.organizations.recoverStale(30 * 60 * 1000);
       const jobs = await this.operations.claimNextPending(ORGANIZATION_ADMIN_COMMANDS, 1);
       for (const job of jobs) {
         const processor =

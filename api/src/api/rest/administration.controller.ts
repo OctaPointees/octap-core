@@ -2,7 +2,9 @@ import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Query, Req, 
 import { AdministrationService } from '#domain/administration/administration.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
+import type { ConsoleChangeRequestPage } from '@octap/contracts';
 import type {
+  ConsoleChangeRequestListQueryDto,
   GovernanceProposalBodyDto,
   GovernanceRequestListQueryDto,
   ReviewDecisionBodyDto,
@@ -20,6 +22,16 @@ export class ConsoleChangeRequestsController {
     @Body() body: GovernanceProposalBodyDto,
   ) {
     return this.administration.propose(req.consoleIdentity.user.id, orgId, body, false);
+  }
+  /** The organization's own requests, for its Owner and Business Developers. */
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  list(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: ConsoleChangeRequestListQueryDto,
+  ): Promise<ConsoleChangeRequestPage> {
+    return this.administration.listOwn(req.consoleIdentity.user.id, orgId, query);
   }
 }
 @Public()

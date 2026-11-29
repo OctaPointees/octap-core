@@ -70,6 +70,12 @@ export type WebhookEventType =
   | 'voucher.expired'
   | 'voucher.member_expired'
   | 'budget.low'
+  | 'budget.topped_up'
+  | 'budget.top_up.failed'
+  | 'program.provisioned'
+  | 'program.provision.failed'
+  | 'program.earn_rate.changed'
+  | 'program.earn_rate.failed'
   | 'webhook.test';
 
 /**
@@ -130,6 +136,61 @@ export interface BudgetLowEventData {
   threshold: BudgetWarningThreshold;
   remaining: number;
   capacity: number;
+}
+
+/**
+ * How a program change the Owner requested ended without being applied:
+ * - `FAILED`: nothing reached the chain (the program or organization was not in a state to apply
+ *   it). The Owner may request it again.
+ * - `UNKNOWN`: the change may have reached the chain. OctaP never retries it; an operator checks
+ *   the chain and settles it, and no other change of the same kind is approved until then.
+ */
+export type ProgramChangeFailureOutcome = 'FAILED' | 'UNKNOWN';
+
+/** `program.provisioned`: the program an approved `PROVISION_PROGRAM` request set up is live; earns can start. */
+export interface ProgramProvisionedEventData {
+  /** The approved request; null only for a program set up before requests carried it. */
+  changeRequestId: string | null;
+  earnBps: number;
+  expiryDays: number;
+  initialBudget: number;
+}
+
+/** `program.provision.failed`: an approved `PROVISION_PROGRAM` request was not applied. */
+export interface ProgramProvisionFailedEventData {
+  changeRequestId: string | null;
+  outcome: ProgramChangeFailureOutcome;
+  reason: string;
+}
+
+/** `program.earn_rate.changed`: an approved `UPDATE_EARN_RATE` request is live; new earns use `earnBps`. */
+export interface ProgramEarnRateChangedEventData {
+  changeRequestId: string | null;
+  earnBps: number;
+  previousEarnBps: number | null;
+  policyVersion: number;
+}
+
+/** `program.earn_rate.failed`: an approved `UPDATE_EARN_RATE` request was not applied; the old rate stays. */
+export interface ProgramEarnRateFailedEventData {
+  changeRequestId: string | null;
+  earnBps: number;
+  outcome: ProgramChangeFailureOutcome;
+  reason: string;
+}
+
+/** `budget.topped_up`: an approved `BUDGET_TOP_UP` request added `amount` points to the issuance budget. */
+export interface BudgetToppedUpEventData {
+  changeRequestId: string | null;
+  amount: number;
+}
+
+/** `budget.top_up.failed`: an approved `BUDGET_TOP_UP` request was not applied. */
+export interface BudgetTopUpFailedEventData {
+  changeRequestId: string | null;
+  amount: number;
+  outcome: ProgramChangeFailureOutcome;
+  reason: string;
 }
 
 /**
@@ -278,6 +339,12 @@ export type WebhookEvent =
   | WebhookEventOf<'voucher.expired', VoucherLifecycleEventData>
   | WebhookEventOf<'voucher.member_expired', VoucherMemberExpiredEventData>
   | WebhookEventOf<'budget.low', BudgetLowEventData>
+  | WebhookEventOf<'budget.topped_up', BudgetToppedUpEventData>
+  | WebhookEventOf<'budget.top_up.failed', BudgetTopUpFailedEventData>
+  | WebhookEventOf<'program.provisioned', ProgramProvisionedEventData>
+  | WebhookEventOf<'program.provision.failed', ProgramProvisionFailedEventData>
+  | WebhookEventOf<'program.earn_rate.changed', ProgramEarnRateChangedEventData>
+  | WebhookEventOf<'program.earn_rate.failed', ProgramEarnRateFailedEventData>
   | WebhookEventOf<'webhook.test', WebhookTestEventData>;
 
 /** The `data` of each event type. */
