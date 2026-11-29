@@ -11,6 +11,7 @@ describe('validateEnv', () => {
     expect(validateEnv('api', DB)).toEqual({
       errors: [],
       disabledFeatures: [
+        'ClickHouse analytics (CLICKHOUSE_URL)',
         'zkLogin and sponsored transactions (ENOKI_API_KEY)',
         'console Google sign-in (CONSOLE_GOOGLE_CLIENT_ID)',
         'CCCD storage (ORGANIZATION_IDENTITY_ENCRYPTION_KEY)',
@@ -97,6 +98,10 @@ describe('validateEnv', () => {
       validateEnv('api', {
         ...DB,
         REDIS_URL: 'rediss://cache:6380',
+        CLICKHOUSE_URL: 'https://analytics.octap.example:8443',
+        CLICKHOUSE_DATABASE: 'octap_analytics',
+        CLICKHOUSE_USER: 'octap',
+        CLICKHOUSE_PASSWORD: 'secret',
         API_PORT: '0',
         TRUSTED_PROXY_HOPS: '2',
         OPENAPI_ENABLED: 'false',
@@ -193,6 +198,7 @@ describe('assertValidEnv', () => {
 
   it('returns the disabled features when the environment is valid', () => {
     expect(assertValidEnv('api', { ...DB, ENOKI_API_KEY: 'e', CONSOLE_GOOGLE_CLIENT_ID: 'g' })).toEqual([
+      'ClickHouse analytics (CLICKHOUSE_URL)',
       'CCCD storage (ORGANIZATION_IDENTITY_ENCRYPTION_KEY)',
       'MCP sign-in (MCP_OAUTH_ISSUER_URL)',
       'MCP sign-in (MCP_OAUTH_SIGNING_KEY)',

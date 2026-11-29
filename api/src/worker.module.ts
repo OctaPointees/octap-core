@@ -23,6 +23,7 @@ import { McpToolCallRetentionWorker } from './domain/mcp-auth/mcp-tool-call-rete
 import { EvidenceSealWorker } from './domain/audit/evidence-seal.worker.js';
 import { VoucherExpiryWorker } from './domain/rewards/voucher-expiry.worker.js';
 import { CampaignCloseWorker } from './domain/rewards/campaign-close.worker.js';
+import { AnalyticsExportWorker } from './domain/analytics/analytics-export.worker.js';
 import { EvidenceSealProcessor } from './domain/audit/evidence-seal.processor.js';
 import { WalrusConsoleModule } from './infra/clients/walrus/walrus-console.module.js';
 // Register <feature>.worker.ts / <feature>.processor.ts providers here, never in AppModule.
@@ -60,6 +61,7 @@ const EVERYTHING_ELSE: Provider[] = [
   VoucherExpiryWorker,
   CampaignCloseWorker,
   EvidenceSealProcessor,
+  AnalyticsExportWorker,
 ];
 
 @Module({})

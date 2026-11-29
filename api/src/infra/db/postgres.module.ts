@@ -27,6 +27,7 @@ import { OrganizationEventsRepository } from './repositories/events.repository.j
 import { RequestLogsRepository } from './repositories/request-logs.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
 import { ProgramAnalyticsRepository } from './repositories/program-analytics.repository.js';
+import { AnalyticsExportRepository } from './repositories/analytics-export.repository.js';
 const repositories = [
   OrganizationsRepository,
   GovernanceRepository,
@@ -52,6 +53,7 @@ const repositories = [
   McpToolCallsRepository,
   EvidenceRepository,
   ProgramAnalyticsRepository,
+  AnalyticsExportRepository,
 ];
 
 @Module({

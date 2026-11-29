@@ -60,6 +60,16 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'DATABASE_URL', kind: { type: 'url', protocols: ['postgres:', 'postgresql:'] }, readBy: BOTH },
   { name: 'DB_MAX_CONNECTIONS', kind: positive, readBy: BOTH },
   { name: 'REDIS_URL', kind: { type: 'url', protocols: ['redis:', 'rediss:'] }, readBy: BOTH },
+  // Analytics copy (OCT-76): unset, program analytics reads Postgres and the export is off.
+  {
+    name: 'CLICKHOUSE_URL',
+    kind: { type: 'url', protocols: ['https:', 'http:'] },
+    readBy: BOTH,
+    optionalFeature: 'ClickHouse analytics',
+  },
+  { name: 'CLICKHOUSE_DATABASE', kind: text, readBy: BOTH },
+  { name: 'CLICKHOUSE_USER', kind: text, readBy: BOTH },
+  { name: 'CLICKHOUSE_PASSWORD', kind: text, readBy: BOTH },
   // Chain
   { name: 'SUI_NETWORK', kind: { type: 'enum', values: SUI_NETWORKS }, readBy: BOTH },
   { name: 'AWS_REGION', kind: text, readBy: WORKER },
@@ -102,6 +112,8 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'WEBHOOK_DELIVERY_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'WEBHOOK_DELIVERY_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'EVENT_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'ANALYTICS_EXPORT_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'ANALYTICS_RECONCILE_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'REQUEST_LOG_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'MCP_TOOL_CALL_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'VOUCHER_EXPIRY_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },

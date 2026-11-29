@@ -7,6 +7,7 @@ import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainer
 
 const POSTGRES_IMAGE = 'postgres:17-alpine';
 const REDIS_IMAGE = 'redis:7-alpine';
+const CLICKHOUSE_IMAGE = 'clickhouse/clickhouse-server:25.8-alpine';
 const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../../db/postgres/migrations', import.meta.url));
 const SUPABASE_COMPAT_SQL = fileURLToPath(
   new URL('../../../../docker/postgres-init/01-supabase-compat.sql', import.meta.url),
@@ -22,12 +23,17 @@ const containers: StartedTestContainer[] = [];
  * Docker, or Podman with `DOCKER_HOST` pointing at its socket). Set `TEST_DATABASE_URL` (and
  * optionally `TEST_REDIS_URL`) to reuse servers that are already running instead — e.g. the
  * `docker-compose.yml` ones. The database name must contain "test": every test truncates it.
+ *
+ * ClickHouse (OCT-76) is only offered, as `TEST_CLICKHOUSE_URL`: a spec that wants the analytics
+ * copy sets `CLICKHOUSE_URL` itself, so every other spec reads analytics from Postgres. Set
+ * `TEST_CLICKHOUSE_URL` to reuse a running one (`http://octap:octap@127.0.0.1:8123`).
  */
 export async function setup(): Promise<void> {
   const databaseUrl = process.env.TEST_DATABASE_URL ?? (await startPostgres());
   const redisUrl =
     process.env.TEST_REDIS_URL ?? (process.env.TEST_DATABASE_URL ? 'redis://127.0.0.1:6379' : await startRedis());
 
+  process.env.TEST_CLICKHOUSE_URL ??= await startClickHouse();
   await prepareDatabase(databaseUrl);
 
   process.env.DATABASE_URL = databaseUrl;
@@ -47,6 +53,20 @@ async function startPostgres(): Promise<string> {
     .start();
   containers.push(container);
   return `postgresql://postgres:postgres@${container.getHost()}:${container.getMappedPort(5432)}/octap_test`;
+}
+
+async function startClickHouse(): Promise<string> {
+  const container = await new GenericContainer(CLICKHOUSE_IMAGE)
+    .withEnvironment({
+      CLICKHOUSE_USER: 'octap',
+      CLICKHOUSE_PASSWORD: 'octap',
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '0',
+    })
+    .withExposedPorts(8123)
+    .withWaitStrategy(Wait.forHttp('/ping', 8123))
+    .start();
+  containers.push(container);
+  return `http://octap:octap@${container.getHost()}:${container.getMappedPort(8123)}`;
 }
 
 async function startRedis(): Promise<string> {

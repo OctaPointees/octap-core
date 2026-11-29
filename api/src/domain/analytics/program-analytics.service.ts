@@ -1,4 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type {
   PlatformAnalyticsSummary,
   PlatformOrganizationAnalyticsPage,
@@ -12,6 +18,8 @@ import {
 import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-access.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
+import { AnalyticsStore } from '#infra/clients/clickhouse/analytics-store.js';
+import { ClickHouseError } from '#infra/clients/clickhouse/clickhouse.client.js';
 
 /** ISO 8601 date-time with an explicit offset or Z, so the server's time zone never decides. */
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -29,12 +37,18 @@ const SORTS: PlatformOrganizationAnalyticsSort[] = ['earned', 'redeemed', 'activ
  *
  * A System Admin reads the same summary for any organization, the platform's totals, and each
  * organization's figures side by side (OCT-352). Those cross-organization figures are platform-only.
+ *
+ * One organization's summary comes from the ClickHouse copy once `CLICKHOUSE_URL` is set (OCT-76),
+ * so a busy dashboard never runs aggregates on the Postgres the writes use; the access check still
+ * reads Postgres. Unset, it comes from Postgres. The platform's cross-organization figures still
+ * read Postgres.
  */
 @Injectable()
 export class ProgramAnalyticsService {
   constructor(
     private readonly organizations: ConsoleOrganizationsRepository,
     private readonly analytics: ProgramAnalyticsRepository,
+    private readonly store: AnalyticsStore,
   ) {}
 
   async summaryAsMember(
@@ -94,10 +108,16 @@ export class ProgramAnalyticsService {
 
   /** One organization (under its tenant context) or, with `null`, every organization. */
   private async summarize(tx: DrizzleDb, organizationId: string | null, range: AnalyticsRange) {
-    const totals = await this.analytics.totals(tx, organizationId, range);
-    const enrolledMembers = await this.analytics.enrolledMembers(tx, organizationId);
-    const vouchers = await this.analytics.voucherTotals(tx, organizationId, range);
-    const dailyTrend = (await this.analytics.dailyTrend(tx, organizationId, range)).map((day) => ({
+    const { totals, enrolledMembers, vouchers, days } =
+      organizationId !== null && this.store.enabled
+        ? await this.fromStore(organizationId, range)
+        : {
+            totals: await this.analytics.totals(tx, organizationId, range),
+            enrolledMembers: await this.analytics.enrolledMembers(tx, organizationId),
+            vouchers: await this.analytics.voucherTotals(tx, organizationId, range),
+            days: await this.analytics.dailyTrend(tx, organizationId, range),
+          };
+    const dailyTrend = days.map((day) => ({
       start: day.start.toISOString(),
       earned: day.earned,
       redeemed: day.redeemed,
@@ -115,6 +135,23 @@ export class ProgramAnalyticsService {
       vouchers,
       dailyTrend,
     };
+  }
+
+  /** The same figures from the ClickHouse copy; 503 while it can't be read. */
+  private async fromStore(organizationId: string, range: AnalyticsRange) {
+    try {
+      const [totals, enrolledMembers, vouchers, days] = await Promise.all([
+        this.store.totals(organizationId, range),
+        this.store.enrolledMembers(organizationId),
+        this.store.voucherTotals(organizationId, range),
+        this.store.dailyTrend(organizationId, range),
+      ]);
+      return { totals, enrolledMembers, vouchers, days };
+    } catch (error) {
+      if (error instanceof ClickHouseError)
+        throw new ServiceUnavailableException('Analytics are temporarily unavailable. Try again in a minute.');
+      throw error;
+    }
   }
 
   private async asPlatformAdmin<T>(
