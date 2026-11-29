@@ -29,7 +29,7 @@ describe('Nest module graphs', () => {
   });
 
   it('WorkerModule wires up its pollers and both signers, and shuts its loops down cleanly', async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [WorkerModule.forJobs()] }).compile();
     const app = moduleRef.createNestApplication({ logger: false });
     await app.init();
     try {

@@ -11,7 +11,7 @@ import {
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { stub } from '../helpers/stub.js';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedOrganization, seedProgram } from './support/db.js';
+import { eventsOfType, resetDb, schema, seedOrganization, seedProgram } from './support/db.js';
 
 /** OCT-341: an Owner asks, a System Admin approves, the worker rotates the policy. */
 describe('earn-rate change requests', () => {
@@ -41,7 +41,6 @@ describe('earn-rate change requests', () => {
   const processor = (rotatePolicy: ProgramAdminClient['rotatePolicy']) =>
     new EarnRateChangeProcessor(
       ctx.app.get(OrganizationsRepository, { strict: false }),
-      new OperationsRepository(ctx.db),
       new ProgramsService(new ProgramsRepository(ctx.db), stub<ProgramAdminClient>({ rotatePolicy })),
     );
   const claim = async () =>
@@ -87,6 +86,12 @@ describe('earn-rate change requests', () => {
     await propose({ earnBps: 1.5 }).expect(400);
     await propose({ earnBps: 200, amount: 5 }).expect(400);
     await propose({ earnBps: 200 }, 'developer').expect(403);
+    await ctx
+      .http()
+      .post(`/v1/platform/organizations/${orgId}/change-requests`)
+      .set('Authorization', session('admin'))
+      .send({ requestType: 'UPDATE_EARN_RATE', payload: { earnBps: 200 }, reason: 'On their behalf' })
+      .expect(403);
     await propose({ earnBps: 100 }).expect(400); // the seeded rate already
     const request = await propose({ earnBps: 200 }).expect(201);
     expect(request.body).toMatchObject({
@@ -110,7 +115,7 @@ describe('earn-rate change requests', () => {
       {
         tenantId: orgId,
         status: 'PENDING',
-        payload: { earnBps: 250, fromPolicyVersion: 1, changeRequestId: request.body.id },
+        payload: { earnBps: 250, fromPolicyVersion: 1, previousEarnBps: 100, changeRequestId: request.body.id },
       },
     ]);
     // Nothing changes before the worker runs: approval never applies the effect inline.
@@ -134,6 +139,9 @@ describe('earn-rate change requests', () => {
       policyVersionId: '0xpolicy-v2',
       issuerCapId: before.issuerCapId,
     });
+    expect((await eventsOfType(ctx.db, 'program.earn_rate.changed')).map((event) => event.payload)).toEqual([
+      { changeRequestId: request.body.id, earnBps: 250, previousEarnBps: 100, policyVersion: 2 },
+    ]);
   });
 
   it('refuses an approval once the policy moved since the proposal', async () => {
@@ -150,6 +158,9 @@ describe('earn-rate change requests', () => {
       throw new Error('connection lost');
     }).process(await claim());
     expect(await earnRateOperations()).toMatchObject([{ status: 'UNKNOWN' }]);
+    expect((await eventsOfType(ctx.db, 'program.earn_rate.failed')).map((event) => event.payload)).toMatchObject([
+      { changeRequestId: first.body.id, earnBps: 250, outcome: 'UNKNOWN' },
+    ]);
     expect(await claim()).toBeUndefined();
     expect(await program()).toMatchObject({ earnBps: 100, policyVersion: 1 });
 
@@ -167,6 +178,9 @@ describe('earn-rate change requests', () => {
     await processor(rotatePolicy).process(job);
     expect(rotatePolicy).not.toHaveBeenCalled();
     expect(await earnRateOperations()).toMatchObject([{ status: 'FAILED' }]);
+    expect((await eventsOfType(ctx.db, 'program.earn_rate.failed')).map((event) => event.payload)).toMatchObject([
+      { changeRequestId: request.body.id, earnBps: 250, outcome: 'FAILED', reason: expect.stringContaining('stale') },
+    ]);
 
     await ctx.db.update(schema.programs).set({ policyVersion: 1 }).where(eq(schema.programs.organizationId, orgId));
     const again = await propose({ earnBps: 400 }).expect(201);

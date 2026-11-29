@@ -73,6 +73,12 @@ const SUBJECT_OF: SubjectOf = {
   'budget.low': () => ({ kind: 'issuanceBudget' }),
   'license.usage_threshold': () => ({ kind: 'license' }),
   'license.expiry_notice': () => ({ kind: 'license' }),
+  'budget.topped_up': () => ({ kind: 'issuanceBudget' }),
+  'budget.top_up.failed': () => ({ kind: 'issuanceBudget' }),
+  'program.provisioned': () => ({ kind: 'program' }),
+  'program.provision.failed': () => ({ kind: 'program' }),
+  'program.earn_rate.changed': () => ({ kind: 'program' }),
+  'program.earn_rate.failed': () => ({ kind: 'program' }),
   'webhook.test': (data) => ({ kind: 'webhookEndpoint', id: data.endpointId }),
 };
 

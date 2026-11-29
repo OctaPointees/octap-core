@@ -195,7 +195,7 @@ export interface IssuanceBudgetDto {
 /**
  * `GET /v1/credits/transactions` and `GET /v1/console/organizations/{organizationId}/transactions`:
  * the organization's points history, newest first. `limit` 1–100 (default 25), `cursor` from the
- * last page's `nextCursor`; `type`, `status` and `memberId` narrow it.
+ * last page's `nextCursor`; `type`, `status`, `memberId` and the `from`/`to` window narrow it.
  */
 export interface OrganizationTransactionQuery {
   limit?: number;
@@ -203,6 +203,10 @@ export interface OrganizationTransactionQuery {
   type?: LoyaltyTxType;
   status?: LoyaltyTxStatus;
   memberId?: string;
+  /** Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z. */
+  from?: string;
+  /** Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z. */
+  to?: string;
 }
 
 /**

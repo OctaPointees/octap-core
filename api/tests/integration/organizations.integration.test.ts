@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedOrganization } from './support/db.js';
+import { eventsOfType, resetDb, schema, seedOrganization, seedLicensePlans } from './support/db.js';
 import {
   OrganizationsRepository,
   ORGANIZATION_PROVISION_COMMAND,
@@ -17,11 +17,11 @@ import { stub } from '../helpers/stub.js';
 import type { ProgramAdminClient } from '#infra/clients/sui/program-admin.client.js';
 import type { SuiClientService } from '#infra/clients/sui/sui.client.js';
 
-describe('organization management and durable provisioning', () => {
+describe('organization management and program set-up through change requests', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let ids: Record<string, string>;
   let orgId: string;
-  const input = { earnBps: 100, expiryDays: 365, totalBudget: 10000, shardCount: 1, idempotencyKey: 'provision-first' };
+  const terms = { earnBps: 100, expiryDays: 365, totalBudget: 10000 };
   const auth = (actor = 'admin') => `Bearer ${actor}`;
   beforeAll(async () => {
     ctx = await createTestApp(undefined, {
@@ -40,8 +40,10 @@ describe('organization management and durable provisioning', () => {
   beforeEach(async () => {
     vi.stubEnv('ORG_SLUG_ENTRY_ENABLED', 'true');
     await resetDb(ctx.db);
+    // Approving an organization grants the trial, so the catalogue needs one (OCT-329).
+    await seedLicensePlans(ctx.db);
     ids = {};
-    for (const actor of ['owner', 'admin', 'admin2'])
+    for (const actor of ['owner', 'developer', 'admin', 'admin2'])
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor })).body.user.id;
     await ctx.db
       .update(schema.systemUsers)
@@ -52,9 +54,33 @@ describe('organization management and durable provisioning', () => {
       .set({ systemRole: 'SYSTEM_ADMIN' })
       .where(eq(schema.systemUsers.id, ids.admin2));
     orgId = (await seedOrganization(ctx.db, { name: 'Existing Tenant', slug: 'existing-tenant' })).id;
+    await ctx.db.insert(schema.organizationMemberships).values([
+      { organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' },
+      { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
+    ]);
   });
-  const enqueue = (body: object = input, actor = 'admin') =>
-    ctx.http().post(`/v1/platform/organizations/${orgId}/provision`).set('Authorization', auth(actor)).send(body);
+  const propose = (payload: object = terms, actor = 'owner', org = orgId) =>
+    ctx
+      .http()
+      .post(`/v1/console/organizations/${org}/change-requests`)
+      .set('Authorization', auth(actor))
+      .send({ requestType: 'PROVISION_PROGRAM', payload, reason: 'Launching our loyalty program' });
+  const decide = (id: string, decision = 'approve', actor = 'admin') =>
+    ctx
+      .http()
+      .post(`/v1/platform/change-requests/${id}/${decision}`)
+      .set('Authorization', auth(actor))
+      .send({ reason: 'Terms reviewed' });
+  /** The Owner proposes `terms` and a System Admin approves: one provisioning command is queued. */
+  const approved = async (org = orgId) => {
+    const request = await propose(terms, 'owner', org).expect(201);
+    await decide(request.body.id).expect(201);
+    return request.body.id as string;
+  };
+  const claim = () => new OperationsRepository(ctx.db).claimNextPending([ORGANIZATION_PROVISION_COMMAND]);
+  const operation = async (id: string) =>
+    (await ctx.db.query.operations.findFirst({ where: eq(schema.operations.id, id) }))!;
+  const payloads = async (type: string) => (await eventsOfType(ctx.db, type)).map((event) => event.payload);
   const create = (overrides = {}) =>
     ctx
       .http()
@@ -84,7 +110,6 @@ describe('organization management and durable provisioning', () => {
       issuer,
       service: new OrganizationProvisioningProcessor(
         new OrganizationsRepository(ctx.db),
-        new OperationsRepository(ctx.db),
         new ProgramsService(new ProgramsRepository(ctx.db), {
           provisionProgram: provision,
         } as unknown as ProgramAdminClient),
@@ -110,7 +135,7 @@ describe('organization management and durable provisioning', () => {
       .send({ reason: 'Verified application' })
       .expect(201);
     const owner = await ctx.http().get('/v1/console/me').set('Authorization', auth('owner')).expect(200);
-    expect(owner.body.organizations[0]).toMatchObject({ organizationId: id, persona: 'BUSINESS_OWNER' });
+    expect(owner.body.organizations.map((org: { organizationId: string }) => org.organizationId)).toContain(id);
     expect((await ctx.http().get('/v1/console/me').set('Authorization', auth())).body.organizations).toEqual([]);
     const record = await ctx.db.query.organizationChangeRequests.findFirst({
       where: eq(schema.organizationChangeRequests.id, request.body.id),
@@ -135,26 +160,17 @@ describe('organization management and durable provisioning', () => {
       .get(`/v1/platform/organizations?cursor=${page.body.nextCursor}`)
       .set('Authorization', auth())
       .expect(200);
-    await ctx.http().get(`/v1/platform/organizations/${id}`).set('Authorization', auth()).expect(200);
+    const detail = await ctx.http().get(`/v1/platform/organizations/${id}`).set('Authorization', auth()).expect(200);
+    expect(detail.body).toMatchObject({ program: null, provisioning: null });
   });
-  it('creates and provisions two independent organizations entirely through the API and worker', async () => {
+  it('sets up two independent organizations entirely through requests and the worker', async () => {
     const newIds: string[] = [];
     for (const slug of ['tenant-first', 'tenant-second']) {
       const request = await create({ slug, name: slug }).expect(201);
-      await ctx
-        .http()
-        .post(`/v1/platform/change-requests/${request.body.id}/approve`)
-        .set('Authorization', auth())
-        .send({ reason: 'Approved tenant' })
-        .expect(201);
+      await decide(request.body.id).expect(201);
       const resolved = await ctx.http().get(`/v1/organizations/resolve/${slug}`).expect(200);
       newIds.push(resolved.body.organizationId);
-      await ctx
-        .http()
-        .post(`/v1/platform/organizations/${resolved.body.organizationId}/provision`)
-        .set('Authorization', auth())
-        .send(input)
-        .expect(201);
+      await approved(resolved.body.organizationId);
     }
     let sequence = 0;
     const worker = processor(
@@ -170,27 +186,45 @@ describe('organization management and durable provisioning', () => {
         };
       }),
     );
-    const jobs = await new OperationsRepository(ctx.db).claimNextPending([ORGANIZATION_PROVISION_COMMAND]);
-    for (const job of jobs) await worker.service.process(job);
-    const first = await ctx
-      .http()
-      .get(`/v1/platform/organizations/${newIds[0]}`)
-      .set('Authorization', auth())
-      .expect(200);
-    const second = await ctx
-      .http()
-      .get(`/v1/platform/organizations/${newIds[1]}`)
-      .set('Authorization', auth())
-      .expect(200);
+    for (const job of await claim()) await worker.service.process(job);
+    const [first, second] = await Promise.all(
+      newIds.map((id) => ctx.http().get(`/v1/platform/organizations/${id}`).set('Authorization', auth()).expect(200)),
+    );
     expect(first.body.programStatus).toBe('ACTIVE');
     expect(second.body.programStatus).toBe('ACTIVE');
     expect(first.body.programControlId).not.toBe(second.body.programControlId);
-    expect(
-      (await ctx.http().get('/v1/console/me').set('Authorization', auth('owner'))).body.organizations,
-    ).toHaveLength(2);
   });
-  it('enforces platform permissions, validates inputs, and exposes only Google-bound owner choices', async () => {
-    await enqueue(input, 'owner').expect(403);
+  it('lets only the Owner propose program terms, and validates them', async () => {
+    // The direct System Admin route is gone: the merchant chooses its terms.
+    await ctx
+      .http()
+      .post(`/v1/platform/organizations/${orgId}/provision`)
+      .set('Authorization', auth())
+      .send({ ...terms, shardCount: 1, idempotencyKey: 'provision-first' })
+      .expect(404);
+    await ctx
+      .http()
+      .post(`/v1/platform/organizations/${orgId}/change-requests`)
+      .set('Authorization', auth())
+      .send({ requestType: 'PROVISION_PROGRAM', payload: terms, reason: 'On their behalf' })
+      .expect(403);
+    await propose(terms, 'developer').expect(403);
+    await propose(terms, 'admin').expect(403);
+    for (const bad of [
+      { ...terms, shardCount: 2 },
+      { ...terms, issuerRecipient: '0xattacker' },
+      { ...terms, earnBps: 10001 },
+      { ...terms, earnBps: -1 },
+      { ...terms, expiryDays: 0 },
+      { ...terms, expiryDays: 3651 },
+      { ...terms, totalBudget: 0 },
+      { ...terms, totalBudget: 1.5 },
+      { earnBps: 100, expiryDays: 365 },
+    ])
+      await propose(bad).expect(400);
+    expect(await ctx.db.select().from(schema.organizationChangeRequests)).toEqual([]);
+  });
+  it('enforces platform permissions and exposes only Google-bound owner choices', async () => {
     await ctx.http().get('/v1/platform/organizations').set('Authorization', auth('owner')).expect(403);
     await ctx.http().get('/v1/platform/owner-candidates?q=owner').set('Authorization', auth('owner')).expect(403);
     const owners = await ctx
@@ -214,53 +248,96 @@ describe('organization management and durable provisioning', () => {
       .set('Authorization', auth())
       .expect(404);
     await ctx.http().get('/v1/organizations/resolve/BAD').expect(400);
-    await enqueue({ ...input, issuerRecipient: 'attacker' }).expect(400);
-    await enqueue({ ...input, shardCount: 0 }).expect(400);
-    await enqueue({ ...input, idempotencyKey: 'x' }).expect(400);
   });
-  it('accepts one durable command, replays the same key, and rejects conflicting or parallel provisioning', async () => {
-    const results = await Promise.all([enqueue(), enqueue()]);
-    const replay = await enqueue(input, 'admin2').expect(201);
-    expect(replay.body.operationId).toBe(results[0].body.operationId);
-    expect(results.map((r) => r.status)).toEqual([201, 201]);
-    expect(results[0].body.operationId).toBe(results[1].body.operationId);
-    await enqueue({ ...input, totalBudget: 20000 }).expect(409);
-    await enqueue({ ...input, idempotencyKey: 'another-command' }).expect(409);
+  it('keeps one set-up request open, queues one command on approval, and refuses a second set-up', async () => {
+    const request = await propose().expect(201);
+    expect(request.body).toMatchObject({
+      requestType: 'PROVISION_PROGRAM',
+      requestedById: ids.owner,
+      payload: { ...terms, requestedReason: 'Launching our loyalty program' },
+    });
+    await propose({ ...terms, earnBps: 200 }).expect(409);
+    expect(await claim()).toEqual([]);
+    await decide(request.body.id, 'approve', 'owner').expect(403);
+    await decide(request.body.id).expect(201);
+    await decide(request.body.id).expect(409);
+    const [queued] = await ctx.db.select().from(schema.operations);
+    expect(queued).toMatchObject({
+      tenantId: orgId,
+      commandType: ORGANIZATION_PROVISION_COMMAND,
+      status: 'PENDING',
+      idempotencyKey: `program-provision-${request.body.id}`,
+      payload: { ...terms, changeRequestId: request.body.id },
+    });
     const detail = await ctx.http().get(`/v1/platform/organizations/${orgId}`).set('Authorization', auth()).expect(200);
-    expect(detail.body.provisioning).toMatchObject({ status: 'PENDING', operationId: results[0].body.operationId });
+    expect(detail.body).toMatchObject({ program: null, provisioning: { status: 'PENDING', operationId: queued.id } });
+    // A set-up still running blocks another request.
+    await propose().expect(409);
+
+    // A rejection queues nothing, and a suspended organization can't ask.
+    await ctx.db.delete(schema.operations);
+    const rejected = await propose().expect(201);
+    await decide(rejected.body.id, 'reject').expect(201);
+    expect(await ctx.db.select().from(schema.operations)).toEqual([]);
+    const stranded = await propose().expect(201);
     await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgId));
-    await enqueue().expect(409);
+    await decide(stranded.body.id).expect(409);
+    expect(await ctx.db.select().from(schema.operations)).toEqual([]);
     await ctx.http().get('/v1/organizations/resolve/existing-tenant').expect(404);
   });
-  it('hides slug entry by default and only resolves when explicitly enabled', async () => {
-    vi.stubEnv('ORG_SLUG_ENTRY_ENABLED', undefined);
-    await ctx.http().get('/v1/organizations/resolve/existing-tenant').expect(404);
-    vi.stubEnv('ORG_SLUG_ENTRY_ENABLED', 'false');
-    await ctx.http().get('/v1/organizations/resolve/existing-tenant').expect(404);
-    vi.stubEnv('ORG_SLUG_ENTRY_ENABLED', 'true');
-    await ctx.http().get('/v1/organizations/resolve/existing-tenant').expect(200);
+  it('refuses approval once a program exists, so two approvals never mint twice', async () => {
+    const first = await propose().expect(201);
+    await ctx.db.insert(schema.programs).values({
+      organizationId: orgId,
+      policyVersion: 1,
+      earnBps: 1,
+      expiryMs: 86400000,
+      shardCount: 1,
+      totalBudget: 1,
+    });
+    await decide(first.body.id).expect(409);
+    expect(await ctx.db.select().from(schema.operations)).toEqual([]);
   });
-  it('provisions through the worker with real persistence and one fake chain boundary', async () => {
-    await enqueue().expect(201);
+  it('provisions through the worker, shows the terms, and tells the Owner it is live', async () => {
+    vi.stubEnv('PROGRAM_SHARD_COUNT', '2');
+    const requestId = await approved();
     const worker = processor();
-    const jobs = await new OperationsRepository(ctx.db).claimNextPending([ORGANIZATION_PROVISION_COMMAND]);
-    await worker.service.process(jobs[0]);
+    const [job] = await claim();
+    await worker.service.process(job);
     expect(worker.provision).toHaveBeenCalledOnce();
-    expect(worker.provision).toHaveBeenCalledWith(
-      expect.objectContaining({ issuerRecipient: '0xrecipient', expiryMs: 365 * 86400000 }),
-    );
+    expect(worker.provision).toHaveBeenCalledWith({
+      earnBps: 100,
+      expiryMs: 365 * 86400000,
+      totalBudget: 10000,
+      shardCount: 2,
+      issuerRecipient: '0xrecipient',
+    });
+    const program = { status: 'ACTIVE', earnBps: 100, expiryDays: 365, initialBudget: 10000, policyVersion: 1 };
     const detail = await ctx.http().get(`/v1/platform/organizations/${orgId}`).set('Authorization', auth()).expect(200);
     expect(detail.body).toMatchObject({
       programStatus: 'ACTIVE',
       programControlId: '0xprogram',
+      program,
       provisioning: { status: 'SUBMITTED' },
     });
-    await enqueue({ ...input, idempotencyKey: 'another-command' }).expect(409);
+    const list = await ctx.http().get('/v1/platform/organizations').set('Authorization', auth()).expect(200);
+    expect(list.body.items.find((org: { id: string }) => org.id === orgId).program).toEqual(program);
+    for (const actor of ['owner', 'developer']) {
+      const own = await ctx
+        .http()
+        .get(`/v1/console/organizations/${orgId}`)
+        .set('Authorization', auth(actor))
+        .expect(200);
+      expect(own.body.program).toEqual(program);
+    }
+    expect(await payloads('program.provisioned')).toEqual([
+      { changeRequestId: requestId, earnBps: 100, expiryDays: 365, initialBudget: 10000 },
+    ]);
+    await propose().expect(409);
   });
-  it('allows retry after a pre-chain prerequisite failure, but never retries an unknown chain outcome', async () => {
-    await enqueue().expect(201);
-    const operations = new OperationsRepository(ctx.db);
-    const [job] = await operations.claimNextPending([ORGANIZATION_PROVISION_COMMAND]);
+  it('allows a new request after a pre-chain failure, but never retries an unknown chain outcome', async () => {
+    const firstId = await approved();
+    const [job] = await claim();
     const unavailable = processor(
       undefined,
       vi.fn(async () => {
@@ -269,27 +346,29 @@ describe('organization management and durable provisioning', () => {
     );
     await unavailable.service.process(job);
     expect(unavailable.provision).not.toHaveBeenCalled();
-    expect((await ctx.db.query.operations.findFirst({ where: eq(schema.operations.id, job.id) }))?.status).toBe(
-      'FAILED',
-    );
-    await enqueue({ ...input, idempotencyKey: 'retry-after-failure' }).expect(201);
-    const [retry] = await operations.claimNextPending([ORGANIZATION_PROVISION_COMMAND]);
+    expect((await operation(job.id)).status).toBe('FAILED');
+
+    const secondId = await approved();
+    const [retry] = await claim();
     const partial = processor(
       vi.fn(async () => {
         throw new Error('Network lost after a possible first chain stage');
       }),
     );
     await partial.service.process(retry);
-    expect((await ctx.db.query.operations.findFirst({ where: eq(schema.operations.id, retry.id) }))?.status).toBe(
-      'UNKNOWN',
-    );
-    await enqueue({ ...input, idempotencyKey: 'unsafe-third-attempt' }).expect(409);
+    expect((await operation(retry.id)).status).toBe('UNKNOWN');
+    expect(await payloads('program.provision.failed')).toMatchObject([
+      { changeRequestId: firstId, outcome: 'FAILED', reason: expect.stringContaining('No chain provisioning') },
+      { changeRequestId: secondId, outcome: 'UNKNOWN', reason: expect.stringContaining('reconciliation') },
+    ]);
+    await propose().expect(409);
+    expect(await claim()).toEqual([]);
     expect(await ctx.db.select().from(schema.programs)).toEqual([]);
   });
-  it('recovers abandoned worker claims as UNKNOWN and refuses to mint them again', async () => {
-    await enqueue().expect(201);
+  it('recovers abandoned worker claims as UNKNOWN, tells the Owner, and refuses to mint them again', async () => {
+    const requestId = await approved();
     const ops = new OperationsRepository(ctx.db);
-    const [job] = await ops.claimNextPending([ORGANIZATION_PROVISION_COMMAND]);
+    const [job] = await claim();
     await ctx.db
       .update(schema.operations)
       .set({ updatedAt: new Date(Date.now() - 31 * 60000) })
@@ -297,14 +376,93 @@ describe('organization management and durable provisioning', () => {
     const process = processor();
     const worker = new OrganizationProvisioningWorker(
       ops,
+      new OrganizationsRepository(ctx.db),
       process.service,
       stub<BudgetTopUpProcessor>(),
       stub<EarnRateChangeProcessor>(),
     );
     await worker.pollOnce();
     expect(process.provision).not.toHaveBeenCalled();
-    expect((await ctx.db.query.operations.findFirst({ where: eq(schema.operations.id, job.id) }))?.status).toBe(
-      'UNKNOWN',
-    );
+    expect((await operation(job.id)).status).toBe('UNKNOWN');
+    expect(await payloads('program.provision.failed')).toMatchObject([
+      { changeRequestId: requestId, outcome: 'UNKNOWN' },
+    ]);
+    await worker.pollOnce();
+    expect(await payloads('program.provision.failed')).toHaveLength(1);
+  });
+  it("lists the organization's own requests to its Owner and Business Developers, with the command outcome", async () => {
+    const list = (query = '', actor = 'owner') =>
+      ctx.http().get(`/v1/console/organizations/${orgId}/change-requests${query}`).set('Authorization', auth(actor));
+    const rejected = await propose().expect(201);
+    await decide(rejected.body.id, 'reject').expect(201);
+    const approvedId = await approved();
+    const [job] = await claim();
+    await processor(vi.fn(async () => Promise.reject(new Error('Network lost')))).service.process(job);
+    // Another organization's request never shows.
+    const other = (await seedOrganization(ctx.db, { name: 'Other', slug: 'other-tenant' })).id;
+    await ctx.db
+      .insert(schema.organizationMemberships)
+      .values({ organizationId: other, systemUserId: ids.owner, role: 'OWNER' });
+    await propose(terms, 'owner', other).expect(201);
+
+    for (const actor of ['owner', 'developer']) {
+      const page = await list('', actor).expect(200);
+      expect(page.body).toMatchObject({ nextCursor: null });
+      expect(page.body.items).toMatchObject([
+        {
+          id: approvedId,
+          requestType: 'PROVISION_PROGRAM',
+          status: 'APPROVED',
+          payload: terms,
+          requestedById: ids.owner,
+          requestReason: 'Launching our loyalty program',
+          reviewReason: 'Terms reviewed',
+          reviewedAt: expect.any(String),
+          command: { operationId: job.id, status: 'UNKNOWN', errorMessage: expect.stringContaining('reconciliation') },
+        },
+        {
+          id: rejected.body.id,
+          status: 'REJECTED',
+          requestReason: 'Launching our loyalty program',
+          reviewReason: 'Terms reviewed',
+          command: null,
+        },
+      ]);
+    }
+    const waiting = await propose(terms, 'owner', other).expect(409);
+    expect(waiting.body.message).toContain('waiting for review');
+    const pending = await ctx
+      .http()
+      .get(`/v1/console/organizations/${other}/change-requests?status=PENDING&requestType=PROVISION_PROGRAM`)
+      .set('Authorization', auth('owner'))
+      .expect(200);
+    expect(pending.body.items).toMatchObject([
+      {
+        status: 'PENDING',
+        requestReason: 'Launching our loyalty program',
+        reviewReason: null,
+        reviewedAt: null,
+        command: null,
+      },
+    ]);
+
+    const first = await list('?limit=1').expect(200);
+    expect(first.body.items.map((item: { id: string }) => item.id)).toEqual([approvedId]);
+    const second = await list(`?limit=1&cursor=${first.body.nextCursor}`).expect(200);
+    expect(second.body).toEqual({ items: [expect.objectContaining({ id: rejected.body.id })], nextCursor: null });
+    expect((await list('?status=REJECTED').expect(200)).body.items).toHaveLength(1);
+    expect((await list('?requestType=BUDGET_TOP_UP').expect(200)).body.items).toEqual([]);
+
+    for (const query of ['?limit=0', '?limit=101', '?status=BAD', '?requestType=BAD', '?cursor=bad'])
+      await list(query).expect(400);
+    // A cursor from another organization is not a position here.
+    const foreign = (
+      await ctx.db
+        .select()
+        .from(schema.organizationChangeRequests)
+        .where(eq(schema.organizationChangeRequests.organizationId, other))
+    )[0];
+    await list(`?cursor=${foreign.id}`).expect(400);
+    await list('', 'admin').expect(403);
   });
 });

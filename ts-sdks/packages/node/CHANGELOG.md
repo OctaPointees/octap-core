@@ -10,6 +10,9 @@
   { campaignId })` puts a batch's vouchers in a campaign. `VoucherDto.campaignId`, and
   `credits.earned` webhooks carry `campaignId` when a campaign boosted the earn. Needs
   `@octap/contracts` with the campaign types.
+- Transactions by date: `listOrganizationTransactions({ from, to })` and `listTransactions(memberId,
+  { from, to })` keep the transactions created from `from` (included) to `to` (excluded), ISO 8601
+  date-times with an offset or Z. Needs `@octap/contracts` with the `from`/`to` query fields.
 - `listCampaigns({ live })` and `getCampaign(id)` (`GET /v1/campaigns`, `read` scope): a POS lists
   the campaigns that boost an earn right now, so the cashier can pick one.
 
@@ -21,7 +24,7 @@
   `ACTIVE`/`GRACE`/`EXPIRED`, what it includes) and how much of each limit is in use this license
   month. `read` scope.
 - License limits (OCT-329): a request the license doesn't cover answers **402** with `code`
-  `LICENSE_LIMIT_REACHED` (`limit`, `used`, `allowed`) or `LICENSE_FEATURE_NOT_INCLUDED`
+  `LICENSE_LIMIT_REACHED` (`limit`, `used`, `allowed`: the plan's limit) or `LICENSE_FEATURE_NOT_INCLUDED`
   (`feature`). Earn, POS reserve and paid claims stop at 110% of the monthly transactions; voucher
   batches need `voucher.batches`, sandbox keys need `sandbox`. Types: `LicenseErrorBody`,
   `LicenseErrorCode`.

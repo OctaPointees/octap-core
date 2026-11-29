@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { LicensesRepository } from '#infra/db/repositories/licenses.repository.js';
 import { addMonths } from '#infra/db/repositories/license-period.js';
+import { licenseInForce } from '#infra/db/repositories/license-enforcement.js';
 import { createTestApp } from './support/app.js';
 import {
   eventsOfType,
@@ -163,6 +164,114 @@ describe('license expiry (OCT-329, part 3)', () => {
     });
   });
 
+  describe('upgrade', () => {
+    const renew = (body: object) =>
+      ctx.http().post(`/v1/platform/organizations/${orgId}/license`).set(bearer('admin')).send(body);
+    const all = () =>
+      ctx.db
+        .select()
+        .from(schema.licenses)
+        .where(eq(schema.licenses.organizationId, orgId))
+        .orderBy(schema.licenses.createdAt);
+    /** Whole days of `to` that `vndDays` (price × days) is worth, as an upgrade adds them. */
+    const bonus = (vndDays: number, to: { monthlyPriceVnd: number }) => Math.floor(vndDays / to.monthlyPriceVnd + 1e-9);
+
+    beforeEach(async () => {
+      const id = (await ctx.http().post('/v1/console/auth/google').send({ idToken: 'admin' })).body.user.id;
+      await ctx.db.update(schema.systemUsers).set({ systemRole: 'SYSTEM_ADMIN' }).where(eq(schema.systemUsers.id, id));
+    });
+
+    it('starts a higher tier now, adds the days left as days of it, and replaces the old license', async () => {
+      const now = new Date();
+      const starter = await seedLicense(ctx.db, orgId, plans.STARTER, {
+        startsAt: days(now, -30),
+        endsAt: days(now, 60),
+      });
+      const res = await renew({ planId: plans.GROWTH.id, months: 3 }).expect(201);
+      const [old, growth] = await all();
+      // Starter's 60 days at 990,000 a month are worth 19 days of Growth at 2,990,000.
+      const left = (starter.endsAt.getTime() - growth.startsAt.getTime()) / DAY;
+      expect(bonus(plans.STARTER.monthlyPriceVnd * left, plans.GROWTH)).toBe(19);
+      expect(Math.abs(growth.startsAt.getTime() - now.getTime())).toBeLessThan(60_000);
+      expect(growth.endsAt).toEqual(days(addMonths(growth.startsAt, 3), 19));
+      expect(growth).toMatchObject({ tier: 'GROWTH', monthlyPriceVnd: plans.GROWTH.monthlyPriceVnd });
+      expect(old).toMatchObject({ id: starter.id, replacedByLicenseId: growth.id, endsAt: starter.endsAt });
+      // In force at once, with Growth's limits.
+      expect(res.body.license).toMatchObject({ id: growth.id, tier: 'GROWTH' });
+      expect(res.body.license.entitlements.limits.apiKeys).toBe(plans.GROWTH.entitlements.limits.apiKeys);
+      const [audit] = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'license.granted'));
+      expect(audit).toMatchObject({ organizationId: orgId, targetType: 'license', targetId: growth.id });
+      expect(audit.changes).toMatchObject({ kind: 'UPGRADE', bonusDays: 19, months: 3, replaced: [starter.id] });
+    });
+
+    it('counts a renewal already queued and replaces it too', async () => {
+      const now = new Date();
+      const starter = await seedLicense(ctx.db, orgId, plans.STARTER, {
+        startsAt: days(now, -60),
+        endsAt: days(now, 30),
+      });
+      const queued = await seedLicense(ctx.db, orgId, plans.STARTER, {
+        startsAt: starter.endsAt,
+        endsAt: addMonths(starter.endsAt, 3),
+      });
+      await renew({ planId: plans.GROWTH.id, months: 1 }).expect(201);
+      const [, , growth] = await all();
+      const left =
+        (starter.endsAt.getTime() - growth.startsAt.getTime() + queued.endsAt.getTime() - queued.startsAt.getTime()) /
+        DAY;
+      const expected = bonus(plans.STARTER.monthlyPriceVnd * left, plans.GROWTH);
+      expect(expected).toBeGreaterThan(35);
+      expect(growth.endsAt).toEqual(days(addMonths(growth.startsAt, 1), expected));
+      for (const old of (await all()).slice(0, 2)) expect(old.replacedByLicenseId).toBe(growth.id);
+      // The queued Starter never takes over: Growth stays in force after its start, for the read and
+      // for the limits.
+      const later = days(queued.startsAt, 1);
+      expect((await repo().current(orgId, later))?.id).toBe(growth.id);
+      expect((await licenseInForce(ctx.db, orgId, later))?.id).toBe(growth.id);
+      // Only Growth is reminded of its end, even once the replaced Starter would have been ending.
+      await repo().recordExpiryNotices(days(queued.endsAt, -1));
+      const sent = await eventsOfType(ctx.db, 'license.expiry_notice');
+      expect(sent.length).toBeGreaterThan(0);
+      for (const event of sent) expect((event.payload as { licenseId: string }).licenseId).toBe(growth.id);
+    });
+
+    it('starts a paid plan now from a trial, with nothing added', async () => {
+      const now = new Date();
+      await seedLicense(ctx.db, orgId, plans.TRIAL, { startsAt: days(now, -4), endsAt: days(now, 10) });
+      await renew({ planId: plans.STARTER.id, months: 3 }).expect(201);
+      const [, starter] = await all();
+      expect(starter.endsAt).toEqual(addMonths(starter.startsAt, 3));
+      expect(Math.abs(starter.startsAt.getTime() - now.getTime())).toBeLessThan(60_000);
+    });
+
+    it('follows the current license on a lower tier: a downgrade waits for its end', async () => {
+      const now = new Date();
+      const growth = await seedLicense(ctx.db, orgId, plans.GROWTH, {
+        startsAt: days(now, -10),
+        endsAt: days(now, 20),
+      });
+      await renew({ planId: plans.STARTER.id, months: 3 }).expect(201);
+      const [current, starter] = await all();
+      expect(starter.startsAt).toEqual(growth.endsAt);
+      expect(current.replacedByLicenseId).toBeNull();
+      const [audit] = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'license.granted'));
+      expect(audit.changes).toMatchObject({ kind: 'RENEWAL', bonusDays: 0, replaced: [] });
+    });
+
+    it('is not an upgrade once the license has expired: it starts now, with nothing added', async () => {
+      const now = new Date();
+      const starter = await seedLicense(ctx.db, orgId, plans.STARTER, {
+        startsAt: days(now, -100),
+        endsAt: days(now, -10),
+      });
+      await renew({ planId: plans.GROWTH.id, months: 3 }).expect(201);
+      const [old, growth] = await all();
+      expect(old.replacedByLicenseId).toBeNull();
+      expect(growth.endsAt).toEqual(addMonths(growth.startsAt, 3));
+      expect(old.id).toBe(starter.id);
+    });
+  });
+
   describe('renewal', () => {
     const renew = (body: object, actor = 'admin', organizationId = orgId) =>
       ctx.http().post(`/v1/platform/organizations/${organizationId}/license`).set(bearer(actor)).send(body);
@@ -191,17 +300,17 @@ describe('license expiry (OCT-329, part 3)', () => {
     it.each([
       ['active', 10],
       ['in grace', -3],
-    ])('follows a license that is %s from its end', async (_label, endsIn) => {
+    ])('follows a license of the same tier that is %s from its end', async (_label, endsIn) => {
       const now = new Date();
       const current = await seedLicense(ctx.db, orgId, plans.STARTER, {
         startsAt: days(now, endsIn - 90),
         endsAt: days(now, endsIn),
       });
-      const res = await renew({ planId: plans.GROWTH.id, months: 3 }).expect(201);
+      const res = await renew({ planId: plans.STARTER.id, months: 3 }).expect(201);
       const [, renewed] = await licenses();
-      expect(renewed).toMatchObject({ tier: 'GROWTH', source: 'ADMIN', startsAt: current.endsAt });
+      expect(renewed).toMatchObject({ tier: 'STARTER', source: 'ADMIN', startsAt: current.endsAt });
       expect(renewed.endsAt).toEqual(addMonths(current.endsAt, 3));
-      expect(renewed.entitlements).toEqual(plans.GROWTH.entitlements);
+      expect(renewed.entitlements).toEqual(plans.STARTER.entitlements);
       // In grace the renewal is in force at once; while active, the current one still is.
       expect(res.body.license.id).toBe(endsIn < 0 ? renewed.id : current.id);
     });
@@ -247,6 +356,7 @@ describe('license expiry (OCT-329, part 3)', () => {
           tier: 'STARTER',
           planName: plans.STARTER.name,
           entitlements: plans.STARTER.entitlements,
+          monthlyPriceVnd: plans.STARTER.monthlyPriceVnd,
           source: 'ADMIN',
           startsAt: now,
           endsAt: addMonths(now, 1),

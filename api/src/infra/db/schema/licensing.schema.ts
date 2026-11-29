@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { LicenseEntitlements } from '@octap/contracts';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -67,7 +68,9 @@ export const licensePlans = pgTable(
  * LICENSE: what one organization may use, from `starts_at` to `ends_at` (OCT-329). The plan's
  * entitlements are copied in when it is created, so editing a plan never changes a license already
  * granted. Its state (ACTIVE, GRACE, EXPIRED) is worked out from the dates, never stored. An
- * organization keeps every license it had; the current one is the latest that has started.
+ * organization keeps every license it had; the current one is the latest that has started and
+ * wasn't replaced. An upgrade replaces the license in force and any queued after it
+ * (`replaced_by_license_id`), so they are kept as history but never read as current again.
  */
 export const licenses = pgTable(
   'licenses',
@@ -82,16 +85,21 @@ export const licenses = pgTable(
     tier: licenseTierEnum('tier').notNull(),
     planName: text('plan_name').notNull(),
     entitlements: jsonb('entitlements').$type<LicenseEntitlements>().notNull(),
+    /** The plan's monthly price when the license was granted: what its days left are worth on an upgrade. */
+    monthlyPriceVnd: integer('monthly_price_vnd').notNull(),
     source: licenseSourceEnum('source').notNull(),
     startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
     /** The last `license.expiry_notice` stage sent; only moves forward, so a stage is sent once. */
     expiryNoticeStage: licenseExpiryStageEnum('expiry_notice_stage'),
+    /** The upgrade that took this license's place; set, the license is history only. */
+    replacedByLicenseId: uuid('replaced_by_license_id').references((): AnyPgColumn => licenses.id),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     index('licenses_organization_starts_idx').on(t.organizationId, t.startsAt),
     check('licenses_ends_after_start', sql`${t.endsAt} > ${t.startsAt}`),
+    check('licenses_price_not_negative', sql`${t.monthlyPriceVnd} >= 0`),
     pgPolicy('tenant_isolation_licenses', {
       for: 'all',
       to: authenticatedRole,

@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, afterAll, describe, expect, it, vi } from 'vites
 import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedOrganization, seedCredential } from './support/db.js';
+import { resetDb, schema, seedOrganization, seedCredential, seedLicensePlans } from './support/db.js';
 import { withRls } from '#infra/db/rls.js';
 
 describe('console onboarding and protected portal operations', () => {
@@ -29,6 +29,8 @@ describe('console onboarding and protected portal operations', () => {
   beforeEach(async () => {
     vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', Buffer.alloc(32, 7).toString('base64'));
     await resetDb(ctx.db);
+    // Approving an organization grants the trial, so the catalogue needs one (OCT-329).
+    await seedLicensePlans(ctx.db);
     ids = {};
     for (const actor of ['owner', 'developer', 'stranger', 'admin']) {
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor }).expect(201)).body.user.id;

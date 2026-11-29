@@ -35,5 +35,7 @@ Every sandbox response carries `isSandbox: true`. Live responses do not have the
 
 Sandbox writes record no events, so a developer checks their endpoint with
 `POST /v1/console/organizations/:id/webhooks/endpoints/:endpointId/test` (Owner or Business
-Developer) instead: one `webhook.test` event, delivered to that endpoint only, signed and retried
-like any other.
+Developer) instead, with a body `{ "message": "…" }` (1–500 characters) that the event carries as
+`data.message`: one `webhook.test` event, delivered to that endpoint only and signed like any other.
+It is tried once, without retries, and cannot be replayed: to try again, send another. One per
+endpoint every 10 seconds; sooner is a 429 with `Retry-After`.

@@ -1,8 +1,8 @@
 # Postgres and Redis (OCT-319). Both sit in the private subnets with no public address, and only
 # the ECS tasks' security group can reach them.
 
-# Every Core task (api, worker, mcp, migrate) runs with this group. It opens nothing inbound by
-# itself; the load balancer's rule for the API is added in OCT-320.
+# Every Core task (api, worker, org-worker, mcp, migrate) runs with this group. Its only inbound rule is the
+# API port from the load balancer (api.tf).
 resource "aws_security_group" "tasks" {
   name        = "${var.name}-tasks"
   description = "Core ECS tasks"
@@ -80,10 +80,11 @@ resource "aws_db_instance" "postgres" {
 }
 
 # The API and the worker read DATABASE_URL from this secret. Also write-only: the URL carries the
-# password, so it is never in state. RDS refuses connections without TLS, hence sslmode=require.
+# password, so it is never in state. sslmode=verify-full: TLS, with RDS's certificate and host name
+# checked against the RDS CAs in the image (NODE_EXTRA_CA_CERTS, OCT-339).
 resource "aws_secretsmanager_secret_version" "database_url" {
   secret_id                = aws_secretsmanager_secret.core["DATABASE_URL"].id
-  secret_string_wo         = "postgresql://${aws_db_instance.postgres.username}:${ephemeral.random_password.postgres.result}@${aws_db_instance.postgres.endpoint}/${aws_db_instance.postgres.db_name}?sslmode=require"
+  secret_string_wo         = "postgresql://${aws_db_instance.postgres.username}:${ephemeral.random_password.postgres.result}@${aws_db_instance.postgres.endpoint}/${aws_db_instance.postgres.db_name}?sslmode=verify-full"
   secret_string_wo_version = var.db_password_version
 }
 
@@ -127,4 +128,8 @@ resource "aws_elasticache_replication_group" "redis" {
   transit_encryption_enabled = true
   automatic_failover_enabled = false
   apply_immediately          = false
+  # A single node goes offline while AWS patches it. A fixed window keeps that out of working hours:
+  # Monday 01:00-02:00 in Vietnam (UTC+7). The API's /health turns 503 meanwhile, and the load
+  # balancer has ECS replace the task (api.tf).
+  maintenance_window = "sun:18:00-sun:19:00"
 }

@@ -10,6 +10,7 @@ export type OrganizationEventSubject =
   | { kind: 'loyaltyTransaction'; id: string; memberId: string }
   | { kind: 'issuanceBudget' }
   | { kind: 'license' }
+  | { kind: 'program' }
   | { kind: 'webhookEndpoint'; id: string };
 
 /**

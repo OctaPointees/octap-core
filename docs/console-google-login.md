@@ -271,17 +271,22 @@ logs; the supplied name is operator attribution, not an independently authentica
 ## After organization approval
 
 Approval creates an ACTIVE organization and its Owner membership, not an on-chain
-program or merchant API credential. Portal UI cannot issue either yet. On a configured
-operator/worker host, after build, run:
+program or merchant API credential.
+
+The program comes from a change request: the Owner submits `PROVISION_PROGRAM` with the
+terms they choose (`earnBps`, `expiryDays`, `totalBudget`) to
+POST `/v1/console/organizations/:id/change-requests`, and a System Admin approves or rejects it
+with a reason. Approval queues the provisioning command, which the worker with
+`ORG_PROVISION_WORKER_ENABLED=true` runs; the Owner hears `program.provisioned` (or
+`program.provision.failed`) on the console stream and their webhooks. Configure the Sui
+program-admin and issuer signer settings per docs/kms-signer.md and fund the testnet signers
+before approving. There is no direct provisioning route or script.
+
+For a merchant API credential, on a configured operator host, after build, run:
 
 ```text
-node --env-file=.env scripts/provision-program.mjs ORGANIZATION_UUID EARN_BPS EXPIRY_DAYS TOTAL_BUDGET SHARD_COUNT
 node --env-file=.env scripts/seed-dev-credential.mjs ORGANIZATION_UUID CREDENTIAL_NAME
 ```
-
-Choose actual policy values and budgets, configure the existing Sui program-admin and
-issuer signer settings per docs/kms-signer.md, and fund the required testnet signers
-before provisioning. Provisioning calls the chain and records the program in Core.
 The credential command prints the raw merchant key once: store it in server-side secret
 management, never Web/Vite config or logs shared with reviewers. It grants read/write/admin
 merchant scopes; it does not grant a human SYSTEM_ADMIN role. The Developer portal reads

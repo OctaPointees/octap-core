@@ -14,20 +14,52 @@ import type { LicensesRepository } from '#infra/db/repositories/licenses.reposit
 
 type Organization = ConsoleIdentity['organizations'][number];
 
-/** The four Redis commands the service uses, over a Map. TTLs are not modelled. */
+/**
+ * The Redis commands the service uses, over Maps: strings, and the per-user sorted sets of OCT-305.
+ * TTLs are not modelled; the integration tests run against a real Redis.
+ */
 function fakeRedis() {
   const store = new Map<string, string>();
+  const sets = new Map<string, Map<string, number>>();
+  const set = (key: string) => sets.get(key) ?? sets.set(key, new Map()).get(key)!;
   const redis = {
     set: vi.fn(async (key: string, value: string) => (store.set(key, value), 'OK')),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
+    mget: vi.fn(async (keys: string[]) => keys.map((key) => store.get(key) ?? null)),
     getdel: vi.fn(async (key: string) => {
       const value = store.get(key) ?? null;
       store.delete(key);
       return value;
     }),
-    del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
+    del: vi.fn(async (key: string) => (store.delete(key) || sets.delete(key) ? 1 : 0)),
+    zadd: vi.fn(async (key: string, score: number, member: string) => (set(key).set(member, score), 1)),
+    zrem: vi.fn(async (key: string, ...members: string[]) => members.filter((m) => set(key).delete(m)).length),
+    zrange: vi.fn(async (key: string) => [...set(key).entries()].sort((a, b) => a[1] - b[1]).map(([m]) => m)),
+    zremrangebyscore: vi.fn(async (key: string, _min: string, max: string) => {
+      const doomed = [...set(key).entries()].filter(([, score]) => score <= Number(max)).map(([m]) => m);
+      doomed.forEach((m) => set(key).delete(m));
+      return doomed.length;
+    }),
+    expire: vi.fn(async () => 1),
+    /** Queues the calls and runs them in order on `exec`. */
+    multi: () => {
+      const queued: Array<() => Promise<unknown>> = [];
+      const chain: Record<string, unknown> = {
+        exec: async () => {
+          const results: Array<[null, unknown]> = [];
+          for (const run of queued) results.push([null, await run()]);
+          return results;
+        },
+      };
+      for (const name of ['set', 'zadd', 'expire'] as const)
+        chain[name] = (...args: unknown[]) => {
+          queued.push(() => (redis[name] as (...a: unknown[]) => Promise<unknown>)(...args));
+          return chain;
+        };
+      return chain;
+    },
   };
-  return { redis, store };
+  return { redis, store, sets };
 }
 
 const org = (organizationId: string, persona: Organization['persona'] = 'BUSINESS_OWNER'): Organization => ({
@@ -185,7 +217,7 @@ describe('McpOAuthService authorization', () => {
     await expect(authorize({ response_type: 'token' })).rejects.toThrow('response_type must be code');
     await expect(authorize({ code_challenge_method: 'plain' })).rejects.toThrow('PKCE is required');
     await expect(authorize({ code_challenge: undefined })).rejects.toThrow('PKCE is required');
-    await expect(authorize({ scope: 'admin' })).rejects.toThrow('Only the mcp scope');
+    await expect(authorize({ scope: 'admin' })).rejects.toThrow('Only the mcp and mcp:write scopes');
     await expect(authorize({ resource: 'not a url' })).rejects.toThrow('resource is required');
     await expect(authorize({ resource: undefined })).rejects.toThrow('resource is required');
     const view = await authorize({ scope: 'mcp' });

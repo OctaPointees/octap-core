@@ -31,8 +31,19 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
     first Owner)
   - `refund_policy.published` (target: the version number)
 
+  - `change_request.proposed` / `approved` / `rejected` (target: the request; `changes` holds
+    its type and the reason, never the payload): every request, from an organization application
+    to a top-up, so the platform's decisions on an organization are in its own log (OCT-352)
+  - the result of an approved program request, as SYSTEM, from the worker: `program.provisioned`,
+    `program.provision.failed`, `program.earn_rate.changed`, `program.earn_rate.failed`,
+    `budget.topped_up`, `budget.top_up.failed` (target: the request), the same event the Owner
+    hears (`recordEvent(..., { audit: 'always' })`)
+  - `platform.audit_log.read` / `platform.request_log.read`: a System Admin read this log, or one
+    organization's request log (`changes`: the view and filters, never the data), so the
+    organization sees that OctaP looked (OCT-352)
+
   A change that changes nothing (disabling a disabled endpoint, suspending a suspended member)
-  writes no row. Governed changes keep their own trail in `organization_change_requests`.
+  writes no row. Decisions made before OCT-352 are only in `organization_change_requests`.
 
 ## Storage
 
@@ -51,6 +62,10 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
 `GET /v1/console/organizations/:organizationId/audit-log`, Owner only. Newest first, cursor-paged,
 filterable by `from`/`to` (ISO 8601 with an offset or `Z`), `actorType`, `actorId`, `action`
 (exact, or a prefix ending in `.`), `targetType` and `targetId`.
+
+`GET /v1/platform/organizations/:organizationId/audit-log`: the same read for a System Admin, for
+any organization in any status (OCT-352). Each call records `platform.audit_log.read` in that log,
+in the same transaction and after the page is read, so a page never shows its own read.
 
 ## Evidence
 

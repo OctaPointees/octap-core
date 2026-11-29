@@ -36,6 +36,13 @@ const WORKER: readonly ProcessKind[] = ['worker'];
 const BOTH: readonly ProcessKind[] = ['api', 'worker'];
 const positive = { type: 'int', min: 1 } as const;
 const bool = { type: 'bool' } as const;
+/**
+ * Which jobs a worker runs (`worker.module.ts`). `all`, the default, runs every one. `org-setup` runs
+ * only organization setup and the other program-admin commands, so a deployment can give the
+ * program-admin key to that worker alone (OCT-321, `docs/kms-signer.md`).
+ */
+export const WORKER_JOB_SETS = ['all', 'org-setup'] as const;
+export type WorkerJobSet = (typeof WORKER_JOB_SETS)[number];
 const text = { type: 'string' } as const;
 
 export const SUI_NETWORKS = ['testnet', 'mainnet'] as const;
@@ -99,14 +106,18 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'WEBHOOK_DELIVERY_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'EVENT_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'REQUEST_LOG_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'MCP_TOOL_CALL_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'VOUCHER_EXPIRY_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'CAMPAIGN_CLOSE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CONSOLE_EVENTS_POLL_INTERVAL_MS', kind: positive, readBy: API },
   { name: 'CONSOLE_EVENTS_HEARTBEAT_MS', kind: positive, readBy: API },
   { name: 'INDEXER_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'INDEXER_PAGE_SIZE', kind: positive, readBy: WORKER },
   { name: 'INDEXER_MAX_PAGES_PER_POLL', kind: positive, readBy: WORKER },
   { name: 'ORG_PROVISION_WORKER_ENABLED', kind: bool, readBy: WORKER },
+  { name: 'WORKER_JOBS', kind: { type: 'enum', values: WORKER_JOB_SETS }, readBy: WORKER },
   { name: 'ORG_PROVISION_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'PROGRAM_SHARD_COUNT', kind: { type: 'int', min: 1, max: 16 }, readBy: WORKER },
   { name: 'BUDGET_WARNING_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   // Audit evidence (OCT-77): sealing on Sui, and the encrypted copy on Walrus Console
   { name: 'EVIDENCE_SEAL_ENABLED', kind: bool, readBy: WORKER },
@@ -247,6 +258,9 @@ export function validateEnv(process: ProcessKind, env: NodeJS.ProcessEnv): EnvVa
       );
       if (admin) errors.push(admin);
     }
+    // org-setup runs nothing but the provisioning loop, which only starts with the flag on.
+    if (env.WORKER_JOBS === 'org-setup' && env.ORG_PROVISION_WORKER_ENABLED !== 'true')
+      errors.push('WORKER_JOBS=org-setup needs ORG_PROVISION_WORKER_ENABLED=true: otherwise the worker runs nothing');
   }
 
   return { errors, disabledFeatures };

@@ -64,8 +64,8 @@ ProgramAdminCap must stay outside API workers. Points are non-transferable and t
 ## Known gaps (intentional, tracked in the roadmap)
 
 - **Shard count is 1 everywhere**: sharding only pays off under concurrent issuance load this
-  project doesn't have yet. Raising it for a new program is a provisioning argument
-  (`scripts/provision-program.mjs`), not a contract change; resharding an existing program isn't
+  project doesn't have yet. Raising it for a new program is the worker's `PROGRAM_SHARD_COUNT`
+  setting, not a contract change; resharding an existing program isn't
   supported (its recorded keys live in the old shards).
 - **Campaigns, audit manifests**: not built. See the roadmap's object map.
 - **No on-chain clawback debt**: reversing an earn whose credits were already spent aborts

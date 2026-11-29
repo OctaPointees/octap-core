@@ -7,7 +7,7 @@ import type {
 } from '@octap/contracts';
 import { ConsoleVoucherBatchService } from '#domain/rewards/console-rewards.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
-import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
+import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
 import type { ActivateVoucherBatchBodyDto } from '../dto/console.dto.js';
 import type { CreateVoucherBatchBodyDto } from '../dto/rewards.dto.js';
 import { RequiresFeature } from '#infra/auth/requires-feature.decorator.js';
@@ -26,6 +26,7 @@ export class ConsoleVoucherBatchesController {
   constructor(private readonly batches: ConsoleVoucherBatchService) {}
 
   @Post()
+  @McpWritable()
   @RequiresFeature('voucher.batches')
   @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
@@ -58,6 +59,7 @@ export class ConsoleVoucherBatchesController {
   }
 
   @Post(':batchId/activate')
+  @McpWritable()
   @RequiresFeature('voucher.batches')
   @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
@@ -71,6 +73,7 @@ export class ConsoleVoucherBatchesController {
   }
 
   @Post(':batchId/archive')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   archive(
     @Req() req: ConsoleRequest,
@@ -81,6 +84,7 @@ export class ConsoleVoucherBatchesController {
   }
 
   @Post(':batchId/pause')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   pause(
     @Req() req: ConsoleRequest,
@@ -91,6 +95,7 @@ export class ConsoleVoucherBatchesController {
   }
 
   @Post(':batchId/resume')
+  @McpWritable()
   @Header('Cache-Control', 'no-store')
   resume(
     @Req() req: ConsoleRequest,

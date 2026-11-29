@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import { and, desc, eq, gt, lte, sql, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, gt, lte, sql, isNull } from 'drizzle-orm';
 import {
   LICENSE_TRANSACTION_HARD_LIMIT_PERCENT,
   LICENSE_USAGE_THRESHOLDS,
@@ -9,7 +9,8 @@ import {
 } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { licenses, licenseUsage } from '../schema/licensing.schema.js';
-import { withTenant } from '../rls.js';
+import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { asOwnRole, withTenant } from '../rls.js';
 import { recordEvent } from './events.repository.js';
 import { licensePeriod, licenseState } from './license-period.js';
 
@@ -30,8 +31,12 @@ export class LicenseLimitError extends HttpException {
 export const transactionHardLimit = (limit: number): number =>
   Math.floor((limit * LICENSE_TRANSACTION_HARD_LIMIT_PERCENT) / 100);
 
+/** A license no upgrade has replaced: the only kind that can be in force. */
+export const notReplaced = isNull(licenses.replacedByLicenseId);
+
 /**
- * The license in force at `at` (the latest that has started), read in the caller's transaction.
+ * The license in force at `at` (the latest that has started and wasn't replaced by an upgrade),
+ * read in the caller's transaction.
  * `undefined` when the organization never had one: nothing is enforced then.
  */
 export async function licenseInForce(tx: DrizzleDb, organizationId: string, at: Date): Promise<License | undefined> {
@@ -39,7 +44,7 @@ export async function licenseInForce(tx: DrizzleDb, organizationId: string, at: 
     const [license] = await inner
       .select()
       .from(licenses)
-      .where(and(eq(licenses.organizationId, organizationId), lte(licenses.startsAt, at)))
+      .where(and(eq(licenses.organizationId, organizationId), lte(licenses.startsAt, at), notReplaced))
       .orderBy(desc(licenses.startsAt), desc(licenses.createdAt))
       .limit(1);
     return license;
@@ -62,6 +67,28 @@ export async function requireLicenseFeature(
   });
 }
 
+/**
+ * The members that count against the license: active here and not blocked or unverified globally,
+ * the same test as `member-eligibility`. The global status isn't visible under a tenant, so this is
+ * read as the connection's own role, still for this organization only.
+ */
+export async function activeMemberCount(tx: DrizzleDb, organizationId: string): Promise<number> {
+  const [row] = await asOwnRole(tx, (own) =>
+    own
+      .select({ n: count() })
+      .from(organizationEndUsers)
+      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+      .where(
+        and(
+          eq(organizationEndUsers.organizationId, organizationId),
+          eq(organizationEndUsers.status, 'ACTIVE'),
+          eq(endUsers.status, 'ACTIVE'),
+        ),
+      ),
+  );
+  return row.n;
+}
+
 const RESOURCE_NAMES: Record<Exclude<keyof LicenseLimits, 'transactionsMonthly'>, string> = {
   members: 'members',
   apiKeys: 'active API keys',
@@ -80,11 +107,14 @@ export async function requireLicenseCapacity(
   countInUse: () => Promise<number>,
   now = new Date(),
 ): Promise<void> {
+  // Every caller locks the organization before this, and an upgrade holds it FOR UPDATE, so a check
+  // never waits here on a license an upgrade is replacing: it waits on the organization and then
+  // reads the new one.
   const license = await withTenant(tx, organizationId, async (inner) => {
     const [row] = await inner
       .select()
       .from(licenses)
-      .where(and(eq(licenses.organizationId, organizationId), lte(licenses.startsAt, now)))
+      .where(and(eq(licenses.organizationId, organizationId), lte(licenses.startsAt, now), notReplaced))
       .orderBy(desc(licenses.startsAt), desc(licenses.createdAt))
       .limit(1)
       .for('update');
@@ -105,13 +135,16 @@ export async function requireLicenseCapacity(
 
 /**
  * Counts one accepted transaction (an earn, a POS redeem or a paid voucher claim) against the
- * license month, in the caller's transaction, so a rollback gives it back. One conditional update
+ * license month, in the caller's transaction, so a rollback gives it back. `acceptedAt` is the
+ * transaction's own `created_at`, the clock `releaseLicenseTransaction` uses too, so a failure at a
+ * month's edge gives the count back to the month that took it. One conditional update
  * takes it only below 110% of the limit: concurrent accepts queue on the counter's row and can't
  * overshoot. Crossing 80% or 100% records `license.usage_threshold`, once each per month. An
  * EXPIRED license (past its grace period) refuses it with 402 `LICENSE_EXPIRED`. Call it at the end
  * of the accept, to hold the counter's row as briefly as possible.
  */
-export async function takeLicenseTransaction(tx: DrizzleDb, organizationId: string, now = new Date()): Promise<void> {
+export async function takeLicenseTransaction(tx: DrizzleDb, organizationId: string, acceptedAt: Date): Promise<void> {
+  const now = acceptedAt;
   const license = await licenseInForce(tx, organizationId, now);
   if (!license) return;
   // Past the grace period only new transactions stop (part 3); confirmations, reversals, balances
@@ -141,8 +174,10 @@ export async function takeLicenseTransaction(tx: DrizzleDb, organizationId: stri
         code: 'LICENSE_LIMIT_REACHED',
         limit: 'transactionsMonthly',
         used: hardLimit!,
-        allowed: hardLimit!,
-        message: `This organization has used the ${limit} transactions its ${license.planName} license allows this month, and the 10% beyond. Upgrade or renew the license to accept more.`,
+        // The plan's limit, as `license.usage_threshold` and `GET …/license` report it; `used` is past
+        // it by the 10% a month may go over.
+        allowed: limit!,
+        message: `This organization has used the ${limit} transactions its ${license.planName} license allows this month, and the 10% beyond (${hardLimit}). Upgrade or renew the license to accept more.`,
       });
     }
     if (limit === null) return;

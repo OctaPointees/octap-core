@@ -54,7 +54,7 @@ export async function seedOrganization(
   return org;
 }
 
-/** An `ACTIVE`, sharded program for `organizationId`, as `scripts/provision-program.mjs` leaves it. */
+/** An `ACTIVE`, sharded program for `organizationId`, as an approved `PROVISION_PROGRAM` request leaves it. */
 export async function seedProgram(
   db: DrizzleDb,
   organizationId: string,
@@ -294,6 +294,7 @@ export async function seedLicense(
       tier: plan.tier,
       planName: plan.name,
       entitlements: plan.entitlements,
+      monthlyPriceVnd: plan.monthlyPriceVnd,
       source,
       startsAt,
       endsAt,

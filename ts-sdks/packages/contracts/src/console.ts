@@ -1,3 +1,4 @@
+import type { ProgramTerms } from './organizations.js';
 import type { CreateVoucherRequest, UpdateVoucherRequest } from './rewards.js';
 import type { OrganizationPersona } from './system-users.js';
 
@@ -58,6 +59,8 @@ export interface ConsoleOrganization {
   voucherApprovalRequired: boolean;
   /** Returned only to Business Owners. Never the full CCCD. */
   nationalIdLast4?: string | null;
+  /** The loyalty program's current terms; null until a `PROVISION_PROGRAM` request is approved and run. */
+  program: ProgramTerms | null;
 }
 export interface ConsoleStaff {
   id: string;

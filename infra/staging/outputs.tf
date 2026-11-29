@@ -31,6 +31,28 @@ output "redis_url" {
   value       = "rediss://${aws_elasticache_replication_group.redis.primary_endpoint_address}:6379"
 }
 
+output "api_url" {
+  value = "https://${local.api_domain}"
+}
+
+output "load_balancer_dns_name" {
+  value = aws_lb.public.dns_name
+}
+
 output "secret_names" {
   value = sort([for s in aws_secretsmanager_secret.core : s.name])
+}
+
+output "deploy_role_arn" {
+  description = "The role a push to deploy_branch deploys with (.github/workflows/check.yml)."
+  value       = aws_iam_role.deploy.arn
+}
+
+output "plan_role_arn" {
+  description = "The read-only role PRs that touch infra/ plan with (.github/workflows/infra-plan.yml)."
+  value       = aws_iam_role.plan.arn
+}
+
+output "deployed_image_tag" {
+  value = aws_ssm_parameter.image_tag.insecure_value
 }
