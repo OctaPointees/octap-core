@@ -90,6 +90,13 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     optionalFeature: 'dashboard assistant',
   },
   { name: 'ASSISTANT_RATE_LIMIT_PER_MINUTE', kind: positive, readBy: API },
+  // CSV export download links: Core's public base URL, which the links point at.
+  {
+    name: 'PUBLIC_API_URL',
+    kind: { type: 'url', protocols: ['https:', 'http:'] },
+    readBy: API,
+    optionalFeature: 'CSV export download links',
+  },
   { name: 'OPENAI_API_KEY', kind: text, readBy: API, optionalFeature: 'dashboard assistant' },
   { name: 'OPENAI_MODEL', kind: text, readBy: API, optionalFeature: 'dashboard assistant' },
   // Worker tuning

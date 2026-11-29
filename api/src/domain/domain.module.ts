@@ -13,6 +13,7 @@ import { AssistantModule } from './assistant/assistant.module.js';
 import { EventsModule } from './events/events.module.js';
 import { DeveloperModule } from './developer/developer.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
+import { ExportsModule } from './exports/exports.module.js';
 const featureModules = [
   OrganizationsModule,
   AdministrationModule,
@@ -28,6 +29,7 @@ const featureModules = [
   EventsModule,
   DeveloperModule,
   AnalyticsModule,
+  ExportsModule,
 ];
 @Module({ imports: featureModules, exports: featureModules })
 export class DomainModule {}

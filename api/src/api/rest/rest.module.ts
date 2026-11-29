@@ -43,6 +43,7 @@ import { ConsoleAssistantController } from './console-assistant.controller.js';
 import { ConsoleRequestLogsController } from './console-request-logs.controller.js';
 import { PlatformObservabilityController } from './platform-observability.controller.js';
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
+import { ConsoleExportsController, PublicExportsController } from './console-exports.controller.js';
 @Module({
   imports: [DomainModule, AuthModule, ObservabilityModule],
   providers: [ConsoleAccessGuard, { provide: APP_INTERCEPTOR, useClass: McpToolCallInterceptor }],
@@ -75,6 +76,8 @@ import { ConsoleAnalyticsController } from './console-analytics.controller.js';
     ConsoleRequestLogsController,
     PlatformObservabilityController,
     ConsoleAnalyticsController,
+    ConsoleExportsController,
+    PublicExportsController,
     CreditsController,
     RewardsController,
     VoucherBatchesController,

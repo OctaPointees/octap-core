@@ -1292,6 +1292,83 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "sealedManifest"
     ]
   },
+  "ConsoleExportsController_download_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleExportsController_link_Body": {
+    "type": "object",
+    "properties": {
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "dataset"
+    ]
+  },
+  "ConsoleExportsController_link_Response": {
+    "description": "A download link: anyone holding it downloads the file once, within 5 minutes, as the user who asked.",
+    "type": "object",
+    "properties": {
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "url": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "rows": {
+        "description": "Rows the file holds, counted when the link was made.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "dataset",
+      "expiresAt",
+      "rows",
+      "url"
+    ]
+  },
   "ConsoleIdentityController_login_Body": {
     "type": "object",
     "properties": {
@@ -4521,6 +4598,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "enum": [
       "SEALED",
       "SEALING"
+    ],
+    "type": "string"
+  },
+  "ExportDataset": {
+    "description": "CSV exports: the organization's data as a file, for the console and, through a download link, the\nMCP assistant. `GET /v1/console/organizations/{organizationId}/exports/{dataset}.csv` streams the file\nto a signed-in user; `POST …/exports` returns a link to it, for 5 minutes, used once.\n\nEvery file is UTF-8 with a byte order mark (so Excel reads Vietnamese names), comma-separated with\nRFC 4180 quoting, dates as ISO 8601 in the organization's time zone, and text cells that start\nwith `=`, `+`, `-`, `@` or a control character prefixed with `'` so a spreadsheet never runs them as a\nformula. Every export is recorded in the organization's audit log (`export.<dataset>`).",
+    "enum": [
+      "audit-log",
+      "members",
+      "program-report",
+      "transactions",
+      "vouchers"
     ],
     "type": "string"
   },

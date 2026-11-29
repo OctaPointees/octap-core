@@ -5,6 +5,7 @@ import {
   ConsoleAccessGuard,
   MCP_OUTSIDE_TOOL_CALL_KEY,
   MCP_PREPARE_KEY,
+  MCP_READ_ACTION_KEY,
   MCP_WITHOUT_ORGANIZATION_KEY,
   MCP_WRITABLE_KEY,
   MCP_WRITE_TARGET_KEY,
@@ -26,6 +27,7 @@ const CALL = '6f1c2a5e-8f3b-4d2a-9c1e-2b7d4e5f6a7b';
 interface Options {
   writable?: boolean;
   prepare?: boolean;
+  readAction?: boolean;
   mcpOutsideToolCall?: boolean;
   token?: typeof mcpToken;
 }
@@ -40,6 +42,7 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
     [MCP_WITHOUT_ORGANIZATION_KEY]: mcpWithoutOrganization,
     [MCP_WRITABLE_KEY]: options.writable ?? false,
     [MCP_PREPARE_KEY]: options.prepare ?? false,
+    [MCP_READ_ACTION_KEY]: options.readAction ?? false,
     [MCP_OUTSIDE_TOOL_CALL_KEY]: options.mcpOutsideToolCall ?? false,
     [MCP_WRITE_TARGET_KEY]: options.writable ? { type: 'voucher', resultId: 'id' } : undefined,
   };
@@ -229,5 +232,19 @@ describe('ConsoleAccessGuard', () => {
     await expect(result).resolves.toBe(true);
     expect(request.mcpCall).toBeUndefined();
     expect(record).not.toHaveBeenCalled();
+  });
+
+  describe('a POST that changes nothing (McpReadAction)', () => {
+    it('lets a read-only MCP connection make an export link, and nothing else', async () => {
+      const params = { organizationId: 'org-a' };
+      const headers = mcpHeaders();
+      const link = setup(false, false, { readAction: true });
+      await expect(link.run({ method: 'POST', params, headers }).result).resolves.toBe(true);
+      expect(link.confirmations.consume).not.toHaveBeenCalled();
+      const write = setup(false, false);
+      await expect(write.run({ method: 'POST', params, headers }).result).rejects.toThrow(
+        'MCP access cannot make this change',
+      );
+    });
   });
 });

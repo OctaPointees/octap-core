@@ -20,6 +20,7 @@ import {
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
 import { MemberBindingError, namingToolCalls, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
 import { registerResources } from './resources.js';
+import { registerExportTools, type ExportReads } from './export-tools.js';
 import { WRITE_TOOLS, canServeWrites, registerWriteTools, type WriteToolName } from './write-tools.js';
 
 export type {
@@ -66,14 +67,14 @@ export const LIMIT_SCHEMA = z
 const CURSOR_SCHEMA = z.string().min(1).max(500).optional().describe('nextCursor of the previous page');
 
 export type MemberToolName = 'get_member_balance' | 'list_member_transactions' | 'list_member_vouchers';
-export type ToolName = MemberToolName | ConsoleToolName | InsightToolName | WriteToolName;
+export type ToolName = MemberToolName | ConsoleToolName | InsightToolName | WriteToolName | 'export_csv';
 export const MEMBER_TOOLS: MemberToolName[] = [
   'get_member_balance',
   'list_member_transactions',
   'list_member_vouchers',
 ];
 /** Every read tool. Write tools are offered only when asked for (`tools`), to a signed-in user. */
-export const ALL_TOOLS: ToolName[] = [...MEMBER_TOOLS, ...CONSOLE_TOOLS, ...INSIGHT_TOOLS];
+export const ALL_TOOLS: ToolName[] = [...MEMBER_TOOLS, ...CONSOLE_TOOLS, ...INSIGHT_TOOLS, 'export_csv'];
 
 /** The prompts this server can offer. Each needs certain tools; see `registerPrompts`. */
 export type PromptName =
@@ -107,7 +108,9 @@ export function offeredTools(client: CoreClientLike, allowed: readonly ToolName[
           ? typeof client[CONSOLE_READ[tool as ConsoleToolName]] === 'function'
           : tool in INSIGHT_READ
             ? typeof client[INSIGHT_READ[tool as InsightToolName]] === 'function'
-            : true,
+            : tool === 'export_csv'
+              ? typeof (client as Partial<ExportReads>).createExportLink === 'function'
+              : true,
     ),
   );
 }
@@ -150,6 +153,7 @@ export function createServer(options: CreateServerOptions = {}) {
   registerMemberTools(server, core, allowedTools, options.resolveMemberId, options.project);
   registerConsoleTools(server, core, allowedTools, options.project);
   registerResources(server, core as Partial<ConsoleReads>, allowedTools);
+  registerExportTools(server, core as Partial<ExportReads>, allowedTools);
   // The API-key client has none of these reads; each tool checks its own before registering.
   registerInsightTools(server, core as Partial<InsightReads>, allowedTools, options.project);
   if (canServeWrites(core)) registerWriteTools(server, core, allowedTools);

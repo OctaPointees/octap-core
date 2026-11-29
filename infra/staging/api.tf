@@ -182,6 +182,8 @@ resource "aws_ecs_task_definition" "api" {
       # MCP sign-in (OCT-307): Core is the OAuth issuer the MCP server sends hosts to. It also needs
       # MCP_OAUTH_SIGNING_KEY in api_feature_secrets; until then, sign-in answers 503.
       { name = "MCP_OAUTH_ISSUER_URL", value = "https://${local.api_domain}" },
+      # CSV export download links point here (POST .../exports).
+      { name = "PUBLIC_API_URL", value = "https://${local.api_domain}" },
       # The MCP server the dashboard assistant's model calls (mcp.tf).
       { name = "OCTAP_MCP_PUBLIC_URL", value = local.mcp_public_url },
     ]

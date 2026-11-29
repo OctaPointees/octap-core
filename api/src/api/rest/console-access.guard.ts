@@ -84,6 +84,12 @@ export const McpWritable = (target: McpWriteTarget) =>
     SetMetadata(MCP_WRITE_TARGET_KEY, target),
     UseInterceptors(McpConfirmationInterceptor),
   );
+export const MCP_READ_ACTION_KEY = 'console.mcp-read-action';
+/**
+ * A POST that changes no business data (making a CSV download link): an MCP token reaches it like a
+ * read, without `mcp:write` or a confirmation. Its own access checks still run.
+ */
+export const McpReadAction = () => SetMetadata(MCP_READ_ACTION_KEY, true);
 export const MCP_PREPARE_KEY = 'console.mcp-prepare';
 /** The route that stores a change to confirm: a write token reaches it without a confirmation. */
 export const McpPrepare = () => SetMetadata(MCP_PREPARE_KEY, true);
@@ -168,7 +174,7 @@ export class ConsoleAccessGuard implements CanActivate {
     platformAdminOnly: boolean,
     flag: (key: string) => boolean,
   ): boolean {
-    const writing = request.method !== 'GET' && request.method !== 'HEAD';
+    const writing = request.method !== 'GET' && request.method !== 'HEAD' && !flag(MCP_READ_ACTION_KEY);
     const writable = writing && flag(MCP_WRITABLE_KEY);
     if (writing) {
       if (!writable && !flag(MCP_PREPARE_KEY)) throw new ForbiddenException('MCP access cannot make this change');
