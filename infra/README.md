@@ -37,8 +37,9 @@ Postgres (RDS) and Redis (ElastiCache) have no public address; only tasks in the
 group reach them. Terraform creates the secrets in `terraform output secret_names`. Values other
 than `DATABASE_URL` are set by hand, never in a file in this repo:
 
-1. **An image in ECR.** Until the deploy pipeline exists (OCT-322), push one by hand, tagged with
-   its commit SHA, and put that SHA in `terraform.tfvars` as `image_tag`:
+1. **An image in ECR.** On a new environment, before the first deploy (see "Deploys"), push one by
+   hand, tagged with its commit SHA, and put that SHA in `terraform.tfvars` as `image_tag`. It only
+   seeds the deployed tag; after that, deploys set it:
 
    ```sh
    REPO=$(terraform output -raw ecr_repository_url); TAG=$(git rev-parse --short HEAD)
@@ -106,8 +107,95 @@ Terraform, DNS only: Cloudflare's proxy would cut a stream at 100 seconds.
 4. **Google sign-in.** Add `https://api.octap.biz` to the OAuth client's Authorized JavaScript
    origins (Google Cloud console). Terraform doesn't manage the client.
 
-Check it: `curl https://api.octap.biz/health` returns 200. A new `image_tag` rolls the service out;
-one that never turns healthy is rolled back by ECS.
+Check it: `curl https://api.octap.biz/health` returns 200. A deploy rolls the service out; a
+version that never turns healthy is rolled back by ECS.
+
+## The workers (OCT-321)
+
+Two ECS services run `node api/dist/worker.js` from the same image, each with its own task role,
+which is its only AWS credential (`workers.tf`, `docs/kms-signer.md`):
+
+| Service | Jobs | KMS |
+| --- | --- | --- |
+| `worker` | everything but organization setup: chain submission, the indexer, webhooks, sweeps | `Sign` on the issuer key |
+| `org-worker` | organization setup, budget top-ups, earn-rate changes (`WORKER_JOBS=org-setup`) | `Sign` on the program-admin key, the issuer key's public key only |
+
+The keys (`alias/octap-testnet-issuer`, `alias/octap-testnet-program-admin`) exist outside
+Terraform, which only looks them up. A deploy stops a worker's old task before it starts the new
+one, so no job runs twice at once.
+
+Both sign as the same Sui addresses as every developer's local worker, so they spend the same
+testnet SUI.
+
+Check them:
+
+```sh
+aws ecs describe-services --cluster octap-staging --services worker org-worker   --query 'services[].[serviceName,runningCount,desiredCount]'
+MSYS_NO_PATHCONV=1 aws logs tail /octap/staging/worker --since 15m      # Git Bash needs MSYS_NO_PATHCONV
+```
+
+## The first System Admin
+
+A new environment has no System Admin, so nobody can approve an organization. `scripts/console-operator.mjs --action bootstrap-admin` makes the first one: it verifies a Google ID token for `console_google_client_id` and gives that Google account the `SYSTEM_ADMIN` role, creating the user if needed. It refuses once a System Admin exists. Every later admin is made from the admin app.
+
+It needs the database, so it runs as a one-off task of the API's task definition (which has the database, Redis and the Google client id), with the command replaced:
+
+1. **A Google ID token.** Sign in to the business app with the account to promote, and copy the `idToken` that `POST /v1/console/auth/google` sends (DevTools → Network). It expires within an hour. Put it in your shell only, never in a file or a chat: `read -rs GOOGLE_ID_TOKEN` then paste.
+2. **Run it:**
+
+   ```sh
+   aws ecs run-task --cluster octap-staging --launch-type FARGATE --task-definition octap-staging-api \
+     --network-configuration "awsvpcConfiguration={subnets=[$(terraform output -json public_subnet_ids | jq -r '.[0]')],securityGroups=[$(terraform output -raw tasks_security_group_id)],assignPublicIp=ENABLED}" \
+     --overrides "$(jq -n --arg token "$GOOGLE_ID_TOKEN" --arg operator "$(git config user.name)" '{containerOverrides: [{
+       name: "api",
+       environment: [{name: "GOOGLE_ID_TOKEN", value: $token}, {name: "OPERATOR", value: $operator}],
+       command: ["sh", "-c", "printf %s \"$GOOGLE_ID_TOKEN\" | node scripts/console-operator.mjs --action bootstrap-admin --operator \"$OPERATOR\" --reason \"First System Admin\" --audit-file /tmp/operator.jsonl; s=$?; cat /tmp/operator.jsonl; exit $s"]
+     }]}')"
+   unset GOOGLE_ID_TOKEN
+   ```
+
+   The token passes as an environment override, so it is visible in the task's details and in CloudTrail until it expires; the tool never prints it. The result and the audit records (no token) are in `/octap/staging/api`.
+
+## Deploys (OCT-322)
+
+A push to `main` deploys that commit, once every check in `.github/workflows/check.yml` passes (its
+`deploy` job). A push to `dev` or a PR doesn't. `main` only moves when `dev` is promoted: an
+approved `dev` → `main` PR, which `.github/workflows/promote.yml` fast-forwards (its merge button
+is never used). So releasing to staging is approving that PR. The job assumes `octap-staging-deploy` through
+GitHub's OIDC; the role trusts only `repo:OctaPointees/octap-core:ref:refs/heads/main`
+(`deploy_branch`), so no AWS keys are stored in GitHub. It can push to ECR, run the migrate task,
+roll out the three services and write the deployed tag, nothing else (`staging/deploy.tf`).
+
+The job builds the image, tags it with the commit's short SHA and pushes it, then runs
+`infra/deploy.sh`:
+
+1. **Migrations**, as a one-off task. If they fail, it stops and nothing else changes.
+2. **`api`, `worker`, `org-worker`** each get a copy of their current task definition with the new
+   image. ECS's circuit breaker rolls back a service whose new tasks don't turn healthy, and the job
+   fails. A service that did roll out stays on the new version; the next deploy (or an `apply`)
+   brings them together again.
+3. **The deployed tag**, `/octap-staging/image-tag` in SSM, is written last, only if all three
+   rolled out. Terraform reads its images from it, so an `apply` after a deploy keeps that image.
+   An `apply` does register one more revision of each task definition and restarts the services
+   once, because the revision it knows about is older than the deploy's.
+
+Deploys run one at a time. Migrations run before the new code, so the previous version must keep
+working on the new schema (add, don't rename or drop, in one step).
+
+**Rolling back** is deploying an older commit: re-run that commit's `deploy` job in GitHub Actions.
+Its image is still in ECR (the last 20 are kept), so it isn't rebuilt. Migrations aren't undone.
+
+**Plans on PRs.** A PR that touches `infra/` gets a `terraform plan` of `staging/`
+(`.github/workflows/infra-plan.yml`), with the read-only `octap-staging-plan` role. The job runs in
+the GitHub environment `staging-plan` and starts only once one of its required reviewers approves
+it (the PR's Checks tab, "Review deployments"); the role trusts only runs of that environment, since
+a PR runs its own copy of the workflow. Before approving, check that the PR leaves
+`infra-plan.yml` as it is: an approved run runs whatever that file says. Since the
+repository is public, its comment lists only the resources and actions, never the plan itself. It
+needs a Cloudflare token with Zone Read and DNS Read (environment secret `CLOUDFLARE_API_TOKEN_READ`)
+and the `terraform.tfvars` values (environment secret `TF_VAR_BUDGET_ALERT_EMAILS`; repository variables
+`TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, both JSON where they're lists).
+Without them it skips.
 
 ## The workers (OCT-321)
 
@@ -157,7 +245,7 @@ It needs the database, so it runs as a one-off task of the API's task definition
 
 ## Rules
 
-- `apply` is always run by hand, after reading the plan. Nothing applies automatically.
+- `apply` is always run by hand, after reading the plan. Deploys only change images (above).
 - No secrets in these files, in `terraform.tfvars` or in outputs. Secret values go into Secrets
   Manager by hand (OCT-319); Terraform only writes generated ones, write-only.
 - Commit `.terraform.lock.hcl`; never commit state, plans or `terraform.tfvars`.

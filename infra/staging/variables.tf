@@ -32,8 +32,18 @@ variable "log_retention_days" {
 }
 
 variable "image_tag" {
-  description = "The octap-core image the tasks run: a commit SHA pushed to the ECR repository."
+  description = <<-EOT
+    The first image the tasks run, a commit SHA pushed to ECR: only seeds the deployed-tag parameter
+    (deploy.tf). After that the deploy pipeline sets the tag, and changing this does nothing.
+  EOT
   type        = string
+  default     = null
+}
+
+variable "deploy_branch" {
+  description = "The only branch whose pushes deploy: the deploy role trusts nothing else (OCT-322)."
+  type        = string
+  default     = "main"
 }
 
 variable "db_password_version" {

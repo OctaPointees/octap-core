@@ -167,7 +167,7 @@ resource "aws_ecs_task_definition" "api" {
 
   container_definitions = jsonencode([{
     name      = "api"
-    image     = "${aws_ecr_repository.core.repository_url}:${var.image_tag}"
+    image     = local.image
     essential = true
     # The image's default command: node api/dist/main.js.
     portMappings = [{ containerPort = local.api_port, protocol = "tcp" }]

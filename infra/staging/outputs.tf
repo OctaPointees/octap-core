@@ -42,3 +42,17 @@ output "load_balancer_dns_name" {
 output "secret_names" {
   value = sort([for s in aws_secretsmanager_secret.core : s.name])
 }
+
+output "deploy_role_arn" {
+  description = "The role a push to deploy_branch deploys with (.github/workflows/check.yml)."
+  value       = aws_iam_role.deploy.arn
+}
+
+output "plan_role_arn" {
+  description = "The read-only role PRs that touch infra/ plan with (.github/workflows/infra-plan.yml)."
+  value       = aws_iam_role.plan.arn
+}
+
+output "deployed_image_tag" {
+  value = aws_ssm_parameter.image_tag.insecure_value
+}

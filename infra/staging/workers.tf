@@ -89,7 +89,7 @@ resource "aws_ecs_task_definition" "worker" {
 
   container_definitions = jsonencode([{
     name      = each.key
-    image     = "${aws_ecr_repository.core.repository_url}:${var.image_tag}"
+    image     = local.image
     essential = true
     command   = ["node", "api/dist/worker.js"]
     environment = concat([
