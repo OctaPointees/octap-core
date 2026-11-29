@@ -80,10 +80,11 @@ resource "aws_db_instance" "postgres" {
 }
 
 # The API and the worker read DATABASE_URL from this secret. Also write-only: the URL carries the
-# password, so it is never in state. RDS refuses connections without TLS, hence sslmode=require.
+# password, so it is never in state. sslmode=verify-full: TLS, with RDS's certificate and host name
+# checked against the RDS CAs in the image (NODE_EXTRA_CA_CERTS, OCT-339).
 resource "aws_secretsmanager_secret_version" "database_url" {
   secret_id                = aws_secretsmanager_secret.core["DATABASE_URL"].id
-  secret_string_wo         = "postgresql://${aws_db_instance.postgres.username}:${ephemeral.random_password.postgres.result}@${aws_db_instance.postgres.endpoint}/${aws_db_instance.postgres.db_name}?sslmode=require"
+  secret_string_wo         = "postgresql://${aws_db_instance.postgres.username}:${ephemeral.random_password.postgres.result}@${aws_db_instance.postgres.endpoint}/${aws_db_instance.postgres.db_name}?sslmode=verify-full"
   secret_string_wo_version = var.db_password_version
 }
 
