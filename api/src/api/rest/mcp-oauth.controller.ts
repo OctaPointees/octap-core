@@ -8,14 +8,22 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { McpConnectionList, McpConnectionsSignedOut, McpTokenIntrospection } from '@octap/contracts';
+import type {
+  McpConfirmation,
+  McpConfirmationInput,
+  McpConnectionList,
+  McpConnectionsSignedOut,
+  McpTokenIntrospection,
+} from '@octap/contracts';
 import type { McpConnectionListQueryDto } from '../dto/console.dto.js';
+import { McpConfirmationService } from '#domain/mcp-auth/mcp-confirmation.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import {
@@ -27,6 +35,7 @@ import {
 import {
   ConsoleAccessGuard,
   McpOutsideToolCall,
+  McpPrepare,
   McpWithoutOrganization,
   type ConsoleRequest,
 } from './console-access.guard.js';
@@ -83,8 +92,8 @@ export class McpOAuthController {
   @UseGuards(PublicRateLimitGuard)
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  google(@Body() body: { requestId?: string; credential?: string }): Promise<AuthorizationStep> {
-    return this.oauth.completeGoogleSignIn(body?.requestId, body?.credential);
+  google(@Body() body: { requestId?: string; credential?: string; allowWrite?: boolean }): Promise<AuthorizationStep> {
+    return this.oauth.completeGoogleSignIn(body?.requestId, body?.credential, body?.allowWrite);
   }
 
   @Post('oauth/authorize/organization')
@@ -127,12 +136,45 @@ export class ConsoleMcpTokenController {
   }
 }
 
+/**
+ * Changes an MCP host prepares for the user to confirm (OCT-314). Only an MCP token with `mcp:write`
+ * reaches these: a Google console session makes its changes directly. Preparing changes nothing.
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@Controller('v1/console/organizations/:organizationId/mcp/confirmations')
+export class ConsoleMcpConfirmationsController {
+  constructor(private readonly confirmations: McpConfirmationService) {}
+
+  @Post()
+  @McpPrepare()
+  @Header('Cache-Control', 'no-store')
+  prepare(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Body() body: McpConfirmationInput,
+  ): Promise<McpConfirmation> {
+    return this.confirmations.prepare(mcpToken(request), organizationId, body);
+  }
+
+  @Get(':confirmationId')
+  @Header('Cache-Control', 'no-store')
+  read(@Req() request: ConsoleRequest, @Param('confirmationId') confirmationId: string): Promise<McpConfirmation> {
+    return this.confirmations.get(mcpToken(request), confirmationId);
+  }
+}
+
+function mcpToken(request: ConsoleRequest): McpTokenIntrospection {
+  if (!request.mcpToken) throw new OAuthProtocolError('invalid_token', 'An MCP access token is required', 401);
+  return request.mcpToken;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The MCP hosts signed in as the current user, and signing them out (OCT-305). Google console
  * sign-in only: an MCP token can neither read these (no `:organizationId`, and no
- * `@McpWithoutOrganization()`) nor sign anything out (MCP access is read-only).
+ * `@McpWithoutOrganization()`) nor sign anything out (these routes don't opt in to MCP writes).
  */
 @Public()
 @UseGuards(ConsoleAccessGuard)

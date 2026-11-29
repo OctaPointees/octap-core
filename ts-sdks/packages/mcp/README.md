@@ -1,6 +1,7 @@
 # @octap/mcp
 
-Read-only Model Context Protocol (MCP) server for Octap Core loyalty points, transactions, and vouchers.
+Model Context Protocol (MCP) server for Octap Core loyalty points, transactions, and vouchers. Read-only by
+default; over `serve-http`, a signed-in user can also allow voucher changes, each one confirmed first.
 
 It translates MCP tool calls from LLM hosts into authorized REST calls via `@octap/sdk`. It never touches PostgreSQL directly, does not hold Sui private keys, and enforces tenant boundaries through the Core API credential.
 
@@ -80,10 +81,11 @@ On startup the server logs to stderr which URL it is using and whether each sett
 ## Remote server with console sign-in (`serve-http`)
 
 Instead of an API key, people can sign in with the Google account they use on the OctaP Console.
-Each sign-in is bound to one organization and the user's persona there, and lasts one hour. All
-tools stay read-only, and Core refuses the token once the user's access changes. Core records every
-tool call (who, which tool, and the outcome, never the arguments or results) for the organization's
-Owner to read; this server names the call on each request it makes to Core, which Core requires.
+Each sign-in is bound to one organization and the user's persona there, and lasts one hour. Tools
+are read-only unless the user allows changes at sign-in ([write tools](#write-tools-serve-http-only-when-the-user-allows-changes)),
+and Core refuses the token once the user's access changes. Core records every tool call (who, which
+tool, and the outcome, never the arguments or results) for the organization's Owner to read; this
+server names the call on each request it makes to Core, which Core requires.
 
 ```bash
 OCTAP_API_URL=https://api.octap.example OCTAP_MCP_PUBLIC_URL=https://mcp.octap.example OCTAP_MCP_PORT=4100 npx -y @octap/mcp serve-http
@@ -132,7 +134,7 @@ export async function connectCustomerMcp(authenticatedSessions: AuthenticatedSes
 
 ## Available Tools
 
-All tools are strictly read-only. Every tool declares an output schema and returns structured
+The read tools below change nothing. Every tool declares an output schema and returns structured
 content as well as JSON text, built from whitelisted fields only: voucher serials, API keys,
 webhook secrets, invitation tokens, tax and identity numbers never reach the model.
 
@@ -153,22 +155,75 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `list_vouchers` | The reward catalog, filtered by status (e.g. `PENDING_APPROVAL`) or words in the title or code, with supply left |
 | `get_voucher` | One voucher in full, with its latest approval request and rejection reason |
 | `list_voucher_batches`, `get_voucher_batch` | Imported batches with their status counts, and one batch's vouchers |
+| `list_campaigns`, `get_campaign` | Campaigns (time-boxed promotions) with their window, earn boost, whether the boost is live and whether they are over, and one campaign's vouchers |
+| `get_program` | The loyalty program: earn rate, how long points last, and whether the on-chain rules match |
 | `get_budget` | Points budget left, share used, low-budget warning, lowest shard, recent top-ups |
 | `list_api_keys` | API keys with name, prefix, scopes, status, created and last used |
 | `get_refund_policy`, `get_refund_policy_history` | The current voucher refund policy, and earlier versions |
 | `list_webhook_endpoints` | Where events are sent (URLs without their query string) and whether each is enabled |
 | `list_webhook_deliveries` | Recent deliveries by status or endpoint, with attempts and the last HTTP status and error |
 | `list_staff`, `list_invitations` | Who can sign in to the console, and pending invitations |
+| `list_transactions` | The whole organization's points transactions, filtered by type, status or member, paged |
+| `get_program_analytics` | Points earned, redeemed and reversed, active vs enrolled members, voucher claims and redemptions, daily trend |
+| `search_request_logs`, `get_request_log` | The integration's API calls by time, status or route, and one call by its request id (error code and message, the key's name and prefix; never the full error body) |
+| `get_api_errors` | Failing calls grouped by route, status and error, most frequent first |
+| `get_api_usage` | Request count, error rate and latency in total, per category, per route and per API key |
+
+### Write tools (`serve-http`, only when the user allows changes)
+
+A host that asks for the `mcp:write` scope shows the user an **Also allow it to make changes** box on
+Core's sign-in page, unticked by default. Only when the user ticks it do the write tools appear; any
+other connection stays read-only, and Core refuses its writes (403).
+
+Every change takes two calls. The tool named for it only **prepares** the change: Core stores the
+exact request, bound to the user, organization and MCP host, and the tool returns a plain summary and
+a `confirmationId`. Nothing changes yet. **`confirm_change`** makes the change once the user agreed.
+The id works once, for that request only, within 5 minutes; a retry with the same id returns the
+first result instead of changing anything twice. Core checks the persona again on the write, and
+records it in the audit log as the user, like a change from the Console.
+
+| Tool | What it prepares | Owner | Developer |
+| --- | --- | --- | --- |
+| `create_voucher` | A new voucher, always a draft | ✅ | ✅ |
+| `update_voucher` | Field changes (a Developer: drafts only) | ✅ | ✅ |
+| `submit_voucher` | Send a draft to an Owner for approval | — (an Owner activates) | ✅ |
+| `withdraw_voucher` | Take a submitted voucher back to draft | ✅ | ✅ |
+| `activate_voucher` | Publish a draft (terms go on-chain) or resume a paused voucher | ✅ | ✅ where Core allows |
+| `pause_voucher` | Stop new claims | ✅ | — |
+| `approve_voucher`, `reject_voucher` | Decide a voucher waiting for approval | ✅ | — |
+| `import_vouchers` | Up to 100 vouchers as one draft batch; existing codes are reported, not overwritten | ✅ | ✅ |
+| `activate_voucher_batch` | Publish a batch's draft and waiting vouchers, as the user saw them | ✅ | ✅ (goes to an Owner when approval is on) |
+| `pause_voucher_batch`, `resume_voucher_batch` | Stop or restart claims on a batch | ✅ | — |
+| `archive_voucher_batch` | Put a batch away; live vouchers stay live | ✅ | ✅ |
+| `create_campaign` | A new draft campaign: a window, and an earn boost or none (it only groups vouchers) | ✅ | ✅ |
+| `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Approve, pause, resume, end or put away a campaign | ✅ | — |
+| `activate_campaign_vouchers`, `archive_campaign_vouchers` | A campaign's vouchers, like a batch; refused once the campaign is over | ✅ | ✅ |
+| `pause_campaign_vouchers`, `resume_campaign_vouchers` | Stop or restart claims on a campaign's vouchers | ✅ | — |
+| `update_member_details` | A member's POS id or metadata | ✅ | — |
+| `block_member`, `unblock_member` | Stop or allow a member taking part here | ✅ | — |
+| `rename_api_key`, `revoke_api_key` | By key prefix; creating a key is never offered (its secret would land in the chat) | ✅ | ✅ read-only keys |
+| `set_refund_policy` | A new policy version from the current one, showing only what changes | ✅ | — |
+| `set_voucher_approval_required` | Owner approval of Developers' vouchers on or off | ✅ | — |
+| `update_organization_display` | Display name or logo (legal details go through the System Admin) | ✅ | — |
+| `enable_webhook_endpoint`, `disable_webhook_endpoint` | Start or stop sending events to an endpoint; registering one or rotating its secret is never offered | ✅ | — |
+| `replay_webhook_delivery` | Send a failed delivery again | ✅ | ✅ |
+| `send_test_webhook` | A `webhook.test` event with your message to one endpoint, tried once | ✅ | ✅ |
+| `confirm_change` | Makes a prepared change (the only tool that writes) | ✅ | ✅ |
+
+The prepare tools are annotated `readOnlyHint: true` (they change nothing); `confirm_change` is
+`readOnlyHint: false`, `destructiveHint: true`, so a host asks the user before running it. MCP
+elicitation is not used yet: the server builds a stateless MCP server per request, which can't hold
+an elicitation round trip.
 
 ### Tools and prompts per persona (`serve-http`)
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| Business Developer | `get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries` | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
+| Business Developer | `get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries` | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
 | Business Owner | every Developer tool, plus `get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations` | every Developer prompt, plus `review_pending_vouchers`, `check_budget`, `review_console_access` |
 
 The map lives in [`src/personas.ts`](https://github.com/OctaPointees/octap-core/blob/dev/ts-sdks/packages/mcp/src/personas.ts). It decides what each persona sees, not what it may read: Core
-checks the organization, the read-only rule and the persona on every call. Every Developer tool reads
+checks the organization, the write rules and the persona on every call. Every Developer tool reads
 a route Core opens to both personas; the Owner extras are the reads Core keeps for Owners (the refund policy, staff and
 invitations). stdio with an API key offers the three member tools.
 

@@ -17,6 +17,7 @@ import {
 } from './console-organizations.controller.js';
 import { ConsoleAccessGuard } from './console-access.guard.js';
 import {
+  ConsoleMcpConfirmationsController,
   ConsoleMcpConnectionsController,
   ConsoleMcpTokenController,
   McpOAuthController,
@@ -50,6 +51,7 @@ import { ConsoleAnalyticsController } from './console-analytics.controller.js';
     PlatformHealthController,
     McpOAuthController,
     ConsoleMcpTokenController,
+    ConsoleMcpConfirmationsController,
     ConsoleMcpConnectionsController,
     ConsoleAssistantController,
     PlatformOrganizationsController,
