@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, count, eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
-import { requireLicenseCapacity } from './license-enforcement.js';
+import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 
 /** Eligibility changed after the service's early check, so nothing was written. */
 export class EnrollmentRefusedError extends Error {
@@ -80,21 +80,9 @@ export class IdentityRepository {
           ),
         );
       if (!enrolled.length)
-        await requireLicenseCapacity(tx, params.organizationId, 'members', async () => {
-          // The same count as the license's usage: active members who aren't blocked or unverified.
-          const [{ members }] = await tx
-            .select({ members: count() })
-            .from(organizationEndUsers)
-            .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
-            .where(
-              and(
-                eq(organizationEndUsers.organizationId, params.organizationId),
-                eq(organizationEndUsers.status, 'ACTIVE'),
-                eq(endUsers.status, 'ACTIVE'),
-              ),
-            );
-          return members;
-        });
+        await requireLicenseCapacity(tx, params.organizationId, 'members', () =>
+          activeMemberCount(tx, params.organizationId),
+        );
 
       const [created] = await tx
         .insert(organizationEndUsers)

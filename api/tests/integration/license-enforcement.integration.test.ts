@@ -4,6 +4,7 @@ import type { LicenseEntitlements } from '@octap/contracts';
 import { McpOAuthService } from '#domain/mcp-auth/mcp-oauth.service.js';
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
+import { renewLicenseIn } from '#infra/db/repositories/licenses.repository.js';
 import { createTestApp } from './support/app.js';
 import {
   resetDb,
@@ -111,9 +112,12 @@ describe('license enforcement (OCT-329, part 2)', () => {
         statusCode: 402,
         code: 'LICENSE_LIMIT_REACHED',
         limit: 'transactionsMonthly',
+        // `allowed` is the plan's limit, as the threshold event and the license read say; `used` is
+        // past it by the extra 10%.
         used: 11,
-        allowed: 11,
+        allowed: 10,
       });
+      expect(refused.body.message).toMatch(/and the 10% beyond \(11\)/);
       expect(await ctx.db.select().from(schema.loyaltyTransactions)).toHaveLength(11);
       expect((await usageRow()).transactions).toBe(11);
       expect(await thresholdEvents()).toEqual([80, 100]);
@@ -121,6 +125,11 @@ describe('license enforcement (OCT-329, part 2)', () => {
       // The license read counts the same.
       const read = await ctx.http().get(`/v1/console/organizations/${orgId}/license`).set(bearer('owner')).expect(200);
       expect(read.body.usage.transactionsMonthly).toBe(11);
+      expect(read.body.license.entitlements.limits.transactionsMonthly).toBe(10);
+      const [threshold] = (await ctx.db.select().from(schema.organizationEvents)).filter(
+        (event) => event.type === 'license.usage_threshold',
+      );
+      expect(threshold.payload).toMatchObject({ allowed: 10 });
     });
 
     it('never lets concurrent earns past the limit', async () => {
@@ -150,6 +159,13 @@ describe('license enforcement (OCT-329, part 2)', () => {
       await earn('earn-full-again').expect(402);
     });
 
+    it("counts by the transaction's own created_at, the clock a failure gives it back by", async () => {
+      await license({ limits: { transactionsMonthly: 10 } });
+      await earn('clock').expect(201);
+      const [transaction] = await ctx.db.select().from(schema.loyaltyTransactions);
+      expect((await usageRow()).updatedAt).toEqual(transaction.createdAt);
+    });
+
     it('lets a retry under the same key through without counting it twice', async () => {
       await license({ limits: { transactionsMonthly: 10 } });
       await earn('same').expect(201);
@@ -176,6 +192,50 @@ describe('license enforcement (OCT-329, part 2)', () => {
       await create().expect(201);
       const refused = await create().expect(402);
       expect(refused.body).toMatchObject({ code: 'LICENSE_LIMIT_REACHED', limit: 'apiKeys', used: 2, allowed: 2 });
+    });
+
+    it('checks against the new license when an upgrade lands while the check waits on the old one', async () => {
+      // Two keys on a Starter that allows 3, then an upgrade to a plan that allows only 1, so the
+      // outcome shows which license the waiting check read.
+      await seedLicense(ctx.db, orgId, {
+        ...plans.STARTER,
+        entitlements: { ...plans.STARTER.entitlements, limits: { ...plans.STARTER.entitlements.limits, apiKeys: 3 } },
+      });
+      await seedCredential(ctx.db, orgId);
+      await seedCredential(ctx.db, orgId);
+      const [stricter] = await ctx.db
+        .insert(schema.licensePlans)
+        .values({
+          ...plans.GROWTH,
+          id: undefined,
+          name: 'Growth, one key',
+          entitlements: { ...plans.GROWTH.entitlements, limits: { ...plans.GROWTH.entitlements.limits, apiKeys: 1 } },
+        })
+        .returning();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let held!: () => void;
+      const holding = new Promise<void>((resolve) => (held = resolve));
+      // The upgrade has replaced the Starter, not committed.
+      const upgrade = ctx.db.transaction(async (tx) => {
+        await renewLicenseIn(tx, { organizationId: orgId, plan: stricter, months: 1, source: 'ADMIN' });
+        held();
+        await gate;
+      });
+      await holding;
+      const create = ctx
+        .http()
+        .post(`/v1/console/organizations/${orgId}/api-credentials`)
+        .set(bearer('owner'))
+        .send({ name: 'server', scope: 'read' })
+        .then((res) => res);
+      // Let the key creation reach the organization's row, which the upgrade holds, and wait on it.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      release();
+      await upgrade;
+      const refused = await create;
+      expect(refused.status).toBe(402);
+      expect(refused.body).toMatchObject({ code: 'LICENSE_LIMIT_REACHED', limit: 'apiKeys', allowed: 1 });
     });
 
     it('caps the team when inviting, accepting and restoring', async () => {
@@ -218,6 +278,25 @@ describe('license enforcement (OCT-329, part 2)', () => {
         status: 402,
       });
       await expect(identity.enroll({ organizationId: orgId, endUserId: first.endUser.id })).resolves.toBeUndefined();
+    });
+
+    it('caps a member put back to ACTIVE, like a new one, and lets other edits through', async () => {
+      await license({ limits: { members: 2 } });
+      const patch = (memberId: string, body: object) =>
+        ctx.http().patch(`/v1/console/organizations/${orgId}/members/${memberId}`).set(bearer('owner')).send(body);
+      const first = await seedMember(ctx.db, orgId);
+      const second = await seedMember(ctx.db, orgId);
+      // Block one, fill its place with a new member, then try to bring the blocked one back.
+      await patch(first.memberId, { status: 'BLOCKED' }).expect(200);
+      await seedMember(ctx.db, orgId);
+      const refused = await patch(first.memberId, { status: 'ACTIVE' }).expect(402);
+      expect(refused.body).toMatchObject({ code: 'LICENSE_LIMIT_REACHED', limit: 'members', used: 2, allowed: 2 });
+      // A member already active, or a change that leaves the status alone, takes no place.
+      await patch(second.memberId, { status: 'ACTIVE', externalMemberId: 'still-here' }).expect(200);
+      await patch(first.memberId, { externalMemberId: 'blocked-one' }).expect(200);
+      // With a place free, it comes back.
+      await patch(second.memberId, { status: 'BLOCKED' }).expect(200);
+      await patch(first.memberId, { status: 'ACTIVE' }).expect(200);
     });
   });
 

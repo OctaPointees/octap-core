@@ -26,8 +26,11 @@ customers' balances, vouchers or reversals.
   gets the trial when it is approved.
 - Approving a `CREATE_ORGANIZATION` request grants the trial in the same transaction
   (`grantTrialLicense`), from the newest active trial plan. An organization that already has a license
-  keeps it and gets no trial; without an active trial plan nothing is granted. Every license is
-  written by `insertLicense`, which copies the plan's entitlements.
+  keeps it and gets no trial. Without an active trial plan the approval is refused with 409 and
+  rolls back: an approved organization always has a license, since one without would have no limits.
+  For the same reason the last active trial plan can't be turned off (`PATCH … { active: false }`
+  answers 409). Every license is written by `insertLicense`, which copies the plan's entitlements
+  and its monthly price (`monthly_price_vnd`, what its days are worth on an upgrade).
 
 ## Routes
 
@@ -51,7 +54,9 @@ All of it lives in `infra/db/repositories/license-enforcement.ts`, inside the ca
 An organization without a license is never limited. Refusals answer **402** with
 `{ statusCode, code, message, ... }`:
 
-- `LICENSE_LIMIT_REACHED` (`limit`, `used`, `allowed`): a limit is full.
+- `LICENSE_LIMIT_REACHED` (`limit`, `used`, `allowed`): a limit is full. `allowed` is always the
+  plan's limit, as the license read and `license.usage_threshold` report it; for transactions `used`
+  is then past it by the extra 10%.
 - `LICENSE_FEATURE_NOT_INCLUDED` (`feature`): the license lacks a feature.
 - `LICENSE_EXPIRED`: the license is past its grace period (part 3, below).
 
@@ -59,11 +64,12 @@ An organization without a license is never limited. Refusals answer **402** with
 a paid voucher claim each take one with a single conditional `UPDATE … WHERE transactions < hard
 limit`, so concurrent requests can't pass it; the hard limit is 110% of the plan's limit. A
 transaction that fails on chain (earn, POS) or a POS hold that expires gives its count back to the
-month it was accepted in. A replay under the same idempotency key takes nothing. Crossing 80% and
+month it was accepted in. Both sides go by the transaction's own `created_at`, so they never disagree
+about the month at its edge. A replay under the same idempotency key takes nothing. Crossing 80% and
 100% records `license.usage_threshold` once per month each (webhook + console events, subject
 `{ kind: 'license' }`).
 
-**Resources.** Members (a new enrollment, counting active members who aren't blocked or unverified), active API keys (sandbox ones too) and the team (Owners
+**Resources.** Members (a new enrollment, or a member put back to `ACTIVE`; counting active members who aren't blocked or unverified), active API keys (sandbox ones too) and the team (Owners
 and Business Developers: inviting, accepting, restoring a suspended one) stop at exactly 100%.
 `requireLicenseCapacity` locks the license row before counting, so two adds racing for the last
 place queue up.
@@ -109,17 +115,29 @@ with several workers. When steps passed unseen, only the current one is sent. A 
 later one (it was renewed) sends nothing more. Archived organizations are skipped. The pass reads
 across organizations: an RLS exception, like the outbox trim.
 
-**Renewal.** `LicensesRepository.renew` grants `months` of a plan as a new license. It follows the
-latest license from its `endsAt` while that is active or in grace, and starts now once it has
-expired (`renewalStart`). Renewing early or during grace loses no day. Example, 3 months on a
+**Renewal.** `LicensesRepository.renew` (`renewLicenseIn` in a caller's transaction) grants `months`
+of a plan as a new license. On the same or a lower tier it follows the latest license from its
+`endsAt` while that is active or in grace, and starts now once it has expired (`renewalStart`). Renewing early or during grace loses no day. Example, 3 months on a
 license ending 1 December: renewed on 28 November or 5 December, the new one runs 1 December to
 1 March; renewed on 20 December, 20 December to 20 March. The organization row is locked first, so
 two renewals at once follow each other instead of overlapping. Each license keeps the entitlements
 of its plan when granted and its own monthly counter.
 
+**Upgrade.** A higher tier than the license in force (TRIAL < STARTER < GROWTH < ENTERPRISE), while
+that license hasn't expired, starts now instead. What is left of the license in force and of any
+renewal queued after it, at the monthly price each was granted at, is added to the new license as
+whole days of the new plan, rounded down. The price is the new plan's full price, so an order's
+amount never depends on the day it is paid. The replaced licenses keep their dates and get
+`replaced_by_license_id`: history only, never in force, never reminded of their end. Example:
+Starter (990,000 a month) with 60 days left, upgraded to Growth (2,990,000) for 3 months: Growth
+runs from now for 3 months and 19 days (990,000 × 60 ÷ 2,990,000 = 19.9). From a trial (free)
+nothing is added. The new license starts a new monthly counter.
+
 `POST /v1/platform/organizations/:organizationId/license` `{ planId, months }` (System Admin,
-`source: ADMIN`, an active plan that isn't the trial, 1–36 months) is the way to renew or upgrade
-until payments exist. It answers the organization's license as it then stands.
+`source: ADMIN`, an active plan that isn't the trial, 1–36 months) renews or upgrades by these rules
+and records `license.granted` in the audit log (`kind`: NEW, RENEWAL or UPGRADE, the plan, months,
+dates, bonus days and the licenses replaced). It answers the organization's license as it then
+stands.
 
 ## Not yet
 

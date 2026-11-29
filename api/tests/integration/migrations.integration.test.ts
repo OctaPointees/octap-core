@@ -313,11 +313,19 @@ describe('0046_licensing', () => {
           purchasable: true,
         },
       ]);
-      const licenses = await client`select organization_id, tier, source, entitlements,
-        ends_at = starts_at + interval '12 months' as twelve_months from licenses order by organization_id`;
+      const licenses = await client`select organization_id, tier, source, entitlements, monthly_price_vnd,
+        replaced_by_license_id, ends_at = starts_at + interval '12 months' as twelve_months
+        from licenses order by organization_id`;
       expect(licenses.map((l) => l.organization_id).sort()).toEqual([active, suspended].sort());
       for (const license of licenses) {
-        expect(license).toMatchObject({ tier: 'GROWTH', source: 'MIGRATION', twelve_months: true });
+        expect(license).toMatchObject({
+          tier: 'GROWTH',
+          source: 'MIGRATION',
+          twelve_months: true,
+          // Growth's price, so an upgrade later values the days left like a bought Growth.
+          monthly_price_vnd: 2990000,
+          replaced_by_license_id: null,
+        });
         expect(license.entitlements.features).toContain('mcp');
       }
       const [old] = await client`select to_regclass('public.subscriptions') as subscriptions,

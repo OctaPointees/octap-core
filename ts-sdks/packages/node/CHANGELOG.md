@@ -24,7 +24,7 @@
   `ACTIVE`/`GRACE`/`EXPIRED`, what it includes) and how much of each limit is in use this license
   month. `read` scope.
 - License limits (OCT-329): a request the license doesn't cover answers **402** with `code`
-  `LICENSE_LIMIT_REACHED` (`limit`, `used`, `allowed`) or `LICENSE_FEATURE_NOT_INCLUDED`
+  `LICENSE_LIMIT_REACHED` (`limit`, `used`, `allowed`: the plan's limit) or `LICENSE_FEATURE_NOT_INCLUDED`
   (`feature`). Earn, POS reserve and paid claims stop at 110% of the monthly transactions; voucher
   batches need `voucher.batches`, sandbox keys need `sandbox`. Types: `LicenseErrorBody`,
   `LicenseErrorCode`.

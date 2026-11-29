@@ -1,4 +1,10 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   LICENSE_FEATURES,
   LICENSE_LIMIT_KEYS,
@@ -18,6 +24,7 @@ import {
   ConsoleOrganizationsRepository,
 } from '#infra/db/repositories/console-organizations.repository.js';
 import {
+  LastTrialPlanError,
   LicensesRepository,
   type License,
   type LicensePlan,
@@ -127,13 +134,19 @@ export class LicenseService {
     const current = await this.licenses.findPlan(id);
     if (!current) throw new NotFoundException('License plan not found');
     checkSellable({ ...current, ...patch });
-    return toPlanDto((await this.licenses.updatePlan(id, patch))!);
+    try {
+      return toPlanDto((await this.licenses.updatePlan(id, patch))!);
+    } catch (error) {
+      if (error instanceof LastTrialPlanError) throw new ConflictException(error.message);
+      throw error;
+    }
   }
 
   /**
-   * System Admin: grants `months` of a plan to an organization (`source: ADMIN`), following its
-   * latest license from `endsAt` while that still works, or from now once it has expired. Until
-   * payments exist (OCT-330), this is how a license is renewed or upgraded.
+   * System Admin: grants `months` of a plan to an organization (`source: ADMIN`), audited. A higher
+   * tier than the license in force is an upgrade that starts now, with what is left of the old one
+   * added as days; otherwise it follows the latest license (see `renewLicenseIn`). Owners buy the
+   * same way through OCT-330's orders.
    */
   async renew(organizationId: string, input: RenewLicenseRequest): Promise<OrganizationLicenseDto> {
     const body = objectOf(input);

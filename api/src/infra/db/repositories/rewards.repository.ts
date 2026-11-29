@@ -897,7 +897,7 @@ export class RewardsRepository {
       .set({ pendingRedemption: Number(balance.pendingRedemption) + pointsCost, updatedAt: new Date() })
       .where(eq(creditOwnerships.id, balance.id));
     // A paid claim is a redeem: counted against the license month (OCT-329).
-    await takeLicenseTransaction(tx, organizationId);
+    await takeLicenseTransaction(tx, organizationId, transaction.createdAt);
     return transaction.id;
   }
 

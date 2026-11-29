@@ -699,7 +699,7 @@ export class CreditsRepository {
           .where(eq(creditOwnerships.id, ownership.id));
 
         // Counted against the license month last, to hold its counter's row briefly (OCT-329).
-        await takeLicenseTransaction(tx, params.organizationId);
+        await takeLicenseTransaction(tx, params.organizationId, transaction.createdAt);
         // Unchanged until chain confirmation; see pendingEarn above for the in-flight amount.
         const newBalance = Number(ownership.confirmedBalance);
         // Outbox (OCT-325): accepted exactly when the earn is; a retry under the same key never gets here.
@@ -1142,7 +1142,7 @@ export class CreditsRepository {
         .set({ pendingRedemption: Number(ownership.pendingRedemption) + params.pointsAmount, updatedAt: new Date() })
         .where(eq(creditOwnerships.id, ownership.id));
       // Counted against the license month last, to hold its counter's row briefly (OCT-329).
-      await takeLicenseTransaction(tx, params.organizationId);
+      await takeLicenseTransaction(tx, params.organizationId, transaction.createdAt);
 
       return { transaction, accountId: ownership.suiCreditAccountId, isNew: true, submittedDigest: null };
     });

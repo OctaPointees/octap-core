@@ -136,8 +136,8 @@ describe('licenses (OCT-329, part 1)', () => {
       await ctx.db.update(schema.endUsers).set({ status: 'BLOCKED' }).where(eq(schema.endUsers.id, blocked.endUser.id));
       // The counter earn, POS reserve and paid claims take from (part 2); last month's doesn't count.
       await takeLicenseTransaction(ctx.db, orgId, new Date(Date.now() - 35 * 86_400_000));
-      await takeLicenseTransaction(ctx.db, orgId);
-      await takeLicenseTransaction(ctx.db, orgId);
+      await takeLicenseTransaction(ctx.db, orgId, new Date());
+      await takeLicenseTransaction(ctx.db, orgId, new Date());
       await seedCredential(ctx.db, orgId);
       await seedCredential(ctx.db, orgId, { status: 'REVOKED' });
 
@@ -326,16 +326,42 @@ describe('licenses (OCT-329, part 1)', () => {
       expect(granted).toMatchObject({ planId: newer.id, planName: 'Trial 30' });
     });
 
-    it('approves without a license while the catalogue has no active trial', async () => {
+    it('refuses the approval while the catalogue has no active trial, so no organization runs unlimited', async () => {
       await ctx.db.update(schema.licensePlans).set({ active: false }).where(eq(schema.licensePlans.tier, 'TRIAL'));
       const request = await apply().expect(201);
-      await ctx
+      const refused = await ctx
         .http()
         .post(`/v1/platform/organization-requests/${request.body.id}/approve`)
         .set('Authorization', bearer('admin'))
         .send({ reason: 'Reviewed application' })
-        .expect(201);
+        .expect(409);
+      expect(refused.body.message).toMatch(/No trial plan is active/);
+      // Rolled back whole: still waiting, no Owner, no license.
+      const [org] = await ctx.db
+        .select()
+        .from(schema.organizations)
+        .where(eq(schema.organizations.slug, 'new-business'));
+      expect(org.status).toBe('PENDING_APPROVAL');
       expect(await ctx.db.select().from(schema.licenses)).toEqual([]);
+    });
+
+    it('keeps one trial plan active: the last one cannot be turned off, another one can', async () => {
+      const turnOff = (id: string) =>
+        ctx
+          .http()
+          .patch(`/v1/platform/license-plans/${id}`)
+          .set('Authorization', bearer('admin'))
+          .send({ active: false });
+      const refused = await turnOff(plans.TRIAL.id).expect(409);
+      expect(refused.body.message).toMatch(/only active trial plan/);
+      const [second] = await ctx.db
+        .insert(schema.licensePlans)
+        .values({ ...plans.TRIAL, id: undefined, name: 'Trial 30', durationDays: 30 })
+        .returning();
+      await turnOff(plans.TRIAL.id).expect(200);
+      await turnOff(second.id).expect(409);
+      // Other plans turn off as before.
+      await turnOff(plans.STARTER.id).expect(200);
     });
   });
 });

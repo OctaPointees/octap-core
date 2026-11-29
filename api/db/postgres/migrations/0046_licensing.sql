@@ -46,12 +46,15 @@ CREATE TABLE "licenses" (
 	"tier" "license_tier" NOT NULL,
 	"plan_name" text NOT NULL,
 	"entitlements" jsonb NOT NULL,
+	"monthly_price_vnd" integer NOT NULL,
 	"source" "license_source" NOT NULL,
 	"starts_at" timestamp with time zone NOT NULL,
 	"ends_at" timestamp with time zone NOT NULL,
 	"expiry_notice_stage" "license_expiry_stage",
+	"replaced_by_license_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "licenses_ends_after_start" CHECK ("licenses"."ends_at" > "licenses"."starts_at")
+	CONSTRAINT "licenses_ends_after_start" CHECK ("licenses"."ends_at" > "licenses"."starts_at"),
+	CONSTRAINT "licenses_price_not_negative" CHECK ("licenses"."monthly_price_vnd" >= 0)
 );
 --> statement-breakpoint
 ALTER TABLE "licenses" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -59,6 +62,7 @@ ALTER TABLE "license_usage" ADD CONSTRAINT "license_usage_organization_id_organi
 ALTER TABLE "license_usage" ADD CONSTRAINT "license_usage_license_id_licenses_id_fk" FOREIGN KEY ("license_id") REFERENCES "public"."licenses"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "licenses" ADD CONSTRAINT "licenses_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "licenses" ADD CONSTRAINT "licenses_plan_id_license_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."license_plans"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_replaced_by_license_id_licenses_id_fk" FOREIGN KEY ("replaced_by_license_id") REFERENCES "public"."licenses"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "license_usage_license_period_idx" ON "license_usage" USING btree ("license_id","period_start");--> statement-breakpoint
 CREATE INDEX "licenses_organization_starts_idx" ON "licenses" USING btree ("organization_id","starts_at");--> statement-breakpoint
 CREATE POLICY "tenant_isolation_license_usage" ON "license_usage" AS PERMISSIVE FOR ALL TO "authenticated" USING ("license_usage"."organization_id"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')));--> statement-breakpoint
@@ -76,8 +80,8 @@ INSERT INTO "license_plans" ("tier", "name", "monthly_price_vnd", "term_months_a
    '{"features":["voucher.batches","voucher.approval","webhooks","mcp","assistant","sandbox"],"limits":{"transactionsMonthly":null,"members":null,"apiKeys":25,"teamMembers":null}}', false);--> statement-breakpoint
 -- Every organization already working keeps working: Growth for 12 months, free. One waiting for
 -- approval gets the trial when it is approved, like any new organization.
-INSERT INTO "licenses" ("organization_id", "plan_id", "tier", "plan_name", "entitlements", "source", "starts_at", "ends_at")
-SELECT o."id", p."id", p."tier", p."name", p."entitlements", 'MIGRATION', now(), now() + interval '12 months'
+INSERT INTO "licenses" ("organization_id", "plan_id", "tier", "plan_name", "entitlements", "monthly_price_vnd", "source", "starts_at", "ends_at")
+SELECT o."id", p."id", p."tier", p."name", p."entitlements", p."monthly_price_vnd", 'MIGRATION', now(), now() + interval '12 months'
 FROM "organizations" o
 CROSS JOIN (SELECT * FROM "license_plans" WHERE "tier" = 'GROWTH' LIMIT 1) p
 WHERE o."status" IN ('ACTIVE', 'SUSPENDED');

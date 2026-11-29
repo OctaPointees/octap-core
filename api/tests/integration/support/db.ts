@@ -294,6 +294,7 @@ export async function seedLicense(
       tier: plan.tier,
       planName: plan.name,
       entitlements: plan.entitlements,
+      monthlyPriceVnd: plan.monthlyPriceVnd,
       source,
       startsAt,
       endsAt,

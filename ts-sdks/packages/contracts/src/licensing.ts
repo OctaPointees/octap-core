@@ -162,6 +162,7 @@ export interface LicenseErrorBody {
   feature?: LicenseFeature;
   limit?: keyof LicenseLimits;
   used?: number;
+  /** The plan's limit. For transactions, `used` can be past it by the extra 10% a month may go over. */
   allowed?: number;
 }
 

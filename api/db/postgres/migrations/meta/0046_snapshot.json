@@ -1,5 +1,5 @@
 {
-  "id": "577fbd98-2642-459a-927c-3794c82857dd",
+  "id": "0d7db279-380d-4ef9-a7b3-f536983a34d9",
   "prevId": "bbb122cb-0d2f-4605-9d35-f89ae27676b8",
   "version": "7",
   "dialect": "postgresql",
@@ -3230,6 +3230,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "monthly_price_vnd": {
+          "name": "monthly_price_vnd",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
         "source": {
           "name": "source",
           "type": "license_source",
@@ -3253,6 +3259,12 @@
           "name": "expiry_notice_stage",
           "type": "license_expiry_stage",
           "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "replaced_by_license_id": {
+          "name": "replaced_by_license_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -3313,6 +3325,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "licenses_replaced_by_license_id_licenses_id_fk": {
+          "name": "licenses_replaced_by_license_id_licenses_id_fk",
+          "tableFrom": "licenses",
+          "tableTo": "licenses",
+          "columnsFrom": [
+            "replaced_by_license_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -3332,6 +3357,10 @@
         "licenses_ends_after_start": {
           "name": "licenses_ends_after_start",
           "value": "\"licenses\".\"ends_at\" > \"licenses\".\"starts_at\""
+        },
+        "licenses_price_not_negative": {
+          "name": "licenses_price_not_negative",
+          "value": "\"licenses\".\"monthly_price_vnd\" >= 0"
         }
       },
       "isRLSEnabled": false
