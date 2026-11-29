@@ -53,7 +53,11 @@ export const mcpToolCalls = pgTable(
     httpStatus: integer('http_status').notNull(),
     /** The correlation id (OCT-60) of the request the outcome comes from. */
     requestId: uuid('request_id'),
-    /** Write tools only (OCT-314): what the call changed, and the confirmation and key it used. */
+    /**
+     * Confirmed writes only (OCT-314), each set once: what the call changed (the audit log's target
+     * type, and the id from the route or the created target), the confirmation it used, and the
+     * body's `idempotencyKey` when the route takes one. `McpToolCallInterceptor` fills them.
+     */
     targetType: text('target_type'),
     targetId: text('target_id'),
     confirmationId: text('confirmation_id'),

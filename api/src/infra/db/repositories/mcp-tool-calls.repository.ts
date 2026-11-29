@@ -20,6 +20,14 @@ export interface McpToolCallQuery {
 
 export type McpToolCallRow = McpToolCall & { userLabel: string | null };
 
+/** The request reports the first failure of a call recorded as a success. */
+const failing = sql`(${mcpToolCalls.outcome} = 'SUCCESS' and excluded.outcome <> 'SUCCESS')`;
+/** The request brings write fields the row doesn't have yet. */
+const filling = sql`((${mcpToolCalls.targetType} is null and excluded.target_type is not null)
+  or (${mcpToolCalls.targetId} is null and excluded.target_id is not null)
+  or (${mcpToolCalls.confirmationId} is null and excluded.confirmation_id is not null)
+  or (${mcpToolCalls.idempotencyKey} is null and excluded.idempotency_key is not null))`;
+
 /**
  * MCP tool calls (OCT-296). `record` and the read run under the organization's RLS context; the
  * retention sweep (`deleteExpired`) trims every organization at once, as the owner role.
@@ -30,8 +38,9 @@ export class McpToolCallsRepository {
 
   /**
    * Records one request of a call. The call's first request inserts its row. A later one changes it
-   * only to report a failure on a call recorded as a success: the first failure is the one kept, as
-   * the table's trigger also requires.
+   * only to report a failure on a call recorded as a success (the first failure is the one kept), or
+   * to set write fields the row doesn't have yet (`confirm_change` reads the change, then makes it),
+   * as the table's trigger also requires.
    */
   async record(entry: NewMcpToolCall): Promise<void> {
     await withTenant(this.db, entry.organizationId, (tx) =>
@@ -41,11 +50,15 @@ export class McpToolCallsRepository {
         .onConflictDoUpdate({
           target: [mcpToolCalls.organizationId, mcpToolCalls.userId, mcpToolCalls.callId, mcpToolCalls.tool],
           set: {
-            outcome: sql`excluded.outcome`,
-            httpStatus: sql`excluded.http_status`,
-            requestId: sql`excluded.request_id`,
+            outcome: sql`case when ${failing} then excluded.outcome else ${mcpToolCalls.outcome} end`,
+            httpStatus: sql`case when ${failing} then excluded.http_status else ${mcpToolCalls.httpStatus} end`,
+            requestId: sql`case when ${failing} then excluded.request_id else ${mcpToolCalls.requestId} end`,
+            targetType: sql`coalesce(${mcpToolCalls.targetType}, excluded.target_type)`,
+            targetId: sql`coalesce(${mcpToolCalls.targetId}, excluded.target_id)`,
+            confirmationId: sql`coalesce(${mcpToolCalls.confirmationId}, excluded.confirmation_id)`,
+            idempotencyKey: sql`coalesce(${mcpToolCalls.idempotencyKey}, excluded.idempotency_key)`,
           },
-          setWhere: sql`${mcpToolCalls.outcome} = 'SUCCESS' and excluded.outcome <> 'SUCCESS'`,
+          setWhere: sql`${failing} or ${filling}`,
         }),
     );
   }

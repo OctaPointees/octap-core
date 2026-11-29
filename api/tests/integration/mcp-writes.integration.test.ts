@@ -223,6 +223,81 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     expect(audit[0]).toMatchObject({ actorType: 'USER', actorId: userId, targetId: created.body.id });
   });
 
+  it("fills the trail row's write fields: the target, the confirmation and the call it closes (OCT-296)", async () => {
+    const { token } = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: ownerOf });
+    /** One `confirm_change` call, as the MCP server makes it: read the change back, then make it. */
+    const confirmChange = async (method: 'post' | 'patch', path: string, body: Record<string, unknown>) => {
+      const confirmationId = (
+        await prepare(token, ownerOf, { method: method.toUpperCase(), path, body, summary: 'Change' }).expect(201)
+      ).body.confirmationId as string;
+      const call = { 'X-OctaP-MCP-Tool': 'confirm_change', 'X-OctaP-MCP-Call': randomUUID() };
+      await ctx
+        .http()
+        .get(`/v1/console/organizations/${ownerOf}/mcp/confirmations/${confirmationId}`)
+        .set(mcpHeaders(token))
+        .set(call)
+        .expect(200);
+      const http = ctx.http();
+      const response = await http[method](path)
+        .set(mcpHeaders(token))
+        .set(call)
+        .set('X-Mcp-Confirmation', confirmationId)
+        .send(body);
+      const [row] = await ctx.db
+        .select()
+        .from(schema.mcpToolCalls)
+        .where(eq(schema.mcpToolCalls.callId, call['X-OctaP-MCP-Call']));
+      return { response, row, confirmationId };
+    };
+
+    // A create: the id comes from the answer.
+    const created = await confirmChange('post', vouchers(ownerOf), reward);
+    expect(created.response.status).toBe(201);
+    expect(created.row).toMatchObject({
+      tool: 'confirm_change',
+      outcome: 'SUCCESS',
+      // A call's first request (the read-back) gives its status, unless a later one fails.
+      httpStatus: 200,
+      targetType: 'voucher',
+      targetId: created.response.body.id,
+      confirmationId: created.confirmationId,
+      idempotencyKey: null,
+    });
+    // A change to one voucher: the id comes from the route. A failed change still names its target.
+    const missing = randomUUID();
+    const failed = await confirmChange('patch', `${vouchers(ownerOf)}/${missing}`, { title: 'Tea' });
+    expect(failed.response.status).toBe(404);
+    expect(failed.row).toMatchObject({
+      outcome: 'ERROR',
+      httpStatus: 404,
+      targetType: 'voucher',
+      targetId: missing,
+      confirmationId: failed.confirmationId,
+    });
+    // The trail shows them to the Owner.
+    const trail = await ctx
+      .http()
+      .get(`/v1/console/organizations/${ownerOf}/mcp-tool-calls`)
+      .query({ tool: 'confirm_change' })
+      .set('Authorization', 'Bearer owner')
+      .expect(200);
+    expect(trail.body.items.map((item: { write: unknown }) => item.write)).toEqual([
+      { targetType: 'voucher', targetId: missing, confirmationId: failed.confirmationId, idempotencyKey: null },
+      {
+        targetType: 'voucher',
+        targetId: created.response.body.id,
+        confirmationId: created.confirmationId,
+        idempotencyKey: null,
+      },
+    ]);
+    // A read leaves them empty.
+    expect(
+      (await ctx.db.select().from(schema.mcpToolCalls).where(eq(schema.mcpToolCalls.tool, 'test_write'))).every(
+        (row) => row.targetType === null && row.confirmationId === null,
+      ),
+    ).toBe(true);
+  });
+
   it('lets an Owner activate a voucher as they saw it while approval is required', async () => {
     const { token } = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: ownerOf });
     await ctx

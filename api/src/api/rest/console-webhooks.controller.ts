@@ -33,7 +33,7 @@ export class ConsoleWebhooksController {
   }
 
   @Post('endpoints/:id/disable')
-  @McpWritable()
+  @McpWritable({ type: 'webhook_endpoint', param: 'id' })
   @Header('Cache-Control', 'no-store')
   disableEndpoint(
     @Req() req: ConsoleRequest,
@@ -44,7 +44,7 @@ export class ConsoleWebhooksController {
   }
 
   @Post('endpoints/:id/enable')
-  @McpWritable()
+  @McpWritable({ type: 'webhook_endpoint', param: 'id' })
   @Header('Cache-Control', 'no-store')
   enableEndpoint(
     @Req() req: ConsoleRequest,
@@ -70,7 +70,7 @@ export class ConsoleWebhooksController {
    * and tried once. One per endpoint every 10 seconds: 429 with `Retry-After` otherwise.
    */
   @Post('endpoints/:id/test')
-  @McpWritable()
+  @McpWritable({ type: 'webhook_endpoint', param: 'id' })
   @Header('Cache-Control', 'no-store')
   async sendTestEvent(
     @Req() req: ConsoleRequest,
@@ -95,7 +95,7 @@ export class ConsoleWebhooksController {
 
   /** Re-queues a DEAD_LETTER delivery, same event id. */
   @Post('deliveries/:id/replay')
-  @McpWritable()
+  @McpWritable({ type: 'webhook_delivery', param: 'id' })
   @Header('Cache-Control', 'no-store')
   replayDelivery(
     @Req() req: ConsoleRequest,

@@ -24,7 +24,7 @@ export class ConsoleVoucherBatchesController {
   constructor(private readonly batches: ConsoleVoucherBatchService) {}
 
   @Post()
-  @McpWritable()
+  @McpWritable({ type: 'voucher_batch', resultId: 'batch.id' })
   @Header('Cache-Control', 'no-store')
   create(
     @Req() req: ConsoleRequest,
@@ -55,7 +55,7 @@ export class ConsoleVoucherBatchesController {
   }
 
   @Post(':batchId/activate')
-  @McpWritable()
+  @McpWritable({ type: 'voucher_batch', param: 'batchId' })
   @Header('Cache-Control', 'no-store')
   activate(
     @Req() req: ConsoleRequest,
@@ -67,7 +67,7 @@ export class ConsoleVoucherBatchesController {
   }
 
   @Post(':batchId/archive')
-  @McpWritable()
+  @McpWritable({ type: 'voucher_batch', param: 'batchId' })
   @Header('Cache-Control', 'no-store')
   archive(
     @Req() req: ConsoleRequest,
@@ -78,7 +78,7 @@ export class ConsoleVoucherBatchesController {
   }
 
   @Post(':batchId/pause')
-  @McpWritable()
+  @McpWritable({ type: 'voucher_batch', param: 'batchId' })
   @Header('Cache-Control', 'no-store')
   pause(
     @Req() req: ConsoleRequest,
@@ -89,7 +89,7 @@ export class ConsoleVoucherBatchesController {
   }
 
   @Post(':batchId/resume')
-  @McpWritable()
+  @McpWritable({ type: 'voucher_batch', param: 'batchId' })
   @Header('Cache-Control', 'no-store')
   resume(
     @Req() req: ConsoleRequest,
