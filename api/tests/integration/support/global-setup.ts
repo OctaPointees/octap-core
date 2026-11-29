@@ -94,6 +94,7 @@ async function prepareDatabase(databaseUrl: string): Promise<void> {
       grant all privileges on all tables in schema public to service_role;
       -- Same revokes as scripts/migrate.mjs, so tests see production's privileges.
       revoke update, delete, truncate on audit_log from authenticated;
+      revoke delete, truncate on mcp_tool_calls from authenticated;
       revoke insert, update, delete, truncate on evidence_periods from authenticated;
     `);
   } finally {

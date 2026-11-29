@@ -103,6 +103,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'WEBHOOK_DELIVERY_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'EVENT_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'REQUEST_LOG_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'MCP_TOOL_CALL_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'VOUCHER_EXPIRY_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CAMPAIGN_CLOSE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CONSOLE_EVENTS_POLL_INTERVAL_MS', kind: positive, readBy: API },
@@ -113,6 +114,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'ORG_PROVISION_WORKER_ENABLED', kind: bool, readBy: WORKER },
   { name: 'WORKER_JOBS', kind: { type: 'enum', values: WORKER_JOB_SETS }, readBy: WORKER },
   { name: 'ORG_PROVISION_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'PROGRAM_SHARD_COUNT', kind: { type: 'int', min: 1, max: 16 }, readBy: WORKER },
   { name: 'BUDGET_WARNING_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   // Audit evidence (OCT-77): sealing on Sui, and the encrypted copy on Walrus Console
   { name: 'EVIDENCE_SEAL_ENABLED', kind: bool, readBy: WORKER },

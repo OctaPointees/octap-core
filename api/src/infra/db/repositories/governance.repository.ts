@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, eq, gt, getTableColumns, inArray } from 'drizzle-orm';
-import type { GovernanceProposal } from '@octap/contracts';
+import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, or } from 'drizzle-orm';
+import type { ChangeRequestCommand, ConsoleChangeRequest, GovernanceProposal } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
   organizationChangeRequests,
@@ -26,13 +26,21 @@ import {
 } from './console-organizations.repository.js';
 import { withInitialOwners, requireSystemAdmin } from './console-access.js';
 import { acceptCommand } from './operations.repository.js';
+import { recordChangeRequestAudit } from './audit.repository.js';
 import {
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
   ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
+  ORGANIZATION_PROVISION_COMMAND,
 } from './organizations.repository.js';
 import { programs } from '../schema/programs.schema.js';
 import { operations } from '../schema/operations.schema.js';
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
+/** The idempotency key prefix of the worker command each program request queues on approval. */
+const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
+  PROVISION_PROGRAM: 'program-provision-',
+  BUDGET_TOP_UP: 'budget-top-up-',
+  UPDATE_EARN_RATE: 'earn-rate-change-',
+};
 type Organization = typeof organizations.$inferSelect;
 const reviewer = alias(systemUsers, 'reviewer');
 
@@ -151,7 +159,88 @@ export class GovernanceRepository {
       tenantId: orgId,
       idempotencyKey: `earn-rate-change-${requestId}`,
       commandType: ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
-      payload: { earnBps: payload.earnBps, fromPolicyVersion: program.policyVersion, changeRequestId: requestId },
+      payload: {
+        earnBps: payload.earnBps,
+        fromPolicyVersion: program.policyVersion,
+        previousEarnBps: program.earnBps,
+        changeRequestId: requestId,
+      },
+    });
+  }
+  /**
+   * Refuses setting up a program for an organization that has one, has one being set up, or has a
+   * set-up whose chain outcome is unknown and still needs an operator. Checked at proposal and again
+   * at approval; the caller holds the organization row FOR UPDATE, which serializes both.
+   */
+  private async assertNoProgram(tx: Tx, orgId: string) {
+    const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, orgId) });
+    if (program) throw new ConsoleConflictError('This organization already has a loyalty program');
+    const [inFlight] = await tx
+      .select({ id: operations.id })
+      .from(operations)
+      .where(
+        and(
+          eq(operations.tenantId, orgId),
+          eq(operations.commandType, ORGANIZATION_PROVISION_COMMAND),
+          inArray(operations.status, ['PENDING', 'PROCESSING', 'UNKNOWN']),
+        ),
+      );
+    if (inFlight)
+      throw new ConsoleConflictError(
+        'The program is still being set up or needs operator reconciliation; do not request another',
+      );
+  }
+  /** Checks a `PROVISION_PROGRAM` proposal: no program yet, and no other set-up waiting for review. */
+  private async provisionPayload(tx: Tx, orgId: string) {
+    await this.assertNoProgram(tx, orgId);
+    const [open] = await tx
+      .select({ id: organizationChangeRequests.id })
+      .from(organizationChangeRequests)
+      .where(
+        and(
+          eq(organizationChangeRequests.organizationId, orgId),
+          eq(organizationChangeRequests.requestType, 'PROVISION_PROGRAM'),
+          eq(organizationChangeRequests.status, 'PENDING'),
+        ),
+      );
+    if (open) throw new ConsoleConflictError('This organization already has a program set-up waiting for review');
+  }
+  /**
+   * One top-up waits for review at a time, like every other program request, so two can't be
+   * approved by accident. The caller holds the organization row FOR UPDATE.
+   */
+  private async assertNoPendingTopUp(tx: Tx, orgId: string) {
+    const [open] = await tx
+      .select({ id: organizationChangeRequests.id })
+      .from(organizationChangeRequests)
+      .where(
+        and(
+          eq(organizationChangeRequests.organizationId, orgId),
+          eq(organizationChangeRequests.requestType, 'BUDGET_TOP_UP'),
+          eq(organizationChangeRequests.status, 'PENDING'),
+        ),
+      );
+    if (open) throw new ConsoleConflictError('This organization already has a budget top-up waiting for review');
+  }
+  /** Queues an approved `PROVISION_PROGRAM` for the worker holding the program admin key. */
+  private async queueProvision(
+    tx: Tx,
+    orgId: string,
+    requestId: string,
+    payload: { earnBps?: number; expiryDays?: number; totalBudget?: number },
+  ) {
+    await this.assertNoProgram(tx, orgId);
+    // The worker holding the program admin key executes it; this process never signs.
+    await acceptCommand(tx, {
+      tenantId: orgId,
+      idempotencyKey: `program-provision-${requestId}`,
+      commandType: ORGANIZATION_PROVISION_COMMAND,
+      payload: {
+        earnBps: payload.earnBps,
+        expiryDays: payload.expiryDays,
+        totalBudget: payload.totalBudget,
+        changeRequestId: requestId,
+      },
     });
   }
   /** Applies an approved `UPDATE_IDENTITY` request, refusing it if the details moved since submission. */
@@ -221,6 +310,8 @@ export class GovernanceRepository {
         input.requestType === 'UPDATE_EARN_RATE'
           ? await this.earnRatePayload(tx, orgId, input.payload.earnBps!)
           : undefined;
+      if (input.requestType === 'PROVISION_PROGRAM') await this.provisionPayload(tx, orgId);
+      if (input.requestType === 'BUDGET_TOP_UP') await this.assertNoPendingTopUp(tx, orgId);
       const payload = {
         ...(identity ?? input.payload),
         ...earnRate,
@@ -250,6 +341,13 @@ export class GovernanceRepository {
           nationalIdEncrypted: this.identityCipher.encrypt(input.payload.nationalId, orgId),
           nationalIdLast4: input.payload.nationalId.slice(-4),
         });
+      await recordChangeRequestAudit(tx, {
+        organizationId: orgId,
+        changeRequestId: row.id,
+        requestType: input.requestType,
+        outcome: 'proposed',
+        reason: input.reason,
+      });
       return row;
     };
     return platform
@@ -274,6 +372,98 @@ export class GovernanceRepository {
     if (!target?.subject || target.role !== 'BUSINESS_DEVELOPER' || target.status !== 'ACTIVE')
       throw new ConsoleConflictError('New Owner must be an active Google-bound Developer in this organization');
     return target;
+  }
+  /**
+   * The organization's own requests, newest first, for an active Owner or Business Developer, with the
+   * worker command an approved program request queued. The proposer's reason is the request's reason
+   * until a decision replaces it with the reviewer's (`payload.requestedReason` keeps the first).
+   */
+  listOwn(
+    actor: string,
+    orgId: string,
+    query: { limit: number; cursor?: string; status?: string; requestType?: string },
+  ): Promise<{ items: ConsoleChangeRequest[]; nextCursor: string | null }> {
+    return this.access.withAccess(actor, orgId, false, async (tx) => {
+      const after = query.cursor
+        ? await tx.query.organizationChangeRequests.findFirst({
+            where: and(
+              eq(organizationChangeRequests.id, query.cursor),
+              eq(organizationChangeRequests.organizationId, orgId),
+            ),
+          })
+        : undefined;
+      if (query.cursor && !after) throw new ConsoleValidationError('Invalid cursor');
+      const rows = await tx
+        .select()
+        .from(organizationChangeRequests)
+        .where(
+          and(
+            eq(organizationChangeRequests.organizationId, orgId),
+            query.status ? eq(organizationChangeRequests.status, query.status as 'PENDING') : undefined,
+            query.requestType
+              ? eq(organizationChangeRequests.requestType, query.requestType as 'BUDGET_TOP_UP')
+              : undefined,
+            after
+              ? or(
+                  lt(organizationChangeRequests.createdAt, after.createdAt),
+                  and(
+                    eq(organizationChangeRequests.createdAt, after.createdAt),
+                    lt(organizationChangeRequests.id, after.id),
+                  ),
+                )
+              : undefined,
+          ),
+        )
+        .orderBy(desc(organizationChangeRequests.createdAt), desc(organizationChangeRequests.id))
+        .limit(query.limit + 1);
+      const more = rows.length > query.limit;
+      if (more) rows.pop();
+      const keys = rows.flatMap((row) => {
+        const prefix = COMMAND_KEY_PREFIX[row.requestType];
+        return prefix ? [`${prefix}${row.id}`] : [];
+      });
+      const commands = keys.length
+        ? await tx
+            .select({
+              idempotencyKey: operations.idempotencyKey,
+              operationId: operations.id,
+              status: operations.status,
+              errorMessage: operations.errorMessage,
+              updatedAt: operations.updatedAt,
+            })
+            .from(operations)
+            .where(and(eq(operations.tenantId, orgId), inArray(operations.idempotencyKey, keys)))
+        : [];
+      const items = rows.map((row): ConsoleChangeRequest => {
+        const payload = (row.payload ?? {}) as Record<string, unknown>;
+        const command = commands.find((op) => op.idempotencyKey === `${COMMAND_KEY_PREFIX[row.requestType]}${row.id}`);
+        return {
+          id: row.id,
+          requestType: row.requestType,
+          status: row.status,
+          payload: row.payload,
+          requestedById: row.requestedById,
+          requestReason:
+            row.status === 'PENDING'
+              ? row.reason
+              : typeof payload.requestedReason === 'string'
+                ? payload.requestedReason
+                : null,
+          reviewReason: row.status === 'PENDING' ? null : row.reason,
+          reviewedAt: row.reviewedAt?.toISOString() ?? null,
+          createdAt: row.createdAt.toISOString(),
+          command: command
+            ? {
+                operationId: command.operationId,
+                status: command.status as ChangeRequestCommand['status'],
+                errorMessage: command.errorMessage,
+                updatedAt: command.updatedAt.toISOString(),
+              }
+            : null,
+        };
+      });
+      return { items, nextCursor: more ? rows.at(-1)!.id : null };
+    });
   }
   list(actor: string, query: { status?: string; cursor?: string; limit: number; organizationId?: string }) {
     return this.db.transaction(async (tx) => {
@@ -331,6 +521,8 @@ export class GovernanceRepository {
         expectedName?: string;
         amount?: number;
         earnBps?: number;
+        expiryDays?: number;
+        totalBudget?: number;
         expectedPolicyVersion?: number;
       };
       if (approve) {
@@ -409,6 +601,9 @@ export class GovernanceRepository {
           case 'UPDATE_EARN_RATE':
             await this.queueEarnRateChange(tx, org.id, request.id, payload);
             break;
+          case 'PROVISION_PROGRAM':
+            await this.queueProvision(tx, org.id, request.id, payload);
+            break;
           case 'UPDATE_IDENTITY':
             await this.applyIdentity(tx, org, request.id, request.payload as IdentityPayload);
             break;
@@ -430,6 +625,13 @@ export class GovernanceRepository {
           reason,
         })
         .where(eq(organizationChangeRequests.id, requestId));
+      await recordChangeRequestAudit(tx, {
+        organizationId: org.id,
+        changeRequestId: request.id,
+        requestType: request.requestType,
+        outcome: approve ? 'approved' : 'rejected',
+        reason,
+      });
       return { organizationId: org.id };
     });
   }

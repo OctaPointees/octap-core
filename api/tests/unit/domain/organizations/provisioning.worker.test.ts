@@ -2,9 +2,12 @@ import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrganizationProvisioningWorker } from '#domain/organizations/provisioning.worker.js';
 import type { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
+import type { OrganizationsRepository } from '#infra/db/repositories/organizations.repository.js';
 import type { BudgetTopUpProcessor } from '#domain/organizations/budget-top-up.processor.js';
 import type { EarnRateChangeProcessor } from '#domain/organizations/earn-rate-change.processor.js';
 import type { OrganizationProvisioningProcessor } from '#domain/organizations/provisioning.processor.js';
+
+const organizations = (recoverStale = vi.fn(async () => 0)) => ({ recoverStale }) as unknown as OrganizationsRepository;
 
 describe('organization provisioning worker lifecycle', () => {
   afterEach(() => {
@@ -13,9 +16,10 @@ describe('organization provisioning worker lifecycle', () => {
   it('is disabled unless explicitly configured and stops its timer on shutdown', async () => {
     vi.useFakeTimers();
     const claim = vi.fn(async () => []);
-    const operations = { recoverStaleProcessing: vi.fn(async () => []), claimNextPending: claim };
+    const operations = { claimNextPending: claim };
     const worker = new OrganizationProvisioningWorker(
       operations as unknown as OperationsRepository,
+      organizations(),
       {} as OrganizationProvisioningProcessor,
       {} as BudgetTopUpProcessor,
       {} as EarnRateChangeProcessor,
@@ -42,7 +46,8 @@ describe('organization provisioning worker lifecycle', () => {
     });
     const claimNextPending = vi.fn(async () => [{ id: 'job' }]);
     const worker = new OrganizationProvisioningWorker(
-      { recoverStaleProcessing: async () => [], claimNextPending } as unknown as OperationsRepository,
+      { claimNextPending } as unknown as OperationsRepository,
+      organizations(),
       { process } as unknown as OrganizationProvisioningProcessor,
       {} as BudgetTopUpProcessor,
       {} as EarnRateChangeProcessor,
@@ -60,9 +65,9 @@ describe('organization provisioning worker lifecycle', () => {
     const topUp = vi.fn(async () => {});
     const worker = new OrganizationProvisioningWorker(
       {
-        recoverStaleProcessing: async () => [],
         claimNextPending: async () => [{ id: 'job', commandType: 'ORGANIZATION_BUDGET_TOP_UP' }],
       } as unknown as OperationsRepository,
+      organizations(),
       { process: provision } as unknown as OrganizationProvisioningProcessor,
       { process: topUp } as unknown as BudgetTopUpProcessor,
       {} as EarnRateChangeProcessor,
@@ -73,10 +78,11 @@ describe('organization provisioning worker lifecycle', () => {
   });
   it('logs a safe error and can poll again after database failure', async () => {
     const log = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
-    const recover = vi.fn().mockRejectedValueOnce(new Error('database unavailable')).mockResolvedValue([]);
+    const recover = vi.fn().mockRejectedValueOnce(new Error('database unavailable')).mockResolvedValue(0);
     const claim = vi.fn(async () => []);
     const worker = new OrganizationProvisioningWorker(
-      { recoverStaleProcessing: recover, claimNextPending: claim } as unknown as OperationsRepository,
+      { claimNextPending: claim } as unknown as OperationsRepository,
+      organizations(recover),
       {} as OrganizationProvisioningProcessor,
       {} as BudgetTopUpProcessor,
       {} as EarnRateChangeProcessor,

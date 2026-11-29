@@ -6,13 +6,18 @@ import {
 } from '@octap/sdk';
 import type {
   ApiKeyView,
+  CampaignDetailView,
+  CampaignView,
   ConnectionInfo,
   ConsoleReads,
+  ConsoleWrites,
+  InsightReads,
   CoreClientLike,
   InvitationView,
   MemberDetailView,
   MemberPageView,
   OrganizationView,
+  ProgramView,
   RefundPolicyVersionView,
   RefundPolicyView,
   StaffView,
@@ -20,6 +25,11 @@ import type {
   WebhookEndpointView,
 } from './server.js';
 import type { IssuanceBudgetDto, VoucherBatchDetailDto, VoucherBatchDto, VoucherDto } from '@octap/sdk';
+import { currentToolCall } from './tool-kit.js';
+
+/** Core records each tool call under these (OCT-296), and refuses an MCP request without them. */
+export const MCP_TOOL_HEADER = 'X-OctaP-MCP-Tool';
+export const MCP_CALL_HEADER = 'X-OctaP-MCP-Call';
 
 /** Core's `GET /v1/console/mcp/token` answer (`McpTokenIntrospection` in `@octap/contracts`). */
 export interface McpTokenIntrospection {
@@ -54,18 +64,46 @@ export function consoleCoreClient(
   apiUrl: string,
   accessToken: string,
   organizationId: string,
-): CoreClientLike & ConsoleReads {
+): CoreClientLike & ConsoleReads & InsightReads & ConsoleWrites {
   const root = apiUrl.replace(/\/+$/, '');
   const organization = `/v1/console/organizations/${encodeURIComponent(organizationId)}`;
   const get = async <T>(path: string, options?: RequestOptions): Promise<T> => {
+    const call = currentToolCall();
     const response = await fetch(`${root}${path}`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+        ...(call ? { [MCP_TOOL_HEADER]: call.tool, [MCP_CALL_HEADER]: call.id } : {}),
+      },
       signal: options?.signal,
     });
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) throw new OctaApiError(response.status, response.statusText, body);
     return body as T;
   };
+  const send = async <T>(
+    method: string,
+    path: string,
+    body: unknown,
+    headers: Record<string, string>,
+    options?: RequestOptions,
+  ): Promise<T> => {
+    const response = await fetch(`${root}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+      signal: options?.signal,
+    });
+    const answer: unknown = await response.json().catch(() => null);
+    if (!response.ok) throw new OctaApiError(response.status, response.statusText, answer);
+    return answer as T;
+  };
+  const confirmations = `${organization}/mcp/confirmations`;
   const member = (memberId: string) => `${organization}/members/${encodeURIComponent(memberId)}`;
   const withQuery = (path: string, query: Record<string, string | number | boolean | undefined>) => {
     const params = new URLSearchParams();
@@ -124,6 +162,14 @@ export function consoleCoreClient(
       ),
     listStaff: async (options) => get<StaffView[]>(`${organization}/staff`, options),
     listInvitations: async (options) => get<InvitationView[]>(`${organization}/invitations`, options),
+    consoleCampaigns: async (includeArchived, options) =>
+      get<CampaignView[]>(
+        withQuery(`${organization}/campaigns`, { includeArchived: includeArchived || undefined }),
+        options,
+      ),
+    consoleCampaign: async (campaignId, options) =>
+      get<CampaignDetailView>(`${organization}/campaigns/${encodeURIComponent(campaignId)}`, options),
+    consoleProgram: async (options) => get<ProgramView>(`${organization}/program`, options),
     getBalance: (async (memberId: string, options?: RequestOptions) => {
       const detail = await get<{ balance: CreditBalanceSnapshot }>(member(memberId), options);
       return detail.balance;
@@ -136,7 +182,33 @@ export function consoleCoreClient(
     },
     listMemberVouchers: async (memberId, options) =>
       get<VoucherOwnershipDto[]>(`${member(memberId)}/vouchers`, options),
+    consoleTransactions: async (search, options) =>
+      get(withQuery(`${organization}/transactions`, { ...search }), options),
+    getProgramAnalytics: async (range, options) => get(withQuery(`${organization}/analytics/summary`, range), options),
+    searchRequestLogs: async (query, options) => get(withQuery(`${organization}/request-logs`, { ...query }), options),
+    getRequestLog: async (requestId, options) =>
+      get(`${organization}/request-logs/${encodeURIComponent(requestId)}`, options),
+    getApiErrors: async (filters, options) =>
+      get(withQuery(`${organization}/request-logs/errors`, { ...filters }), options),
+    getApiUsage: async (filters, options) =>
+      get(withQuery(`${organization}/request-logs/summary`, { ...filters }), options),
+    organizationPath: (suffix = '') => `${organization}${suffix}`,
+    prepareChange: async (change, options) => send<PreparedChange>('POST', confirmations, change, {}, options),
+    getChange: async (confirmationId, options) =>
+      get<PreparedChange>(`${confirmations}/${encodeURIComponent(confirmationId)}`, options),
+    applyChange: async (change, options) =>
+      send<unknown>(change.method, change.path, change.body, { 'X-Mcp-Confirmation': change.confirmationId }, options),
   };
+}
+
+/** Core's answer to preparing a change (`McpConfirmation` in `@octap/contracts`). */
+export interface PreparedChange {
+  confirmationId: string;
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  path: string;
+  body: Record<string, unknown>;
+  summary: string;
+  expiresAt: string;
 }
 
 /** Asks Core what an MCP access token is bound to. Null when Core refuses the token. */

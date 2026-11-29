@@ -1,8 +1,46 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { OctaApiError } from '@octap/sdk';
 import * as z from 'zod/v4';
 
 export const REQUEST_TIMEOUT_MS = 12_000;
+
+/** The tool call a Core request serves: the tool's name, and an id drawn once per call. */
+export interface ToolCall {
+  tool: string;
+  id: string;
+}
+
+const toolCalls = new AsyncLocalStorage<ToolCall>();
+
+/**
+ * The tool call running now, if any. The console client sends it with every request, so Core can
+ * record each call once, whoever made it and however many requests it needs (OCT-296).
+ */
+export function currentToolCall(): ToolCall | undefined {
+  return toolCalls.getStore();
+}
+
+/** Runs one tool call, with its own id, so every Core request it makes names it. */
+export function runToolCall<T>(tool: string, work: () => Promise<T>): Promise<T> {
+  return toolCalls.run({ tool, id: randomUUID() }, work);
+}
+
+/**
+ * Makes every tool registered on `server` a named tool call (`runToolCall`), however it is
+ * registered: `registerRead` or `server.registerTool` directly. Core refuses a request with an MCP
+ * token that names no call (400), so a tool registered around this would fail. `createServer` applies
+ * it before registering anything.
+ */
+export function namingToolCalls(server: McpServer): McpServer {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) =>
+    register(name, config, (...args: unknown[]) =>
+      runToolCall(name, async () => handler(...args)),
+    )) as unknown as McpServer['registerTool'];
+  return server;
+}
 
 export type ToolExtra = ServerContext & { signal?: AbortSignal };
 
