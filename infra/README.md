@@ -186,10 +186,14 @@ working on the new schema (add, don't rename or drop, in one step).
 Its image is still in ECR (the last 20 are kept), so it isn't rebuilt. Migrations aren't undone.
 
 **Plans on PRs.** A PR that touches `infra/` gets a `terraform plan` of `staging/`
-(`.github/workflows/infra-plan.yml`), with the read-only `octap-staging-plan` role. Since the
+(`.github/workflows/infra-plan.yml`), with the read-only `octap-staging-plan` role. The job runs in
+the GitHub environment `staging-plan` and starts only once one of its required reviewers approves
+it (the PR's Checks tab, "Review deployments"); the role trusts only runs of that environment, since
+a PR runs its own copy of the workflow. Before approving, check that the PR leaves
+`infra-plan.yml` as it is: an approved run runs whatever that file says. Since the
 repository is public, its comment lists only the resources and actions, never the plan itself. It
-needs a Cloudflare token with Zone Read and DNS Read (secret `CLOUDFLARE_API_TOKEN_READ`) and the
-`terraform.tfvars` values (secret `TF_VAR_BUDGET_ALERT_EMAILS`; variables
+needs a Cloudflare token with Zone Read and DNS Read (environment secret `CLOUDFLARE_API_TOKEN_READ`)
+and the `terraform.tfvars` values (environment secret `TF_VAR_BUDGET_ALERT_EMAILS`; repository variables
 `TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, both JSON where they're lists).
 Without them it skips.
 
