@@ -316,6 +316,13 @@
       "when": 1795903278246,
       "tag": "0044_program_provision_request",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795937863811,
+      "tag": "0045_mcp_tool_calls",
+      "breakpoints": true
     }
   ]
 }
