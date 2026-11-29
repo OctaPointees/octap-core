@@ -190,6 +190,17 @@ describe('issuance budget', () => {
         .set('Authorization', session('owner'));
       expect(budget.body.recentTopUps).toMatchObject([{ operationId: job.id, amount: 5000, status: 'SUBMITTED' }]);
       expect(await outcomes()).toEqual([{ type: 'budget.topped_up', changeRequestId: request.body.id, amount: 5000 }]);
+      // The result is also in the organization's audit trail, as the system, about the request (OCT-352).
+      const trail = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.organizationId, orgId))
+        .orderBy(schema.auditLog.sequence);
+      expect(trail.map((row) => [row.action, row.actorType, row.targetId])).toEqual([
+        ['change_request.proposed', 'USER', request.body.id],
+        ['change_request.approved', 'USER', request.body.id],
+        ['budget.topped_up', 'SYSTEM', request.body.id],
+      ]);
 
       const second = await propose(700).expect(201);
       await decide(second.body.id).expect(201);

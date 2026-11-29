@@ -227,55 +227,79 @@ export class OrganizationsRepository {
     switch (operation.commandType) {
       case ORGANIZATION_PROVISION_COMMAND:
         if (outcome === 'SUBMITTED')
-          await recordEvent(tx, {
-            organizationId,
-            type: 'program.provisioned',
-            payload: {
-              changeRequestId,
-              earnBps: number('earnBps'),
-              expiryDays: number('expiryDays'),
-              initialBudget: number('totalBudget'),
+          await recordEvent(
+            tx,
+            {
+              organizationId,
+              type: 'program.provisioned',
+              payload: {
+                changeRequestId,
+                earnBps: number('earnBps'),
+                expiryDays: number('expiryDays'),
+                initialBudget: number('totalBudget'),
+              },
             },
-          });
+            { audit: 'always' },
+          );
         else
-          await recordEvent(tx, {
-            organizationId,
-            type: 'program.provision.failed',
-            payload: { changeRequestId, outcome, reason },
-          });
+          await recordEvent(
+            tx,
+            {
+              organizationId,
+              type: 'program.provision.failed',
+              payload: { changeRequestId, outcome, reason },
+            },
+            { audit: 'always' },
+          );
         return;
       case ORGANIZATION_BUDGET_TOP_UP_COMMAND:
         if (outcome === 'SUBMITTED')
-          await recordEvent(tx, {
-            organizationId,
-            type: 'budget.topped_up',
-            payload: { changeRequestId, amount: number('amount') },
-          });
+          await recordEvent(
+            tx,
+            {
+              organizationId,
+              type: 'budget.topped_up',
+              payload: { changeRequestId, amount: number('amount') },
+            },
+            { audit: 'always' },
+          );
         else
-          await recordEvent(tx, {
-            organizationId,
-            type: 'budget.top_up.failed',
-            payload: { changeRequestId, amount: number('amount'), outcome, reason },
-          });
+          await recordEvent(
+            tx,
+            {
+              organizationId,
+              type: 'budget.top_up.failed',
+              payload: { changeRequestId, amount: number('amount'), outcome, reason },
+            },
+            { audit: 'always' },
+          );
         return;
       case ORGANIZATION_EARN_RATE_CHANGE_COMMAND:
         if (outcome === 'SUBMITTED')
-          await recordEvent(tx, {
-            organizationId,
-            type: 'program.earn_rate.changed',
-            payload: {
-              changeRequestId,
-              earnBps: number('earnBps'),
-              previousEarnBps: typeof payload.previousEarnBps === 'number' ? payload.previousEarnBps : null,
-              policyVersion: number('fromPolicyVersion') + 1,
+          await recordEvent(
+            tx,
+            {
+              organizationId,
+              type: 'program.earn_rate.changed',
+              payload: {
+                changeRequestId,
+                earnBps: number('earnBps'),
+                previousEarnBps: typeof payload.previousEarnBps === 'number' ? payload.previousEarnBps : null,
+                policyVersion: number('fromPolicyVersion') + 1,
+              },
             },
-          });
+            { audit: 'always' },
+          );
         else
-          await recordEvent(tx, {
-            organizationId,
-            type: 'program.earn_rate.failed',
-            payload: { changeRequestId, earnBps: number('earnBps'), outcome, reason },
-          });
+          await recordEvent(
+            tx,
+            {
+              organizationId,
+              type: 'program.earn_rate.failed',
+              payload: { changeRequestId, earnBps: number('earnBps'), outcome, reason },
+            },
+            { audit: 'always' },
+          );
         return;
     }
   }
