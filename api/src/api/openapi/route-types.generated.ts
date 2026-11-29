@@ -9,6 +9,7 @@ import type { ConsoleCampaignsController } from '../rest/console-campaigns.contr
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
 import type { ConsoleLedgerController } from '../rest/console-ledger.controller.js';
+import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
 import type { ConsoleOrganizationsController, PlatformOrganizationOwnersController, PlatformOrganizationRequestsController } from '../rest/console-organizations.controller.js';
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
 import type { ConsoleRequestLogsController } from '../rest/console-request-logs.controller.js';
@@ -80,6 +81,8 @@ export type ConsoleLedgerController_transactions_Response = Awaited<ReturnType<C
 export type ConsoleLedgerController_transactions_Query = Parameters<ConsoleLedgerController['transactions']>[2];
 export type ConsoleLedgerController_program_Response = Awaited<ReturnType<ConsoleLedgerController['program']>>;
 export type ConsoleLedgerController_reconciliation_Response = Awaited<ReturnType<ConsoleLedgerController['reconciliation']>>;
+export type ConsoleMcpToolCallsController_list_Response = Awaited<ReturnType<ConsoleMcpToolCallsController['list']>>;
+export type ConsoleMcpToolCallsController_list_Query = Parameters<ConsoleMcpToolCallsController['list']>[2];
 export type ConsoleOrganizationsController_apply_Response = Awaited<ReturnType<ConsoleOrganizationsController['apply']>>;
 export type ConsoleOrganizationsController_apply_Body = Parameters<ConsoleOrganizationsController['apply']>[1];
 export type ConsoleOrganizationsController_applications_Response = Awaited<ReturnType<ConsoleOrganizationsController['applications']>>;

@@ -1,8 +1,31 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import { OctaApiError } from '@octap/sdk';
 import * as z from 'zod/v4';
 
 export const REQUEST_TIMEOUT_MS = 12_000;
+
+/** The tool call a Core request serves: the tool's name, and an id drawn once per call. */
+export interface ToolCall {
+  tool: string;
+  id: string;
+}
+
+const toolCalls = new AsyncLocalStorage<ToolCall>();
+
+/**
+ * The tool call running now, if any. The console client sends it with every request, so Core can
+ * record each call once, whoever made it and however many requests it needs (OCT-296).
+ */
+export function currentToolCall(): ToolCall | undefined {
+  return toolCalls.getStore();
+}
+
+/** Runs one tool call, with its own id, so every Core request it makes names it. */
+export function runToolCall<T>(tool: string, work: () => Promise<T>): Promise<T> {
+  return toolCalls.run({ tool, id: randomUUID() }, work);
+}
 
 export type ToolExtra = ServerContext & { signal?: AbortSignal };
 
@@ -109,7 +132,7 @@ export function registerRead<Name extends string, Args, Value extends Record<str
     },
     async (args: Args, extra: ToolExtra) => {
       try {
-        const value = await tool.run(args, combineSignal(extra), extra);
+        const value = await runToolCall(name, () => tool.run(args, combineSignal(extra), extra));
         return project ? result(name, project(name, value)) : result(name, value, true);
       } catch (error) {
         return safeError(name, error, tool.notFound);

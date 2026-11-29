@@ -2065,6 +2065,49 @@
         "description": "**Auth:** console user (Google ID token)."
       }
     },
+    "/v1/console/organizations/{organizationId}/mcp-tool-calls": {
+      "get": {
+        "operationId": "ConsoleMcpToolCallsController_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Tool Calls"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
     "/v1/console/organizations/{organizationId}/evidence": {
       "get": {
         "operationId": "ConsoleEvidenceController_list",
@@ -9867,6 +9910,9 @@
     },
     {
       "name": "Console Mcp Token"
+    },
+    {
+      "name": "Console Mcp Tool Calls"
     },
     {
       "name": "Console Organizations"

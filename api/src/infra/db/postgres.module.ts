@@ -22,6 +22,7 @@ import { OrganizationsRepository } from './repositories/organizations.repository
 import { OperationalHealthRepository } from './repositories/operational-health.repository.js';
 import { SandboxRepository } from './repositories/sandbox.repository.js';
 import { AuditRepository } from './repositories/audit.repository.js';
+import { McpToolCallsRepository } from './repositories/mcp-tool-calls.repository.js';
 import { OrganizationEventsRepository } from './repositories/events.repository.js';
 import { RequestLogsRepository } from './repositories/request-logs.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
@@ -48,6 +49,7 @@ const repositories = [
   RequestLogsRepository,
   SandboxRepository,
   AuditRepository,
+  McpToolCallsRepository,
   EvidenceRepository,
   ProgramAnalyticsRepository,
 ];
