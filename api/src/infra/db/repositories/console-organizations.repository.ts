@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, inArray, lte, desc } from 'drizzle-orm';
-import { recordAudit } from './audit.repository.js';
+import { recordAudit, recordChangeRequestAudit } from './audit.repository.js';
 import type {
   ConsoleIdentity,
   OrganizationApplicationInput,
@@ -112,7 +112,33 @@ export class ConsoleOrganizationsRepository {
           payload: { initialOwnerId: userId, requestedSlug: input.slug },
         })
         .returning();
+      await recordChangeRequestAudit(tx, {
+        organizationId: org.id,
+        changeRequestId: request.id,
+        requestType: 'CREATE_ORGANIZATION',
+        outcome: 'proposed',
+        reason: null,
+      });
       return request.id;
+    });
+  }
+  /**
+   * A System Admin's platform read (OCT-352): one transaction on the connection's own role, after
+   * checking the role. With `organizationId`, that organization must exist, in any status (a System
+   * Admin also looks at suspended ones), and reads of it still go through `withTenant`. Without,
+   * `action` reads across organizations. Throws `ConsoleAccessError` or `ConsoleNotFoundError`.
+   */
+  async withPlatformAdmin<T>(userId: string, organizationId: string | null, action: (tx: Tx) => Promise<T>) {
+    return this.db.transaction(async (tx) => {
+      await this.admin(tx, userId);
+      if (organizationId) {
+        const [org] = await tx
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId));
+        if (!org) throw new ConsoleNotFoundError('Organization not found');
+      }
+      return action(tx);
     });
   }
   async withAccess<T>(userId: string, organizationId: string, mutating: boolean, action: (tx: Tx) => Promise<T>) {
@@ -246,6 +272,13 @@ export class ConsoleOrganizationsRepository {
           updatedAt: new Date(),
         })
         .where(eq(organizationChangeRequests.id, requestId));
+      await recordChangeRequestAudit(tx, {
+        organizationId: org.id,
+        changeRequestId: request.id,
+        requestType: 'CREATE_ORGANIZATION',
+        outcome: approve ? 'approved' : 'rejected',
+        reason: reason ?? null,
+      });
       return { organizationId: org.id };
     });
   }

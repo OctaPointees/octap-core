@@ -26,6 +26,7 @@ import {
 } from './console-organizations.repository.js';
 import { withInitialOwners, requireSystemAdmin } from './console-access.js';
 import { acceptCommand } from './operations.repository.js';
+import { recordChangeRequestAudit } from './audit.repository.js';
 import {
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
   ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
@@ -340,6 +341,13 @@ export class GovernanceRepository {
           nationalIdEncrypted: this.identityCipher.encrypt(input.payload.nationalId, orgId),
           nationalIdLast4: input.payload.nationalId.slice(-4),
         });
+      await recordChangeRequestAudit(tx, {
+        organizationId: orgId,
+        changeRequestId: row.id,
+        requestType: input.requestType,
+        outcome: 'proposed',
+        reason: input.reason,
+      });
       return row;
     };
     return platform
@@ -617,6 +625,13 @@ export class GovernanceRepository {
           reason,
         })
         .where(eq(organizationChangeRequests.id, requestId));
+      await recordChangeRequestAudit(tx, {
+        organizationId: org.id,
+        changeRequestId: request.id,
+        requestType: request.requestType,
+        outcome: approve ? 'approved' : 'rejected',
+        reason,
+      });
       return { organizationId: org.id };
     });
   }
