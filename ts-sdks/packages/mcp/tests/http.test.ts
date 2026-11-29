@@ -35,20 +35,29 @@ const introspection = (resource: string, persona = 'BUSINESS_OWNER') => ({
 
 const DEVELOPER_TOOLS = [
   'find_member',
+  'get_api_errors',
+  'get_api_usage',
   'get_budget',
+  'get_campaign',
   'get_connection',
   'get_member',
   'get_member_balance',
   'get_organization',
+  'get_program',
+  'get_program_analytics',
+  'get_request_log',
   'get_voucher',
   'get_voucher_batch',
   'list_api_keys',
+  'list_campaigns',
   'list_member_transactions',
   'list_member_vouchers',
+  'list_transactions',
   'list_voucher_batches',
   'list_vouchers',
   'list_webhook_deliveries',
   'list_webhook_endpoints',
+  'search_request_logs',
 ];
 const OWNER_TOOLS = [
   ...DEVELOPER_TOOLS,
@@ -92,11 +101,12 @@ const voucher = (id: string, status: string, title: string, extra: Record<string
  * it answers the refund policy to the Owner only, whatever tool map the MCP server uses.
  */
 function fakeCore() {
-  const calls: Array<{ url: string; authorization: string | null }> = [];
+  const calls: Array<{ url: string; authorization: string | null; tool: string | null; callId: string | null }> = [];
   const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
-    const authorization = new Headers(init?.headers).get('authorization');
-    calls.push({ url, authorization });
+    const headers = new Headers(init?.headers);
+    const authorization = headers.get('authorization');
+    calls.push({ url, authorization, tool: headers.get('x-octap-mcp-tool'), callId: headers.get('x-octap-mcp-call') });
     const persona =
       authorization === `Bearer ${GOOD}`
         ? 'BUSINESS_OWNER'
@@ -432,7 +442,9 @@ describe('persona tool sets and prompts (OCT-294)', () => {
       'check_budget',
       'check_member_transactions',
       'check_webhooks',
+      'debug_integration',
       'find_customer',
+      'program_summary',
       'review_api_keys',
       'review_console_access',
       'review_pending_vouchers',
@@ -449,7 +461,9 @@ describe('persona tool sets and prompts (OCT-294)', () => {
     expect((await client.listPrompts()).prompts.map((prompt) => prompt.name).sort()).toEqual([
       'check_member_transactions',
       'check_webhooks',
+      'debug_integration',
       'find_customer',
+      'program_summary',
       'review_api_keys',
       'summarize_member',
     ]);
@@ -587,6 +601,25 @@ describe('read tools on existing console routes (OCT-294)', () => {
     const plain = structured(await call(GOOD, 'get_member', { memberId: MEMBER }));
     expect(plain.recentTransactions).toBeNull();
     expect(plain.vouchers).toBeNull();
+  });
+
+  it('names the tool call on every Core request it makes, one id per call (OCT-296)', async () => {
+    const { calls } = fakeCore();
+    await call(GOOD, 'get_member', { memberId: MEMBER, include: ['transactions', 'vouchers'] });
+    await call(GOOD, 'get_budget');
+    const reads = calls.filter((c) => !c.url.endsWith('/v1/console/mcp/token'));
+    const member = reads.filter((c) => c.tool === 'get_member');
+    expect(member).toHaveLength(3);
+    expect(new Set(member.map((c) => c.callId)).size).toBe(1);
+    expect(member[0].callId).toMatch(/^[0-9a-f-]{36}$/);
+    const budget = reads.filter((c) => c.tool === 'get_budget');
+    expect(budget).toHaveLength(1);
+    expect(budget[0].callId).not.toBe(member[0].callId);
+    expect(reads.every((c) => c.tool && c.callId)).toBe(true);
+    // The server's own token check serves no tool call.
+    const checks = calls.filter((c) => c.url.endsWith('/v1/console/mcp/token'));
+    expect(checks.length).toBeGreaterThan(0);
+    expect(checks.every((c) => c.tool === null && c.callId === null)).toBe(true);
   });
 
   it('filters the voucher catalog and reads one voucher with its rejection reason', async () => {

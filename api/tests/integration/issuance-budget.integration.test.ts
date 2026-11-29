@@ -15,6 +15,7 @@ import { createTestApp } from './support/app.js';
 import { WebhookEndpointsService } from '#domain/webhooks/webhook-endpoints.service.js';
 import {
   deliveriesWithEvents,
+  eventsOfType,
   resetDb,
   schema,
   seedCredential,
@@ -48,7 +49,6 @@ describe('issuance budget', () => {
   const processor = (topUpBudget: ProgramsService['topUpBudget']) =>
     new BudgetTopUpProcessor(
       ctx.app.get(OrganizationsRepository, { strict: false }),
-      new OperationsRepository(ctx.db),
       stub<ProgramsService>({ topUpBudget }),
     );
 
@@ -123,10 +123,17 @@ describe('issuance budget', () => {
   });
 
   describe('top-up requests', () => {
+    const outcomes = async () =>
+      [
+        ...(await eventsOfType(ctx.db, 'budget.topped_up')),
+        ...(await eventsOfType(ctx.db, 'budget.top_up.failed')),
+      ].map((event) => ({ type: event.type, ...(event.payload as object) }));
     it('lets an Owner propose and only a System Admin approve, queuing one command', async () => {
       await propose(0).expect(400);
       await propose(1.5).expect(400);
       await propose(5000, 'developer').expect(403);
+      // The merchant chooses its budget: a System Admin only decides.
+      await propose(5000, 'admin', true).expect(403);
       const request = await propose(5000).expect(201);
       expect(await topUpOperations()).toEqual([]);
 
@@ -148,8 +155,19 @@ describe('issuance budget', () => {
       });
     });
 
+    it('keeps one top-up waiting for review at a time', async () => {
+      const first = await propose(5000).expect(201);
+      const second = await propose(700).expect(409);
+      expect(second.body.message).toContain('waiting for review');
+      await decide(first.body.id, 'reject').expect(201);
+      const afterReject = await propose(700).expect(201);
+      await decide(afterReject.body.id).expect(201);
+      await propose(300).expect(201);
+      expect(await topUpOperations()).toMatchObject([{ payload: { amount: 700 } }]);
+    });
+
     it('queues nothing when rejected or when there is no active program', async () => {
-      const rejected = await propose(5000, 'admin', true).expect(201);
+      const rejected = await propose(5000).expect(201);
       await decide(rejected.body.id, 'reject').expect(201);
       const stranded = await propose(5000).expect(201);
       await ctx.db.delete(schema.programs).where(eq(schema.programs.organizationId, orgId));
@@ -171,6 +189,18 @@ describe('issuance budget', () => {
         .get(`/v1/console/organizations/${orgId}/budget`)
         .set('Authorization', session('owner'));
       expect(budget.body.recentTopUps).toMatchObject([{ operationId: job.id, amount: 5000, status: 'SUBMITTED' }]);
+      expect(await outcomes()).toEqual([{ type: 'budget.topped_up', changeRequestId: request.body.id, amount: 5000 }]);
+      // The result is also in the organization's audit trail, as the system, about the request (OCT-352).
+      const trail = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.organizationId, orgId))
+        .orderBy(schema.auditLog.sequence);
+      expect(trail.map((row) => [row.action, row.actorType, row.targetId])).toEqual([
+        ['change_request.proposed', 'USER', request.body.id],
+        ['change_request.approved', 'USER', request.body.id],
+        ['budget.topped_up', 'SYSTEM', request.body.id],
+      ]);
 
       const second = await propose(700).expect(201);
       await decide(second.body.id).expect(201);
@@ -180,6 +210,12 @@ describe('issuance budget', () => {
       }).process(unknown);
       expect((await topUpOperations()).find((op) => op.id === unknown.id)?.status).toBe('UNKNOWN');
       expect(await operations.claimNextPending([ORGANIZATION_BUDGET_TOP_UP_COMMAND])).toEqual([]);
+      expect((await outcomes()).at(-1)).toMatchObject({
+        type: 'budget.top_up.failed',
+        changeRequestId: second.body.id,
+        amount: 700,
+        outcome: 'UNKNOWN',
+      });
     });
 
     it('fails a top-up without touching the chain when the program is gone', async () => {
@@ -190,6 +226,9 @@ describe('issuance budget', () => {
         throw new NotFoundException('gone');
       }).process(job);
       expect(await topUpOperations()).toMatchObject([{ status: 'FAILED' }]);
+      expect(await outcomes()).toMatchObject([
+        { type: 'budget.top_up.failed', changeRequestId: request.body.id, amount: 5000, outcome: 'FAILED' },
+      ]);
     });
   });
 

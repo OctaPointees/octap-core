@@ -38,6 +38,8 @@ try {
     grant all privileges on all tables in schema public to service_role;
     -- The audit log is append-only (OCT-333): the tenant role reads and inserts, nothing else.
     revoke update, delete, truncate on audit_log from authenticated;
+    -- MCP tool calls (OCT-296): a trigger limits updates; only the owner role deletes (retention).
+    revoke delete, truncate on mcp_tool_calls from authenticated;
     -- Evidence periods (OCT-77) are written by the worker as the owner role; the tenant role only reads.
     revoke insert, update, delete, truncate on evidence_periods from authenticated;
   `);

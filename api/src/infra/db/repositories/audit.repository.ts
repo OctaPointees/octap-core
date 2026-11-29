@@ -40,8 +40,48 @@ export async function recordAudit(tx: DrizzleDb, record: AuditRecord): Promise<v
 }
 
 /**
+ * Records a change request being proposed, approved or rejected (OCT-352), on the caller's `tx` like
+ * every audited write. The actor is the caller: the proposer, or the System Admin who decided. The
+ * row holds the type and the reason, never the payload (a legal-details request carries a CCCD).
+ * The request itself, by `targetId`, has the rest.
+ */
+export async function recordChangeRequestAudit(
+  tx: DrizzleDb,
+  params: {
+    organizationId: string;
+    changeRequestId: string;
+    requestType: string;
+    outcome: 'proposed' | 'approved' | 'rejected';
+    reason: string | null;
+  },
+): Promise<void> {
+  await recordAudit(tx, {
+    organizationId: params.organizationId,
+    action: `change_request.${params.outcome}`,
+    targetType: 'change_request',
+    targetId: params.changeRequestId,
+    changes: { requestType: params.requestType, reason: params.reason },
+  });
+}
+
+/**
+ * Records that the current caller, a System Admin, read one of the organization's own records (its
+ * audit log or request log), so the organization sees in its audit log that OctaP looked (OCT-352).
+ * `changes` says what was read (the view and filters), never the data itself.
+ */
+export async function recordPlatformRead(
+  tx: DrizzleDb,
+  organizationId: string,
+  action: 'platform.audit_log.read' | 'platform.request_log.read',
+  changes: Record<string, unknown>,
+): Promise<void> {
+  await recordAudit(tx, { organizationId, action, targetType: 'organization', targetId: organizationId, changes });
+}
+
+/**
  * What an outbox event is about, as an audit target: the record the change was made to. Every
- * event payload carries the id of that record.
+ * event payload carries the id of that record. A program or budget change's result is about the
+ * change request that asked for it.
  */
 export function auditTargetOfEvent(
   type: string,
@@ -54,6 +94,8 @@ export function auditTargetOfEvent(
     return { type: 'voucher_ownership', id: id('voucherOwnershipId') };
   if (type.startsWith('voucher.')) return { type: 'voucher', id: id('voucherId') };
   if (type.startsWith('webhook.')) return { type: 'webhook_endpoint', id: id('endpointId') };
+  if (type.startsWith('program.') || type.startsWith('budget.top'))
+    return { type: 'change_request', id: id('changeRequestId') };
   return { type: 'organization', id: null };
 }
 
