@@ -21,6 +21,13 @@ export type OrganizationEvent = typeof organizationEvents.$inferSelect;
 export async function recordEvent<T extends WebhookEventType>(
   tx: DrizzleDb,
   params: { organizationId: string; type: T; payload: WebhookEventData<T> },
+  options: {
+    /**
+     * Audit it even with no request actor (as SYSTEM): for a worker settling a change someone
+     * requested and OctaP approved, whose result belongs in the organization's trail (OCT-352).
+     */
+    audit?: 'always';
+  } = {},
 ): Promise<OrganizationEvent> {
   const [event] = await tx
     .insert(organizationEvents)
@@ -41,7 +48,8 @@ export async function recordEvent<T extends WebhookEventType>(
   }
   // A change someone made (an API key or a console user, not a worker or the chain) is also
   // audited, durably, in the same transaction (OCT-333). The event itself is trimmed after 30 days.
-  if (hasRequestActor()) {
+  // So is the result of an approved change request, which the caller asks for with `audit`.
+  if (hasRequestActor() || options.audit === 'always') {
     const target = auditTargetOfEvent(params.type, params.payload as unknown as Record<string, unknown>);
     await recordAudit(tx, {
       organizationId: params.organizationId,
