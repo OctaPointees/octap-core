@@ -21,6 +21,7 @@ Mọi event đều có dạng này, và `data` phụ thuộc vào `type`:
 | [`voucher.granted`](#vouchergranted) | Chain ghi nhận voucher được tặng hoặc claim miễn phí | Xếp hàng đúng một lần cho mỗi voucher |
 | [`voucher.redeemed`](#voucherredeemed) | Khách hàng đã ký và chain đánh dấu voucher đã dùng | Xếp hàng đúng một lần cho mỗi voucher |
 | [`budget.low`](#budgetlow) | Ngân sách phát hành vượt mức đã dùng 80% hoặc 95% | Kiểm tra vài phút một lần, mỗi lần vượt gửi một event |
+| [`program.provisioned` và các thay đổi chương trình, ngân sách khác](#thay-đổi-chương-trình-và-ngân-sách) | Một thay đổi Owner yêu cầu và OctaP đã duyệt được áp dụng, hoặc không | Xếp hàng khi worker xử lý xong |
 | [`voucher.created` và các event voucher khác](#event-vòng-đời-voucher) | Voucher được tạo, gửi duyệt, trả về, activate, publish thất bại, tạm dừng hoặc archive | Xếp hàng cùng thay đổi |
 
 Event đã xếp hàng vẫn có thể được retry, nên phía nhận có thể thấy cùng `id` nhiều lần.
@@ -134,6 +135,21 @@ Voucher của một khách đã tới hạn dùng của riêng nó (`expiresAt`)
 | `threshold` | `80 \| 95` | Mức phần trăm đã dùng vừa vượt |
 | `remaining` | `number` | Số điểm còn lại trên mọi shard |
 | `capacity` | `number` | Ngân sách ban đầu cộng mọi lần top-up đã áp dụng |
+
+## Thay đổi chương trình và ngân sách
+
+Điều khoản chương trình do bạn chọn: Owner yêu cầu từng thay đổi trong console, System Admin của OctaP duyệt hoặc từ chối, và một worker áp dụng nó trên chain. Các event này cho biết một thay đổi đã duyệt kết thúc thế nào.
+
+| Event | Gửi khi | Field |
+| --- | --- | --- |
+| `program.provisioned` | Chương trình đã chạy, có thể bắt đầu earn | `changeRequestId`, `earnBps`, `expiryDays`, `initialBudget` |
+| `program.provision.failed` | Chương trình không được thiết lập | `changeRequestId`, `outcome`, `reason` |
+| `program.earn_rate.changed` | Lệnh earn mới dùng tỷ lệ mới | `changeRequestId`, `earnBps`, `previousEarnBps`, `policyVersion` |
+| `program.earn_rate.failed` | Tỷ lệ không được đổi | `changeRequestId`, `earnBps`, `outcome`, `reason` |
+| `budget.topped_up` | Đã cộng `amount` điểm vào ngân sách phát hành | `changeRequestId`, `amount` |
+| `budget.top_up.failed` | Top-up không được áp dụng | `changeRequestId`, `amount`, `outcome`, `reason` |
+
+`outcome` là `FAILED` khi chưa có gì lên chain, nên Owner có thể yêu cầu lại. Là `UNKNOWN` khi thay đổi có thể đã lên chain: OctaP không bao giờ thử lại, operator kiểm tra chain, và không thay đổi cùng loại nào được duyệt cho đến lúc đó. `changeRequestId` chỉ null với thay đổi làm trước khi request mang trường này.
 
 ## Event vòng đời voucher
 

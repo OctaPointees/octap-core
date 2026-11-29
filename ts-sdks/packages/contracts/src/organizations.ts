@@ -1,10 +1,18 @@
 import type { OrganizationApplicationInput } from './console.js';
-export interface ProvisionOrganizationInput {
+/**
+ * An organization's loyalty program terms, as approved through `PROVISION_PROGRAM` and later
+ * `UPDATE_EARN_RATE` requests. `status` is `PROVISIONING` while the chain calls run, then `ACTIVE`.
+ */
+export interface ProgramTerms {
+  status: string;
+  /** Points per 10,000 units of purchase. */
   earnBps: number;
+  /** How long earned points last. Set once, at provisioning; never changes. */
   expiryDays: number;
-  totalBudget: number;
-  shardCount: number;
-  idempotencyKey: string;
+  /** The issuance budget set at provisioning, before any top-up (see the budget read for the live figure). */
+  initialBudget: number;
+  /** 1 at provisioning; each applied earn-rate change adds one. */
+  policyVersion: number;
 }
 export interface OrganizationProvisioningStatus {
   operationId: string;
@@ -24,6 +32,8 @@ export interface PlatformOrganization {
   logoUrl: string | null;
   programStatus: string | null;
   programControlId: string | null;
+  /** The program's current terms; null before a `PROVISION_PROGRAM` request is approved and run. */
+  program: ProgramTerms | null;
   createdAt: string;
   provisioning: OrganizationProvisioningStatus | null;
 }

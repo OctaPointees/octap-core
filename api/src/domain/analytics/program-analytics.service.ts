@@ -1,7 +1,16 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import type { ProgramAnalyticsDay, ProgramAnalyticsSummary } from '@octap/contracts';
-import { ProgramAnalyticsRepository } from '#infra/db/repositories/program-analytics.repository.js';
-import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type {
+  PlatformAnalyticsSummary,
+  PlatformOrganizationAnalyticsPage,
+  PlatformOrganizationAnalyticsSort,
+  ProgramAnalyticsSummary,
+} from '@octap/contracts';
+import {
+  ProgramAnalyticsRepository,
+  type AnalyticsRange,
+} from '#infra/db/repositories/program-analytics.repository.js';
+import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-access.js';
+import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 
 /** ISO 8601 date-time with an explicit offset or Z, so the server's time zone never decides. */
@@ -11,11 +20,15 @@ const DEFAULT_WINDOW_MS = 30 * DAY_MS;
 /** One row per day comes back, so the window is bounded: a year, plus a day for a leap year. */
 const MAX_WINDOW_MS = 366 * DAY_MS;
 const KEYS = ['from', 'to'];
+const SORTS: PlatformOrganizationAnalyticsSort[] = ['earned', 'redeemed', 'activeMembers', 'enrolledMembers', 'name'];
 
 /**
  * How an organization's points and vouchers actually moved, for its Owner and Business
  * Developers. See `ProgramAnalyticsSummary` in `@octap/contracts` for what each figure means and
  * why it's shown — nothing here is a raw count kept just because the data exists.
+ *
+ * A System Admin reads the same summary for any organization, the platform's totals, and each
+ * organization's figures side by side (OCT-352). Those cross-organization figures are platform-only.
  */
 @Injectable()
 export class ProgramAnalyticsService {
@@ -29,35 +42,66 @@ export class ProgramAnalyticsService {
     organizationId: string,
     input: Record<string, unknown>,
   ): Promise<ProgramAnalyticsSummary> {
-    const unknown = Object.keys(input).filter((key) => !KEYS.includes(key));
-    if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
+    allowOnly(input, KEYS);
     const range = parseRange(input);
-
-    let totals: Awaited<ReturnType<ProgramAnalyticsRepository['totals']>>;
-    let enrolledMembers: number;
-    let vouchers: Awaited<ReturnType<ProgramAnalyticsRepository['voucherTotals']>>;
-    let dailyTrend: ProgramAnalyticsDay[];
     try {
-      ({ totals, enrolledMembers, vouchers, dailyTrend } = await this.organizations.withAccess(
-        userId,
-        organizationId,
-        false,
-        async (tx) => ({
-          totals: await this.analytics.totals(tx, organizationId, range),
-          enrolledMembers: await this.analytics.enrolledMembers(tx, organizationId),
-          vouchers: await this.analytics.voucherTotals(tx, organizationId, range),
-          dailyTrend: (await this.analytics.dailyTrend(tx, organizationId, range)).map((day) => ({
-            start: day.start.toISOString(),
-            earned: day.earned,
-            redeemed: day.redeemed,
-          })),
-        }),
-      ));
+      return await this.organizations.withAccess(userId, organizationId, false, (tx) =>
+        this.summarize(tx, organizationId, range),
+      );
     } catch (error) {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException('Organization access is required');
       throw error;
     }
+  }
 
+  /** Platform: the summary the organization's own console shows, for any organization in any status. */
+  async summaryForOrganization(
+    userId: string,
+    organizationId: string,
+    input: Record<string, unknown>,
+  ): Promise<ProgramAnalyticsSummary> {
+    allowOnly(input, KEYS);
+    const range = parseRange(input);
+    return this.asPlatformAdmin(userId, organizationId, (tx) => this.summarize(tx, organizationId, range));
+  }
+
+  /** Platform: the same figures summed over every organization. */
+  async platformSummary(userId: string, input: Record<string, unknown>): Promise<PlatformAnalyticsSummary> {
+    allowOnly(input, KEYS);
+    const range = parseRange(input);
+    return this.asPlatformAdmin(userId, null, async (tx) => ({
+      ...(await this.summarize(tx, null, range)),
+      activeOrganizations: await this.analytics.activeOrganizations(tx),
+    }));
+  }
+
+  /** Platform: each organization's figures in the window, sorted and paged, dormant ones included. */
+  async organizationFigures(
+    userId: string,
+    input: Record<string, unknown>,
+  ): Promise<PlatformOrganizationAnalyticsPage> {
+    allowOnly(input, [...KEYS, 'page', 'limit', 'sort']);
+    const range = parseRange(input);
+    const page = integer(input.page, 'page', 1, 1, 10_000);
+    const limit = integer(input.limit, 'limit', 25, 1, 100);
+    const sort = input.sort === undefined ? 'earned' : (input.sort as PlatformOrganizationAnalyticsSort);
+    if (!SORTS.includes(sort)) throw new BadRequestException(`sort must be one of ${SORTS.join(', ')}`);
+    const { rows, total } = await this.asPlatformAdmin(userId, null, (tx) =>
+      this.analytics.byOrganization(tx, range, { sort, page, limit }),
+    );
+    return { from: range.from.toISOString(), to: range.to.toISOString(), items: rows, page, limit, total };
+  }
+
+  /** One organization (under its tenant context) or, with `null`, every organization. */
+  private async summarize(tx: DrizzleDb, organizationId: string | null, range: AnalyticsRange) {
+    const totals = await this.analytics.totals(tx, organizationId, range);
+    const enrolledMembers = await this.analytics.enrolledMembers(tx, organizationId);
+    const vouchers = await this.analytics.voucherTotals(tx, organizationId, range);
+    const dailyTrend = (await this.analytics.dailyTrend(tx, organizationId, range)).map((day) => ({
+      start: day.start.toISOString(),
+      earned: day.earned,
+      redeemed: day.redeemed,
+    }));
     return {
       from: range.from.toISOString(),
       to: range.to.toISOString(),
@@ -72,6 +116,33 @@ export class ProgramAnalyticsService {
       dailyTrend,
     };
   }
+
+  private async asPlatformAdmin<T>(
+    userId: string,
+    organizationId: string | null,
+    action: (tx: DrizzleDb) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.organizations.withPlatformAdmin(userId, organizationId, action);
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      throw error;
+    }
+  }
+}
+
+function allowOnly(input: Record<string, unknown>, keys: string[]): void {
+  const unknown = Object.keys(input).filter((key) => !keys.includes(key));
+  if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
+}
+
+function integer(value: unknown, name: string, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  const parsed = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max)
+    throw new BadRequestException(`${name} must be an integer from ${min} to ${max}`);
+  return parsed;
 }
 
 function parseRange(input: Record<string, unknown>): { from: Date; to: Date } {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import type { AssistantStreamEvent } from '@octap/contracts';
@@ -89,7 +90,14 @@ describe('Dashboard assistant route (OCT-308)', () => {
       .send(body as object)
       .buffer(true)
       .parse(sse);
-  const read = (token: string, path: string) => ctx.http().get(path).set('Authorization', `Bearer ${token}`);
+  // As the MCP server reads: each request names its tool call (OCT-296).
+  const read = (token: string, path: string) =>
+    ctx
+      .http()
+      .get(path)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-OctaP-MCP-Tool', 'test_read')
+      .set('X-OctaP-MCP-Call', randomUUID());
 
   it('streams an answer whose tool calls reach Core as the Owner, for this organization only', async () => {
     let token = '';

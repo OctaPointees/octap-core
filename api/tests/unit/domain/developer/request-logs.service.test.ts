@@ -138,6 +138,7 @@ describe('RequestLogsService', () => {
       byCategory: [],
       byRoute: [],
       byCredential: [],
+      byOrganization: [],
     }));
     const result = await service({ summary }).service.summary(USER, ORG, {});
     expect(result.totals).toEqual({
