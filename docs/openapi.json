@@ -7461,7 +7461,7 @@
     },
     "/v1/console/organizations/{organizationId}/exports": {
       "post": {
-        "operationId": "ConsoleExportsController_link",
+        "operationId": "ConsoleExportsController_createExportLink",
         "parameters": [
           {
             "name": "organizationId",
@@ -7478,7 +7478,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConsoleExportsController_link_Response"
+                  "$ref": "#/components/schemas/ConsoleExportsController_createExportLink_Response"
                 }
               }
             }
@@ -7512,7 +7512,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConsoleExportsController_link_Body"
+                "$ref": "#/components/schemas/ConsoleExportsController_createExportLink_Body"
               }
             }
           }
@@ -7521,7 +7521,7 @@
     },
     "/v1/console/organizations/{organizationId}/exports/{file}": {
       "get": {
-        "operationId": "ConsoleExportsController_download",
+        "operationId": "ConsoleExportsController_downloadExport",
         "parameters": [
           {
             "name": "organizationId",
@@ -7627,7 +7627,7 @@
     },
     "/v1/exports/{token}/{file}": {
       "get": {
-        "operationId": "PublicExportsController_download",
+        "operationId": "PublicExportsController_downloadLinkedExport",
         "parameters": [
           {
             "name": "token",
@@ -12184,30 +12184,7 @@
           "sealedManifest"
         ]
       },
-      "ConsoleExportsController_download_Query": {
-        "type": "object",
-        "properties": {
-          "from": {
-            "type": "string"
-          },
-          "to": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "memberId": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string"
-          }
-        }
-      },
-      "ConsoleExportsController_link_Body": {
+      "ConsoleExportsController_createExportLink_Body": {
         "type": "object",
         "properties": {
           "dataset": {
@@ -12236,7 +12213,7 @@
           "dataset"
         ]
       },
-      "ConsoleExportsController_link_Response": {
+      "ConsoleExportsController_createExportLink_Response": {
         "description": "A download link: anyone holding it downloads the file once, within 5 minutes, as the user who asked.",
         "type": "object",
         "properties": {
@@ -12260,6 +12237,29 @@
           "rows",
           "url"
         ]
+      },
+      "ConsoleExportsController_downloadExport_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        }
       },
       "ConsoleIdentityController_login_Body": {
         "type": "object",

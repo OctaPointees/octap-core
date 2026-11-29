@@ -82,7 +82,7 @@ export class ConsoleExportsController {
   @Post()
   @McpReadAction()
   @Header('Cache-Control', 'no-store')
-  link(
+  createExportLink(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Body() body: ExportLinkBodyDto,
@@ -92,7 +92,7 @@ export class ConsoleExportsController {
 
   @Get(':file')
   @CsvFile(FILE_DESCRIPTION)
-  async download(
+  async downloadExport(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Param('file') file: string,
@@ -116,7 +116,7 @@ export class PublicExportsController {
 
   @Get(':token/:file')
   @CsvFile(FILE_DESCRIPTION + ' The link works once; a used or expired one is a 410.')
-  async download(@Param('token') token: string, @Res() res: FileResponse): Promise<void> {
+  async downloadLinkedExport(@Param('token') token: string, @Res() res: FileResponse): Promise<void> {
     const plan = await this.exports.fromLink(token);
     await sendCsv(res, plan, this.exports.lines(plan));
   }

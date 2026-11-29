@@ -1292,30 +1292,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "sealedManifest"
     ]
   },
-  "ConsoleExportsController_download_Query": {
-    "type": "object",
-    "properties": {
-      "from": {
-        "type": "string"
-      },
-      "to": {
-        "type": "string"
-      },
-      "type": {
-        "type": "string"
-      },
-      "status": {
-        "type": "string"
-      },
-      "memberId": {
-        "type": "string"
-      },
-      "action": {
-        "type": "string"
-      }
-    }
-  },
-  "ConsoleExportsController_link_Body": {
+  "ConsoleExportsController_createExportLink_Body": {
     "type": "object",
     "properties": {
       "dataset": {
@@ -1344,7 +1321,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "dataset"
     ]
   },
-  "ConsoleExportsController_link_Response": {
+  "ConsoleExportsController_createExportLink_Response": {
     "description": "A download link: anyone holding it downloads the file once, within 5 minutes, as the user who asked.",
     "type": "object",
     "properties": {
@@ -1368,6 +1345,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "rows",
       "url"
     ]
+  },
+  "ConsoleExportsController_downloadExport_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      }
+    }
   },
   "ConsoleIdentityController_login_Body": {
     "type": "object",
