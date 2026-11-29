@@ -87,6 +87,15 @@ and Core refuses the token once the user's access changes. Core records every to
 tool, and the outcome, never the arguments or results) for the organization's Owner to read; this
 server names the call on each request it makes to Core, which Core requires.
 
+**Staging** runs one at `https://mcp.octap.biz/mcp`, signing in through `https://api.octap.biz`
+(testnet; `infra/README.md`). Anyone with a console account there connects with:
+
+```bash
+claude mcp add --transport http octap https://mcp.octap.biz/mcp
+```
+
+To run your own:
+
 ```bash
 OCTAP_API_URL=https://api.octap.example OCTAP_MCP_PUBLIC_URL=https://mcp.octap.example OCTAP_MCP_PORT=4100 npx -y @octap/mcp serve-http
 ```

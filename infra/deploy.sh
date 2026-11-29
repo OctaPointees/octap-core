@@ -3,7 +3,7 @@
 # (.github/workflows/check.yml), with the deploy role (infra/staging/deploy.tf):
 #
 #   1. Runs the migrations as a one-off task. If they fail, it stops: nothing else changed.
-#   2. Gives api, worker and org-worker a copy of their current task definition with the new image,
+#   2. Gives api, mcp, worker and org-worker a copy of their current task definition with the new image,
 #      and waits for each rollout. ECS's circuit breaker rolls a service that doesn't turn healthy
 #      back to its last version, and this fails.
 #   3. Writes the tag to the deployed-tag parameter, so a later `terraform apply` keeps it.
@@ -14,7 +14,7 @@ set -euo pipefail
 : "${IMAGE_TAG:?IMAGE_TAG is the image tag to deploy}"
 NAME=${NAME:-octap-staging}
 CLUSTER=${CLUSTER:-$NAME}
-SERVICES=${SERVICES:-api worker org-worker}
+SERVICES=${SERVICES:-api mcp worker org-worker}
 ROLLOUT_TIMEOUT_SECONDS=${ROLLOUT_TIMEOUT_SECONDS:-1200}
 REPOSITORY_URL=$(aws ecr describe-repositories --repository-names octap-core \
   --query 'repositories[0].repositoryUri' --output text)
