@@ -48,7 +48,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    ```
 
 2. **`DATABASE_URL`: nothing to do.** Terraform generates the database password and writes the
-   whole URL (with `sslmode=require`: RDS refuses connections without TLS) into the secret. Both
+   whole URL (with `sslmode=verify-full`: see "The database's certificate") into the secret. Both
    are write-only, so the password is never in state. For a new password, bump
    `db_password_version` and apply. If an apply fails halfway, bump `db_password_version` again:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
@@ -156,6 +156,75 @@ It needs the database, so it runs as a one-off task of the API's task definition
 
    The token passes as an environment override, so it is visible in the task's details and in CloudTrail until it expires; the tool never prints it. The result and the audit records (no token) are in `/octap/staging/api`.
 
+## The database's certificate (OCT-339)
+
+`DATABASE_URL` uses `sslmode=verify-full`: postgres.js connects over TLS and Node checks that RDS's
+certificate is signed by an Amazon RDS CA and names the database's host. A host that can't show
+such a certificate, such as something intercepting traffic inside the VPC, is refused.
+
+Node only trusts its own CA list, so the image adds AWS's RDS CA bundle:
+`infra/certs/rds-global-bundle.pem`, copied to `/app/certs/` and named by `NODE_EXTRA_CA_CERTS`
+(`Dockerfile`). Nothing in Core's code changes, and local Postgres, which has no `sslmode` in its
+URL, still connects without TLS.
+
+**Updating the bundle.** AWS publishes it at
+`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`. It covers every region and every
+CA RDS uses, including the one the instance uses today (`rds-ca-rsa2048-g1`, valid until
+2027-11-28). Replace the file with a fresh download when AWS announces a new CA, or before changing
+the instance's CA, then deploy before switching:
+
+```sh
+curl -fsS https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o infra/certs/rds-global-bundle.pem
+aws rds describe-db-instances --db-instance-identifier octap-staging --query 'DBInstances[0].CACertificateIdentifier'
+```
+
+**Changing the URL** means bumping `db_password_version`: the URL carries the password and both are
+write-only, so the secret only takes a new URL together with a new password. Running tasks keep
+their old connection settings until they restart, so restart the services right after the apply
+(`aws ecs update-service --force-new-deployment` for `api`, `worker` and `org-worker`; `mcp` has no database), or new
+connections fail with the old password.
+
+## The MCP server at mcp.octap.biz (OCT-307)
+
+`octap-mcp serve-http` runs as the `mcp` service, behind the API's load balancer: requests for
+`mcp.octap.biz` go to it (a host rule and its own certificate, `staging/mcp.tf`), everything else to
+the API. It stores nothing and has no secrets: each request carries a console user's MCP token,
+which it checks with Core, and it calls Core as that user. Anyone with a console account connects
+with:
+
+```sh
+claude mcp add --transport http octap https://mcp.octap.biz/mcp
+```
+
+Sign-in happens on Core, which needs two settings:
+
+- `MCP_OAUTH_ISSUER_URL`, `https://api.octap.biz`: set by Terraform (`staging/api.tf`).
+- `MCP_OAUTH_SIGNING_KEY`, 32 random bytes in base64, a new one, never a local one. It signs MCP
+  client registrations, so changing it makes every connected client register again. Generate and
+  store it in one go, so it's never printed or saved anywhere else:
+
+  ```sh
+  aws secretsmanager put-secret-value --secret-id octap-staging/MCP_OAUTH_SIGNING_KEY \
+    --secret-string "$(openssl rand -base64 32)"
+  ```
+
+  Then add `MCP_OAUTH_SIGNING_KEY` to `api_feature_secrets` and apply.
+
+The server reads Core's sign-in metadata when it starts and exits if Core doesn't publish it yet, so
+the first time, Core goes first: apply the API with the key (`-target=aws_ecs_service.api`), then
+everything.
+
+The server refuses a request whose `Host` isn't `mcp.octap.biz` (403 `invalid_host`, a guard
+against DNS rebinding). The load balancer's health checks carry the task's IP as `Host`, so their
+403 is what "healthy" means here.
+
+Check it:
+
+```sh
+curl -s https://mcp.octap.biz/.well-known/oauth-protected-resource/mcp   # points at api.octap.biz
+curl -si -X POST https://mcp.octap.biz/mcp | head -5                     # 401 with WWW-Authenticate
+```
+
 ## Deploys (OCT-322)
 
 A push to `main` deploys that commit, once every check in `.github/workflows/check.yml` passes (its
@@ -164,13 +233,13 @@ approved `dev` → `main` PR, which `.github/workflows/promote.yml` fast-forward
 is never used). So releasing to staging is approving that PR. The job assumes `octap-staging-deploy` through
 GitHub's OIDC; the role trusts only `repo:OctaPointees/octap-core:ref:refs/heads/main`
 (`deploy_branch`), so no AWS keys are stored in GitHub. It can push to ECR, run the migrate task,
-roll out the three services and write the deployed tag, nothing else (`staging/deploy.tf`).
+roll out the four services and write the deployed tag, nothing else (`staging/deploy.tf`).
 
 The job builds the image, tags it with the commit's short SHA and pushes it, then runs
 `infra/deploy.sh`:
 
 1. **Migrations**, as a one-off task. If they fail, it stops and nothing else changes.
-2. **`api`, `worker`, `org-worker`** each get a copy of their current task definition with the new
+2. **`api`, `mcp`, `worker`, `org-worker`** each get a copy of their current task definition with the new
    image. ECS's circuit breaker rolls back a service whose new tasks don't turn healthy, and the job
    fails. A service that did roll out stays on the new version; the next deploy (or an `apply`)
    brings them together again.
@@ -242,6 +311,36 @@ It needs the database, so it runs as a one-off task of the API's task definition
    ```
 
    The token passes as an environment override, so it is visible in the task's details and in CloudTrail until it expires; the tool never prints it. The result and the audit records (no token) are in `/octap/staging/api`.
+
+## The database from a laptop (OCT-357)
+
+Teammates connecting for the first time: follow [CONNECTION_GUIDE.md](CONNECTION_GUIDE.md). This
+section is for turning the tunnel host on and off.
+
+Postgres has no public address. To open it in DBeaver or pgAdmin, turn on the tunnel host
+(`staging/db-tunnel.tf`): a `t4g.micro` with no inbound port, which AWS Systems Manager forwards
+through. It is free on the AWS free plan, about $10 a month after it, so turn it off when you're done.
+
+1. **Turn it on:** set `db_tunnel_enabled = true` in `terraform.tfvars`, then plan and apply. Give
+   the SSM agent a minute to register.
+2. **Open the tunnel** in your own terminal, with your AWS credentials and the
+   [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
+   It stays open while the command runs:
+
+   ```sh
+   eval "$(terraform output -raw db_tunnel_command)"
+   ```
+
+3. **Connect** DBeaver or pgAdmin to `localhost:15432`, with the user, password and database from
+   `DATABASE_URL`. Read it in your own terminal, never in a file or a chat:
+   `aws secretsmanager get-secret-value --secret-id octap-staging/DATABASE_URL --query SecretString --output text`.
+   Set SSL to `require`. To check the certificate too, use `verify-ca` with
+   `infra/certs/rds-global-bundle.pem` as the root certificate (`verify-full` fails: the name is
+   `localhost`, not the RDS endpoint).
+4. **Turn it off:** `db_tunnel_enabled = false`, then plan and apply.
+
+`octap_admin` owns the database, so a query here can change anything. Prefer reading; a fix to data
+goes through a migration or an operator script.
 
 ## Rules
 
