@@ -59,3 +59,151 @@ export interface ProgramAnalyticsSummary {
   vouchers: VoucherPerformance;
   dailyTrend: ProgramAnalyticsDay[];
 }
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/analytics/vouchers`: how each voucher did in the
+ * window, for its Owner and Business Developers. Same counting as `VoucherPerformance`, per voucher.
+ */
+export interface VoucherPerformanceQuery extends ProgramAnalyticsQuery {
+  /** Only this campaign's vouchers. */
+  campaignId?: string;
+  /** 1–100, default 50. */
+  limit?: number;
+}
+
+export interface VoucherPerformanceRow {
+  voucherId: string;
+  code: string;
+  title: string;
+  status: string;
+  campaignId: string | null;
+  /** Claimed by a customer in the window. */
+  claimed: number;
+  /** Used at the merchant in the window. */
+  redeemed: number;
+  /** Claimed copies whose deadline passed unused in the window (up to now). */
+  expiredUnused: number;
+}
+
+/** Vouchers with any activity in the window, most claimed first. */
+export interface VoucherPerformanceList {
+  from: string;
+  to: string;
+  items: VoucherPerformanceRow[];
+}
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/analytics/campaigns`: what each campaign running
+ * during the window did in it.
+ */
+export interface CampaignPerformanceRow {
+  campaignId: string;
+  name: string;
+  status: string;
+  startsAt: string;
+  endsAt: string;
+  /** CONFIRMED earns its multiplier boosted, in the window. */
+  boostedEarns: number;
+  /** Points those earns credited, boost included. */
+  boostedPoints: number;
+  /** Its vouchers claimed in the window. */
+  vouchersClaimed: number;
+  /** Its vouchers used in the window. */
+  vouchersRedeemed: number;
+}
+
+/** Campaigns whose dates overlap the window, newest start first. */
+export interface CampaignPerformanceList {
+  from: string;
+  to: string;
+  items: CampaignPerformanceRow[];
+}
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/analytics/members`: where the organization's members
+ * are now, by their last CONFIRMED earn or redemption. Every enrolled member is in exactly one segment.
+ */
+export interface MemberSegments {
+  asOf: string;
+  /** Last earn or redemption within `activeDays` (30) days. */
+  active: number;
+  /** Last one between `activeDays` and `dormantDays` (90) days ago: worth a nudge. */
+  lapsing: number;
+  /** Last one more than `dormantDays` days ago. */
+  dormant: number;
+  /** Enrolled, never earned or redeemed. */
+  neverTransacted: number;
+  enrolled: number;
+  activeDays: number;
+  dormantDays: number;
+}
+
+/** What Core noticed, for an assistant to explain. Each comes with the numbers behind it. */
+export type ProgramSignalCode =
+  /** Points earned fell by 20% or more against the previous period. */
+  | 'EARN_DOWN'
+  /** Points earned rose by 20% or more against the previous period. */
+  | 'EARN_UP'
+  /** At the current pace, the issuance budget runs out within 14 days. */
+  | 'BUDGET_LOW'
+  /** Claimed vouchers will expire unused in the next 7 days. */
+  | 'VOUCHERS_EXPIRING'
+  /** More members are lapsing (30–90 days quiet) than are active. */
+  | 'MEMBERS_LAPSING'
+  /** Reversed points are 10% or more of points earned. */
+  | 'REVERSALS_HIGH';
+
+export interface ProgramSignal {
+  code: ProgramSignalCode;
+  /** The figure behind it: a percentage change, days left, a count or a share. */
+  value: number;
+}
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/analytics/insights`: one answer to "how are we
+ * doing?", for the console and the MCP assistant. The window (default 30 days) against the window of
+ * the same length right before it, plus where things are heading.
+ */
+export interface ProgramInsights {
+  from: string;
+  to: string;
+  previous: { from: string; to: string };
+  circulation: { current: ProgramCirculation; previous: ProgramCirculation };
+  activeMembers: { current: number; previous: number };
+  vouchers: { current: VoucherPerformance; previous: VoucherPerformance };
+  /** Null when the chain can't be read right now; the rest still answers. */
+  budget: {
+    remaining: number;
+    capacity: number;
+    /** Points earned per day in the window, on average. */
+    earnedPerDay: number;
+    /** `remaining / earnedPerDay`, rounded down; null when nothing was earned. */
+    daysLeft: number | null;
+  } | null;
+  /** Claimed, unused vouchers whose deadline falls in the next `days` days. */
+  expiringSoon: { days: number; vouchers: number };
+  segments: MemberSegments;
+  /** The three most claimed vouchers in the window. */
+  topVouchers: VoucherPerformanceRow[];
+  signals: ProgramSignal[];
+}
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/analytics/members/{memberId}`: one member's activity
+ * in the window (default 30 days) and over all time, in one read, so nobody pages through their
+ * transactions to add them up. CONFIRMED transactions only, counted as the program summary counts.
+ */
+export interface MemberActivitySummary {
+  memberId: string;
+  from: string;
+  to: string;
+  /** In the window. */
+  points: ProgramCirculation;
+  /** CONFIRMED earns and redemptions in the window. */
+  transactions: { earns: number; redemptions: number };
+  /** Over all time: their first and last CONFIRMED earn or redemption; null if none. */
+  firstActivityAt: string | null;
+  lastActivityAt: string | null;
+  /** Unused vouchers they hold now, and vouchers they used in the window. */
+  vouchers: { held: number; usedInWindow: number };
+}

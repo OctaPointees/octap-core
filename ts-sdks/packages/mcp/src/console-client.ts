@@ -192,6 +192,17 @@ export function consoleCoreClient(
       get(withQuery(`${organization}/request-logs/errors`, { ...filters }), options),
     getApiUsage: async (filters, options) =>
       get(withQuery(`${organization}/request-logs/summary`, { ...filters }), options),
+    getProgramInsights: async (range, options) => get(withQuery(`${organization}/analytics/insights`, range), options),
+    getVoucherPerformance: async (query, options) =>
+      get(withQuery(`${organization}/analytics/vouchers`, { ...query }), options),
+    getCampaignPerformance: async (range, options) =>
+      get(withQuery(`${organization}/analytics/campaigns`, range), options),
+    getMemberSegments: async (options) => get(`${organization}/analytics/members`, options),
+    getMemberActivity: async (memberId, range, options) =>
+      get(withQuery(`${organization}/analytics/members/${encodeURIComponent(memberId)}`, range), options),
+    getAuditLog: async (search, options) => get(withQuery(`${organization}/audit-log`, { ...search }), options),
+    listMcpToolCalls: async (search, options) =>
+      get(withQuery(`${organization}/mcp-tool-calls`, { ...search }), options),
     organizationPath: (suffix = '') => `${organization}${suffix}`,
     prepareChange: async (change, options) => send<PreparedChange>('POST', confirmations, change, {}, options),
     getChange: async (confirmationId, options) =>

@@ -45,6 +45,12 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_request_log',
   'get_api_errors',
   'get_api_usage',
+  // Summaries and performance reads: Core opens them to both personas.
+  'get_program_insights',
+  'get_voucher_performance',
+  'get_campaign_performance',
+  'get_member_segments',
+  'get_member_summary',
 ];
 
 export const OWNER_TOOLS: readonly ToolName[] = [
@@ -53,6 +59,9 @@ export const OWNER_TOOLS: readonly ToolName[] = [
   'get_refund_policy_history',
   'list_staff',
   'list_invitations',
+  // Owner-only in Core: who did what, and what assistants did.
+  'get_audit_log',
+  'list_mcp_tool_calls',
 ];
 
 export const PERSONA_TOOLS: Readonly<Record<Persona, readonly ToolName[]>> = {

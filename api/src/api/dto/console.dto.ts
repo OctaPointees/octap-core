@@ -36,6 +36,7 @@ import type {
   McpToolCallQuery,
   EvidencePeriodQuery,
   ProgramAnalyticsQuery,
+  VoucherPerformanceQuery,
 } from '@octap/contracts';
 
 // The same fields as `T`, as an anonymous object type. The console and platform services still take
@@ -77,6 +78,7 @@ export type McpConnectionListQueryDto = Wire<McpConnectionListQuery>;
 export type McpToolCallQueryDto = Wire<McpToolCallQuery>;
 export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
+export type VoucherPerformanceQueryDto = Wire<VoucherPerformanceQuery>;
 export type PlatformOrganizationAnalyticsQueryDto = Wire<PlatformOrganizationAnalyticsQuery>;
 export type PlatformRequestLogFiltersQueryDto = Wire<PlatformRequestLogFilters>;
 export type PlatformRequestLogListQueryDto = Wire<PlatformRequestLogListQuery>;

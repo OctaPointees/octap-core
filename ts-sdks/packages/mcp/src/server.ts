@@ -205,7 +205,8 @@ function registerMemberTools(
       {
         description:
           "List a member's credit transactions, newest first, a page at a time: pass nextCursor back as " +
-          'cursor for the next page. pointsAmount is null for pending transactions until settled.',
+          'cursor for the next page. pointsAmount is null for pending transactions until settled. For totals ' +
+          'or "how active is this member", call get_member_summary instead: never page through this to add up.',
         input: memberInput({ limit: LIMIT_SCHEMA, cursor: CURSOR_SCHEMA }),
         output: z.object({ transactions: z.array(TRANSACTION), nextCursor: z.string().nullable() }),
         notFound,

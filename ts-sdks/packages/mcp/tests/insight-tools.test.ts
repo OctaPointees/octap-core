@@ -33,7 +33,7 @@ const LOG = {
 };
 
 function fakeCore(overrides: Partial<InsightReads> = {}) {
-  const reads: InsightReads = {
+  const reads = {
     consoleTransactions: vi.fn(async () => ({
       items: [
         {
@@ -84,7 +84,7 @@ function fakeCore(overrides: Partial<InsightReads> = {}) {
       ],
     })),
     ...overrides,
-  };
+  } as InsightReads;
   const client = {
     getBalance: vi.fn(),
     listTransactions: vi.fn(),

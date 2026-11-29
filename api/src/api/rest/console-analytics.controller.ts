@@ -1,9 +1,17 @@
 import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req, UseGuards } from '@nestjs/common';
-import type { ProgramAnalyticsSummary } from '@octap/contracts';
+import type {
+  CampaignPerformanceList,
+  MemberActivitySummary,
+  MemberSegments,
+  ProgramAnalyticsSummary,
+  ProgramInsights,
+  VoucherPerformanceList,
+} from '@octap/contracts';
 import { ProgramAnalyticsService } from '#domain/analytics/program-analytics.service.js';
+import { ProgramInsightsService } from '#domain/analytics/program-insights.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
-import type { ProgramAnalyticsQueryDto } from '../dto/console.dto.js';
+import type { ProgramAnalyticsQueryDto, VoucherPerformanceQueryDto } from '../dto/console.dto.js';
 
 /**
  * How the organization's points and vouchers actually moved, for its Owner and Business
@@ -14,7 +22,10 @@ import type { ProgramAnalyticsQueryDto } from '../dto/console.dto.js';
 @UseGuards(ConsoleAccessGuard)
 @Controller('v1/console/organizations/:organizationId/analytics')
 export class ConsoleAnalyticsController {
-  constructor(private readonly analytics: ProgramAnalyticsService) {}
+  constructor(
+    private readonly analytics: ProgramAnalyticsService,
+    private readonly insights: ProgramInsightsService,
+  ) {}
 
   @Get('summary')
   @Header('Cache-Control', 'no-store')
@@ -24,5 +35,64 @@ export class ConsoleAnalyticsController {
     @Query() query: ProgramAnalyticsQueryDto,
   ): Promise<ProgramAnalyticsSummary> {
     return this.analytics.summaryAsMember(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  /** Each voucher with activity in the window: claimed, redeemed, expired unused. Most claimed first. */
+  @Get('vouchers')
+  @Header('Cache-Control', 'no-store')
+  vouchers(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: VoucherPerformanceQueryDto,
+  ): Promise<VoucherPerformanceList> {
+    return this.analytics.voucherPerformance(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  /** Each campaign whose dates overlap the window: the earns it boosted and its vouchers' use in it. */
+  @Get('campaigns')
+  @Header('Cache-Control', 'no-store')
+  campaigns(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: ProgramAnalyticsQueryDto,
+  ): Promise<CampaignPerformanceList> {
+    return this.analytics.campaignPerformance(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  /**
+   * "How are we doing?" in one answer: the window (default 30 days) against the one before it, the
+   * budget's runway, vouchers about to expire unused, member segments, top vouchers, and signals.
+   */
+  @Get('insights')
+  @Header('Cache-Control', 'no-store')
+  programInsights(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: ProgramAnalyticsQueryDto,
+  ): Promise<ProgramInsights> {
+    return this.insights.insights(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  /** One member's points, transactions and vouchers in the window, and their first and last activity. */
+  @Get('members/:memberId')
+  @Header('Cache-Control', 'no-store')
+  memberActivity(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
+    @Query() query: ProgramAnalyticsQueryDto,
+  ): Promise<MemberActivitySummary> {
+    return this.analytics.memberActivity(req.consoleIdentity.user.id, orgId, memberId, { ...query });
+  }
+
+  /** Members now: active (30 days), lapsing (90 days), dormant, or never transacted. */
+  @Get('members')
+  @Header('Cache-Control', 'no-store')
+  members(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: Record<string, never>,
+  ): Promise<MemberSegments> {
+    return this.analytics.memberSegments(req.consoleIdentity.user.id, orgId, { ...query });
   }
 }
