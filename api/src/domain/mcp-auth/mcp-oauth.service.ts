@@ -9,7 +9,14 @@ import {
 } from '@nestjs/common';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Redis } from 'ioredis';
-import type { ConsoleIdentity, McpTokenIntrospection, OrganizationPersona } from '@octap/contracts';
+import type {
+  ConsoleIdentity,
+  McpConnection,
+  McpConnectionList,
+  McpConnectionsSignedOut,
+  McpTokenIntrospection,
+  OrganizationPersona,
+} from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
 import {
@@ -20,6 +27,8 @@ import {
 /** Every MCP access token starts with this, so the console guard can tell it from a Google ID token. */
 export const MCP_TOKEN_PREFIX = 'octap_mcp_';
 export const MCP_SCOPE = 'mcp';
+/** The scope that lets a connection make changes (OCT-314). */
+export const MCP_WRITE_SCOPE = 'mcp:write';
 export const AUTHORIZATION_REQUEST_TTL_SECONDS = 600;
 export const AUTHORIZATION_CODE_TTL_SECONDS = 60;
 export const ACCESS_TOKEN_TTL_SECONDS = 3600;
@@ -95,6 +104,10 @@ interface AuthorizationCodeRecord extends Grant {
 
 interface AccessTokenRecord extends Grant {
   expiresAt: number;
+  /** Milliseconds since the epoch. Absent on tokens issued before OCT-305. */
+  issuedAtMs?: number;
+  /** Absent means `[MCP_SCOPE]`. */
+  scopes?: string[];
 }
 
 export interface McpAuthenticatedIdentity {
@@ -303,7 +316,8 @@ export class McpOAuthService {
       );
 
     const token = `${MCP_TOKEN_PREFIX}${random()}`;
-    const expiresAt = Math.floor(Date.now() / 1000) + ACCESS_TOKEN_TTL_SECONDS;
+    const issuedAtMs = Date.now();
+    const expiresAt = Math.floor(issuedAtMs / 1000) + ACCESS_TOKEN_TTL_SECONDS;
     const stored: AccessTokenRecord = {
       clientId: record.clientId,
       userId: record.userId,
@@ -311,8 +325,18 @@ export class McpOAuthService {
       persona: record.persona,
       resource: record.resource,
       expiresAt,
+      issuedAtMs,
     };
-    await this.redis.set(this.key('token', hash(token)), JSON.stringify(stored), 'EX', ACCESS_TOKEN_TTL_SECONDS);
+    const tokenHash = hash(token);
+    const userKey = this.userKey(record.userId);
+    // The user's index of live connections (OCT-305): the token's hash, scored by its expiry. The
+    // set lives as long as its newest token.
+    await this.redis
+      .multi()
+      .set(this.key('token', tokenHash), JSON.stringify(stored), 'EX', ACCESS_TOKEN_TTL_SECONDS)
+      .zadd(userKey, expiresAt, tokenHash)
+      .expire(userKey, ACCESS_TOKEN_TTL_SECONDS)
+      .exec();
     return { access_token: token, token_type: 'Bearer', expires_in: ACCESS_TOKEN_TTL_SECONDS, scope: MCP_SCOPE };
   }
 
@@ -341,8 +365,103 @@ export class McpOAuthService {
   /** RFC 7009: always succeeds, whether or not the token existed. */
   async revoke(body: unknown) {
     const token = asString((body as Record<string, unknown> | undefined)?.token);
-    if (token?.startsWith(MCP_TOKEN_PREFIX)) await this.redis.del(this.key('token', hash(token)));
+    if (token?.startsWith(MCP_TOKEN_PREFIX)) await this.dropToken(hash(token));
     return {};
+  }
+
+  /**
+   * The MCP hosts signed in as this user (OCT-305), newest sign-in first, optionally of one
+   * organization. A connection whose user lost the membership or persona is ended here too, as
+   * `authenticate` would on its next use. Dashboard assistant tokens are Core's own, for one turn,
+   * and are never listed.
+   */
+  async listConnections(userId: string, organizationId?: string): Promise<McpConnectionList> {
+    const live = await this.liveTokens(userId);
+    const memberships = live.length ? await this.users.memberships(userId) : [];
+    const rows: Array<{ signedInMs: number; item: McpConnection }> = [];
+    for (const { tokenHash, record } of live) {
+      const organization = memberships.find(
+        (candidate) => candidate.organizationId === record.organizationId && candidate.persona === record.persona,
+      );
+      if (!organization) {
+        await this.dropToken(tokenHash, userId);
+        continue;
+      }
+      if (organizationId !== undefined && record.organizationId !== organizationId) continue;
+      // A token from before OCT-305 has no sign-in time: its expiry minus the token lifetime.
+      const signedInMs = record.issuedAtMs ?? (record.expiresAt - ACCESS_TOKEN_TTL_SECONDS) * 1000;
+      rows.push({
+        signedInMs,
+        item: {
+          id: this.connectionId(tokenHash),
+          clientName: this.clientName(record.clientId),
+          organization: { id: organization.organizationId, name: organization.name },
+          persona: record.persona,
+          canMakeChanges: (record.scopes ?? [MCP_SCOPE]).includes(MCP_WRITE_SCOPE),
+          signedInAt: new Date(signedInMs).toISOString(),
+          expiresAt: new Date(record.expiresAt * 1000).toISOString(),
+        },
+      });
+    }
+    rows.sort((a, b) => b.signedInMs - a.signedInMs);
+    return { items: rows.map((row) => row.item) };
+  }
+
+  /** Signs out one of the user's connections. Another user's id, or an ended one, is a 404. */
+  async signOutConnection(userId: string, connectionId: string): Promise<void> {
+    const match = (await this.liveTokens(userId)).find(({ tokenHash }) =>
+      safeEqual(this.connectionId(tokenHash), connectionId),
+    );
+    if (!match) throw new NotFoundException('No such MCP connection. It may have ended already.');
+    await this.dropToken(match.tokenHash, userId);
+  }
+
+  /** Signs out every connection of the user; the hosts must sign in again. */
+  async signOutAllConnections(userId: string): Promise<McpConnectionsSignedOut> {
+    const live = await this.liveTokens(userId);
+    for (const { tokenHash } of live) await this.dropToken(tokenHash, userId);
+    await this.redis.del(this.userKey(userId));
+    return { signedOut: live.length };
+  }
+
+  /**
+   * The user's indexed tokens that still exist and haven't expired. Prunes the index of the rest:
+   * expired ones by score, revoked or vanished ones by their missing token key.
+   */
+  private async liveTokens(userId: string): Promise<Array<{ tokenHash: string; record: AccessTokenRecord }>> {
+    const userKey = this.userKey(userId);
+    const now = Math.floor(Date.now() / 1000);
+    await this.redis.zremrangebyscore(userKey, '-inf', String(now));
+    const hashes = await this.redis.zrange(userKey, '0', '-1');
+    if (hashes.length === 0) return [];
+    const raws = await this.redis.mget(hashes.map((tokenHash) => this.key('token', tokenHash)));
+    const live: Array<{ tokenHash: string; record: AccessTokenRecord }> = [];
+    const gone: string[] = [];
+    hashes.forEach((tokenHash, index) => {
+      const raw = raws[index];
+      const record = raw ? (JSON.parse(raw) as AccessTokenRecord) : null;
+      if (record && record.userId === userId && record.expiresAt > now) live.push({ tokenHash, record });
+      else gone.push(tokenHash);
+    });
+    if (gone.length) await this.redis.zrem(userKey, ...gone);
+    return live;
+  }
+
+  /** Ends a token: deletes it and removes it from its user's index. */
+  private async dropToken(tokenHash: string, userId?: string): Promise<void> {
+    const raw = await this.redis.getdel(this.key('token', tokenHash));
+    const owner = userId ?? (raw ? (JSON.parse(raw) as AccessTokenRecord).userId : undefined);
+    if (owner) await this.redis.zrem(this.userKey(owner), tokenHash);
+  }
+
+  /** An opaque id for a connection: never the token's hash, which is its Redis key. */
+  private connectionId(tokenHash: string) {
+    return createHmac('sha256', this.signingKey()).update(`mcp-connection:${tokenHash}`).digest('base64url');
+  }
+
+  /** The name the host registered with; a generic one if the client id no longer verifies. */
+  private clientName(clientId: string) {
+    return this.client(clientId)?.clientName ?? 'MCP client';
   }
 
   /**
@@ -361,7 +480,7 @@ export class McpOAuthService {
         )
       : undefined;
     if (!user || !organization) {
-      await this.redis.del(this.key('token', hash(token)));
+      await this.dropToken(hash(token), record.userId);
       throw new UnauthorizedException('Your access to this organization changed. Sign in again.');
     }
     return {
@@ -379,7 +498,7 @@ export class McpOAuthService {
       token: {
         active: true,
         clientId: record.clientId,
-        scopes: [MCP_SCOPE],
+        scopes: record.scopes ?? [MCP_SCOPE],
         userId: user.id,
         organizationId: record.organizationId,
         persona: record.persona,
@@ -440,6 +559,11 @@ export class McpOAuthService {
 
   private key(kind: 'request' | 'code' | 'token', id: string) {
     return `mcp-oauth:${kind}:${id}`;
+  }
+
+  /** A user's live connections (OCT-305): token hashes scored by their expiry. */
+  private userKey(userId: string) {
+    return `mcp-oauth:user:${userId}`;
   }
 
   private issuer() {

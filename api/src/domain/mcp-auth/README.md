@@ -28,6 +28,22 @@ membership or a changed persona drops the token (401). The route's own membershi
 still run. `GET /v1/console/mcp/token` tells the MCP server what a token is bound to; `GET
 /v1/console/me` with a token lists only the bound organization.
 
+## Connected apps (OCT-305)
+
+Each token from `POST /oauth/token` is also indexed under its user (`mcp-oauth:user:<userId>`, a sorted
+set of token hashes scored by expiry), so a user sees and ends their own connections with the Google
+console sign-in:
+
+- `GET /v1/console/mcp/connections` (`?organizationId=` for one organization): host name,
+  organization, persona, whether it can make changes, sign-in time and expiry, newest first. Each has
+  an opaque id, an HMAC of the token hash; never the token or its hash.
+- `DELETE /v1/console/mcp/connections/:connectionId` signs one out (`{ signedOut: 1 }`; 404 for an ended one or
+  another user's); `DELETE /v1/console/mcp/connections` signs out all of the user's (`{ signedOut }`).
+
+The index drops a token on revoke, on membership loss, on expiry and on sign-out. An MCP token can't
+reach these routes. Dashboard assistant tokens are not indexed: Core revokes them after each turn.
+Tokens issued before OCT-305 aren't listed; they expire within the hour.
+
 ## Configuration
 
 `MCP_OAUTH_ISSUER_URL` (Core's public origin, no path) and `MCP_OAUTH_SIGNING_KEY` (32-byte base64);
@@ -37,6 +53,5 @@ add that origin to the authorized JavaScript origins of the `CONSOLE_GOOGLE_CLIE
 ## Known gaps
 
 - No refresh tokens; tokens last one hour.
-- No per-user audit trail of tool calls yet (OCT-296).
 - One persona's tool set for everyone; persona-based tool sets are OCT-294.
 - A lost Redis signs everyone out; registered clients survive (they are stateless).
