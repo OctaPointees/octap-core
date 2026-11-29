@@ -115,3 +115,9 @@ variable "sepay_api_base_url" {
   type        = string
   default     = ""
 }
+
+variable "db_tunnel_enabled" {
+  description = "Runs the SSM tunnel host to reach Postgres from a laptop (db-tunnel.tf). About $10 a month while on, off the free plan."
+  type        = bool
+  default     = false
+}

@@ -56,3 +56,17 @@ output "plan_role_arn" {
 output "deployed_image_tag" {
   value = aws_ssm_parameter.image_tag.insecure_value
 }
+
+output "db_tunnel_instance_id" {
+  description = "The SSM tunnel host to Postgres, when db_tunnel_enabled (infra/README.md)."
+  value       = one(aws_instance.db_tunnel[*].id)
+}
+
+output "db_tunnel_command" {
+  description = "Opens localhost:15432 to Postgres. Needs the AWS Session Manager plugin."
+  value = var.db_tunnel_enabled ? join(" ", [
+    "aws ssm start-session --region ${var.region} --target ${aws_instance.db_tunnel[0].id}",
+    "--document-name AWS-StartPortForwardingSessionToRemoteHost",
+    "--parameters host=${aws_db_instance.postgres.address},portNumber=5432,localPortNumber=15432",
+  ]) : null
+}

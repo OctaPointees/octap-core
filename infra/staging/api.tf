@@ -134,7 +134,7 @@ resource "aws_lb_listener" "https" {
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = aws_acm_certificate_validation.api.certificate_arn
-  # api.octap.biz today; OCT-307 adds a host rule for mcp.octap.biz.
+  # api.octap.biz by default; mcp.octap.biz has its own certificate and host rule (mcp.tf).
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.api.arn
@@ -179,6 +179,11 @@ resource "aws_ecs_task_definition" "api" {
       { name = "SUI_NETWORK", value = "testnet" },
       { name = "REDIS_URL", value = "rediss://${aws_elasticache_replication_group.redis.primary_endpoint_address}:6379" },
       { name = "CONSOLE_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
+      # MCP sign-in (OCT-307): Core is the OAuth issuer the MCP server sends hosts to. It also needs
+      # MCP_OAUTH_SIGNING_KEY in api_feature_secrets; until then, sign-in answers 503.
+      { name = "MCP_OAUTH_ISSUER_URL", value = "https://${local.api_domain}" },
+      # The MCP server the dashboard assistant's model calls (mcp.tf).
+      { name = "OCTAP_MCP_PUBLIC_URL", value = local.mcp_public_url },
       ],
       # License payments (OCT-330): the account orders are paid into. Left out until it is set, so
       # the feature answers 503 instead of a QR to nowhere.
