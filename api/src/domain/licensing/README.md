@@ -198,7 +198,39 @@ are processed at the same time. A failure inside it is undone (a savepoint) and 
 `UNMATCHED` (`PROCESSING_ERROR`), so it doesn't hold up the ones behind it. `payment_transfers` is
 platform data: RLS on with no policy, read and written as the connection owner.
 
+## Reconciliation and resolution (OCT-330, part 3)
+
+**Reconciliation.** A webhook can fail to arrive (SePay down, Core deploying). `SepayReconcileWorker`
+(worker, at start and every `SEPAY_RECONCILE_INTERVAL_MS`, 24 h) asks SePay's API v2
+(`GET {SEPAY_API_BASE_URL}/transactions`, `SepayApiClient` in `infra/clients/sepay`) for the money
+that came in over the last 72 hours, bar the last 30 minutes (left to their webhook), whose content
+holds `OCTAP`, oldest first, every page. Pages are 400 ms apart (SePay allows 3 requests a second)
+and a 429 waits its `Retry-After`. Each one Core lacks is recorded `RECONCILE`, `RECEIVED`, and the
+transfer worker matches it like a webhook's. Nothing is kept between passes: reading a window again
+records nothing new, and a day missed is caught by the next pass. Without `SEPAY_API_TOKEN` it is
+off (logged at start); a Test mode token needs `SEPAY_API_BASE_URL=https://userapi-sandbox.sepay.vn/v2`.
+
+**One transfer, two ids.** The webhook names a transfer with a number (`sepay_id`), the API with a
+UUID (`sepay_transaction_id`); either may be missing, never both. Recording either way first looks
+for the same transfer, by the id or by the bank's reference with the account, amount and direction
+(without a reference: the time, amount and code), and adds the id it lacked instead of a second row.
+A duplicate that slipped through anyway can't pay an order twice: processing pays a PENDING order only.
+
+**The System Admin's resolution.** `/v1/platform/payment-transfers` (System Admin only):
+
+| Route | Does |
+| --- | --- |
+| `GET` `?status=&cursor=&limit=` | Transfers newest first; `status` defaults to `UNMATCHED`, `ALL` for every one |
+| `GET /:transferId` | One transfer, SePay's payload (`raw`) and every action on it |
+| `POST /:transferId/pay` `{ orderId?, reason }` | An `UNMATCHED` transfer pays an order as if it had matched: `orderId` (a wrong code), or the order it was matched to (late, or short and accepted). The order must be `PENDING`; 409 when paid or canceled. Same license and `license.*` event as a match; the transfer keeps its `reason` |
+| `POST /:transferId/refund` `{ amountVnd, reason, bankReference? }` | Records money sent back outside OctaP (SePay can't refund): at most what is left of an `UNMATCHED` transfer (all of it makes it `REFUNDED`), or of a `MATCHED` one's `overpaid_vnd`. `refunded_vnd` adds up |
+| `POST /:transferId/ignore` `{ reason }` | Sets an `UNMATCHED` transfer aside as not OctaP's: `IGNORED` |
+
+Every action needs a reason, is recorded in `payment_transfer_actions` (inserted only, with the
+System Admin and what they did), and, when the transfer has an organization, in its `audit_log`
+(`payment_transfer.paid`, `.refunded`, `.ignored`): `audit_log` can't hold a transfer with no
+organization. `pay` locks the transfer, then the organization, then the order, the worker's order.
+
 ## Not yet
 
-Daily reconciliation against SePay's API and the System Admin's resolution of unmatched transfers
-(OCT-330 part 3); the console screens (OCT-331/332).
+The console screens (OCT-331/332). Refunds are made by hand at the bank and only recorded here.

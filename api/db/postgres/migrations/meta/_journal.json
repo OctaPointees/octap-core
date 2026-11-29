@@ -344,6 +344,13 @@
       "when": 1795967252486,
       "tag": "0048_payment_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795971808309,
+      "tag": "0049_payment_transfer_resolution",
+      "breakpoints": true
     }
   ]
 }

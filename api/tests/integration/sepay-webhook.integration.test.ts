@@ -22,6 +22,7 @@ describe('SePay webhook and transfer matching (OCT-330, part 2)', () => {
   const work = () => new PaymentTransferWorker(repo()).pollOnce();
 
   /** A transfer as SePay sends it; `code` is what SePay extracted from `content`. */
+  // Each transfer has its own bank reference, as at a bank: Part 3 tells transfers apart by it.
   const transfer = (overrides: Record<string, unknown> = {}) => ({
     id: (nextId += 1),
     gateway: 'MBBank',
@@ -33,7 +34,7 @@ describe('SePay webhook and transfer matching (OCT-330, part 2)', () => {
     transferType: 'in',
     transferAmount: 2_970_000,
     accumulated: 0,
-    referenceCode: 'FT24000001',
+    referenceCode: `FT${nextId}`,
     description: '',
     ...overrides,
   });

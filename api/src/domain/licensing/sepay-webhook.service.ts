@@ -25,7 +25,7 @@ export class SepayWebhookService {
 
   /** Records the transfer once; a resent one is already there and changes nothing. */
   async receive(transfer: SepayTransfer, raw: Record<string, unknown>): Promise<{ success: true }> {
-    const recorded = await this.transfers.record(transfer, raw, 'WEBHOOK');
+    const recorded = await this.transfers.record(transfer, raw);
     if (!recorded) this.logger.log(`SePay transfer ${transfer.id} was already recorded`);
     return { success: true };
   }

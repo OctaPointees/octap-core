@@ -193,12 +193,15 @@ export const paymentTransferStatusEnum = pgEnum('payment_transfer_status', [
   'MATCHED',
   'UNMATCHED',
   'IGNORED',
+  'REFUNDED',
 ]);
 export const paymentTransferSourceEnum = pgEnum('payment_transfer_source', ['WEBHOOK', 'RECONCILE']);
 
 /**
- * PAYMENT TRANSFER: a bank transfer SePay reported (OCT-330 part 2). Recorded as it came, once per
- * SePay `id`, then processed by `PaymentTransferWorker`: RECEIVED is the queue. Platform data, not
+ * PAYMENT TRANSFER: a bank transfer SePay reported (OCT-330), by webhook (part 2) or found by the
+ * daily reconciliation (part 3). Recorded once, then processed by `PaymentTransferWorker`: RECEIVED
+ * is the queue. The webhook and SePay's API name a transfer with different ids (a number, a UUID),
+ * so either may be missing; the bank's reference tells a transfer recorded both ways. Platform data, not
  * a tenant's (a transfer with a wrong code belongs to no organization): RLS on, no policy, read and
  * written as the connection owner only.
  */
@@ -206,8 +209,10 @@ export const paymentTransfers = pgTable(
   'payment_transfers',
   {
     id: uuid('id').defaultRandom().primaryKey(),
-    /** SePay's transaction id: the same on every retry, so a resent webhook is recorded once. */
-    sepayId: bigint('sepay_id', { mode: 'number' }).notNull(),
+    /** SePay's webhook id: the same on every retry, so a resent webhook is recorded once. */
+    sepayId: bigint('sepay_id', { mode: 'number' }),
+    /** SePay's API id (a UUID), for a transfer the reconciliation found. */
+    sepayTransactionId: text('sepay_transaction_id'),
     source: paymentTransferSourceEnum('source').notNull(),
     gateway: text('gateway').notNull(),
     accountNumber: text('account_number').notNull(),
@@ -225,14 +230,46 @@ export const paymentTransfers = pgTable(
     organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'set null' }),
     orderId: uuid('order_id').references(() => licenseOrders.id, { onDelete: 'set null' }),
     overpaidVnd: bigint('overpaid_vnd', { mode: 'number' }).default(0).notNull(),
+    /** What a System Admin recorded as sent back (part 3). */
+    refundedVnd: bigint('refunded_vnd', { mode: 'number' }).default(0).notNull(),
     receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
     processedAt: timestamp('processed_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('payment_transfers_sepay_id_idx').on(t.sepayId),
+    uniqueIndex('payment_transfers_sepay_transaction_id_idx').on(t.sepayTransactionId),
+    // The same transfer from the webhook and from reconciliation: the bank's reference.
+    index('payment_transfers_reference_idx').on(t.accountNumber, t.referenceCode),
+    check('payment_transfers_has_sepay_id', sql`${t.sepayId} is not null or ${t.sepayTransactionId} is not null`),
+    check('payment_transfers_refund_not_negative', sql`${t.refundedVnd} >= 0`),
     index('payment_transfers_received_idx')
       .on(t.receivedAt)
       .where(sql`${t.status} = 'RECEIVED'`),
     index('payment_transfers_order_idx').on(t.orderId),
   ],
+).enableRLS();
+
+export const paymentTransferActionEnum = pgEnum('payment_transfer_action', ['PAY', 'REFUND', 'IGNORE']);
+
+/**
+ * PAYMENT TRANSFER ACTION: what a System Admin did to a transfer (OCT-330 part 3), with the reason
+ * they gave. Only ever inserted, so it is the record of every decision, also for a transfer with no
+ * organization (which `audit_log` can't hold). Platform data like `payment_transfers`.
+ */
+export const paymentTransferActions = pgTable(
+  'payment_transfer_actions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    transferId: uuid('transfer_id')
+      .notNull()
+      .references(() => paymentTransfers.id, { onDelete: 'cascade' }),
+    action: paymentTransferActionEnum('action').notNull(),
+    reason: text('reason').notNull(),
+    amountVnd: bigint('amount_vnd', { mode: 'number' }),
+    orderId: uuid('order_id').references(() => licenseOrders.id, { onDelete: 'set null' }),
+    bankReference: text('bank_reference'),
+    actorId: uuid('actor_id').references(() => systemUsers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('payment_transfer_actions_transfer_idx').on(t.transferId, t.createdAt)],
 ).enableRLS();

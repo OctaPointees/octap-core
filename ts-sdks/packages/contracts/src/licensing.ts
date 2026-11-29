@@ -266,10 +266,14 @@ export interface LicenseOrderDto {
 }
 
 /**
- * A bank transfer SePay reported (OCT-330 part 2): `RECEIVED` until the worker processes it, then
- * `MATCHED` (it paid an order), `UNMATCHED` (a System Admin decides) or `IGNORED` (money going out).
+ * A bank transfer SePay reported (OCT-330): `RECEIVED` until the worker processes it, then `MATCHED`
+ * (it paid an order, by itself or by a System Admin's `pay`), `UNMATCHED` (a System Admin decides),
+ * `IGNORED` (money going out, or set aside by a System Admin) or `REFUNDED` (sent back in full).
  */
-export type PaymentTransferStatus = 'RECEIVED' | 'MATCHED' | 'UNMATCHED' | 'IGNORED';
+export type PaymentTransferStatus = 'RECEIVED' | 'MATCHED' | 'UNMATCHED' | 'IGNORED' | 'REFUNDED';
+
+/** How Core learned of a transfer: SePay's webhook, or the daily reconciliation with SePay's API. */
+export type PaymentTransferSource = 'WEBHOOK' | 'RECONCILE';
 
 /** Why a transfer was not matched to an order. */
 export type PaymentUnmatchedReason =
@@ -319,4 +323,103 @@ export interface LicensePaymentNeedsAttentionEventData {
   reason: Exclude<PaymentUnmatchedReason, 'NO_CODE' | 'UNKNOWN_CODE' | 'PROCESSING_ERROR'>;
   receivedVnd: number;
   expectedVnd: number;
+}
+
+/** What a System Admin did to a transfer (OCT-330 part 3). */
+export type PaymentTransferAction = 'PAY' | 'REFUND' | 'IGNORE';
+
+/** One System Admin action on a transfer, as recorded: never edited or removed. */
+export interface PaymentTransferActionDto {
+  id: string;
+  action: PaymentTransferAction;
+  reason: string;
+  /** `REFUND`: the amount sent back. */
+  amountVnd: number | null;
+  /** `PAY`: the order it paid. */
+  orderId: string | null;
+  /** `REFUND`: the bank's reference of the transfer back, when given. */
+  bankReference: string | null;
+  /** The System Admin, a console user id. */
+  actorId: string | null;
+  createdAt: string;
+}
+
+/** A transfer, for the System Admin (`GET /v1/platform/payment-transfers`). */
+export interface PaymentTransferDto {
+  id: string;
+  source: PaymentTransferSource;
+  /** SePay's id from the webhook; null for one found by reconciliation only. */
+  sepayId: number | null;
+  /** SePay's API id (a UUID), for one found by reconciliation. */
+  sepayTransactionId: string | null;
+  gateway: string;
+  accountNumber: string;
+  transferType: 'in' | 'out';
+  amountVnd: number;
+  /** The `OCTAP` payment code found, or null. */
+  code: string | null;
+  content: string;
+  /** The bank's reference of the transfer. */
+  referenceCode: string | null;
+  /** When the money moved. */
+  transactionAt: string;
+  status: PaymentTransferStatus;
+  /** Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it. */
+  reason: string | null;
+  organizationId: string | null;
+  orderId: string | null;
+  /** What came in above the order's amount. */
+  overpaidVnd: number;
+  /** What was sent back, recorded by `refund`. */
+  refundedVnd: number;
+  receivedAt: string;
+  processedAt: string | null;
+}
+
+/** One transfer with SePay's payload as sent and every System Admin action on it. */
+export interface PaymentTransferDetailDto extends PaymentTransferDto {
+  raw: Record<string, unknown>;
+  actions: PaymentTransferActionDto[];
+}
+
+/**
+ * `GET /v1/platform/payment-transfers`: `status` defaults to `UNMATCHED`, the ones waiting for a
+ * System Admin; `ALL` lists every status. `limit` is 1 to 100, 50 by default.
+ */
+export interface PaymentTransferListQuery {
+  status?: PaymentTransferStatus | 'ALL';
+  cursor?: string;
+  limit?: number;
+}
+
+/** Newest first; pass `nextCursor` back as `cursor` for the next page. */
+export interface PaymentTransferPage {
+  items: PaymentTransferDto[];
+  nextCursor: string | null;
+}
+
+/**
+ * `POST /v1/platform/payment-transfers/:id/pay`: pays an order with an `UNMATCHED` transfer, as if
+ * it had matched. `orderId` names another order (a wrong code in the content); without it, the
+ * order the transfer was matched to (past its 24 hours, or short and accepted anyway).
+ */
+export interface PayPaymentTransferRequest {
+  orderId?: string;
+  reason: string;
+}
+
+/**
+ * `POST /v1/platform/payment-transfers/:id/refund`: records money sent back outside OctaP (SePay
+ * can't refund a bank transfer). At most what is left of an `UNMATCHED` transfer, or of what a
+ * `MATCHED` one paid above its order.
+ */
+export interface RefundPaymentTransferRequest {
+  amountVnd: number;
+  reason: string;
+  bankReference?: string;
+}
+
+/** `POST /v1/platform/payment-transfers/:id/ignore`: sets an `UNMATCHED` transfer aside as not OctaP's. */
+export interface IgnorePaymentTransferRequest {
+  reason: string;
 }

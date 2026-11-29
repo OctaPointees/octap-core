@@ -25,6 +25,7 @@ import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController
 import type { MembersController } from '../rest/members.controller.js';
 import type { OrganizationResolutionController, PlatformOrganizationsController } from '../rest/organizations.controller.js';
 import type { PlatformObservabilityController } from '../rest/platform-observability.controller.js';
+import type { PlatformPaymentTransfersController } from '../rest/platform-payment-transfers.controller.js';
 import type { RewardsController } from '../rest/rewards.controller.js';
 import type { SepayWebhookController } from '../rest/sepay-webhook.controller.js';
 import type { VoucherBatchesController } from '../rest/voucher-batches.controller.js';
@@ -259,6 +260,15 @@ export type PlatformObservabilityController_requestLogErrors_Query = Parameters<
 export type PlatformObservabilityController_requestLogTail_Response = Awaited<ReturnType<PlatformObservabilityController['requestLogTail']>>;
 export type PlatformObservabilityController_requestLogTail_Query = Parameters<PlatformObservabilityController['requestLogTail']>[1];
 export type PlatformObservabilityController_requestLog_Response = Awaited<ReturnType<PlatformObservabilityController['requestLog']>>;
+export type PlatformPaymentTransfersController_list_Response = Awaited<ReturnType<PlatformPaymentTransfersController['list']>>;
+export type PlatformPaymentTransfersController_list_Query = Parameters<PlatformPaymentTransfersController['list']>[0];
+export type PlatformPaymentTransfersController_get_Response = Awaited<ReturnType<PlatformPaymentTransfersController['get']>>;
+export type PlatformPaymentTransfersController_pay_Response = Awaited<ReturnType<PlatformPaymentTransfersController['pay']>>;
+export type PlatformPaymentTransfersController_pay_Body = Parameters<PlatformPaymentTransfersController['pay']>[2];
+export type PlatformPaymentTransfersController_refund_Response = Awaited<ReturnType<PlatformPaymentTransfersController['refund']>>;
+export type PlatformPaymentTransfersController_refund_Body = Parameters<PlatformPaymentTransfersController['refund']>[2];
+export type PlatformPaymentTransfersController_ignore_Response = Awaited<ReturnType<PlatformPaymentTransfersController['ignore']>>;
+export type PlatformPaymentTransfersController_ignore_Body = Parameters<PlatformPaymentTransfersController['ignore']>[2];
 export type RewardsController_getRefundPolicy_Response = Awaited<ReturnType<RewardsController['getRefundPolicy']>>;
 export type RewardsController_getRefundPolicyHistory_Response = Awaited<ReturnType<RewardsController['getRefundPolicyHistory']>>;
 export type RewardsController_getRefundPolicyHistory_Query = { "limit"?: Parameters<RewardsController['getRefundPolicyHistory']>[1]; "beforeVersion"?: Parameters<RewardsController['getRefundPolicyHistory']>[2] };

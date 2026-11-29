@@ -126,6 +126,11 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'EVIDENCE_PERIOD_MS', kind: positive, readBy: WORKER },
   { name: 'EVIDENCE_SEAL_DELAY_MS', kind: { type: 'int', min: 0 }, readBy: WORKER },
   { name: 'EVIDENCE_SEAL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  // SePay's API, for the daily reconciliation of license payments (OCT-330 part 3). Without the token,
+  // reconciliation is off and the rest of the worker runs.
+  { name: 'SEPAY_API_TOKEN', kind: text, readBy: WORKER },
+  { name: 'SEPAY_API_BASE_URL', kind: { type: 'url', protocols: ['https:', 'http:'] }, readBy: WORKER },
+  { name: 'SEPAY_RECONCILE_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'WALRUS_CONSOLE_NETWORK', kind: { type: 'enum', values: ['mainnet', 'testnet'] }, readBy: WORKER },
   { name: 'WALRUS_CONSOLE_API_KEY', kind: text, readBy: WORKER },
   { name: 'WALRUS_CONSOLE_BUCKET_ID', kind: text, readBy: WORKER },

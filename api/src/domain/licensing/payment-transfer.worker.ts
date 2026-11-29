@@ -1,5 +1,5 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import { PaymentTransfersRepository } from '#infra/db/repositories/payment-transfers.repository.js';
+import { PaymentTransfersRepository, transferLabel } from '#infra/db/repositories/payment-transfers.repository.js';
 
 const POLL_INTERVAL_MS = Number(process.env.PAYMENT_TRANSFER_POLL_INTERVAL_MS ?? 5_000);
 /** Transfers one pass handles at most, so a backlog is worked through over a few passes. */
@@ -40,7 +40,7 @@ export class PaymentTransferWorker implements OnModuleInit, OnModuleDestroy {
         if (!transfer) break;
         processed += 1;
         this.logger.log(
-          `SePay transfer ${transfer.sepayId}: ${transfer.status}${transfer.reason ? ` (${transfer.reason})` : ''}`,
+          `SePay transfer ${transferLabel(transfer)}: ${transfer.status}${transfer.reason ? ` (${transfer.reason})` : ''}`,
         );
       }
     } catch (error) {

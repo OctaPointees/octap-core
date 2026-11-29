@@ -5160,6 +5160,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "PaymentTransferAction": {
+    "description": "What a System Admin did to a transfer (OCT-330 part 3).",
+    "enum": [
+      "IGNORE",
+      "PAY",
+      "REFUND"
+    ],
+    "type": "string"
+  },
+  "PaymentTransferSource": {
+    "description": "How Core learned of a transfer: SePay's webhook, or the daily reconciliation with SePay's API.",
+    "enum": [
+      "RECONCILE",
+      "WEBHOOK"
+    ],
+    "type": "string"
+  },
+  "PaymentTransferStatus": {
+    "description": "A bank transfer SePay reported (OCT-330): `RECEIVED` until the worker processes it, then `MATCHED`\n(it paid an order, by itself or by a System Admin's `pay`), `UNMATCHED` (a System Admin decides),\n`IGNORED` (money going out, or set aside by a System Admin) or `REFUNDED` (sent back in full).",
+    "enum": [
+      "IGNORED",
+      "MATCHED",
+      "RECEIVED",
+      "REFUNDED",
+      "UNMATCHED"
+    ],
+    "type": "string"
+  },
   "PlatformChangeRequestsController_approve_Body": {
     "type": "object",
     "properties": {
@@ -7075,6 +7103,637 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "id"
       ]
     }
+  },
+  "PlatformPaymentTransfersController_get_Response": {
+    "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
+    "type": "object",
+    "properties": {
+      "raw": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferActionDto"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "actions",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "raw",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
+  },
+  "PlatformPaymentTransfersController_ignore_Body": {
+    "description": "`POST /v1/platform/payment-transfers/:id/ignore`: sets an `UNMATCHED` transfer aside as not OctaP's.",
+    "type": "object",
+    "properties": {
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformPaymentTransfersController_ignore_Response": {
+    "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
+    "type": "object",
+    "properties": {
+      "raw": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferActionDto"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "actions",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "raw",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
+  },
+  "PlatformPaymentTransfersController_list_Query": {
+    "description": "`GET /v1/platform/payment-transfers`: `status` defaults to `UNMATCHED`, the ones waiting for a\nSystem Admin; `ALL` lists every status. `limit` is 1 to 100, 50 by default.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "enum": [
+          "ALL",
+          "IGNORED",
+          "MATCHED",
+          "RECEIVED",
+          "REFUNDED",
+          "UNMATCHED"
+        ],
+        "type": "string"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "number"
+      }
+    }
+  },
+  "PlatformPaymentTransfersController_list_Response": {
+    "description": "Newest first; pass `nextCursor` back as `cursor` for the next page.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferDto"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "PlatformPaymentTransfersController_pay_Body": {
+    "description": "`POST /v1/platform/payment-transfers/:id/pay`: pays an order with an `UNMATCHED` transfer, as if\nit had matched. `orderId` names another order (a wrong code in the content); without it, the\norder the transfer was matched to (past its 24 hours, or short and accepted anyway).",
+    "type": "object",
+    "properties": {
+      "orderId": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformPaymentTransfersController_pay_Response": {
+    "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
+    "type": "object",
+    "properties": {
+      "raw": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferActionDto"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "actions",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "raw",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
+  },
+  "PlatformPaymentTransfersController_refund_Body": {
+    "description": "`POST /v1/platform/payment-transfers/:id/refund`: records money sent back outside OctaP (SePay\ncan't refund a bank transfer). At most what is left of an `UNMATCHED` transfer, or of what a\n`MATCHED` one paid above its order.",
+    "type": "object",
+    "properties": {
+      "amountVnd": {
+        "type": "number"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "bankReference": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "amountVnd",
+      "reason"
+    ]
+  },
+  "PlatformPaymentTransfersController_refund_Response": {
+    "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
+    "type": "object",
+    "properties": {
+      "raw": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferActionDto"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "actions",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "raw",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
   },
   "Record_string_unknown": {
     "type": "object"
@@ -9317,6 +9976,186 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "periodStart",
       "teamMembers",
       "transactionsMonthly"
+    ]
+  },
+  "PaymentTransferActionDto": {
+    "description": "One System Admin action on a transfer, as recorded: never edited or removed.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "action": {
+        "$ref": "#/components/schemas/PaymentTransferAction"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "amountVnd": {
+        "description": "`REFUND`: the amount sent back.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "orderId": {
+        "description": "`PAY`: the order it paid.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "bankReference": {
+        "description": "`REFUND`: the bank's reference of the transfer back, when given.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "actorId": {
+        "description": "The System Admin, a console user id.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "action",
+      "actorId",
+      "amountVnd",
+      "bankReference",
+      "createdAt",
+      "id",
+      "orderId",
+      "reason"
+    ]
+  },
+  "PaymentTransferDto": {
+    "description": "A transfer, for the System Admin (`GET /v1/platform/payment-transfers`).",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
     ]
   },
   "CreditBalanceSnapshot": {

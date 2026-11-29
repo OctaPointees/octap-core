@@ -50,6 +50,7 @@ import {
   PlatformOrganizationLicenseController,
 } from './licenses.controller.js';
 import { PostgresModule } from '#infra/db/postgres.module.js';
+import { PlatformPaymentTransfersController } from './platform-payment-transfers.controller.js';
 import { PlatformObservabilityController } from './platform-observability.controller.js';
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
 import { SepayWebhookController } from './sepay-webhook.controller.js';
@@ -71,6 +72,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     LicenseController,
     PlatformLicensePlansController,
     PlatformOrganizationLicenseController,
+    PlatformPaymentTransfersController,
     PlatformOrganizationsController,
     OrganizationResolutionController,
     ConsoleIssuanceBudgetController,

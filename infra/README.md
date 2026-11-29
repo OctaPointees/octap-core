@@ -54,7 +54,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
 3. **The other secrets** (`ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
-   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `SEPAY_WEBHOOK_SECRET`; what each one is: `.env.example`):
+   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`; what each one is: `.env.example`):
 
    ```sh
    aws secretsmanager put-secret-value --secret-id octap-staging/<NAME> --secret-string '<value>'
@@ -122,6 +122,18 @@ Terraform, DNS only: Cloudflare's proxy would cut a stream at 100 seconds.
    3. Apply. Until all three are set, only license orders and the webhook answer 503. Moving from
       Test mode to live later is the same three values, no code change. The transfer matching runs
       in the main worker and needs nothing else.
+   4. **Reconciliation, optional.** Once a day the main worker asks SePay's API for the money that
+      came in, to catch a transfer whose webhook never arrived. In SePay (the same mode), create an
+      API token (Company settings, API Access) and set it as the value of `SEPAY_API_TOKEN`. Then add
+      it to `worker_feature_secrets`, and in Test mode point the worker at the sandbox:
+
+      ```hcl
+      worker_feature_secrets = ["SEPAY_API_TOKEN"]
+      sepay_api_base_url     = "https://userapi-sandbox.sepay.vn/v2"
+      ```
+
+      Apply. Without the token only reconciliation is off; the worker logs it at start. For live,
+      use a live token and leave `sepay_api_base_url` empty.
 
 Check it: `curl https://api.octap.biz/health` returns 200. A deploy rolls the service out; a
 version that never turns healthy is rolled back by ECS.

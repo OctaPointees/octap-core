@@ -10,3 +10,7 @@ api_feature_secrets = []
 # them off. Set SEPAY_WEBHOOK_SECRET's value and add it to api_feature_secrets as well.
 sepay_bank_account = ""
 sepay_bank_code    = ""
+# Reconciliation with SePay's API (OCT-330): the main worker's optional secrets, only ones whose
+# value is set (e.g. ["SEPAY_API_TOKEN"]), and the sandbox while staging uses Test mode.
+worker_feature_secrets = []
+sepay_api_base_url     = ""

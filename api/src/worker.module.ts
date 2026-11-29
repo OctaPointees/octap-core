@@ -27,12 +27,15 @@ import { EvidenceSealProcessor } from './domain/audit/evidence-seal.processor.js
 import { WalrusConsoleModule } from './infra/clients/walrus/walrus-console.module.js';
 import { LicenseExpiryWorker } from './domain/licensing/license-expiry.worker.js';
 import { PaymentTransferWorker } from './domain/licensing/payment-transfer.worker.js';
+import { SepayReconcileWorker } from './domain/licensing/sepay-reconcile.worker.js';
+import { SepayModule } from './infra/clients/sepay/sepay.module.js';
 // Register <feature>.worker.ts / <feature>.processor.ts providers here, never in AppModule.
 // SuiModule and ProgramAdminModule are imported here only, not in infra/infrastructure.module.ts:
 // the internet-facing HTTP process (AppModule) has no reason to ever reach the issuer or program
 // admin signer (AWS KMS keys, or raw keys off mainnet; infra/clients/sui/signer.ts). ProgramsService lives here rather than in
 // domain/domain.module.ts for the same reason ChainSubmitProcessor does: that module reaches
 // AppModule too. WalrusConsoleModule (OCT-77) is here for the same reason: only the worker archives.
+// SepayModule (OCT-330) too: only the worker calls SePay's API, to reconcile.
 //
 // `WORKER_JOBS=org-setup` (OCT-321) loads only organization setup and the other program-admin
 // commands, so a deployment can run them in a worker of their own, the only one given the
@@ -64,6 +67,7 @@ const EVERYTHING_ELSE: Provider[] = [
   EvidenceSealProcessor,
   LicenseExpiryWorker,
   PaymentTransferWorker,
+  SepayReconcileWorker,
 ];
 
 @Module({})
@@ -71,7 +75,7 @@ export class WorkerModule {
   static forJobs(jobs: WorkerJobSet = 'all'): DynamicModule {
     return {
       module: WorkerModule,
-      imports: [DomainModule, InfrastructureModule, SuiModule, ProgramAdminModule, WalrusConsoleModule],
+      imports: [DomainModule, InfrastructureModule, SuiModule, ProgramAdminModule, WalrusConsoleModule, SepayModule],
       providers: jobs === 'org-setup' ? ORG_SETUP : [...ORG_SETUP, ...EVERYTHING_ELSE],
     };
   }

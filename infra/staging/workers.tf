@@ -21,10 +21,15 @@ data "aws_kms_alias" "program_admin" {
 locals {
   workers = {
     worker = {
-      environment = [
+      environment = concat([
         { name = "WORKER_JOBS", value = "all" },
         { name = "ORG_PROVISION_WORKER_ENABLED", value = "false" },
-      ]
+        ],
+        # License payment reconciliation (OCT-330): SePay's sandbox while staging uses Test mode.
+        var.sepay_api_base_url == "" ? [] : [{ name = "SEPAY_API_BASE_URL", value = var.sepay_api_base_url }],
+      )
+      # Optional secrets, only once their value is set (var.worker_feature_secrets).
+      secrets    = var.worker_feature_secrets
       sign       = [data.aws_kms_alias.issuer.target_key_arn]
       public_key = [data.aws_kms_alias.issuer.target_key_arn]
     }
@@ -34,7 +39,8 @@ locals {
         { name = "ORG_PROVISION_WORKER_ENABLED", value = "true" },
         { name = "SUI_PROGRAM_ADMIN_KMS_KEY_ID", value = data.aws_kms_alias.program_admin.target_key_arn },
       ]
-      sign = [data.aws_kms_alias.program_admin.target_key_arn]
+      secrets = []
+      sign    = [data.aws_kms_alias.program_admin.target_key_arn]
       public_key = [
         data.aws_kms_alias.program_admin.target_key_arn,
         data.aws_kms_alias.issuer.target_key_arn,
@@ -99,10 +105,14 @@ resource "aws_ecs_task_definition" "worker" {
       { name = "AWS_REGION", value = var.region },
       { name = "SUI_ISSUER_KMS_KEY_ID", value = data.aws_kms_alias.issuer.target_key_arn },
     ], each.value.environment)
-    secrets = [{
-      name      = "DATABASE_URL"
-      valueFrom = aws_secretsmanager_secret.core["DATABASE_URL"].arn
-    }]
+    # A task can't start while a secret it names has no value: DATABASE_URL always, the others once
+    # filled in.
+    secrets = [
+      for name in concat(["DATABASE_URL"], each.value.secrets) : {
+        name      = name
+        valueFrom = aws_secretsmanager_secret.core[name].arn
+      }
+    ]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
