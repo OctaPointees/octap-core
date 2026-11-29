@@ -62,12 +62,9 @@ export async function recordEvent<T extends WebhookEventType>(
  */
 export async function recordTestEvent(
   tx: DrizzleDb,
-  params: { organizationId: string; endpointId: string },
+  params: { organizationId: string; endpointId: string; message: string },
 ): Promise<{ eventId: string; deliveryId: string }> {
-  const data: WebhookEventData<'webhook.test'> = {
-    endpointId: params.endpointId,
-    message: 'Test event from the OctaP console. Nothing happened in your organization.',
-  };
+  const data: WebhookEventData<'webhook.test'> = { endpointId: params.endpointId, message: params.message };
   const [event] = await tx
     .insert(organizationEvents)
     .values({ organizationId: params.organizationId, type: 'webhook.test', payload: data })

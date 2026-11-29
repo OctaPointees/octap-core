@@ -365,6 +365,67 @@ describe('campaigns', () => {
       expect(archived.campaign).toMatchObject({ id: due, status: 'ENDED' });
       expect(archived.vouchers.map((v: { code: string }) => v.code)).toEqual(['IN-TIME']);
     });
+
+    it('takes none of its vouchers live once over, alone, in a batch or through approval, before any sweep', async () => {
+      const due = await live();
+      const vouchersPath = `/v1/console/organizations/${orgId}/vouchers`;
+      const draft = async (code: string) =>
+        (
+          await ctx
+            .http()
+            .post('/v1/rewards/vouchers')
+            .set(key)
+            .send({ ...voucher(code), status: 'DRAFT', campaignId: due })
+            .expect(201)
+        ).body.id as string;
+      const single = await draft('SINGLE');
+      const waiting = await draft('WAITING');
+      const late = await draft('LATE');
+      const batch = (
+        await ctx
+          .http()
+          .post('/v1/rewards/voucher-batches')
+          .set(key)
+          .send({ campaignId: due, items: [voucher('BATCH-A')] })
+          .expect(201)
+      ).body.batch.id as string;
+      await ctx
+        .http()
+        .patch(`/v1/console/organizations/${orgId}/settings`)
+        .set(as('owner'))
+        .send({ voucherApprovalRequired: true })
+        .expect(200);
+      await ctx.http().post(`${vouchersPath}/${waiting}/submit`).set(as('developer')).send({}).expect(201);
+      const approvalRequestId = (await ctx.http().get(`${vouchersPath}/${waiting}`).set(as('owner')).expect(200)).body
+        .approval.id;
+      await over(due);
+
+      const closed = /campaign is closed/;
+      expect(
+        (await ctx.http().patch(`/v1/rewards/vouchers/${single}`).set(key).send({ status: 'ACTIVE' }).expect(409)).body
+          .message,
+      ).toMatch(closed);
+      const run = (await ctx.http().post(`/v1/rewards/voucher-batches/${batch}/activate`).set(key).send({}).expect(201))
+        .body;
+      expect(run.vouchers).toEqual([
+        expect.objectContaining({ code: 'BATCH-A', outcome: 'failed', reason: expect.stringMatching(closed) }),
+      ]);
+      expect(
+        (
+          await ctx
+            .http()
+            .post(`${vouchersPath}/${waiting}/approve`)
+            .set(as('owner'))
+            .send({ approvalRequestId })
+            .expect(409)
+        ).body.message,
+      ).toMatch(closed);
+      await ctx.http().post(`${vouchersPath}/${late}/submit`).set(as('developer')).send({}).expect(409);
+
+      const rows = await ctx.db.select().from(schema.vouchers).where(eq(schema.vouchers.campaignId, due));
+      expect(rows.every((v) => v.publishStatus === 'NOT_PUBLISHED')).toBe(true);
+      expect(await statusOf(due)).toBe('ACTIVE');
+    });
   });
 
   describe('API key reads', () => {

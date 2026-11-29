@@ -106,6 +106,83 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
     await console_('stranger', '/transactions').expect(403);
   });
 
+  it('lists the organization’s and a member’s transactions between two dates, from included, to excluded', async () => {
+    const nov1 = await confirmedEarn(alice, 100, new Date('2026-11-01T00:00:00Z'));
+    const nov2 = await confirmedEarn(alice, 200, new Date('2026-11-02T00:00:00Z'));
+    const nov2bob = await confirmedEarn(bob, 300, new Date('2026-11-02T12:00:00Z'));
+    const nov3 = await confirmedEarn(alice, 400, new Date('2026-11-03T00:00:00Z'));
+    const ids = (body: { items: Array<{ id: string }> }) => body.items.map((item) => item.id);
+    const window = { from: '2026-11-02T00:00:00Z', to: '2026-11-03T00:00:00Z' };
+
+    // The organization's history, with an API key and in the console.
+    const org = (await ctx.http().get('/v1/credits/transactions').query(window).set(key).expect(200)).body;
+    expect(ids(org)).toEqual([nov2bob.id, nov2.id]);
+    expect(
+      ids((await console_('owner', `/transactions?from=${window.from}&to=${window.to}`).expect(200)).body),
+    ).toEqual([nov2bob.id, nov2.id]);
+    // An offset is honoured: 2026-11-02 07:00 in Vietnam is midnight UTC.
+    const offset = await ctx
+      .http()
+      .get('/v1/credits/transactions')
+      .query({ from: '2026-11-02T07:00:00+07:00', memberId: alice })
+      .set(key)
+      .expect(200);
+    expect(ids(offset.body)).toEqual([nov3.id, nov2.id]);
+
+    // A member's history: only `from`, only `to`, and paging inside the window.
+    const member = `/v1/credits/members/${alice}/transactions`;
+    expect(ids((await ctx.http().get(member).query({ from: window.from }).set(key).expect(200)).body)).toEqual([
+      nov3.id,
+      nov2.id,
+    ]);
+    expect(ids((await ctx.http().get(member).query({ to: window.from }).set(key).expect(200)).body)).toEqual([nov1.id]);
+    const first = (
+      await ctx
+        .http()
+        .get(member)
+        .query({ ...window, limit: '1' })
+        .set(key)
+        .expect(200)
+    ).body;
+    expect(ids(first)).toEqual([nov2.id]);
+    expect(first.nextCursor).toBeNull();
+    const wide = { from: '2026-11-01T00:00:00Z', to: '2026-11-04T00:00:00Z' };
+    const page = (
+      await ctx
+        .http()
+        .get(member)
+        .query({ ...wide, limit: '2' })
+        .set(key)
+        .expect(200)
+    ).body;
+    expect(ids(page)).toEqual([nov3.id, nov2.id]);
+    const rest = (
+      await ctx
+        .http()
+        .get(member)
+        .query({ ...wide, limit: '2', cursor: page.nextCursor })
+        .set(key)
+    ).body;
+    expect(ids(rest)).toEqual([nov1.id]);
+    expect(
+      ids(
+        (await console_('developer', `/members/${alice}/transactions?from=${window.from}&to=${window.to}`).expect(200))
+          .body,
+      ),
+    ).toEqual([nov2.id]);
+
+    // Bad windows are a 400, never an empty page.
+    for (const query of [
+      { from: '2026-11-02' },
+      { to: 'yesterday' },
+      { from: window.to, to: window.from },
+      { from: window.from, to: window.from },
+    ])
+      await ctx.http().get('/v1/credits/transactions').query(query).set(key).expect(400);
+    await ctx.http().get(member).query({ from: 'not-a-date' }).set(key).expect(400);
+    await console_('owner', `/members/${alice}/transactions?from=2026-11-02`).expect(400);
+  });
+
   it('keeps paging a status filter after the last row of a page changed status', async () => {
     const first = await confirmedEarn(alice, 100, new Date('2026-11-01T00:00:00Z'));
     const second = await confirmedEarn(bob, 200, new Date('2026-11-02T00:00:00Z'));

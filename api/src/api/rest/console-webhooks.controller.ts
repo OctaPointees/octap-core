@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { ConsoleWebhooksService } from '#domain/webhooks/console-webhooks.service.js';
+import { TestEventThrottledException } from '#domain/webhooks/webhook-endpoints.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
-import type { RegisterWebhookEndpointBodyDto } from '../dto/webhooks.dto.js';
+import type { RegisterWebhookEndpointBodyDto, SendWebhookTestEventBodyDto } from '../dto/webhooks.dto.js';
 
 /**
  * Owner or Business Developer reads, sends a test event and replays a delivery; only the Owner
@@ -62,15 +63,25 @@ export class ConsoleWebhooksController {
     return this.webhooks.rotateSecret(req.consoleIdentity.user.id, orgId, id);
   }
 
-  /** Sends a `webhook.test` event to this endpoint only, through the normal signed delivery. */
+  /**
+   * Sends a `webhook.test` event carrying `message` to this endpoint only, signed like any delivery
+   * and tried once. One per endpoint every 10 seconds: 429 with `Retry-After` otherwise.
+   */
   @Post('endpoints/:id/test')
   @Header('Cache-Control', 'no-store')
-  sendTestEvent(
+  async sendTestEvent(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: SendWebhookTestEventBodyDto,
+    @Res({ passthrough: true }) res: { setHeader(name: string, value: string): void },
   ) {
-    return this.webhooks.sendTestEvent(req.consoleIdentity.user.id, orgId, id);
+    try {
+      return await this.webhooks.sendTestEvent(req.consoleIdentity.user.id, orgId, id, body);
+    } catch (error) {
+      if (error instanceof TestEventThrottledException) res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      throw error;
+    }
   }
 
   @Get('deliveries')
