@@ -19,6 +19,7 @@ import {
 } from './insight-tools.js';
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
 import { MemberBindingError, namingToolCalls, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
+import { registerResources } from './resources.js';
 import { WRITE_TOOLS, canServeWrites, registerWriteTools, type WriteToolName } from './write-tools.js';
 
 export type {
@@ -146,6 +147,7 @@ export function createServer(options: CreateServerOptions = {}) {
   const allowedTools = offeredTools(core, options.tools);
   registerMemberTools(server, core, allowedTools, options.resolveMemberId, options.project);
   registerConsoleTools(server, core, allowedTools, options.project);
+  registerResources(server, core as Partial<ConsoleReads>, allowedTools);
   // The API-key client has none of these reads; each tool checks its own before registering.
   registerInsightTools(server, core as Partial<InsightReads>, allowedTools, options.project);
   if (canServeWrites(core)) registerWriteTools(server, core, allowedTools);
