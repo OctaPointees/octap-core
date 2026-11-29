@@ -1,4 +1,5 @@
 import { createServer as createNodeServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   OAuthError,
@@ -18,6 +19,12 @@ import { createServer, type CreateServerOptions } from './server.js';
 
 export const MCP_PATH = '/mcp';
 const TOKEN_CHECK_TIMEOUT_MS = 10_000;
+/**
+ * How long a token Core accepted is trusted without asking again. Every tool call still reaches Core,
+ * which checks the token itself, so a token revoked meanwhile can list tools here, never read or change.
+ */
+export const TOKEN_CHECK_CACHE_MS = 30_000;
+const TOKEN_CHECK_CACHE_MAX = 10_000;
 /** The scope a host asks for to make changes (OCT-314). Without it, every tool is read-only. */
 export const MCP_WRITE_SCOPE = 'mcp:write';
 
@@ -44,27 +51,46 @@ export interface OctapAuthExtra extends Record<string, unknown> {
   canWrite: boolean;
 }
 
-/** Verifies every bearer token with Core. A token Core refuses is `invalid_token` (401 with a challenge). */
-export function coreTokenVerifier(apiUrl: string): OAuthTokenVerifier {
+/**
+ * Verifies every bearer token with Core. A token Core refuses is `invalid_token` (401 with a challenge).
+ * An accepted one is remembered for `TOKEN_CHECK_CACHE_MS` (never past its expiry), by its hash, so a
+ * conversation's requests don't each wait for Core's check first. A refusal is never remembered.
+ */
+export function coreTokenVerifier(apiUrl: string, now = () => Date.now()): OAuthTokenVerifier {
+  const accepted = new Map<string, { info: AuthInfo; until: number }>();
   return {
     async verifyAccessToken(token: string): Promise<AuthInfo> {
-      const introspection = await introspectToken(apiUrl, token, AbortSignal.timeout(TOKEN_CHECK_TIMEOUT_MS));
-      if (!introspection) throw new OAuthError(OAuthErrorCode.InvalidToken, 'The access token is invalid or expired');
-      const extra: OctapAuthExtra = {
-        organizationId: introspection.organizationId,
-        persona: introspection.persona,
-        userId: introspection.userId,
-        canWrite: introspection.scopes.includes(MCP_WRITE_SCOPE),
-      };
-      return {
-        token,
-        clientId: introspection.clientId,
-        scopes: introspection.scopes,
-        expiresAt: introspection.expiresAt,
-        resource: new URL(introspection.resource),
-        extra,
-      };
+      const key = createHash('sha256').update(token).digest('hex');
+      const cached = accepted.get(key);
+      if (cached && cached.until > now()) return cached.info;
+      accepted.delete(key);
+      const info = await checkWithCore(apiUrl, token);
+      if (accepted.size >= TOKEN_CHECK_CACHE_MAX)
+        for (const [entry, value] of accepted)
+          if (value.until <= now() || accepted.size >= TOKEN_CHECK_CACHE_MAX) accepted.delete(entry);
+      const expiresAtMs = (info.expiresAt ?? 0) * 1000;
+      accepted.set(key, { info, until: Math.min(now() + TOKEN_CHECK_CACHE_MS, expiresAtMs || Infinity) });
+      return info;
     },
+  };
+}
+
+async function checkWithCore(apiUrl: string, token: string): Promise<AuthInfo> {
+  const introspection = await introspectToken(apiUrl, token, AbortSignal.timeout(TOKEN_CHECK_TIMEOUT_MS));
+  if (!introspection) throw new OAuthError(OAuthErrorCode.InvalidToken, 'The access token is invalid or expired');
+  const extra: OctapAuthExtra = {
+    organizationId: introspection.organizationId,
+    persona: introspection.persona,
+    userId: introspection.userId,
+    canWrite: introspection.scopes.includes(MCP_WRITE_SCOPE),
+  };
+  return {
+    token,
+    clientId: introspection.clientId,
+    scopes: introspection.scopes,
+    expiresAt: introspection.expiresAt,
+    resource: new URL(introspection.resource),
+    extra,
   };
 }
 
