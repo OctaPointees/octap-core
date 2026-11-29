@@ -45,6 +45,7 @@ const DEVELOPER_TOOLS = [
   'get_member_balance',
   'get_member_segments',
   'get_member_summary',
+  'get_members',
   'get_organization',
   'get_program',
   'get_program_analytics',

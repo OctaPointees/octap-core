@@ -23,6 +23,7 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_organization',
   'find_member',
   'get_member',
+  'get_members',
   'get_member_balance',
   'list_member_transactions',
   'list_member_vouchers',

@@ -10,7 +10,7 @@ import type {
 } from '@octap/sdk';
 import * as z from 'zod/v4';
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
-import { nullableNumber, nullableString, orNull, registerRead, type Projection } from './tool-kit.js';
+import { isOctaApiError, nullableNumber, nullableString, orNull, registerRead, type Projection } from './tool-kit.js';
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -215,6 +215,7 @@ export type ConsoleToolName =
   | 'get_organization'
   | 'find_member'
   | 'get_member'
+  | 'get_members'
   | 'list_vouchers'
   | 'get_voucher'
   | 'list_voucher_batches'
@@ -237,6 +238,7 @@ export const CONSOLE_READ: Record<ConsoleToolName, keyof ConsoleReads> = {
   get_organization: 'getOrganization',
   find_member: 'findMembers',
   get_member: 'getMember',
+  get_members: 'getMember',
   list_vouchers: 'consoleVouchers',
   get_voucher: 'consoleVoucher',
   list_voucher_batches: 'consoleVoucherBatches',
@@ -627,6 +629,46 @@ export function registerConsoleTools<Name extends string>(
             // Core's route has no limit yet, so the newest are kept here.
             vouchers: vouchers ? vouchers.slice(0, limit).map(ownershipOf) : null,
           };
+        },
+      },
+      projection,
+    );
+  }
+
+  if (has('get_members')) {
+    const getMember = call('getMember');
+    registerRead(
+      server,
+      'get_members',
+      {
+        description:
+          'Read several members at once (up to 20 ids from find_member or a list): profile, status and points ' +
+          'balance each. Use it instead of calling get_member once per member. Ids not in the organization are ' +
+          'listed under notFound.',
+        input: z.object({ memberIds: z.array(z.string().uuid()).min(1).max(20).describe('From find_member') }).strict(),
+        output: z.object({
+          members: z.array(z.object({ member: MEMBER_PROFILE, balance: BALANCE })),
+          notFound: z.array(z.string()),
+        }),
+        run: async (args, signal) => {
+          const ids = [...new Set(args.memberIds)];
+          const found: Array<{ member: z.infer<typeof MEMBER_PROFILE>; balance: z.infer<typeof BALANCE> }> = [];
+          const notFound: string[] = [];
+          // Five at a time: one tool call, one trail row, without a burst at Core.
+          for (let i = 0; i < ids.length; i += 5) {
+            const batch = ids.slice(i, i + 5);
+            const results = await Promise.allSettled(batch.map((id) => getMember(id, { signal })));
+            results.forEach((outcome, index) => {
+              if (outcome.status === 'fulfilled')
+                found.push({
+                  member: profileOf(outcome.value),
+                  balance: balanceOf(outcome.value.balance ?? {}, outcome.value.id),
+                });
+              else if (isOctaApiError(outcome.reason) && outcome.reason.statusCode === 404) notFound.push(batch[index]);
+              else throw outcome.reason;
+            });
+          }
+          return { members: found, notFound };
         },
       },
       projection,
