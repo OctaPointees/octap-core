@@ -534,7 +534,8 @@ export function registerConsoleTools<Name extends string>(
         description:
           "Find members of the organization by name, email or phone number (query), by the merchant's own " +
           'member id (posId), or by status. Returns their member ids for the other member tools, a page at ' +
-          'a time: pass nextCursor back as cursor for the next page.',
+          'a time: pass nextCursor back as cursor for the next page. When several members match, show the user ' +
+          'their names and masked contact details and ask which one: never read every match.',
         input: z
           .object({
             query: z.string().trim().min(1).max(100).optional().describe('Part of a name, email or phone number'),
@@ -544,7 +545,11 @@ export function registerConsoleTools<Name extends string>(
             cursor: z.string().min(1).max(500).optional().describe('nextCursor of the previous page'),
           })
           .strict(),
-        output: z.object({ members: z.array(MEMBER_PROFILE), nextCursor: nullableString }),
+        output: z.object({
+          members: z.array(MEMBER_PROFILE),
+          nextCursor: nullableString,
+          note: nullableString.describe('Set when the answer needs the user, e.g. several members match'),
+        }),
         run: async (args, signal) => {
           const page = await findMembers(
             {
@@ -556,7 +561,15 @@ export function registerConsoleTools<Name extends string>(
             },
             { signal },
           );
-          return { members: page.items.map(profileOf), nextCursor: orNull(page.nextCursor) };
+          const several = page.items.length > 1 || page.nextCursor;
+          return {
+            members: page.items.map(profileOf),
+            nextCursor: orNull(page.nextCursor),
+            note:
+              several && (args.query || args.posId)
+                ? "Several members match. Ask the user which one before reading anyone's data."
+                : null,
+          };
         },
       },
       projection,

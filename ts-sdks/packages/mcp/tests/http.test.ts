@@ -589,6 +589,8 @@ describe('read tools on existing console routes (OCT-294)', () => {
         },
       ],
       nextCursor: 'next-page',
+      // More pages: more than one member matches, so the model asks the user first.
+      note: expect.stringContaining('Several members match'),
     });
 
     const member = await call(GOOD, 'get_member', {
