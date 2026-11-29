@@ -11,6 +11,7 @@ export * from './members.js';
 export * from './governance.js';
 export * from './organizations.js';
 export * from './mcp-auth.js';
+export * from './mcp-tool-calls.js';
 export * from './assistant.js';
 export * from './request-logs.js';
 export * from './audit.js';

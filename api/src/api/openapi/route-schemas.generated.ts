@@ -1473,6 +1473,59 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "userId"
     ]
   },
+  "ConsoleMcpToolCallsController_list_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "userId": {
+        "type": "string"
+      },
+      "tool": {
+        "type": "string"
+      },
+      "outcome": {
+        "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
+        "enum": [
+          "DENIED",
+          "ERROR",
+          "SUCCESS"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleMcpToolCallsController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/McpToolCallEntry"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
   "ConsoleOrganizationsController_accept_Response": {
     "type": "object",
     "properties": {
@@ -4505,6 +4558,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "scope",
       "token_type"
     ]
+  },
+  "McpToolCallOutcome": {
+    "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
+    "enum": [
+      "DENIED",
+      "ERROR",
+      "SUCCESS"
+    ],
+    "type": "string"
   },
   "MembersController_detail_Response": {
     "type": "object",
@@ -8743,6 +8805,118 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organization",
       "persona",
       "signedInAt"
+    ]
+  },
+  "McpToolCallEntry": {
+    "type": "object",
+    "properties": {
+      "callId": {
+        "description": "The id the MCP server gave the call.",
+        "type": "string"
+      },
+      "occurredAt": {
+        "description": "When the call's first request reached Core.",
+        "type": "string"
+      },
+      "user": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "description": "The user's name or email as it is now; null once the user is removed.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "clientId": {
+        "description": "The MCP host's OAuth client id, or `octap-dashboard-assistant` for the dashboard assistant.",
+        "type": "string"
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona",
+        "description": "The persona the token was issued for."
+      },
+      "tool": {
+        "type": "string"
+      },
+      "outcome": {
+        "$ref": "#/components/schemas/McpToolCallOutcome"
+      },
+      "httpStatus": {
+        "description": "Core's HTTP status for the request the outcome comes from.",
+        "type": "number"
+      },
+      "requestId": {
+        "description": "That request's `X-Request-Id`, to match OctaP's own logs.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "write": {
+        "description": "Set by write tools only: what the call changed and how it was confirmed. Null on reads. The\nchange itself is in the audit log, under the same request id.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "targetType": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "targetId": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "confirmationId": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "idempotencyKey": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "confirmationId",
+              "idempotencyKey",
+              "targetId",
+              "targetType"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "callId",
+      "clientId",
+      "httpStatus",
+      "occurredAt",
+      "outcome",
+      "persona",
+      "requestId",
+      "tool",
+      "user",
+      "write"
     ]
   },
   "ProgramTerms": {

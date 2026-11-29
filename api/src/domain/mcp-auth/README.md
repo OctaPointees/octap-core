@@ -53,6 +53,5 @@ add that origin to the authorized JavaScript origins of the `CONSOLE_GOOGLE_CLIE
 ## Known gaps
 
 - No refresh tokens; tokens last one hour.
-- No per-user audit trail of tool calls yet (OCT-296).
 - One persona's tool set for everyone; persona-based tool sets are OCT-294.
 - A lost Redis signs everyone out; registered clients survive (they are stateless).

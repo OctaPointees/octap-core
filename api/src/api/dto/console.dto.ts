@@ -33,6 +33,7 @@ import type {
   RequestLogTimeseriesQuery,
   AuditLogQuery,
   McpConnectionListQuery,
+  McpToolCallQuery,
   EvidencePeriodQuery,
   ProgramAnalyticsQuery,
 } from '@octap/contracts';
@@ -73,6 +74,7 @@ export type RequestLogTailQueryDto = Wire<RequestLogTailQuery>;
 export type RequestLogTimeseriesQueryDto = Wire<RequestLogTimeseriesQuery>;
 export type AuditLogQueryDto = Wire<AuditLogQuery>;
 export type McpConnectionListQueryDto = Wire<McpConnectionListQuery>;
+export type McpToolCallQueryDto = Wire<McpToolCallQuery>;
 export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
 export type PlatformOrganizationAnalyticsQueryDto = Wire<PlatformOrganizationAnalyticsQuery>;

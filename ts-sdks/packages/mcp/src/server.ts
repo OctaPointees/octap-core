@@ -11,7 +11,7 @@ import {
   type ConsoleToolName,
 } from './console-tools.js';
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
-import { MemberBindingError, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
+import { MemberBindingError, namingToolCalls, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
 
 export type {
   ApiKeyView,
@@ -109,9 +109,11 @@ export function coreClient(): OctaPointClient {
 }
 
 export function createServer(options: CreateServerOptions = {}) {
-  const server = new McpServer(
-    { name: 'octap', version: packageJson.version },
-    options.instructions ? { instructions: options.instructions } : undefined,
+  const server = namingToolCalls(
+    new McpServer(
+      { name: 'octap', version: packageJson.version },
+      options.instructions ? { instructions: options.instructions } : undefined,
+    ),
   );
   const core = options.client ?? coreClient();
   const allowedTools = offeredTools(core, options.tools);

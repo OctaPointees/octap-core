@@ -81,7 +81,9 @@ On startup the server logs to stderr which URL it is using and whether each sett
 
 Instead of an API key, people can sign in with the Google account they use on the OctaP Console.
 Each sign-in is bound to one organization and the user's persona there, and lasts one hour. All
-tools stay read-only, and Core refuses the token once the user's access changes.
+tools stay read-only, and Core refuses the token once the user's access changes. Core records every
+tool call (who, which tool, and the outcome, never the arguments or results) for the organization's
+Owner to read; this server names the call on each request it makes to Core, which Core requires.
 
 ```bash
 OCTAP_API_URL=https://api.octap.example OCTAP_MCP_PUBLIC_URL=https://mcp.octap.example OCTAP_MCP_PORT=4100 npx -y @octap/mcp serve-http
