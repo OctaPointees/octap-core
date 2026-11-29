@@ -52,6 +52,7 @@ import {
 import { PostgresModule } from '#infra/db/postgres.module.js';
 import { PlatformObservabilityController } from './platform-observability.controller.js';
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
+import { SepayWebhookController } from './sepay-webhook.controller.js';
 @Module({
   imports: [DomainModule, AuthModule, ObservabilityModule, PostgresModule],
   providers: [ConsoleAccessGuard, { provide: APP_INTERCEPTOR, useClass: McpToolCallInterceptor }],
@@ -65,6 +66,7 @@ import { ConsoleAnalyticsController } from './console-analytics.controller.js';
     ConsoleAssistantController,
     ConsoleLicenseController,
     ConsoleLicenseOrdersController,
+    SepayWebhookController,
     ConsoleLicensePlansController,
     LicenseController,
     PlatformLicensePlansController,

@@ -1062,6 +1062,53 @@
         "description": "**Auth:** console user (Google ID token)."
       }
     },
+    "/v1/billing/sepay/webhook": {
+      "post": {
+        "operationId": "SepayWebhookController_receive",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SepayWebhookController_receive_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Sepay Webhook"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": false
+        },
+        "description": "**Auth:** none (public).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SepayWebhookController_receive_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/license-plans": {
       "get": {
         "operationId": "ConsoleLicensePlansController_list",
@@ -10941,6 +10988,9 @@
       "name": "Rewards"
     },
     {
+      "name": "Sepay Webhook"
+    },
+    {
       "name": "Voucher Batches"
     },
     {
@@ -18648,6 +18698,19 @@
       },
       "RewardsController_updateVoucher_Response": {
         "$ref": "#/components/schemas/VoucherDto"
+      },
+      "SepayWebhookController_receive_Body": {},
+      "SepayWebhookController_receive_Response": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "success"
+        ]
       },
       "SystemRole": {
         "enum": [

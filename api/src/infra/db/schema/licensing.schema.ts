@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { LicenseEntitlements } from '@octap/contracts';
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   index,
@@ -169,6 +170,8 @@ export const licenseOrders = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdById: uuid('created_by_id').references(() => systemUsers.id, { onDelete: 'set null' }),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** The license the payment granted (part 2). */
+    licenseId: uuid('license_id').references(() => licenses.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -184,3 +187,52 @@ export const licenseOrders = pgTable(
     }),
   ],
 );
+
+export const paymentTransferStatusEnum = pgEnum('payment_transfer_status', [
+  'RECEIVED',
+  'MATCHED',
+  'UNMATCHED',
+  'IGNORED',
+]);
+export const paymentTransferSourceEnum = pgEnum('payment_transfer_source', ['WEBHOOK', 'RECONCILE']);
+
+/**
+ * PAYMENT TRANSFER: a bank transfer SePay reported (OCT-330 part 2). Recorded as it came, once per
+ * SePay `id`, then processed by `PaymentTransferWorker`: RECEIVED is the queue. Platform data, not
+ * a tenant's (a transfer with a wrong code belongs to no organization): RLS on, no policy, read and
+ * written as the connection owner only.
+ */
+export const paymentTransfers = pgTable(
+  'payment_transfers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    /** SePay's transaction id: the same on every retry, so a resent webhook is recorded once. */
+    sepayId: bigint('sepay_id', { mode: 'number' }).notNull(),
+    source: paymentTransferSourceEnum('source').notNull(),
+    gateway: text('gateway').notNull(),
+    accountNumber: text('account_number').notNull(),
+    transferType: text('transfer_type').notNull(),
+    amountVnd: bigint('amount_vnd', { mode: 'number' }).notNull(),
+    /** SePay's payment code, or the one found in `content`; null when there is none. */
+    code: text('code'),
+    content: text('content').notNull(),
+    referenceCode: text('reference_code'),
+    transactionAt: timestamp('transaction_at', { withTimezone: true }).notNull(),
+    /** The payload exactly as SePay sent it. */
+    raw: jsonb('raw').$type<Record<string, unknown>>().notNull(),
+    status: paymentTransferStatusEnum('status').default('RECEIVED').notNull(),
+    reason: text('reason'),
+    organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'set null' }),
+    orderId: uuid('order_id').references(() => licenseOrders.id, { onDelete: 'set null' }),
+    overpaidVnd: bigint('overpaid_vnd', { mode: 'number' }).default(0).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('payment_transfers_sepay_id_idx').on(t.sepayId),
+    index('payment_transfers_received_idx')
+      .on(t.receivedAt)
+      .where(sql`${t.status} = 'RECEIVED'`),
+    index('payment_transfers_order_idx').on(t.orderId),
+  ],
+).enableRLS();

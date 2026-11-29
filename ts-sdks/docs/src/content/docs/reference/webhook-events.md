@@ -24,6 +24,8 @@ Every event has this shape, and `data` depends on `type`:
 | [`license.usage_threshold`](#licenseusage_threshold) | This license month's transactions reached 80% or 100% of the license's limit | Queued with the transaction, once per threshold and license month |
 | [`license.expiry_notice`](#licenseexpiry_notice) | Your license is 30, 7 or 1 days from its end, entered its grace period, or expired | Checked every 15 minutes, one per step |
 | [`program.provisioned` and the other program and budget changes](#program-and-budget-changes) | A change your Owner requested and OctaP approved was applied, or was not | Queued when the worker finishes |
+| [`license.activated`, `license.renewed`, `license.upgraded`](#licenseactivated-licenserenewed-and-licenseupgraded) | Your transfer paid a license order | Queued with the payment, once per order |
+| [`license.payment_needs_attention`](#licensepayment_needs_attention) | A transfer for one of your orders couldn't pay it | Queued with the transfer |
 | [`voucher.created` and the other voucher events](#voucher-lifecycle-events) | A voucher was created, submitted, returned, activated, failed to publish, paused or archived | Queued with the change |
 
 Queued events can still be retried, so your receiver may see the same `id` more than once.
@@ -188,6 +190,36 @@ Your program's terms are yours to choose: your Owner requests each change in the
 
 `outcome` is `FAILED` when nothing reached the chain, so your Owner can request it again. It is `UNKNOWN` when the change may have reached the chain: OctaP never retries it, an operator checks the chain, and no other change of the same kind is approved until then. `changeRequestId` is null only for a change made before requests carried it.
 
+## license.activated, license.renewed and license.upgraded
+
+A bank transfer paid one of your license orders. `license.renewed` when the new license follows one still in force (active or in grace): it starts at that license's `endsAt`, so no day is lost. `license.activated` when none was in force: it starts when the money arrived. `license.upgraded` when the plan is a higher tier than the license in force: it starts at once, and what the old license (and any renewal queued after it) had left is added as `bonusDays` of the new plan.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `licenseId` | `string` | The license the payment granted |
+| `orderId` | `string` | |
+| `paymentCode` | `string` | The `OCTAP…` code in the transfer content |
+| `tier` | `string` | |
+| `planName` | `string` | |
+| `termMonths` | `number` | |
+| `amountVnd` | `number` | The order's amount |
+| `overpaidVnd` | `number` | What came in above it, to be refunded; `0` when exact |
+| `startsAt` | `string` | |
+| `endsAt` | `string` | |
+| `bonusDays` | `number` | `license.upgraded`: the days added for what the replaced licenses had left; `0` otherwise |
+
+## license.payment_needs_attention
+
+A transfer carried one of your orders' codes but couldn't pay it, so no license was granted. OctaP reviews it and contacts you; nothing is lost.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `transferId` | `string` | |
+| `orderId` | `string` | |
+| `paymentCode` | `string` | |
+| `reason` | `'UNDERPAID' \| 'ORDER_EXPIRED' \| 'ORDER_CANCELED' \| 'ORDER_ALREADY_PAID'` | Too little; the order's 24 hours had passed; it was canceled; or it was already paid |
+| `receivedVnd` | `number` | |
+| `expectedVnd` | `number` | The order's amount |
 ## Voucher lifecycle events
 
 `voucher.created`, `voucher.submitted`, `voucher.returned`, `voucher.activated`, `voucher.publish.failed`, `voucher.paused`, `voucher.archived` and `voucher.expired` keep your catalog in step with OctaP. Each one is queued in the same database transaction as the change it reports. Each carries the voucher as it is right after that change:

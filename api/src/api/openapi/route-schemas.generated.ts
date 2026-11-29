@@ -7685,6 +7685,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_updateVoucher_Response": {
     "$ref": "#/components/schemas/VoucherDto"
   },
+  "SepayWebhookController_receive_Body": {},
+  "SepayWebhookController_receive_Response": {
+    "type": "object",
+    "properties": {
+      "success": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "success"
+    ]
+  },
   "SystemRole": {
     "enum": [
       "SYSTEM_ADMIN",

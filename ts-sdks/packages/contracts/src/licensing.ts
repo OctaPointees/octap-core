@@ -264,3 +264,59 @@ export interface LicenseOrderDto {
   paidAt: string | null;
   createdAt: string;
 }
+
+/**
+ * A bank transfer SePay reported (OCT-330 part 2): `RECEIVED` until the worker processes it, then
+ * `MATCHED` (it paid an order), `UNMATCHED` (a System Admin decides) or `IGNORED` (money going out).
+ */
+export type PaymentTransferStatus = 'RECEIVED' | 'MATCHED' | 'UNMATCHED' | 'IGNORED';
+
+/** Why a transfer was not matched to an order. */
+export type PaymentUnmatchedReason =
+  | 'NO_CODE'
+  | 'UNKNOWN_CODE'
+  | 'UNDERPAID'
+  | 'ORDER_EXPIRED'
+  | 'ORDER_CANCELED'
+  | 'ORDER_ALREADY_PAID'
+  /** Processing failed unexpectedly; the transfer waits for a System Admin. */
+  | 'PROCESSING_ERROR';
+
+/**
+ * A transfer paid an order: `license.activated` (bought while none was in force, or after one
+ * expired), `license.renewed` (the same or a lower tier: it follows the license still active or in
+ * grace) or `license.upgraded` (a higher tier: it starts now, and replaces the license in force and
+ * any queued after it, whose days left are added as `bonusDays`).
+ */
+export interface LicensePurchasedEventData {
+  licenseId: string;
+  orderId: string;
+  paymentCode: string;
+  tier: LicenseTier;
+  planName: string;
+  termMonths: number;
+  amountVnd: number;
+  /** What came in above the order's amount, to refund; 0 when exact. */
+  overpaidVnd: number;
+  startsAt: string;
+  /** On an upgrade, `bonusDays` past the term. */
+  endsAt: string;
+  /**
+   * `license.upgraded` only: the days the replaced licenses had left, added at the new plan's price
+   * (whole days, rounded down). 0 otherwise.
+   */
+  bonusDays: number;
+}
+
+/**
+ * `license.payment_needs_attention`: a transfer for one of the organization's orders couldn't pay it
+ * (too little, or the order had expired, was canceled or was already paid). OctaP reviews it.
+ */
+export interface LicensePaymentNeedsAttentionEventData {
+  transferId: string;
+  orderId: string;
+  paymentCode: string;
+  reason: Exclude<PaymentUnmatchedReason, 'NO_CODE' | 'UNKNOWN_CODE' | 'PROCESSING_ERROR'>;
+  receivedVnd: number;
+  expectedVnd: number;
+}

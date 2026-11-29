@@ -21,6 +21,7 @@ describe('validateEnv', () => {
         'dashboard assistant (OPENAI_MODEL)',
         'license payments (SEPAY_BANK_ACCOUNT)',
         'license payments (SEPAY_BANK_CODE)',
+        'license payments (SEPAY_WEBHOOK_SECRET)',
       ],
     });
   });
@@ -114,6 +115,7 @@ describe('validateEnv', () => {
         OPENAI_MODEL: 'gpt-test',
         SEPAY_BANK_ACCOUNT: '0123456789',
         SEPAY_BANK_CODE: 'MBBank',
+        SEPAY_WEBHOOK_SECRET: 'whsec',
       }),
     ).toEqual({ errors: [], disabledFeatures: [] });
   });
@@ -205,6 +207,7 @@ describe('assertValidEnv', () => {
       'dashboard assistant (OPENAI_MODEL)',
       'license payments (SEPAY_BANK_ACCOUNT)',
       'license payments (SEPAY_BANK_CODE)',
+      'license payments (SEPAY_WEBHOOK_SECRET)',
     ]);
   });
 });

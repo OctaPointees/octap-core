@@ -95,6 +95,8 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   // License payments by bank transfer (OCT-330): the account SePay watches, shown in the VietQR code
   { name: 'SEPAY_BANK_ACCOUNT', kind: text, readBy: API, optionalFeature: 'license payments' },
   { name: 'SEPAY_BANK_CODE', kind: text, readBy: API, optionalFeature: 'license payments' },
+  // Signs SePay's webhook (HMAC-SHA256); set on my.sepay.vn when creating the webhook
+  { name: 'SEPAY_WEBHOOK_SECRET', kind: text, readBy: API, optionalFeature: 'license payments' },
   // Worker tuning
   { name: 'CHAIN_SUBMIT_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_BATCH_SIZE', kind: positive, readBy: WORKER },
@@ -128,6 +130,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'WALRUS_CONSOLE_API_KEY', kind: text, readBy: WORKER },
   { name: 'WALRUS_CONSOLE_BUCKET_ID', kind: text, readBy: WORKER },
   { name: 'LICENSE_EXPIRY_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'PAYMENT_TRANSFER_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
 ];
 
 export interface EnvValidation {

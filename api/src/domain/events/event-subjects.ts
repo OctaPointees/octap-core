@@ -79,6 +79,10 @@ const SUBJECT_OF: SubjectOf = {
   'program.provision.failed': () => ({ kind: 'program' }),
   'program.earn_rate.changed': () => ({ kind: 'program' }),
   'program.earn_rate.failed': () => ({ kind: 'program' }),
+  'license.activated': () => ({ kind: 'license' }),
+  'license.renewed': () => ({ kind: 'license' }),
+  'license.payment_needs_attention': () => ({ kind: 'license' }),
+  'license.upgraded': () => ({ kind: 'license' }),
   'webhook.test': (data) => ({ kind: 'webhookEndpoint', id: data.endpointId }),
 };
 

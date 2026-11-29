@@ -6,3 +6,7 @@ image_tag = "0123abc"
 console_google_client_id = "1234567890-abc.apps.googleusercontent.com"
 # The API's feature secrets to pass to it: only ones whose value is set (infra/README.md).
 api_feature_secrets = []
+# License payments (OCT-330): the SePay bank account orders are paid into, and its bank. Empty keeps
+# them off. Set SEPAY_WEBHOOK_SECRET's value and add it to api_feature_secrets as well.
+sepay_bank_account = ""
+sepay_bank_code    = ""

@@ -26,6 +26,7 @@ import type { MembersController } from '../rest/members.controller.js';
 import type { OrganizationResolutionController, PlatformOrganizationsController } from '../rest/organizations.controller.js';
 import type { PlatformObservabilityController } from '../rest/platform-observability.controller.js';
 import type { RewardsController } from '../rest/rewards.controller.js';
+import type { SepayWebhookController } from '../rest/sepay-webhook.controller.js';
 import type { VoucherBatchesController } from '../rest/voucher-batches.controller.js';
 import type { WebhooksController } from '../rest/webhooks.controller.js';
 
@@ -277,6 +278,8 @@ export type RewardsController_prepareVoucherUse_Body = Parameters<RewardsControl
 export type RewardsController_finalizeVoucherUse_Response = Awaited<ReturnType<RewardsController['finalizeVoucherUse']>>;
 export type RewardsController_finalizeVoucherUse_Body = Parameters<RewardsController['finalizeVoucherUse']>[0];
 export type RewardsController_listMemberVouchers_Response = Awaited<ReturnType<RewardsController['listMemberVouchers']>>;
+export type SepayWebhookController_receive_Response = Awaited<ReturnType<SepayWebhookController['receive']>>;
+export type SepayWebhookController_receive_Body = Parameters<SepayWebhookController['receive']>[3];
 export type VoucherBatchesController_create_Response = Awaited<ReturnType<VoucherBatchesController['create']>>;
 export type VoucherBatchesController_create_Body = Parameters<VoucherBatchesController['create']>[1];
 export type VoucherBatchesController_list_Response = Awaited<ReturnType<VoucherBatchesController['list']>>;

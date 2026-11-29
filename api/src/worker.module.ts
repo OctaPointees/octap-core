@@ -26,6 +26,7 @@ import { CampaignCloseWorker } from './domain/rewards/campaign-close.worker.js';
 import { EvidenceSealProcessor } from './domain/audit/evidence-seal.processor.js';
 import { WalrusConsoleModule } from './infra/clients/walrus/walrus-console.module.js';
 import { LicenseExpiryWorker } from './domain/licensing/license-expiry.worker.js';
+import { PaymentTransferWorker } from './domain/licensing/payment-transfer.worker.js';
 // Register <feature>.worker.ts / <feature>.processor.ts providers here, never in AppModule.
 // SuiModule and ProgramAdminModule are imported here only, not in infra/infrastructure.module.ts:
 // the internet-facing HTTP process (AppModule) has no reason to ever reach the issuer or program
@@ -62,6 +63,7 @@ const EVERYTHING_ELSE: Provider[] = [
   CampaignCloseWorker,
   EvidenceSealProcessor,
   LicenseExpiryWorker,
+  PaymentTransferWorker,
 ];
 
 @Module({})

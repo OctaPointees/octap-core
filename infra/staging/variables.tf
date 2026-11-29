@@ -74,8 +74,24 @@ variable "api_feature_secrets" {
   validation {
     condition = alltrue([
       for s in var.api_feature_secrets :
-      contains(["ENOKI_API_KEY", "MCP_OAUTH_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY"], s)
+      contains(["ENOKI_API_KEY", "MCP_OAUTH_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "SEPAY_WEBHOOK_SECRET"], s)
     ])
-    error_message = "Each entry must be one of the API's feature secrets: ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY."
+    error_message = "Each entry must be one of the API's feature secrets: ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, SEPAY_WEBHOOK_SECRET."
   }
+}
+
+variable "sepay_bank_account" {
+  description = <<-EOT
+    The bank account Owners pay license orders into (OCT-330), as SePay lists it: in Test mode the
+    number SePay gave the test account. Public (it is on every QR). Empty leaves license payments off
+    (503), like a missing SEPAY_WEBHOOK_SECRET.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "sepay_bank_code" {
+  description = "That account's bank, as SePay's QR expects it (e.g. MBBank). Empty with the account."
+  type        = string
+  default     = ""
 }

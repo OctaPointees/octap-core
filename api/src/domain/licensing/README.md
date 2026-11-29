@@ -164,7 +164,41 @@ built from `SEPAY_BANK_ACCOUNT` and `SEPAY_BANK_CODE`. Until both are set, the r
 | `GET …/license/orders`, `GET …/orders/:orderId` | Owner; another organization's order is a 404 |
 | `POST …/orders/:orderId/cancel` | Owner; a PENDING order (expired or not), else 409 |
 
+## Payments (OCT-330, part 2)
+
+The money arrives by bank transfer; SePay watches the account and calls
+`POST /v1/billing/sepay/webhook` (public, no login).
+
+1. **Authenticate.** `X-SePay-Signature` must be `sha256=` and the hex HMAC-SHA256 of
+   `{X-SePay-Timestamp}.{raw body}` with `SEPAY_WEBHOOK_SECRET`, compared in constant time, and the
+   timestamp within 5 minutes. The API keeps the raw body (`rawBody: true` in `main.ts`) because
+   SePay signs the exact bytes. A bad, stale or missing signature is a 401 and nothing is written;
+   without the secret it's a 503, so SePay sends it again later.
+2. **Record, then answer.** The transfer goes into `payment_transfers` once per SePay `id`
+   (`ON CONFLICT DO NOTHING`), with the payload as sent, and the answer is `200 {"success": true}`
+   at once, also for one already recorded. SePay counts anything else as a failure and resends it.
+3. **Process later.** `PaymentTransferWorker` (worker, every `PAYMENT_TRANSFER_POLL_INTERVAL_MS`,
+   5 s) takes RECEIVED rows one at a time with `FOR UPDATE SKIP LOCKED`
+   (`PaymentTransfersRepository.processNext`). RECEIVED is the queue: a crash leaves the row for the
+   next run.
+
+Processing finds the order by SePay's `code`, or an `OCTAP` + 8 digits in `content` when SePay
+extracted none, and locks the organization, then the order (the same order as placing one):
+
+| Transfer | Outcome |
+| --- | --- |
+| Out of the account | `IGNORED` |
+| No code, or a code no order has | `UNMATCHED` (`NO_CODE`, `UNKNOWN_CODE`) |
+| Order paid, canceled, or past its 24 hours when the money moved | `UNMATCHED` (`ORDER_ALREADY_PAID`, `ORDER_CANCELED`, `ORDER_EXPIRED`), `license.payment_needs_attention` |
+| Less than the order | `UNMATCHED` (`UNDERPAID`), `license.payment_needs_attention` |
+| The order's amount or more | `MATCHED`: the order is `PAID`, the license granted (`renewLicenseIn`, `source: PURCHASE`, the order keeps `license_id`), any extra in `overpaid_vnd`; `license.upgraded` on a higher tier than the license in force (it starts now, with the days left added, see Upgrade above), `license.renewed` when it follows a license still in force, else `license.activated` |
+
+All of it in one transaction per transfer, so an order is paid once even when two transfers for it
+are processed at the same time. A failure inside it is undone (a savepoint) and the transfer is set
+`UNMATCHED` (`PROCESSING_ERROR`), so it doesn't hold up the ones behind it. `payment_transfers` is
+platform data: RLS on with no policy, read and written as the connection owner.
+
 ## Not yet
 
-Receiving the money (the SePay webhook) and reconciliation (OCT-330 parts 2–3); the console
-screens (OCT-331/332).
+Daily reconciliation against SePay's API and the System Admin's resolution of unmatched transfers
+(OCT-330 part 3); the console screens (OCT-331/332).

@@ -35,6 +35,11 @@
   `license.expiry_notice` (`LicenseExpiryNoticeEventData`) is sent 30, 7 and 1 days before the end,
   when the grace period starts and when it is over (`stage`), once each. Types:
   `LicenseExpiryStage`, `LICENSE_EXPIRY_STAGES`, `LICENSE_EXPIRY_REMINDER_DAYS`.
+- License purchases (OCT-330): webhooks `license.activated`, `license.renewed` and `license.upgraded`
+  (`LicensePurchasedEventData`) when a bank transfer pays a license order, and
+  `license.payment_needs_attention` (`LicensePaymentNeedsAttentionEventData`) when one couldn't
+  (too little, expired, canceled or already paid). Types: `LicenseOrderDto`, `PaymentTransferStatus`,
+  `PaymentUnmatchedReason`.
 - On-chain evidence reads (OCT-334): `listOrganizationTransactions(query)` (the organization's
   points history with each confirmed row's Sui digest, filtered by type, status or member),
   `getProgram()` (the program's on-chain policy compared with the rules OctaP applies) and
