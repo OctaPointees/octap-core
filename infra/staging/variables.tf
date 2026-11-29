@@ -79,3 +79,9 @@ variable "api_feature_secrets" {
     error_message = "Each entry must be one of the API's feature secrets: ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY."
   }
 }
+
+variable "db_tunnel_enabled" {
+  description = "Runs the SSM tunnel host to reach Postgres from a laptop (db-tunnel.tf). About $10 a month while on, off the free plan."
+  type        = bool
+  default     = false
+}
