@@ -6,7 +6,9 @@
 .env.*
 .git
 .github
-infra
+infra/*
+# The RDS CA bundle the image trusts (OCT-339). Nothing else from infra/ goes in.
+!infra/certs
 contracts
 docs
 **/tests

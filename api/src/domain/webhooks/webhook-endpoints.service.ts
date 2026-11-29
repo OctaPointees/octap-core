@@ -1,9 +1,33 @@
-import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
 import { recordTestEvent } from '#infra/db/repositories/events.repository.js';
 import { withTenant } from '#infra/db/rls.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { WebhooksRepository } from '#infra/db/repositories/webhooks.repository.js';
 import { generateWebhookSecret } from './webhook-signing.util.js';
+
+/** One test event per endpoint per this many seconds. */
+export const TEST_EVENT_INTERVAL_SECONDS = 10;
+
+/** 429 for a test event sent too soon; the controller turns `retryAfterSeconds` into `Retry-After`. */
+export class TestEventThrottledException extends HttpException {
+  constructor(readonly retryAfterSeconds: number) {
+    super(
+      {
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        message: `One test event per endpoint every ${TEST_EVENT_INTERVAL_SECONDS} seconds; try again in ${retryAfterSeconds}s`,
+        retryAfterSeconds,
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+}
 
 /**
  * Registering and changing an endpoint is the Owner's, from the console (`ConsoleWebhooksService`,
@@ -49,12 +73,22 @@ export class WebhookEndpointsService {
    * Queues a `webhook.test` event to this endpoint only, so the Owner can check it receives and
    * verifies deliveries before anything real happens. A DISABLED endpoint gets nothing: 409.
    */
-  async sendTest(organizationId: string, endpointId: string, tx: DrizzleDb) {
+  /**
+   * Queues one `webhook.test` delivery carrying `message`, tried once (see the processor). At most
+   * one per endpoint every `TEST_EVENT_INTERVAL_SECONDS`, else 429.
+   */
+  async sendTest(organizationId: string, endpointId: string, message: string, tx: DrizzleDb) {
     const endpoint = await this.assertOwned(organizationId, endpointId, tx);
     if (endpoint.status !== 'ACTIVE') {
       throw new ConflictException('Enable this endpoint before sending it a test event');
     }
-    const queued = await withTenant(tx, organizationId, (db) => recordTestEvent(db, { organizationId, endpointId }));
+    const since = await this.repo.secondsSinceLastTest(organizationId, endpointId, tx);
+    if (since !== null && since < TEST_EVENT_INTERVAL_SECONDS) {
+      throw new TestEventThrottledException(Math.max(1, Math.ceil(TEST_EVENT_INTERVAL_SECONDS - since)));
+    }
+    const queued = await withTenant(tx, organizationId, (db) =>
+      recordTestEvent(db, { organizationId, endpointId, message }),
+    );
     return { ...queued, endpointId, eventType: 'webhook.test' as const, status: 'PENDING' as const };
   }
 

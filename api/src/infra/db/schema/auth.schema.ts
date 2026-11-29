@@ -30,6 +30,7 @@ export const changeRequestTypeEnum = pgEnum('change_request_type', [
   'BUDGET_TOP_UP',
   'UPDATE_IDENTITY',
   'UPDATE_EARN_RATE',
+  'PROVISION_PROGRAM',
 ]);
 
 /**

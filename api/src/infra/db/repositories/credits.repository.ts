@@ -6,7 +6,7 @@ import {
   type PosRedemptionBenefit,
   type VoucherRefundPolicySnapshot,
 } from '@octap/contracts';
-import { eq, desc, and, asc, gt, lt, lte, ne, inArray, isNull, or, sql } from 'drizzle-orm';
+import { eq, desc, and, asc, gt, lt, lte, ne, inArray, isNull, or, sql, gte, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
   blockchainTransactions,
@@ -1500,15 +1500,17 @@ export class CreditsRepository {
    * One page of a member's history, newest first, keyed on (`created_at`, `id`). The cursor is the
    * last row's id; the database compares against that row's own timestamp, so a JS `Date` never
    * truncates the microseconds and skips or repeats a row. Null when the cursor is not one of this
-   * member's transactions.
+   * member's transactions. `range` keeps the rows created from `range.from` (included) to `range.to`
+   * (excluded).
    */
   async listTransactionPageByMember(
     organizationId: string,
     organizationEndUserId: string,
     limit: number,
     cursor?: string,
+    range: TransactionWindow = {},
   ) {
-    return this.transactionPage(organizationId, organizationEndUserId, [], limit, cursor);
+    return this.transactionPage(organizationId, organizationEndUserId, windowOf(range), limit, cursor);
   }
 
   /**
@@ -1516,6 +1518,7 @@ export class CreditsRepository {
    * member. `null` for a cursor that is not one of the organization's (or that member's)
    * transactions. The type and status filters do not apply to the cursor: a row that changed
    * status after it ended a page (a PENDING earn the worker confirmed) still anchors the next one.
+   * `from` (included) and `to` (excluded) keep the rows created in that window.
    */
   async listTransactionPageByOrganization(
     organizationId: string,
@@ -1523,7 +1526,7 @@ export class CreditsRepository {
       type?: (typeof loyaltyTransactions.$inferSelect)['transactionType'];
       status?: (typeof loyaltyTransactions.$inferSelect)['status'];
       memberId?: string;
-    },
+    } & TransactionWindow,
     limit: number,
     cursor?: string,
   ) {
@@ -1533,6 +1536,7 @@ export class CreditsRepository {
       [
         filters.type ? eq(loyaltyTransactions.transactionType, filters.type) : undefined,
         filters.status ? eq(loyaltyTransactions.status, filters.status) : undefined,
+        ...windowOf(filters),
       ],
       limit,
       cursor,
@@ -1570,7 +1574,7 @@ export class CreditsRepository {
   private async transactionPage(
     organizationId: string,
     memberId: string | undefined,
-    filters: (ReturnType<typeof eq> | undefined)[],
+    filters: (SQL | undefined)[],
     limit: number,
     cursor?: string,
   ) {
@@ -1611,4 +1615,17 @@ export class CreditsRepository {
       return { rows, nextCursor: more ? rows.at(-1)!.row.id : null };
     });
   }
+}
+
+/** A time window on `created_at`: `from` included, `to` excluded. */
+export interface TransactionWindow {
+  from?: Date;
+  to?: Date;
+}
+
+function windowOf(range: TransactionWindow): (SQL | undefined)[] {
+  return [
+    range.from ? gte(loyaltyTransactions.createdAt, range.from) : undefined,
+    range.to ? lt(loyaltyTransactions.createdAt, range.to) : undefined,
+  ];
 }

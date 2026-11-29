@@ -37,7 +37,7 @@ describe('ConsoleWebhooksService', () => {
   it('runs the reads, the test event and a replay inside the Owner-or-Developer check, on its transaction', async () => {
     const { service, withOwnerAccess, withEditorAccess, withAccess, endpoints, deliveries } = setup();
     await service.listEndpoints('user', 'org');
-    await service.sendTestEvent('user', 'org', 'ep');
+    await service.sendTestEvent('user', 'org', 'ep', { message: '  ping from staging  ' });
     await service.listDeliveries('user', 'org');
     await service.replayDelivery('user', 'org', 'dl');
 
@@ -47,7 +47,7 @@ describe('ConsoleWebhooksService', () => {
     // Never `withAccess`, whose writes are the Owner's: a test event and a replay are a Developer's too.
     expect(withAccess).not.toHaveBeenCalled();
     expect(endpoints.list).toHaveBeenCalledWith('org', 'tx');
-    expect(endpoints.sendTest).toHaveBeenCalledWith('org', 'ep', 'tx');
+    expect(endpoints.sendTest).toHaveBeenCalledWith('org', 'ep', 'ping from staging', 'tx');
     expect(deliveries.list).toHaveBeenCalledWith('org', 'tx');
     expect(deliveries.replay).toHaveBeenCalledWith('org', 'dl', 'tx');
   });
@@ -75,6 +75,15 @@ describe('ConsoleWebhooksService', () => {
         expect.objectContaining({ status: 400 }),
       );
     expect(withOwnerAccess).not.toHaveBeenCalled();
+  });
+
+  it('requires a test message of 1–500 characters, checked before the database', () => {
+    const { service, withEditorAccess } = setup();
+    for (const body of [null, [], 'x', {}, { message: 7 }, { message: '   ' }, { message: 'x'.repeat(501) }])
+      expect(() => service.sendTestEvent('user', 'org', 'ep', body as never)).toThrow(
+        expect.objectContaining({ status: 400 }),
+      );
+    expect(withEditorAccess).not.toHaveBeenCalled();
   });
 
   it('turns a refused check into 403 and passes other failures through', async () => {

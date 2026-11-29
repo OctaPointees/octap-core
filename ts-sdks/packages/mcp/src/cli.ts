@@ -46,13 +46,14 @@ if (command === 'setup') {
 } else {
   const { serveStdio } = await import('@modelcontextprotocol/server/stdio');
   const { OctaPointClient } = await import('@octap/sdk');
-  const { createServer } = await import('./server.js');
+  const { createServer, MEMBER_TOOLS } = await import('./server.js');
   const { resolveCoreConfig } = await import('./config.js');
   try {
     // Eagerly initialize and validate configuration before opening the stdio protocol stream.
     const config = resolveCoreConfig();
     const client = new OctaPointClient({ baseUrl: config.apiUrl, credentials: { apiKey: config.apiKey } });
-    void serveStdio(() => createServer({ client }));
+    // An explicit list: the stdio server offers the member tools only, whatever else the SDK client has.
+    void serveStdio(() => createServer({ client, tools: MEMBER_TOOLS }));
     const from = (source: 'env' | 'file') => (source === 'env' ? 'environment' : config.configFile);
     const origin =
       config.source.apiUrl === config.source.apiKey

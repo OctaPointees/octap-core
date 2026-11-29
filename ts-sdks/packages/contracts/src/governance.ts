@@ -8,7 +8,8 @@ export type GovernanceRequestType =
   | 'SUSPEND'
   | 'REINSTATE'
   | 'UPDATE_IDENTITY'
-  | 'UPDATE_EARN_RATE';
+  | 'UPDATE_EARN_RATE'
+  | 'PROVISION_PROGRAM';
 /**
  * `UPDATE_IDENTITY` replaces an organization's legal details once a System Admin approves it. Send
  * at least one field; `organizationType` only classifies an organization that has none yet. The
@@ -21,10 +22,23 @@ export interface GovernanceProposal {
   requestType: GovernanceRequestType;
   reason: string;
   /**
-   * `amount` for `BUDGET_TOP_UP`; `earnBps` (0–10000, points per 10,000 units of purchase) for
-   * `UPDATE_EARN_RATE`, which replaces the organization's base earn rate once approved.
+   * The program terms are the merchant's to choose and are proposed by the organization's Owner
+   * only; a System Admin approves or rejects them with a reason, and never proposes them:
+   * - `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty
+   *   program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how
+   *   long earned points last; never changes afterwards), `totalBudget` a positive whole number of
+   *   points it may issue.
+   * - `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.
+   * - `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.
    */
-  payload: { name?: string; targetUserId?: string; amount?: number; earnBps?: number } & IdentityChangePayload;
+  payload: {
+    name?: string;
+    targetUserId?: string;
+    amount?: number;
+    earnBps?: number;
+    expiryDays?: number;
+    totalBudget?: number;
+  } & IdentityChangePayload;
 }
 export interface GovernanceRequest {
   id: string;
@@ -52,6 +66,47 @@ export interface GovernanceRequestListQuery {
   status?: GovernanceRequestStatus;
   /** @format uuid */
   organizationId?: string;
+}
+/** `GET /v1/console/organizations/:id/change-requests` query: the organization's own requests. */
+export interface ConsoleChangeRequestListQuery {
+  /** 1–100, default 25. */
+  limit?: number;
+  /** The last page's `nextCursor`. @format uuid */
+  cursor?: string;
+  status?: GovernanceRequestStatus;
+  requestType?: GovernanceRequestType;
+}
+/**
+ * The worker command an approved program request queued (`PROVISION_PROGRAM`, `BUDGET_TOP_UP`,
+ * `UPDATE_EARN_RATE`). `PENDING`/`PROCESSING`: being applied. `SUBMITTED`: applied. `FAILED`: not
+ * applied, nothing reached the chain. `UNKNOWN`: may have reached the chain; OctaP is checking it.
+ */
+export interface ChangeRequestCommand {
+  operationId: string;
+  status: 'PENDING' | 'PROCESSING' | 'SUBMITTED' | 'FAILED' | 'UNKNOWN';
+  errorMessage: string | null;
+  updatedAt: string;
+}
+/** One of the organization's change requests, as its Owner and Business Developers see it. */
+export interface ConsoleChangeRequest {
+  id: string;
+  requestType: GovernanceRequestType | 'CREATE_ORGANIZATION';
+  status: GovernanceRequestStatus;
+  /** What was asked for. Never a CCCD: `UPDATE_IDENTITY` keeps only `nationalIdLast4`. */
+  payload: unknown;
+  requestedById: string;
+  /** The proposer's reason. */
+  requestReason: string | null;
+  /** The System Admin's reason; null while `PENDING`. */
+  reviewReason: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  /** Null for a request that queues no command, or one not approved. */
+  command: ChangeRequestCommand | null;
+}
+export interface ConsoleChangeRequestPage {
+  items: ConsoleChangeRequest[];
+  nextCursor: string | null;
 }
 /** Body of an approve or reject decision. */
 export interface ReviewDecisionInput {

@@ -30,9 +30,11 @@ only ever runs against the program provisioned for it.
   `UNKNOWN` and blocks approving another rotation until an operator settles it. An earn signed
   against the old policy in the moment between activation and the row update aborts with
   `EPolicyNotActive`; the earn submit path then resubmits once against the row's new policy.
-- No HTTP endpoint yet: provisioning a program is a one-time per-organization setup action, not
-  a per-request call, so it's invoked via `scripts/provision-program.mjs` (same pattern as
-  `scripts/seed-dev-credential.mjs` for API credentials), not wired into `api/rest`.
+- `provisionForOrganization()` runs only for an approved `PROVISION_PROGRAM` change request
+  (`OrganizationProvisioningProcessor`): the Owner proposes the terms (earn rate, point expiry,
+  initial budget), a System Admin approves, and the worker executes. The shard count is not a
+  merchant term: the worker takes it from `PROGRAM_SHARD_COUNT` (1–16, default 1). There is no
+  direct route or script: the merchant chooses its commercial terms and OctaP executes them.
 
 Tenant isolation is enforced on-chain, not here: `contracts/sui/tests/credit_account_tests.move`'s
 `earn_rejects_issuer_cap_scoped_to_a_different_program` proves an `IssuerCap` minted for one
@@ -67,4 +69,4 @@ manual reset still applies.
 
 Reasons it rejects: no `programs` row, a row still `PROVISIONING`, a row missing on-chain ids, or
 a row provisioned before OCT-41's shards (migration `0005` backfilled those with no shards — they
-need re-provisioning). To onboard any organization, run `scripts/provision-program.mjs`.
+need re-provisioning). To onboard any organization, its Owner requests `PROVISION_PROGRAM`.

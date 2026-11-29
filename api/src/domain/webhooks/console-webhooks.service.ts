@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import type { RegisterWebhookEndpointRequest } from '@octap/contracts';
+import type { RegisterWebhookEndpointRequest, SendWebhookTestEventRequest } from '@octap/contracts';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
@@ -75,9 +75,17 @@ export class ConsoleWebhooksService {
     return this.owner(userId, orgId, (tx) => this.endpoints.rotateSecret(orgId, endpointId, tx));
   }
 
-  /** Queues a signed `webhook.test` delivery to this endpoint only (OCT-297). */
-  sendTestEvent(userId: string, orgId: string, endpointId: string) {
-    return this.developer(userId, orgId, (tx) => this.endpoints.sendTest(orgId, endpointId, tx));
+  /**
+   * Queues a signed `webhook.test` delivery carrying the caller's message, to this endpoint only
+   * (OCT-297). Tried once; at most one per endpoint every 10 seconds.
+   */
+  sendTestEvent(userId: string, orgId: string, endpointId: string, input: SendWebhookTestEventRequest) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.message !== 'string')
+      throw new BadRequestException('message is required');
+    const message = input.message.trim();
+    if (message.length < 1 || message.length > TEST_MESSAGE_MAX_LENGTH)
+      throw new BadRequestException(`message must be 1–${TEST_MESSAGE_MAX_LENGTH} characters`);
+    return this.developer(userId, orgId, (tx) => this.endpoints.sendTest(orgId, endpointId, message, tx));
   }
 
   listDeliveries(userId: string, orgId: string) {
@@ -90,6 +98,7 @@ export class ConsoleWebhooksService {
   }
 }
 
+const TEST_MESSAGE_MAX_LENGTH = 500;
 const DENIED =
   'Only an active Owner or Business Developer of an active organization can see, test or replay its webhooks';
 const OWNER_ONLY = 'Only an active Owner of an active organization can register or change its webhook endpoints';

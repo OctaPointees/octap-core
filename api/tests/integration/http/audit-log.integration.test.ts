@@ -283,6 +283,7 @@ describe('audit log: who did what, durable, Owner-readable (OCT-333)', () => {
       .http()
       .post(consolePath(`/webhooks/endpoints/${endpoint.body.id}/test`))
       .set(as('owner'))
+      .send({ message: 'ping' })
       .expect(201);
 
     const [tested] = (await auditRows()).filter((row) => row.action === 'webhook_endpoint.tested');

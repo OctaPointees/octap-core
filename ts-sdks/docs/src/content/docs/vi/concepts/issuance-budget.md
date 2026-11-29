@@ -9,7 +9,7 @@ Ngân sách là số điểm, không phải tiền. Top-up chỉ tăng con số 
 
 ## Cách hoạt động
 
-1. **Đặt một lần.** System Admin của OctaP đặt ngân sách ban đầu khi provision chương trình của bạn.
+1. **Bạn đặt một lần.** Owner chọn ngân sách ban đầu, cùng tỷ lệ tích điểm và thời hạn điểm, trong change request `PROVISION_PROGRAM` để thiết lập chương trình. System Admin của OctaP duyệt hoặc từ chối.
 2. **Earn dùng ngân sách.** Lệnh earn đã xác nhận trừ số điểm của nó. Đảo một lệnh earn có điểm chưa bị tiêu sẽ trả lại số đó.
 3. **Không tự reset.** Ngân sách tính trên toàn bộ vòng đời chương trình, không theo tháng.
 
@@ -42,7 +42,7 @@ Authorization: Bearer <Google ID token>
 { "requestType": "BUDGET_TOP_UP", "payload": { "amount": 50000 }, "reason": "Campaign in December" }
 ```
 
-Sau đó System Admin của OctaP duyệt hoặc từ chối tại `POST /v1/platform/change-requests/:id/approve` hoặc `/reject`, bắt buộc có lý do. Người duyệt và lý do được lưu lại. Sau khi duyệt, một worker thực hiện top-up trên chain, và nó xuất hiện trong `recentTopUps`.
+Sau đó System Admin của OctaP duyệt hoặc từ chối tại `POST /v1/platform/change-requests/:id/approve` hoặc `/reject`, bắt buộc có lý do. Người duyệt và lý do được lưu lại. Sau khi duyệt, một worker thực hiện top-up trên chain, và nó xuất hiện trong `recentTopUps`. Event [`budget.topped_up`](/vi/reference/webhook-events/#thay-đổi-chương-trình-và-ngân-sách) hoặc `budget.top_up.failed` cho biết kết quả. OctaP không bao giờ đề xuất top-up thay bạn, và ngân sách chỉ tăng.
 
 | `recentTopUps[].status` | Ý nghĩa |
 | --- | --- |

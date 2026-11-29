@@ -11,9 +11,7 @@ import {
   ConsoleNotFoundError,
 } from '#infra/db/repositories/console-access.js';
 import { OrganizationsRepository } from '#infra/db/repositories/organizations.repository.js';
-import { OperationPayloadConflictError } from '#infra/db/repositories/operations.repository.js';
 import { ConsoleOrganizationsService } from '../identity/console-organizations.service.js';
-import { provisioningInput } from './provisioning-input.js';
 import { UUID_PATTERN as uuid } from '#infra/db/repositories/console-access.js';
 @Injectable()
 export class OrganizationsService {
@@ -61,14 +59,5 @@ export class OrganizationsService {
   resolve(slug: string) {
     if (!/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/.test(slug)) throw new BadRequestException('Invalid organization slug');
     return this.run(() => this.organizations.resolve(slug));
-  }
-  async provision(actor: string, orgId: string, input: Record<string, unknown>) {
-    const parsed = provisioningInput(input);
-    try {
-      return await this.run(() => this.organizations.enqueue(actor, orgId, parsed));
-    } catch (error) {
-      if (error instanceof OperationPayloadConflictError) throw new ConflictException(error.message);
-      throw error;
-    }
   }
 }
