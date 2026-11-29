@@ -163,9 +163,11 @@ export class CreditsController {
     @Param('memberId') memberId: string,
     @Query('limit') limit?: string,
     @Query('cursor') cursor?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ): Promise<LoyaltyTransactionPage> {
     if (tenant.environment === 'SANDBOX')
-      return this.sandbox.listTransactions(tenant.organizationId, memberId, { limit, cursor });
-    return this.creditsService.listTransactions(tenant.organizationId, memberId, { limit, cursor });
+      return this.sandbox.listTransactions(tenant.organizationId, memberId, { limit, cursor, from, to });
+    return this.creditsService.listTransactions(tenant.organizationId, memberId, { limit, cursor, from, to });
   }
 }

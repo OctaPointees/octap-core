@@ -10,6 +10,7 @@ import type {
   LoyaltyTxType,
 } from '@octap/contracts';
 import type { loyaltyTransactions } from '#infra/db/schema/credits.schema.js';
+import { parseTransactionRange } from './transaction-range.js';
 import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 
 @Injectable()
@@ -65,24 +66,27 @@ export class CreditsService {
   /**
    * One page of a member's history, newest first, for both the API-key and console routes.
    * `limit` 1–100 (default 25); `cursor` is the previous page's `nextCursor`. A cursor that is not
-   * one of this member's transactions is a 400, never an empty page that looks like the end.
+   * one of this member's transactions is a 400, never an empty page that looks like the end. `from`
+   * (included) and `to` (excluded) keep the transactions created in that window.
    */
   async listTransactions(
     organizationId: string,
     organizationEndUserId: string,
-    query: { limit?: unknown; cursor?: unknown } = {},
+    query: { limit?: unknown; cursor?: unknown; from?: unknown; to?: unknown } = {},
   ): Promise<LoyaltyTransactionPage> {
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
     const cursor = query.cursor === undefined || query.cursor === '' ? undefined : query.cursor;
     if (cursor !== undefined && (typeof cursor !== 'string' || !UUID_PATTERN.test(cursor)))
       throw new BadRequestException('Invalid cursor');
+    const range = parseTransactionRange(query);
     await this.assertMemberBelongsToOrganization(organizationId, organizationEndUserId);
     const page = await this.creditsRepo.listTransactionPageByMember(
       organizationId,
       organizationEndUserId,
       limit,
       cursor,
+      range,
     );
     if (!page) throw new BadRequestException('Invalid cursor');
     return { items: page.rows.map(toPageItem), nextCursor: page.nextCursor };
@@ -90,14 +94,15 @@ export class CreditsService {
 
   /**
    * The organization's whole points history, newest first (OCT-334), for API keys and the console.
-   * Same paging rules as a member's history; `type`, `status` and `memberId` narrow it.
+   * Same paging rules as a member's history; `type`, `status`, `memberId` and the `from`/`to`
+   * window narrow it.
    */
   async listOrganizationTransactions(
     organizationId: string,
     query: Record<string, unknown> = {},
   ): Promise<LoyaltyTransactionPage> {
     const unknown = Object.keys(query).filter(
-      (key) => !['limit', 'cursor', 'type', 'status', 'memberId'].includes(key),
+      (key) => !['limit', 'cursor', 'type', 'status', 'memberId', 'from', 'to'].includes(key),
     );
     if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
@@ -111,12 +116,14 @@ export class CreditsService {
       throw new BadRequestException(`status must be one of ${TX_STATUSES.join(', ')}`);
     if (query.memberId !== undefined && (typeof query.memberId !== 'string' || !UUID_PATTERN.test(query.memberId)))
       throw new BadRequestException('memberId must be a UUID');
+    const range = parseTransactionRange(query);
     const page = await this.creditsRepo.listTransactionPageByOrganization(
       organizationId,
       {
         type: query.type as LoyaltyTxType | undefined,
         status: query.status as LoyaltyTxStatus | undefined,
         memberId: query.memberId as string | undefined,
+        ...range,
       },
       limit,
       cursor,

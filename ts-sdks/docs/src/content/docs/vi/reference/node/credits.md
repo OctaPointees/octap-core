@@ -140,10 +140,20 @@ Liệt kê giao dịch của thành viên theo từng trang, mới nhất trư�
 `GET /v1/credits/members/:memberId/transactions` · Scope: `read`
 
 ```ts
-listTransactions(memberId: string, options?: RequestOptions & { limit?: number; cursor?: string }): Promise<LoyaltyTransactionPage>
+listTransactions(memberId: string, options?: RequestOptions & { limit?: number; cursor?: string; from?: string; to?: string }): Promise<LoyaltyTransactionPage>
 ```
 
 Trả về `{ items, nextCursor }`. `limit` từ 1 đến 100, mặc định 25. Để đọc trang tiếp theo, truyền lại `nextCursor` vào `cursor`; ở trang cuối `nextCursor` là `null`. `cursor` không thuộc giao dịch của thành viên này trả về 400.
+
+Để đọc một khoảng thời gian, truyền `from` (tính cả mốc này) và `to` (không tính mốc này), mỗi giá trị là ngày giờ ISO 8601 có múi giờ hoặc `Z`, ví dụ `2026-11-01T00:00:00+07:00`. Có thể bỏ một trong hai. Ngày sai định dạng, hoặc `from` không trước `to`, trả về 400.
+
+```ts
+// Mọi giao dịch của thành viên này trong tháng 11/2026, theo giờ Việt Nam.
+const november = await client.listTransactions(memberId, {
+  from: '2026-11-01T00:00:00+07:00',
+  to: '2026-12-01T00:00:00+07:00',
+});
+```
 
 ```ts
 let cursor: string | undefined;
@@ -171,6 +181,8 @@ listOrganizationTransactions(query?: OrganizationTransactionQuery, options?): Pr
 | `type` | `LoyaltyTxType` | Chỉ loại này, ví dụ `EARN` |
 | `status` | `LoyaltyTxStatus` | Chỉ trạng thái này, ví dụ `CONFIRMED` |
 | `memberId` | `string` | Chỉ thành viên này |
+| `from` | `string` | Chỉ giao dịch tạo từ mốc ngày giờ ISO 8601 này trở đi (có múi giờ hoặc `Z`) |
+| `to` | `string` | Chỉ giao dịch tạo trước mốc ngày giờ ISO 8601 này; phải sau `from` |
 | `limit` | `number` | 1–100 |
 | `cursor` | `string` | `nextCursor` của trang trước |
 

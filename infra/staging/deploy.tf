@@ -6,6 +6,8 @@
 locals {
   github_repository = "OctaPointees/octap-core"
   github_oidc_host  = "token.actions.githubusercontent.com"
+  # The GitHub environment the PR plan runs in. Its required reviewers approve each run first.
+  plan_environment = "staging-plan"
   # The tag every task definition here runs: the one the last deploy wrote (below).
   image = "${aws_ecr_repository.core.repository_url}:${aws_ssm_parameter.image_tag.insecure_value}"
   # The services a deploy rolls out.
@@ -34,7 +36,9 @@ resource "aws_iam_openid_connect_provider" "github" {
 data "aws_iam_policy_document" "github_assume" {
   for_each = {
     deploy = "repo:${local.github_repository}:ref:refs/heads/${var.deploy_branch}"
-    plan   = "repo:${local.github_repository}:pull_request"
+    # Only a run a reviewer approved: a PR runs its own copy of the workflow, so trusting every PR
+    # would let anyone with write access read the account (PR #113 review).
+    plan = "repo:${local.github_repository}:environment:${local.plan_environment}"
   }
 
   statement {
@@ -160,8 +164,9 @@ resource "aws_iam_role_policy" "deploy" {
   policy = data.aws_iam_policy_document.deploy.json
 }
 
-# --- Plan: read-only, for `terraform plan` on PRs. It can't change anything, read a secret's value
-# or take the state lock (the plan runs with -lock=false).
+# --- Plan: read-only, for `terraform plan` on PRs, once a reviewer approved the run (environment
+# `staging-plan`). It can't change anything, read a secret's value or take the state lock (the plan
+# runs with -lock=false).
 
 resource "aws_iam_role" "plan" {
   name                 = "${var.name}-plan"

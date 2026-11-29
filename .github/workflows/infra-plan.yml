@@ -4,9 +4,14 @@
 # The repository is public, so the comment lists only the resources and actions, which the code in
 # the PR already shows. The full plan stays out of the logs as well.
 #
-# Needs, in the repository's Actions settings:
+# It runs in the environment `staging-plan`: a required reviewer approves each run before it starts,
+# and the AWS role trusts only runs of that environment. A PR runs its own copy of this file, so
+# without the approval anyone with write access could read the account with the role.
+#
+# Needs, as secrets of the `staging-plan` environment (so they too wait for the approval):
 #   secret   CLOUDFLARE_API_TOKEN_READ   a Cloudflare token with Zone:Read and DNS:Read on octap.biz
 #   secret   TF_VAR_BUDGET_ALERT_EMAILS  the budget_alert_emails list, as JSON
+# and in the repository's Actions variables:
 #   variable TF_VAR_CONSOLE_GOOGLE_CLIENT_ID, TF_VAR_API_FEATURE_SECRETS (JSON list)
 # Without the secrets, the job says so and skips.
 name: Infra plan
@@ -23,6 +28,7 @@ jobs:
     # A fork's PR gets no OIDC token, and the role trusts only this repository.
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    environment: staging-plan
     permissions:
       contents: read
       id-token: write
