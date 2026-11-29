@@ -68,6 +68,23 @@ function errorResult(text: string) {
   return { isError: true as const, content: [{ type: 'text' as const, text }] };
 }
 
+/** What the model should do after each refusal, so it neither retries blindly nor gives up silently. */
+export const READ_ERRORS = {
+  expired: 'The sign-in expired or was revoked. Ask the user to sign in again from their MCP client; do not retry.',
+  denied:
+    'Core denied this read: the signed-in role may not read this (some reads are Owner only), or the user lost ' +
+    'access. Do not retry; tell the user.',
+  notFound:
+    'No matching member or resource was found in the connected organization. Look it up first (find_member, ' +
+    'list_vouchers, list_campaigns) and use the id it returns.',
+  conflict: 'This changed while it was being read. Read it again once before answering.',
+  invalid:
+    'Core rejected this request. Check the tool inputs: ids from the lookup tools, dates as ISO 8601 with an ' +
+    'offset. Correct them before calling again.',
+  rateLimited: 'Rate limited; do not retry this call in this turn.',
+  unavailable: 'Core is temporarily unavailable; do not retry this call in this turn.',
+} as const;
+
 /**
  * A bounded, model-safe error: the status decides the message, never Core's body or the request.
  * `notFound` names what a 404 means for this tool ("No voucher with this id…").
@@ -80,15 +97,19 @@ export function safeError(tool: string, error: unknown, notFound?: string) {
   if (isOctaApiError(error)) {
     console.error(JSON.stringify({ event: 'core_api_error', tool, status: error.statusCode }));
     const message =
-      error.statusCode === 401 || error.statusCode === 403
-        ? 'Core denied this read. The signed-in role or the configured credential is not allowed to read this.'
-        : error.statusCode === 404
-          ? (notFound ?? 'No matching member or resource was found in the configured organization.')
-          : error.statusCode === 429
-            ? 'Rate limited; do not retry this call in this turn.'
-            : error.statusCode >= 500
-              ? 'Core is temporarily unavailable; do not retry this call in this turn.'
-              : 'Core rejected this request. Check the tool inputs.';
+      error.statusCode === 401
+        ? READ_ERRORS.expired
+        : error.statusCode === 403
+          ? READ_ERRORS.denied
+          : error.statusCode === 404
+            ? (notFound ?? READ_ERRORS.notFound)
+            : error.statusCode === 409
+              ? READ_ERRORS.conflict
+              : error.statusCode === 429
+                ? READ_ERRORS.rateLimited
+                : error.statusCode >= 500
+                  ? READ_ERRORS.unavailable
+                  : READ_ERRORS.invalid;
     return errorResult(message);
   }
 
