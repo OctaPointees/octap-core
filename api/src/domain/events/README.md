@@ -15,8 +15,9 @@ see the webhooks README). Anything recorded there with `recordEvent` reaches the
 - **Messages:** thin, so access to the data stays with the REST routes' checks. SSE `id` is the
   event's `sequence`, SSE `event` is its type, and `data` is an `OrganizationStreamEvent`
   (`@octap/contracts`): `{ id, sequence, type, subject, occurredAt }`. `subject` says what changed:
-  a `voucher` (with its `batchId`), a `voucherOwnership`, a `loyaltyTransaction` or the
-  `issuanceBudget`. The client refetches it.
+  a `voucher` (with its `batchId`), a `voucherOwnership`, a `loyaltyTransaction`, the
+  `issuanceBudget` (`budget.*`) or the `program` (`program.*`: set-up and earn-rate results). The
+  client refetches it.
 - **Resuming:** send `Last-Event-ID` (the last `id` seen) to get what was missed, then new events.
   `stream.reset` instead means that point is gone (older than 30 days, or unknown) or more than
   1000 events back: refetch everything, then carry on.

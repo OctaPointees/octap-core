@@ -3,6 +3,7 @@ import type { ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 import {
   ConsoleAccessGuard,
+  MCP_OUTSIDE_TOOL_CALL_KEY,
   MCP_PREPARE_KEY,
   MCP_WITHOUT_ORGANIZATION_KEY,
   MCP_WRITABLE_KEY,
@@ -12,17 +13,19 @@ import {
 import type { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
 import type { McpConfirmationService } from '#domain/mcp-auth/mcp-confirmation.service.js';
 import type { McpOAuthService } from '#domain/mcp-auth/mcp-oauth.service.js';
+import { McpToolCallsService } from '#domain/mcp-auth/mcp-tool-calls.service.js';
 
 const googleIdentity = { user: { id: 'u', systemRole: 'SYSTEM_ADMIN' }, organizations: [] };
 const mcpIdentity = { user: { id: 'u', systemRole: 'SYSTEM_ADMIN' }, organizations: [{ organizationId: 'org-a' }] };
 const mcpToken = { active: true, organizationId: 'org-a', persona: 'BUSINESS_OWNER', scopes: ['mcp'] };
 const writeToken = { ...mcpToken, scopes: ['mcp', 'mcp:write'] };
 
+const CALL = '6f1c2a5e-8f3b-4d2a-9c1e-2b7d4e5f6a7b';
+
 interface Options {
-  platformAdminOnly?: boolean;
-  mcpWithoutOrganization?: boolean;
   writable?: boolean;
   prepare?: boolean;
+  mcpOutsideToolCall?: boolean;
   token?: typeof mcpToken;
 }
 
@@ -36,12 +39,17 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
     [MCP_WITHOUT_ORGANIZATION_KEY]: mcpWithoutOrganization,
     [MCP_WRITABLE_KEY]: options.writable ?? false,
     [MCP_PREPARE_KEY]: options.prepare ?? false,
+    [MCP_OUTSIDE_TOOL_CALL_KEY]: options.mcpOutsideToolCall ?? false,
   };
+  // The real header parsing, with the write faked.
+  const toolCalls = new McpToolCallsService({ record: vi.fn() } as never, {} as never);
+  const record = vi.spyOn(toolCalls, 'record').mockResolvedValue(undefined);
   const reflector = { getAllAndOverride: vi.fn((key: string) => metadata[key]) };
   const guard = new ConsoleAccessGuard(
     identity as unknown as ConsoleIdentityService,
     mcp as unknown as McpOAuthService,
     confirmations as unknown as McpConfirmationService,
+    toolCalls,
     reflector as unknown as Reflector,
   );
   const run = (request: Partial<ConsoleRequest>) => {
@@ -53,10 +61,16 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
     } as unknown as ExecutionContext;
     return { result: guard.canActivate(context), request: full };
   };
-  return { run, identity, mcp, confirmations };
+  return { run, identity, mcp, confirmations, record };
 }
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+/** An MCP token, as the MCP server sends it: with the tool call it serves (OCT-296). */
+const mcpHeaders = (token = 'octap_mcp_token') => ({
+  ...bearer(token),
+  'x-octap-mcp-tool': 'get_member',
+  'x-octap-mcp-call': CALL,
+});
 
 describe('ConsoleAccessGuard', () => {
   it('requires a bearer credential', async () => {
@@ -77,7 +91,7 @@ describe('ConsoleAccessGuard', () => {
     const { result, request } = run({
       method: 'GET',
       params: { organizationId: 'org-a' },
-      headers: bearer('octap_mcp_token'),
+      headers: mcpHeaders(),
     });
     await expect(result).resolves.toBe(true);
     expect(identity.authenticate).not.toHaveBeenCalled();
@@ -86,7 +100,7 @@ describe('ConsoleAccessGuard', () => {
   });
 
   it('keeps an MCP token off writes, inside its organization and out of platform routes', async () => {
-    const token = bearer('octap_mcp_token');
+    const token = mcpHeaders();
     // A route that doesn't opt in refuses every MCP write, even with mcp:write.
     await expect(setup().run({ method: 'POST', headers: token }).result).rejects.toThrow('cannot make this change');
     await expect(
@@ -108,7 +122,7 @@ describe('ConsoleAccessGuard', () => {
   });
 
   it('keeps an MCP token off routes without an organization unless the route opts in', async () => {
-    const token = bearer('octap_mcp_token');
+    const token = mcpHeaders();
     // e.g. `organization-requests`, which answers across all the user's organizations.
     await expect(setup().run({ method: 'GET', headers: token }).result).rejects.toThrow('its own organization');
     await expect(setup().run({ method: 'GET', params: {}, headers: token }).result).rejects.toThrow(
@@ -120,7 +134,7 @@ describe('ConsoleAccessGuard', () => {
   });
 
   it('lets a write token make a confirmed change on a route that opts in (OCT-314)', async () => {
-    const headers = bearer('octap_mcp_token');
+    const headers = mcpHeaders();
     const params = { organizationId: 'org-a' };
     const writable = { writable: true, token: writeToken };
 
@@ -163,5 +177,47 @@ describe('ConsoleAccessGuard', () => {
     await expect(
       setup(false, false, { prepare: true }).run({ method: 'POST', params, headers }).result,
     ).rejects.toThrow('read-only');
+  });
+
+  it('passes the tool call on to be recorded, and records a refusal before throwing it (OCT-296)', async () => {
+    const allowed = setup();
+    const { result, request } = allowed.run({
+      method: 'GET',
+      params: { organizationId: 'org-a' },
+      headers: mcpHeaders(),
+    });
+    await expect(result).resolves.toBe(true);
+    expect(request.mcpCall).toEqual({ tool: 'get_member', id: CALL });
+    // The interceptor records an allowed request, once the route has answered.
+    expect(allowed.record).not.toHaveBeenCalled();
+
+    const refused = setup();
+    await expect(
+      refused.run({ method: 'GET', params: { organizationId: 'org-b' }, headers: mcpHeaders() }).result,
+    ).rejects.toThrow('another organization');
+    expect(refused.record).toHaveBeenCalledWith(mcpToken, { tool: 'get_member', id: CALL }, 403);
+  });
+
+  it('refuses an MCP request that names no tool call, and records nothing', async () => {
+    for (const headers of [
+      bearer('octap_mcp_token'),
+      { ...bearer('octap_mcp_token'), 'x-octap-mcp-tool': 'get_member' },
+      { ...mcpHeaders(), 'x-octap-mcp-call': 'not-a-uuid' },
+      { ...mcpHeaders(), 'x-octap-mcp-tool': 'Get Member; drop' },
+    ]) {
+      const { run, record } = setup();
+      await expect(run({ method: 'GET', params: { organizationId: 'org-a' }, headers }).result).rejects.toThrow(
+        'must name its tool call',
+      );
+      expect(record).not.toHaveBeenCalled();
+    }
+  });
+
+  it('lets the MCP server check its token without a tool call', async () => {
+    const { run, record } = setup(false, true, { mcpOutsideToolCall: true });
+    const { result, request } = run({ method: 'GET', headers: bearer('octap_mcp_token') });
+    await expect(result).resolves.toBe(true);
+    expect(request.mcpCall).toBeUndefined();
+    expect(record).not.toHaveBeenCalled();
   });
 });

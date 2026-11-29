@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
@@ -107,11 +107,18 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
   }
 
   const vouchers = (organizationId: string) => `/v1/console/organizations/${organizationId}/vouchers`;
+  /** An MCP token as the MCP server sends it, naming the tool call it serves (OCT-296). */
+  const mcpHeaders = (token: string) => ({
+    Authorization: `Bearer ${token}`,
+    'X-OctaP-MCP-Tool': 'test_write',
+    'X-OctaP-MCP-Call': randomUUID(),
+  });
+
   const prepare = (token: string, organizationId: string, change: Record<string, unknown>) =>
     ctx
       .http()
       .post(`/v1/console/organizations/${organizationId}/mcp/confirmations`)
-      .set('Authorization', `Bearer ${token}`)
+      .set(mcpHeaders(token))
       .send(change);
   const apply = (
     token: string,
@@ -120,7 +127,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     body: Record<string, unknown>,
     confirmationId?: string,
   ) => {
-    const request = ctx.http()[method](path).set('Authorization', `Bearer ${token}`);
+    const request = ctx.http()[method](path).set(mcpHeaders(token));
     return (confirmationId ? request.set('X-Mcp-Confirmation', confirmationId) : request).send(body);
   };
 
@@ -187,7 +194,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
         await ctx
           .http()
           .get(`/v1/console/organizations/${ownerOf}/mcp/confirmations/${confirmationId}`)
-          .set('Authorization', `Bearer ${token}`)
+          .set(mcpHeaders(token))
           .expect(200)
       ).body.summary,
     ).toBe('Create a draft voucher "Free coffee" for 100 points.');
@@ -196,7 +203,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     await ctx
       .http()
       .get(`/v1/console/organizations/${ownerOf}/mcp/confirmations/${confirmationId}`)
-      .set('Authorization', `Bearer ${other.token}`)
+      .set(mcpHeaders(other.token))
       .expect(404);
 
     const created = await apply(token, 'post', vouchers(ownerOf), reward, confirmationId).expect(201);
@@ -252,7 +259,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     ) => {
       const prepared = await prepare(token, ownerOf, { method: method.toUpperCase(), path, body, summary: 'Change' });
       expect(prepared.status).toBe(201);
-      const request = ctx.http()[method](path).set('Authorization', `Bearer ${token}`);
+      const request = ctx.http()[method](path).set(mcpHeaders(token));
       return request.set('X-Mcp-Confirmation', prepared.body.confirmationId).send(body);
     };
 

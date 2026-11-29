@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { McpToolCallInterceptor } from './mcp-tool-call.interceptor.js';
+import { ConsoleMcpToolCallsController } from './console-mcp-tool-calls.controller.js';
 import { DomainModule } from '#domain/domain.module.js';
 import { AuthModule } from '#infra/auth/auth.module.js';
 import { ObservabilityModule } from '#observability/observability.module.js';
@@ -37,10 +40,11 @@ import { ConsoleAuditLogController } from './console-audit-log.controller.js';
 import { ConsoleEvidenceController } from './console-evidence.controller.js';
 import { ConsoleAssistantController } from './console-assistant.controller.js';
 import { ConsoleRequestLogsController } from './console-request-logs.controller.js';
+import { PlatformObservabilityController } from './platform-observability.controller.js';
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
 @Module({
   imports: [DomainModule, AuthModule, ObservabilityModule],
-  providers: [ConsoleAccessGuard],
+  providers: [ConsoleAccessGuard, { provide: APP_INTERCEPTOR, useClass: McpToolCallInterceptor }],
   controllers: [
     HealthController,
     PlatformHealthController,
@@ -57,6 +61,7 @@ import { ConsoleAnalyticsController } from './console-analytics.controller.js';
     MembersController,
     ConsoleLedgerController,
     ConsoleAuditLogController,
+    ConsoleMcpToolCallsController,
     ConsoleEvidenceController,
     ConsoleRewardsController,
     ConsoleVoucherBatchesController,
@@ -66,6 +71,7 @@ import { ConsoleAnalyticsController } from './console-analytics.controller.js';
     ConsoleEventsController,
     ConsoleApiCredentialsController,
     ConsoleRequestLogsController,
+    PlatformObservabilityController,
     ConsoleAnalyticsController,
     CreditsController,
     RewardsController,

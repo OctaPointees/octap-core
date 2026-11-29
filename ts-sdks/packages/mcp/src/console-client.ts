@@ -25,6 +25,11 @@ import type {
   WebhookEndpointView,
 } from './server.js';
 import type { IssuanceBudgetDto, VoucherBatchDetailDto, VoucherBatchDto, VoucherDto } from '@octap/sdk';
+import { currentToolCall } from './tool-kit.js';
+
+/** Core records each tool call under these (OCT-296), and refuses an MCP request without them. */
+export const MCP_TOOL_HEADER = 'X-OctaP-MCP-Tool';
+export const MCP_CALL_HEADER = 'X-OctaP-MCP-Call';
 
 /** Core's `GET /v1/console/mcp/token` answer (`McpTokenIntrospection` in `@octap/contracts`). */
 export interface McpTokenIntrospection {
@@ -63,8 +68,13 @@ export function consoleCoreClient(
   const root = apiUrl.replace(/\/+$/, '');
   const organization = `/v1/console/organizations/${encodeURIComponent(organizationId)}`;
   const get = async <T>(path: string, options?: RequestOptions): Promise<T> => {
+    const call = currentToolCall();
     const response = await fetch(`${root}${path}`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+        ...(call ? { [MCP_TOOL_HEADER]: call.tool, [MCP_CALL_HEADER]: call.id } : {}),
+      },
       signal: options?.signal,
     });
     const body: unknown = await response.json().catch(() => null);
