@@ -23,6 +23,9 @@ interface RequestOptions {
 /** Who this MCP session acts as, from Core's `GET /v1/console/me` for the session's token. */
 export interface ConnectionInfo {
   organization: { id: string; name: string; slug: string };
+  /** The organization's IANA time zone and currency; null from a Core that doesn't send them yet. */
+  timeZone: string | null;
+  currency: string | null;
   persona: string;
   signedInAs: string;
   expiresAt: string;
@@ -62,6 +65,8 @@ export interface OrganizationView {
   status?: string | null;
   voucherApprovalRequired?: boolean | null;
   logoUrl?: string | null;
+  timeZone?: string | null;
+  currency?: string | null;
 }
 
 /** A member as the console's member directory lists it (`MemberProfile`). */
@@ -450,11 +455,14 @@ export function registerConsoleTools<Name extends string>(
       {
         description:
           'Show which OctaP organization this session is connected to, the persona (Business Owner or ' +
-          'Business Developer), the signed-in user, and when the sign-in expires. Every other tool reads ' +
-          'this organization only.',
+          "Business Developer), the signed-in user, when the sign-in expires, and the organization's time zone " +
+          'and currency. Every other tool reads this organization only. Read dates ("this month", "yesterday") ' +
+          'in this time zone, and amounts in this currency.',
         input: EMPTY_INPUT,
         output: z.object({
           organization: z.object({ id: z.string(), name: z.string(), slug: z.string() }),
+          timeZone: nullableString.describe('IANA, e.g. Asia/Ho_Chi_Minh'),
+          currency: nullableString.describe('ISO 4217, e.g. VND'),
           persona: z.string(),
           signedInAs: z.string(),
           expiresAt: z.string(),
@@ -467,6 +475,8 @@ export function registerConsoleTools<Name extends string>(
               name: connection.organization.name,
               slug: connection.organization.slug,
             },
+            timeZone: orNull(connection.timeZone),
+            currency: orNull(connection.currency),
             persona: connection.persona,
             signedInAs: connection.signedInAs,
             expiresAt: connection.expiresAt,

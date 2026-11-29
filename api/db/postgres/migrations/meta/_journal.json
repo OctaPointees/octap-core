@@ -337,6 +337,13 @@
       "when": 1795969253585,
       "tag": "0047_mcp_tool_call_duration",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795969591589,
+      "tag": "0048_organization_time_zone_currency",
+      "breakpoints": true
     }
   ]
 }

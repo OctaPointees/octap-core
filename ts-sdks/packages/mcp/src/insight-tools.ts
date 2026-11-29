@@ -280,7 +280,9 @@ export const INSIGHT_TOOLS = Object.keys(INSIGHT_READ) as InsightToolName[];
 const DATE = z
   .string()
   .datetime({ offset: true })
-  .describe('ISO 8601 with a time zone, e.g. 2026-11-01T00:00:00+07:00');
+  .describe(
+    "ISO 8601 with an offset, e.g. 2026-11-01T00:00:00+07:00. Use the organization's time zone (get_connection) for days and months",
+  );
 const RANGE = {
   from: DATE.optional().describe('Start; defaults to 30 days before `to`'),
   to: DATE.optional().describe('End; defaults to now'),

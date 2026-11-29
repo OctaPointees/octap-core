@@ -117,8 +117,11 @@ export function consoleCoreClient(
       const bound = me.organizations.find((candidate) => candidate.organizationId === organizationId);
       // Core lists only the token's organization; anything else means the token changed under us.
       if (!bound) throw new OctaApiError(401, 'Unauthorized', null);
+      const detail = await get<OrganizationView>(organization, options);
       const connection: ConnectionInfo = {
         organization: { id: bound.organizationId, name: bound.name, slug: bound.slug },
+        timeZone: detail.timeZone ?? null,
+        currency: detail.currency ?? null,
         persona: bound.persona,
         signedInAs: me.user.fullName,
         expiresAt: me.expiresAt,

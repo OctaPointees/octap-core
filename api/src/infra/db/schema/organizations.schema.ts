@@ -32,6 +32,10 @@ export const organizations = pgTable(
     status: organizationStatusEnum('status').default('ACTIVE').notNull(),
     /** Business Developers' vouchers need an Owner's approval to go live (OCT-59). Owner-only setting. */
     voucherApprovalRequired: boolean('voucher_approval_required').default(false).notNull(),
+    /** IANA time zone the organization's days start in: reports, "this month" for the assistant. */
+    timeZone: text('time_zone').default('Asia/Ho_Chi_Minh').notNull(),
+    /** ISO 4217 code of its purchase amounts. */
+    currency: text('currency').default('VND').notNull(),
     suiPackageId: text('sui_package_id'),
     suiTreasuryCap: text('sui_treasury_cap'),
     metadata: jsonb('metadata').default({}),
