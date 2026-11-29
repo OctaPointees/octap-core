@@ -1376,6 +1376,54 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "ConsoleMcpConnectionsController_list_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "description": "Only this organization's connections.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleMcpConnectionsController_list_Response": {
+    "description": "Newest sign-in first. `?organizationId=` lists only one organization's connections.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/McpConnection"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleMcpConnectionsController_signOutAll_Response": {
+    "description": "`DELETE /v1/console/mcp/connections` (all of the user's) or `…/{connectionId}` (one): how many were signed out.",
+    "type": "object",
+    "properties": {
+      "signedOut": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "signedOut"
+    ]
+  },
+  "ConsoleMcpConnectionsController_signOut_Response": {
+    "description": "`DELETE /v1/console/mcp/connections` (all of the user's) or `…/{connectionId}` (one): how many were signed out.",
+    "type": "object",
+    "properties": {
+      "signedOut": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "signedOut"
+    ]
+  },
   "ConsoleMcpTokenController_token_Response": {
     "description": "`GET /v1/console/mcp/token`: what an MCP access token is bound to, for the MCP server (an OAuth\nresource server) to check on every request. Answered only for a live token; any other is a 401.",
     "type": "object",
@@ -8642,6 +8690,59 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "publishedAt",
       "publishedDigest",
       "version"
+    ]
+  },
+  "McpConnection": {
+    "description": "One MCP host signed in as the current user (OCT-305): `GET /v1/console/mcp/connections`. Never the\ntoken or its hash. Connections from before OCT-305 aren't listed until they expire (within an hour).",
+    "type": "object",
+    "properties": {
+      "id": {
+        "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
+        "type": "string"
+      },
+      "clientName": {
+        "description": "The name the host registered with, e.g. \"Claude Code\". Chosen by the host, so shown as given.",
+        "type": "string"
+      },
+      "organization": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona"
+      },
+      "canMakeChanges": {
+        "description": "Whether the connection may make changes (`mcp:write`), not only read.",
+        "type": "boolean"
+      },
+      "signedInAt": {
+        "description": "ISO 8601.",
+        "type": "string"
+      },
+      "expiresAt": {
+        "description": "ISO 8601. The host has to sign in again after this.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "canMakeChanges",
+      "clientName",
+      "expiresAt",
+      "id",
+      "organization",
+      "persona",
+      "signedInAt"
     ]
   },
   "ProgramTerms": {
