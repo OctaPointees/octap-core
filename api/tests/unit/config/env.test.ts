@@ -17,6 +17,7 @@ describe('validateEnv', () => {
         'MCP sign-in (MCP_OAUTH_ISSUER_URL)',
         'MCP sign-in (MCP_OAUTH_SIGNING_KEY)',
         'dashboard assistant (OCTAP_MCP_PUBLIC_URL)',
+        'CSV export download links (PUBLIC_API_URL)',
         'dashboard assistant (OPENAI_API_KEY)',
         'dashboard assistant (OPENAI_MODEL)',
       ],
@@ -108,6 +109,7 @@ describe('validateEnv', () => {
         MCP_OAUTH_SIGNING_KEY: KEY_32,
         OCTAP_MCP_PUBLIC_URL: 'https://mcp.octap.example',
         ASSISTANT_RATE_LIMIT_PER_MINUTE: '5',
+        PUBLIC_API_URL: 'https://api.octap.example',
         OPENAI_API_KEY: 'sk-openai-test',
         OPENAI_MODEL: 'gpt-test',
       }),
@@ -197,6 +199,7 @@ describe('assertValidEnv', () => {
       'MCP sign-in (MCP_OAUTH_ISSUER_URL)',
       'MCP sign-in (MCP_OAUTH_SIGNING_KEY)',
       'dashboard assistant (OCTAP_MCP_PUBLIC_URL)',
+      'CSV export download links (PUBLIC_API_URL)',
       'dashboard assistant (OPENAI_API_KEY)',
       'dashboard assistant (OPENAI_MODEL)',
     ]);
