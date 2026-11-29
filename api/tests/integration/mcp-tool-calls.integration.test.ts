@@ -106,6 +106,14 @@ describe('MCP tool call trail (OCT-296)', () => {
     expect(recorded[0].requestId).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('keeps a reused call id under another tool name as its own call', async () => {
+    const id = randomUUID();
+    await mcpRead(ownerToken, member(memberA), { tool: 'find_member', id }).expect(200);
+    await mcpRead(ownerToken, member(memberA), { tool: 'get_member', id }).expect(200);
+    await mcpRead(ownerToken, member(memberA), { tool: 'get_member', id }).expect(200);
+    expect((await rows()).map((row) => row.tool).sort()).toEqual(['find_member', 'get_member']);
+  });
+
   it('keeps the first failure of a call, and records refusals and route errors', async () => {
     const call = { tool: 'get_member', id: randomUUID() };
     await mcpRead(ownerToken, member(memberA), call).expect(200);

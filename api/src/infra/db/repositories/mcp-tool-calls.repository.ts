@@ -39,7 +39,7 @@ export class McpToolCallsRepository {
         .insert(mcpToolCalls)
         .values(entry)
         .onConflictDoUpdate({
-          target: [mcpToolCalls.organizationId, mcpToolCalls.userId, mcpToolCalls.callId],
+          target: [mcpToolCalls.organizationId, mcpToolCalls.userId, mcpToolCalls.callId, mcpToolCalls.tool],
           set: {
             outcome: sql`excluded.outcome`,
             httpStatus: sql`excluded.http_status`,

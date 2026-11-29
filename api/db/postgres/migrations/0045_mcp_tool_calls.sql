@@ -17,7 +17,7 @@ CREATE TABLE "mcp_tool_calls" (
 	"idempotency_key" text,
 	"occurred_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "mcp_tool_calls_sequence_unique" UNIQUE("sequence"),
-	CONSTRAINT "mcp_tool_calls_call_unique" UNIQUE("organization_id","user_id","call_id"),
+	CONSTRAINT "mcp_tool_calls_call_unique" UNIQUE("organization_id","user_id","call_id","tool"),
 	CONSTRAINT "mcp_tool_calls_persona" CHECK ("mcp_tool_calls"."persona" in ('BUSINESS_OWNER', 'BUSINESS_DEVELOPER'))
 );
 --> statement-breakpoint

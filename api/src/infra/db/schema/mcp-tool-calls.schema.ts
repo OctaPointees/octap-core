@@ -25,8 +25,8 @@ const tenant = (organizationId: unknown) =>
  * writes it from the requests the MCP server makes with the user's MCP access token
  * (`McpToolCallRecorder`), before answering them, so the MCP process cannot leave a call out.
  *
- * A tool that makes several requests sends one call id on each, and they share this row: the first
- * request inserts it, and a later failing one may turn a SUCCESS into DENIED or ERROR, once. A
+ * A tool that makes several requests sends one call id on each, and they share this row (one per
+ * call id and tool: a reused id under another tool name gets its own row). The first request inserts it, and a later failing one may turn a SUCCESS into DENIED or ERROR, once. A
  * trigger refuses every other change, and the tenant role may not delete. Rows are kept for
  * `MCP_TOOL_CALL_RETENTION_DAYS`, then deleted by `McpToolCallRetentionWorker` as the owner role.
  *
@@ -62,7 +62,7 @@ export const mcpToolCalls = pgTable(
   },
   (t) => [
     // Per user: another user's request reusing a call id makes its own row, never touches this one.
-    unique('mcp_tool_calls_call_unique').on(t.organizationId, t.userId, t.callId),
+    unique('mcp_tool_calls_call_unique').on(t.organizationId, t.userId, t.callId, t.tool),
     index('mcp_tool_calls_org_sequence_idx').on(t.organizationId, t.sequence),
     index('mcp_tool_calls_org_occurred_idx').on(t.organizationId, t.occurredAt, t.sequence),
     index('mcp_tool_calls_org_user_idx').on(t.organizationId, t.userId, t.occurredAt),

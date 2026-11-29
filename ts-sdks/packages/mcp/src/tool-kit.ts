@@ -27,6 +27,21 @@ export function runToolCall<T>(tool: string, work: () => Promise<T>): Promise<T>
   return toolCalls.run({ tool, id: randomUUID() }, work);
 }
 
+/**
+ * Makes every tool registered on `server` a named tool call (`runToolCall`), however it is
+ * registered: `registerRead` or `server.registerTool` directly. Core refuses a request with an MCP
+ * token that names no call (400), so a tool registered around this would fail. `createServer` applies
+ * it before registering anything.
+ */
+export function namingToolCalls(server: McpServer): McpServer {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) =>
+    register(name, config, (...args: unknown[]) =>
+      runToolCall(name, async () => handler(...args)),
+    )) as unknown as McpServer['registerTool'];
+  return server;
+}
+
 export type ToolExtra = ServerContext & { signal?: AbortSignal };
 
 /** Read-only tools: they never change anything, and they reach Core (outside this process). */
@@ -132,7 +147,7 @@ export function registerRead<Name extends string, Args, Value extends Record<str
     },
     async (args: Args, extra: ToolExtra) => {
       try {
-        const value = await runToolCall(name, () => tool.run(args, combineSignal(extra), extra));
+        const value = await tool.run(args, combineSignal(extra), extra);
         return project ? result(name, project(name, value)) : result(name, value, true);
       } catch (error) {
         return safeError(name, error, tool.notFound);

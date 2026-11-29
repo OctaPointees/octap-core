@@ -160,18 +160,19 @@ describe('McpToolCallRetentionWorker', () => {
     expect(await worker.sweepOnce()).toBe(0);
   });
 
-  it('starts and stops its timer', () => {
+  it('sweeps at start, then on its timer until stopped', async () => {
     vi.useFakeTimers();
     try {
       const deleteExpired = vi.fn(async () => 0);
       const worker = new McpToolCallRetentionWorker({ deleteExpired } as never);
       worker.onModuleDestroy();
       worker.onModuleInit();
-      vi.advanceTimersByTime(86_400_000);
       expect(deleteExpired).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(86_400_000);
+      expect(deleteExpired).toHaveBeenCalledTimes(2);
       worker.onModuleDestroy();
-      vi.advanceTimersByTime(86_400_000);
-      expect(deleteExpired).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(86_400_000);
+      expect(deleteExpired).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

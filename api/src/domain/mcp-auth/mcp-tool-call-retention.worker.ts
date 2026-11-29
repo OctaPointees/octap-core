@@ -18,6 +18,8 @@ export class McpToolCallRetentionWorker implements OnModuleInit, OnModuleDestroy
   constructor(private readonly calls: McpToolCallsRepository) {}
 
   onModuleInit(): void {
+    // Once at start too: a worker redeployed more often than daily would otherwise never sweep.
+    void this.sweepOnce();
     this.timer = setInterval(() => void this.sweepOnce(), SWEEP_INTERVAL_MS);
   }
 

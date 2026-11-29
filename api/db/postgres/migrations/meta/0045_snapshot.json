@@ -4846,7 +4846,8 @@
           "columns": [
             "organization_id",
             "user_id",
-            "call_id"
+            "call_id",
+            "tool"
           ]
         }
       },
