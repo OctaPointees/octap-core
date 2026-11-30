@@ -131,3 +131,57 @@ variable "db_tunnel_enabled" {
   type        = bool
   default     = false
 }
+
+# --- Discord bot (OCT-356) ------------------------------------------------------------------------
+# None of these is secret: Discord publishes the application's public key so anyone can check its
+# signatures, and ids are not credentials. The bot token never goes here (discord/register.mjs).
+
+variable "discord_application_id" {
+  description = "The Discord application's id. Empty: no bot."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9]{17,20})?$", var.discord_application_id))
+    error_message = "A Discord id (17 to 20 digits), or empty."
+  }
+}
+
+variable "discord_public_key" {
+  description = "The application's public key (General Information in the developer portal), to check Discord's signatures."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9a-f]{64})?$", var.discord_public_key))
+    error_message = "64 hex characters, or empty."
+  }
+}
+
+variable "discord_guild_id" {
+  description = "The OctaP Discord server's id: the bot refuses commands from anywhere else."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9]{17,20})?$", var.discord_guild_id))
+    error_message = "A Discord id (17 to 20 digits), or empty."
+  }
+}
+
+variable "discord_allowed_user_ids" {
+  description = "Discord users who may /infra start and stop. Anyone in the server may run status."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for id in var.discord_allowed_user_ids : can(regex("^[0-9]{17,20}$", id))])
+    error_message = "Each one a Discord user id (17 to 20 digits)."
+  }
+}
+
+variable "discord_allowed_role_id" {
+  description = "A Discord role whose members may /infra start and stop, besides the listed users. Empty: none."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9]{17,20})?$", var.discord_allowed_role_id))
+    error_message = "A Discord role id (17 to 20 digits), or empty."
+  }
+}

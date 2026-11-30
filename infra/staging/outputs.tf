@@ -75,3 +75,8 @@ output "power_function" {
   description = "Starts, stops and reports on staging (infra/README.md, OCT-355)."
   value       = aws_lambda_function.power.function_name
 }
+
+output "discord_interactions_url" {
+  description = "Paste into the Discord application's Interactions Endpoint URL (OCT-356)."
+  value       = local.discord_enabled ? aws_lambda_function_url.discord[0].function_url : null
+}
