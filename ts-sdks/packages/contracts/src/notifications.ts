@@ -183,12 +183,23 @@ export interface NotificationPage {
    * hold fewer than `limit` items and still have a next one.
    */
   nextBeforeSequence: number | null;
+  /**
+   * In the main view: whether there are notifications from before the user's first look at this
+   * feed, shown only when asked for with `earlier` (a "show earlier" control). Always `false` in
+   * the `earlier` view.
+   */
+  hasEarlier: boolean;
 }
 
-/** `GET …/notifications`. `limit` 1–100, default 30. */
+/**
+ * `GET …/notifications`. `limit` 1–100, default 30. The main view starts at the user's first look at
+ * the feed: a newcomer does not see what happened before they arrived. `earlier: true` reads those
+ * older notifications instead, newest first, with the same paging.
+ */
 export interface NotificationListQuery {
   beforeSequence?: number;
   limit?: number;
+  earlier?: boolean;
 }
 
 /** `GET /v1/platform/notifications`: also narrowed to one organization, or to one severity. */

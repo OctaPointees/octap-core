@@ -2354,6 +2354,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "limit": {
         "type": "number"
+      },
+      "earlier": {
+        "type": "boolean"
       }
     }
   },
@@ -2372,9 +2375,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
+      },
+      "hasEarlier": {
+        "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+        "type": "boolean"
       }
     },
     "required": [
+      "hasEarlier",
       "items",
       "nextBeforeSequence"
     ]
@@ -6519,6 +6527,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "limit": {
         "type": "number"
+      },
+      "earlier": {
+        "type": "boolean"
       }
     }
   },
@@ -6537,9 +6548,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
+      },
+      "hasEarlier": {
+        "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+        "type": "boolean"
       }
     },
     "required": [
+      "hasEarlier",
       "items",
       "nextBeforeSequence"
     ]

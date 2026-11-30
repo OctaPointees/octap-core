@@ -8141,6 +8141,14 @@
             "schema": {
               "type": "number"
             }
+          },
+          {
+            "name": "earlier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -8371,6 +8379,14 @@
             "required": false,
             "schema": {
               "type": "number"
+            }
+          },
+          {
+            "name": "earlier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -14877,6 +14893,9 @@
           },
           "limit": {
             "type": "number"
+          },
+          "earlier": {
+            "type": "boolean"
           }
         }
       },
@@ -14895,9 +14914,14 @@
               "null",
               "number"
             ]
+          },
+          "hasEarlier": {
+            "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+            "type": "boolean"
           }
         },
         "required": [
+          "hasEarlier",
           "items",
           "nextBeforeSequence"
         ]
@@ -19042,6 +19066,9 @@
           },
           "limit": {
             "type": "number"
+          },
+          "earlier": {
+            "type": "boolean"
           }
         }
       },
@@ -19060,9 +19087,14 @@
               "null",
               "number"
             ]
+          },
+          "hasEarlier": {
+            "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+            "type": "boolean"
           }
         },
         "required": [
+          "hasEarlier",
           "items",
           "nextBeforeSequence"
         ]

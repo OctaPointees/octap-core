@@ -1,5 +1,5 @@
 {
-  "id": "62306d20-dc41-4ff7-835d-e8d45548f3c7",
+  "id": "8455b7b1-4cc4-4c47-b449-ed601c6eba5b",
   "prevId": "974b79dc-6ef2-4d8d-a119-1ef7c1589e02",
   "version": "7",
   "dialect": "postgresql",
@@ -6213,6 +6213,13 @@
         },
         "last_read_sequence": {
           "name": "last_read_sequence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "start_sequence": {
+          "name": "start_sequence",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true,

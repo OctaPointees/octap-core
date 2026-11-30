@@ -9,8 +9,11 @@ In-app notifications for the business console (Owner, Business Developer) and th
   OCT-325) that need a person, newest first. Each user has one read mark per feed
   (`notification_read_marks`: an organization's console feed, or the platform feed). Events past the
   mark are unread. Reading moves the mark and does nothing else.
-  A user's first look at a feed starts their mark at the latest event: a newcomer still sees the
-  feed's history (up to 30 days, for their role), all of it already read, so the count starts at 0.
+  A user's first look at a feed sets both their read mark and their **start** at the latest event.
+  The feed's main view shows only what came after their start, so a newcomer's bell starts empty
+  with nothing unread. What came before (up to 30 days, for their role) is read only when asked
+  for (`earlier=true`, behind a "show earlier" control the page offers when `hasEarlier` is true),
+  and it is all already read.
 - **Open items.** Things still waiting for someone, read live from their own records:
 
   | Kind | Who | Waiting while | Resolved by |
@@ -51,7 +54,8 @@ Routine successes (an earn, a claim, a redemption, a voucher created, a test pin
 Console, for an active Owner or Business Developer of an active organization:
 
 - `GET /v1/console/organizations/:id/notifications/summary`: `{ unread, openItems, lastReadSequence }`.
-- `GET /v1/console/organizations/:id/notifications?beforeSequence=&limit=`: the feed for the caller's role.
+- `GET /v1/console/organizations/:id/notifications?beforeSequence=&limit=&earlier=`: the feed for the
+  caller's role; the main view, or with `earlier=true` what came before the caller's start.
 - `GET /v1/console/organizations/:id/notifications/open-items`
 - `POST /v1/console/organizations/:id/notifications/read` `{ upToSequence }`: the mark only moves
   forward, and never past the latest event.

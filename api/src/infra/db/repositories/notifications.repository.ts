@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, lt, max, notInArray, or, sql, sum, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lt, lte, max, notInArray, or, sql, sum, type SQL } from 'drizzle-orm';
 import { NOTIFICATION_GROUP_WINDOW_MINUTES, type GovernanceRequestType, type OpenItem } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationEvents } from '../schema/events.schema.js';
@@ -20,6 +20,12 @@ type Scope = string | null;
 export interface FeedTypes {
   types: string[];
   groupBy: { type: string; field: string }[];
+}
+
+/** How far a user has read a feed, and where their feed starts (their first look at it). */
+export interface ReadMark {
+  lastReadSequence: number;
+  startSequence: number;
 }
 
 /** One feed entry as stored: an event, or a group of them (`count` > 1). */
@@ -47,14 +53,25 @@ export class NotificationsRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
 
   /**
-   * Feed entries, newest first, whose latest event is before `beforeSequence`. Events of a grouped
-   * type with the same organization, group value and clock-aligned bucket are one entry; any other
-   * event is an entry of its own.
+   * Feed entries, newest first, whose latest event is before `beforeSequence`: those after the
+   * user's start (`ReadMark.startSequence`), or with `earlier` those at or before it. Events of a
+   * grouped type with the same organization, group value and clock-aligned bucket are one entry; any
+   * other event is an entry of its own.
    */
-  async feed(tx: DrizzleDb, scope: Scope, feed: FeedTypes, beforeSequence: number | null, limit: number) {
+  async feed(
+    tx: DrizzleDb,
+    scope: Scope,
+    feed: FeedTypes,
+    range: { beforeSequence: number | null; startSequence: number; earlier: boolean },
+    limit: number,
+  ) {
+    const latest = max(organizationEvents.sequence);
     return this.scoped(tx, scope, (db) =>
       this.grouped(db, scope, feed, {
-        having: beforeSequence === null ? undefined : lt(max(organizationEvents.sequence), beforeSequence),
+        having: and(
+          range.beforeSequence === null ? undefined : lt(latest, range.beforeSequence),
+          range.earlier ? lte(latest, range.startSequence) : gt(latest, range.startSequence),
+        ),
         limit,
       }),
     );
@@ -114,22 +131,27 @@ export class NotificationsRepository {
 
   /**
    * The user's read mark on a feed (`organizationId` null: the platform feed). A user's first look at a
-   * feed starts it at the latest event: someone who just joined is not shown the last 30 days as
-   * unread. Whatever is still waiting from before is an open item, which marks don't touch.
+   * feed starts both its read mark and its start at the latest event: someone who just joined sees
+   * nothing unread, and the feed's main view begins there. Whatever is still waiting from before is
+   * an open item, which marks don't touch.
    */
-  async readMark(tx: DrizzleDb, systemUserId: string, organizationId: Scope): Promise<number> {
+  async readMark(tx: DrizzleDb, systemUserId: string, organizationId: Scope): Promise<ReadMark> {
     const existing = await this.findMark(tx, systemUserId, organizationId);
-    if (existing !== undefined) return existing;
+    if (existing) return existing;
+    const latest = await this.latestSequence(tx);
     await tx
       .insert(notificationReadMarks)
-      .values({ systemUserId, organizationId, lastReadSequence: await this.latestSequence(tx) })
+      .values({ systemUserId, organizationId, lastReadSequence: latest, startSequence: latest })
       .onConflictDoNothing();
-    return (await this.findMark(tx, systemUserId, organizationId)) ?? 0;
+    return (await this.findMark(tx, systemUserId, organizationId)) ?? { lastReadSequence: 0, startSequence: 0 };
   }
 
-  private async findMark(tx: DrizzleDb, systemUserId: string, organizationId: Scope): Promise<number | undefined> {
+  private async findMark(tx: DrizzleDb, systemUserId: string, organizationId: Scope): Promise<ReadMark | undefined> {
     const [row] = await tx
-      .select({ lastReadSequence: notificationReadMarks.lastReadSequence })
+      .select({
+        lastReadSequence: notificationReadMarks.lastReadSequence,
+        startSequence: notificationReadMarks.startSequence,
+      })
       .from(notificationReadMarks)
       .where(
         and(
@@ -139,7 +161,7 @@ export class NotificationsRepository {
             : eq(notificationReadMarks.organizationId, organizationId),
         ),
       );
-    return row?.lastReadSequence;
+    return row;
   }
 
   /** The highest sequence recorded, in any organization: 0 when there is none. */
@@ -153,10 +175,11 @@ export class NotificationsRepository {
    * the mark as it now is.
    */
   async markRead(tx: DrizzleDb, systemUserId: string, organizationId: Scope, upToSequence: number): Promise<number> {
-    const to = Math.max(0, Math.min(upToSequence, await this.latestSequence(tx)));
+    const latest = await this.latestSequence(tx);
+    const to = Math.max(0, Math.min(upToSequence, latest));
     const [row] = await tx
       .insert(notificationReadMarks)
-      .values({ systemUserId, organizationId, lastReadSequence: to })
+      .values({ systemUserId, organizationId, lastReadSequence: to, startSequence: latest })
       .onConflictDoUpdate({
         target: [notificationReadMarks.systemUserId, notificationReadMarks.organizationId],
         set: {

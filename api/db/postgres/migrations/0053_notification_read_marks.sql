@@ -2,6 +2,7 @@ CREATE TABLE "notification_read_marks" (
 	"system_user_id" uuid NOT NULL,
 	"organization_id" uuid,
 	"last_read_sequence" bigint DEFAULT 0 NOT NULL,
+	"start_sequence" bigint DEFAULT 0 NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "notification_read_marks_user_feed_key" UNIQUE NULLS NOT DISTINCT("system_user_id","organization_id")
 );

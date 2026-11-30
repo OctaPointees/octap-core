@@ -106,23 +106,40 @@ describe('notifications: feed, read mark and open items', () => {
       expect((await get(consolePath('/summary'), 'developer').expect(200)).body.unread).toBe(1);
     });
 
-    it('starts a newcomer’s feed at the latest event, while open items still show what waits', async () => {
+    it('shows a newcomer nothing from before they arrived unless they ask, while open items show what waits', async () => {
       const before = await record('voucher.publish.failed', { voucherId: randomUUID(), batchId: null });
       await ctx.db
         .insert(schema.vouchers)
         .values({ organizationId: orgId, code: 'FAIL', title: 'Failed', publishStatus: 'FAILED' });
-      const newcomer = (await ctx.http().post('/v1/console/auth/google').send({ idToken: 'outsider' }).expect(201)).body
-        .user.id;
       await ctx.db
         .insert(schema.organizationMemberships)
-        .values({ organizationId: orgId, systemUserId: newcomer, role: 'BUSINESS_DEVELOPER' });
+        .values({ organizationId: orgId, systemUserId: ids.outsider, role: 'BUSINESS_DEVELOPER' });
 
+      // First look: nothing unread, an empty main view that offers earlier ones, and the open item.
       const summary = (await get(consolePath('/summary'), 'outsider').expect(200)).body;
       expect(summary).toMatchObject({ unread: 0, lastReadSequence: before.sequence, openItems: { total: 1 } });
-      const feed = (await get(consolePath(), 'outsider').expect(200)).body.items;
-      expect(feed).toEqual([expect.objectContaining({ id: before.id, unread: false })]);
-      await record('voucher.publish.failed', { voucherId: randomUUID(), batchId: null });
+      expect((await get(consolePath(), 'outsider').expect(200)).body).toEqual({
+        items: [],
+        nextBeforeSequence: null,
+        hasEarlier: true,
+      });
+      // Asked for: what came before, already read.
+      expect((await get(consolePath(), 'outsider', { earlier: 'true' }).expect(200)).body).toEqual({
+        items: [expect.objectContaining({ id: before.id, unread: false })],
+        nextBeforeSequence: null,
+        hasEarlier: false,
+      });
+
+      const after = await record('voucher.publish.failed', { voucherId: randomUUID(), batchId: null });
       expect((await get(consolePath('/summary'), 'outsider').expect(200)).body.unread).toBe(1);
+      const main = (await get(consolePath(), 'outsider').expect(200)).body;
+      expect(main.items).toEqual([expect.objectContaining({ id: after.id, unread: true })]);
+      expect(main.hasEarlier).toBe(true);
+      // Someone who has been here all along sees both in the main view.
+      const developer = (await get(consolePath(), 'developer').expect(200)).body;
+      expect(developer.items.map((n: { id: string }) => n.id)).toEqual([after.id, before.id]);
+      expect(developer.hasEarlier).toBe(false);
+      await get(consolePath(), 'outsider', { earlier: 'yes' }).expect(400);
     });
 
     it('pages with beforeSequence and rejects unknown or invalid query fields', async () => {
@@ -135,7 +152,11 @@ describe('notifications: feed, read mark and open items', () => {
         limit: '2',
         beforeSequence: String(first.body.nextBeforeSequence),
       }).expect(200);
-      expect(second.body).toEqual({ items: [expect.objectContaining({ id: events[0].id })], nextBeforeSequence: null });
+      expect(second.body).toEqual({
+        items: [expect.objectContaining({ id: events[0].id })],
+        nextBeforeSequence: null,
+        hasEarlier: false,
+      });
       await get(consolePath(), 'owner', { limit: '0' }).expect(400);
       await get(consolePath(), 'owner', { beforeSequence: 'x' }).expect(400);
       await get(consolePath(), 'owner', { severity: 'ACTION' }).expect(400);

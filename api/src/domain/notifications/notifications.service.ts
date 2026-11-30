@@ -26,6 +26,7 @@ import {
   NotificationsRepository,
   type FeedRow,
   type FeedTypes,
+  type ReadMark,
 } from '#infra/db/repositories/notifications.repository.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 
@@ -42,7 +43,7 @@ const MAX_READS_PER_PAGE = 5;
 const PLATFORM_UNREAD_SCAN = 500;
 const TOP_ORGANIZATIONS = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FEED_KEYS = ['beforeSequence', 'limit'];
+const FEED_KEYS = ['beforeSequence', 'limit', 'earlier'];
 const PLATFORM_FEED_KEYS = [...FEED_KEYS, 'organizationId', 'severity'];
 const CONSOLE_DENIED =
   'Only an active Owner or Business Developer of an active organization can read its notifications';
@@ -108,26 +109,19 @@ export class NotificationsService {
         tx,
         organizationId,
         consoleFeed(role),
-        mark,
+        mark.lastReadSequence,
         NOTIFICATION_UNREAD_CAP,
       );
       const items = await this.consoleOpenItemsIn(tx, organizationId, role);
-      return { unread: unread.length, openItems: counts(items), lastReadSequence: mark };
+      return { unread: unread.length, openItems: counts(items), lastReadSequence: mark.lastReadSequence };
     });
   }
 
   async consoleFeed(userId: string, organizationId: string, input: Query): Promise<NotificationPage> {
-    const { beforeSequence, limit } = parseFeedQuery(input, FEED_KEYS);
+    const query = parseFeedQuery(input, FEED_KEYS);
     return this.asMember(userId, organizationId, async (tx, role) => {
       const mark = await this.notifications.readMark(tx, userId, organizationId);
-      const feed = consoleFeed(role);
-      return page(
-        (before, size) => this.notifications.feed(tx, organizationId, feed, before, size),
-        rateForConsole,
-        beforeSequence,
-        limit,
-        mark,
-      );
+      return this.feedPage(tx, organizationId, consoleFeed(role), rateForConsole, mark, query);
     });
   }
 
@@ -155,14 +149,14 @@ export class NotificationsService {
     return this.asAdmin(userId, null, async (tx) => {
       const mark = await this.notifications.readMark(tx, userId, null);
       const rate = rateForPlatform();
-      const unread = (await this.notifications.unread(tx, null, PLATFORM_FEED, mark, PLATFORM_UNREAD_SCAN)).filter(
-        (row) => rate(row) !== null,
-      );
+      const unread = (
+        await this.notifications.unread(tx, null, PLATFORM_FEED, mark.lastReadSequence, PLATFORM_UNREAD_SCAN)
+      ).filter((row) => rate(row) !== null);
       const groups = await this.platformGroups(tx, null);
       return {
         unread: Math.min(unread.length, NOTIFICATION_UNREAD_CAP),
         openItems: counts(groups.flatMap((group) => group.items)),
-        lastReadSequence: mark,
+        lastReadSequence: mark.lastReadSequence,
         organizations: groups.slice(0, TOP_ORGANIZATIONS).map((group) => ({
           organizationId: group.organizationId,
           organizationName: group.organizationName,
@@ -173,18 +167,12 @@ export class NotificationsService {
   }
 
   async platformFeed(userId: string, input: Query): Promise<NotificationPage> {
-    const { beforeSequence, limit } = parseFeedQuery(input, PLATFORM_FEED_KEYS);
+    const query = parseFeedQuery(input, PLATFORM_FEED_KEYS);
     const organizationId = parseOrganizationId(input.organizationId);
     const severity = parseSeverity(input.severity);
     return this.asAdmin(userId, organizationId, async (tx) => {
       const mark = await this.notifications.readMark(tx, userId, null);
-      const result = await page(
-        (before, size) => this.notifications.feed(tx, organizationId, PLATFORM_FEED, before, size),
-        rateForPlatform(severity),
-        beforeSequence,
-        limit,
-        mark,
-      );
+      const result = await this.feedPage(tx, organizationId, PLATFORM_FEED, rateForPlatform(severity), mark, query);
       if (organizationId)
         await recordPlatformRead(tx, organizationId, 'platform.notifications.read', { filters: input });
       return result;
@@ -205,6 +193,26 @@ export class NotificationsService {
     return this.asAdmin(userId, null, async (tx) => ({
       lastReadSequence: await this.notifications.markRead(tx, userId, null, upToSequence),
     }));
+  }
+
+  /**
+   * A page of the main view (after the user's start) or, with `earlier`, of what came before it,
+   * and whether the main view has anything before it to offer.
+   */
+  private async feedPage(
+    tx: DrizzleDb,
+    scope: string | null,
+    feed: FeedTypes,
+    rate: Rate,
+    mark: ReadMark,
+    query: FeedQuery,
+  ): Promise<NotificationPage> {
+    const read = (earlier: boolean) => (beforeSequence: number | null, limit: number) =>
+      this.notifications.feed(tx, scope, feed, { beforeSequence, startSequence: mark.startSequence, earlier }, limit);
+    const result = await page(read(query.earlier), rate, query.beforeSequence, query.limit, mark.lastReadSequence);
+    const hasEarlier =
+      !query.earlier && (await page(read(true), rate, null, 1, mark.lastReadSequence)).items.length > 0;
+    return { ...result, hasEarlier };
   }
 
   /** What is waiting in the organization for `role`, oldest first. */
@@ -293,7 +301,7 @@ async function page(
   beforeSequence: number | null,
   limit: number,
   mark: number,
-): Promise<NotificationPage> {
+): Promise<Omit<NotificationPage, 'hasEarlier'>> {
   const items: Notification[] = [];
   let cursor = beforeSequence;
   for (let reads = 0; reads < MAX_READS_PER_PAGE; reads++) {
@@ -339,8 +347,12 @@ function parseFeedQuery(input: Query, keys: string[]) {
   const beforeSequence = input.beforeSequence === undefined ? null : Number(input.beforeSequence);
   if (beforeSequence !== null && (!Number.isSafeInteger(beforeSequence) || beforeSequence < 1))
     throw new BadRequestException('beforeSequence must be a positive whole number');
-  return { beforeSequence, limit };
+  if (input.earlier !== undefined && input.earlier !== 'true' && input.earlier !== 'false')
+    throw new BadRequestException('earlier must be true or false');
+  return { beforeSequence, limit, earlier: input.earlier === 'true' };
 }
+
+type FeedQuery = ReturnType<typeof parseFeedQuery>;
 
 function parseOrganizationId(value: unknown): string | null {
   if (value === undefined) return null;
