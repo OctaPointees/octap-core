@@ -2847,6 +2847,36 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "revoked"
     ]
   },
+  "ConsoleOrganizationsController_setSignInOrigins_Body": {
+    "type": "object",
+    "properties": {
+      "origins": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "origins"
+    ]
+  },
+  "ConsoleOrganizationsController_setSignInOrigins_Response": {
+    "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
+    "type": "object",
+    "properties": {
+      "origins": {
+        "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "origins"
+    ]
+  },
   "ConsoleOrganizationsController_settings_Body": {
     "type": "object",
     "properties": {
@@ -2873,6 +2903,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "updated"
+    ]
+  },
+  "ConsoleOrganizationsController_signInOrigins_Response": {
+    "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
+    "type": "object",
+    "properties": {
+      "origins": {
+        "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "origins"
     ]
   },
   "ConsoleOrganizationsController_staffAccess_Body": {
@@ -3420,6 +3466,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "cursor": {
         "type": "string"
       },
+      "method": {
+        "type": "string"
+      },
       "status": {
         "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
         "anyOf": [
@@ -3453,9 +3502,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "vouchers",
           "webhooks"
         ],
-        "type": "string"
-      },
-      "method": {
         "type": "string"
       },
       "route": {
@@ -4943,7 +4989,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "endUserId": {
-        "description": "Null when this Google account has never signed in to OctaP.",
+        "description": "Null only when the customer's account was removed after they signed in.",
         "type": [
           "null",
           "string"
@@ -4953,7 +4999,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "memberId": {
-        "description": "The `organizationEndUserId` in the calling organization; null until the customer enrolls.",
+        "description": "The `organizationEndUserId` in the calling organization; null if the membership was removed.",
         "type": [
           "null",
           "string"
@@ -5065,159 +5111,97 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
-  "IdentityController_createNonce_Body": {
+  "IdentityController_complete_Body": {
     "type": "object",
     "properties": {
-      "ephemeralPublicKey": {
+      "requestId": {
         "type": "string"
       },
-      "additionalEpochs": {
-        "type": "number"
+      "credential": {
+        "type": "string"
       }
     },
     "required": [
-      "ephemeralPublicKey"
+      "credential",
+      "requestId"
     ]
   },
-  "IdentityController_createNonce_Response": {
+  "IdentityController_complete_Response": {
+    "description": "What Core's hosted sign-in page posts to the merchant page that opened it (OCT-394), and the\nresponse of `POST /v1/identity/sign-in/complete`. Google's id_token is not in it.",
     "type": "object",
     "properties": {
-      "nonce": {
+      "customerToken": {
+        "description": "For the merchant's backend to check with `verifyCustomer`. Valid for this organization only.",
         "type": "string"
       },
-      "randomness": {
-        "type": "string"
+      "user": {
+        "type": "object",
+        "properties": {
+          "endUserId": {
+            "type": "string"
+          },
+          "memberId": {
+            "description": "The customer's `organizationEndUserId` in this organization.",
+            "type": "string"
+          },
+          "suiAddress": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "endUserId",
+          "memberId",
+          "suiAddress"
+        ]
       },
-      "epoch": {
-        "type": "number"
-      },
-      "maxEpoch": {
-        "type": "number"
-      },
-      "estimatedExpiration": {
-        "type": "number"
+      "signer": {
+        "description": "Lets the page sign with its ephemeral key until `expiresAt` (ms since the epoch).",
+        "type": "object",
+        "properties": {
+          "proof": {
+            "$ref": "#/components/schemas/ZkLoginProofInputs"
+          },
+          "maxEpoch": {
+            "type": "number"
+          },
+          "expiresAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "maxEpoch",
+          "proof"
+        ]
       }
     },
     "required": [
-      "epoch",
-      "estimatedExpiration",
-      "maxEpoch",
-      "nonce",
-      "randomness"
+      "customerToken",
+      "signer",
+      "user"
     ]
   },
-  "IdentityController_createProof_Body": {
+  "IdentityController_page_Query": {
     "type": "object",
     "properties": {
-      "idToken": {
+      "organizationId": {
+        "type": "string"
+      },
+      "origin": {
         "type": "string"
       },
       "ephemeralPublicKey": {
         "type": "string"
-      },
-      "randomness": {
-        "type": "string"
-      },
-      "maxEpoch": {
-        "type": "number"
       }
     },
     "required": [
       "ephemeralPublicKey",
-      "idToken",
-      "maxEpoch",
-      "randomness"
+      "organizationId",
+      "origin"
     ]
   },
-  "IdentityController_createProof_Response": {
-    "type": "object",
-    "properties": {
-      "proofPoints": {
-        "$ref": "#/components/schemas/a_Iterable_string_length_number_b_Iterable_Iterable_string_length_number_length_number_c_Iterable_string_length_number"
-      },
-      "issBase64Details": {
-        "$ref": "#/components/schemas/value_string_indexMod4_number"
-      },
-      "headerBase64": {
-        "type": "string"
-      },
-      "addressSeed": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "addressSeed",
-      "headerBase64",
-      "issBase64Details",
-      "proofPoints"
-    ]
-  },
-  "IdentityController_enroll_Body": {
-    "type": "object",
-    "properties": {
-      "idToken": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "idToken"
-    ]
-  },
-  "IdentityController_enroll_Response": {
-    "type": "object",
-    "properties": {
-      "organizationEndUserId": {
-        "type": "string"
-      },
-      "endUserId": {
-        "description": "The end user the id_token proved, so a caller can check it against the customer it expected.",
-        "type": "string"
-      },
-      "isNewEnrollment": {
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "endUserId",
-      "isNewEnrollment",
-      "organizationEndUserId"
-    ]
-  },
-  "IdentityController_googleLogin_Body": {
-    "type": "object",
-    "properties": {
-      "idToken": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "idToken"
-    ]
-  },
-  "IdentityController_googleLogin_Response": {
-    "type": "object",
-    "properties": {
-      "endUserId": {
-        "type": "string"
-      },
-      "suiAddress": {
-        "type": "string"
-      },
-      "isNewUser": {
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "endUserId",
-      "isNewUser",
-      "suiAddress"
-    ]
-  },
-  "Iterable_Iterable_string_length_number": {
-    "type": "object"
-  },
-  "Iterable_string": {
-    "type": "object"
+  "IdentityController_page_Response": {
+    "type": "string"
   },
   "LicenseController_read_Response": {
     "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
@@ -7183,6 +7167,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "cursor": {
         "type": "string"
       },
+      "method": {
+        "type": "string"
+      },
       "status": {
         "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
         "anyOf": [
@@ -7216,9 +7203,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "vouchers",
           "webhooks"
         ],
-        "type": "string"
-      },
-      "method": {
         "type": "string"
       },
       "route": {
@@ -10779,6 +10763,70 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     }
   },
+  "ZkLoginProofInputs": {
+    "description": "The zkLogin proof for the merchant page's own ephemeral key, as `@mysten/sui/zklogin` reads it.",
+    "type": "object",
+    "properties": {
+      "proofPoints": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "b": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "c": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "issBase64Details": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "indexMod4": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "indexMod4",
+          "value"
+        ]
+      },
+      "headerBase64": {
+        "type": "string"
+      },
+      "addressSeed": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "addressSeed",
+      "headerBase64",
+      "issBase64Details",
+      "proofPoints"
+    ]
+  },
   "LicenseDto": {
     "type": "object",
     "properties": {
@@ -13526,85 +13574,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "refundWindowDays",
       "restockUnused",
       "version"
-    ]
-  },
-  "a_Iterable_string_length_number_b_Iterable_Iterable_string_length_number_length_number_c_Iterable_string_length_number": {
-    "type": "object",
-    "properties": {
-      "a": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Iterable_string"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "length": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "length"
-            ]
-          }
-        ]
-      },
-      "b": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Iterable_Iterable_string_length_number"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "length": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "length"
-            ]
-          }
-        ]
-      },
-      "c": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Iterable_string"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "length": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "length"
-            ]
-          }
-        ]
-      }
-    },
-    "required": [
-      "a",
-      "b",
-      "c"
-    ]
-  },
-  "value_string_indexMod4_number": {
-    "type": "object",
-    "properties": {
-      "value": {
-        "type": "string"
-      },
-      "indexMod4": {
-        "type": "number"
-      }
-    },
-    "required": [
-      "indexMod4",
-      "value"
     ]
   }
 };

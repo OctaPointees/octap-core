@@ -53,7 +53,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    `db_password_version` and apply. If an apply fails halfway, bump `db_password_version` again:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
-3. **The other secrets** (`ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
+3. **The other secrets** (`CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
    `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`; what each one is: `.env.example`):
 
    ```sh
@@ -252,6 +252,25 @@ Check it:
 curl -s https://mcp.octap.biz/.well-known/oauth-protected-resource/mcp   # points at api.octap.biz
 curl -si -X POST https://mcp.octap.biz/mcp | head -5                     # 401 with WWW-Authenticate
 ```
+
+## Customer sign-in (OCT-394)
+
+Customers sign in on a page Core serves (`GET /v1/identity/sign-in`), so merchants configure no
+Google client and no origin of their own. Two settings:
+
+- `customer_google_client_id` in `terraform.tfvars`: the Google OAuth client registered in OctaP's
+  Enoki app. In Google Cloud Console, its only authorized JavaScript origin is `https://api.octap.biz`.
+  Every customer's zkLogin address is derived from it, so never swap it for another client.
+- `CUSTOMER_TOKEN_SIGNING_KEY`, 32 random bytes in base64. It signs the org-bound customer tokens
+  merchants check with `verifyCustomer`; changing it signs every customer out.
+
+  ```sh
+  aws secretsmanager put-secret-value --secret-id octap-staging/CUSTOMER_TOKEN_SIGNING_KEY     --secret-string "$(openssl rand -base64 32)"
+  ```
+
+  Then add `CUSTOMER_TOKEN_SIGNING_KEY` to `api_feature_secrets` and apply.
+
+Until both are set, the sign-in page and `verifyCustomer` answer 503.
 
 ## Deploys (OCT-322)
 

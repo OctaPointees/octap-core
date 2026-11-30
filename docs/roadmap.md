@@ -100,14 +100,14 @@ then move the row to **Implemented** in the same pull request.
   `confirmPosRedemptionOnChain` commits, not in the same transaction (harmless: the entry expires
   on its own). Its webhook is no longer emitted there: `credits.redemption.confirmed` is queued
   inside the confirm itself (OCT-209).
-- Identity's login/enroll endpoints (and POS `redeem/finalize`) are intentionally public (`@Public()`, no `@Tenant()`/`@Scopes()`), limited per client IP
-  (`PublicRateLimitGuard`; set `TRUSTED_PROXY_HOPS` behind a proxy, and a merchant server proxying these routes counts as one IP): the
-  Google id_token is the proof of identity on login and enroll, and Enoki validates it, not this process. All merchants share one
-  Google client ID, so a token captured by one merchant is valid at another's `POST /v1/identity/verify` and can enroll that customer there for its roughly one-hour lifetime; spending still needs the customer's signature (accepted until per-merchant clients, see OCT-196). Enroll no longer takes `externalMemberId`, because a value the caller chooses proves nothing; a merchant-side way to set it is not built. No customer
-  session/bearer token is issued — balance and voucher reads still require the merchant API-key
-  guard until a real customer-session mechanism is separately scoped. The ephemeral keypair for
-  signing is entirely client-side (this process only ever sees its public half); nonce/proof
-  endpoints are thin Enoki passthroughs with no local cryptography.
+- Customer sign-in (`GET /v1/identity/sign-in`, `POST /v1/identity/sign-in/complete`) and POS `redeem/finalize` are intentionally public (`@Public()`, no `@Tenant()`/`@Scopes()`), limited per client IP
+  (`PublicRateLimitGuard`; set `TRUSTED_PROXY_HOPS` behind a proxy). Since OCT-394 the customer signs in on Core's own page, so
+  Google's id_token never reaches a merchant, and merchants get a customer token Core signed for their organization only:
+  `POST /v1/identity/verify` refuses a token issued for another organization. A sign-in is delivered only to an origin in the
+  organization's sign-in origins. Enroll takes no `externalMemberId`, because a value the caller chooses proves nothing; a merchant-side
+  way to set it is not built. The customer token is not a session for Core's own reads: balance and voucher reads still require the
+  merchant API-key guard. The ephemeral keypair for signing is entirely client-side (this process only ever sees its public half).
+  The Console screen for sign-in origins is not built yet (octap-web); the routes are.
 - Earn is dispatched against the calling organization's own provisioned program (OCT-73,
   `domain/programs`' `resolveProgramConfig`); there is no shared default program. An organization
   without an `ACTIVE`, sharded `programs` row gets HTTP 422 on earn and on POS redeem reserve

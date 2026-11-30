@@ -16,6 +16,39 @@ export interface VerifiedGoogleIdentity {
 export class GoogleIdentityClient {
   private readonly client = new OAuth2Client();
 
+  /**
+   * A customer's token from Core's hosted sign-in page (OCT-394), for OctaP's customer client. Only
+   * the subject and nonce matter here: Enoki derives the address from the token itself.
+   */
+  async verifyCustomer(idToken: string): Promise<{ subject: string; nonce?: string; expiresAt: number }> {
+    const audience = process.env.CUSTOMER_GOOGLE_CLIENT_ID?.trim();
+    if (!audience) throw new ServiceUnavailableException('Customer sign-in is not configured');
+    if (typeof idToken !== 'string' || !idToken || idToken.length > 16384) {
+      throw new UnauthorizedException('A valid Google ID token is required');
+    }
+    try {
+      const ticket = await this.client.verifyIdToken({ idToken, audience });
+      const claims = ticket.getPayload();
+      if (
+        !claims?.sub ||
+        !Number.isFinite(claims.exp) ||
+        claims.exp * 1000 <= Date.now() ||
+        (claims.azp !== undefined && claims.azp !== audience)
+      ) {
+        throw new Error('Missing or invalid identity claims');
+      }
+      return {
+        subject: claims.sub,
+        expiresAt: claims.exp,
+        ...(typeof claims.nonce === 'string' ? { nonce: claims.nonce } : {}),
+      };
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Failed to retrieve verification certificates:'))
+        throw new ServiceUnavailableException('Google sign-in is temporarily unavailable. Try again later.');
+      throw new UnauthorizedException('Google identity could not be verified. Sign in again.');
+    }
+  }
+
   async verify(idToken: string): Promise<VerifiedGoogleIdentity> {
     const audience = process.env.CONSOLE_GOOGLE_CLIENT_ID?.trim();
     if (!audience) throw new ServiceUnavailableException('Console Google sign-in is not configured');

@@ -1,389 +1,359 @@
-import { describe, expect, it, vi } from 'vitest';
-import { ConflictException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Redis } from 'ioredis';
 import { IdentityService } from '#domain/identity/identity.service.js';
+import { readCustomerToken, signCustomerToken } from '#domain/identity/customer-token.js';
 import { EnrollmentRefusedError, type IdentityRepository } from '#infra/db/repositories/identity.repository.js';
 import { EnokiTokenRejectedError, type EnokiClient } from '#infra/clients/enoki/enoki.client.js';
+import type { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
 import { stub } from '../../../helpers/stub.js';
 
-const enokiResolving = (address = '0xabc') =>
-  stub<EnokiClient>({ resolveZkLoginAddress: async () => ({ address, publicKey: 'pk', salt: 'salt' }) });
+const KEY = Buffer.alloc(32, 7);
+const ORG = '00000000-0000-4000-8000-000000000001';
+const SHOP = 'https://shop.example';
+const EPK = 'A'.repeat(44);
+const NONCE = 'nonce-1';
 
-describe('IdentityService.loginWithGoogle', () => {
-  it('creates a new end user on first login', async () => {
-    const createEndUser = vi.fn(async (params: { suiAddress: string }) => ({ id: 'end-user-1', ...params }));
-    const resolveZkLoginAddress = vi.fn(async () => ({ address: '0xabc', publicKey: 'pk', salt: 'salt' }));
-    const service = new IdentityService(
-      stub<IdentityRepository>({ findEndUserBySuiAddress: async () => undefined, createEndUser }),
-      stub<EnokiClient>({ resolveZkLoginAddress }),
-    );
+type Repo = { [K in keyof IdentityRepository]?: unknown };
 
-    const result = await service.loginWithGoogle('google-id-token');
+/** Just the Redis commands the service uses, in memory. */
+function fakeRedis() {
+  const data = new Map<string, string>();
+  return {
+    data,
+    client: stub<Redis>({
+      set: async (key: string, value: string) => void data.set(key, value),
+      getdel: async (key: string) => {
+        const value = data.get(key) ?? null;
+        data.delete(key);
+        return value;
+      },
+    }),
+  };
+}
 
-    expect(resolveZkLoginAddress).toHaveBeenCalledWith('google-id-token');
-    expect(createEndUser).toHaveBeenCalledWith({ suiAddress: '0xabc' });
-    expect(result).toEqual({ endUserId: 'end-user-1', suiAddress: '0xabc', isNewUser: true });
-  });
+const activeOrg = (origins = [SHOP]) => ({
+  findSignInOrganization: async () => ({ name: 'Shop', logoUrl: null, status: 'ACTIVE', signInOrigins: origins }),
+});
 
-  it('returns the existing end user without creating a duplicate', async () => {
-    const findEndUserBySuiAddress = vi.fn(async () => ({ id: 'end-user-1', suiAddress: '0xabc' }));
-    const service = new IdentityService(
-      stub<IdentityRepository>({ findEndUserBySuiAddress, createEndUser: () => expect.fail('should not create') }),
-      enokiResolving(),
-    );
+function enoki(overrides: Record<string, unknown> = {}) {
+  return {
+    createZkLoginNonce: vi.fn(async () => ({
+      nonce: NONCE,
+      randomness: 'rand',
+      epoch: 1,
+      maxEpoch: 3,
+      estimatedExpiration: Date.now() + 86_400_000,
+    })),
+    resolveZkLoginAddress: vi.fn(async () => ({ address: '0xabc', publicKey: 'pk', salt: 'salt' })),
+    createZkLoginProof: vi.fn(async () => ({ proofPoints: { a: [], b: [], c: [] } })),
+    ...overrides,
+  };
+}
 
-    const result = await service.loginWithGoogle('google-id-token');
+const google = (nonce: string | undefined = NONCE) =>
+  stub<GoogleIdentityClient>({ verifyCustomer: vi.fn(async () => ({ subject: 'sub', nonce, expiresAt: 0 })) });
 
-    expect(findEndUserBySuiAddress).toHaveBeenCalledWith('0xabc');
-    expect(result).toEqual({ endUserId: 'end-user-1', suiAddress: '0xabc', isNewUser: false });
-  });
+interface Options {
+  enoki?: ReturnType<typeof enoki>;
+  google?: GoogleIdentityClient;
+  redis?: ReturnType<typeof fakeRedis>;
+}
 
-  it('requires an idToken', async () => {
-    const service = new IdentityService(stub<IdentityRepository>(), stub<EnokiClient>());
-    await expect(service.loginWithGoogle('')).rejects.toThrow(/idToken is required/);
-  });
+function service(repo: Repo, options: Options = {}) {
+  return new IdentityService(
+    stub<IdentityRepository>(repo),
+    (options.enoki ?? enoki()) as unknown as EnokiClient,
+    options.google ?? google(),
+    (options.redis ?? fakeRedis()).client,
+  );
+}
 
-  it('returns the winner when a concurrent login created the end user first', async () => {
-    const findEndUserBySuiAddress = vi
-      .fn<() => Promise<{ id: string } | undefined>>()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ id: 'winner' });
-    const service = new IdentityService(
-      stub<IdentityRepository>({ findEndUserBySuiAddress, createEndUser: async () => undefined }),
-      enokiResolving(),
-    );
+beforeEach(() => {
+  vi.stubEnv('CUSTOMER_GOOGLE_CLIENT_ID', 'customer-client');
+  vi.stubEnv('CUSTOMER_TOKEN_SIGNING_KEY', KEY.toString('base64'));
+});
 
-    expect(await service.loginWithGoogle('jwt')).toEqual({
-      endUserId: 'winner',
-      suiAddress: '0xabc',
-      isNewUser: false,
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('IdentityService.startSignIn', () => {
+  const start = (identity: IdentityService, overrides: Record<string, unknown> = {}) =>
+    identity.startSignIn({ organizationId: ORG, origin: SHOP, ephemeralPublicKey: EPK, ...overrides });
+
+  it('holds the request for the page, with the nonce for the merchant page key', async () => {
+    const redis = fakeRedis();
+    const chain = enoki();
+    const view = await start(service(activeOrg(), { enoki: chain, redis }));
+
+    expect(chain.createZkLoginNonce).toHaveBeenCalledWith({ ephemeralPublicKey: EPK });
+    expect(view).toEqual({
+      requestId: expect.any(String),
+      organizationName: 'Shop',
+      organizationLogoUrl: null,
+      googleClientId: 'customer-client',
+      nonce: NONCE,
+      origin: SHOP,
     });
+    const [[key, value]] = [...redis.data];
+    expect(key).not.toContain(view.requestId);
+    expect(JSON.parse(value)).toMatchObject({
+      organizationId: ORG,
+      origin: SHOP,
+      ephemeralPublicKey: EPK,
+      randomness: 'rand',
+    });
+  });
+
+  it.each([
+    ['a path', `${SHOP}/checkout`],
+    ['plain http', 'http://shop.example'],
+    ['nothing', undefined],
+  ])('refuses an origin with %s', async (_name, origin) => {
+    await expect(start(service(activeOrg()), { origin })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('refuses a key that is not a Sui public key', async () => {
+    await expect(start(service(activeOrg()), { ephemeralPublicKey: 'not a key' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('refuses a page the organization did not allow, before asking Enoki', async () => {
+    const chain = enoki();
+    await expect(start(service(activeOrg(['https://other.example']), { enoki: chain }))).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(chain.createZkLoginNonce).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing or inactive organization', async () => {
+    await expect(start(service({ findSignInOrganization: async () => undefined }))).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    const suspended = {
+      findSignInOrganization: async () => ({ name: 'S', logoUrl: null, status: 'SUSPENDED', signInOrigins: [SHOP] }),
+    };
+    await expect(start(service(suspended))).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('answers 503 until customer sign-in is configured', async () => {
+    vi.stubEnv('CUSTOMER_TOKEN_SIGNING_KEY', '');
+    await expect(start(service(activeOrg()))).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
 
-describe('IdentityService.enrollInOrganization', () => {
-  const knownUser = { findEndUserBySuiAddress: async () => ({ id: 'end-user-1', status: 'ACTIVE' }) };
-  const orgExists = { findOrganizationStatus: async () => 'ACTIVE' };
-  const params = { idToken: 'jwt', organizationId: 'org-1' };
+describe('IdentityService.completeSignIn', () => {
+  const customer = { id: 'end-user-1', status: 'ACTIVE', suiAddress: '0xabc' };
+  const enrolled: Repo = {
+    ...activeOrg(),
+    findEndUserBySuiAddress: async () => customer,
+    findEnrollment: async () => ({ id: 'member-1' }),
+  };
 
-  it('enrolls the end user the token proves', async () => {
-    const enroll = vi.fn(async (values: object) => ({ id: 'org-end-user-1', ...values }));
-    const service = new IdentityService(
-      stub<IdentityRepository>({ ...orgExists, ...knownUser, findEnrollment: async () => undefined, enroll }),
-      enokiResolving(),
-    );
+  async function started(repo: Repo, options: Options = {}) {
+    const identity = service(repo, options);
+    const { requestId } = await identity.startSignIn({ organizationId: ORG, origin: SHOP, ephemeralPublicKey: EPK });
+    return { identity, requestId };
+  }
 
-    const result = await service.enrollInOrganization(params);
+  it('returns the customer, the proof for the page key and a token for this organization only', async () => {
+    const chain = enoki();
+    const { identity, requestId } = await started(enrolled, { enoki: chain });
 
-    expect(enroll).toHaveBeenCalledWith({ endUserId: 'end-user-1', organizationId: 'org-1' });
-    expect(result).toEqual({ organizationEndUserId: 'org-end-user-1', endUserId: 'end-user-1', isNewEnrollment: true });
+    const result = await identity.completeSignIn(requestId, 'google-jwt');
+
+    expect(chain.createZkLoginProof).toHaveBeenCalledWith({
+      jwt: 'google-jwt',
+      ephemeralPublicKey: EPK,
+      randomness: 'rand',
+      maxEpoch: 3,
+    });
+    expect(result.user).toEqual({ endUserId: 'end-user-1', memberId: 'member-1', suiAddress: '0xabc' });
+    expect(result.signer).toMatchObject({ maxEpoch: 3, proof: { proofPoints: { a: [] } } });
+    expect(JSON.stringify(result)).not.toContain('google-jwt');
+    const claims = readCustomerToken(KEY, result.customerToken)!;
+    expect(claims).toMatchObject({ aud: ORG, sub: 'end-user-1', mid: 'member-1', adr: '0xabc' });
+    expect(claims.exp - claims.iat).toBe(3600);
   });
 
-  it('creates the end user when the token is the first this address has presented', async () => {
-    const createEndUser = vi.fn(async () => ({ id: 'new-user', status: 'ACTIVE' }));
-    const enroll = vi.fn(async () => ({ id: 'org-end-user-1' }));
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        ...orgExists,
-        findEndUserBySuiAddress: async () => undefined,
-        createEndUser,
-        findEnrollment: async () => undefined,
-        enroll,
-      }),
-      enokiResolving(),
-    );
+  it('never outlives the signing session', async () => {
+    const expiresAt = Date.now() + 600_000;
+    const chain = enoki({
+      createZkLoginNonce: vi.fn(async () => ({
+        nonce: NONCE,
+        randomness: 'r',
+        epoch: 1,
+        maxEpoch: 3,
+        estimatedExpiration: expiresAt,
+      })),
+    });
+    const { identity, requestId } = await started(enrolled, { enoki: chain });
 
-    await service.enrollInOrganization(params);
+    const { customerToken } = await identity.completeSignIn(requestId, 'google-jwt');
+
+    expect(readCustomerToken(KEY, customerToken)!.exp).toBe(Math.floor(expiresAt / 1000));
+  });
+
+  it('works once per request', async () => {
+    const { identity, requestId } = await started(enrolled);
+    await identity.completeSignIn(requestId, 'google-jwt');
+    await expect(identity.completeSignIn(requestId, 'google-jwt')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(identity.completeSignIn(undefined, 'google-jwt')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('refuses a Google sign-in made for another request, before touching Enoki', async () => {
+    const chain = enoki();
+    const { identity, requestId } = await started(enrolled, { enoki: chain, google: google('other-nonce') });
+
+    await expect(identity.completeSignIn(requestId, 'google-jwt')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(chain.resolveZkLoginAddress).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the page was removed from the list during sign-in', async () => {
+    let origins = [SHOP];
+    const { identity, requestId } = await started({
+      ...enrolled,
+      findSignInOrganization: async () => ({ name: 'S', logoUrl: null, status: 'ACTIVE', signInOrigins: origins }),
+    });
+    origins = [];
+
+    await expect(identity.completeSignIn(requestId, 'google-jwt')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('creates the end user and enrolls them on a first sign-in', async () => {
+    const createEndUser = vi.fn(async (params: { suiAddress: string }) => ({ ...customer, ...params }));
+    const enroll = vi.fn(async (values: object) => ({ id: 'member-new', ...values }));
+    const { identity, requestId } = await started({
+      ...activeOrg(),
+      findEndUserBySuiAddress: async () => undefined,
+      createEndUser,
+      findEnrollment: async () => undefined,
+      enroll,
+    });
+
+    const result = await identity.completeSignIn(requestId, 'google-jwt');
 
     expect(createEndUser).toHaveBeenCalledWith({ suiAddress: '0xabc' });
-    expect(enroll).toHaveBeenCalledWith(expect.objectContaining({ endUserId: 'new-user' }));
+    expect(enroll).toHaveBeenCalledWith({ organizationId: ORG, endUserId: 'end-user-1' });
+    expect(result.user.memberId).toBe('member-new');
   });
 
-  it('is idempotent for an existing enrollment', async () => {
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        ...orgExists,
-        ...knownUser,
-        findEnrollment: async () => ({ id: 'org-end-user-1' }),
-        enroll: () => expect.fail('should not enroll twice'),
-      }),
-      enokiResolving(),
-    );
-
-    expect(await service.enrollInOrganization(params)).toEqual({
-      organizationEndUserId: 'org-end-user-1',
-      endUserId: 'end-user-1',
-      isNewEnrollment: false,
-    });
-  });
-
-  it('returns the winner when a concurrent request enrolled first', async () => {
+  it('returns the winners when concurrent requests created the user and the membership first', async () => {
+    const findEndUserBySuiAddress = vi
+      .fn<() => Promise<typeof customer | undefined>>()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(customer);
     const findEnrollment = vi
       .fn<() => Promise<{ id: string } | undefined>>()
       .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ id: 'winner' });
-    const service = new IdentityService(
-      stub<IdentityRepository>({ ...orgExists, ...knownUser, findEnrollment, enroll: async () => undefined }),
-      enokiResolving(),
-    );
-
-    expect(await service.enrollInOrganization(params)).toEqual({
-      organizationEndUserId: 'winner',
-      endUserId: 'end-user-1',
-      isNewEnrollment: false,
+      .mockResolvedValueOnce({ id: 'member-winner' });
+    const { identity, requestId } = await started({
+      ...activeOrg(),
+      findEndUserBySuiAddress,
+      createEndUser: async () => undefined,
+      findEnrollment,
+      enroll: async () => undefined,
     });
-  });
 
-  it('rejects a missing organization before spending an Enoki call', async () => {
-    const resolveZkLoginAddress = vi.fn();
-    const service = new IdentityService(
-      stub<IdentityRepository>({ findOrganizationStatus: async () => undefined }),
-      stub<EnokiClient>({ resolveZkLoginAddress }),
-    );
-
-    await expect(service.enrollInOrganization(params)).rejects.toBeInstanceOf(NotFoundException);
-    expect(resolveZkLoginAddress).not.toHaveBeenCalled();
-  });
-
-  it('refuses an organization that is not active before spending an Enoki call', async () => {
-    const resolveZkLoginAddress = vi.fn();
-    const service = new IdentityService(
-      stub<IdentityRepository>({ findOrganizationStatus: async () => 'SUSPENDED' }),
-      stub<EnokiClient>({ resolveZkLoginAddress }),
-    );
-
-    await expect(service.enrollInOrganization(params)).rejects.toBeInstanceOf(ConflictException);
-    expect(resolveZkLoginAddress).not.toHaveBeenCalled();
+    expect((await identity.completeSignIn(requestId, 'jwt')).user.memberId).toBe('member-winner');
   });
 
   it('refuses a blocked customer', async () => {
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        ...orgExists,
-        findEndUserBySuiAddress: async () => ({ id: 'end-user-1', status: 'BLOCKED' }),
-        enroll: () => expect.fail('should not enroll'),
-      }),
-      enokiResolving(),
-    );
-
-    await expect(service.enrollInOrganization(params)).rejects.toBeInstanceOf(ForbiddenException);
+    const { identity, requestId } = await started({
+      ...enrolled,
+      findEndUserBySuiAddress: async () => ({ ...customer, status: 'BLOCKED' }),
+    });
+    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it.each([
     ['ORGANIZATION_NOT_ACTIVE', ConflictException],
     ['CUSTOMER_NOT_ACTIVE', ForbiddenException],
   ] as const)('maps a %s refusal from the locked recheck', async (reason, expected) => {
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        ...orgExists,
-        ...knownUser,
-        findEnrollment: async () => undefined,
-        enroll: async () => {
-          throw new EnrollmentRefusedError(reason);
-        },
-      }),
-      enokiResolving(),
-    );
-
-    await expect(service.enrollInOrganization(params)).rejects.toBeInstanceOf(expected);
+    const { identity, requestId } = await started({
+      ...enrolled,
+      findEnrollment: async () => undefined,
+      enroll: async () => {
+        throw new EnrollmentRefusedError(reason);
+      },
+    });
+    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(expected);
   });
 
-  it('does not hide an unexpected failure from the enrollment', async () => {
-    const failure = new Error('database down');
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        ...orgExists,
-        ...knownUser,
-        findEnrollment: async () => undefined,
-        enroll: async () => {
-          throw failure;
-        },
+  it('turns a token Enoki rejects into a 401 and writes nothing', async () => {
+    const chain = enoki({
+      resolveZkLoginAddress: vi.fn(async () => {
+        throw new EnokiTokenRejectedError('jwt_error');
       }),
-      enokiResolving(),
+    });
+    const { identity, requestId } = await started(
+      { ...activeOrg(), createEndUser: () => expect.fail('should not create') },
+      { enoki: chain },
     );
-
-    await expect(service.enrollInOrganization(params)).rejects.toBe(failure);
+    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('writes nothing for a token Enoki rejects', async () => {
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        ...orgExists,
-        createEndUser: () => expect.fail('should not create'),
-        enroll: () => expect.fail('should not enroll'),
+  it('lets another Enoki failure stay a 5xx', async () => {
+    const failure = new Error('Enoki is down');
+    const chain = enoki({
+      createZkLoginProof: vi.fn(async () => {
+        throw failure;
       }),
-      stub<EnokiClient>({
-        resolveZkLoginAddress: async () => {
-          throw new EnokiTokenRejectedError('jwt_error');
-        },
-      }),
-    );
-
-    await expect(service.enrollInOrganization(params)).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+    const { identity, requestId } = await started(enrolled, { enoki: chain });
+    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBe(failure);
   });
 });
 
 describe('IdentityService.verifyCustomer', () => {
-  it('returns the member of the calling organization', async () => {
-    const findEnrollment = vi.fn(async () => ({ id: 'member-1', status: 'ACTIVE' }));
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        findEndUserBySuiAddress: async () => ({ id: 'end-user-1', status: 'ACTIVE' }),
-        findEnrollment,
-        createEndUser: () => expect.fail('should not write'),
-        enroll: () => expect.fail('should not write'),
-      }),
-      enokiResolving(),
-    );
+  const now = Math.floor(Date.now() / 1000);
+  const token = (aud = ORG, exp = now + 600) =>
+    signCustomerToken(KEY, { aud, sub: 'end-user-1', mid: 'member-1', adr: '0xabc', iat: now, exp });
+  const repo: Repo = {
+    findEndUserById: async () => ({ id: 'end-user-1', status: 'ACTIVE', suiAddress: '0xabc' }),
+    findEnrollment: async () => ({ id: 'member-1', status: 'ACTIVE' }),
+  };
 
-    expect(await service.verifyCustomer('jwt', 'org-1')).toEqual({
+  it('returns the member of the calling organization', async () => {
+    await expect(service(repo).verifyCustomer(token(), ORG)).resolves.toEqual({
       endUserId: 'end-user-1',
       suiAddress: '0xabc',
       memberId: 'member-1',
       active: true,
     });
-    expect(findEnrollment).toHaveBeenCalledWith('org-1', 'end-user-1');
   });
 
-  it('returns a null memberId before enrollment', async () => {
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        findEndUserBySuiAddress: async () => ({ id: 'end-user-1', status: 'ACTIVE' }),
-        findEnrollment: async () => undefined,
-      }),
-      enokiResolving(),
-    );
-
-    expect(await service.verifyCustomer('jwt', 'org-1')).toEqual({
-      endUserId: 'end-user-1',
-      suiAddress: '0xabc',
-      memberId: null,
-      active: false,
-    });
+  it('refuses a token issued for another organization', async () => {
+    await expect(service(repo).verifyCustomer(token('another-org'), ORG)).rejects.toThrow(/another organization/);
   });
 
   it.each([
-    ['BLOCKED', 'ACTIVE'],
-    ['ACTIVE', 'SUSPENDED'],
-  ])('reports an end user %s with a membership %s as not active', async (userStatus, memberStatus) => {
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        findEndUserBySuiAddress: async () => ({ id: 'end-user-1', status: userStatus }),
-        findEnrollment: async () => ({ id: 'member-1', status: memberStatus }),
-      }),
-      enokiResolving(),
-    );
-
-    expect(await service.verifyCustomer('jwt', 'org-1')).toMatchObject({ memberId: 'member-1', active: false });
+    ['expired', () => token(ORG, now - 1)],
+    [
+      'signed with another key',
+      () => signCustomerToken(Buffer.alloc(32, 1), { aud: ORG, sub: 's', mid: 'm', adr: 'a', iat: now, exp: now + 60 }),
+    ],
+    ['a Google id_token', () => 'eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJ4In0.sig'],
+  ])('refuses a token that is %s', async (_name, make) => {
+    await expect(service(repo).verifyCustomer(make(), ORG)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('creates nothing for an account that has never signed in', async () => {
-    const service = new IdentityService(
-      stub<IdentityRepository>({
-        findEndUserBySuiAddress: async () => undefined,
-        createEndUser: () => expect.fail('should not write'),
-      }),
-      enokiResolving(),
-    );
-
-    expect(await service.verifyCustomer('jwt', 'org-1')).toEqual({
-      endUserId: null,
-      suiAddress: '0xabc',
-      memberId: null,
-      active: false,
+  it('reports a blocked customer or a removed membership as inactive', async () => {
+    const blocked = service({
+      ...repo,
+      findEndUserById: async () => ({ id: 'end-user-1', status: 'BLOCKED', suiAddress: '0xabc' }),
     });
-  });
-
-  it('turns a rejected token into a 401 and lets other Enoki failures stay 5xx', async () => {
-    const rejecting = new IdentityService(
-      stub<IdentityRepository>(),
-      stub<EnokiClient>({
-        resolveZkLoginAddress: async () => {
-          throw new EnokiTokenRejectedError('jwt_error');
-        },
-      }),
-    );
-    await expect(rejecting.verifyCustomer('jwt', 'org-1')).rejects.toBeInstanceOf(UnauthorizedException);
-
-    const outage = new Error('Enoki is down');
-    const failing = new IdentityService(
-      stub<IdentityRepository>(),
-      stub<EnokiClient>({
-        resolveZkLoginAddress: async () => {
-          throw outage;
-        },
-      }),
-    );
-    await expect(failing.verifyCustomer('jwt', 'org-1')).rejects.toBe(outage);
-  });
-});
-
-describe('IdentityService zkLogin passthroughs', () => {
-  it('createZkLoginNonce forwards to Enoki', async () => {
-    const createZkLoginNonce = vi.fn(async () => ({
-      nonce: 'n',
-      randomness: 'r',
-      epoch: 1,
-      maxEpoch: 3,
-      estimatedExpiration: 0,
-    }));
-    const service = new IdentityService(stub<IdentityRepository>(), stub<EnokiClient>({ createZkLoginNonce }));
-
-    const result = await service.createZkLoginNonce({ ephemeralPublicKey: 'epk', additionalEpochs: 2 });
-
-    expect(createZkLoginNonce).toHaveBeenCalledWith({ ephemeralPublicKey: 'epk', additionalEpochs: 2 });
-    expect(result.nonce).toBe('n');
-  });
-
-  it('createZkLoginNonce requires an ephemeral public key', async () => {
-    const service = new IdentityService(stub<IdentityRepository>(), stub<EnokiClient>());
-    await expect(service.createZkLoginNonce({ ephemeralPublicKey: '' })).rejects.toThrow(
-      /ephemeralPublicKey is required/,
-    );
-  });
-
-  it('createZkLoginProof turns a rejected token into a 401', async () => {
-    const service = new IdentityService(
-      stub<IdentityRepository>(),
-      stub<EnokiClient>({
-        createZkLoginProof: async () => {
-          throw new EnokiTokenRejectedError('jwt_error');
-        },
-      }),
-    );
-
-    await expect(
-      service.createZkLoginProof({ idToken: 'jwt', ephemeralPublicKey: 'epk', randomness: 'r', maxEpoch: 1 }),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-  });
-
-  it('createZkLoginProof renames idToken to Enoki’s jwt', async () => {
-    const createZkLoginProof = vi.fn(async () => ({ proofPoints: {} }));
-    const service = new IdentityService(stub<IdentityRepository>(), stub<EnokiClient>({ createZkLoginProof }));
-
-    await service.createZkLoginProof({
-      network: 'devnet',
-      idToken: 'jwt',
-      ephemeralPublicKey: 'epk',
-      randomness: 'r',
-      maxEpoch: 0,
-    });
-
-    expect(createZkLoginProof).toHaveBeenCalledWith({
-      network: 'devnet',
-      jwt: 'jwt',
-      ephemeralPublicKey: 'epk',
-      randomness: 'r',
-      maxEpoch: 0,
-    });
-  });
-
-  it.each([
-    { idToken: '', ephemeralPublicKey: 'epk', randomness: 'r', maxEpoch: 1 },
-    { idToken: 'jwt', ephemeralPublicKey: '', randomness: 'r', maxEpoch: 1 },
-    { idToken: 'jwt', ephemeralPublicKey: 'epk', randomness: '', maxEpoch: 1 },
-    { idToken: 'jwt', ephemeralPublicKey: 'epk', randomness: 'r', maxEpoch: undefined as unknown as number },
-  ])('createZkLoginProof rejects a missing field: %o', async (params) => {
-    const service = new IdentityService(stub<IdentityRepository>(), stub<EnokiClient>());
-    await expect(service.createZkLoginProof(params)).rejects.toThrow(/are required/);
+    await expect(blocked.verifyCustomer(token(), ORG)).resolves.toMatchObject({ active: false });
+    const removed = service({ ...repo, findEnrollment: async () => undefined });
+    await expect(removed.verifyCustomer(token(), ORG)).resolves.toMatchObject({ memberId: null, active: false });
   });
 });

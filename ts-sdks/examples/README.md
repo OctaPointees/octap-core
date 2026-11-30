@@ -59,16 +59,16 @@ This is how to check a paid claim with a real Google account on Testnet, which m
 
 1. Run Core's API, worker and indexer with `ENOKI_API_KEY` set and `SUI_NETWORK=testnet`.
 2. Prepare an ACTIVE provisioned organization, an API key with `read` and `write` scopes, and an active paid voucher.
-3. Register your Google client ID in the Enoki portal, and add `http://localhost:4001` to its authorized JavaScript origins.
+3. Set `CUSTOMER_GOOGLE_CLIENT_ID` (registered in the Enoki portal, with `http://localhost:3000`, Core's origin, as an authorized JavaScript origin) and `CUSTOMER_TOKEN_SIGNING_KEY` on Core. Add `http://localhost:4001` to the organization's sign-in origins (`PUT /v1/console/organizations/:id/sign-in-origins`).
 4. Start the example from the repository root, in Git Bash:
 
    ```sh
    npm run build
-   OCTAP_API_KEY=... OCTAP_ORGANIZATION_ID=... GOOGLE_CLIENT_ID=... OCTAP_VOUCHER_ID=... \
+   OCTAP_API_KEY=... OCTAP_ORGANIZATION_ID=... OCTAP_VOUCHER_ID=... \
      node ts-sdks/examples/browser-auth/server.mjs
    ```
 
-5. Open `http://localhost:4001` and sign in with Google. The page shows your `memberId` and `suiAddress`. Reload to check that the session restores.
+5. Open `http://localhost:4001` and sign in with Google in OctaP's window. The page shows your `memberId` and `suiAddress`. Reload to check that the session restores.
 6. Give that member enough confirmed points through a merchant earn, and wait for the earn to confirm.
 7. Press **Claim voucher**. The page shows the RESERVED claim, then the finalized result, then the claim as AVAILABLE. Press **Sign out** to finish.
 

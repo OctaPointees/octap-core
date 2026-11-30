@@ -3,15 +3,29 @@
 Google-based zkLogin via Enoki: resolves a real Sui address for an end user, and builds the
 sponsored on-chain transaction boundary redemption will sign.
 
-- `identity.service.ts`: `loginWithGoogle()` resolves a Google id_token to a zkLogin Sui address
-  through Enoki (which validates the token itself — this process never verifies a Google JWT on
-  its own) and binds it to a global `end_users` row. `enrollInOrganization()` idempotently joins
-  the end user its id_token proves to one organization's loyalty program
-  (`organization_end_users`); it never accepts an end-user id from the caller. `verifyCustomer()`
-  is the merchant backend's read-only check of the same token, behind the API-key guard. Enrollment
-  refuses an organization that is not ACTIVE and a customer who is not ACTIVE, checking again under
-  row locks at insert time, because either can change while Enoki resolves the token. Also proxies
-  `createZkLoginNonce`/`createZkLoginProof` so a frontend never needs its own Enoki credential.
+- `identity.service.ts`: customer sign-in on Core's own page (OCT-394). `startSignIn()` serves
+  `GET /v1/identity/sign-in`, which `@octap/browser-sdk` opens in a popup with the organization, the
+  page's origin and the public half of the page's ephemeral key. It refuses an origin that is not in
+  the organization's `sign_in_origins`, asks Enoki for the zkLogin nonce for that key, and holds the
+  request in Redis for 10 minutes. The page runs Google Identity Services for
+  `CUSTOMER_GOOGLE_CLIENT_ID`, whose only authorized origin is Core, and posts the credential to
+  `completeSignIn()` (`POST /v1/identity/sign-in/complete`). That call is single-use per request: it
+  checks Google's signature and audience, and that the token's nonce is this request's. It then
+  re-checks the origin, resolves the zkLogin address through Enoki, binds a global `end_users` row,
+  enrolls the customer (refusing an organization or customer that is not ACTIVE, again under row
+  locks), and builds the zkLogin proof for the page's key. The page posts the result to the opener,
+  with `postMessage` targeted at the allowed origin only: the customer, the proof, and a
+  `customerToken` (`customer-token.ts`, HS256 with `CUSTOMER_TOKEN_SIGNING_KEY`, `aud` = the
+  organization, at most an hour and never past the signing session). Google's id_token never
+  leaves Core. `verifyCustomer()` is the merchant backend's check of that token, behind the API-key
+  guard: it refuses a token issued for another organization, so a customer signed in at one
+  merchant is never signed in at another, and re-reads the customer and membership for `active`.
+  Every merchant shares one Google client on purpose: the zkLogin address is derived from `aud`, so
+  per-merchant clients would give one customer a different address at each merchant.
+- `sign-in-origins.ts`: what an allowed origin is (https, or http on localhost for development,
+  nothing but scheme, host and port), managed by the Owner or a Business Developer through
+  `GET`/`PUT /v1/console/organizations/:id/sign-in-origins`, audited as
+  `organization.sign_in_origins_updated`.
 - `sponsored-transaction.service.ts`: `previewSponsoredRedeem()` builds `credit_account::redeem`'s
   transaction kind (via `infra/clients/sui/sui-transaction-builder.client.ts`, which holds no
   signer) and asks Enoki to sponsor gas for it, scoped to that one Move call target. Returns bytes
@@ -21,16 +35,16 @@ sponsored on-chain transaction boundary redemption will sign.
   lookup yet from an `organizationEndUserId` to a Sui `CreditAccount` id, since that join is part
   of OCT-55's scope.
 
-There is no password and no bearer session issued by login: a sensitive action (redeem) is
-authorized by the end user's own zkLogin signature on that specific transaction, not by a token
-this domain hands out. Reads that still need a caller identity (balance, voucher history) remain
+There is no password, and the customer token authorizes nothing on its own: a sensitive action
+(claim, voucher use) is authorized by the end user's own zkLogin signature on that specific
+transaction, which only the merchant page holding the ephemeral key can make. Reads that still need a caller identity (balance, voucher history) remain
 behind the existing API-key tenant guard until a real customer-session mechanism is separately
 scoped — this domain does not invent one.
 
 Persistence is `infra/db/repositories/identity.repository.ts`; HTTP is
-`api/rest/identity.controller.ts`: `IdentityController` is deliberately not behind
-`@Tenant()`/`@Scopes()` since the caller never holds a merchant API credential, and is limited per
-client IP instead; `CustomerVerificationController` takes the organization from the API key. Vendor access is
+`api/rest/identity.controller.ts` with the page in `customer-sign-in.page.ts`: `IdentityController`
+is deliberately not behind `@Tenant()`/`@Scopes()` since the caller never holds a merchant API
+credential, and is limited per client IP instead; `CustomerVerificationController` takes the organization from the API key. Vendor access is
 `infra/clients/enoki/enoki.client.ts` (`ENOKI_API_KEY`, safe in the HTTP process — it's an app
 credential, not a signer key) and `infra/clients/sui/sui-transaction-builder.client.ts` (no key at
 all, separate from the worker-only `SuiClientService`).

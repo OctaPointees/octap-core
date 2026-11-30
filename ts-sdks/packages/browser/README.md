@@ -15,26 +15,36 @@ npm install @octap/browser-sdk
 ```ts
 import { createOctapAuth } from '@octap/browser-sdk';
 
-const auth = createOctapAuth({ apiBaseUrl, organizationId, googleClientId });
+const auth = createOctapAuth({ organizationId });
 
 auth.onAuthStateChanged((user) => {
   // { endUserId, memberId, suiAddress } or null. Also called once on load, after a reload restores.
 });
 
-await auth.renderGoogleButton(document.getElementById('sign-in'), {
+auth.renderSignInButton(document.getElementById('sign-in'), {
   onError: (error) => showMessage(error.message),
 });
 ```
 
-Signing in also enrolls the customer in your organization. The button renders nothing while a
-customer is signed in, and returns after they sign out or their session expires. Google's token
-lasts about an hour: when `getIdToken` finds it expired, the customer is signed out, so listeners get
-`null` and the button returns.
+The customer signs in with Google on OctaP's own page, in a popup. Signing in also enrolls them in
+your organization. Google's token never reaches your page or your backend: your page gets the
+customer, a signing key it keeps, and a customer token for your backend.
+
+Before the first sign-in, add your site's origin (`https://shop.example`, and `http://localhost:3000`
+while developing) to your organization's sign-in origins in the console. OctaP refuses to deliver a
+sign-in to any other page. There is no Google client ID to configure.
+
+To use your own button, call `auth.signIn()` from its click handler: browsers block a popup opened
+any other way. The rendered button shows nothing while a customer is signed in, and returns after
+they sign out or their session expires. `apiBaseUrl` defaults to `https://api.octap.biz`; set it only
+for a Core running elsewhere, such as locally.
 
 ## Prove the customer to your backend
 
-Send the token to your backend, and check it there with `verifyCustomer` from `@octap/sdk`. Never
-trust a member ID your frontend sends on its own.
+Send the customer token to your backend, and check it there with `verifyCustomer` from `@octap/sdk`.
+Never trust a member ID your frontend sends on its own. The token is valid for your organization
+only and lasts up to an hour: when `getIdToken` finds it expired, the customer is signed out, so
+listeners get `null` and the button returns.
 
 ```ts
 const response = await fetch('/api/claim', {
@@ -89,12 +99,12 @@ Every failure is an `OctapAuthError` with a `code`. API errors also have `status
 
 | Code                   | Meaning                                                 | What to do                       |
 | ---------------------- | ------------------------------------------------------- | -------------------------------- |
-| `sign-in-canceled`     | The customer closed Google's window                     | Nothing; the button still works  |
-| `nonce-mismatch`       | Google's token was not issued for this attempt          | Ask them to sign in again        |
-| `provider-unavailable` | Google's script could not load                          | Check for blocked scripts        |
+| `sign-in-canceled`     | The customer closed the sign-in window                  | Nothing; the button still works  |
+| `popup-blocked`        | The browser blocked the sign-in window                  | Call `signIn()` from a click     |
+| `provider-unavailable` | The SDK ran outside a browser                           | Sign in from the browser         |
 | `not-signed-in`        | No customer is signed in                                | Show the button                  |
 | `session-expired`      | The signing session passed `maxEpoch`                   | Ask them to sign in again        |
-| `token-expired`        | Google's token expired (after about an hour)            | Ask them to sign in again        |
+| `token-expired`        | The customer token expired (after up to an hour)        | Ask them to sign in again        |
 | `wrong-account`        | The transaction belongs to a different customer         | Ask them to use that account     |
 | `invalid-claim`        | The claim has nothing to sign, or its bytes are invalid | Check the claim's status         |
 | `outcome-unknown`      | Finalize may have reached the chain                     | Read the claim; do not re-create |
@@ -104,13 +114,13 @@ Every failure is an `OctapAuthError` with a `code`. API errors also have `status
 | `aborted`              | Your `AbortSignal` fired                                | Nothing                          |
 | `invalid-response`     | OctaP's response could not be read                      | Report it                        |
 
-`sign-in-canceled` is a best guess from the page regaining focus, because Google's button reports no
-cancellation itself. It can fire while the popup is still open if the customer clicks back to the
-page, and may not fire at all. Use it only to show a message.
+A sign-in that OctaP refuses, such as from an origin that is not in your sign-in origins, is an
+`api-error` with the status and message OctaP's page showed.
 
 ## Security
 
-The session holds the ephemeral signing key, the proof and the id_token until `maxEpoch` or sign-out.
+The session holds the ephemeral signing key, the proof and the customer token until they expire or
+sign-out.
 
 - By default these are in `sessionStorage`, so they survive a reload in this tab. Any script on your
   page can read them, so an XSS flaw lets an attacker sign as this customer until the session
@@ -119,10 +129,13 @@ The session holds the ephemeral signing key, the proof and the id_token until `m
   out.
 - The private key is never sent anywhere. Only its public half reaches OctaP.
 
-## Google client ID
+## Why sign-in happens on OctaP's page
 
-Use the Google client ID OctaP gives you, and ask OctaP to add your site's origin to it. All merchants
-share this client for now, so moving to per-merchant clients later would change customer wallets.
+Every customer's wallet address comes from OctaP's one Google client, so all merchants share it.
+Signing in on OctaP's page keeps Google's token there: what your backend gets is a token OctaP signed
+for your organization alone. A token a customer showed another merchant is refused here, and yours
+is refused there. If your site sends `Cross-Origin-Opener-Policy: same-origin`, use
+`same-origin-allow-popups`, or the sign-in window cannot report back.
 
 ## Local example
 

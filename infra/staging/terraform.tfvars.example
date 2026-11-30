@@ -4,6 +4,8 @@ budget_alert_emails = ["you@example.com"]
 image_tag = "0123abc"
 # The Google OAuth client the console signs in with (public, the same one the web apps use).
 console_google_client_id = "1234567890-abc.apps.googleusercontent.com"
+# The Google OAuth client customers sign in with on Core's hosted page (OCT-394). Empty: 503.
+customer_google_client_id = ""
 # The API's feature secrets to pass to it: only ones whose value is set (infra/README.md).
 api_feature_secrets = []
 # License payments (OCT-330): the SePay bank account orders are paid into, and its bank. Empty keeps

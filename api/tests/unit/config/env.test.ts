@@ -13,6 +13,8 @@ describe('validateEnv', () => {
       disabledFeatures: [
         'zkLogin and sponsored transactions (ENOKI_API_KEY)',
         'console Google sign-in (CONSOLE_GOOGLE_CLIENT_ID)',
+        'customer sign-in (CUSTOMER_GOOGLE_CLIENT_ID)',
+        'customer sign-in (CUSTOMER_TOKEN_SIGNING_KEY)',
         'CCCD storage (ORGANIZATION_IDENTITY_ENCRYPTION_KEY)',
         'MCP sign-in (MCP_OAUTH_ISSUER_URL)',
         'MCP sign-in (MCP_OAUTH_SIGNING_KEY)',
@@ -107,6 +109,8 @@ describe('validateEnv', () => {
         SUI_NETWORK: 'mainnet',
         ENOKI_API_KEY: 'enoki',
         CONSOLE_GOOGLE_CLIENT_ID: 'google',
+        CUSTOMER_GOOGLE_CLIENT_ID: 'customer-google',
+        CUSTOMER_TOKEN_SIGNING_KEY: KEY_32,
         ORGANIZATION_IDENTITY_ENCRYPTION_KEY: KEY_32,
         MCP_OAUTH_ISSUER_URL: 'https://api.octap.example',
         MCP_OAUTH_SIGNING_KEY: KEY_32,
@@ -201,6 +205,8 @@ describe('assertValidEnv', () => {
 
   it('returns the disabled features when the environment is valid', () => {
     expect(assertValidEnv('api', { ...DB, ENOKI_API_KEY: 'e', CONSOLE_GOOGLE_CLIENT_ID: 'g' })).toEqual([
+      'customer sign-in (CUSTOMER_GOOGLE_CLIENT_ID)',
+      'customer sign-in (CUSTOMER_TOKEN_SIGNING_KEY)',
       'CCCD storage (ORGANIZATION_IDENTITY_ENCRYPTION_KEY)',
       'MCP sign-in (MCP_OAUTH_ISSUER_URL)',
       'MCP sign-in (MCP_OAUTH_SIGNING_KEY)',
