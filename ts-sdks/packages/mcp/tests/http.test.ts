@@ -45,6 +45,7 @@ const DEVELOPER_TOOLS = [
   'get_member_balance',
   'get_member_segments',
   'get_member_summary',
+  'get_members',
   'get_organization',
   'get_program',
   'get_program_analytics',
@@ -456,6 +457,8 @@ describe('persona tool sets and prompts (OCT-294)', () => {
       'review_console_access',
       'review_pending_vouchers',
       'summarize_member',
+      'weekly_report',
+      'win_back_members',
     ]);
     expect(client.getInstructions()).toContain('as Business Owner');
     await client.close();
@@ -473,6 +476,7 @@ describe('persona tool sets and prompts (OCT-294)', () => {
       'program_summary',
       'review_api_keys',
       'summarize_member',
+      'weekly_report',
     ]);
     expect(client.getInstructions()).toContain('as Business Developer');
     await client.close();
@@ -589,6 +593,8 @@ describe('read tools on existing console routes (OCT-294)', () => {
         },
       ],
       nextCursor: 'next-page',
+      // More pages: more than one member matches, so the model asks the user first.
+      note: expect.stringContaining('Several members match'),
     });
 
     const member = await call(GOOD, 'get_member', {

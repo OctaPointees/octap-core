@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
 import {
   resetDb,
@@ -351,6 +351,26 @@ describe('console rewards: list, create, edit, pause and activate from a Google 
       await settings('outsider', { voucherApprovalRequired: true }).expect(403);
       expect((await requireApproval()).body).toEqual({ updated: true });
       expect((await org()).body.voucherApprovalRequired).toBe(true);
+
+      // The time zone and currency (the assistant reads them): defaults, then the Owner sets them.
+      expect((await org()).body).toMatchObject({ timeZone: 'Asia/Ho_Chi_Minh', currency: 'VND' });
+      await settings('owner', {}).expect(400);
+      await settings('owner', { timeZone: 'Mars/Olympus' }).expect(400);
+      await settings('owner', { timeZone: '../etc' }).expect(400);
+      await settings('owner', { currency: 'vnd' }).expect(400);
+      await settings('owner', { currency: 'ABC' }).expect(400);
+      await settings('owner', { timeZone: 'UTC', currency: 'USD' }).expect(200);
+      expect((await org()).body).toMatchObject({ timeZone: 'UTC', currency: 'USD', voucherApprovalRequired: true });
+      const [audit] = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'organization.settings_updated'))
+        .orderBy(desc(schema.auditLog.occurredAt))
+        .limit(1);
+      expect(audit.changes).toEqual({
+        timeZone: { from: 'Asia/Ho_Chi_Minh', to: 'UTC' },
+        currency: { from: 'VND', to: 'USD' },
+      });
     });
 
     it('with approval on, a draft goes through submit, withdraw, reject and approve before it is published', async () => {

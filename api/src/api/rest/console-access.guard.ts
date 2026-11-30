@@ -36,6 +36,8 @@ export interface ConsoleRequest {
   mcpCall?: McpToolCallRef;
   /** Set on a confirmed MCP write (OCT-314), for `McpConfirmationInterceptor`. */
   mcpConfirmation?: McpConfirmationOutcome;
+  /** When the guard saw the request (ms), for the trail's `duration_ms`. */
+  mcpStartedAt?: number;
   /** Set on a confirmed MCP write: what it changes and the confirmation it used, for the trail (OCT-296). */
   mcpWrite?: McpWriteRef;
 }
@@ -56,6 +58,10 @@ export interface McpWriteRef {
   target: McpWriteTarget;
   confirmationId: string;
 }
+/** Ms since the guard saw the request; 0 when it didn't stamp it. */
+export const elapsed = (request: Pick<ConsoleRequest, 'mcpStartedAt'>) =>
+  request.mcpStartedAt === undefined ? 0 : Date.now() - request.mcpStartedAt;
+
 export const PLATFORM_ADMIN_ONLY_KEY = 'console.platform-admin';
 export const PlatformAdminOnly = () => SetMetadata(PLATFORM_ADMIN_ONLY_KEY, true);
 export const MCP_WITHOUT_ORGANIZATION_KEY = 'console.mcp-without-organization';
@@ -105,6 +111,7 @@ export class ConsoleAccessGuard implements CanActivate {
       this.reflector.getAllAndOverride<boolean>(key, [context.getHandler(), context.getClass()]) === true;
     const platformAdminOnly = flag(PLATFORM_ADMIN_ONLY_KEY);
     if (credential.startsWith(MCP_TOKEN_PREFIX)) {
+      request.mcpStartedAt = Date.now();
       const { identity, token } = await this.mcp.authenticate(credential);
       // Every request a tool makes names its call, so each call leaves one record (OCT-296). A
       // refusal is recorded when the request names its call; one that names none is refused anyway.
@@ -114,7 +121,8 @@ export class ConsoleAccessGuard implements CanActivate {
         writable = this.checkMcpReach(request, token, platformAdminOnly, flag);
       } catch (error) {
         const named = outsideToolCall ? undefined : this.toolCalls.namedCallOf(request.headers);
-        if (named && error instanceof HttpException) await this.toolCalls.record(token, named, error.getStatus());
+        if (named && error instanceof HttpException)
+          await this.toolCalls.record(token, named, error.getStatus(), undefined, elapsed(request));
         throw error;
       }
       const call = outsideToolCall ? undefined : this.toolCalls.callOf(request.headers);
@@ -130,7 +138,8 @@ export class ConsoleAccessGuard implements CanActivate {
             confirmationId: request.headers[MCP_CONFIRMATION_HEADER] as string,
           };
         } catch (error) {
-          if (call && error instanceof HttpException) await this.toolCalls.record(token, call, error.getStatus());
+          if (call && error instanceof HttpException)
+            await this.toolCalls.record(token, call, error.getStatus(), undefined, elapsed(request));
           throw error;
         }
       }

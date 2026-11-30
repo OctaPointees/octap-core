@@ -323,6 +323,8 @@ export class ConsoleOrganizationsRepository {
         representativeName: org.representativeName,
         logoUrl: org.logoUrl,
         voucherApprovalRequired: org.voucherApprovalRequired,
+        timeZone: org.timeZone,
+        currency: org.currency,
         ...(membership.role === 'OWNER' ? { nationalIdLast4: masked[0]?.last4 ?? null } : {}),
         status: org.status,
         persona: membership.role === 'OWNER' ? ('BUSINESS_OWNER' as const) : ('BUSINESS_DEVELOPER' as const),
@@ -401,16 +403,17 @@ export class ConsoleOrganizationsRepository {
       if (input.voucherApprovalRequired) await requireLicenseFeature(tx, organizationId, 'voucher.approval');
       await tx
         .update(organizations)
-        .set({ voucherApprovalRequired: input.voucherApprovalRequired, updatedAt: new Date() })
+        .set({ ...input, updatedAt: new Date() })
         .where(eq(organizations.id, organizationId));
+      const changes: Record<string, { from: unknown; to: unknown }> = {};
+      for (const key of ['voucherApprovalRequired', 'timeZone', 'currency'] as const)
+        if (input[key] !== undefined) changes[key] = { from: org[key], to: input[key] };
       await recordAudit(tx, {
         organizationId,
         action: 'organization.settings_updated',
         targetType: 'organization',
         targetId: organizationId,
-        changes: {
-          voucherApprovalRequired: { from: org.voucherApprovalRequired, to: input.voucherApprovalRequired },
-        },
+        changes,
       });
     });
   }

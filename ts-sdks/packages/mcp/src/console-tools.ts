@@ -10,7 +10,7 @@ import type {
 } from '@octap/sdk';
 import * as z from 'zod/v4';
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
-import { nullableNumber, nullableString, orNull, registerRead, type Projection } from './tool-kit.js';
+import { isOctaApiError, nullableNumber, nullableString, orNull, registerRead, type Projection } from './tool-kit.js';
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -23,6 +23,9 @@ interface RequestOptions {
 /** Who this MCP session acts as, from Core's `GET /v1/console/me` for the session's token. */
 export interface ConnectionInfo {
   organization: { id: string; name: string; slug: string };
+  /** The organization's IANA time zone and currency; null from a Core that doesn't send them yet. */
+  timeZone: string | null;
+  currency: string | null;
   persona: string;
   signedInAs: string;
   expiresAt: string;
@@ -62,6 +65,8 @@ export interface OrganizationView {
   status?: string | null;
   voucherApprovalRequired?: boolean | null;
   logoUrl?: string | null;
+  timeZone?: string | null;
+  currency?: string | null;
 }
 
 /** A member as the console's member directory lists it (`MemberProfile`). */
@@ -210,6 +215,7 @@ export type ConsoleToolName =
   | 'get_organization'
   | 'find_member'
   | 'get_member'
+  | 'get_members'
   | 'list_vouchers'
   | 'get_voucher'
   | 'list_voucher_batches'
@@ -232,6 +238,7 @@ export const CONSOLE_READ: Record<ConsoleToolName, keyof ConsoleReads> = {
   get_organization: 'getOrganization',
   find_member: 'findMembers',
   get_member: 'getMember',
+  get_members: 'getMember',
   list_vouchers: 'consoleVouchers',
   get_voucher: 'consoleVoucher',
   list_voucher_batches: 'consoleVoucherBatches',
@@ -450,11 +457,14 @@ export function registerConsoleTools<Name extends string>(
       {
         description:
           'Show which OctaP organization this session is connected to, the persona (Business Owner or ' +
-          'Business Developer), the signed-in user, and when the sign-in expires. Every other tool reads ' +
-          'this organization only.',
+          "Business Developer), the signed-in user, when the sign-in expires, and the organization's time zone " +
+          'and currency. Every other tool reads this organization only. Read dates ("this month", "yesterday") ' +
+          'in this time zone, and amounts in this currency.',
         input: EMPTY_INPUT,
         output: z.object({
           organization: z.object({ id: z.string(), name: z.string(), slug: z.string() }),
+          timeZone: nullableString.describe('IANA, e.g. Asia/Ho_Chi_Minh'),
+          currency: nullableString.describe('ISO 4217, e.g. VND'),
           persona: z.string(),
           signedInAs: z.string(),
           expiresAt: z.string(),
@@ -467,6 +477,8 @@ export function registerConsoleTools<Name extends string>(
               name: connection.organization.name,
               slug: connection.organization.slug,
             },
+            timeZone: orNull(connection.timeZone),
+            currency: orNull(connection.currency),
             persona: connection.persona,
             signedInAs: connection.signedInAs,
             expiresAt: connection.expiresAt,
@@ -524,7 +536,8 @@ export function registerConsoleTools<Name extends string>(
         description:
           "Find members of the organization by name, email or phone number (query), by the merchant's own " +
           'member id (posId), or by status. Returns their member ids for the other member tools, a page at ' +
-          'a time: pass nextCursor back as cursor for the next page.',
+          'a time: pass nextCursor back as cursor for the next page. When several members match, show the user ' +
+          'their names and masked contact details and ask which one: never read every match.',
         input: z
           .object({
             query: z.string().trim().min(1).max(100).optional().describe('Part of a name, email or phone number'),
@@ -534,7 +547,11 @@ export function registerConsoleTools<Name extends string>(
             cursor: z.string().min(1).max(500).optional().describe('nextCursor of the previous page'),
           })
           .strict(),
-        output: z.object({ members: z.array(MEMBER_PROFILE), nextCursor: nullableString }),
+        output: z.object({
+          members: z.array(MEMBER_PROFILE),
+          nextCursor: nullableString,
+          note: nullableString.describe('Set when the answer needs the user, e.g. several members match'),
+        }),
         run: async (args, signal) => {
           const page = await findMembers(
             {
@@ -546,7 +563,15 @@ export function registerConsoleTools<Name extends string>(
             },
             { signal },
           );
-          return { members: page.items.map(profileOf), nextCursor: orNull(page.nextCursor) };
+          const several = page.items.length > 1 || page.nextCursor;
+          return {
+            members: page.items.map(profileOf),
+            nextCursor: orNull(page.nextCursor),
+            note:
+              several && (args.query || args.posId)
+                ? "Several members match. Ask the user which one before reading anyone's data."
+                : null,
+          };
         },
       },
       projection,
@@ -604,6 +629,46 @@ export function registerConsoleTools<Name extends string>(
             // Core's route has no limit yet, so the newest are kept here.
             vouchers: vouchers ? vouchers.slice(0, limit).map(ownershipOf) : null,
           };
+        },
+      },
+      projection,
+    );
+  }
+
+  if (has('get_members')) {
+    const getMember = call('getMember');
+    registerRead(
+      server,
+      'get_members',
+      {
+        description:
+          'Read several members at once (up to 20 ids from find_member or a list): profile, status and points ' +
+          'balance each. Use it instead of calling get_member once per member. Ids not in the organization are ' +
+          'listed under notFound.',
+        input: z.object({ memberIds: z.array(z.string().uuid()).min(1).max(20).describe('From find_member') }).strict(),
+        output: z.object({
+          members: z.array(z.object({ member: MEMBER_PROFILE, balance: BALANCE })),
+          notFound: z.array(z.string()),
+        }),
+        run: async (args, signal) => {
+          const ids = [...new Set(args.memberIds)];
+          const found: Array<{ member: z.infer<typeof MEMBER_PROFILE>; balance: z.infer<typeof BALANCE> }> = [];
+          const notFound: string[] = [];
+          // Five at a time: one tool call, one trail row, without a burst at Core.
+          for (let i = 0; i < ids.length; i += 5) {
+            const batch = ids.slice(i, i + 5);
+            const results = await Promise.allSettled(batch.map((id) => getMember(id, { signal })));
+            results.forEach((outcome, index) => {
+              if (outcome.status === 'fulfilled')
+                found.push({
+                  member: profileOf(outcome.value),
+                  balance: balanceOf(outcome.value.balance ?? {}, outcome.value.id),
+                });
+              else if (isOctaApiError(outcome.reason) && outcome.reason.statusCode === 404) notFound.push(batch[index]);
+              else throw outcome.reason;
+            });
+          }
+          return { members: found, notFound };
         },
       },
       projection,

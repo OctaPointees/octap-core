@@ -50,6 +50,24 @@ function logoUrl(value: unknown): string | null {
   return normalized;
 }
 
+const SETTINGS = ['voucherApprovalRequired', 'timeZone', 'currency'];
+
+/** A time zone `Intl` knows, by its IANA name (`Asia/Ho_Chi_Minh`, `UTC`). */
+export function isTimeZone(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 64 || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** An ISO 4217 code `Intl` knows (`VND`, `USD`). */
+export function isCurrency(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Z]{3}$/.test(value) && Intl.supportedValuesOf('currency').includes(value);
+}
+
 @Injectable()
 export class ConsoleOrganizationsService {
   constructor(private readonly organizations: ConsoleOrganizationsRepository) {}
@@ -146,17 +164,25 @@ export class ConsoleOrganizationsService {
       return { updated: true };
     });
   }
-  /** Owner only. Only `voucherApprovalRequired` exists so far. */
+  /** Owner only: voucher approval, the time zone and the currency, one or more at a time. */
   settings(userId: string, orgId: string, input: Record<string, unknown>) {
-    if (
-      !input ||
-      typeof input.voucherApprovalRequired !== 'boolean' ||
-      Object.keys(input).some((key) => key !== 'voucherApprovalRequired')
-    )
+    const keys = Object.keys(input ?? {});
+    const unknown = keys.filter((key) => !SETTINGS.includes(key));
+    if (!input || keys.length === 0 || unknown.length > 0)
+      throw new BadRequestException(`Send one or more of ${SETTINGS.join(', ')}`);
+    if (input.voucherApprovalRequired !== undefined && typeof input.voucherApprovalRequired !== 'boolean')
       throw new BadRequestException('Send voucherApprovalRequired as true or false');
+    if (input.timeZone !== undefined && !isTimeZone(input.timeZone))
+      throw new BadRequestException('timeZone must be an IANA time zone, e.g. Asia/Ho_Chi_Minh');
+    if (input.currency !== undefined && !isCurrency(input.currency))
+      throw new BadRequestException('currency must be an ISO 4217 code, e.g. VND');
     return this.run(async () => {
       await this.organizations.settings(userId, orgId, {
-        voucherApprovalRequired: input.voucherApprovalRequired as boolean,
+        ...(input.voucherApprovalRequired !== undefined
+          ? { voucherApprovalRequired: input.voucherApprovalRequired as boolean }
+          : {}),
+        ...(input.timeZone !== undefined ? { timeZone: input.timeZone as string } : {}),
+        ...(input.currency !== undefined ? { currency: input.currency as string } : {}),
       });
       return { updated: true };
     });

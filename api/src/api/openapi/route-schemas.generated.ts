@@ -2463,9 +2463,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "voucherApprovalRequired": {
         "type": "boolean"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "currency": {
+        "type": "string"
       }
     },
     "required": [
+      "currency",
       "id",
       "legalName",
       "logoUrl",
@@ -2477,6 +2484,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "slug",
       "status",
       "taxId",
+      "timeZone",
       "voucherApprovalRequired"
     ]
   },
@@ -2524,11 +2532,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherApprovalRequired": {
         "description": "When on, a Business Developer submits a voucher for approval instead of activating it, and an\nAPI key asking for `ACTIVE` puts it in `PENDING_APPROVAL`. Owners never need approval. Turning\nit off leaves vouchers already waiting as they are.",
         "type": "boolean"
+      },
+      "timeZone": {
+        "description": "An IANA time zone, e.g. `Asia/Ho_Chi_Minh`.",
+        "type": "string"
+      },
+      "currency": {
+        "description": "An ISO 4217 currency code, e.g. `VND`.",
+        "type": "string"
       }
-    },
-    "required": [
-      "voucherApprovalRequired"
-    ]
+    }
   },
   "ConsoleOrganizationsController_settings_Response": {
     "type": "object",
@@ -11022,6 +11035,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "durationMs": {
+        "description": "Core's own time on the call, summed over its requests, in ms. A slow conversation with small\nvalues here is the host and the model, not Core.",
+        "type": "number"
+      },
       "write": {
         "description": "Set by write tools only: what the call changed and how it was confirmed. Null on reads. The\nchange itself is in the audit log, under the same request id.",
         "anyOf": [
@@ -11069,6 +11086,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "callId",
       "clientId",
+      "durationMs",
       "httpStatus",
       "occurredAt",
       "outcome",

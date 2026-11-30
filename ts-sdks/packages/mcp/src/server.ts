@@ -19,6 +19,7 @@ import {
 } from './insight-tools.js';
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
 import { MemberBindingError, namingToolCalls, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
+import { registerResources } from './resources.js';
 import { WRITE_TOOLS, canServeWrites, registerWriteTools, type WriteToolName } from './write-tools.js';
 
 export type {
@@ -87,6 +88,8 @@ export type PromptName =
   | 'draft_voucher'
   | 'decide_pending_vouchers'
   | 'program_summary'
+  | 'weekly_report'
+  | 'win_back_members'
   | 'debug_integration';
 
 export type CoreClientLike = Pick<OctaPointClient, 'getBalance' | 'listTransactions' | 'listMemberVouchers'> &
@@ -146,6 +149,7 @@ export function createServer(options: CreateServerOptions = {}) {
   const allowedTools = offeredTools(core, options.tools);
   registerMemberTools(server, core, allowedTools, options.resolveMemberId, options.project);
   registerConsoleTools(server, core, allowedTools, options.project);
+  registerResources(server, core as Partial<ConsoleReads>, allowedTools);
   // The API-key client has none of these reads; each tool checks its own before registering.
   registerInsightTools(server, core as Partial<InsightReads>, allowedTools, options.project);
   if (canServeWrites(core)) registerWriteTools(server, core, allowedTools);
@@ -274,7 +278,12 @@ function registerPrompts(server: McpServer, tools: Set<ToolName>, allowedPrompts
       ({ memberId }) =>
         userMessage(
           `Summarize member ${memberId} for me: their confirmed and pending points, what they earned and ` +
-            'redeemed recently, and which vouchers they hold and whether they used them. Use only the OctaP ' +
+            'redeemed recently, and which vouchers they hold and whether they used them. ' +
+            (tools.has('get_member_summary')
+              ? 'Start with get_member_summary for their totals (last 30 days and since they joined); do not page ' +
+                'through their transactions to add them up. '
+              : '') +
+            'Use only the OctaP ' +
             "tools, keep it under 10 lines, and say plainly if something couldn't be read.",
         ),
     );
@@ -394,13 +403,58 @@ function registerPrompts(server: McpServer, tools: Set<ToolName>, allowedPrompts
       },
       ({ days }) =>
         userMessage(
-          `Summarize how our loyalty program did over the last ${days ?? '7'} days with get_program_analytics, and ` +
-            'compare it with the same length of time before it: points earned and redeemed, active versus enrolled ' +
+          (tools.has('get_program_insights')
+            ? `Summarize how our loyalty program did over the last ${days ?? '7'} days with get_program_insights, ` +
+              'which already compares it with the same length of time before it, and explain its signals. Cover '
+            : `Summarize how our loyalty program did over the last ${days ?? '7'} days with get_program_analytics, and ` +
+              'compare it with the same length of time before it: ') +
+            'points earned and redeemed, active versus enrolled ' +
             'members, and vouchers claimed, redeemed and expired unused. Point out anything that changed a lot. ' +
             (campaigns
               ? 'Also name the campaigns that were live in that time (list_campaigns) and their earn boost. '
               : '') +
             'Use only the OctaP tools, and keep it under 12 lines.',
+        ),
+    );
+  }
+
+  if (offers('weekly_report', 'get_program_insights')) {
+    server.registerPrompt(
+      'weekly_report',
+      {
+        title: 'Weekly report',
+        description: 'The last 7 days against the 7 before: points, members, vouchers, campaigns and what to watch.',
+        argsSchema: z.object({}),
+      },
+      () =>
+        userMessage(
+          'Write our weekly loyalty report. Start with get_program_insights for the last 7 days (it compares them ' +
+            'with the 7 days before). ' +
+            (tools.has('get_campaign_performance') ? 'Add get_campaign_performance for the same days. ' : '') +
+            (tools.has('get_voucher_performance') ? 'Add get_voucher_performance for the top vouchers. ' : '') +
+            'Report points earned and redeemed with the change in %, active members, vouchers claimed and redeemed, ' +
+            'and explain every signal (budget days left, vouchers expiring, lapsing members) with its numbers. End ' +
+            "with up to three things to do this week. Use the organization's time zone and currency " +
+            '(get_connection). Do not list individual transactions. Keep it under 15 lines.',
+        ),
+    );
+  }
+
+  if (offers('win_back_members', 'get_member_segments', 'get_program_insights')) {
+    server.registerPrompt(
+      'win_back_members',
+      {
+        title: 'Win back quiet members',
+        description: 'How many members are lapsing or dormant, and a campaign to bring them back.',
+        argsSchema: z.object({}),
+      },
+      () =>
+        userMessage(
+          'Find out how many of our members are slipping away with get_member_segments (active, lapsing, dormant, ' +
+            'never transacted), and check the trend with get_program_insights. Then suggest one re-engagement ' +
+            'campaign: who it targets, the earn boost or voucher, its dates, and what success would look like in ' +
+            'numbers. Only suggest it: do not create anything unless I ask, and then only with create_campaign and ' +
+            'my confirmation.',
         ),
     );
   }

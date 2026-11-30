@@ -100,6 +100,7 @@ function fakeCore() {
           outcome: 'SUCCESS',
           httpStatus: 200,
           requestId: 'r-1',
+          durationMs: 42,
           write: { targetType: 'voucher', targetId: 'v-1', confirmationId: 'secret-ish', idempotencyKey: null },
         },
         {
@@ -214,9 +215,18 @@ describe('MCP summary and performance tools', () => {
           tool: 'confirm_change',
           outcome: 'SUCCESS',
           httpStatus: 200,
+          coreMs: 42,
           changed: { targetType: 'voucher', targetId: 'v-1' },
         },
-        { occurredAt: RANGE.to, user: null, tool: 'get_member', outcome: 'DENIED', httpStatus: 403, changed: null },
+        {
+          occurredAt: RANGE.to,
+          user: null,
+          tool: 'get_member',
+          outcome: 'DENIED',
+          httpStatus: 403,
+          coreMs: null,
+          changed: null,
+        },
       ],
       nextCursor: null,
     });
