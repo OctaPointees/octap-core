@@ -27,6 +27,8 @@ locals {
         ],
         # License payment reconciliation (OCT-330): SePay's sandbox while staging uses Test mode.
         var.sepay_api_base_url == "" ? [] : [{ name = "SEPAY_API_BASE_URL", value = var.sepay_api_base_url }],
+        # How often it runs; empty keeps Core's default (once a day).
+        var.sepay_reconcile_interval_ms == "" ? [] : [{ name = "SEPAY_RECONCILE_INTERVAL_MS", value = var.sepay_reconcile_interval_ms }],
       )
       # Optional secrets, only once their value is set (var.worker_feature_secrets).
       secrets    = var.worker_feature_secrets
