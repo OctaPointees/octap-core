@@ -382,7 +382,7 @@ services, the database and two parameters:
 | --- | --- |
 | `status` | Each service's running and desired tasks, the database state, `/health`, the deployed tag, and one word: `running`, `stopped`, `starting`, `stopping` or `half up` |
 | `stop` | Scales `api`, `mcp`, `worker` and `org-worker` to 0 tasks, then stops the database |
-| `start` | Starts the database and waits for it, scales the services back to their counts (`service_counts` in `power.tf`), then waits for `/health` to answer 200 |
+| `start` | Starts the database and waits for it, starts `api` and waits for `/health` to answer 200, then the other services, and returns once each runs its count (`service_counts` in `power.tf`). The API goes first because the MCP server reads its sign-in metadata at boot |
 
 Run it with your AWS credentials until the Discord bot (OCT-356) does it:
 
@@ -410,7 +410,7 @@ Stopped, staging still bills Redis, the load balancer, storage and the tunnel ho
 - **`terraform apply` doesn't undo a stop:** the services ignore later changes to their task count.
   Change a normal count in `service_counts`; it takes effect at the next `start`.
 - **A deploy refuses while staging is stopped** (`infra/deploy.sh`): the migrations need the
-  database. Start staging, then re-run the deploy job.
+  database. Start staging, then re-run the deploy job. It also refuses when it can't read the power state; only a missing parameter counts as running.
 - Logs: `MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/octap-staging-power --since 1h`.
 
 ## Rules
