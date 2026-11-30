@@ -117,7 +117,8 @@ export class AssistantService {
       userId: identity.user.id,
       organizationId,
       persona: organization.persona,
-      system: systemPrompt(organization.name, organization.persona, timeZone),
+      // Only the chat console (octap-web#46) sends a chat id, and only it draws the newer blocks.
+      system: systemPrompt(organization.name, organization.persona, timeZone, chatId !== null),
       messages: [...history, { role: 'user', text: message }],
       page,
       memory,
@@ -131,7 +132,9 @@ export class AssistantService {
     const started = Date.now();
     const tools = new Map<string, string>();
     const failedTools: string[] = [];
-    const results: ToolResult[] = [];
+    // Kept for follow-ups, except what a failed call returned: a refusal or an error is not data.
+    const outputs = new Map<string, ToolResult>();
+    const failedIds = new Set<string>();
     let outcome = 'aborted';
     let usage: AssistantUsage | undefined;
     try {
@@ -140,7 +143,8 @@ export class AssistantService {
       for await (const event of this.openai.run({
         system: turn.system,
         messages: turn.messages,
-        isFirst: turn.messages.length === 1,
+        // Naming the chat needs a console that takes the title out, the one that sends a chat id.
+        isFirst: turn.messages.length === 1 && turn.memory !== null,
         ...(turn.page ? { page: turn.page } : {}),
         ...(turn.memory?.results.length ? { earlierResults: describeResults(turn.memory.results) } : {}),
         mcp: { url: turn.mcpUrl, token: turn.token },
@@ -157,12 +161,15 @@ export class AssistantService {
             break;
           case 'tool_result': {
             const name = tools.get(event.toolUseId) ?? 'unknown';
-            if (event.isError) failedTools.push(name);
+            if (event.isError) {
+              failedTools.push(name);
+              failedIds.add(event.toolUseId);
+            }
             yield { type: event.isError ? 'tool_error' : 'tool_done', name, id: event.toolUseId };
             break;
           }
           case 'tool_output':
-            results.push({ tool: event.name, input: event.input, output: event.output, at: Date.now() });
+            outputs.set(event.id, { tool: event.name, input: event.input, output: event.output, at: Date.now() });
             break;
           case 'refusal':
             yield { type: 'refusal', category: event.category };
@@ -184,7 +191,10 @@ export class AssistantService {
       yield { type: 'error', message: 'The assistant could not answer. Try again in a moment.' };
     } finally {
       await this.oauth.revoke({ token: turn.token }).catch(() => undefined);
-      if (turn.memory) await saveResults(this.redis, turn.memory.scope, turn.memory.results, results);
+      if (turn.memory) {
+        const results = [...outputs].filter(([id]) => !failedIds.has(id)).map(([, result]) => result);
+        await saveResults(this.redis, turn.memory.scope, turn.memory.results, results);
+      }
       this.logger.log(
         JSON.stringify({
           event: 'assistant.turn',
@@ -314,9 +324,60 @@ function worldContext(timeZone: string, now = new Date()): string[] {
 }
 
 /**
- * Same for every turn of one user in one organization on one day, so it stays in the prompt cache.
+ * The blocks the console draws (octap-web `apps/business/src/components/assistant`). Every console
+ * draws stats, line/bar/donut charts, tables and members. Mixed charts, voucher and campaign cards
+ * and follow-ups need the chat console (octap-web#46), which sends a `chatId`: an older one would
+ * show them as raw JSON.
  */
-function systemPrompt(organizationName: string, persona: OrganizationPersona, timeZone: string): string {
+function blocks(chatBlocks: boolean): string[] {
+  return [
+    'You can show figures visually. Put JSON in a fenced code block with one of these languages,',
+    'instead of a long list or a Markdown table, and still write a short sentence around it:',
+    '- octap-stats: [{"label": "Transactions", "value": 142, "hint": "24 to 30 Nov"}] (at most 6)',
+    '- octap-chart: {"type": "line" | "bar" | "donut", "title": "...", "data": [{"label": "Mon", "value": 12}]}',
+    '  line for a value over time, bar for counts per period, donut for parts of a whole.' +
+      (chatBlocks ? ' For two or three' : ''),
+    ...(chatBlocks
+      ? [
+          '  figures over the same labels, give series instead: {"type": "mixed", "title": "...", "series":',
+          '  [{"name": "Earned", "type": "bar"}, {"name": "Redeemed", "type": "line"}],',
+          '  "data": [{"label": "Mon", "values": [120, 40]}]}, with one value per series, in order. All in the',
+          '  same unit, as they share one scale.',
+        ]
+      : []),
+    '- octap-table: {"columns": ["Member", "Points"], "rows": [["Minh", 320]]}',
+    '  only when each row has two or more values worth comparing; never for a single column',
+    '- octap-members: [{"id": "<member id from a tool>", "name": "Minh", "detail": "320 points"}]',
+    '  for any list of members; "detail" is optional. Each opens that member in the console. For a',
+    '  long list, say how many there are; the console shows the first 10 and links to the rest.',
+    ...(chatBlocks
+      ? [
+          '- octap-vouchers: ["<voucher id from a tool>"], octap-campaigns: ["<campaign id from a tool>"]',
+          '  for vouchers or campaigns worth opening (at most 12). Ids only: the console loads and shows the rest.',
+          '- octap-followups: ["Which of them never redeemed?"]',
+          '  last of all and in every answer, also a plain lookup, a refusal or a failed read: 2 or 3 short',
+          '  questions this user would likely ask next, written as they would ask them, and only ones your tools',
+          '  can answer. Prefer ones that go deeper (who or what is behind it, what to do about it) over ones',
+          '  that only redraw it, and none they already asked.',
+        ]
+      : []),
+    'Draw a chart without being asked whenever it shows the finding better than words: a summary or a',
+    `question about a period with daily figures (a line${chatBlocks ? ', or mixed for earned and redeemed' : ''}), a ranking of`,
+    'four or more (bar), parts of a whole (donut). Prefer it to a table of the same figures, and never show',
+    'both. No chart for one figure, a plain lookup, fewer than three points, or figures all near zero.',
+  ];
+}
+
+/**
+ * Same for every turn of one user in one organization on one day, and one kind of console, so it
+ * stays in the prompt cache.
+ */
+function systemPrompt(
+  organizationName: string,
+  persona: OrganizationPersona,
+  timeZone: string,
+  chatBlocks: boolean,
+): string {
   return [
     'You are the assistant in the OctaP business console. OctaP runs loyalty programs for businesses:',
     'members earn and redeem points, claim vouchers from a reward catalog, and the business issues points',
@@ -361,32 +422,7 @@ function systemPrompt(organizationName: string, persona: OrganizationPersona, ti
     'follow-up instead of reading the same thing again. Read again when the user asks for the latest, when',
     'it does not cover the question, or when it is over 5 minutes old and the answer turns on current figures.',
     '',
-    // Rich blocks the console draws (octap-web `apps/business/src/components/assistant`).
-    'You can show figures visually. Put JSON in a fenced code block with one of these languages,',
-    'instead of a long list or a Markdown table, and still write a short sentence around it:',
-    '- octap-stats: [{"label": "Transactions", "value": 142, "hint": "24 to 30 Nov"}] (at most 6)',
-    '- octap-chart: {"type": "line" | "bar" | "donut", "title": "...", "data": [{"label": "Mon", "value": 12}]}',
-    '  line for a value over time, bar for counts per period, donut for parts of a whole. For two or three',
-    '  figures over the same labels, give series instead: {"type": "mixed", "title": "...", "series":',
-    '  [{"name": "Earned", "type": "bar"}, {"name": "Redeemed", "type": "line"}],',
-    '  "data": [{"label": "Mon", "values": [120, 40]}]}, with one value per series, in order. All in the',
-    '  same unit, as they share one scale.',
-    '- octap-table: {"columns": ["Member", "Points"], "rows": [["Minh", 320]]}',
-    '  only when each row has two or more values worth comparing; never for a single column',
-    '- octap-members: [{"id": "<member id from a tool>", "name": "Minh", "detail": "320 points"}]',
-    '  for any list of members; "detail" is optional. Each opens that member in the console. For a',
-    '  long list, say how many there are; the console shows the first 10 and links to the rest.',
-    '- octap-vouchers: ["<voucher id from a tool>"], octap-campaigns: ["<campaign id from a tool>"]',
-    '  for vouchers or campaigns worth opening (at most 12). Ids only: the console loads and shows the rest.',
-    '- octap-followups: ["Which of them never redeemed?"]',
-    '  last of all and in every answer, also a plain lookup, a refusal or a failed read: 2 or 3 short',
-    '  questions this user would likely ask next, written as they would ask them, and only ones your tools',
-    '  can answer. Prefer ones that go deeper (who or what is behind it, what to do about it) over ones',
-    '  that only redraw it, and none they already asked.',
-    'Draw a chart without being asked whenever it shows the finding better than words: a summary or a',
-    'question about a period with daily figures (a line, or mixed for earned and redeemed), a ranking of',
-    'four or more (bar), parts of a whole (donut). Prefer it to a table of the same figures, and never show',
-    'both. No chart for one figure, a plain lookup, fewer than three points, or figures all near zero.',
+    ...blocks(chatBlocks),
     'A summary of a period is usually octap-stats for the headline figures, then one chart.',
     'Values are plain numbers, never formatted strings. Use only data the tools returned, and real',
     'ids from the tools, never made-up ones.',

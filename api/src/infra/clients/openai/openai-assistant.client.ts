@@ -89,6 +89,7 @@ export class OpenAiAssistantClient implements AssistantModelClient {
           if (event.item.type === 'mcp_call' && event.item.output && !event.item.error)
             yield {
               type: 'tool_output',
+              id: event.item.id,
               name: event.item.name,
               input: event.item.arguments,
               output: event.item.output,

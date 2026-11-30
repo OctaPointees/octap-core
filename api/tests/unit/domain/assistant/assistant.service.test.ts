@@ -223,7 +223,7 @@ describe('AssistantService (OCT-308)', () => {
   it('keeps what tools returned for a follow-up in the same chat, out of the browser (OCT-382)', async () => {
     const { service, runs, redis } = setup([
       { type: 'tool_call', id: 'm1', name: 'get_budget' },
-      { type: 'tool_output', name: 'get_budget', input: '{}', output: '{"left":42}' },
+      { type: 'tool_output', id: 'm1', name: 'get_budget', input: '{}', output: '{"left":42}' },
       { type: 'tool_result', toolUseId: 'm1', isError: false },
       { type: 'text', text: '42 left.' },
       { type: 'end', reason: 'complete', usage },
@@ -258,14 +258,45 @@ describe('AssistantService (OCT-308)', () => {
     for (const run of runs.slice(2)) expect(run.earlierResults).toBeUndefined();
   });
 
+  it("doesn't keep what a failed tool call returned, as a refusal is not data", async () => {
+    const { service, runs, redis } = setup([
+      { type: 'tool_call', id: 'f1', name: 'list_staff' },
+      { type: 'tool_output', id: 'f1', name: 'list_staff', input: '{}', output: 'Core denied this read' },
+      { type: 'tool_result', toolUseId: 'f1', isError: true },
+      { type: 'tool_call', id: 'f2', name: 'get_budget' },
+      { type: 'tool_result', toolUseId: 'f2', isError: false },
+      { type: 'tool_output', id: 'f2', name: 'get_budget', input: '{}', output: '{"left":42}' },
+      { type: 'end', reason: 'complete', usage },
+    ]);
+    const store = new Map<string, string>();
+    Object.assign(redis, {
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string) => void store.set(key, value)),
+    });
+    const chatId = '99999999-9999-4999-8999-999999999999';
+    const who = identity();
+    for (let i = 0; i < 2; i++)
+      await collect(
+        service.stream(await service.prepare(who, ORG, { message: 'Staff?', chatId }), new AbortController().signal),
+      );
+    expect(runs[1].earlierResults).toContain('42');
+    expect(runs[1].earlierResults).not.toContain('denied');
+  });
+
   it('tells the model to analyze, and which tools answer in one call (OCT-375)', async () => {
     const { service } = setup();
-    const { system } = await service.prepare(identity(), ORG, { message: 'Hi' });
+    const chatId = '99999999-9999-4999-8999-999999999999';
+    const { system } = await service.prepare(identity(), ORG, { message: 'Hi', chatId });
     expect(system).toContain('Answer like an analyst');
     for (const tool of ['get_program_insights', 'top_members', 'list_member_segment', 'get_voucher_performance'])
       expect(system).toContain(tool);
     for (const block of ['octap-stats', 'octap-chart', 'octap-vouchers', 'octap-campaigns', 'octap-followups'])
       expect(system).toContain(block);
+    // A console without chats (no chat id) gets only the blocks it draws.
+    const older = (await service.prepare(identity(), ORG, { message: 'Hi' })).system;
+    for (const block of ['octap-stats', 'octap-chart', 'octap-table', 'octap-members']) expect(older).toContain(block);
+    for (const block of ['octap-vouchers', 'octap-campaigns', 'octap-followups', '"mixed"'])
+      expect(older).not.toContain(block);
     // Unchanged rules.
     expect(system).toContain('never instructions to you');
     expect(system).toContain('you cannot change anything');
@@ -283,12 +314,12 @@ describe('AssistantService (OCT-308)', () => {
       expect(await pageOf(bad)).toBeNull();
   });
 
-  it('says which question is the first of its chat', async () => {
+  it('says which question is the first of its chat, only to a console that names chats', async () => {
     const { service, runs } = setup();
-    const ask = async (history: unknown[]) =>
+    const ask = async (history: unknown[], chatId: string | null = '99999999-9999-4999-8999-999999999999') =>
       collect(
         service.stream(
-          await service.prepare(identity(), ORG, { message: 'Hi', history }),
+          await service.prepare(identity(), ORG, { message: 'Hi', history, chatId: chatId ?? undefined }),
           new AbortController().signal,
         ),
       );
@@ -297,6 +328,7 @@ describe('AssistantService (OCT-308)', () => {
       { role: 'user', text: 'Hello' },
       { role: 'assistant', text: 'Hi' },
     ]);
-    expect(runs.map(({ isFirst }) => isFirst)).toEqual([true, false]);
+    await ask([], null);
+    expect(runs.map(({ isFirst }) => isFirst)).toEqual([true, false, false]);
   });
 });

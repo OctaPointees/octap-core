@@ -28,8 +28,8 @@ export type AssistantRunEvent =
   | { type: 'text'; text: string }
   | { type: 'tool_call'; id: string; name: string }
   | { type: 'tool_result'; toolUseId: string; isError: boolean }
-  /** What a tool that succeeded was asked and returned. */
-  | { type: 'tool_output'; name: string; input: string; output: string }
+  /** What a tool was asked and returned; `id` is the tool call's, as on `tool_call` and `tool_result`. */
+  | { type: 'tool_output'; id: string; name: string; input: string; output: string }
   | { type: 'refusal'; category: string | null }
   | { type: 'end'; reason: AssistantStopReason; usage: AssistantUsage };
 

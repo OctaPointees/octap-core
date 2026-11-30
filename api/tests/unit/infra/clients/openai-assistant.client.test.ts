@@ -171,7 +171,9 @@ describe('OpenAiAssistantClient (OCT-308)', () => {
       ],
     });
     const outputs = (await collect(client)).filter((event) => event.type === 'tool_output');
-    expect(outputs).toEqual([{ type: 'tool_output', name: 'get_budget', input: '{}', output: '{"left":42}' }]);
+    expect(outputs).toEqual([
+      { type: 'tool_output', id: 'm1', name: 'get_budget', input: '{}', output: '{"left":42}' },
+    ]);
   });
 
   it('gives earlier results right before the question, as marked data without Core authority (OCT-382)', async () => {
