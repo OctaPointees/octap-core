@@ -14,3 +14,5 @@ sepay_bank_code    = ""
 # value is set (e.g. ["SEPAY_API_TOKEN"]), and the sandbox while staging uses Test mode.
 worker_feature_secrets = []
 sepay_api_base_url     = ""
+# How often reconciliation runs, in ms; empty is once a day.
+sepay_reconcile_interval_ms = ""

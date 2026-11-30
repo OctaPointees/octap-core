@@ -116,6 +116,16 @@ variable "sepay_api_base_url" {
   default     = ""
 }
 
+variable "sepay_reconcile_interval_ms" {
+  description = "How often the main worker reconciles with SePay, in ms (OCT-330). Empty keeps Core's default, once a day; a demo on Test mode may use 60000."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9]+)?$", var.sepay_reconcile_interval_ms))
+    error_message = "A whole number of milliseconds, or empty."
+  }
+}
+
 variable "db_tunnel_enabled" {
   description = "Runs the SSM tunnel host to reach Postgres from a laptop (db-tunnel.tf). About $10 a month while on, off the free plan."
   type        = bool
