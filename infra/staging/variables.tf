@@ -63,16 +63,6 @@ variable "console_google_client_id" {
   type        = string
 }
 
-variable "customer_google_client_id" {
-  description = <<-EOT
-    The Google OAuth client customers sign in with on Core's hosted sign-in page (OCT-394): the one
-    registered in OctaP's Enoki app, with https://<api domain> as its only authorized JavaScript origin.
-    Public, not a secret. Empty leaves customer sign-in answering 503.
-  EOT
-  type        = string
-  default     = ""
-}
-
 variable "api_feature_secrets" {
   description = <<-EOT
     The API's optional feature secrets (secrets.tf) to pass to it. A task can't start while a

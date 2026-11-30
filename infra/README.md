@@ -258,9 +258,11 @@ curl -si -X POST https://mcp.octap.biz/mcp | head -5                     # 401 w
 Customers sign in on a page Core serves (`GET /v1/identity/sign-in`), so merchants configure no
 Google client and no origin of their own. Two settings:
 
-- `customer_google_client_id` in `terraform.tfvars`: the Google OAuth client registered in OctaP's
-  Enoki app. In Google Cloud Console, its only authorized JavaScript origin is `https://api.octap.biz`.
-  Every customer's zkLogin address is derived from it, so never swap it for another client.
+- `CUSTOMER_GOOGLE_CLIENT_ID`: Terraform sets it to `console_google_client_id`. Customers and
+  console users sign in with one Google client, which therefore must be registered in OctaP's
+  Enoki app, with `https://api.octap.biz` among its authorized JavaScript origins (MCP sign-in
+  already needs that). Every customer's zkLogin address is derived from this client, so never swap
+  it for another one once customers have signed in.
 - `CUSTOMER_TOKEN_SIGNING_KEY`, 32 random bytes in base64. It signs the org-bound customer tokens
   merchants check with `verifyCustomer`; changing it signs every customer out.
 

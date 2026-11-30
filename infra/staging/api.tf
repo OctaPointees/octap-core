@@ -179,8 +179,9 @@ resource "aws_ecs_task_definition" "api" {
       { name = "SUI_NETWORK", value = "testnet" },
       { name = "REDIS_URL", value = "rediss://${aws_elasticache_replication_group.redis.primary_endpoint_address}:6379" },
       { name = "CONSOLE_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
-      # Customer sign-in (OCT-394). It also needs CUSTOMER_TOKEN_SIGNING_KEY in api_feature_secrets.
-      { name = "CUSTOMER_GOOGLE_CLIENT_ID", value = var.customer_google_client_id },
+      # Customer sign-in (OCT-394) uses the same Google client as the console, so it must also be
+      # registered in OctaP's Enoki app. It needs CUSTOMER_TOKEN_SIGNING_KEY in api_feature_secrets.
+      { name = "CUSTOMER_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
       # MCP sign-in (OCT-307): Core is the OAuth issuer the MCP server sends hosts to. It also needs
       # MCP_OAUTH_SIGNING_KEY in api_feature_secrets; until then, sign-in answers 503.
       { name = "MCP_OAUTH_ISSUER_URL", value = "https://${local.api_domain}" },
