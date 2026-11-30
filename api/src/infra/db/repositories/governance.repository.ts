@@ -1,7 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, or } from 'drizzle-orm';
-import type { ChangeRequestCommand, ConsoleChangeRequest, GovernanceProposal } from '@octap/contracts';
+import type {
+  ChangeRequestCommand,
+  ConsoleChangeRequest,
+  GovernanceProposal,
+  GovernanceRequestType,
+} from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
   organizationChangeRequests,
@@ -27,6 +32,7 @@ import {
 import { withInitialOwners, requireSystemAdmin } from './console-access.js';
 import { acceptCommand } from './operations.repository.js';
 import { recordChangeRequestAudit } from './audit.repository.js';
+import { recordInternalEvent } from './events.repository.js';
 import {
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
   ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
@@ -631,6 +637,17 @@ export class GovernanceRepository {
         requestType: request.requestType,
         outcome: approve ? 'approved' : 'rejected',
         reason,
+      });
+      // Tells the Owner how it ended (OCT-30): in-app only, never a webhook.
+      await recordInternalEvent(tx, {
+        organizationId: org.id,
+        type: 'organization.change_request.decided',
+        payload: {
+          changeRequestId: request.id,
+          requestType: request.requestType as GovernanceRequestType,
+          outcome: approve ? 'APPROVED' : 'REJECTED',
+          reason: reason || null,
+        },
       });
       return { organizationId: org.id };
     });

@@ -43,6 +43,7 @@ then move the row to **Implemented** in the same pull request.
 | Webhooks: Owner-only console endpoint registration, disable/enable, secret rotation, a test event to one endpoint with the sender's message, tried once, one per endpoint every 10 seconds (`webhook.test`, OCT-297) and dead-letter replay (an API key only lists endpoints and deliveries, OCT-301), signed delivery, retry/dead-letter, Node SDK verifier and typed events (`constructWebhookEvent`) | api/src/domain/webhooks; ts-sdks/packages/node/src/webhooks.ts |
 | Webhooks: one transactional outbox for every event (OCT-325): `recordEvent(tx, ...)` writes an `organization_events` row in the transaction of the change, endpoint or not, and queues one delivery per ACTIVE endpoint, all under one event id. Exactly one `credits.earn.confirmed` / `credits.redemption.confirmed` per chain-confirmed transaction, whichever path confirmed it; `credits.earned` at accept; voucher lifecycle events (`voucher.created` / `submitted` / `returned` / `activated` / `publish.failed` / `paused` / `archived`). Events are kept 30 days, except those still owed or replayable (`EventRetentionWorker`) | api/src/infra/db/repositories/events.repository.ts; voucher-events.ts; api/src/domain/webhooks/README.md |
 | Console event stream (OCT-326): `GET /v1/console/organizations/:id/events`, Server-Sent Events of the organization's events as thin hints (type and subject ids) for the console to refetch; Owner or Business Developer with the Google ID token as Bearer (a `fetch`-based client), `Last-Event-ID` resume or `stream.reset`, heartbeat with an access re-check, closes when the token expires; one scan of `organization_events` per HTTP instance per second, not Redis pub/sub | api/src/domain/events; api/src/api/rest/console-events.controller.ts; ts-sdks/packages/contracts/src/organization-events.ts |
+| In-app notifications (OCT-30): a feed of the organization events that need a person, with a severity (`NOTIFICATION_RULES` in `@octap/contracts`, exhaustive over every event type) and an audience (Owner, or Owner and Business Developers), grouped by a payload field per 15-minute bucket where a type asks (earn failures by failure code); one read mark per user and feed; open items read live from their records (pending voucher approvals, failed voucher publishes, a license in grace or expired, underpaid orders; for a System Admin: applications, change requests, transfers to settle), which leave only when resolved. Console routes under `/v1/console/organizations/:id/notifications`, platform routes under `/v1/platform/notifications` (polled, grouped by organization). A change request's decision is recorded as the internal event `organization.change_request.decided`: console and notifications only, never a webhook | api/src/domain/notifications; api/src/api/rest/notifications.controller.ts; api/src/infra/db/repositories/notifications.repository.ts; ts-sdks/packages/contracts/src/notifications.ts |
 | Authorization hardening: per-credential and per-IP public-route rate limiting, RLS enforced on every tenant-scoped read and write of the credits, rewards, webhooks and API-key repositories, including worker and indexer callbacks (OCT-289) | api/src/infra/auth; api/src/infra/cache; api/src/infra/db/rls.ts; api/src/infra/db/repositories/tenant-lookup.ts |
 | System users: explicit SYSTEM_USER/SYSTEM_ADMIN platform roles, preserving legacy admin assignments through migration 0014 | api/src/infra/db/schema/auth.schema.ts; ts-sdks/packages/contracts/src/system-users.ts; docs/system-roles.md |
 | Organizations: admin-attributed applications, paginated platform list/detail, safe slug resolution, durable worker-backed program provisioning/status | api/src/domain/organizations; api/src/api/rest/organizations.controller.ts |
@@ -184,6 +185,11 @@ then move the row to **Implemented** in the same pull request.
   get them as webhooks is undecided. The 5-streams-per-user limit is per HTTP instance. An open
   stream misses an event whose transaction stays open more than 60 s between recording it and
   committing; a reconnect still replays it.
+- Notifications (OCT-30) show the last 30 days of events: the outbox's retention. Open items are
+  not limited, being read from their records. A feed page skips the events a filter leaves out (a
+  platform severity filter, a license reminder before grace) and may hold fewer than `limit` items
+  with a next page still to come. Operations stuck in `UNKNOWN` are not an open item yet: no
+  platform screen settles them. Email delivery is not built.
 - **Reversing a spent earn is not supported** (OCT-334). An EARN can be reversed only while its
   bucket is whole, not held by a pending redemption, and more than 10 minutes from expiry (the
   chain checks expiry again when the worker submits), the same rule as the chain's `reverse_earn`. Otherwise the call is
@@ -259,7 +265,6 @@ and vendor clients.
 | Members: enrollment, identity binding | domain/members | Schema exists in members.schema.ts |
 | Policies: standalone versioning and preview API | domain/policies | Publish/activate exist today only as steps inside `domain/programs`' provisioning flow, not their own CRUD/preview surface |
 | Analytics: derived analytics export | domain/analytics; infra/clients/clickhouse; api/db/clickhouse | Analytics-only store |
-| Notifications | domain/notifications | |
 
 
 ### Workers
@@ -275,7 +280,7 @@ A queue adapter goes in `infra/queue` when the first worker needs one.
 | Webhook delivery | webhooks |
 | Analytics export | analytics |
 | SePay transfer reconciliation (OCT-330) | licensing |
-| Notification delivery | notifications |
+| Notification email delivery (no email infrastructure yet; would be one more reader of the outbox and `NOTIFICATION_RULES`) | notifications |
 
 ### Cross-cutting API
 

@@ -372,6 +372,13 @@
       "when": 1796059926713,
       "tag": "0052_organization_time_zone_currency",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796076654230,
+      "tag": "0053_notification_read_marks",
+      "breakpoints": true
     }
   ]
 }

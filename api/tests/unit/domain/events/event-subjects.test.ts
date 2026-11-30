@@ -64,6 +64,11 @@ describe('toStreamEvent', () => {
       { kind: 'loyaltyTransaction', id: 'r', memberId: 'm' },
     ],
     ['budget.low', { threshold: 80 }, { kind: 'issuanceBudget' }],
+    [
+      'organization.change_request.decided',
+      { changeRequestId: 'c', requestType: 'UPDATE_PROFILE', outcome: 'REJECTED', reason: 'no' },
+      { kind: 'changeRequest', id: 'c' },
+    ],
   ])('%s reports its subject', (type, payload, subject) => {
     expect(toStreamEvent(row(type, payload))?.subject).toEqual(subject);
   });

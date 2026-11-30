@@ -72,7 +72,7 @@ export async function recordChangeRequestAudit(
 export async function recordPlatformRead(
   tx: DrizzleDb,
   organizationId: string,
-  action: 'platform.audit_log.read' | 'platform.request_log.read',
+  action: 'platform.audit_log.read' | 'platform.request_log.read' | 'platform.notifications.read',
   changes: Record<string, unknown>,
 ): Promise<void> {
   await recordAudit(tx, { organizationId, action, targetType: 'organization', targetId: organizationId, changes });
