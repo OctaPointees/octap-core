@@ -56,6 +56,8 @@ Events (types in `@octap/contracts`' `WebhookEvent`):
 | `budget.low` | the fullest budget shard crossed 80% or 95% used | `ProgramsRepository.recordBudgetWarning` |
 | `license.usage_threshold` | this license month's transactions reached 80% or 100% of the limit | `takeLicenseTransaction` |
 | `license.expiry_notice` | the latest license is 30/7/1 days from its end, entered grace, or expired | `LicensesRepository.recordExpiryNotices` (`LicenseExpiryWorker`) |
+| `license.activated` / `license.renewed` / `license.upgraded` | a SePay transfer paid a license order: a license from now, following one still in force, or a higher tier from now with the days left added | `PaymentTransfersRepository.processNext` (`PaymentTransferWorker`) |
+| `license.payment_needs_attention` | a transfer for one of the organization's orders couldn't pay it (too little, expired, canceled, already paid) | `PaymentTransfersRepository.processNext` |
 | `credits.redemption.confirmed` | the chain confirmed a POS redemption | `CreditsRepository.confirmPosRedemptionOnChain` |
 | `credits.reversed` | a CONFIRMED earn or redemption was reversed in the ledger (not on a replayed key) | `CreditsRepository.recordReversalTransaction` |
 | `voucher.granted` | the chain recorded a grant or free claim | `RewardsRepository.confirmVoucherGrant` |

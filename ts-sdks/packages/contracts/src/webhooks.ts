@@ -1,4 +1,9 @@
-import type { LicenseExpiryNoticeEventData, LicenseUsageThresholdEventData } from './licensing.js';
+import type {
+  LicenseExpiryNoticeEventData,
+  LicensePaymentNeedsAttentionEventData,
+  LicensePurchasedEventData,
+  LicenseUsageThresholdEventData,
+} from './licensing.js';
 import type { BudgetWarningThreshold } from './loyalty.js';
 import type {
   RedeemVoucherResponse,
@@ -79,6 +84,10 @@ export type WebhookEventType =
   | 'program.provision.failed'
   | 'program.earn_rate.changed'
   | 'program.earn_rate.failed'
+  | 'license.activated'
+  | 'license.renewed'
+  | 'license.upgraded'
+  | 'license.payment_needs_attention'
   | 'webhook.test';
 
 /**
@@ -350,6 +359,10 @@ export type WebhookEvent =
   | WebhookEventOf<'program.provision.failed', ProgramProvisionFailedEventData>
   | WebhookEventOf<'program.earn_rate.changed', ProgramEarnRateChangedEventData>
   | WebhookEventOf<'program.earn_rate.failed', ProgramEarnRateFailedEventData>
+  | WebhookEventOf<'license.activated', LicensePurchasedEventData>
+  | WebhookEventOf<'license.renewed', LicensePurchasedEventData>
+  | WebhookEventOf<'license.upgraded', LicensePurchasedEventData>
+  | WebhookEventOf<'license.payment_needs_attention', LicensePaymentNeedsAttentionEventData>
   | WebhookEventOf<'webhook.test', WebhookTestEventData>;
 
 /** The `data` of each event type. */

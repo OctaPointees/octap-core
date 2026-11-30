@@ -222,3 +222,204 @@ export interface RenewLicenseRequest {
   planId: string;
   months: number;
 }
+
+/**
+ * An order to buy or renew a license (OCT-330), paid by bank transfer. `PAID` once the money
+ * arrived, `CANCELED` when the Owner dropped it or chose another plan. `EXPIRED` is never stored:
+ * it is a `PENDING` order past `expiresAt`, and a transfer for it is no longer accepted.
+ */
+export type LicenseOrderStatus = 'PENDING' | 'PAID' | 'CANCELED';
+export type LicenseOrderState = LicenseOrderStatus | 'EXPIRED';
+
+/** How long an order can be paid. */
+export const LICENSE_ORDER_TTL_HOURS = 24;
+
+/** Every payment code starts with this, then 8 digits; SePay finds it in the transfer content. */
+export const LICENSE_PAYMENT_CODE_PREFIX = 'OCTAP';
+
+/** `POST /v1/console/organizations/:organizationId/license/orders`, Owner only. */
+export interface CreateLicenseOrderRequest {
+  planId: string;
+  /** One of the plan's `termMonthsAllowed`. */
+  termMonths: number;
+}
+
+/** An order and how to pay it. The amount is always the plan's monthly price times the term. */
+export interface LicenseOrderDto {
+  id: string;
+  organizationId: string;
+  planId: string;
+  tier: LicenseTier;
+  planName: string;
+  termMonths: number;
+  amountVnd: number;
+  /** Put it in the transfer content as is: that is how the payment is matched to this order. */
+  paymentCode: string;
+  state: LicenseOrderState;
+  /** VietQR image for exactly `amountVnd`, with `paymentCode` as the transfer content. */
+  qrUrl: string;
+  bankAccount: string;
+  bankCode: string;
+  expiresAt: string;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * A bank transfer SePay reported (OCT-330): `RECEIVED` until the worker processes it, then `MATCHED`
+ * (it paid an order, by itself or by a System Admin's `pay`), `UNMATCHED` (a System Admin decides),
+ * `IGNORED` (money going out, or set aside by a System Admin) or `REFUNDED` (sent back in full).
+ */
+export type PaymentTransferStatus = 'RECEIVED' | 'MATCHED' | 'UNMATCHED' | 'IGNORED' | 'REFUNDED';
+
+/** How Core learned of a transfer: SePay's webhook, or the daily reconciliation with SePay's API. */
+export type PaymentTransferSource = 'WEBHOOK' | 'RECONCILE';
+
+/** Why a transfer was not matched to an order. */
+export type PaymentUnmatchedReason =
+  | 'NO_CODE'
+  | 'UNKNOWN_CODE'
+  | 'UNDERPAID'
+  | 'ORDER_EXPIRED'
+  | 'ORDER_CANCELED'
+  | 'ORDER_ALREADY_PAID'
+  /** Processing failed unexpectedly; the transfer waits for a System Admin. */
+  | 'PROCESSING_ERROR';
+
+/**
+ * A transfer paid an order: `license.activated` (bought while none was in force, or after one
+ * expired), `license.renewed` (the same or a lower tier: it follows the license still active or in
+ * grace) or `license.upgraded` (a higher tier: it starts now, and replaces the license in force and
+ * any queued after it, whose days left are added as `bonusDays`).
+ */
+export interface LicensePurchasedEventData {
+  licenseId: string;
+  orderId: string;
+  paymentCode: string;
+  tier: LicenseTier;
+  planName: string;
+  termMonths: number;
+  amountVnd: number;
+  /** What came in above the order's amount, to refund; 0 when exact. */
+  overpaidVnd: number;
+  startsAt: string;
+  /** On an upgrade, `bonusDays` past the term. */
+  endsAt: string;
+  /**
+   * `license.upgraded` only: the days the replaced licenses had left, added at the new plan's price
+   * (whole days, rounded down). 0 otherwise.
+   */
+  bonusDays: number;
+}
+
+/**
+ * `license.payment_needs_attention`: a transfer for one of the organization's orders couldn't pay it
+ * (too little, or the order had expired, was canceled or was already paid). OctaP reviews it.
+ */
+export interface LicensePaymentNeedsAttentionEventData {
+  transferId: string;
+  orderId: string;
+  paymentCode: string;
+  reason: Exclude<PaymentUnmatchedReason, 'NO_CODE' | 'UNKNOWN_CODE' | 'PROCESSING_ERROR'>;
+  receivedVnd: number;
+  expectedVnd: number;
+}
+
+/** What a System Admin did to a transfer (OCT-330 part 3). */
+export type PaymentTransferAction = 'PAY' | 'REFUND' | 'IGNORE';
+
+/** One System Admin action on a transfer, as recorded: never edited or removed. */
+export interface PaymentTransferActionDto {
+  id: string;
+  action: PaymentTransferAction;
+  reason: string;
+  /** `REFUND`: the amount sent back. */
+  amountVnd: number | null;
+  /** `PAY`: the order it paid. */
+  orderId: string | null;
+  /** `REFUND`: the bank's reference of the transfer back, when given. */
+  bankReference: string | null;
+  /** The System Admin, a console user id. */
+  actorId: string | null;
+  createdAt: string;
+}
+
+/** A transfer, for the System Admin (`GET /v1/platform/payment-transfers`). */
+export interface PaymentTransferDto {
+  id: string;
+  source: PaymentTransferSource;
+  /** SePay's id from the webhook; null for one found by reconciliation only. */
+  sepayId: number | null;
+  /** SePay's API id (a UUID), for one found by reconciliation. */
+  sepayTransactionId: string | null;
+  gateway: string;
+  accountNumber: string;
+  transferType: 'in' | 'out';
+  amountVnd: number;
+  /** The `OCTAP` payment code found, or null. */
+  code: string | null;
+  content: string;
+  /** The bank's reference of the transfer. */
+  referenceCode: string | null;
+  /** When the money moved. */
+  transactionAt: string;
+  status: PaymentTransferStatus;
+  /** Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it. */
+  reason: string | null;
+  organizationId: string | null;
+  orderId: string | null;
+  /** What came in above the order's amount. */
+  overpaidVnd: number;
+  /** What was sent back, recorded by `refund`. */
+  refundedVnd: number;
+  receivedAt: string;
+  processedAt: string | null;
+}
+
+/** One transfer with SePay's payload as sent and every System Admin action on it. */
+export interface PaymentTransferDetailDto extends PaymentTransferDto {
+  raw: Record<string, unknown>;
+  actions: PaymentTransferActionDto[];
+}
+
+/**
+ * `GET /v1/platform/payment-transfers`: `status` defaults to `UNMATCHED`, the ones waiting for a
+ * System Admin; `ALL` lists every status. `limit` is 1 to 100, 50 by default.
+ */
+export interface PaymentTransferListQuery {
+  status?: PaymentTransferStatus | 'ALL';
+  cursor?: string;
+  limit?: number;
+}
+
+/** Newest first; pass `nextCursor` back as `cursor` for the next page. */
+export interface PaymentTransferPage {
+  items: PaymentTransferDto[];
+  nextCursor: string | null;
+}
+
+/**
+ * `POST /v1/platform/payment-transfers/:id/pay`: pays an order with an `UNMATCHED` transfer, as if
+ * it had matched. `orderId` names another order (a wrong code in the content); without it, the
+ * order the transfer was matched to (past its 24 hours, or short and accepted anyway).
+ */
+export interface PayPaymentTransferRequest {
+  orderId?: string;
+  reason: string;
+}
+
+/**
+ * `POST /v1/platform/payment-transfers/:id/refund`: records money sent back outside OctaP (SePay
+ * can't refund a bank transfer). At most what is left of an `UNMATCHED` transfer, or of what a
+ * `MATCHED` one paid above its order.
+ */
+export interface RefundPaymentTransferRequest {
+  amountVnd: number;
+  reason: string;
+  bankReference?: string;
+}
+
+/** `POST /v1/platform/payment-transfers/:id/ignore`: sets an `UNMATCHED` transfer aside as not OctaP's. */
+export interface IgnorePaymentTransferRequest {
+  reason: string;
+}

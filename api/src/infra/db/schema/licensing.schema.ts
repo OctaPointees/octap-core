@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { LicenseEntitlements } from '@octap/contracts';
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   index,
@@ -17,6 +18,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
+import { systemUsers } from './auth.schema.js';
 
 export const licenseTierEnum = pgEnum('license_tier', ['TRIAL', 'STARTER', 'GROWTH', 'ENTERPRISE']);
 export const licenseSourceEnum = pgEnum('license_source', ['TRIAL', 'MIGRATION', 'PURCHASE', 'ADMIN']);
@@ -140,3 +142,140 @@ export const licenseUsage = pgTable(
     }),
   ],
 );
+
+export const licenseOrderStatusEnum = pgEnum('license_order_status', ['PENDING', 'PAID', 'CANCELED']);
+
+/**
+ * LICENSE ORDER: an Owner's order to buy or renew a license, paid by bank transfer (OCT-330). The
+ * amount is the plan's monthly price times the term, worked out on the server. `payment_code` is
+ * what the transfer content carries, so a payment finds its order. `EXPIRED` isn't stored: it is a
+ * PENDING order past `expires_at`.
+ */
+export const licenseOrders = pgTable(
+  'license_orders',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    planId: uuid('plan_id')
+      .notNull()
+      .references(() => licensePlans.id),
+    tier: licenseTierEnum('tier').notNull(),
+    planName: text('plan_name').notNull(),
+    termMonths: integer('term_months').notNull(),
+    amountVnd: integer('amount_vnd').notNull(),
+    /** The plan as it was when the order was placed: what a payment grants, whatever the plan becomes. */
+    monthlyPriceVnd: integer('monthly_price_vnd').notNull(),
+    entitlements: jsonb('entitlements').$type<LicenseEntitlements>().notNull(),
+    paymentCode: text('payment_code').notNull(),
+    status: licenseOrderStatusEnum('status').default('PENDING').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdById: uuid('created_by_id').references(() => systemUsers.id, { onDelete: 'set null' }),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** The license the payment granted (part 2). */
+    licenseId: uuid('license_id').references(() => licenses.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('license_orders_payment_code_idx').on(t.paymentCode),
+    index('license_orders_organization_created_idx').on(t.organizationId, t.createdAt),
+    check('license_orders_amount_positive', sql`${t.amountVnd} > 0`),
+    check('license_orders_term_positive', sql`${t.termMonths} > 0`),
+    pgPolicy('tenant_isolation_license_orders', {
+      for: 'all',
+      to: authenticatedRole,
+      using: sql`${t.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`,
+    }),
+  ],
+);
+
+export const paymentTransferStatusEnum = pgEnum('payment_transfer_status', [
+  'RECEIVED',
+  'MATCHED',
+  'UNMATCHED',
+  'IGNORED',
+  'REFUNDED',
+]);
+export const paymentTransferSourceEnum = pgEnum('payment_transfer_source', ['WEBHOOK', 'RECONCILE']);
+
+/**
+ * PAYMENT TRANSFER: a bank transfer SePay reported (OCT-330), by webhook (part 2) or found by the
+ * daily reconciliation (part 3). Recorded once, then processed by `PaymentTransferWorker`: RECEIVED
+ * is the queue. The webhook and SePay's API name a transfer with different ids (a number, a UUID),
+ * so either may be missing; the bank's reference tells a transfer recorded both ways. Platform data, not
+ * a tenant's (a transfer with a wrong code belongs to no organization): RLS on, no policy, read and
+ * written as the connection owner only.
+ */
+export const paymentTransfers = pgTable(
+  'payment_transfers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    /** SePay's webhook id: the same on every retry, so a resent webhook is recorded once. */
+    sepayId: bigint('sepay_id', { mode: 'number' }),
+    /** SePay's API id (a UUID), for a transfer the reconciliation found. */
+    sepayTransactionId: text('sepay_transaction_id'),
+    source: paymentTransferSourceEnum('source').notNull(),
+    gateway: text('gateway').notNull(),
+    accountNumber: text('account_number').notNull(),
+    transferType: text('transfer_type').notNull(),
+    amountVnd: bigint('amount_vnd', { mode: 'number' }).notNull(),
+    /** SePay's payment code, or the one found in `content`; null when there is none. */
+    code: text('code'),
+    content: text('content').notNull(),
+    referenceCode: text('reference_code'),
+    transactionAt: timestamp('transaction_at', { withTimezone: true }).notNull(),
+    /** The payload exactly as SePay sent it. */
+    raw: jsonb('raw').$type<Record<string, unknown>>().notNull(),
+    status: paymentTransferStatusEnum('status').default('RECEIVED').notNull(),
+    reason: text('reason'),
+    organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'set null' }),
+    orderId: uuid('order_id').references(() => licenseOrders.id, { onDelete: 'set null' }),
+    overpaidVnd: bigint('overpaid_vnd', { mode: 'number' }).default(0).notNull(),
+    /** What a System Admin recorded as sent back (part 3). */
+    refundedVnd: bigint('refunded_vnd', { mode: 'number' }).default(0).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('payment_transfers_sepay_id_idx').on(t.sepayId),
+    uniqueIndex('payment_transfers_sepay_transaction_id_idx').on(t.sepayTransactionId),
+    // The same transfer from the webhook and from reconciliation: the bank's reference. Unique, so two
+    // that record it at the same moment can't both get in.
+    uniqueIndex('payment_transfers_reference_idx')
+      .on(t.accountNumber, t.transferType, t.amountVnd, t.referenceCode)
+      .where(sql`${t.referenceCode} is not null`),
+    check('payment_transfers_has_sepay_id', sql`${t.sepayId} is not null or ${t.sepayTransactionId} is not null`),
+    check('payment_transfers_refund_not_negative', sql`${t.refundedVnd} >= 0`),
+    index('payment_transfers_received_idx')
+      .on(t.receivedAt)
+      .where(sql`${t.status} = 'RECEIVED'`),
+    index('payment_transfers_order_idx').on(t.orderId),
+  ],
+).enableRLS();
+
+export const paymentTransferActionEnum = pgEnum('payment_transfer_action', ['PAY', 'REFUND', 'IGNORE']);
+
+/**
+ * PAYMENT TRANSFER ACTION: what a System Admin did to a transfer (OCT-330 part 3), with the reason
+ * they gave. Only ever inserted, so it is the record of every decision, also for a transfer with no
+ * organization (which `audit_log` can't hold). Platform data like `payment_transfers`.
+ */
+export const paymentTransferActions = pgTable(
+  'payment_transfer_actions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    transferId: uuid('transfer_id')
+      .notNull()
+      .references(() => paymentTransfers.id, { onDelete: 'cascade' }),
+    action: paymentTransferActionEnum('action').notNull(),
+    reason: text('reason').notNull(),
+    amountVnd: bigint('amount_vnd', { mode: 'number' }),
+    orderId: uuid('order_id').references(() => licenseOrders.id, { onDelete: 'set null' }),
+    bankReference: text('bank_reference'),
+    actorId: uuid('actor_id').references(() => systemUsers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('payment_transfer_actions_transfer_idx').on(t.transferId, t.createdAt)],
+).enableRLS();

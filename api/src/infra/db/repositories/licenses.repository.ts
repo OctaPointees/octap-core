@@ -23,6 +23,8 @@ const later = alias(licenses, 'later');
 
 export type LicensePlan = typeof licensePlans.$inferSelect;
 export type License = typeof licenses.$inferSelect;
+/** What a license is granted from: a plan, or the copy of one an order kept. */
+export type GrantedPlan = Pick<LicensePlan, 'id' | 'tier' | 'name' | 'monthlyPriceVnd' | 'entitlements'>;
 export type NewLicensePlan = typeof licensePlans.$inferInsert;
 export type LicensePlanPatch = Partial<
   Pick<
@@ -327,7 +329,7 @@ export async function grantTrialLicense(tx: DrizzleDb, organizationId: string, n
  */
 export async function insertLicense(
   tx: DrizzleDb,
-  params: { organizationId: string; plan: LicensePlan; source: License['source']; startsAt: Date; endsAt: Date },
+  params: { organizationId: string; plan: GrantedPlan; source: License['source']; startsAt: Date; endsAt: Date },
 ): Promise<License> {
   return withTenant(tx, params.organizationId, async (inner) => {
     const [license] = await inner
@@ -385,7 +387,7 @@ export interface LicenseGrant {
  */
 export async function renewLicenseIn(
   tx: DrizzleDb,
-  params: { organizationId: string; plan: LicensePlan; months: number; source: License['source']; now?: Date },
+  params: { organizationId: string; plan: GrantedPlan; months: number; source: License['source']; now?: Date },
 ): Promise<LicenseGrant | undefined> {
   const now = params.now ?? new Date();
   const { organizationId, plan } = params;

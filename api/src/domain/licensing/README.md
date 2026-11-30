@@ -141,6 +141,119 @@ and records `license.granted` in the audit log (`kind`: NEW, RENEWAL or UPGRADE,
 dates, bonus days and the licenses replaced). It answers the organization's license as it then
 stands.
 
+## Orders (OCT-330, part 1)
+
+An Owner buys or renews by placing an order; the money comes by bank transfer, which SePay reports
+(part 2). `license_orders` (RLS) holds:
+
+- `amount_vnd`: the plan's `monthly_price_vnd` × `term_months`, worked out on the server. The body
+  is `{ planId, termMonths }` only; any other field, an amount included, is a 400.
+- `monthly_price_vnd`, `entitlements`: the plan as it was when the order was placed (see Payments).
+- `payment_code`: `OCTAP` and 8 random digits, unique across every organization, so a transfer's
+  content finds its order. A clash draws again.
+- `status`: `PENDING`, `PAID` or `CANCELED`. An order can be paid for 24 hours; after that a
+  `PENDING` one reads as `EXPIRED`, worked out from `expires_at` and never stored.
+
+One order waits to be paid at a time. Placing the same plan and term again returns it; anything
+else cancels it first, so an old QR code can't be paid by mistake. Both run with the organization's
+row locked FOR UPDATE (the Owner check), so two orders placed at once queue up.
+
+Each order carries its VietQR image, `https://qr.sepay.vn/img?acc=…&bank=…&amount=…&des=<code>`,
+built from `SEPAY_BANK_ACCOUNT` and `SEPAY_BANK_CODE`. Until both are set, the routes answer 503.
+
+| Route | Who |
+| --- | --- |
+| `POST /v1/console/organizations/:organizationId/license/orders` | Owner of an ACTIVE organization; the plan active and purchasable, `termMonths` one of its terms |
+| `GET …/license/orders`, `GET …/orders/:orderId` | Owner; another organization's order is a 404 |
+| `POST …/orders/:orderId/cancel` | Owner; a PENDING order (expired or not), else 409 |
+
+## Payments (OCT-330, part 2)
+
+The money arrives by bank transfer; SePay watches the account and calls
+`POST /v1/billing/sepay/webhook` (public, no login).
+
+1. **Authenticate.** `X-SePay-Signature` must be `sha256=` and the hex HMAC-SHA256 of
+   `{X-SePay-Timestamp}.{raw body}` with `SEPAY_WEBHOOK_SECRET`, compared in constant time, and the
+   timestamp within 5 minutes. The API keeps the raw body (`rawBody: true` in `main.ts`) because
+   SePay signs the exact bytes. A bad, stale or missing signature is a 401 and nothing is written;
+   without the secret it's a 503, so SePay sends it again later.
+2. **Record, then answer.** The transfer goes into `payment_transfers` once per SePay `id`
+   (`ON CONFLICT DO NOTHING`), with the payload as sent, and the answer is `200 {"success": true}`
+   at once, also for one already recorded. SePay counts anything else as a failure and resends it.
+3. **Process later.** `PaymentTransferWorker` (worker, every `PAYMENT_TRANSFER_POLL_INTERVAL_MS`,
+   5 s) takes RECEIVED rows one at a time with `FOR UPDATE SKIP LOCKED`
+   (`PaymentTransfersRepository.processNext`). RECEIVED is the queue: a crash leaves the row for the
+   next run.
+
+Processing finds the order by SePay's `code`, or an `OCTAP` + 8 digits in `content` when SePay
+extracted none, and locks the organization, then the order (the same order as placing one):
+
+| Transfer | Outcome |
+| --- | --- |
+| Out of the account | `IGNORED` |
+| No code, or a code no order has | `UNMATCHED` (`NO_CODE`, `UNKNOWN_CODE`) |
+| Order paid, canceled, or past its 24 hours when the money moved | `UNMATCHED` (`ORDER_ALREADY_PAID`, `ORDER_CANCELED`, `ORDER_EXPIRED`), `license.payment_needs_attention` |
+| Less than the order | `UNMATCHED` (`UNDERPAID`), `license.payment_needs_attention`, unless the order's earlier short transfers cover it (below) |
+| Short, but with the order's earlier `UNDERPAID` transfers it covers the amount | `MATCHED`, all of them: the order is paid once, any extra in `overpaid_vnd` of this last transfer (the earlier ones 0, and they keep `UNDERPAID` as history); one `license.*` event |
+| The order's amount or more | `MATCHED`: the order is `PAID`, the license granted (`renewLicenseIn`, `source: PURCHASE`, the order keeps `license_id`), any extra in `overpaid_vnd`; `license.upgraded` on a higher tier than the license in force (it starts now, with the days left added, see Upgrade above), `license.renewed` when it follows a license still in force, else `license.activated` |
+
+**Topping up a short payment.** An Owner who underpays sends the difference with the same code. When a
+transfer for a PENDING, unexpired order is short, the order's earlier `UNMATCHED`/`UNDERPAID`
+transfers are added to it (each counted as `amount_vnd - refunded_vnd`: what was sent back does not
+count). If together they reach the order's amount, the order is paid once and all of them become
+`MATCHED`. An expired order adds nothing (`ORDER_EXPIRED`). The earlier transfers are locked with
+`FOR UPDATE SKIP LOCKED`: the worker holds the current transfer, then the organization and the order,
+while a System Admin's `pay`/`refund`/`ignore` locks its transfer first, so waiting on one the admin
+holds could deadlock. That one is left out, and the admin deals with it.
+
+**The order keeps the plan.** `license_orders` copies the plan's `monthly_price_vnd` and `entitlements`
+when the order is placed, and a payment grants the license from that copy (the plan's id, and the
+order's tier and name), not from the plan as it is when the money arrives. A System Admin editing the
+plan within the 24 hours changes nothing for an order already placed; the license's stored monthly
+price (which later decides upgrade credit) is the one paid.
+
+All of it in one transaction per transfer, so an order is paid once even when two transfers for it
+are processed at the same time. A failure inside it is undone (a savepoint) and the transfer is set
+`UNMATCHED` (`PROCESSING_ERROR`), so it doesn't hold up the ones behind it. `payment_transfers` is
+platform data: RLS on with no policy, read and written as the connection owner.
+
+## Reconciliation and resolution (OCT-330, part 3)
+
+**Reconciliation.** A webhook can fail to arrive (SePay down, Core deploying). `SepayReconcileWorker`
+(worker, at start and every `SEPAY_RECONCILE_INTERVAL_MS`, 24 h) asks SePay's API v2
+(`GET {SEPAY_API_BASE_URL}/transactions`, `SepayApiClient` in `infra/clients/sepay`) for the money
+that came in over the last 72 hours, bar the last 30 minutes (left to their webhook), whose content
+holds `OCTAP`, oldest first, every page. Pages are 400 ms apart (SePay allows 3 requests a second)
+and a 429 waits its `Retry-After`. Each one Core lacks is recorded `RECONCILE`, `RECEIVED`, and the
+transfer worker matches it like a webhook's. Nothing is kept between passes: reading a window again
+records nothing new, and a day missed is caught by the next pass. Without `SEPAY_API_TOKEN` it is
+off (logged at start); a Test mode token needs `SEPAY_API_BASE_URL=https://userapi-sandbox.sepay.vn/v2`.
+
+**One transfer, two ids.** The webhook names a transfer with a number (`sepay_id`), the API with a
+UUID (`sepay_transaction_id`); either may be missing, never both. Recording either way first looks
+for the same transfer, by the id or by the bank's reference with the account, amount and direction
+(without a reference: the time, amount and code), and adds the id it lacked instead of a second row.
+`payment_transfers_reference_idx` is a partial unique index on `(account_number, transfer_type,
+amount_vnd, reference_code)` where the reference is set, so a webhook retry and the reconciliation
+recording the same transfer at the same moment leave one row: the insert's `ON CONFLICT DO NOTHING`
+makes the second one report "already recorded". Without a reference only the lookup guards it, and a
+duplicate can't pay an order twice: processing pays a PENDING order only.
+
+**The System Admin's resolution.** `/v1/platform/payment-transfers` (System Admin only):
+
+| Route | Does |
+| --- | --- |
+| `GET` `?status=&cursor=&limit=` | Transfers newest first; `status` defaults to `UNMATCHED`, `ALL` for every one |
+| `GET /:transferId` | One transfer, SePay's payload (`raw`) and every action on it |
+| `POST /:transferId/pay` `{ orderId?, reason }` | An `UNMATCHED` transfer pays an order as if it had matched: `orderId` (a wrong code), or the order it was matched to (late, or short and accepted). The order must be `PENDING`; 409 when paid or canceled. Same license and `license.*` event as a match; the transfer keeps its `reason` |
+| `POST /:transferId/refund` `{ amountVnd, reason, bankReference? }` | Records money sent back outside OctaP (SePay can't refund): at most what is left of an `UNMATCHED` transfer (all of it makes it `REFUNDED`), or of a `MATCHED` one's `overpaid_vnd`. `refunded_vnd` adds up |
+| `POST /:transferId/ignore` `{ reason }` | Sets an `UNMATCHED` transfer aside as not OctaP's: `IGNORED` |
+
+Every action needs a reason, is recorded in `payment_transfer_actions` (inserted only, with the
+System Admin and what they did), and, when the transfer has an organization, in its `audit_log`
+(`payment_transfer.paid`, `.refunded`, `.ignored`): `audit_log` can't hold a transfer with no
+organization. `pay` locks the transfer, then the organization, then the order, the worker's order.
+
 ## Not yet
 
-Buying and renewing by the Owner with SePay (OCT-330); the console screens (OCT-331/332).
+The console screens (OCT-331/332). Refunds are made by hand at the bank and only recorded here.
