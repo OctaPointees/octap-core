@@ -54,7 +54,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
 3. **The other secrets** (`ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
-   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`; what each one is: `.env.example`):
+   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`; what each one is: `.env.example`):
 
    ```sh
    aws secretsmanager put-secret-value --secret-id octap-staging/<NAME> --secret-string '<value>'
@@ -106,6 +106,34 @@ Terraform, DNS only: Cloudflare's proxy would cut a stream at 100 seconds.
 
 4. **Google sign-in.** Add `https://api.octap.biz` to the OAuth client's Authorized JavaScript
    origins (Google Cloud console). Terraform doesn't manage the client.
+
+5. **License payments (OCT-330), optional.** Owners pay a license order by bank transfer; SePay
+   reports it to `POST https://api.octap.biz/v1/billing/sepay/webhook`. In this order:
+   1. In SePay (Test mode for fake money, or live), add a webhook to that URL with HMAC-SHA256
+      and copy its secret. Set it as the value of `SEPAY_WEBHOOK_SECRET` (step 3 above).
+   2. In `terraform.tfvars`, add `SEPAY_WEBHOOK_SECRET` to `api_feature_secrets`, and set the
+      account orders are paid into, exactly as SePay lists it:
+
+      ```hcl
+      sepay_bank_account = "0123456789"
+      sepay_bank_code    = "MBBank"
+      ```
+
+   3. Apply. Until all three are set, only license orders and the webhook answer 503. Moving from
+      Test mode to live later is the same three values, no code change. The transfer matching runs
+      in the main worker and needs nothing else.
+   4. **Reconciliation, optional.** Once a day the main worker asks SePay's API for the money that
+      came in, to catch a transfer whose webhook never arrived. In SePay (the same mode), create an
+      API token (Company settings, API Access) and set it as the value of `SEPAY_API_TOKEN`. Then add
+      it to `worker_feature_secrets`, and in Test mode point the worker at the sandbox:
+
+      ```hcl
+      worker_feature_secrets = ["SEPAY_API_TOKEN"]
+      sepay_api_base_url     = "https://userapi-sandbox.sepay.vn/v2"
+      ```
+
+      Apply. Without the token only reconciliation is off; the worker logs it at start. For live,
+      use a live token and leave `sepay_api_base_url` empty.
 
 Check it: `curl https://api.octap.biz/health` returns 200. A deploy rolls the service out; a
 version that never turns healthy is rolled back by ECS.
@@ -263,8 +291,10 @@ a PR runs its own copy of the workflow. Before approving, check that the PR leav
 repository is public, its comment lists only the resources and actions, never the plan itself. It
 needs a Cloudflare token with Zone Read and DNS Read (environment secret `CLOUDFLARE_API_TOKEN_READ`)
 and the `terraform.tfvars` values (environment secret `TF_VAR_BUDGET_ALERT_EMAILS`; repository variables
-`TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, both JSON where they're lists).
-Without them it skips.
+`TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, and for license payments
+`TF_VAR_SEPAY_BANK_ACCOUNT`, `TF_VAR_SEPAY_BANK_CODE`, `TF_VAR_SEPAY_API_BASE_URL`,
+`TF_VAR_SEPAY_RECONCILE_INTERVAL_MS`, `TF_VAR_WORKER_FEATURE_SECRETS`; JSON where they're lists). Keep them equal to `terraform.tfvars`,
+or the plan shows staging's values being removed. Without the first three it skips.
 
 ## The workers (OCT-321)
 

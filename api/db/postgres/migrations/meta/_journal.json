@@ -327,22 +327,50 @@
     {
       "idx": 46,
       "version": "7",
-      "when": 1795968808476,
-      "tag": "0046_loyalty_tx_member_index",
+      "when": 1795966765143,
+      "tag": "0046_licensing",
       "breakpoints": true
     },
     {
       "idx": 47,
       "version": "7",
-      "when": 1795969253585,
-      "tag": "0047_mcp_tool_call_duration",
+      "when": 1795967139107,
+      "tag": "0047_license_orders",
       "breakpoints": true
     },
     {
       "idx": 48,
       "version": "7",
-      "when": 1795969591589,
-      "tag": "0048_organization_time_zone_currency",
+      "when": 1795967252486,
+      "tag": "0048_payment_transfers",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796030587923,
+      "tag": "0049_payment_transfer_resolution",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796059743463,
+      "tag": "0050_loyalty_tx_member_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796059924905,
+      "tag": "0051_mcp_tool_call_duration",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796059926713,
+      "tag": "0052_organization_time_zone_currency",
       "breakpoints": true
     }
   ]

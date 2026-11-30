@@ -20,6 +20,9 @@ describe('validateEnv', () => {
         'CSV export download links (PUBLIC_API_URL)',
         'dashboard assistant (OPENAI_API_KEY)',
         'dashboard assistant (OPENAI_MODEL)',
+        'license payments (SEPAY_BANK_ACCOUNT)',
+        'license payments (SEPAY_BANK_CODE)',
+        'license payments (SEPAY_WEBHOOK_SECRET)',
       ],
     });
   });
@@ -112,6 +115,9 @@ describe('validateEnv', () => {
         PUBLIC_API_URL: 'https://api.octap.example',
         OPENAI_API_KEY: 'sk-openai-test',
         OPENAI_MODEL: 'gpt-test',
+        SEPAY_BANK_ACCOUNT: '0123456789',
+        SEPAY_BANK_CODE: 'MBBank',
+        SEPAY_WEBHOOK_SECRET: 'whsec',
       }),
     ).toEqual({ errors: [], disabledFeatures: [] });
   });
@@ -202,6 +208,9 @@ describe('assertValidEnv', () => {
       'CSV export download links (PUBLIC_API_URL)',
       'dashboard assistant (OPENAI_API_KEY)',
       'dashboard assistant (OPENAI_MODEL)',
+      'license payments (SEPAY_BANK_ACCOUNT)',
+      'license payments (SEPAY_BANK_CODE)',
+      'license payments (SEPAY_WEBHOOK_SECRET)',
     ]);
   });
 });

@@ -41,11 +41,22 @@ import { ConsoleAuditLogController } from './console-audit-log.controller.js';
 import { ConsoleEvidenceController } from './console-evidence.controller.js';
 import { ConsoleAssistantController } from './console-assistant.controller.js';
 import { ConsoleRequestLogsController } from './console-request-logs.controller.js';
+import {
+  ConsoleLicenseController,
+  ConsoleLicenseOrdersController,
+  ConsoleLicensePlansController,
+  LicenseController,
+  PlatformLicensePlansController,
+  PlatformOrganizationLicenseController,
+} from './licenses.controller.js';
+import { PostgresModule } from '#infra/db/postgres.module.js';
+import { PlatformPaymentTransfersController } from './platform-payment-transfers.controller.js';
 import { PlatformObservabilityController } from './platform-observability.controller.js';
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
 import { ConsoleExportsController, PublicExportsController } from './console-exports.controller.js';
+import { SepayWebhookController } from './sepay-webhook.controller.js';
 @Module({
-  imports: [DomainModule, AuthModule, ObservabilityModule],
+  imports: [DomainModule, AuthModule, ObservabilityModule, PostgresModule],
   providers: [ConsoleAccessGuard, { provide: APP_INTERCEPTOR, useClass: McpToolCallInterceptor }],
   controllers: [
     HealthController,
@@ -55,6 +66,14 @@ import { ConsoleExportsController, PublicExportsController } from './console-exp
     ConsoleMcpConfirmationsController,
     ConsoleMcpConnectionsController,
     ConsoleAssistantController,
+    ConsoleLicenseController,
+    ConsoleLicenseOrdersController,
+    SepayWebhookController,
+    ConsoleLicensePlansController,
+    LicenseController,
+    PlatformLicensePlansController,
+    PlatformOrganizationLicenseController,
+    PlatformPaymentTransfersController,
     PlatformOrganizationsController,
     OrganizationResolutionController,
     ConsoleIssuanceBudgetController,

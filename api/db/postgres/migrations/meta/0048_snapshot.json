@@ -1,6 +1,6 @@
 {
-  "id": "7d5ba19d-12c3-4a73-a9d6-4706d4b317c9",
-  "prevId": "00210cdf-c4bd-4345-9e05-0a3c22709d87",
+  "id": "2ed8aa35-12fd-4589-922e-d267d7fc1ccc",
+  "prevId": "6b2e75f0-8996-4bdf-8d7e-71a3a98b61c6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -795,20 +795,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "time_zone": {
-          "name": "time_zone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'Asia/Ho_Chi_Minh'"
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'VND'"
         },
         "sui_package_id": {
           "name": "sui_package_id",
@@ -1607,39 +1593,6 @@
           "columns": [
             {
               "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "loyalty_tx_org_member_created_idx": {
-          "name": "loyalty_tx_org_member_created_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "organization_end_user_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3006,8 +2959,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.billing_plans": {
-      "name": "billing_plans",
+    "public.license_orders": {
+      "name": "license_orders",
       "schema": "",
       "columns": {
         "id": {
@@ -3017,60 +2970,271 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tier": {
+          "name": "tier",
+          "type": "license_tier",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan_name": {
+          "name": "plan_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "term_months": {
+          "name": "term_months",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_vnd": {
+          "name": "amount_vnd",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payment_code": {
+          "name": "payment_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "license_order_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDING'"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid_at": {
+          "name": "paid_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "license_id": {
+          "name": "license_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "license_orders_payment_code_idx": {
+          "name": "license_orders_payment_code_idx",
+          "columns": [
+            {
+              "expression": "payment_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "license_orders_organization_created_idx": {
+          "name": "license_orders_organization_created_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "license_orders_organization_id_organizations_id_fk": {
+          "name": "license_orders_organization_id_organizations_id_fk",
+          "tableFrom": "license_orders",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "license_orders_plan_id_license_plans_id_fk": {
+          "name": "license_orders_plan_id_license_plans_id_fk",
+          "tableFrom": "license_orders",
+          "tableTo": "license_plans",
+          "columnsFrom": [
+            "plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "license_orders_created_by_id_system_users_id_fk": {
+          "name": "license_orders_created_by_id_system_users_id_fk",
+          "tableFrom": "license_orders",
+          "tableTo": "system_users",
+          "columnsFrom": [
+            "created_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "license_orders_license_id_licenses_id_fk": {
+          "name": "license_orders_license_id_licenses_id_fk",
+          "tableFrom": "license_orders",
+          "tableTo": "licenses",
+          "columnsFrom": [
+            "license_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_isolation_license_orders": {
+          "name": "tenant_isolation_license_orders",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"license_orders\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+        }
+      },
+      "checkConstraints": {
+        "license_orders_amount_positive": {
+          "name": "license_orders_amount_positive",
+          "value": "\"license_orders\".\"amount_vnd\" > 0"
+        },
+        "license_orders_term_positive": {
+          "name": "license_orders_term_positive",
+          "value": "\"license_orders\".\"term_months\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.license_plans": {
+      "name": "license_plans",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tier": {
+          "name": "tier",
+          "type": "license_tier",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
         "name": {
           "name": "name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "slug": {
-          "name": "slug",
-          "type": "text",
+        "monthly_price_vnd": {
+          "name": "monthly_price_vnd",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "description": {
-          "name": "description",
-          "type": "text",
+        "term_months_allowed": {
+          "name": "term_months_allowed",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::integer[]"
+        },
+        "duration_days": {
+          "name": "duration_days",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "price": {
-          "name": "price",
-          "type": "numeric(10, 2)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'usd'"
-        },
-        "billing_interval": {
-          "name": "billing_interval",
-          "type": "billing_plan_interval",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'MONTHLY'"
-        },
-        "stripe_price_id": {
-          "name": "stripe_price_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "features": {
-          "name": "features",
+        "entitlements": {
+          "name": "entitlements",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": false,
-          "default": "'{}'::jsonb"
+          "notNull": true
         },
-        "is_active": {
-          "name": "is_active",
+        "purchasable": {
+          "name": "purchasable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "active": {
+          "name": "active",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -3094,21 +3258,22 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "billing_plans_slug_unique": {
-          "name": "billing_plans_slug_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "license_plans_price_not_negative": {
+          "name": "license_plans_price_not_negative",
+          "value": "\"license_plans\".\"monthly_price_vnd\" >= 0"
+        },
+        "license_plans_duration_positive": {
+          "name": "license_plans_duration_positive",
+          "value": "\"license_plans\".\"duration_days\" is null or \"license_plans\".\"duration_days\" > 0"
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
-    "public.invoices": {
-      "name": "invoices",
+    "public.license_usage": {
+      "name": "license_usage",
       "schema": "",
       "columns": {
         "id": {
@@ -3118,94 +3283,48 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "subscription_id": {
-          "name": "subscription_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payment_method_id": {
-          "name": "payment_method_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "organization_id": {
           "name": "organization_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "stripe_invoice_id": {
-          "name": "stripe_invoice_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invoice_number": {
-          "name": "invoice_number",
-          "type": "text",
+        "license_id": {
+          "name": "license_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "amount_due": {
-          "name": "amount_due",
-          "type": "numeric(10, 2)",
+        "period_start": {
+          "name": "period_start",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
-        "amount_paid": {
-          "name": "amount_paid",
-          "type": "numeric(10, 2)",
+        "period_end": {
+          "name": "period_end",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "transactions": {
+          "name": "transactions",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": "'0.00'"
+          "default": 0
         },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'usd'"
-        },
-        "status": {
-          "name": "status",
-          "type": "invoice_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'OPEN'"
-        },
-        "due_date": {
-          "name": "due_date",
+        "warned_80_at": {
+          "name": "warned_80_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "paid_at": {
-          "name": "paid_at",
+        "warned_100_at": {
+          "name": "warned_100_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "hosted_invoice_url": {
-          "name": "hosted_invoice_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invoice_pdf": {
-          "name": "invoice_pdf",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         },
         "updated_at": {
           "name": "updated_at",
@@ -3215,14 +3334,36 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "license_usage_license_period_idx": {
+          "name": "license_usage_license_period_idx",
+          "columns": [
+            {
+              "expression": "license_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "invoices_subscription_id_subscriptions_id_fk": {
-          "name": "invoices_subscription_id_subscriptions_id_fk",
-          "tableFrom": "invoices",
-          "tableTo": "subscriptions",
+        "license_usage_organization_id_organizations_id_fk": {
+          "name": "license_usage_organization_id_organizations_id_fk",
+          "tableFrom": "license_usage",
+          "tableTo": "organizations",
           "columnsFrom": [
-            "subscription_id"
+            "organization_id"
           ],
           "columnsTo": [
             "id"
@@ -3230,25 +3371,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "invoices_payment_method_id_payment_methods_id_fk": {
-          "name": "invoices_payment_method_id_payment_methods_id_fk",
-          "tableFrom": "invoices",
-          "tableTo": "payment_methods",
+        "license_usage_license_id_licenses_id_fk": {
+          "name": "license_usage_license_id_licenses_id_fk",
+          "tableFrom": "license_usage",
+          "tableTo": "licenses",
           "columnsFrom": [
-            "payment_method_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "invoices_organization_id_organizations_id_fk": {
-          "name": "invoices_organization_id_organizations_id_fk",
-          "tableFrom": "invoices",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
+            "license_id"
           ],
           "columnsTo": [
             "id"
@@ -3258,21 +3386,28 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "invoices_stripe_invoice_id_unique": {
-          "name": "invoices_stripe_invoice_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "stripe_invoice_id"
-          ]
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_isolation_license_usage": {
+          "name": "tenant_isolation_license_usage",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"license_usage\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
         }
       },
-      "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "license_usage_transactions_not_negative": {
+          "name": "license_usage_transactions_not_negative",
+          "value": "\"license_usage\".\"transactions\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.payment_methods": {
-      "name": "payment_methods",
+    "public.licenses": {
+      "name": "licenses",
       "schema": "",
       "columns": {
         "id": {
@@ -3288,166 +3423,66 @@
           "primaryKey": false,
           "notNull": true
         },
-        "stripe_payment_method_id": {
-          "name": "stripe_payment_method_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "stripe_customer_id": {
-          "name": "stripe_customer_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "type": {
-          "name": "type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'card'"
-        },
-        "card_brand": {
-          "name": "card_brand",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "card_last4": {
-          "name": "card_last4",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "card_exp_month": {
-          "name": "card_exp_month",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "card_exp_year": {
-          "name": "card_exp_year",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "is_default": {
-          "name": "is_default",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "payment_methods_organization_id_organizations_id_fk": {
-          "name": "payment_methods_organization_id_organizations_id_fk",
-          "tableFrom": "payment_methods",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "payment_methods_stripe_payment_method_id_unique": {
-          "name": "payment_methods_stripe_payment_method_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "stripe_payment_method_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.subscriptions": {
-      "name": "subscriptions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "organization_id": {
-          "name": "organization_id",
+        "plan_id": {
+          "name": "plan_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "billing_plan_id": {
-          "name": "billing_plan_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payment_method_id": {
-          "name": "payment_method_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stripe_subscription_id": {
-          "name": "stripe_subscription_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "subscription_status",
+        "tier": {
+          "name": "tier",
+          "type": "license_tier",
           "typeSchema": "public",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'ACTIVE'"
+          "notNull": true
         },
-        "current_period_start": {
-          "name": "current_period_start",
+        "plan_name": {
+          "name": "plan_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entitlements": {
+          "name": "entitlements",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "monthly_price_vnd": {
+          "name": "monthly_price_vnd",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "license_source",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starts_at": {
+          "name": "starts_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
-        "current_period_end": {
-          "name": "current_period_end",
+        "ends_at": {
+          "name": "ends_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
-        "cancel_at_period_end": {
-          "name": "cancel_at_period_end",
-          "type": "boolean",
+        "expiry_notice_stage": {
+          "name": "expiry_notice_stage",
+          "type": "license_expiry_stage",
+          "typeSchema": "public",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
         },
-        "canceled_at": {
-          "name": "canceled_at",
-          "type": "timestamp with time zone",
+        "replaced_by_license_id": {
+          "name": "replaced_by_license_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -3457,20 +3492,35 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "licenses_organization_starts_idx": {
+          "name": "licenses_organization_starts_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "starts_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "subscriptions_organization_id_organizations_id_fk": {
-          "name": "subscriptions_organization_id_organizations_id_fk",
-          "tableFrom": "subscriptions",
+        "licenses_organization_id_organizations_id_fk": {
+          "name": "licenses_organization_id_organizations_id_fk",
+          "tableFrom": "licenses",
           "tableTo": "organizations",
           "columnsFrom": [
             "organization_id"
@@ -3481,12 +3531,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "subscriptions_billing_plan_id_billing_plans_id_fk": {
-          "name": "subscriptions_billing_plan_id_billing_plans_id_fk",
-          "tableFrom": "subscriptions",
-          "tableTo": "billing_plans",
+        "licenses_plan_id_license_plans_id_fk": {
+          "name": "licenses_plan_id_license_plans_id_fk",
+          "tableFrom": "licenses",
+          "tableTo": "license_plans",
           "columnsFrom": [
-            "billing_plan_id"
+            "plan_id"
           ],
           "columnsTo": [
             "id"
@@ -3494,12 +3544,238 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "subscriptions_payment_method_id_payment_methods_id_fk": {
-          "name": "subscriptions_payment_method_id_payment_methods_id_fk",
-          "tableFrom": "subscriptions",
-          "tableTo": "payment_methods",
+        "licenses_replaced_by_license_id_licenses_id_fk": {
+          "name": "licenses_replaced_by_license_id_licenses_id_fk",
+          "tableFrom": "licenses",
+          "tableTo": "licenses",
           "columnsFrom": [
-            "payment_method_id"
+            "replaced_by_license_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_isolation_licenses": {
+          "name": "tenant_isolation_licenses",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"licenses\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+        }
+      },
+      "checkConstraints": {
+        "licenses_ends_after_start": {
+          "name": "licenses_ends_after_start",
+          "value": "\"licenses\".\"ends_at\" > \"licenses\".\"starts_at\""
+        },
+        "licenses_price_not_negative": {
+          "name": "licenses_price_not_negative",
+          "value": "\"licenses\".\"monthly_price_vnd\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.payment_transfers": {
+      "name": "payment_transfers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "sepay_id": {
+          "name": "sepay_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "payment_transfer_source",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gateway": {
+          "name": "gateway",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_number": {
+          "name": "account_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "transfer_type": {
+          "name": "transfer_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "amount_vnd": {
+          "name": "amount_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reference_code": {
+          "name": "reference_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "transaction_at": {
+          "name": "transaction_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "raw": {
+          "name": "raw",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "payment_transfer_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'RECEIVED'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "overpaid_vnd": {
+          "name": "overpaid_vnd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "processed_at": {
+          "name": "processed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "payment_transfers_sepay_id_idx": {
+          "name": "payment_transfers_sepay_id_idx",
+          "columns": [
+            {
+              "expression": "sepay_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "payment_transfers_received_idx": {
+          "name": "payment_transfers_received_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"payment_transfers\".\"status\" = 'RECEIVED'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "payment_transfers_order_idx": {
+          "name": "payment_transfers_order_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "payment_transfers_organization_id_organizations_id_fk": {
+          "name": "payment_transfers_organization_id_organizations_id_fk",
+          "tableFrom": "payment_transfers",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "payment_transfers_order_id_license_orders_id_fk": {
+          "name": "payment_transfers_order_id_license_orders_id_fk",
+          "tableFrom": "payment_transfers",
+          "tableTo": "license_orders",
+          "columnsFrom": [
+            "order_id"
           ],
           "columnsTo": [
             "id"
@@ -3509,18 +3785,10 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "subscriptions_stripe_subscription_id_unique": {
-          "name": "subscriptions_stripe_subscription_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "stripe_subscription_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     },
     "public.operations": {
       "name": "operations",
@@ -4763,13 +5031,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "duration_ms": {
-          "name": "duration_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "occurred_at": {
           "name": "occurred_at",
           "type": "timestamp with time zone",
@@ -5862,34 +6123,62 @@
         "ARCHIVED"
       ]
     },
-    "public.billing_plan_interval": {
-      "name": "billing_plan_interval",
+    "public.license_expiry_stage": {
+      "name": "license_expiry_stage",
       "schema": "public",
       "values": [
-        "MONTHLY",
-        "ANNUAL"
+        "DAYS_30",
+        "DAYS_7",
+        "DAYS_1",
+        "GRACE",
+        "EXPIRED"
       ]
     },
-    "public.invoice_status": {
-      "name": "invoice_status",
+    "public.license_order_status": {
+      "name": "license_order_status",
       "schema": "public",
       "values": [
-        "DRAFT",
-        "OPEN",
+        "PENDING",
         "PAID",
-        "UNCOLLECTIBLE",
-        "VOID"
+        "CANCELED"
       ]
     },
-    "public.subscription_status": {
-      "name": "subscription_status",
+    "public.license_source": {
+      "name": "license_source",
       "schema": "public",
       "values": [
-        "ACTIVE",
-        "TRIALING",
-        "PAST_DUE",
-        "CANCELED",
-        "INCOMPLETE"
+        "TRIAL",
+        "MIGRATION",
+        "PURCHASE",
+        "ADMIN"
+      ]
+    },
+    "public.license_tier": {
+      "name": "license_tier",
+      "schema": "public",
+      "values": [
+        "TRIAL",
+        "STARTER",
+        "GROWTH",
+        "ENTERPRISE"
+      ]
+    },
+    "public.payment_transfer_source": {
+      "name": "payment_transfer_source",
+      "schema": "public",
+      "values": [
+        "WEBHOOK",
+        "RECONCILE"
+      ]
+    },
+    "public.payment_transfer_status": {
+      "name": "payment_transfer_status",
+      "schema": "public",
+      "values": [
+        "RECEIVED",
+        "MATCHED",
+        "UNMATCHED",
+        "IGNORED"
       ]
     },
     "public.audit_actor_type": {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
-import { eventsOfType, resetDb, schema, seedOrganization } from './support/db.js';
+import { eventsOfType, resetDb, schema, seedOrganization, seedLicensePlans } from './support/db.js';
 import {
   OrganizationsRepository,
   ORGANIZATION_PROVISION_COMMAND,
@@ -40,6 +40,8 @@ describe('organization management and program set-up through change requests', (
   beforeEach(async () => {
     vi.stubEnv('ORG_SLUG_ENTRY_ENABLED', 'true');
     await resetDb(ctx.db);
+    // Approving an organization grants the trial, so the catalogue needs one (OCT-329).
+    await seedLicensePlans(ctx.db);
     ids = {};
     for (const actor of ['owner', 'developer', 'admin', 'admin2'])
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor })).body.user.id;

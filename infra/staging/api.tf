@@ -171,7 +171,7 @@ resource "aws_ecs_task_definition" "api" {
     essential = true
     # The image's default command: node api/dist/main.js.
     portMappings = [{ containerPort = local.api_port, protocol = "tcp" }]
-    environment = [
+    environment = concat([
       { name = "API_HOST", value = "0.0.0.0" },
       { name = "API_PORT", value = tostring(local.api_port) },
       # One hop: the load balancer. Rate limits then see the client's address, not its.
@@ -186,7 +186,13 @@ resource "aws_ecs_task_definition" "api" {
       { name = "PUBLIC_API_URL", value = "https://${local.api_domain}" },
       # The MCP server the dashboard assistant's model calls (mcp.tf).
       { name = "OCTAP_MCP_PUBLIC_URL", value = local.mcp_public_url },
-    ]
+      ],
+      # License payments (OCT-330): the account orders are paid into. Left out until it is set, so
+      # the feature answers 503 instead of a QR to nowhere.
+      var.sepay_bank_account == "" ? [] : [
+        { name = "SEPAY_BANK_ACCOUNT", value = var.sepay_bank_account },
+        { name = "SEPAY_BANK_CODE", value = var.sepay_bank_code },
+    ])
     # A task can't start while a secret it names has no value, so only the ones already set are
     # named here: DATABASE_URL always, the others once filled in (var.api_feature_secrets).
     secrets = [

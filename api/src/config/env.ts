@@ -99,6 +99,11 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   },
   { name: 'OPENAI_API_KEY', kind: text, readBy: API, optionalFeature: 'dashboard assistant' },
   { name: 'OPENAI_MODEL', kind: text, readBy: API, optionalFeature: 'dashboard assistant' },
+  // License payments by bank transfer (OCT-330): the account SePay watches, shown in the VietQR code
+  { name: 'SEPAY_BANK_ACCOUNT', kind: text, readBy: API, optionalFeature: 'license payments' },
+  { name: 'SEPAY_BANK_CODE', kind: text, readBy: API, optionalFeature: 'license payments' },
+  // Signs SePay's webhook (HMAC-SHA256); set on my.sepay.vn when creating the webhook
+  { name: 'SEPAY_WEBHOOK_SECRET', kind: text, readBy: API, optionalFeature: 'license payments' },
   // Worker tuning
   { name: 'CHAIN_SUBMIT_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_BATCH_SIZE', kind: positive, readBy: WORKER },
@@ -128,9 +133,16 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'EVIDENCE_PERIOD_MS', kind: positive, readBy: WORKER },
   { name: 'EVIDENCE_SEAL_DELAY_MS', kind: { type: 'int', min: 0 }, readBy: WORKER },
   { name: 'EVIDENCE_SEAL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  // SePay's API, for the daily reconciliation of license payments (OCT-330 part 3). Without the token,
+  // reconciliation is off and the rest of the worker runs.
+  { name: 'SEPAY_API_TOKEN', kind: text, readBy: WORKER },
+  { name: 'SEPAY_API_BASE_URL', kind: { type: 'url', protocols: ['https:', 'http:'] }, readBy: WORKER },
+  { name: 'SEPAY_RECONCILE_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'WALRUS_CONSOLE_NETWORK', kind: { type: 'enum', values: ['mainnet', 'testnet'] }, readBy: WORKER },
   { name: 'WALRUS_CONSOLE_API_KEY', kind: text, readBy: WORKER },
   { name: 'WALRUS_CONSOLE_BUCKET_ID', kind: text, readBy: WORKER },
+  { name: 'LICENSE_EXPIRY_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'PAYMENT_TRANSFER_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
 ];
 
 export interface EnvValidation {

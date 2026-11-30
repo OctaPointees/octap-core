@@ -13,6 +13,10 @@
 #   secret   TF_VAR_BUDGET_ALERT_EMAILS  the budget_alert_emails list, as JSON
 # and in the repository's Actions variables:
 #   variable TF_VAR_CONSOLE_GOOGLE_CLIENT_ID, TF_VAR_API_FEATURE_SECRETS (JSON list)
+#   variable TF_VAR_SEPAY_BANK_ACCOUNT, TF_VAR_SEPAY_BANK_CODE, TF_VAR_SEPAY_API_BASE_URL,
+#            TF_VAR_SEPAY_RECONCILE_INTERVAL_MS, TF_VAR_WORKER_FEATURE_SECRETS (JSON list):
+#            license payments (OCT-330), optional
+# Each one must match terraform.tfvars, or the plan shows staging's value being removed.
 # Without the secrets, the job says so and skips.
 name: Infra plan
 on:
@@ -39,6 +43,11 @@ jobs:
       TF_VAR_budget_alert_emails: ${{ secrets.TF_VAR_BUDGET_ALERT_EMAILS }}
       TF_VAR_console_google_client_id: ${{ vars.TF_VAR_CONSOLE_GOOGLE_CLIENT_ID }}
       TF_VAR_api_feature_secrets: ${{ vars.TF_VAR_API_FEATURE_SECRETS || '[]' }}
+      TF_VAR_sepay_bank_account: ${{ vars.TF_VAR_SEPAY_BANK_ACCOUNT }}
+      TF_VAR_sepay_bank_code: ${{ vars.TF_VAR_SEPAY_BANK_CODE }}
+      TF_VAR_sepay_api_base_url: ${{ vars.TF_VAR_SEPAY_API_BASE_URL }}
+      TF_VAR_sepay_reconcile_interval_ms: ${{ vars.TF_VAR_SEPAY_RECONCILE_INTERVAL_MS }}
+      TF_VAR_worker_feature_secrets: ${{ vars.TF_VAR_WORKER_FEATURE_SECRETS || '[]' }}
       TF_IN_AUTOMATION: 'true'
     steps:
       - name: Settings present?
