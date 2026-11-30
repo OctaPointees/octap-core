@@ -46,7 +46,16 @@ register_with_image() {
 
 # Stopped, the database is down: migrations can't run and the services have no tasks to roll. Refuse,
 # and deploy again (re-run this job) after starting staging.
-power=$(aws ssm get-parameter --name "/$NAME/power-state" --query Parameter.Value --output text 2>/dev/null || echo running)
+# Only a missing parameter (power.tf not applied yet) means running. Any other error stops the deploy,
+# so a denied or failed read never passes for running.
+if ! power=$(aws ssm get-parameter --name "/$NAME/power-state" --query Parameter.Value --output text 2>"$work/power.err"); then
+  if grep -q ParameterNotFound "$work/power.err"; then
+    power=running
+  else
+    log "could not read /$NAME/power-state, so nothing was deployed: $(cat "$work/power.err")"
+    exit 1
+  fi
+fi
 if [ "$power" = "stopped" ]; then
   log "staging is stopped: nothing was deployed. Start it (infra/README.md), then re-run this deploy."
   exit 1

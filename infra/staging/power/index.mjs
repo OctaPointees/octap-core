@@ -4,8 +4,9 @@
 //
 //   { "action": "status" }   what is running now, and whether staging is up
 //   { "action": "stop" }     services to 0 tasks, then stop the database
-//   { "action": "start" }    start the database, wait for it, services back to their counts, wait
-//                            for /health. Takes minutes: invoke it asynchronously (--invocation-type Event)
+//   { "action": "start" }    start the database and wait for it, then the API until /health answers,
+//                            then the other services until each runs its normal count. Takes minutes:
+//                            invoke it asynchronously (--invocation-type Event)
 //   { "action": "enforce" }  re-stop a database AWS restarted on its own after 7 days stopped
 //
 // The AWS SDK v3 ships with the Node.js Lambda runtime; nothing is bundled.
@@ -118,8 +119,11 @@ async function status() {
   return { state, intent, database: db, health: healthStatus, imageTag, services: list };
 }
 
-async function scale(to) {
-  for (const name of Object.keys(COUNTS)) {
+/** The service that answers /health. The MCP server reads its sign-in metadata at boot, so it goes first. */
+const FIRST = 'api';
+
+async function scale(to, names = Object.keys(COUNTS)) {
+  for (const name of names) {
     const desiredCount = to === 'normal' ? COUNTS[name] : 0;
     await ecs.send(new UpdateServiceCommand({ cluster: CLUSTER, service: name, desiredCount }));
   }
@@ -162,12 +166,26 @@ async function start(context) {
   }
   log('power_database_available');
 
-  await scale('normal');
+  // The API first: the MCP server fails at boot while Core can't answer its sign-in metadata.
+  const first = FIRST in COUNTS ? [FIRST] : [];
+  await scale('normal', first);
   while ((await health()) !== 200) {
-    if (left() < 0) throw new Error('The services are up but /health is not 200 yet; check status later');
+    if (left() < 0) throw new Error('The API is starting but /health is not 200 yet; check status later');
     await sleep(10_000);
   }
-  const result = await status();
+  log('power_api_healthy');
+
+  await scale(
+    'normal',
+    Object.keys(COUNTS).filter((name) => !first.includes(name)),
+  );
+  // Done when every service runs its normal count, so `start` answers "running", not "starting".
+  let result = await status();
+  while (result.state !== 'running') {
+    if (left() < 0) throw new Error(`Staging is still ${result.state}; check status later`);
+    await sleep(10_000);
+    result = await status();
+  }
   log('power_started', { state: result.state });
   return result;
 }
