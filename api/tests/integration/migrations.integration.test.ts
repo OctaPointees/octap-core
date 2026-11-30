@@ -322,8 +322,8 @@ describe('0046_licensing', () => {
           tier: 'GROWTH',
           source: 'MIGRATION',
           twelve_months: true,
-          // Growth's price, so an upgrade later values the days left like a bought Growth.
-          monthly_price_vnd: 2990000,
+          // The grant is free, so its remaining days have no upgrade value.
+          monthly_price_vnd: 0,
           replaced_by_license_id: null,
         });
         expect(license.entitlements.features).toContain('mcp');
