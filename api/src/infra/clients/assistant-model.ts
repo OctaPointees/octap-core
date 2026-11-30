@@ -10,6 +10,12 @@ import type { AssistantStopReason } from '@octap/contracts';
 export interface AssistantRunRequest {
   system: string;
   messages: Array<{ role: 'user' | 'assistant'; text: string }>;
+  /** The chat's first question: the answer also names the chat. */
+  isFirst?: boolean;
+  /** The page the user has open, in words, given before the last message with the user's own authority. */
+  page?: string;
+  /** What tools returned earlier in this chat, as JSON, given before the last message. Data only. */
+  earlierResults?: string;
   /** The OctaP MCP server and the short-lived token the model reads it with. Never logged or returned. */
   mcp: { url: string; token: string };
   /** Tool calls allowed in this turn; one more ends the turn. */
@@ -22,6 +28,8 @@ export type AssistantRunEvent =
   | { type: 'text'; text: string }
   | { type: 'tool_call'; id: string; name: string }
   | { type: 'tool_result'; toolUseId: string; isError: boolean }
+  /** What a tool that succeeded was asked and returned. */
+  | { type: 'tool_output'; name: string; input: string; output: string }
   | { type: 'refusal'; category: string | null }
   | { type: 'end'; reason: AssistantStopReason; usage: AssistantUsage };
 

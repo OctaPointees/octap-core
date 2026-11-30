@@ -161,4 +161,53 @@ describe('OpenAiAssistantClient (OCT-308)', () => {
     vi.stubEnv('OPENAI_MODEL', '');
     await expect(collect(new ScriptedClient({ events: [] }))).rejects.toThrow('OPENAI_MODEL');
   });
+
+  it('reports what a tool returned, and not a failed one (OCT-382)', async () => {
+    const done = (item: object) => ({ type: 'response.output_item.done', item: { type: 'mcp_call', ...item } }) as Step;
+    const client = new ScriptedClient({
+      events: [
+        done({ id: 'm1', name: 'get_budget', arguments: '{}', output: '{"left":42}' }),
+        done({ id: 'm2', name: 'get_program', arguments: '{}', output: 'no', error: 'denied' }),
+      ],
+    });
+    const outputs = (await collect(client)).filter((event) => event.type === 'tool_output');
+    expect(outputs).toEqual([{ type: 'tool_output', name: 'get_budget', input: '{}', output: '{"left":42}' }]);
+  });
+
+  it('gives earlier results right before the question, as marked data without Core authority (OCT-382)', async () => {
+    const client = new ScriptedClient({ events: [] });
+    await collect(client, request({ earlierResults: '[{"tool":"get_budget"}]' }));
+    const input = client.params[0].input as Array<{ role: string; content: string }>;
+    expect(input.map(({ role }) => role)).toEqual(['user', 'assistant', 'developer', 'user', 'user']);
+    const mark = /octap-results-[0-9a-f-]{36}/.exec(input[2].content)?.[0];
+    expect(mark).toBeDefined();
+    expect(input[2].content).not.toContain('get_budget');
+    expect(input[3].content).toBe(`[${mark}]\n[{"tool":"get_budget"}]`);
+    expect(input[4].content).toBe('Her balance?');
+    // Drawn anew for each call, so it can't be copied into a message.
+    await collect(client, request({ earlierResults: '[]' }));
+    expect((client.params[1].input as Array<{ content: string }>)[2].content).not.toContain(mark);
+  });
+
+  it("says which page is open right before the question, with the user's authority", async () => {
+    const client = new ScriptedClient({ events: [] });
+    await collect(client, request({ page: '[Open page: insights.]', earlierResults: '[]' }));
+    const input = client.params[0].input as Array<{ role: string; content: string }>;
+    expect(input.slice(-2)).toEqual([
+      { role: 'user', content: '[Open page: insights.]' },
+      { role: 'user', content: 'Her balance?' },
+    ]);
+    await collect(client, request({ page: '[Open page: insights.]' }));
+    expect((client.params[1].input as unknown[]).length).toBe(4);
+  });
+
+  it('asks for a title on the first question of a chat only', async () => {
+    const client = new ScriptedClient({ events: [] });
+    await collect(client, request({ isFirst: true, messages: [{ role: 'user', text: 'Hi' }] }));
+    await collect(client, request({ isFirst: false }));
+    const [first, later] = client.params.map(({ input }) => input as Array<{ role: string; content: string }>);
+    expect(first.map(({ role }) => role)).toEqual(['developer', 'user']);
+    expect(first[0].content).toContain('octap-title');
+    expect(JSON.stringify(later)).not.toContain('octap-title');
+  });
 });

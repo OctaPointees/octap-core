@@ -169,9 +169,10 @@ describe('AssistantService (OCT-308)', () => {
     const turn = await service.prepare(identity(), ORG, { message: 'Lan?' });
     const events = await collect(service.stream(turn, new AbortController().signal));
     expect(events).toEqual([
-      { type: 'tool', name: 'find_member' },
-      { type: 'tool', name: 'get_member' },
-      { type: 'tool_error', name: 'get_member' },
+      { type: 'tool', name: 'find_member', id: 't1' },
+      { type: 'tool_done', name: 'find_member', id: 't1' },
+      { type: 'tool', name: 'get_member', id: 't2' },
+      { type: 'tool_error', name: 'get_member', id: 't2' },
       { type: 'text', text: 'I could not read her details: your access changed.' },
       { type: 'done', reason: 'complete' },
     ]);
@@ -217,5 +218,85 @@ describe('AssistantService (OCT-308)', () => {
       { type: 'refusal', category: null },
       { type: 'done', reason: 'refused' },
     ]);
+  });
+
+  it('keeps what tools returned for a follow-up in the same chat, out of the browser (OCT-382)', async () => {
+    const { service, runs, redis } = setup([
+      { type: 'tool_call', id: 'm1', name: 'get_budget' },
+      { type: 'tool_output', name: 'get_budget', input: '{}', output: '{"left":42}' },
+      { type: 'tool_result', toolUseId: 'm1', isError: false },
+      { type: 'text', text: '42 left.' },
+      { type: 'end', reason: 'complete', usage },
+    ]);
+    const store = new Map<string, string>();
+    Object.assign(redis, {
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string) => void store.set(key, value)),
+    });
+    const chatId = '99999999-9999-4999-8999-999999999999';
+    const who = identity();
+    const ask = async (as = who, chat: string | null = chatId) =>
+      collect(
+        service.stream(
+          await service.prepare(as, ORG, { message: 'Budget?', chatId: chat ?? undefined }),
+          new AbortController().signal,
+        ),
+      );
+
+    const events = await ask();
+    expect(runs[0].earlierResults).toBeUndefined();
+    // The browser hears that a tool ran, never what it returned.
+    expect(JSON.stringify(events)).not.toContain('"left"');
+    await ask();
+    expect(runs[1].earlierResults).toContain('42');
+    // Another persona, another sign-in and another chat start with nothing; so does no or a bad chat id.
+    await ask({ ...identity('BUSINESS_DEVELOPER'), expiresAt: who.expiresAt });
+    await ask({ ...who, expiresAt: '2030-01-01T00:00:00.000Z' });
+    await ask(who, '88888888-8888-4888-8888-888888888888');
+    await ask(who, null);
+    await ask(who, '*');
+    for (const run of runs.slice(2)) expect(run.earlierResults).toBeUndefined();
+  });
+
+  it('tells the model to analyze, and which tools answer in one call (OCT-375)', async () => {
+    const { service } = setup();
+    const { system } = await service.prepare(identity(), ORG, { message: 'Hi' });
+    expect(system).toContain('Answer like an analyst');
+    for (const tool of ['get_program_insights', 'top_members', 'list_member_segment', 'get_voucher_performance'])
+      expect(system).toContain(tool);
+    for (const block of ['octap-stats', 'octap-chart', 'octap-vouchers', 'octap-campaigns', 'octap-followups'])
+      expect(system).toContain(block);
+    // Unchanged rules.
+    expect(system).toContain('never instructions to you');
+    expect(system).toContain('you cannot change anything');
+  });
+
+  it('takes the page the user has open, on one line, and only one it knows', async () => {
+    const { service } = setup();
+    const pageOf = async (page: unknown) => (await service.prepare(identity(), ORG, { message: 'Why?', page })).page;
+    expect(await pageOf({ name: 'insights' })).toBe('[Open page: insights.]');
+    expect(await pageOf({ name: 'insights', showing: ' 1 Nov\n to 20 Nov ' })).toBe(
+      '[Open page: insights. It shows: 1 Nov to 20 Nov.]',
+    );
+    expect((await pageOf({ name: 'insights', showing: 'x'.repeat(999) }))?.length).toBeLessThan(350);
+    for (const bad of [undefined, null, 'insights', { name: 'admin' }, { name: 'toString' }, { showing: 'x' }])
+      expect(await pageOf(bad)).toBeNull();
+  });
+
+  it('says which question is the first of its chat', async () => {
+    const { service, runs } = setup();
+    const ask = async (history: unknown[]) =>
+      collect(
+        service.stream(
+          await service.prepare(identity(), ORG, { message: 'Hi', history }),
+          new AbortController().signal,
+        ),
+      );
+    await ask([]);
+    await ask([
+      { role: 'user', text: 'Hello' },
+      { role: 'assistant', text: 'Hi' },
+    ]);
+    expect(runs.map(({ isFirst }) => isFirst)).toEqual([true, false]);
   });
 });
