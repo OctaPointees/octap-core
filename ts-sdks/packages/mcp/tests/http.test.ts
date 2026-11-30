@@ -55,6 +55,7 @@ const DEVELOPER_TOOLS = [
   'get_voucher_performance',
   'list_api_keys',
   'list_campaigns',
+  'list_member_segment',
   'list_member_transactions',
   'list_member_vouchers',
   'list_transactions',
@@ -63,6 +64,7 @@ const DEVELOPER_TOOLS = [
   'list_webhook_deliveries',
   'list_webhook_endpoints',
   'search_request_logs',
+  'top_members',
 ];
 const OWNER_TOOLS = [
   ...DEVELOPER_TOOLS,

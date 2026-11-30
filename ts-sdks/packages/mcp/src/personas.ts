@@ -51,6 +51,9 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_campaign_performance',
   'get_member_segments',
   'get_member_summary',
+  // Which members (OCT-376).
+  'top_members',
+  'list_member_segment',
 ];
 
 export const OWNER_TOOLS: readonly ToolName[] = [

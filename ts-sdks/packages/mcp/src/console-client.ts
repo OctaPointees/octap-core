@@ -185,6 +185,10 @@ export function consoleCoreClient(
     consoleTransactions: async (search, options) =>
       get(withQuery(`${organization}/transactions`, { ...search }), options),
     getProgramAnalytics: async (range, options) => get(withQuery(`${organization}/analytics/summary`, range), options),
+    topMembers: async (query, options) =>
+      get(withQuery(`${organization}/analytics/top-members`, { ...query }), options),
+    memberSegment: async (query, options) =>
+      get(withQuery(`${organization}/analytics/member-segments`, { ...query }), options),
     searchRequestLogs: async (query, options) => get(withQuery(`${organization}/request-logs`, { ...query }), options),
     getRequestLog: async (requestId, options) =>
       get(`${organization}/request-logs/${encodeURIComponent(requestId)}`, options),
