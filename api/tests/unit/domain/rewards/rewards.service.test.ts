@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RewardsService } from '#domain/rewards/rewards.service.js';
 import { RewardsRuleError, type RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
 import type { PosRedemptionService } from '#domain/credits/pos-redemption.service.js';
@@ -46,6 +46,13 @@ function service(rewardsRepo: { [K in keyof RewardsRepository]?: unknown }, cred
 
 describe('RewardsService.createVoucher', () => {
   it('creates a voucher with defaults and parsed dates, and maps it to a DTO', async () => {
+    // The dates below are fixed, and a voucher must stay usable for 24 hours from now: pin "now"
+    // before them, so the test doesn't start failing once the real clock reaches them.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-15T00:00:00Z'));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const createVoucher = vi.fn(async () =>
       buildVoucher({ startsAt: new Date('2026-11-01T00:00:00Z'), expiresAt: new Date('2026-12-01T00:00:00Z') }),
     );

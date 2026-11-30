@@ -10,7 +10,8 @@ import { CORRELATION_ID_HEADER } from '#observability/correlation-id.js';
 // Before Nest starts: a bad or missing variable stops the process here, all problems listed at once.
 const disabledFeatures = assertValidEnv('api');
 if (disabledFeatures.length > 0) Logger.warn(`Not configured, answering 503: ${disabledFeatures.join('; ')}.`);
-const app = await NestFactory.create<NestExpressApplication>(AppModule);
+// rawBody: the SePay webhook (OCT-330) checks its signature over the body's exact bytes.
+const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
 // Decides what `request.ip` is, and so which client public-route rate limits count against.
 app.set('trust proxy', parseTrustedProxyHops(process.env.TRUSTED_PROXY_HOPS));
 app.enableShutdownHooks();

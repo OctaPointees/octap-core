@@ -10,6 +10,7 @@ import {
   seedCredential,
   seedMember,
   seedOrganization,
+  seedLicensePlans,
 } from '../support/db.js';
 
 const ACTORS = ['admin', 'owner', 'developer'] as const;
@@ -63,6 +64,8 @@ describe('platform observability: analytics, audit log and request logs for a Sy
   });
   beforeEach(async () => {
     await resetDb(ctx.db);
+    // Approving an organization grants the trial, so the catalogue needs one (OCT-329).
+    await seedLicensePlans(ctx.db);
     ids = {} as Record<Actor, string>;
     for (const actor of ACTORS)
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor }).expect(201)).body.user.id;
