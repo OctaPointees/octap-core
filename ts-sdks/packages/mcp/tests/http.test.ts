@@ -39,15 +39,20 @@ const DEVELOPER_TOOLS = [
   'get_api_usage',
   'get_budget',
   'get_campaign',
+  'get_campaign_performance',
   'get_connection',
   'get_member',
   'get_member_balance',
+  'get_member_segments',
+  'get_member_summary',
   'get_organization',
   'get_program',
   'get_program_analytics',
+  'get_program_insights',
   'get_request_log',
   'get_voucher',
   'get_voucher_batch',
+  'get_voucher_performance',
   'list_api_keys',
   'list_campaigns',
   'list_member_transactions',
@@ -61,9 +66,11 @@ const DEVELOPER_TOOLS = [
 ];
 const OWNER_TOOLS = [
   ...DEVELOPER_TOOLS,
+  'get_audit_log',
   'get_refund_policy',
   'get_refund_policy_history',
   'list_invitations',
+  'list_mcp_tool_calls',
   'list_staff',
 ].sort();
 const VOUCHER = '33333333-3333-4333-8333-333333333333';

@@ -36,7 +36,7 @@ export class ConsoleRewardsController {
     return this.rewards.detail(req.consoleIdentity.user.id, orgId, id);
   }
   @Post()
-  @McpWritable()
+  @McpWritable({ type: 'voucher', resultId: 'id' })
   @Header('Cache-Control', 'no-store')
   create(
     @Req() req: ConsoleRequest,
@@ -46,7 +46,7 @@ export class ConsoleRewardsController {
     return this.rewards.create(req.consoleIdentity.user.id, orgId, body);
   }
   @Patch(':id')
-  @McpWritable()
+  @McpWritable({ type: 'voucher', param: 'id' })
   @Header('Cache-Control', 'no-store')
   update(
     @Req() req: ConsoleRequest,
@@ -57,7 +57,7 @@ export class ConsoleRewardsController {
     return this.rewards.update(req.consoleIdentity.user.id, orgId, id, body);
   }
   @Post(':id/submit')
-  @McpWritable()
+  @McpWritable({ type: 'voucher', param: 'id' })
   @Header('Cache-Control', 'no-store')
   submit(
     @Req() req: ConsoleRequest,
@@ -67,7 +67,7 @@ export class ConsoleRewardsController {
     return this.rewards.submit(req.consoleIdentity.user.id, orgId, id);
   }
   @Post(':id/withdraw')
-  @McpWritable()
+  @McpWritable({ type: 'voucher', param: 'id' })
   @Header('Cache-Control', 'no-store')
   withdraw(
     @Req() req: ConsoleRequest,
@@ -77,7 +77,7 @@ export class ConsoleRewardsController {
     return this.rewards.withdraw(req.consoleIdentity.user.id, orgId, id);
   }
   @Post(':id/approve')
-  @McpWritable()
+  @McpWritable({ type: 'voucher', param: 'id' })
   @Header('Cache-Control', 'no-store')
   approve(
     @Req() req: ConsoleRequest,
@@ -88,7 +88,7 @@ export class ConsoleRewardsController {
     return this.rewards.approve(req.consoleIdentity.user.id, orgId, id, body);
   }
   @Post(':id/reject')
-  @McpWritable()
+  @McpWritable({ type: 'voucher', param: 'id' })
   @Header('Cache-Control', 'no-store')
   reject(
     @Req() req: ConsoleRequest,

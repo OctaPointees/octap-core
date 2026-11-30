@@ -32,7 +32,7 @@ export class ConsoleOrganizationsController {
     return this.organizations.organization(request.consoleIdentity.user.id, orgId);
   }
   @Patch('organizations/:organizationId/profile')
-  @McpWritable()
+  @McpWritable({ type: 'organization', param: 'organizationId' })
   profile(
     @Req() request: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
@@ -41,7 +41,7 @@ export class ConsoleOrganizationsController {
     return this.organizations.profile(request.consoleIdentity.user.id, orgId, body);
   }
   @Patch('organizations/:organizationId/settings')
-  @McpWritable()
+  @McpWritable({ type: 'organization', param: 'organizationId' })
   settings(
     @Req() request: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,

@@ -7,6 +7,7 @@ import {
   MCP_PREPARE_KEY,
   MCP_WITHOUT_ORGANIZATION_KEY,
   MCP_WRITABLE_KEY,
+  MCP_WRITE_TARGET_KEY,
   PLATFORM_ADMIN_ONLY_KEY,
   type ConsoleRequest,
 } from '#api/rest/console-access.guard.js';
@@ -34,12 +35,13 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
   const token = options.token ?? mcpToken;
   const mcp = { authenticate: vi.fn(async () => ({ identity: mcpIdentity, token })) };
   const confirmations = { consume: vi.fn(async () => ({ kind: 'apply', id: 'confirmation' })) };
-  const metadata: Record<string, boolean> = {
+  const metadata: Record<string, unknown> = {
     [PLATFORM_ADMIN_ONLY_KEY]: platformAdminOnly,
     [MCP_WITHOUT_ORGANIZATION_KEY]: mcpWithoutOrganization,
     [MCP_WRITABLE_KEY]: options.writable ?? false,
     [MCP_PREPARE_KEY]: options.prepare ?? false,
     [MCP_OUTSIDE_TOOL_CALL_KEY]: options.mcpOutsideToolCall ?? false,
+    [MCP_WRITE_TARGET_KEY]: options.writable ? { type: 'voucher', resultId: 'id' } : undefined,
   };
   // The real header parsing, with the write faked.
   const toolCalls = new McpToolCallsService({ record: vi.fn() } as never, {} as never);
@@ -169,6 +171,8 @@ describe('ConsoleAccessGuard', () => {
       'c',
     );
     expect(request.mcpConfirmation).toEqual({ kind: 'apply', id: 'confirmation' });
+    // What it changes and the confirmation it used, for the tool-call trail.
+    expect(request.mcpWrite).toEqual({ target: { type: 'voucher', resultId: 'id' }, confirmationId: 'c' });
 
     // Preparing a change needs mcp:write but no confirmation.
     const prepare = setup(false, false, { prepare: true, token: writeToken });

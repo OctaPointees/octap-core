@@ -22,6 +22,14 @@ export interface McpToolCallRef {
   id: string;
 }
 
+/** What a confirmed write changed and how (OCT-314): the trail row's write fields. */
+export interface McpToolCallWrite {
+  targetType: string;
+  targetId: string | null;
+  confirmationId: string;
+  idempotencyKey: string | null;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** An MCP tool name as `@octap/mcp` writes them (`get_member`). */
 const TOOL = /^[a-z][a-z0-9_]{0,63}$/;
@@ -67,8 +75,16 @@ export class McpToolCallsService {
     return { tool, id: id.toLowerCase() };
   }
 
-  /** Records one request of the call, under the token's organization. */
-  async record(token: McpTokenIntrospection, call: McpToolCallRef, httpStatus: number): Promise<void> {
+  /**
+   * Records one request of the call, under the token's organization. A confirmed write also sets the
+   * row's write fields; each is set once, so a call's first write is the one kept.
+   */
+  async record(
+    token: McpTokenIntrospection,
+    call: McpToolCallRef,
+    httpStatus: number,
+    write?: McpToolCallWrite,
+  ): Promise<void> {
     await this.calls.record({
       organizationId: token.organizationId,
       userId: token.userId,
@@ -79,6 +95,10 @@ export class McpToolCallsService {
       outcome: outcomeOf(httpStatus),
       httpStatus,
       requestId: currentRequestId() ?? null,
+      targetType: write?.targetType ?? null,
+      targetId: write?.targetId ?? null,
+      confirmationId: write?.confirmationId ?? null,
+      idempotencyKey: write?.idempotencyKey ?? null,
     });
   }
 

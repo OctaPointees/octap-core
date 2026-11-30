@@ -45,7 +45,7 @@ export class ConsoleRefundPolicyController {
 
   /** Publishes the next version, recorded against the signed-in Owner. */
   @Put()
-  @McpWritable()
+  @McpWritable({ type: 'refund_policy', param: 'organizationId' })
   @Header('Cache-Control', 'no-store')
   publish(
     @Req() req: ConsoleRequest,

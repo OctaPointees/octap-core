@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { PostgresModule } from '#infra/db/postgres.module.js';
 import { ProgramAnalyticsService } from './program-analytics.service.js';
+import { ProgramInsightsService } from './program-insights.service.js';
+import { CreditsModule } from '../credits/credits.module.js';
 
 /** Program analytics' read side: how points and vouchers actually moved, for Owner/BD. */
 @Module({
-  imports: [PostgresModule],
-  providers: [ProgramAnalyticsService],
-  exports: [ProgramAnalyticsService],
+  imports: [PostgresModule, CreditsModule],
+  providers: [ProgramAnalyticsService, ProgramInsightsService],
+  exports: [ProgramAnalyticsService, ProgramInsightsService],
 })
 export class AnalyticsModule {}

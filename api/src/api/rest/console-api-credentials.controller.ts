@@ -38,7 +38,7 @@ export class ConsoleApiCredentialsController {
     return this.credentials.issue(req.consoleIdentity.user.id, orgId, body);
   }
   @Patch(':id')
-  @McpWritable()
+  @McpWritable({ type: 'api_key', param: 'id' })
   @Header('Cache-Control', 'no-store')
   rename(
     @Req() req: ConsoleRequest,
@@ -49,7 +49,7 @@ export class ConsoleApiCredentialsController {
     return this.credentials.rename(req.consoleIdentity.user.id, orgId, id, body);
   }
   @Delete(':id')
-  @McpWritable()
+  @McpWritable({ type: 'api_key', param: 'id' })
   @Header('Cache-Control', 'no-store')
   revoke(
     @Req() req: ConsoleRequest,

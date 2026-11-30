@@ -177,6 +177,12 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `search_request_logs`, `get_request_log` | The integration's API calls by time, status or route, and one call by its request id (error code and message, the key's name and prefix; never the full error body) |
 | `get_api_errors` | Failing calls grouped by route, status and error, most frequent first |
 | `get_api_usage` | Request count, error rate and latency in total, per category, per route and per API key |
+| `get_program_insights` | "How are we doing?" in one call: this period against the one before, days of budget left at this pace, vouchers expiring unused within 7 days, member segments, top vouchers, and the signals Core noticed (`EARN_DOWN`, `BUDGET_LOW`, …) |
+| `get_voucher_performance` | Each voucher's claims, redemptions and unused expiries in a period, most claimed first, optionally one campaign's |
+| `get_campaign_performance` | Each campaign running in a period: earns its multiplier boosted and their points, its vouchers claimed and redeemed |
+| `get_member_segments` | Members active (30 days), lapsing (to 90 days), dormant or never transacted |
+| `get_member_summary` | One member's confirmed totals in a period and since they joined, and their first and last activity, in one call: no paging through transactions to add up |
+| `get_audit_log`, `list_mcp_tool_calls` | Owner only: who did what, and what AI assistants did (tool, outcome, what a confirmed change changed) |
 
 ### Write tools (`serve-http`, only when the user allows changes)
 

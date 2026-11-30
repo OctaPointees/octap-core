@@ -6,6 +6,7 @@ import { organizationEndUsers } from '../schema/members.schema.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { organizationChangeRequests } from '../schema/auth.schema.js';
+import { campaigns } from '../schema/campaigns.schema.js';
 import { withTenant } from '../rls.js';
 
 export interface AnalyticsRange {
@@ -45,6 +46,53 @@ export interface OrganizationFigures {
   redeemed: number;
   activeMembers: number;
   enrolledMembers: number;
+}
+
+/** One voucher's figures in the window. */
+export interface VoucherFigures {
+  voucherId: string;
+  code: string;
+  title: string;
+  status: string;
+  campaignId: string | null;
+  claimed: number;
+  redeemed: number;
+  expiredUnused: number;
+}
+
+/** One campaign's figures in the window. */
+export interface CampaignFigures {
+  campaignId: string;
+  name: string;
+  status: string;
+  startsAt: Date;
+  endsAt: Date;
+  boostedEarns: number;
+  boostedPoints: number;
+  vouchersClaimed: number;
+  vouchersRedeemed: number;
+}
+
+/** One member's CONFIRMED activity, in a window and over all time. */
+export interface MemberActivity {
+  totals: AnalyticsTotals;
+  /** The same sums over all time. */
+  lifetime: AnalyticsTotals;
+  earns: number;
+  redemptions: number;
+  firstActivityAt: Date | null;
+  lastActivityAt: Date | null;
+  vouchersHeld: number;
+  vouchersUsed: number;
+}
+
+/** Members by their last CONFIRMED earn or redemption. */
+export interface SegmentCounts {
+  active: number;
+  lapsing: number;
+  dormant: number;
+  neverTransacted: number;
+  enrolled: number;
 }
 
 export type OrganizationFiguresSort = 'earned' | 'redeemed' | 'activeMembers' | 'enrolledMembers' | 'name';
@@ -206,6 +254,265 @@ export class ProgramAnalyticsRepository {
         return { start: at, earned: row ? Number(row.earned) : 0, redeemed: row ? Number(row.redeemed) : 0 };
       });
     });
+  }
+
+  /**
+   * Per voucher, counted as `voucherTotals` counts the organization: claimed and redeemed by their own
+   * timestamps in the window, expired unused up to now. Only vouchers with any of the three, most
+   * claimed first.
+   */
+  async voucherFigures(
+    tx: DrizzleDb,
+    organizationId: string,
+    range: AnalyticsRange,
+    options: { campaignId?: string; limit: number },
+  ): Promise<VoucherFigures[]> {
+    const expiredBefore = new Date(Math.min(range.to.getTime(), Date.now()));
+    return scoped(tx, organizationId, async (db) => {
+      const claimed = sql<number>`(count(*) filter (where ${voucherOwnerships.claimedAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.claimedAt} < ${range.to.toISOString()}::timestamptz))::int`;
+      const redeemed = sql<number>`(count(*) filter (where ${voucherOwnerships.status} = 'REDEEMED' and ${voucherOwnerships.redeemedAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.redeemedAt} < ${range.to.toISOString()}::timestamptz))::int`;
+      const expiredUnused = sql<number>`(count(*) filter (where ${voucherOwnerships.status} in ('AVAILABLE', 'EXPIRED') and ${voucherOwnerships.expiresAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.expiresAt} < ${expiredBefore.toISOString()}::timestamptz))::int`;
+      return db
+        .select({
+          voucherId: vouchers.id,
+          code: vouchers.code,
+          title: vouchers.title,
+          status: vouchers.status,
+          campaignId: vouchers.campaignId,
+          claimed,
+          redeemed,
+          expiredUnused,
+        })
+        .from(vouchers)
+        .innerJoin(voucherOwnerships, eq(voucherOwnerships.voucherId, vouchers.id))
+        .where(
+          and(
+            eq(vouchers.organizationId, organizationId),
+            options.campaignId ? eq(vouchers.campaignId, options.campaignId) : undefined,
+          ),
+        )
+        .groupBy(vouchers.id)
+        .having(sql`${claimed} + ${redeemed} + ${expiredUnused} > 0`)
+        .orderBy(desc(claimed), desc(redeemed), asc(vouchers.code))
+        .limit(options.limit);
+    });
+  }
+
+  /**
+   * Campaigns whose dates overlap the window, newest start first: the CONFIRMED earns each boosted in
+   * the window (`loyalty_transactions.campaign_id`), and its vouchers claimed and used in it.
+   */
+  async campaignFigures(tx: DrizzleDb, organizationId: string, range: AnalyticsRange): Promise<CampaignFigures[]> {
+    return scoped(tx, organizationId, async (db) => {
+      const rows = await db
+        .select({
+          campaignId: campaigns.id,
+          name: campaigns.name,
+          status: campaigns.status,
+          startsAt: campaigns.startsAt,
+          endsAt: campaigns.endsAt,
+        })
+        .from(campaigns)
+        .where(
+          and(
+            eq(campaigns.organizationId, organizationId),
+            lt(campaigns.startsAt, range.to),
+            gte(campaigns.endsAt, range.from),
+          ),
+        )
+        .orderBy(desc(campaigns.startsAt), asc(campaigns.id))
+        .limit(100);
+      if (rows.length === 0) return [];
+      const ids = rows.map((row) => row.campaignId);
+      const earns = await db
+        .select({
+          campaignId: loyaltyTransactions.campaignId,
+          count: sql<number>`count(*)::int`,
+          points: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
+        })
+        .from(loyaltyTransactions)
+        .where(
+          and(
+            CONFIRMED_IN_RANGE(organizationId, range),
+            eq(loyaltyTransactions.transactionType, 'EARN'),
+            inArray(loyaltyTransactions.campaignId, ids),
+          ),
+        )
+        .groupBy(loyaltyTransactions.campaignId);
+      const claims = await db
+        .select({
+          campaignId: vouchers.campaignId,
+          claimed: sql<number>`(count(*) filter (where ${voucherOwnerships.claimedAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.claimedAt} < ${range.to.toISOString()}::timestamptz))::int`,
+          redeemed: sql<number>`(count(*) filter (where ${voucherOwnerships.status} = 'REDEEMED' and ${voucherOwnerships.redeemedAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.redeemedAt} < ${range.to.toISOString()}::timestamptz))::int`,
+        })
+        .from(voucherOwnerships)
+        .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+        .where(and(eq(vouchers.organizationId, organizationId), inArray(vouchers.campaignId, ids)))
+        .groupBy(vouchers.campaignId);
+      const earnsBy = new Map(earns.map((row) => [row.campaignId, row]));
+      const claimsBy = new Map(claims.map((row) => [row.campaignId, row]));
+      return rows.map((row) => ({
+        ...row,
+        boostedEarns: earnsBy.get(row.campaignId)?.count ?? 0,
+        boostedPoints: Number(earnsBy.get(row.campaignId)?.points ?? 0),
+        vouchersClaimed: claimsBy.get(row.campaignId)?.claimed ?? 0,
+        vouchersRedeemed: claimsBy.get(row.campaignId)?.redeemed ?? 0,
+      }));
+    });
+  }
+
+  /**
+   * Every enrolled member by the time of their last CONFIRMED earn or redemption: on or after
+   * `activeSince` is active, on or after `dormantBefore` is lapsing, earlier is dormant, none is never.
+   */
+  async segmentCounts(
+    tx: DrizzleDb,
+    organizationId: string,
+    activeSince: Date,
+    dormantBefore: Date,
+  ): Promise<SegmentCounts> {
+    return scoped(tx, organizationId, async (db) => {
+      const last = db
+        .select({
+          memberId: loyaltyTransactions.organizationEndUserId,
+          at: sql<Date>`max(${loyaltyTransactions.createdAt})`.as('last_at'),
+        })
+        .from(loyaltyTransactions)
+        .where(
+          and(
+            eq(loyaltyTransactions.organizationId, organizationId),
+            eq(loyaltyTransactions.status, 'CONFIRMED'),
+            inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM']),
+          ),
+        )
+        .groupBy(loyaltyTransactions.organizationEndUserId)
+        .as('last');
+      const [row] = await db
+        .select({
+          active: sql<number>`(count(*) filter (where ${last.at} >= ${activeSince.toISOString()}::timestamptz))::int`,
+          lapsing: sql<number>`(count(*) filter (where ${last.at} < ${activeSince.toISOString()}::timestamptz and ${last.at} >= ${dormantBefore.toISOString()}::timestamptz))::int`,
+          dormant: sql<number>`(count(*) filter (where ${last.at} < ${dormantBefore.toISOString()}::timestamptz))::int`,
+          neverTransacted: sql<number>`(count(*) filter (where ${last.at} is null))::int`,
+          enrolled: sql<number>`count(*)::int`,
+        })
+        .from(organizationEndUsers)
+        .leftJoin(last, eq(last.memberId, organizationEndUsers.id))
+        .where(eq(organizationEndUsers.organizationId, organizationId));
+      return row;
+    });
+  }
+
+  /** Claimed, unused vouchers whose deadline falls in `[from, until)`: about to be lost. */
+  async expiringUnused(tx: DrizzleDb, organizationId: string, from: Date, until: Date): Promise<number> {
+    return scoped(tx, organizationId, async (db) => {
+      const [{ total }] = await db
+        .select({ total: count() })
+        .from(voucherOwnerships)
+        .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+        .where(
+          and(
+            eq(vouchers.organizationId, organizationId),
+            eq(voucherOwnerships.status, 'AVAILABLE'),
+            gte(voucherOwnerships.expiresAt, from),
+            lt(voucherOwnerships.expiresAt, until),
+          ),
+        );
+      return total;
+    });
+  }
+
+  /** The member's activity, or null when they aren't this organization's. */
+  async memberActivity(
+    tx: DrizzleDb,
+    organizationId: string,
+    memberId: string,
+    range: AnalyticsRange,
+  ): Promise<MemberActivity | null> {
+    return scoped(tx, organizationId, async (db) => {
+      const [member] = await db
+        .select({ id: organizationEndUsers.id })
+        .from(organizationEndUsers)
+        .where(and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.id, memberId)));
+      if (!member) return null;
+      const ofMember = eq(loyaltyTransactions.organizationEndUserId, memberId);
+      // Both read only this member's rows (loyalty_tx_org_member_created_idx), so all time stays cheap.
+      const window = await this.memberSums(db, and(CONFIRMED_IN_RANGE(organizationId, range), ofMember));
+      const allTime = await this.memberSums(
+        db,
+        and(
+          eq(loyaltyTransactions.organizationId, organizationId),
+          ofMember,
+          eq(loyaltyTransactions.status, 'CONFIRMED'),
+        ),
+      );
+      const [span] = await db
+        .select({
+          first: sql<string | null>`min(${loyaltyTransactions.createdAt})`,
+          last: sql<string | null>`max(${loyaltyTransactions.createdAt})`,
+        })
+        .from(loyaltyTransactions)
+        .where(
+          and(
+            eq(loyaltyTransactions.organizationId, organizationId),
+            ofMember,
+            eq(loyaltyTransactions.status, 'CONFIRMED'),
+            inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM']),
+          ),
+        );
+      const [held] = await db
+        .select({
+          held: sql<number>`(count(*) filter (where ${voucherOwnerships.status} = 'AVAILABLE'))::int`,
+          used: sql<number>`(count(*) filter (where ${voucherOwnerships.status} = 'REDEEMED' and ${voucherOwnerships.redeemedAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.redeemedAt} < ${range.to.toISOString()}::timestamptz))::int`,
+        })
+        .from(voucherOwnerships)
+        .where(eq(voucherOwnerships.organizationEndUserId, memberId));
+      return {
+        totals: window.totals,
+        lifetime: allTime.totals,
+        earns: window.earns,
+        redemptions: window.redemptions,
+        firstActivityAt: span?.first ? new Date(span.first) : null,
+        lastActivityAt: span?.last ? new Date(span.last) : null,
+        vouchersHeld: held?.held ?? 0,
+        vouchersUsed: held?.used ?? 0,
+      };
+    });
+  }
+
+  /** Sums by type, reversals split by the type they undo, and counts, for the rows `where` picks. */
+  private async memberSums(db: DrizzleDb, where: SQL | undefined) {
+    const byType = await db
+      .select({
+        type: loyaltyTransactions.transactionType,
+        total: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(loyaltyTransactions)
+      .where(where)
+      .groupBy(loyaltyTransactions.transactionType);
+    const original = aliasedTable(loyaltyTransactions, 'original');
+    const reversals = await db
+      .select({
+        type: original.transactionType,
+        total: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
+      })
+      .from(loyaltyTransactions)
+      .innerJoin(original, eq(original.id, loyaltyTransactions.reversesTransactionId))
+      .where(and(where, eq(loyaltyTransactions.transactionType, 'REVERSAL')))
+      .groupBy(original.transactionType);
+    const sums = Object.fromEntries(byType.map((row) => [row.type, row]));
+    const reversed = Object.fromEntries(reversals.map((row) => [row.type, Number(row.total)]));
+    return {
+      totals: {
+        earned: Number(sums.EARN?.total ?? 0),
+        redeemed: Number(sums.REDEEM?.total ?? 0),
+        reversedEarned: reversed.EARN ?? 0,
+        reversedRedeemed: reversed.REDEEM ?? 0,
+        activeMembers: sums.EARN || sums.REDEEM ? 1 : 0,
+      },
+      earns: sums.EARN?.count ?? 0,
+      redemptions: sums.REDEEM?.count ?? 0,
+    };
   }
 
   /** Platform only: how many organizations are ACTIVE now. */

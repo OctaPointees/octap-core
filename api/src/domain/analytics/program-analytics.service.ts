@@ -1,5 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  CampaignPerformanceList,
+  MemberActivitySummary,
+  MemberSegments,
+  VoucherPerformanceList,
   PlatformAnalyticsSummary,
   PlatformOrganizationAnalyticsPage,
   PlatformOrganizationAnalyticsSort,
@@ -20,6 +24,10 @@ const DEFAULT_WINDOW_MS = 30 * DAY_MS;
 /** One row per day comes back, so the window is bounded: a year, plus a day for a leap year. */
 const MAX_WINDOW_MS = 366 * DAY_MS;
 const KEYS = ['from', 'to'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A member's last earn or redemption within this many days: active; within `DORMANT_DAYS`: lapsing. */
+export const ACTIVE_DAYS = 30;
+export const DORMANT_DAYS = 90;
 const SORTS: PlatformOrganizationAnalyticsSort[] = ['earned', 'redeemed', 'activeMembers', 'enrolledMembers', 'name'];
 
 /**
@@ -52,6 +60,98 @@ export class ProgramAnalyticsService {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException('Organization access is required');
       throw error;
     }
+  }
+
+  /** How each voucher did in the window, most claimed first; optionally one campaign's vouchers. */
+  async voucherPerformance(
+    userId: string,
+    organizationId: string,
+    input: Record<string, unknown>,
+  ): Promise<VoucherPerformanceList> {
+    allowOnly(input, [...KEYS, 'campaignId', 'limit']);
+    const range = parseRange(input);
+    const limit = integer(input.limit, 'limit', 50, 1, 100);
+    if (input.campaignId !== undefined && (typeof input.campaignId !== 'string' || !UUID.test(input.campaignId)))
+      throw new BadRequestException('campaignId must be a UUID');
+    const campaignId = input.campaignId as string | undefined;
+    const rows = await this.asMember(userId, organizationId, (tx) =>
+      this.analytics.voucherFigures(tx, organizationId, range, { campaignId, limit }),
+    );
+    return { from: range.from.toISOString(), to: range.to.toISOString(), items: rows };
+  }
+
+  /** What each campaign whose dates overlap the window did in it. */
+  async campaignPerformance(
+    userId: string,
+    organizationId: string,
+    input: Record<string, unknown>,
+  ): Promise<CampaignPerformanceList> {
+    allowOnly(input, KEYS);
+    const range = parseRange(input);
+    const rows = await this.asMember(userId, organizationId, (tx) =>
+      this.analytics.campaignFigures(tx, organizationId, range),
+    );
+    return {
+      from: range.from.toISOString(),
+      to: range.to.toISOString(),
+      items: rows.map((row) => ({ ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() })),
+    };
+  }
+
+  /** One member's activity in the window and over all time; 404 for a member of another organization. */
+  async memberActivity(
+    userId: string,
+    organizationId: string,
+    memberId: string,
+    input: Record<string, unknown>,
+  ): Promise<MemberActivitySummary> {
+    allowOnly(input, KEYS);
+    const range = parseRange(input);
+    const activity = await this.asMember(userId, organizationId, (tx) =>
+      this.analytics.memberActivity(tx, organizationId, memberId, range),
+    );
+    if (!activity) throw new NotFoundException('Member not found');
+    const { totals, lifetime } = activity;
+    return {
+      memberId,
+      from: range.from.toISOString(),
+      to: range.to.toISOString(),
+      points: {
+        earned: totals.earned,
+        redeemed: totals.redeemed,
+        reversed: totals.reversedEarned + totals.reversedRedeemed,
+        net: totals.earned - totals.redeemed - totals.reversedEarned + totals.reversedRedeemed,
+      },
+      lifetime: {
+        earned: lifetime.earned,
+        redeemed: lifetime.redeemed,
+        reversed: lifetime.reversedEarned + lifetime.reversedRedeemed,
+        net: lifetime.earned - lifetime.redeemed - lifetime.reversedEarned + lifetime.reversedRedeemed,
+      },
+      transactions: { earns: activity.earns, redemptions: activity.redemptions },
+      firstActivityAt: activity.firstActivityAt?.toISOString() ?? null,
+      lastActivityAt: activity.lastActivityAt?.toISOString() ?? null,
+      vouchers: { held: activity.vouchersHeld, usedInWindow: activity.vouchersUsed },
+    };
+  }
+
+  /** Where the members are now, by their last CONFIRMED earn or redemption. */
+  async memberSegments(
+    userId: string,
+    organizationId: string,
+    input: Record<string, unknown>,
+  ): Promise<MemberSegments> {
+    allowOnly(input, []);
+    const now = new Date();
+    const counts = await this.asMember(userId, organizationId, (tx) =>
+      this.analytics.segmentCounts(
+        tx,
+        organizationId,
+        new Date(now.getTime() - ACTIVE_DAYS * DAY_MS),
+        new Date(now.getTime() - DORMANT_DAYS * DAY_MS),
+      ),
+    );
+    return { asOf: now.toISOString(), ...counts, activeDays: ACTIVE_DAYS, dormantDays: DORMANT_DAYS };
   }
 
   /** Platform: the summary the organization's own console shows, for any organization in any status. */
@@ -115,6 +215,21 @@ export class ProgramAnalyticsService {
       vouchers,
       dailyTrend,
     };
+  }
+
+  /** Runs `action` as an active Owner or Business Developer of the organization, as the summary. */
+  withMemberAccess<T>(userId: string, organizationId: string, action: (tx: DrizzleDb) => Promise<T>) {
+    return this.asMember(userId, organizationId, action);
+  }
+
+  /** An active Owner or Business Developer of the organization, as the summary. */
+  private async asMember<T>(userId: string, organizationId: string, action: (tx: DrizzleDb) => Promise<T>) {
+    try {
+      return await this.organizations.withAccess(userId, organizationId, false, action);
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('Organization access is required');
+      throw error;
+    }
   }
 
   private async asPlatformAdmin<T>(

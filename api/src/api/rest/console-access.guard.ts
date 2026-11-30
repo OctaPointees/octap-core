@@ -36,6 +36,25 @@ export interface ConsoleRequest {
   mcpCall?: McpToolCallRef;
   /** Set on a confirmed MCP write (OCT-314), for `McpConfirmationInterceptor`. */
   mcpConfirmation?: McpConfirmationOutcome;
+  /** Set on a confirmed MCP write: what it changes and the confirmation it used, for the trail (OCT-296). */
+  mcpWrite?: McpWriteRef;
+}
+
+/**
+ * What a write route changes, for the MCP tool-call trail. `type` uses the audit log's target types
+ * (`campaign`, `api_key`, ...). The id is the route parameter `param`, or, for a route that
+ * creates the target, the field `resultId` of its answer (a dotted path, e.g. `batch.id`).
+ */
+export interface McpWriteTarget {
+  type: string;
+  param?: string;
+  resultId?: string;
+}
+
+/** A confirmed MCP write, as the guard saw it. */
+export interface McpWriteRef {
+  target: McpWriteTarget;
+  confirmationId: string;
 }
 export const PLATFORM_ADMIN_ONLY_KEY = 'console.platform-admin';
 export const PlatformAdminOnly = () => SetMetadata(PLATFORM_ADMIN_ONLY_KEY, true);
@@ -46,13 +65,19 @@ export const MCP_WITHOUT_ORGANIZATION_KEY = 'console.mcp-without-organization';
  */
 export const McpWithoutOrganization = () => SetMetadata(MCP_WITHOUT_ORGANIZATION_KEY, true);
 export const MCP_WRITABLE_KEY = 'console.mcp-writable';
+export const MCP_WRITE_TARGET_KEY = 'console.mcp-write-target';
 /**
  * Lets an MCP token with `mcp:write` make this change (OCT-314), once the user confirmed it: the
  * request must carry a confirmation id for exactly this request. Every other write refuses MCP tokens.
- * The route's own membership and persona checks still run.
+ * The route's own membership and persona checks still run. `target` names what it changes, for the
+ * tool-call trail.
  */
-export const McpWritable = () =>
-  applyDecorators(SetMetadata(MCP_WRITABLE_KEY, true), UseInterceptors(McpConfirmationInterceptor));
+export const McpWritable = (target: McpWriteTarget) =>
+  applyDecorators(
+    SetMetadata(MCP_WRITABLE_KEY, true),
+    SetMetadata(MCP_WRITE_TARGET_KEY, target),
+    UseInterceptors(McpConfirmationInterceptor),
+  );
 export const MCP_PREPARE_KEY = 'console.mcp-prepare';
 /** The route that stores a change to confirm: a write token reaches it without a confirmation. */
 export const McpPrepare = () => SetMetadata(MCP_PREPARE_KEY, true);
@@ -97,6 +122,13 @@ export class ConsoleAccessGuard implements CanActivate {
       if (writable) {
         try {
           request.mcpConfirmation = await this.consumeConfirmation(request, token);
+          request.mcpWrite = {
+            target: this.reflector.getAllAndOverride<McpWriteTarget>(MCP_WRITE_TARGET_KEY, [
+              context.getHandler(),
+              context.getClass(),
+            ]),
+            confirmationId: request.headers[MCP_CONFIRMATION_HEADER] as string,
+          };
         } catch (error) {
           if (call && error instanceof HttpException) await this.toolCalls.record(token, call, error.getStatus());
           throw error;
