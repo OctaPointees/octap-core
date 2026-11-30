@@ -34,6 +34,7 @@ const introspection = (resource: string, persona = 'BUSINESS_OWNER') => ({
 });
 
 const DEVELOPER_TOOLS = [
+  'export_csv',
   'find_member',
   'get_api_errors',
   'get_api_usage',

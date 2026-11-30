@@ -52,6 +52,8 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_campaign_performance',
   'get_member_segments',
   'get_member_summary',
+  // A CSV download link; Core decides which datasets each persona may export.
+  'export_csv',
 ];
 
 export const OWNER_TOOLS: readonly ToolName[] = [
