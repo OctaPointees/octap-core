@@ -21,7 +21,11 @@ Mọi event đều có dạng này, và `data` phụ thuộc vào `type`:
 | [`voucher.granted`](#vouchergranted) | Chain ghi nhận voucher được tặng hoặc claim miễn phí | Xếp hàng đúng một lần cho mỗi voucher |
 | [`voucher.redeemed`](#voucherredeemed) | Khách hàng đã ký và chain đánh dấu voucher đã dùng | Xếp hàng đúng một lần cho mỗi voucher |
 | [`budget.low`](#budgetlow) | Ngân sách phát hành vượt mức đã dùng 80% hoặc 95% | Kiểm tra vài phút một lần, mỗi lần vượt gửi một event |
+| [`license.usage_threshold`](#licenseusage_threshold) | Số giao dịch trong tháng license chạm 80% hoặc 100% hạn mức của license | Xếp hàng cùng giao dịch, mỗi mốc một lần mỗi tháng license |
+| [`license.expiry_notice`](#licenseexpiry_notice) | License còn 30, 7 hoặc 1 ngày là hết hạn, vào thời gian ân hạn, hoặc đã hết hạn | Kiểm tra 15 phút một lần, mỗi mốc gửi một lần |
 | [`program.provisioned` và các thay đổi chương trình, ngân sách khác](#thay-đổi-chương-trình-và-ngân-sách) | Một thay đổi Owner yêu cầu và OctaP đã duyệt được áp dụng, hoặc không | Xếp hàng khi worker xử lý xong |
+| [`license.activated`, `license.renewed`, `license.upgraded`](#licenseactivated-licenserenewed-và-licenseupgraded) | Chuyển khoản của bạn đã trả cho một đơn license | Xếp hàng cùng lần thanh toán, mỗi đơn một lần |
+| [`license.payment_needs_attention`](#licensepayment_needs_attention) | Một chuyển khoản cho đơn của bạn không trả được đơn đó | Xếp hàng cùng chuyển khoản |
 | [`voucher.created` và các event voucher khác](#event-vòng-đời-voucher) | Voucher được tạo, gửi duyệt, trả về, activate, publish thất bại, tạm dừng hoặc archive | Xếp hàng cùng thay đổi |
 
 Event đã xếp hàng vẫn có thể được retry, nên phía nhận có thể thấy cùng `id` nhiều lần.
@@ -136,6 +140,42 @@ Voucher của một khách đã tới hạn dùng của riêng nó (`expiresAt`)
 | `remaining` | `number` | Số điểm còn lại trên mọi shard |
 | `capacity` | `number` | Ngân sách ban đầu cộng mọi lần top-up đã áp dụng |
 
+
+## license.usage_threshold
+
+Số giao dịch của tổ chức bạn trong tháng license này (earn, đổi điểm tại POS và nhận voucher trả phí) đã chạm 80% hoặc 100% mức license cho phép. Quá 100% vẫn nhận tiếp tới 110%, sau đó mỗi giao dịch bị từ chối với 402 `LICENSE_LIMIT_REACHED` cho tới khi tháng license mới bắt đầu ở `periodEnd`. Nâng gói license để tăng hạn mức.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `limit` | `'transactionsMonthly'` | Hạn mức được nói tới |
+| `threshold` | `80 \| 100` | Mốc phần trăm đã chạm |
+| `used` | `number` | Số giao dịch đã đếm trong tháng license, tính cả giao dịch này |
+| `allowed` | `number` | Hạn mức mỗi tháng của license |
+| `periodStart` | `string` | Lúc tháng license này bắt đầu |
+| `periodEnd` | `string` | Lúc tháng kết thúc và bộ đếm bắt đầu lại |
+
+## license.expiry_notice
+
+License của tổ chức bạn vừa tới một mốc sắp hết hạn. Hãy gia hạn trước `graceEndsAt`.
+
+| `stage` | Khi nào | Những gì vẫn chạy |
+| --- | --- | --- |
+| `DAYS_30`, `DAYS_7`, `DAYS_1` | 30, 7 hoặc 1 ngày trước `endsAt`. Mốc nhắc dài hơn chính license thì được bỏ qua (trial 14 ngày chỉ nhận `DAYS_7` và `DAYS_1`) | Mọi thứ |
+| `GRACE` | Đã qua `endsAt` | Mọi thứ, thêm 7 ngày |
+| `EXPIRED` | Đã qua `graceEndsAt` | Mọi thứ trừ giao dịch mới: earn, đổi điểm tại POS và nhận voucher trả phí trả 402 `LICENSE_EXPIRED`. Xác nhận giao dịch, hoàn điểm, số dư và voucher khách đang có vẫn chạy |
+
+Mỗi mốc gửi một lần. License đã được gia hạn thì không gửi gì thêm. Nếu nhiều mốc trôi qua mà không ai kiểm tra, chỉ mốc hiện tại được gửi. Gia hạn được tính tiếp từ `endsAt`, nên gia hạn sớm không mất ngày nào.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `licenseId` | `string` | |
+| `stage` | `'DAYS_30' \| 'DAYS_7' \| 'DAYS_1' \| 'GRACE' \| 'EXPIRED'` | |
+| `tier` | `string` | `TRIAL`, `STARTER`, `GROWTH` hoặc `ENTERPRISE` |
+| `planName` | `string` | |
+| `endsAt` | `string` | |
+| `graceEndsAt` | `string` | Lúc giao dịch mới bị dừng |
+| `daysLeft` | `number` | Số ngày tròn tới `endsAt`, bằng 0 khi đã qua |
+
 ## Thay đổi chương trình và ngân sách
 
 Điều khoản chương trình do bạn chọn: Owner yêu cầu từng thay đổi trong console, System Admin của OctaP duyệt hoặc từ chối, và một worker áp dụng nó trên chain. Các event này cho biết một thay đổi đã duyệt kết thúc thế nào.
@@ -151,6 +191,36 @@ Voucher của một khách đã tới hạn dùng của riêng nó (`expiresAt`)
 
 `outcome` là `FAILED` khi chưa có gì lên chain, nên Owner có thể yêu cầu lại. Là `UNKNOWN` khi thay đổi có thể đã lên chain: OctaP không bao giờ thử lại, operator kiểm tra chain, và không thay đổi cùng loại nào được duyệt cho đến lúc đó. `changeRequestId` chỉ null với thay đổi làm trước khi request mang trường này.
 
+## license.activated, license.renewed và license.upgraded
+
+Một chuyển khoản đã trả cho một đơn license của bạn. `license.renewed` khi license mới nối tiếp license đang còn hiệu lực (còn hạn hoặc đang ân hạn): nó bắt đầu từ `endsAt` của license đó nên không mất ngày nào. `license.activated` khi không có license nào đang hiệu lực: nó bắt đầu từ lúc tiền về. `license.upgraded` khi gói mua có hạng cao hơn license đang chạy: nó bắt đầu ngay, và phần còn lại của license cũ (cùng license gia hạn đang chờ, nếu có) được cộng thêm thành `bonusDays` của gói mới.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `licenseId` | `string` | License mà lần thanh toán cấp |
+| `orderId` | `string` | |
+| `paymentCode` | `string` | Mã `OCTAP…` trong nội dung chuyển khoản |
+| `tier` | `string` | |
+| `planName` | `string` | |
+| `termMonths` | `number` | |
+| `amountVnd` | `number` | Số tiền của đơn |
+| `overpaidVnd` | `number` | Phần chuyển dư, sẽ được hoàn; `0` khi đúng số |
+| `startsAt` | `string` | |
+| `endsAt` | `string` | |
+| `bonusDays` | `number` | `license.upgraded`: số ngày được cộng cho phần còn lại của các license bị thay; `0` với hai sự kiện kia |
+
+## license.payment_needs_attention
+
+Một chuyển khoản mang mã của một đơn của bạn nhưng không trả được đơn đó, nên không có license nào được cấp. OctaP xem xét và liên hệ bạn; không mất tiền.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `transferId` | `string` | |
+| `orderId` | `string` | |
+| `paymentCode` | `string` | |
+| `reason` | `'UNDERPAID' \| 'ORDER_EXPIRED' \| 'ORDER_CANCELED' \| 'ORDER_ALREADY_PAID'` | Thiếu tiền; đơn đã quá 24 giờ; đơn đã huỷ; hoặc đơn đã được trả |
+| `receivedVnd` | `number` | |
+| `expectedVnd` | `number` | Số tiền của đơn |
 ## Event vòng đời voucher
 
 `voucher.created`, `voucher.submitted`, `voucher.returned`, `voucher.activated`, `voucher.publish.failed`, `voucher.paused`, `voucher.archived` và `voucher.expired` giúp catalog của bạn khớp với OctaP. Mỗi event được xếp hàng trong cùng database transaction với thay đổi mà nó báo. Mỗi event mang voucher đúng như ngay sau thay đổi đó:

@@ -1721,6 +1721,150 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "ConsoleLicenseController_read_Response": {
+    "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "license": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LicenseDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "usage": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LicenseUsage"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "license",
+      "organizationId",
+      "usage"
+    ]
+  },
+  "ConsoleLicenseOrdersController_cancel_Response": {
+    "$ref": "#/components/schemas/LicenseOrderDto",
+    "description": "An order and how to pay it. The amount is always the plan's monthly price times the term."
+  },
+  "ConsoleLicenseOrdersController_get_Response": {
+    "$ref": "#/components/schemas/LicenseOrderDto",
+    "description": "An order and how to pay it. The amount is always the plan's monthly price times the term."
+  },
+  "ConsoleLicenseOrdersController_list_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/LicenseOrderDto"
+    }
+  },
+  "ConsoleLicenseOrdersController_place_Body": {
+    "description": "`POST /v1/console/organizations/:organizationId/license/orders`, Owner only.",
+    "type": "object",
+    "properties": {
+      "planId": {
+        "type": "string"
+      },
+      "termMonths": {
+        "description": "One of the plan's `termMonthsAllowed`.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "planId",
+      "termMonths"
+    ]
+  },
+  "ConsoleLicenseOrdersController_place_Response": {
+    "description": "An order and how to pay it. The amount is always the plan's monthly price times the term.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "planId": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "planName": {
+        "type": "string"
+      },
+      "termMonths": {
+        "type": "number"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "paymentCode": {
+        "description": "Put it in the transfer content as is: that is how the payment is matched to this order.",
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/LicenseOrderState"
+      },
+      "qrUrl": {
+        "description": "VietQR image for exactly `amountVnd`, with `paymentCode` as the transfer content.",
+        "type": "string"
+      },
+      "bankAccount": {
+        "type": "string"
+      },
+      "bankCode": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "paidAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "amountVnd",
+      "bankAccount",
+      "bankCode",
+      "createdAt",
+      "expiresAt",
+      "id",
+      "organizationId",
+      "paidAt",
+      "paymentCode",
+      "planId",
+      "planName",
+      "qrUrl",
+      "state",
+      "termMonths",
+      "tier"
+    ]
+  },
+  "ConsoleLicensePlansController_list_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/LicensePlanDto"
+    }
+  },
   "ConsoleMcpConfirmationsController_prepare_Body": {
     "description": "`POST /v1/console/organizations/:organizationId/mcp/confirmations` (OCT-314), with an MCP token that\nhas `mcp:write`: a change to show the user before making it. Nothing changes yet.",
     "type": "object",
@@ -4716,6 +4860,78 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "Iterable_string": {
     "type": "object"
   },
+  "LicenseController_read_Response": {
+    "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "license": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LicenseDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "usage": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LicenseUsage"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "license",
+      "organizationId",
+      "usage"
+    ]
+  },
+  "LicenseOrderState": {
+    "enum": [
+      "CANCELED",
+      "EXPIRED",
+      "PAID",
+      "PENDING"
+    ],
+    "type": "string"
+  },
+  "LicenseSource": {
+    "description": "How a license came about.",
+    "enum": [
+      "ADMIN",
+      "MIGRATION",
+      "PURCHASE",
+      "TRIAL"
+    ],
+    "type": "string"
+  },
+  "LicenseState": {
+    "description": "Worked out from the dates, never stored: ACTIVE before `endsAt`, GRACE for\n`LICENSE_GRACE_DAYS` after it, EXPIRED from then on.",
+    "enum": [
+      "ACTIVE",
+      "EXPIRED",
+      "GRACE"
+    ],
+    "type": "string"
+  },
+  "LicenseTier": {
+    "description": "Licenses (OCT-329): what an organization may use, and until when. A license plan is a tier in the\ncatalogue the System Admin manages; a license is one organization's copy of a plan's\nentitlements for a period. Billing never touches customers' points or vouchers.",
+    "enum": [
+      "ENTERPRISE",
+      "GROWTH",
+      "STARTER",
+      "TRIAL"
+    ],
+    "type": "string"
+  },
   "LoyaltyTxStatus": {
     "enum": [
       "CONFIRMED",
@@ -5289,6 +5505,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "PaymentTransferAction": {
+    "description": "What a System Admin did to a transfer (OCT-330 part 3).",
+    "enum": [
+      "IGNORE",
+      "PAY",
+      "REFUND"
+    ],
+    "type": "string"
+  },
+  "PaymentTransferSource": {
+    "description": "How Core learned of a transfer: SePay's webhook, or the daily reconciliation with SePay's API.",
+    "enum": [
+      "RECONCILE",
+      "WEBHOOK"
+    ],
+    "type": "string"
+  },
+  "PaymentTransferStatus": {
+    "description": "A bank transfer SePay reported (OCT-330): `RECEIVED` until the worker processes it, then `MATCHED`\n(it paid an order, by itself or by a System Admin's `pay`), `UNMATCHED` (a System Admin decides),\n`IGNORED` (money going out, or set aside by a System Admin) or `REFUNDED` (sent back in full).",
+    "enum": [
+      "IGNORED",
+      "MATCHED",
+      "RECEIVED",
+      "REFUNDED",
+      "UNMATCHED"
+    ],
+    "type": "string"
+  },
   "PlatformChangeRequestsController_approve_Body": {
     "type": "object",
     "properties": {
@@ -5734,6 +5978,94 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "shards",
       "warningThreshold"
     ]
+  },
+  "PlatformLicensePlansController_create_Body": {
+    "description": "`POST /v1/platform/license-plans`.",
+    "type": "object",
+    "properties": {
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "name": {
+        "type": "string"
+      },
+      "monthlyPriceVnd": {
+        "type": "number"
+      },
+      "termMonthsAllowed": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "durationDays": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "entitlements": {
+        "$ref": "#/components/schemas/LicenseEntitlements"
+      },
+      "purchasable": {
+        "type": "boolean"
+      },
+      "active": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "entitlements",
+      "monthlyPriceVnd",
+      "name",
+      "tier"
+    ]
+  },
+  "PlatformLicensePlansController_create_Response": {
+    "$ref": "#/components/schemas/LicensePlanDto"
+  },
+  "PlatformLicensePlansController_list_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/LicensePlanDto"
+    }
+  },
+  "PlatformLicensePlansController_update_Body": {
+    "description": "`PATCH /v1/platform/license-plans/:id`. Licenses already granted keep their own copy. A named\ninterface, not `Partial<Omit<…>>`: the OpenAPI generator names an inline generic after the file's\nabsolute path.",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "monthlyPriceVnd": {
+        "type": "number"
+      },
+      "termMonthsAllowed": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "durationDays": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "entitlements": {
+        "description": "What a plan grants, copied onto each license when it is created.",
+        "$ref": "#/components/schemas/LicenseEntitlements"
+      },
+      "purchasable": {
+        "type": "boolean"
+      },
+      "active": {
+        "type": "boolean"
+      }
+    }
+  },
+  "PlatformLicensePlansController_update_Response": {
+    "$ref": "#/components/schemas/LicensePlanDto"
   },
   "PlatformObservabilityController_organizationAuditLog_Query": {
     "type": "object",
@@ -6455,6 +6787,90 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     ]
   },
+  "PlatformOrganizationLicenseController_read_Response": {
+    "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "license": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LicenseDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "usage": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LicenseUsage"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "license",
+      "organizationId",
+      "usage"
+    ]
+  },
+  "PlatformOrganizationLicenseController_renew_Body": {
+    "description": "`POST /v1/platform/organizations/:organizationId/license`, System Admin: grants `months` of\n`planId`. It follows the current license (from its `endsAt`) while that is active or in grace,\nand starts now once it has expired or when there is none.",
+    "type": "object",
+    "properties": {
+      "planId": {
+        "type": "string"
+      },
+      "months": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "months",
+      "planId"
+    ]
+  },
+  "PlatformOrganizationLicenseController_renew_Response": {
+    "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "license": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LicenseDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "usage": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LicenseUsage"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "license",
+      "organizationId",
+      "usage"
+    ]
+  },
   "PlatformOrganizationOwnersController_bootstrap_Body": {
     "type": "object",
     "properties": {
@@ -7032,6 +7448,637 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "id"
       ]
     }
+  },
+  "PlatformPaymentTransfersController_get_Response": {
+    "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
+    "type": "object",
+    "properties": {
+      "raw": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferActionDto"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "actions",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "raw",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
+  },
+  "PlatformPaymentTransfersController_ignore_Body": {
+    "description": "`POST /v1/platform/payment-transfers/:id/ignore`: sets an `UNMATCHED` transfer aside as not OctaP's.",
+    "type": "object",
+    "properties": {
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformPaymentTransfersController_ignore_Response": {
+    "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
+    "type": "object",
+    "properties": {
+      "raw": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferActionDto"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "actions",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "raw",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
+  },
+  "PlatformPaymentTransfersController_list_Query": {
+    "description": "`GET /v1/platform/payment-transfers`: `status` defaults to `UNMATCHED`, the ones waiting for a\nSystem Admin; `ALL` lists every status. `limit` is 1 to 100, 50 by default.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "enum": [
+          "ALL",
+          "IGNORED",
+          "MATCHED",
+          "RECEIVED",
+          "REFUNDED",
+          "UNMATCHED"
+        ],
+        "type": "string"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "number"
+      }
+    }
+  },
+  "PlatformPaymentTransfersController_list_Response": {
+    "description": "Newest first; pass `nextCursor` back as `cursor` for the next page.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferDto"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "PlatformPaymentTransfersController_pay_Body": {
+    "description": "`POST /v1/platform/payment-transfers/:id/pay`: pays an order with an `UNMATCHED` transfer, as if\nit had matched. `orderId` names another order (a wrong code in the content); without it, the\norder the transfer was matched to (past its 24 hours, or short and accepted anyway).",
+    "type": "object",
+    "properties": {
+      "orderId": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformPaymentTransfersController_pay_Response": {
+    "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
+    "type": "object",
+    "properties": {
+      "raw": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferActionDto"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "actions",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "raw",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
+  },
+  "PlatformPaymentTransfersController_refund_Body": {
+    "description": "`POST /v1/platform/payment-transfers/:id/refund`: records money sent back outside OctaP (SePay\ncan't refund a bank transfer). At most what is left of an `UNMATCHED` transfer, or of what a\n`MATCHED` one paid above its order.",
+    "type": "object",
+    "properties": {
+      "amountVnd": {
+        "type": "number"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "bankReference": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "amountVnd",
+      "reason"
+    ]
+  },
+  "PlatformPaymentTransfersController_refund_Response": {
+    "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
+    "type": "object",
+    "properties": {
+      "raw": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PaymentTransferActionDto"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "actions",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "raw",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
   },
   "ProgramSignalCode": {
     "description": "What Core noticed, for an assistant to explain. Each comes with the numbers behind it.",
@@ -7653,6 +8700,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "RewardsController_updateVoucher_Response": {
     "$ref": "#/components/schemas/VoucherDto"
+  },
+  "SepayWebhookController_receive_Body": {},
+  "SepayWebhookController_receive_Response": {
+    "type": "object",
+    "properties": {
+      "success": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "success"
+    ]
   },
   "SystemRole": {
     "enum": [
@@ -9129,6 +10189,484 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       }
     }
+  },
+  "LicenseDto": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "planId": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "planName": {
+        "type": "string"
+      },
+      "entitlements": {
+        "$ref": "#/components/schemas/LicenseEntitlements",
+        "description": "The plan's entitlements as they were when this license was created."
+      },
+      "source": {
+        "$ref": "#/components/schemas/LicenseSource"
+      },
+      "startsAt": {
+        "type": "string"
+      },
+      "endsAt": {
+        "type": "string"
+      },
+      "graceEndsAt": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/LicenseState"
+      },
+      "daysLeft": {
+        "description": "Whole days until `endsAt`, 0 once it has passed.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "daysLeft",
+      "endsAt",
+      "entitlements",
+      "graceEndsAt",
+      "id",
+      "organizationId",
+      "planId",
+      "planName",
+      "source",
+      "startsAt",
+      "state",
+      "tier"
+    ]
+  },
+  "LicenseEntitlements": {
+    "description": "What a plan grants, copied onto each license when it is created.",
+    "type": "object",
+    "properties": {
+      "features": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LicenseFeature"
+        }
+      },
+      "limits": {
+        "$ref": "#/components/schemas/LicenseLimits"
+      }
+    },
+    "required": [
+      "features",
+      "limits"
+    ]
+  },
+  "LicenseFeature": {
+    "description": "Features a plan switches on. `core` (earn, redeem, vouchers, members, console) is never listed:\nevery license has it.",
+    "enum": [
+      "assistant",
+      "mcp",
+      "sandbox",
+      "voucher.approval",
+      "voucher.batches",
+      "webhooks"
+    ],
+    "type": "string"
+  },
+  "LicenseLimits": {
+    "description": "Caps a plan sets. `null` is no limit.",
+    "type": "object",
+    "properties": {
+      "transactionsMonthly": {
+        "description": "Confirmed earns and redeems per license month.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "members": {
+        "description": "The organization's members (customers).",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "apiKeys": {
+        "description": "ACTIVE API keys. Core's own cap of 25 still applies.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "teamMembers": {
+        "description": "ACTIVE Owners and Business Developers.",
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "apiKeys",
+      "members",
+      "teamMembers",
+      "transactionsMonthly"
+    ]
+  },
+  "LicenseOrderDto": {
+    "description": "An order and how to pay it. The amount is always the plan's monthly price times the term.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "planId": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "planName": {
+        "type": "string"
+      },
+      "termMonths": {
+        "type": "number"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "paymentCode": {
+        "description": "Put it in the transfer content as is: that is how the payment is matched to this order.",
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/LicenseOrderState"
+      },
+      "qrUrl": {
+        "description": "VietQR image for exactly `amountVnd`, with `paymentCode` as the transfer content.",
+        "type": "string"
+      },
+      "bankAccount": {
+        "type": "string"
+      },
+      "bankCode": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "paidAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "amountVnd",
+      "bankAccount",
+      "bankCode",
+      "createdAt",
+      "expiresAt",
+      "id",
+      "organizationId",
+      "paidAt",
+      "paymentCode",
+      "planId",
+      "planName",
+      "qrUrl",
+      "state",
+      "termMonths",
+      "tier"
+    ]
+  },
+  "LicensePlanDto": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "name": {
+        "type": "string"
+      },
+      "monthlyPriceVnd": {
+        "description": "Price of one month, an integer in VND. An order costs this times the months bought.",
+        "type": "number"
+      },
+      "termMonthsAllowed": {
+        "description": "The terms, in months, it can be bought for; empty when it isn't bought by the month.",
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "durationDays": {
+        "description": "A fixed length in days instead of months (the trial).",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "entitlements": {
+        "$ref": "#/components/schemas/LicenseEntitlements"
+      },
+      "purchasable": {
+        "description": "Offered to Owners to buy. A plan that isn't (the trial, a contract) is still granted.",
+        "type": "boolean"
+      },
+      "active": {
+        "description": "Inactive plans are kept for the licenses already on them but are no longer offered.",
+        "type": "boolean"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "active",
+      "createdAt",
+      "durationDays",
+      "entitlements",
+      "id",
+      "monthlyPriceVnd",
+      "name",
+      "purchasable",
+      "termMonthsAllowed",
+      "tier",
+      "updatedAt"
+    ]
+  },
+  "LicenseUsage": {
+    "description": "How much of each limit is in use. `transactionsMonthly` counts the current license month, which\nruns from `periodStart` to `periodEnd`; the last month ends at the license's `endsAt`, and once that\nhas passed it stays the last month.",
+    "type": "object",
+    "properties": {
+      "periodStart": {
+        "type": "string"
+      },
+      "periodEnd": {
+        "type": "string"
+      },
+      "transactionsMonthly": {
+        "type": "number"
+      },
+      "members": {
+        "description": "ACTIVE members who aren't blocked or unverified.",
+        "type": "number"
+      },
+      "apiKeys": {
+        "description": "ACTIVE API keys, sandbox ones included.",
+        "type": "number"
+      },
+      "teamMembers": {
+        "description": "ACTIVE Owners and Business Developers.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "apiKeys",
+      "members",
+      "periodEnd",
+      "periodStart",
+      "teamMembers",
+      "transactionsMonthly"
+    ]
+  },
+  "PaymentTransferActionDto": {
+    "description": "One System Admin action on a transfer, as recorded: never edited or removed.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "action": {
+        "$ref": "#/components/schemas/PaymentTransferAction"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "amountVnd": {
+        "description": "`REFUND`: the amount sent back.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "orderId": {
+        "description": "`PAY`: the order it paid.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "bankReference": {
+        "description": "`REFUND`: the bank's reference of the transfer back, when given.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "actorId": {
+        "description": "The System Admin, a console user id.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "action",
+      "actorId",
+      "amountVnd",
+      "bankReference",
+      "createdAt",
+      "id",
+      "orderId",
+      "reason"
+    ]
+  },
+  "PaymentTransferDto": {
+    "description": "A transfer, for the System Admin (`GET /v1/platform/payment-transfers`).",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/PaymentTransferSource"
+      },
+      "sepayId": {
+        "description": "SePay's id from the webhook; null for one found by reconciliation only.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sepayTransactionId": {
+        "description": "SePay's API id (a UUID), for one found by reconciliation.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gateway": {
+        "type": "string"
+      },
+      "accountNumber": {
+        "type": "string"
+      },
+      "transferType": {
+        "enum": [
+          "in",
+          "out"
+        ],
+        "type": "string"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "code": {
+        "description": "The `OCTAP` payment code found, or null.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "content": {
+        "type": "string"
+      },
+      "referenceCode": {
+        "description": "The bank's reference of the transfer.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionAt": {
+        "description": "When the money moved.",
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/PaymentTransferStatus"
+      },
+      "reason": {
+        "description": "Why it was not matched (`PaymentUnmatchedReason`), or `OUTGOING`. Kept after a System Admin pays it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "overpaidVnd": {
+        "description": "What came in above the order's amount.",
+        "type": "number"
+      },
+      "refundedVnd": {
+        "description": "What was sent back, recorded by `refund`.",
+        "type": "number"
+      },
+      "receivedAt": {
+        "type": "string"
+      },
+      "processedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountNumber",
+      "amountVnd",
+      "code",
+      "content",
+      "gateway",
+      "id",
+      "orderId",
+      "organizationId",
+      "overpaidVnd",
+      "processedAt",
+      "reason",
+      "receivedAt",
+      "referenceCode",
+      "refundedVnd",
+      "sepayId",
+      "sepayTransactionId",
+      "source",
+      "status",
+      "transactionAt",
+      "transferType"
+    ]
   },
   "CreditBalanceSnapshot": {
     "type": "object",

@@ -83,7 +83,8 @@ export async function createTestApp(
   if (google) builder.overrideProvider(GoogleIdentityClient).useValue(google);
   for (const { provide, useValue } of overrides) builder.overrideProvider(provide).useValue(useValue);
   const moduleRef = await builder.compile();
-  const app: INestApplication = moduleRef.createNestApplication({ logger: false });
+  // rawBody as in main.ts: the SePay webhook signs the body's exact bytes.
+  const app: INestApplication = moduleRef.createNestApplication({ logger: false, rawBody: true });
   beforeInit?.(app);
   await app.init();
   return {
