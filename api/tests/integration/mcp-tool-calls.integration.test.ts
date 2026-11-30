@@ -188,6 +188,8 @@ describe('MCP tool call trail (OCT-296)', () => {
     // Even as the owner role, the trigger refuses: a failure stays, who and what never change.
     await expect(ctx.db.update(schema.mcpToolCalls).set({ outcome: 'SUCCESS' }).where(where)).rejects.toThrow();
     await expect(ctx.db.update(schema.mcpToolCalls).set({ tool: 'get_budget' }).where(where)).rejects.toThrow();
+    // Core's time on a call only grows.
+    await expect(ctx.db.update(schema.mcpToolCalls).set({ durationMs: -1 }).where(where)).rejects.toThrow();
     await expect(withTenant(ctx.db, orgA, (tx) => tx.delete(schema.mcpToolCalls).where(where))).rejects.toThrow();
     expect(await rows()).toHaveLength(1);
   });

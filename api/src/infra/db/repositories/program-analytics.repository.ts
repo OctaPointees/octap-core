@@ -515,6 +515,11 @@ export class ProgramAnalyticsRepository {
     };
   }
 
+  /** dailyTrend on its own connection, for a read outside an access-checked transaction (CSV exports). */
+  dailyTrendOf(organizationId: string, range: AnalyticsRange): Promise<DailyPoint[]> {
+    return this.dailyTrend(this.db, organizationId, range);
+  }
+
   /** Platform only: how many organizations are ACTIVE now. */
   async activeOrganizations(tx: DrizzleDb): Promise<number> {
     const [{ total }] = await tx

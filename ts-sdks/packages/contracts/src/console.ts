@@ -57,6 +57,10 @@ export interface ConsoleOrganization {
   logoUrl: string | null;
   /** Business Developers' vouchers need an Owner's approval before they go live. */
   voucherApprovalRequired: boolean;
+  /** IANA time zone its days start in, e.g. `Asia/Ho_Chi_Minh`. */
+  timeZone: string;
+  /** ISO 4217 code of its purchase amounts, e.g. `VND`. */
+  currency: string;
   /** Returned only to Business Owners. Never the full CCCD. */
   nationalIdLast4?: string | null;
   /** The loyalty program's current terms; null until a `PROVISION_PROGRAM` request is approved and run. */
@@ -133,14 +137,18 @@ export interface ConsoleInvitationInput {
   persona?: 'BUSINESS_DEVELOPER';
 }
 
-/** `PATCH /v1/console/organizations/:id/settings`, Owner only. */
+/** `PATCH /v1/console/organizations/:id/settings`, Owner only. Send one field or more. */
 export interface OrganizationSettingsInput {
   /**
    * When on, a Business Developer submits a voucher for approval instead of activating it, and an
    * API key asking for `ACTIVE` puts it in `PENDING_APPROVAL`. Owners never need approval. Turning
    * it off leaves vouchers already waiting as they are.
    */
-  voucherApprovalRequired: boolean;
+  voucherApprovalRequired?: boolean;
+  /** An IANA time zone, e.g. `Asia/Ho_Chi_Minh`. */
+  timeZone?: string;
+  /** An ISO 4217 currency code, e.g. `VND`. */
+  currency?: string;
 }
 /**
  * `PATCH /v1/console/organizations/:id/vouchers/:voucherId`. `expectedUpdatedAt` is the voucher's

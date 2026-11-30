@@ -26,6 +26,7 @@ import type {
 } from './server.js';
 import type { IssuanceBudgetDto, VoucherBatchDetailDto, VoucherBatchDto, VoucherDto } from '@octap/sdk';
 import { currentToolCall } from './tool-kit.js';
+import type { ExportReads } from './export-tools.js';
 
 /** Core records each tool call under these (OCT-296), and refuses an MCP request without them. */
 export const MCP_TOOL_HEADER = 'X-OctaP-MCP-Tool';
@@ -64,7 +65,7 @@ export function consoleCoreClient(
   apiUrl: string,
   accessToken: string,
   organizationId: string,
-): CoreClientLike & ConsoleReads & InsightReads & ConsoleWrites {
+): CoreClientLike & ConsoleReads & InsightReads & ConsoleWrites & ExportReads {
   const root = apiUrl.replace(/\/+$/, '');
   const organization = `/v1/console/organizations/${encodeURIComponent(organizationId)}`;
   const get = async <T>(path: string, options?: RequestOptions): Promise<T> => {
@@ -117,8 +118,11 @@ export function consoleCoreClient(
       const bound = me.organizations.find((candidate) => candidate.organizationId === organizationId);
       // Core lists only the token's organization; anything else means the token changed under us.
       if (!bound) throw new OctaApiError(401, 'Unauthorized', null);
+      const detail = await get<OrganizationView>(organization, options);
       const connection: ConnectionInfo = {
         organization: { id: bound.organizationId, name: bound.name, slug: bound.slug },
+        timeZone: detail.timeZone ?? null,
+        currency: detail.currency ?? null,
         persona: bound.persona,
         signedInAs: me.user.fullName,
         expiresAt: me.expiresAt,
@@ -207,6 +211,7 @@ export function consoleCoreClient(
     getAuditLog: async (search, options) => get(withQuery(`${organization}/audit-log`, { ...search }), options),
     listMcpToolCalls: async (search, options) =>
       get(withQuery(`${organization}/mcp-tool-calls`, { ...search }), options),
+    createExportLink: async (request, options) => send('POST', `${organization}/exports`, request, {}, options),
     organizationPath: (suffix = '') => `${organization}${suffix}`,
     prepareChange: async (change, options) => send<PreparedChange>('POST', confirmations, change, {}, options),
     getChange: async (confirmationId, options) =>

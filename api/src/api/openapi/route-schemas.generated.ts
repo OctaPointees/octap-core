@@ -1437,6 +1437,83 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "sealedManifest"
     ]
   },
+  "ConsoleExportsController_createExportLink_Body": {
+    "type": "object",
+    "properties": {
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "dataset"
+    ]
+  },
+  "ConsoleExportsController_createExportLink_Response": {
+    "description": "A download link: anyone holding it downloads the file once, within 5 minutes, as the user who asked.",
+    "type": "object",
+    "properties": {
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "url": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "rows": {
+        "description": "Rows the file holds, counted when the link was made.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "dataset",
+      "expiresAt",
+      "rows",
+      "url"
+    ]
+  },
+  "ConsoleExportsController_downloadExport_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      }
+    }
+  },
   "ConsoleIdentityController_login_Body": {
     "type": "object",
     "properties": {
@@ -2608,9 +2685,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "voucherApprovalRequired": {
         "type": "boolean"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "currency": {
+        "type": "string"
       }
     },
     "required": [
+      "currency",
       "id",
       "legalName",
       "logoUrl",
@@ -2622,6 +2706,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "slug",
       "status",
       "taxId",
+      "timeZone",
       "voucherApprovalRequired"
     ]
   },
@@ -2669,11 +2754,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherApprovalRequired": {
         "description": "When on, a Business Developer submits a voucher for approval instead of activating it, and an\nAPI key asking for `ACTIVE` puts it in `PENDING_APPROVAL`. Owners never need approval. Turning\nit off leaves vouchers already waiting as they are.",
         "type": "boolean"
+      },
+      "timeZone": {
+        "description": "An IANA time zone, e.g. `Asia/Ho_Chi_Minh`.",
+        "type": "string"
+      },
+      "currency": {
+        "description": "An ISO 4217 currency code, e.g. `VND`.",
+        "type": "string"
       }
-    },
-    "required": [
-      "voucherApprovalRequired"
-    ]
+    }
   },
   "ConsoleOrganizationsController_settings_Response": {
     "type": "object",
@@ -4797,6 +4887,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "enum": [
       "SEALED",
       "SEALING"
+    ],
+    "type": "string"
+  },
+  "ExportDataset": {
+    "description": "CSV exports: the organization's data as a file, for the console and, through a download link, the\nMCP assistant. `GET /v1/console/organizations/{organizationId}/exports/{dataset}.csv` streams the file\nto a signed-in user; `POST …/exports` returns a link to it, for 5 minutes, used once.\n\nEvery file is UTF-8 with a byte order mark (so Excel reads Vietnamese names), comma-separated with\nRFC 4180 quoting, dates as ISO 8601 in the organization's time zone, and text cells that start\nwith `=`, `+`, `-`, `@` or a control character prefixed with `'` so a spreadsheet never runs them as a\nformula. Every export is recorded in the organization's audit log (`export.<dataset>`).",
+    "enum": [
+      "audit-log",
+      "members",
+      "program-report",
+      "transactions",
+      "vouchers"
     ],
     "type": "string"
   },
@@ -11202,6 +11303,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "durationMs": {
+        "description": "Core's own time on the call, summed over its requests, in ms. A slow conversation with small\nvalues here is the host and the model, not Core.",
+        "type": "number"
+      },
       "write": {
         "description": "Set by write tools only: what the call changed and how it was confirmed. Null on reads. The\nchange itself is in the audit log, under the same request id.",
         "anyOf": [
@@ -11249,6 +11354,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "callId",
       "clientId",
+      "durationMs",
       "httpStatus",
       "occurredAt",
       "outcome",

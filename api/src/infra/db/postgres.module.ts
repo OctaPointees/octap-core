@@ -30,6 +30,7 @@ import { LicenseOrdersRepository } from './repositories/license-orders.repositor
 import { PaymentTransfersRepository } from './repositories/payment-transfers.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
 import { ProgramAnalyticsRepository } from './repositories/program-analytics.repository.js';
+import { ExportsRepository } from './repositories/exports.repository.js';
 import { MemberInsightsRepository } from './repositories/member-insights.repository.js';
 const repositories = [
   OrganizationsRepository,
@@ -59,6 +60,7 @@ const repositories = [
   McpToolCallsRepository,
   EvidenceRepository,
   ProgramAnalyticsRepository,
+  ExportsRepository,
   MemberInsightsRepository,
 ];
 

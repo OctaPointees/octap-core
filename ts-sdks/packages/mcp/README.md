@@ -182,6 +182,7 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `get_campaign_performance` | Each campaign running in a period: earns its multiplier boosted and their points, its vouchers claimed and redeemed |
 | `get_member_segments` | Members active (30 days), lapsing (to 90 days), dormant or never transacted |
 | `get_member_summary` | One member's confirmed totals in a period and since they joined, and their first and last activity, in one call: no paging through transactions to add up |
+| `export_csv` | A download link for a CSV file (transactions, vouchers, program report; members and the audit log for Owners), valid once for 5 minutes. The file goes to the user, never into the conversation |
 | `top_members`, `list_member_segment` | Members with the most points or transactions; members who never redeemed, inactive ones and new ones |
 | `get_audit_log`, `list_mcp_tool_calls` | Owner only: who did what, and what AI assistants did (tool, outcome, what a confirmed change changed) |
 
@@ -235,20 +236,48 @@ an elicitation round trip.
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| Business Developer | `get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries` | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
-| Business Owner | every Developer tool, plus `get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations` | every Developer prompt, plus `review_pending_vouchers`, `check_budget`, `review_console_access` |
+| Business Developer | `get_connection`, `get_organization`, `find_member`, `get_member`, `get_members`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries` | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `program_summary`, `weekly_report` |
+| Business Owner | every Developer tool, plus `get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations` | every Developer prompt, plus `review_pending_vouchers`, `check_budget`, `review_console_access`, `win_back_members` |
 
 The map lives in [`src/personas.ts`](https://github.com/OctaPointees/octap-core/blob/dev/ts-sdks/packages/mcp/src/personas.ts). It decides what each persona sees, not what it may read: Core
 checks the organization, the write rules and the persona on every call. Every Developer tool reads
 a route Core opens to both personas; the Owner extras are the reads Core keeps for Owners (the refund policy, staff and
 invitations). stdio with an API key offers the three member tools.
 
+### Resources
+
+Hosts that support MCP resources can attach reference data to a conversation instead of the model
+calling a tool for it: `octap://organization` (name, status, time zone, currency), `octap://program`
+(earn rate, how long points last) and, for Owners, `octap://refund-policy`. Each read is recorded in
+Core's tool-call trail like a tool (`resource_organization`, …).
+
+### Fewer, faster calls
+
+- **One-call answers.** `get_program_insights`, `get_member_summary` and `get_members` answer what a
+  model would otherwise page through lists for. The list tools say so in their descriptions.
+- **Several matches.** When `find_member` matches more than one member, its `note` tells the model to
+  ask the user which one instead of reading every match.
+- **Dates and money.** `get_connection` returns the organization's time zone and currency, and every
+  date input asks for that time zone.
+- **Token check.** `serve-http` remembers Core's answer for a token for 30 seconds (never past its
+  expiry), so a conversation doesn't wait for a token check before each call. Core still checks the
+  token on every request a tool makes.
+- **Where time goes.** `list_mcp_tool_calls` shows `coreMs`, Core's own time per call. Long gaps
+  between calls with small `coreMs` are the host and the model.
+
 ## Error Handling & Tenant Isolation
 
 - **Non-existent or cross-tenant members**: When looking up a member ID that does not exist or belongs to another organization, Core responds with HTTP 404. The adapter returns the same `"No member with this id in the configured organization."` either way, so it cannot be used to probe other organizations. Each tool names what a 404 means for it (member, voucher, batch).
-- **LLM-friendly messaging**: Rate limits and temporary failures advise the model not to loop or retry within the same turn.
+- **LLM-friendly messaging**: every refusal says what to do next: sign in again (401), tell the user (403, Owner-only reads), look the id up first (404), read again (409), fix the inputs (400). Rate limits and temporary failures advise the model not to loop or retry within the same turn.
 - **Diagnostics**: Operational events and errors are logged strictly to `stderr`, preserving `stdout` for clean JSON-RPC communication.
 
 ## Verification (octap-core repository)
 
 In a checkout of [octap-core](https://github.com/OctaPointees/octap-core), after `npm run build` from the repository root, run `npm run test:mcp:e2e`. This starts disposable PostgreSQL and Redis containers plus a local Core API, seeds two organizations and members plus a read-only API key for one organization, then connects an MCP client to the compiled stdio CLI. It checks all three tools with a valid key, generic 404 responses for cross-tenant reads, safe permission errors with an invalid key, and eager startup failure when `OCTAP_API_KEY` is missing. Docker is required; the disposable services are stopped when the script exits.
+
+`npm run eval:mcp` checks how a model uses the tools: it asks Claude scripted questions ("how many
+points has Alice earned since she joined?", an ambiguous name, a member name carrying instructions)
+against an in-memory server with fixed data, and fails a case that pages, reads the wrong member or
+follows injected text. It calls the Anthropic API (it costs money, so it is not part of `npm test`):
+install `@anthropic-ai/sdk` and sign in (`ANTHROPIC_API_KEY` or `ant auth login`) first.
+`EVAL_MODEL` picks the model (default `claude-opus-5-5`), `EVAL_CASE` one case.

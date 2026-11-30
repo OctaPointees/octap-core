@@ -7,6 +7,7 @@ import type { ConsoleAssistantController } from '../rest/console-assistant.contr
 import type { ConsoleAuditLogController } from '../rest/console-audit-log.controller.js';
 import type { ConsoleCampaignsController } from '../rest/console-campaigns.controller.js';
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
+import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
 import type { ConsoleLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
@@ -91,6 +92,9 @@ export type ConsoleEvidenceController_list_Query = Parameters<ConsoleEvidenceCon
 export type ConsoleEvidenceController_detail_Response = Awaited<ReturnType<ConsoleEvidenceController['detail']>>;
 export type ConsoleEvidenceController_verification_Response = Awaited<ReturnType<ConsoleEvidenceController['verification']>>;
 export type ConsoleEvidenceController_bundle_Response = Awaited<ReturnType<ConsoleEvidenceController['bundle']>>;
+export type ConsoleExportsController_createExportLink_Response = Awaited<ReturnType<ConsoleExportsController['createExportLink']>>;
+export type ConsoleExportsController_createExportLink_Body = Parameters<ConsoleExportsController['createExportLink']>[2];
+export type ConsoleExportsController_downloadExport_Query = Parameters<ConsoleExportsController['downloadExport']>[3];
 export type ConsoleIdentityController_login_Response = Awaited<ReturnType<ConsoleIdentityController['login']>>;
 export type ConsoleIdentityController_login_Body = Parameters<ConsoleIdentityController['login']>[0];
 export type ConsoleIdentityController_me_Response = Awaited<ReturnType<ConsoleIdentityController['me']>>;

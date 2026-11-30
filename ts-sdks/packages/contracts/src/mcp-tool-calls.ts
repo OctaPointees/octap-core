@@ -45,6 +45,11 @@ export interface McpToolCallEntry {
   /** That request's `X-Request-Id`, to match OctaP's own logs. */
   requestId: string | null;
   /**
+   * Core's own time on the call, summed over its requests, in ms. A slow conversation with small
+   * values here is the host and the model, not Core.
+   */
+  durationMs: number;
+  /**
    * Set by write tools only: what the call changed and how it was confirmed. Null on reads. The
    * change itself is in the audit log, under the same request id.
    */
