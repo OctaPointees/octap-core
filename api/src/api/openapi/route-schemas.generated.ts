@@ -5919,32 +5919,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
-  "Partial_Record_import_D_FPTU_Document_Fall25_OctaP_Core_oct_30_ts_sdks_packages_contracts_dist_notifications_with_resolution_mode_import_OpenItemKind_number": {
-    "type": "object",
-    "properties": {
-      "voucherApproval": {
-        "type": "number"
-      },
-      "voucherPublishFailed": {
-        "type": "number"
-      },
-      "licenseRenewal": {
-        "type": "number"
-      },
-      "paymentUnderpaid": {
-        "type": "number"
-      },
-      "organizationApplication": {
-        "type": "number"
-      },
-      "changeRequest": {
-        "type": "number"
-      },
-      "paymentTransfer": {
-        "type": "number"
-      }
-    }
-  },
   "PaymentTransferAction": {
     "description": "What a System Admin did to a transfer (OCT-330 part 3).",
     "enum": [
@@ -12119,13 +12093,40 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "number"
       },
       "byKind": {
-        "$ref": "#/components/schemas/Partial_Record_import_D_FPTU_Document_Fall25_OctaP_Core_oct_30_ts_sdks_packages_contracts_dist_notifications_with_resolution_mode_import_OpenItemKind_number"
+        "$ref": "#/components/schemas/OpenItemCountsByKind"
       }
     },
     "required": [
       "byKind",
       "total"
     ]
+  },
+  "OpenItemCountsByKind": {
+    "description": "How many open items of each kind; a kind with none is left out. Spelled out rather than\n`Partial<Record<OpenItemKind, number>>`, whose generated schema name would carry a file path.",
+    "type": "object",
+    "properties": {
+      "voucherApproval": {
+        "type": "number"
+      },
+      "voucherPublishFailed": {
+        "type": "number"
+      },
+      "licenseRenewal": {
+        "type": "number"
+      },
+      "paymentUnderpaid": {
+        "type": "number"
+      },
+      "organizationApplication": {
+        "type": "number"
+      },
+      "changeRequest": {
+        "type": "number"
+      },
+      "paymentTransfer": {
+        "type": "number"
+      }
+    }
   },
   "PlatformOpenItemGroup": {
     "description": "One organization's share of the platform's open items. `organizationId` null: no organization.",

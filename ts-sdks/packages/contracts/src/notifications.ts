@@ -23,7 +23,7 @@ export const NOTIFICATION_SEVERITIES: readonly NotificationSeverity[] = ['ACTION
  */
 export type NotificationAudience = 'OWNER' | 'MEMBER';
 
-/** What an open item is waiting for. */
+/** What an open item is waiting for. Add a kind to `OpenItemCountsByKind` too. */
 export type OpenItemKind =
   // Console
   | 'voucherApproval'
@@ -295,9 +295,23 @@ export type OpenItem =
       owedRefundVnd: number;
     };
 
+/**
+ * How many open items of each kind; a kind with none is left out. Spelled out rather than
+ * `Partial<Record<OpenItemKind, number>>`, whose generated schema name would carry a file path.
+ */
+export interface OpenItemCountsByKind {
+  voucherApproval?: number;
+  voucherPublishFailed?: number;
+  licenseRenewal?: number;
+  paymentUnderpaid?: number;
+  organizationApplication?: number;
+  changeRequest?: number;
+  paymentTransfer?: number;
+}
+
 export interface OpenItemCounts {
   total: number;
-  byKind: Partial<Record<OpenItemKind, number>>;
+  byKind: OpenItemCountsByKind;
 }
 
 /** `GET /v1/console/organizations/:id/notifications/summary`. */
