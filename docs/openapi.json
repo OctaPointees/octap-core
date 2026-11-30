@@ -18728,6 +18728,18 @@
         ],
         "type": "string"
       },
+      "ProgramSignalCode": {
+        "description": "What Core noticed, for an assistant to explain. Each comes with the numbers behind it.",
+        "enum": [
+          "BUDGET_LOW",
+          "EARN_DOWN",
+          "EARN_UP",
+          "MEMBERS_LAPSING",
+          "REVERSALS_HIGH",
+          "VOUCHERS_EXPIRING"
+        ],
+        "type": "string"
+      },
       "Record_string_unknown": {
         "type": "object"
       },
