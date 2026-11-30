@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 ### Changed
 
@@ -8,22 +8,6 @@
   customer token from `@octap/browser-sdk` 0.2's `getIdToken()`, no longer a Google id_token, and
   answers 401 for a token issued for another organization than your API key's.
 - `baseUrl` defaults to `https://api.octap.biz` instead of `http://localhost:3000`.
-
-### Added
-
-- Campaigns (OCT-340): `earnPoints({ ..., campaignId })` applies an Owner's time-boxed campaign
-  multiplier (up to 10x, from the issuance budget); a campaign that isn't `ACTIVE`, is outside its
-  dates or has no multiplier is a 422, never an earn at the base rate. `createVouchers(items,
-  { campaignId })` puts a batch's vouchers in a campaign. `VoucherDto.campaignId`, and
-  `credits.earned` webhooks carry `campaignId` when a campaign boosted the earn. Needs
-  `@octap/contracts` with the campaign types.
-- Transactions by date: `listOrganizationTransactions({ from, to })` and `listTransactions(memberId,
-  { from, to })` keep the transactions created from `from` (included) to `to` (excluded), ISO 8601
-  date-times with an offset or Z. Needs `@octap/contracts` with the `from`/`to` query fields.
-- `listCampaigns({ live })` and `getCampaign(id)` (`GET /v1/campaigns`, `read` scope): a POS lists
-  the campaigns that boost an earn right now, so the cashier can pick one.
-
-## 0.3.0
 
 ### Added
 
@@ -47,6 +31,22 @@
   `license.payment_needs_attention` (`LicensePaymentNeedsAttentionEventData`) when one couldn't
   (too little, expired, canceled or already paid). Types: `LicenseOrderDto`, `PaymentTransferStatus`,
   `PaymentUnmatchedReason`.
+- Campaigns (OCT-340): `earnPoints({ ..., campaignId })` applies an Owner's time-boxed campaign
+  multiplier (up to 10x, from the issuance budget); a campaign that isn't `ACTIVE`, is outside its
+  dates or has no multiplier is a 422, never an earn at the base rate. `createVouchers(items,
+  { campaignId })` puts a batch's vouchers in a campaign. `VoucherDto.campaignId`, and
+  `credits.earned` webhooks carry `campaignId` when a campaign boosted the earn. Needs
+  `@octap/contracts` with the campaign types.
+- Transactions by date: `listOrganizationTransactions({ from, to })` and `listTransactions(memberId,
+  { from, to })` keep the transactions created from `from` (included) to `to` (excluded), ISO 8601
+  date-times with an offset or Z. Needs `@octap/contracts` with the `from`/`to` query fields.
+- `listCampaigns({ live })` and `getCampaign(id)` (`GET /v1/campaigns`, `read` scope): a POS lists
+  the campaigns that boost an earn right now, so the cashier can pick one.
+
+## 0.3.0
+
+### Added
+
 - On-chain evidence reads (OCT-334): `listOrganizationTransactions(query)` (the organization's
   points history with each confirmed row's Sui digest, filtered by type, status or member),
   `getProgram()` (the program's on-chain policy compared with the rules OctaP applies) and
