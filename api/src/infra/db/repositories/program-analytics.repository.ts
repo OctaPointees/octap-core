@@ -112,7 +112,7 @@ const ofOrganization = (column: Parameters<typeof eq>[0], organizationId: Scope)
 /** The origin day buckets are aligned to, so every bucket starts at UTC midnight. */
 const UTC_MIDNIGHT = '2000-01-01T00:00:00Z';
 
-const CONFIRMED_IN_RANGE = (organizationId: Scope, range: AnalyticsRange) =>
+export const CONFIRMED_IN_RANGE = (organizationId: Scope, range: AnalyticsRange) =>
   and(
     ofOrganization(loyaltyTransactions.organizationId, organizationId),
     eq(loyaltyTransactions.status, 'CONFIRMED'),

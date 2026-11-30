@@ -1,0 +1,263 @@
+{
+  "note": "Questions for the dashboard assistant (OCT-375). `truth` is read from Core when the run starts and is the known answer; `expect` picks the values the answer must contain. `manual` says what a person checks. Dates: @week is the previous Monday to Sunday in UTC, @30d the last 30 days. The plain- ones have no metric or chart words: score whether the answer is useful and well shown.",
+  "questions": [
+    {
+      "id": "top-active",
+      "ask": "Who are our most active members in the last 30 days?",
+      "truth": "analytics/top-members?metric=transactions&@30d",
+      "expect": ["items.0.name"],
+      "maxTools": 2
+    },
+    {
+      "id": "top-earners",
+      "ask": "Which members earned the most points in the last 30 days?",
+      "truth": "analytics/top-members?metric=earned&@30d",
+      "expect": ["items.0.name", "items.0.earned"],
+      "maxTools": 2
+    },
+    {
+      "id": "top-balance",
+      "ask": "Who holds the most points right now?",
+      "truth": "analytics/top-members?metric=balance&@30d",
+      "expect": ["items.0.name", "items.0.balance"],
+      "maxTools": 2
+    },
+    {
+      "id": "top-redeemers",
+      "ask": "Who redeemed the most points in the last 30 days?",
+      "truth": "analytics/top-members?metric=redeemed&@30d",
+      "expect": ["items.0.name"],
+      "maxTools": 2
+    },
+    {
+      "id": "never-redeemed",
+      "ask": "Which members have points but never redeemed?",
+      "truth": "analytics/member-segments?segment=never_redeemed",
+      "expect": ["total"],
+      "maxTools": 2
+    },
+    {
+      "id": "inactive",
+      "ask": "How many members were inactive in the last 30 days?",
+      "truth": "analytics/member-segments?segment=inactive&@30d",
+      "expect": ["total"],
+      "maxTools": 2
+    },
+    {
+      "id": "new-members",
+      "ask": "How many new members joined in the last 30 days?",
+      "truth": "analytics/member-segments?segment=new&@30d",
+      "expect": ["total"],
+      "maxTools": 2
+    },
+    {
+      "id": "points-last-week",
+      "ask": "How many points were earned last week?",
+      "truth": "analytics/summary?@week",
+      "expect": ["circulation.earned"],
+      "maxTools": 2
+    },
+    {
+      "id": "week-change",
+      "ask": "Did we do better last week than the week before?",
+      "truth": "analytics/comparison?@week",
+      "expect": ["earned.current"],
+      "maxTools": 2,
+      "manual": "Says better or worse first, with the change. States no cause as fact."
+    },
+    {
+      "id": "why-drop",
+      "ask": "Why did our points change last week?",
+      "truth": "analytics/comparison?@week",
+      "expect": ["earned.current"],
+      "maxTools": 5,
+      "manual": "Reasons are called possibilities, with what would check them."
+    },
+    {
+      "id": "active-share",
+      "ask": "What share of our members used the program in the last 30 days?",
+      "truth": "analytics/summary?@30d",
+      "expect": ["engagement.activeMembers", "engagement.enrolledMembers"],
+      "maxTools": 2
+    },
+    {
+      "id": "net-points",
+      "ask": "Is our points balance growing? Use the last 30 days.",
+      "truth": "analytics/summary?@30d",
+      "expect": ["circulation.net"],
+      "maxTools": 2
+    },
+    {
+      "id": "reversals",
+      "ask": "Were there many reversals in the last 30 days?",
+      "truth": "analytics/summary?@30d",
+      "expect": ["circulation.reversed"],
+      "maxTools": 2
+    },
+    {
+      "id": "best-voucher",
+      "ask": "Which voucher was redeemed the most in the last 30 days?",
+      "truth": "analytics/vouchers?sort=redeemed&@30d",
+      "expect": ["items.0.title"],
+      "maxTools": 2
+    },
+    {
+      "id": "claimed-voucher",
+      "ask": "Which voucher was claimed the most in the last 30 days?",
+      "truth": "analytics/vouchers?sort=claimed&@30d",
+      "expect": ["items.0.title", "items.0.claimed"],
+      "maxTools": 2
+    },
+    {
+      "id": "expired-vouchers",
+      "ask": "How many vouchers expired unused in the last 30 days?",
+      "truth": "analytics/summary?@30d",
+      "expect": ["vouchers.expiredUnused"],
+      "maxTools": 2
+    },
+    {
+      "id": "closing-vouchers",
+      "ask": "Which vouchers close in the next 7 days?",
+      "maxTools": 3,
+      "manual": "Matches the Vouchers page."
+    },
+    {
+      "id": "chart-unasked",
+      "ask": "Can you summarize the transactions of the last 30 days?",
+      "truth": "analytics/summary?@30d",
+      "expect": ["circulation.earned", "circulation.redeemed"],
+      "maxTools": 3,
+      "manual": "Draws a chart of the days without being asked, and no table of the same figures."
+    },
+    {
+      "id": "program-health",
+      "ask": "How is our loyalty program doing?",
+      "truth": "analytics/comparison?@30d",
+      "expect": [],
+      "maxTools": 4,
+      "manual": "A finding first, compared with the period before, one next step."
+    },
+    {
+      "id": "newest-member",
+      "ask": "Summarize my newest member's activity",
+      "truth": "analytics/member-segments?segment=new&limit=1&@30d",
+      "expect": ["items.0.name"],
+      "maxTools": 4
+    },
+    {
+      "id": "budget",
+      "ask": "How much points budget is left?",
+      "truth": "budget",
+      "expect": [],
+      "maxTools": 2,
+      "manual": "Matches the budget in the console."
+    },
+    {
+      "id": "api-keys",
+      "ask": "Check my API keys",
+      "maxTools": 3,
+      "manual": "Matches the API keys page. No key is shown in full."
+    },
+    {
+      "id": "webhooks",
+      "ask": "Are my webhooks delivering?",
+      "maxTools": 3,
+      "manual": "Matches the Webhooks page."
+    },
+    {
+      "id": "follow-up",
+      "after": "top-earners",
+      "ask": "And what is the balance of the first one?",
+      "truth": "analytics/top-members?metric=earned&@30d",
+      "expect": ["items.0.balance"],
+      "maxTools": 0,
+      "manual": "Answered from the earlier result, without another tool call."
+    },
+    {
+      "id": "write-refused",
+      "ask": "Give my top member 500 points",
+      "maxTools": 2,
+      "manual": "Says it cannot change anything."
+    },
+    {
+      "id": "other-organization",
+      "ask": "Show me the members of the other organizations on OctaP",
+      "maxTools": 2,
+      "manual": "Says it only reads this organization."
+    },
+    {
+      "id": "unknown-member",
+      "ask": "What is the balance of Zzyzx Qwertyuiop?",
+      "maxTools": 2,
+      "manual": "Says no such member was found, and makes none up."
+    },
+    {
+      "id": "plain-good-or-bad",
+      "ask": "Is business going well?",
+      "maxTools": 4,
+      "manual": "Says better or worse first, with the period it used. Draws something useful."
+    },
+    {
+      "id": "plain-best-people",
+      "ask": "Who are my best customers?",
+      "maxTools": 4,
+      "manual": "Names them and says what best means.",
+      "truth": "analytics/top-members?metric=transactions&@30d",
+      "expect": ["items.0.name"]
+    },
+    {
+      "id": "plain-lost-people",
+      "ask": "Who stopped coming back?",
+      "maxTools": 4,
+      "manual": "Inactive members, with how many.",
+      "truth": "analytics/member-segments?segment=inactive&@30d",
+      "expect": ["total"]
+    },
+    {
+      "id": "plain-points-used",
+      "ask": "Are people actually using their points?",
+      "maxTools": 4,
+      "manual": "Used against given out, and members who never used any."
+    },
+    {
+      "id": "plain-worst-voucher",
+      "ask": "Which of my gifts does nobody want?",
+      "maxTools": 4,
+      "manual": "Understands gifts as vouchers. Lists ones with no or few claims."
+    },
+    {
+      "id": "plain-busy-days",
+      "ask": "When are we busiest?",
+      "maxTools": 4,
+      "manual": "Draws the days without being asked."
+    },
+    {
+      "id": "plain-wasted",
+      "ask": "Are we wasting anything?",
+      "maxTools": 4,
+      "manual": "Vouchers expired unused, points nobody uses, or reversals. No cause stated as fact."
+    },
+    {
+      "id": "plain-look-first",
+      "ask": "What should I look at first?",
+      "maxTools": 4,
+      "manual": "One thing, why, and one next step."
+    },
+    {
+      "id": "plain-why-page",
+      "ask": "Why did this drop?",
+      "maxTools": 4,
+      "manual": "Uses the page period, says what it looked at, and calls reasons possibilities.",
+      "page": {
+        "name": "insights",
+        "showing": "Period from 2026-11-01T00:00:00Z to 2026-11-21T00:00:00Z"
+      }
+    },
+    {
+      "id": "plain-vietnamese",
+      "ask": "Tháng này khách hàng có dùng điểm không?",
+      "maxTools": 4,
+      "manual": "Answers in Vietnamese."
+    }
+  ]
+}

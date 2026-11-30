@@ -31,6 +31,7 @@ import { PaymentTransfersRepository } from './repositories/payment-transfers.rep
 import { EvidenceRepository } from './repositories/evidence.repository.js';
 import { ProgramAnalyticsRepository } from './repositories/program-analytics.repository.js';
 import { ExportsRepository } from './repositories/exports.repository.js';
+import { MemberInsightsRepository } from './repositories/member-insights.repository.js';
 const repositories = [
   OrganizationsRepository,
   GovernanceRepository,
@@ -60,6 +61,7 @@ const repositories = [
   EvidenceRepository,
   ProgramAnalyticsRepository,
   ExportsRepository,
+  MemberInsightsRepository,
 ];
 
 @Module({

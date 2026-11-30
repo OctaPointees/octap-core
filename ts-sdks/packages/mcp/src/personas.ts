@@ -54,6 +54,9 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_member_summary',
   // A CSV download link; Core decides which datasets each persona may export.
   'export_csv',
+  // Which members (OCT-376).
+  'top_members',
+  'list_member_segment',
 ];
 
 export const OWNER_TOOLS: readonly ToolName[] = [

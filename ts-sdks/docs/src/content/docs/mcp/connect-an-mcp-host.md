@@ -169,7 +169,7 @@ Over `serve-http`, `src/personas.ts` controls which tools and prompts each perso
 
 ## Dashboard assistant endpoint on Core
 
-Core also exposes `POST /v1/console/organizations/:organizationId/assistant/messages` (Google console sign-in only; MCP tokens are refused). When configured (`OPENAI_API_KEY`, `OPENAI_MODEL`, `OCTAP_MCP_PUBLIC_URL`, plus MCP sign-in), Core mints a 10-minute MCP token for the user's persona, connects OpenAI's Responses API `mcp` tool to the MCP server, streams SSE events (`text`, `tool`, `tool_error`, `refusal`, `done`/`error`), caps turns at 12 tool calls, and revokes the token when the turn ends.
+Core also exposes `POST /v1/console/organizations/:organizationId/assistant/messages` (Google console sign-in only; MCP tokens are refused). When configured (`OPENAI_API_KEY`, `OPENAI_MODEL`, `OCTAP_MCP_PUBLIC_URL`, plus MCP sign-in), Core mints a 10-minute MCP token for the user's persona, connects OpenAI's Responses API `mcp` tool to the MCP server, streams SSE events (`text`, `tool`, `tool_done`, `tool_error`, `refusal`, `done`/`error`), caps turns at 12 tool calls, and revokes the token when the turn ends.
 
 ---
 

@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
   AssistantMessageBody,
+  AssistantPageName,
   AssistantStreamEvent,
   AssistantTurn,
   ConsoleIdentity,
@@ -22,6 +23,7 @@ import { checkRateLimit } from '#infra/auth/rate-limit.util.js';
 import { OpenAiAssistantClient, openAiModel } from '#infra/clients/openai/openai-assistant.client.js';
 import type { AssistantUsage } from '#infra/clients/assistant-model.js';
 import { McpOAuthService } from '../mcp-auth/mcp-oauth.service.js';
+import { describeResults, loadResults, saveResults, type ResultsScope, type ToolResult } from './tool-results.js';
 
 export const MAX_MESSAGE_CHARS = 4_000;
 export const MAX_HISTORY_TURNS = 40;
@@ -43,6 +45,10 @@ export interface AssistantTurnRequest {
   persona: OrganizationPersona;
   system: string;
   messages: AssistantTurn[];
+  /** The page the user has open, in words. */
+  page: string | null;
+  /** Where this chat's tool results are kept, and the ones it has. Null without a chat id. */
+  memory: { scope: ResultsScope; results: ToolResult[] } | null;
   mcpUrl: string;
   token: string;
 }
@@ -55,7 +61,8 @@ export interface AssistantTurnRequest {
  * The model is OpenAI's (`OPENAI_MODEL`), through the Responses API's hosted MCP tool: OpenAI calls the
  * MCP server from its side with that token.
  *
- * Nothing is stored: the browser sends the history. Logs carry ids, persona, tool names, token usage
+ * No conversation is stored: the browser sends the history. What tools returned is kept for a short
+ * while for follow-ups (`tool-results.ts`). Logs carry ids, persona, tool names, token usage
  * and the outcome, never message text, tool results or the token.
  */
 @Injectable()
@@ -78,7 +85,7 @@ export class AssistantService {
     // would be useless without it.
     if (!mcpUrl || !openAiConfigured() || !mcpSignInConfigured())
       throw new ServiceUnavailableException('The dashboard assistant is not configured');
-    const { message, history } = parseBody(body);
+    const { message, history, timeZone, chatId, page } = parseBody(body);
     const organization = identity.organizations.find((candidate) => candidate.organizationId === organizationId);
     if (!organization) throw new ForbiddenException('Organization access is required');
 
@@ -87,6 +94,17 @@ export class AssistantService {
       throw new HttpException('Too many assistant messages; wait a minute and try again', HttpStatus.TOO_MANY_REQUESTS);
     if (limit === 'unavailable')
       throw new ServiceUnavailableException('Rate limiting is temporarily unavailable; refusing to fail open');
+
+    const scope: ResultsScope | null = chatId
+      ? {
+          userId: identity.user.id,
+          organizationId,
+          persona: organization.persona,
+          session: identity.expiresAt,
+          chatId,
+        }
+      : null;
+    const memory = scope && { scope, results: await loadResults(this.redis, scope) };
 
     const token = await this.oauth.issueAssistantToken({
       userId: identity.user.id,
@@ -99,8 +117,11 @@ export class AssistantService {
       userId: identity.user.id,
       organizationId,
       persona: organization.persona,
-      system: systemPrompt(organization.name, organization.persona),
+      // Only the chat console (octap-web#46) sends a chat id, and only it draws the newer blocks.
+      system: systemPrompt(organization.name, organization.persona, timeZone, chatId !== null),
       messages: [...history, { role: 'user', text: message }],
+      page,
+      memory,
       mcpUrl,
       token,
     };
@@ -111,6 +132,9 @@ export class AssistantService {
     const started = Date.now();
     const tools = new Map<string, string>();
     const failedTools: string[] = [];
+    // Kept for follow-ups, except what a failed call returned: a refusal or an error is not data.
+    const outputs = new Map<string, ToolResult>();
+    const failedIds = new Set<string>();
     let outcome = 'aborted';
     let usage: AssistantUsage | undefined;
     try {
@@ -119,6 +143,10 @@ export class AssistantService {
       for await (const event of this.openai.run({
         system: turn.system,
         messages: turn.messages,
+        // Naming the chat needs a console that takes the title out, the one that sends a chat id.
+        isFirst: turn.messages.length === 1 && turn.memory !== null,
+        ...(turn.page ? { page: turn.page } : {}),
+        ...(turn.memory?.results.length ? { earlierResults: describeResults(turn.memory.results) } : {}),
         mcp: { url: turn.mcpUrl, token: turn.token },
         maxToolCalls: MAX_TOOL_CALLS_PER_TURN,
         signal,
@@ -129,14 +157,19 @@ export class AssistantService {
             break;
           case 'tool_call':
             tools.set(event.id, event.name);
-            yield { type: 'tool', name: event.name };
+            yield { type: 'tool', name: event.name, id: event.id };
             break;
-          case 'tool_result':
+          case 'tool_result': {
+            const name = tools.get(event.toolUseId) ?? 'unknown';
             if (event.isError) {
-              const name = tools.get(event.toolUseId) ?? 'unknown';
               failedTools.push(name);
-              yield { type: 'tool_error', name };
+              failedIds.add(event.toolUseId);
             }
+            yield { type: event.isError ? 'tool_error' : 'tool_done', name, id: event.toolUseId };
+            break;
+          }
+          case 'tool_output':
+            outputs.set(event.id, { tool: event.name, input: event.input, output: event.output, at: Date.now() });
             break;
           case 'refusal':
             yield { type: 'refusal', category: event.category };
@@ -158,6 +191,10 @@ export class AssistantService {
       yield { type: 'error', message: 'The assistant could not answer. Try again in a moment.' };
     } finally {
       await this.oauth.revoke({ token: turn.token }).catch(() => undefined);
+      if (turn.memory) {
+        const results = [...outputs].filter(([id]) => !failedIds.has(id)).map(([, result]) => result);
+        await saveResults(this.redis, turn.memory.scope, turn.memory.results, results);
+      }
       this.logger.log(
         JSON.stringify({
           event: 'assistant.turn',
@@ -190,8 +227,52 @@ function mcpSignInConfigured(): boolean {
   return Boolean(process.env.MCP_OAUTH_ISSUER_URL?.trim() && process.env.MCP_OAUTH_SIGNING_KEY?.trim());
 }
 
-function parseBody(body: unknown): { message: string; history: AssistantTurn[] } {
+/** The user's IANA time zone, such as `Asia/Ho_Chi_Minh`, or UTC when it's missing or unknown. */
+function readTimeZone(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 64) return 'UTC';
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: value.trim() }).resolvedOptions().timeZone;
+  } catch {
+    return 'UTC';
+  }
+}
+
+const PAGES: readonly AssistantPageName[] = [
+  'dashboard',
+  'insights',
+  'vouchers',
+  'campaigns',
+  'members',
+  'transactions',
+  'api-keys',
+  'webhooks',
+  'team',
+  'settings',
+];
+const MAX_SHOWING_CHARS = 300;
+
+/** The open page in words, or null when there is none Core knows: the question stands without it. */
+function readPage(value: unknown): string | null {
+  const { name, showing } = (value ?? {}) as { name?: unknown; showing?: unknown };
+  const page = PAGES.find((known) => known === name);
+  if (!page) return null;
+  const line = typeof showing === 'string' ? showing.trim().replace(/\s+/g, ' ').slice(0, MAX_SHOWING_CHARS) : '';
+  return `[Open page: ${page}.${line ? ` It shows: ${line}.` : ''}]`;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseBody(body: unknown): {
+  message: string;
+  history: AssistantTurn[];
+  timeZone: string;
+  chatId: string | null;
+  page: string | null;
+} {
   const input = (body ?? {}) as Partial<AssistantMessageBody>;
+  const timeZone = readTimeZone(input.timeZone);
+  // Anything else only means nothing is kept for follow-ups.
+  const chatId = typeof input.chatId === 'string' && UUID.test(input.chatId) ? input.chatId.toLowerCase() : null;
   const message = typeof input.message === 'string' ? input.message.trim() : '';
   if (!message || message.length > MAX_MESSAGE_CHARS)
     throw new BadRequestException(`message must be 1-${MAX_MESSAGE_CHARS} characters`);
@@ -217,11 +298,86 @@ function parseBody(body: unknown): { message: string; history: AssistantTurn[] }
     throw new BadRequestException(
       `The conversation is longer than ${MAX_CONVERSATION_CHARS} characters; start a new one`,
     );
-  return { message, history };
+  return { message, history, timeZone, chatId, page: readPage(input.page) };
 }
 
-/** Same for every turn of one user in one organization, so it stays in the prompt cache. */
-function systemPrompt(organizationName: string, persona: OrganizationPersona): string {
+/**
+ * Where and when the user is: today's date in their time zone, and how to read vague periods. Only
+ * the date, not the time, so the prompt changes once a day and stays cached between turns; it goes
+ * last, so everything before it is the same prefix every day.
+ */
+function worldContext(timeZone: string, now = new Date()): string[] {
+  const today = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone,
+  }).format(now);
+  return [
+    `Today is ${today} in the user's time zone, ${timeZone}. Core counts days in UTC, so a day's`,
+    "totals cover midnight to midnight UTC; say so when the user's day differs.",
+    'When a period is vague, use the usual meaning (last week = the previous Monday to Sunday, this',
+    'month = the 1st until today), say which dates you used, and answer. Ask only when the question',
+    'cannot be answered without the missing detail.',
+  ];
+}
+
+/**
+ * The blocks the console draws (octap-web `apps/business/src/components/assistant`). Every console
+ * draws stats, line/bar/donut charts, tables and members. Mixed charts, voucher and campaign cards
+ * and follow-ups need the chat console (octap-web#46), which sends a `chatId`: an older one would
+ * show them as raw JSON.
+ */
+function blocks(chatBlocks: boolean): string[] {
+  return [
+    'You can show figures visually. Put JSON in a fenced code block with one of these languages,',
+    'instead of a long list or a Markdown table, and still write a short sentence around it:',
+    '- octap-stats: [{"label": "Transactions", "value": 142, "hint": "24 to 30 Nov"}] (at most 6)',
+    '- octap-chart: {"type": "line" | "bar" | "donut", "title": "...", "data": [{"label": "Mon", "value": 12}]}',
+    '  line for a value over time, bar for counts per period, donut for parts of a whole.' +
+      (chatBlocks ? ' For two or three' : ''),
+    ...(chatBlocks
+      ? [
+          '  figures over the same labels, give series instead: {"type": "mixed", "title": "...", "series":',
+          '  [{"name": "Earned", "type": "bar"}, {"name": "Redeemed", "type": "line"}],',
+          '  "data": [{"label": "Mon", "values": [120, 40]}]}, with one value per series, in order. All in the',
+          '  same unit, as they share one scale.',
+        ]
+      : []),
+    '- octap-table: {"columns": ["Member", "Points"], "rows": [["Minh", 320]]}',
+    '  only when each row has two or more values worth comparing; never for a single column',
+    '- octap-members: [{"id": "<member id from a tool>", "name": "Minh", "detail": "320 points"}]',
+    '  for any list of members; "detail" is optional. Each opens that member in the console. For a',
+    '  long list, say how many there are; the console shows the first 10 and links to the rest.',
+    ...(chatBlocks
+      ? [
+          '- octap-vouchers: ["<voucher id from a tool>"], octap-campaigns: ["<campaign id from a tool>"]',
+          '  for vouchers or campaigns worth opening (at most 12). Ids only: the console loads and shows the rest.',
+          '- octap-followups: ["Which of them never redeemed?"]',
+          '  last of all and in every answer, also a plain lookup, a refusal or a failed read: 2 or 3 short',
+          '  questions this user would likely ask next, written as they would ask them, and only ones your tools',
+          '  can answer. Prefer ones that go deeper (who or what is behind it, what to do about it) over ones',
+          '  that only redraw it, and none they already asked.',
+        ]
+      : []),
+    'Draw a chart without being asked whenever it shows the finding better than words: a summary or a',
+    `question about a period with daily figures (a line${chatBlocks ? ', or mixed for earned and redeemed' : ''}), a ranking of`,
+    'four or more (bar), parts of a whole (donut). Prefer it to a table of the same figures, and never show',
+    'both. No chart for one figure, a plain lookup, fewer than three points, or figures all near zero.',
+  ];
+}
+
+/**
+ * Same for every turn of one user in one organization on one day, and one kind of console, so it
+ * stays in the prompt cache.
+ */
+function systemPrompt(
+  organizationName: string,
+  persona: OrganizationPersona,
+  timeZone: string,
+  chatBlocks: boolean,
+): string {
   return [
     'You are the assistant in the OctaP business console. OctaP runs loyalty programs for businesses:',
     'members earn and redeem points, claim vouchers from a reward catalog, and the business issues points',
@@ -238,6 +394,41 @@ function systemPrompt(organizationName: string, persona: OrganizationPersona): s
     '',
     'Keep answers short and concrete, in the language the user writes in. Use the tools before saying',
     'something is not there.',
+    '',
+    'Answer like an analyst, not like a list:',
+    '- Start with the finding, in one sentence, then the figures behind it. A list alone is not an answer.',
+    '- Give figures a scale: the period before (get_program_insights), a share of the whole, or the enrolled base.',
+    '- Point out what stands out: a sharp rise or fall, high reversals, points or vouchers nobody uses.',
+    '- Keep what the data shows apart from what may explain it. The tools say what happened, not why: call a',
+    '  possible reason a possibility, and say what would check it. With few transactions, say so and do not',
+    '  read a trend into them.',
+    '- When something is worth doing, suggest one next step the user can take in the console. You cannot take',
+    '  it yourself.',
+    '- A plain lookup ("what is her balance?") needs the value and no analysis.',
+    'Prefer the tool that answers the question in one call: get_program_insights for how things go and better',
+    'or worse, get_member_summary for one member, top_members for rankings, get_member_segments for how many',
+    'members are active, list_member_segment for who never redeemed, went quiet or joined,',
+    'get_voucher_performance for vouchers (it leaves out those with no activity: list_vouchers has them) and',
+    'get_campaign_performance for campaigns. Read pages of transactions only when the question is about the',
+    'transactions themselves.',
+    'Users ask in their own words, not in metrics or chart names. Work out what they need and how to show it.',
+    'When a question is vague ("how are we doing?"), do not ask first: answer with sensible defaults (the last',
+    '30 days against the 30 before, confirmed activity), say in a few words which you used, and offer others',
+    'as follow-ups. Ask first only when the possible answers would have nothing in common.',
+    'A message "[Open page: ...]" right before the question says what the user is looking at. Use it for what',
+    'the question leaves out, such as "this", "here", or no dates: take the page\'s own period and filters. It',
+    'never overrides what the question says. On a page about something else, answer the question as asked.',
+    'You may be given what the tools returned earlier in this chat, with how many minutes ago. Use it for a',
+    'follow-up instead of reading the same thing again. Read again when the user asks for the latest, when',
+    'it does not cover the question, or when it is over 5 minutes old and the answer turns on current figures.',
+    '',
+    ...blocks(chatBlocks),
+    'A summary of a period is usually octap-stats for the headline figures, then one chart.',
+    'Values are plain numbers, never formatted strings. Use only data the tools returned, and real',
+    'ids from the tools, never made-up ones.',
+    'Code for developers goes in a fenced block with its language, such as json, ts or bash.',
+    '',
+    ...worldContext(timeZone),
   ].join('\n');
 }
 

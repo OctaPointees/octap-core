@@ -8,6 +8,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "AssistantPageName": {
+    "description": "The console pages a question can be asked beside.",
+    "enum": [
+      "api-keys",
+      "campaigns",
+      "dashboard",
+      "insights",
+      "members",
+      "settings",
+      "team",
+      "transactions",
+      "vouchers",
+      "webhooks"
+    ],
+    "type": "string"
+  },
   "AuditActorType": {
     "description": "A console user, an API key, or OctaP itself (a worker, the chain indexer).",
     "enum": [
@@ -186,6 +202,71 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "to",
       "transactions",
       "vouchers"
+    ]
+  },
+  "ConsoleAnalyticsController_memberSegment_Query": {
+    "type": "object",
+    "properties": {
+      "segment": {
+        "$ref": "#/components/schemas/MemberSegment"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "page": {
+        "description": "From 1.",
+        "type": "string"
+      },
+      "limit": {
+        "description": "1-50, default 20.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "segment"
+    ]
+  },
+  "ConsoleAnalyticsController_memberSegment_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "segment": {
+        "$ref": "#/components/schemas/MemberSegment"
+      },
+      "items": {
+        "description": "Largest balance first, except `new`: the newest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/InsightMember"
+        }
+      },
+      "page": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "total": {
+        "description": "Everyone in the segment, not only this page.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "from",
+      "items",
+      "limit",
+      "page",
+      "segment",
+      "to",
+      "total"
     ]
   },
   "ConsoleAnalyticsController_members_Query": {
@@ -408,6 +489,58 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "vouchers"
     ]
   },
+  "ConsoleAnalyticsController_topMembers_Query": {
+    "type": "object",
+    "properties": {
+      "metric": {
+        "description": "Defaults to `transactions`.",
+        "enum": [
+          "balance",
+          "earned",
+          "redeemed",
+          "transactions"
+        ],
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "limit": {
+        "description": "1-50, default 10.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleAnalyticsController_topMembers_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "metric": {
+        "$ref": "#/components/schemas/TopMembersMetric"
+      },
+      "items": {
+        "description": "Highest first. Members with none of the metric are left out.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TopMember"
+        }
+      }
+    },
+    "required": [
+      "from",
+      "items",
+      "metric",
+      "to"
+    ]
+  },
   "ConsoleAnalyticsController_vouchers_Query": {
     "type": "object",
     "properties": {
@@ -579,6 +712,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "items": {
           "$ref": "#/components/schemas/AssistantTurn"
         }
+      },
+      "timeZone": {
+        "description": "The user's IANA time zone, such as `Asia/Ho_Chi_Minh`, for \"today\" and \"last week\". UTC without it.",
+        "type": "string"
+      },
+      "chatId": {
+        "description": "The browser's id for this chat (a UUID). With it, Core keeps what the tools returned for a short\nwhile, so a follow-up need not read it again. It names the chat only among this user's own.",
+        "type": "string"
+      },
+      "page": {
+        "description": "The page the user has open, for what their question leaves out, such as its period.",
+        "$ref": "#/components/schemas/AssistantPage"
       }
     },
     "required": [
@@ -5342,6 +5487,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "MemberSegment": {
+    "description": "- `never_redeemed`: holds points now and never had a confirmed redemption, ever.\n- `inactive`: enrolled before the window and neither earned nor redeemed in it.\n- `new`: enrolled in the window.",
+    "enum": [
+      "inactive",
+      "never_redeemed",
+      "new"
+    ],
+    "type": "string"
+  },
   "MembersController_detail_Response": {
     "type": "object",
     "properties": {
@@ -8822,6 +8976,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "TopMembersMetric": {
+    "description": "- `earned`, `redeemed`: points in the window.\n- `transactions`: how many earns and redemptions in the window, the most active first.\n- `balance`: points held now; the window does not change it.",
+    "enum": [
+      "balance",
+      "earned",
+      "redeemed",
+      "transactions"
+    ],
+    "type": "string"
+  },
   "VoucherApprovalStatus": {
     "enum": [
       "APPROVED",
@@ -9673,6 +9837,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status",
       "title",
       "voucherId"
+    ]
+  },
+  "AssistantPage": {
+    "description": "The page the user has open, for what their question leaves out, such as its period.",
+    "type": "object",
+    "properties": {
+      "name": {
+        "$ref": "#/components/schemas/AssistantPageName"
+      },
+      "showing": {
+        "description": "What it shows, such as its period or filters, in one line. At most 300 characters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
     ]
   },
   "AssistantTurn": {
@@ -11183,6 +11363,99 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "tool",
       "user",
       "write"
+    ]
+  },
+  "InsightMember": {
+    "description": "A member as a ranking or a segment lists it. No contact details: those are on the member's own page.",
+    "type": "object",
+    "properties": {
+      "memberId": {
+        "type": "string"
+      },
+      "name": {
+        "description": "The customer's display name, when they have one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "externalMemberId": {
+        "description": "The merchant's own id for this member, when it has one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "balance": {
+        "description": "Confirmed points they can spend now, whatever the window.",
+        "type": "number"
+      },
+      "joinedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "balance",
+      "externalMemberId",
+      "joinedAt",
+      "memberId",
+      "name",
+      "status"
+    ]
+  },
+  "TopMember": {
+    "type": "object",
+    "properties": {
+      "earned": {
+        "type": "number"
+      },
+      "redeemed": {
+        "type": "number"
+      },
+      "transactions": {
+        "type": "number"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "name": {
+        "description": "The customer's display name, when they have one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "externalMemberId": {
+        "description": "The merchant's own id for this member, when it has one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "balance": {
+        "description": "Confirmed points they can spend now, whatever the window.",
+        "type": "number"
+      },
+      "joinedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "balance",
+      "earned",
+      "externalMemberId",
+      "joinedAt",
+      "memberId",
+      "name",
+      "redeemed",
+      "status",
+      "transactions"
     ]
   },
   "ProgramTerms": {

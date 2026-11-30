@@ -32,6 +32,17 @@ const LOG = {
   errorBody: { secretish: 'never shown' },
 };
 
+const MEMBER = {
+  memberId: 'member-1',
+  name: 'Lan',
+  externalMemberId: null,
+  status: 'ACTIVE',
+  balance: 320,
+  joinedAt: '2026-10-01T00:00:00.000Z',
+  // Left out by the tools: contact details, should Core ever send them.
+  email: 'lan@example.com',
+};
+
 function fakeCore(overrides: Partial<InsightReads> = {}) {
   const reads = {
     consoleTransactions: vi.fn(async () => ({
@@ -56,6 +67,21 @@ function fakeCore(overrides: Partial<InsightReads> = {}) {
       engagement: { activeMembers: 40, enrolledMembers: 120 },
       vouchers: { claimed: 30, redeemed: 18, expiredUnused: 2 },
       dailyTrend: [{ start: '2026-11-26T00:00:00.000Z', earned: 700, redeemed: 100 }],
+    })),
+    topMembers: vi.fn(async () => ({
+      from: 'a',
+      to: 'b',
+      metric: 'transactions',
+      items: [{ ...MEMBER, earned: 70, redeemed: 5, transactions: 3 }],
+    })),
+    memberSegment: vi.fn(async () => ({
+      from: 'a',
+      to: 'b',
+      segment: 'never_redeemed',
+      items: [MEMBER],
+      page: 1,
+      limit: 20,
+      total: 41,
     })),
     searchRequestLogs: vi.fn(async () => ({ items: [LOG], page: 1, limit: 20, total: 1 })),
     getRequestLog: vi.fn(async () => LOG),
@@ -107,7 +133,10 @@ describe('MCP insight tools (OCT-314 part 2)', () => {
   it("lists the organization's transactions with whitelisted fields, passing the filters on", async () => {
     const { client, reads } = fakeCore();
     const mcp = await connect(client);
-    const answer = await mcp.callTool({ name: 'list_transactions', arguments: { type: 'REDEEM', status: 'PENDING' } });
+    const answer = await mcp.callTool({
+      name: 'list_transactions',
+      arguments: { type: 'REDEEM', status: 'PENDING', from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z' },
+    });
     expect(answer.structuredContent).toEqual({
       transactions: [
         {
@@ -126,7 +155,13 @@ describe('MCP insight tools (OCT-314 part 2)', () => {
       nextCursor: 'next',
     });
     expect(reads.consoleTransactions).toHaveBeenCalledWith(
-      { type: 'REDEEM', status: 'PENDING', limit: 20 },
+      {
+        type: 'REDEEM',
+        status: 'PENDING',
+        from: '2026-11-01T00:00:00Z',
+        to: '2026-12-01T00:00:00Z',
+        limit: 20,
+      },
       expect.anything(),
     );
   });
@@ -145,6 +180,32 @@ describe('MCP insight tools (OCT-314 part 2)', () => {
     });
     expect(JSON.stringify(answer.structuredContent)).not.toContain('extra');
     expect(reads.getProgramAnalytics).toHaveBeenCalledWith({ from: '2026-11-20T00:00:00+07:00' }, expect.anything());
+  });
+
+  it('answers rankings and segments in one call, without contact details (OCT-376)', async () => {
+    const { client, reads } = fakeCore();
+    const mcp = await connect(client);
+    const top = await mcp.callTool({ name: 'top_members', arguments: { from: '2026-11-01T00:00:00Z' } });
+    expect(top.structuredContent).toMatchObject({
+      members: [{ memberId: 'member-1', name: 'Lan', transactions: 3, balance: 320 }],
+    });
+    expect(reads.topMembers).toHaveBeenCalledWith(
+      { metric: 'transactions', from: '2026-11-01T00:00:00Z', limit: 10 },
+      expect.anything(),
+    );
+    const segment = await mcp.callTool({
+      name: 'list_member_segment',
+      arguments: { segment: 'never_redeemed', page: 2 },
+    });
+    expect(segment.structuredContent).toMatchObject({ total: 41, members: [{ memberId: 'member-1' }] });
+    expect(reads.memberSegment).toHaveBeenCalledWith(
+      { segment: 'never_redeemed', page: 2, limit: 20 },
+      expect.anything(),
+    );
+    for (const answer of [top, segment]) expect(JSON.stringify(answer.content)).not.toContain('lan@example.com');
+
+    const bad = await mcp.callTool({ name: 'list_member_segment', arguments: { segment: 'vip' } });
+    expect(bad.isError).toBe(true);
   });
 
   it('searches and reads API calls without their error body, naming the key by name and prefix', async () => {

@@ -35,9 +35,11 @@ import type {
   McpConnectionListQuery,
   McpToolCallQuery,
   EvidencePeriodQuery,
+  MemberSegmentQuery,
   ProgramAnalyticsQuery,
   ExportQuery,
   ExportLinkInput,
+  TopMembersQuery,
   VoucherPerformanceQuery,
 } from '@octap/contracts';
 
@@ -82,6 +84,8 @@ export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
 export type ExportQueryDto = Wire<ExportQuery>;
 export type ExportLinkBodyDto = Wire<ExportLinkInput>;
+export type TopMembersQueryDto = Wire<TopMembersQuery>;
+export type MemberSegmentQueryDto = Wire<MemberSegmentQuery>;
 export type VoucherPerformanceQueryDto = Wire<VoucherPerformanceQuery>;
 export type PlatformOrganizationAnalyticsQueryDto = Wire<PlatformOrganizationAnalyticsQuery>;
 export type PlatformRequestLogFiltersQueryDto = Wire<PlatformRequestLogFilters>;

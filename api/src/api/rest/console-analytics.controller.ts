@@ -2,16 +2,24 @@ import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req, UseGuards } 
 import type {
   CampaignPerformanceList,
   MemberActivitySummary,
+  MemberSegmentPage,
   MemberSegments,
   ProgramAnalyticsSummary,
   ProgramInsights,
+  TopMembers,
   VoucherPerformanceList,
 } from '@octap/contracts';
+import { MemberInsightsService } from '#domain/analytics/member-insights.service.js';
 import { ProgramAnalyticsService } from '#domain/analytics/program-analytics.service.js';
 import { ProgramInsightsService } from '#domain/analytics/program-insights.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
-import type { ProgramAnalyticsQueryDto, VoucherPerformanceQueryDto } from '../dto/console.dto.js';
+import type {
+  MemberSegmentQueryDto,
+  ProgramAnalyticsQueryDto,
+  TopMembersQueryDto,
+  VoucherPerformanceQueryDto,
+} from '../dto/console.dto.js';
 
 /**
  * How the organization's points and vouchers actually moved, for its Owner and Business
@@ -25,6 +33,7 @@ export class ConsoleAnalyticsController {
   constructor(
     private readonly analytics: ProgramAnalyticsService,
     private readonly insights: ProgramInsightsService,
+    private readonly memberInsights: MemberInsightsService,
   ) {}
 
   @Get('summary')
@@ -71,6 +80,28 @@ export class ConsoleAnalyticsController {
     @Query() query: ProgramAnalyticsQueryDto,
   ): Promise<ProgramInsights> {
     return this.insights.insights(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  /** The members who earned, redeemed or used the program the most, or hold the most points (OCT-376). */
+  @Get('top-members')
+  @Header('Cache-Control', 'no-store')
+  topMembers(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: TopMembersQueryDto,
+  ): Promise<TopMembers> {
+    return this.memberInsights.topMembers(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  /** A group of members with something in common, such as points they never used (OCT-376). */
+  @Get('member-segments')
+  @Header('Cache-Control', 'no-store')
+  memberSegment(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: MemberSegmentQueryDto,
+  ): Promise<MemberSegmentPage> {
+    return this.memberInsights.segment(req.consoleIdentity.user.id, orgId, { ...query });
   }
 
   /** One member's points, transactions and vouchers in the window, and their first and last activity. */

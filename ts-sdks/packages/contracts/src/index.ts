@@ -19,4 +19,5 @@ export * from './audit.js';
 export * from './evidence.js';
 export * from './analytics.js';
 export * from './exports.js';
+export * from './member-insights.js';
 export * from './platform-observability.js';

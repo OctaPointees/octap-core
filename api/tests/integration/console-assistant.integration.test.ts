@@ -123,7 +123,8 @@ describe('Dashboard assistant route (OCT-308)', () => {
     const res = await ask('owner', orgA).expect(200);
     expect(res.headers['content-type']).toContain('text/event-stream');
     expect(events(res.body as string)).toEqual([
-      { type: 'tool', name: 'get_member' },
+      { type: 'tool', name: 'get_member', id: 't1' },
+      { type: 'tool_done', name: 'get_member', id: 't1' },
       { type: 'text', text: 'Lan has 42 points.' },
       { type: 'done', reason: 'complete' },
     ]);
@@ -164,6 +165,7 @@ describe('Dashboard assistant route (OCT-308)', () => {
     expect(events((await ask('owner', orgA).expect(200)).body as string)).toContainEqual({
       type: 'tool_error',
       name: 'find_member',
+      id: 't1',
     });
   });
 

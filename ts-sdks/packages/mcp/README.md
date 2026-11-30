@@ -172,7 +172,7 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `list_webhook_endpoints` | Where events are sent (URLs without their query string) and whether each is enabled |
 | `list_webhook_deliveries` | Recent deliveries by status or endpoint, with attempts and the last HTTP status and error |
 | `list_staff`, `list_invitations` | Who can sign in to the console, and pending invitations |
-| `list_transactions` | The whole organization's points transactions, filtered by type, status or member, paged |
+| `list_transactions` | The whole organization's points transactions, filtered by type, status, member or dates, paged |
 | `get_program_analytics` | Points earned, redeemed and reversed, active vs enrolled members, voucher claims and redemptions, daily trend |
 | `search_request_logs`, `get_request_log` | The integration's API calls by time, status or route, and one call by its request id (error code and message, the key's name and prefix; never the full error body) |
 | `get_api_errors` | Failing calls grouped by route, status and error, most frequent first |
@@ -183,6 +183,7 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `get_member_segments` | Members active (30 days), lapsing (to 90 days), dormant or never transacted |
 | `get_member_summary` | One member's confirmed totals in a period and since they joined, and their first and last activity, in one call: no paging through transactions to add up |
 | `export_csv` | A download link for a CSV file (transactions, vouchers, program report; members and the audit log for Owners), valid once for 5 minutes. The file goes to the user, never into the conversation |
+| `top_members`, `list_member_segment` | Members with the most points or transactions; members who never redeemed, inactive ones and new ones |
 | `get_audit_log`, `list_mcp_tool_calls` | Owner only: who did what, and what AI assistants did (tool, outcome, what a confirmed change changed) |
 
 ### Write tools (`serve-http`, only when the user allows changes)
