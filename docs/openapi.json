@@ -8093,11 +8093,54 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "campaignId",
+            "in": "query",
+            "required": false,
+            "description": "Only this campaign's vouchers.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1–100, default 50.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAnalyticsController_vouchers_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -8136,11 +8179,36 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAnalyticsController_campaigns_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -8179,11 +8247,36 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAnalyticsController_programInsights_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -8230,11 +8323,36 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAnalyticsController_memberActivity_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -8277,7 +8395,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAnalyticsController_members_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -11604,6 +11729,307 @@
           "$ref": "#/components/schemas/CampaignDto"
         }
       },
+      "ConsoleAnalyticsController_campaigns_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+            "type": "string"
+          },
+          "to": {
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAnalyticsController_campaigns_Response": {
+        "description": "Campaigns whose dates overlap the window, newest start first.",
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignPerformanceRow"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "items",
+          "to"
+        ]
+      },
+      "ConsoleAnalyticsController_memberActivity_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+            "type": "string"
+          },
+          "to": {
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAnalyticsController_memberActivity_Response": {
+        "description": "`GET /v1/console/organizations/{organizationId}/analytics/members/{memberId}`: one member's activity\nin the window (default 30 days) and over all time, in one read, so nobody pages through their\ntransactions to add them up. CONFIRMED transactions only, counted as the program summary counts: a\nPENDING earn shows in their transaction list but not here until the chain confirms it.",
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "points": {
+            "$ref": "#/components/schemas/ProgramCirculation",
+            "description": "In the window."
+          },
+          "lifetime": {
+            "$ref": "#/components/schemas/ProgramCirculation",
+            "description": "The same over all time, since they joined."
+          },
+          "transactions": {
+            "description": "CONFIRMED earns and redemptions in the window.",
+            "type": "object",
+            "properties": {
+              "earns": {
+                "type": "number"
+              },
+              "redemptions": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "earns",
+              "redemptions"
+            ]
+          },
+          "firstActivityAt": {
+            "description": "Over all time: their first and last CONFIRMED earn or redemption; null if none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastActivityAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vouchers": {
+            "description": "Unused vouchers they hold now, and vouchers they used in the window.",
+            "type": "object",
+            "properties": {
+              "held": {
+                "type": "number"
+              },
+              "usedInWindow": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "held",
+              "usedInWindow"
+            ]
+          }
+        },
+        "required": [
+          "firstActivityAt",
+          "from",
+          "lastActivityAt",
+          "lifetime",
+          "memberId",
+          "points",
+          "to",
+          "transactions",
+          "vouchers"
+        ]
+      },
+      "ConsoleAnalyticsController_members_Query": {
+        "type": "object"
+      },
+      "ConsoleAnalyticsController_members_Response": {
+        "$ref": "#/components/schemas/MemberSegments",
+        "description": "`GET /v1/console/organizations/{organizationId}/analytics/members`: where the organization's members\nare now, by their last CONFIRMED earn or redemption. Every enrolled member is in exactly one segment."
+      },
+      "ConsoleAnalyticsController_programInsights_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+            "type": "string"
+          },
+          "to": {
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAnalyticsController_programInsights_Response": {
+        "description": "`GET /v1/console/organizations/{organizationId}/analytics/insights`: one answer to \"how are we\ndoing?\", for the console and the MCP assistant. The window (default 30 days) against the window of\nthe same length right before it, plus where things are heading.",
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "previous": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "circulation": {
+            "type": "object",
+            "properties": {
+              "current": {
+                "$ref": "#/components/schemas/ProgramCirculation"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/ProgramCirculation"
+              }
+            },
+            "required": [
+              "current",
+              "previous"
+            ]
+          },
+          "activeMembers": {
+            "type": "object",
+            "properties": {
+              "current": {
+                "type": "number"
+              },
+              "previous": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "current",
+              "previous"
+            ]
+          },
+          "vouchers": {
+            "type": "object",
+            "properties": {
+              "current": {
+                "$ref": "#/components/schemas/VoucherPerformance"
+              },
+              "previous": {
+                "$ref": "#/components/schemas/VoucherPerformance"
+              }
+            },
+            "required": [
+              "current",
+              "previous"
+            ]
+          },
+          "budget": {
+            "description": "Null when the chain can't be read right now; the rest still answers.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "remaining": {
+                    "type": "number"
+                  },
+                  "capacity": {
+                    "type": "number"
+                  },
+                  "earnedPerDay": {
+                    "description": "Points earned per day in the window, on average.",
+                    "type": "number"
+                  },
+                  "daysLeft": {
+                    "description": "`remaining / earnedPerDay`, rounded down; null when nothing was earned.",
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  }
+                },
+                "required": [
+                  "capacity",
+                  "daysLeft",
+                  "earnedPerDay",
+                  "remaining"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expiringSoon": {
+            "description": "Claimed, unused vouchers whose deadline falls in the next `days` days.",
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "number"
+              },
+              "vouchers": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "days",
+              "vouchers"
+            ]
+          },
+          "segments": {
+            "$ref": "#/components/schemas/MemberSegments"
+          },
+          "topVouchers": {
+            "description": "The three most claimed vouchers in the window.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoucherPerformanceRow"
+            }
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProgramSignal"
+            }
+          }
+        },
+        "required": [
+          "activeMembers",
+          "budget",
+          "circulation",
+          "expiringSoon",
+          "from",
+          "previous",
+          "segments",
+          "signals",
+          "to",
+          "topVouchers",
+          "vouchers"
+        ]
+      },
       "ConsoleAnalyticsController_summary_Query": {
         "type": "object",
         "properties": {
@@ -11649,6 +12075,50 @@
           "from",
           "to",
           "vouchers"
+        ]
+      },
+      "ConsoleAnalyticsController_vouchers_Query": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "description": "Only this campaign's vouchers.",
+            "type": "string"
+          },
+          "limit": {
+            "description": "1–100, default 50.",
+            "type": "number"
+          },
+          "from": {
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before `to`; at most 366 days before it.",
+            "type": "string"
+          },
+          "to": {
+            "description": "ISO 8601 date-time with an offset or Z. Defaults to now.",
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAnalyticsController_vouchers_Response": {
+        "description": "Vouchers with any activity in the window, most claimed first.",
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoucherPerformanceRow"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "items",
+          "to"
         ]
       },
       "ConsoleApiCredentialsController_issue_Body": {
@@ -19279,6 +19749,18 @@
           "transferType"
         ]
       },
+      "ProgramSignalCode": {
+        "description": "What Core noticed, for an assistant to explain. Each comes with the numbers behind it.",
+        "enum": [
+          "BUDGET_LOW",
+          "EARN_DOWN",
+          "EARN_UP",
+          "MEMBERS_LAPSING",
+          "REVERSALS_HIGH",
+          "VOUCHERS_EXPIRING"
+        ],
+        "type": "string"
+      },
       "Record_string_unknown": {
         "type": "object"
       },
@@ -20518,6 +21000,98 @@
           "webhookDeliveries"
         ]
       },
+      "CampaignPerformanceRow": {
+        "description": "`GET /v1/console/organizations/{organizationId}/analytics/campaigns`: what each campaign running\nduring the window did in it.",
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string"
+          },
+          "boostedEarns": {
+            "description": "CONFIRMED earns its multiplier boosted, in the window.",
+            "type": "number"
+          },
+          "boostedPoints": {
+            "description": "Points those earns credited, boost included.",
+            "type": "number"
+          },
+          "vouchersClaimed": {
+            "description": "Its vouchers claimed in the window.",
+            "type": "number"
+          },
+          "vouchersRedeemed": {
+            "description": "Its vouchers used in the window.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "boostedEarns",
+          "boostedPoints",
+          "campaignId",
+          "endsAt",
+          "name",
+          "startsAt",
+          "status",
+          "vouchersClaimed",
+          "vouchersRedeemed"
+        ]
+      },
+      "MemberSegments": {
+        "description": "`GET /v1/console/organizations/{organizationId}/analytics/members`: where the organization's members\nare now, by their last CONFIRMED earn or redemption. Every enrolled member is in exactly one segment.",
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string"
+          },
+          "active": {
+            "description": "Last earn or redemption within `activeDays` (30) days.",
+            "type": "number"
+          },
+          "lapsing": {
+            "description": "Last one between `activeDays` and `dormantDays` (90) days ago: worth a nudge.",
+            "type": "number"
+          },
+          "dormant": {
+            "description": "Last one more than `dormantDays` days ago.",
+            "type": "number"
+          },
+          "neverTransacted": {
+            "description": "Enrolled, never earned or redeemed.",
+            "type": "number"
+          },
+          "enrolled": {
+            "type": "number"
+          },
+          "activeDays": {
+            "type": "number"
+          },
+          "dormantDays": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "active",
+          "activeDays",
+          "asOf",
+          "dormant",
+          "dormantDays",
+          "enrolled",
+          "lapsing",
+          "neverTransacted"
+        ]
+      },
       "ProgramAnalyticsDay": {
         "description": "One day's earn/redeem totals — the trend behind `circulation`, for a chart.",
         "type": "object",
@@ -20585,6 +21159,22 @@
           "enrolledMembers"
         ]
       },
+      "ProgramSignal": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ProgramSignalCode"
+          },
+          "value": {
+            "description": "The figure behind it: a percentage change, days left, a count or a share.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "value"
+        ]
+      },
       "VoucherPerformance": {
         "description": "Whether issued vouchers get used, not just claimed and forgotten.",
         "type": "object",
@@ -20606,6 +21196,51 @@
           "claimed",
           "expiredUnused",
           "redeemed"
+        ]
+      },
+      "VoucherPerformanceRow": {
+        "type": "object",
+        "properties": {
+          "voucherId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "campaignId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "claimed": {
+            "description": "Claimed by a customer in the window.",
+            "type": "number"
+          },
+          "redeemed": {
+            "description": "Used at the merchant in the window.",
+            "type": "number"
+          },
+          "expiredUnused": {
+            "description": "Claimed copies whose deadline passed unused in the window (up to now).",
+            "type": "number"
+          }
+        },
+        "required": [
+          "campaignId",
+          "claimed",
+          "code",
+          "expiredUnused",
+          "redeemed",
+          "status",
+          "title",
+          "voucherId"
         ]
       },
       "AssistantTurn": {
