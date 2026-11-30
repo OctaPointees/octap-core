@@ -148,6 +148,7 @@ An Owner buys or renews by placing an order; the money comes by bank transfer, w
 
 - `amount_vnd`: the plan's `monthly_price_vnd` × `term_months`, worked out on the server. The body
   is `{ planId, termMonths }` only; any other field, an amount included, is a 400.
+- `monthly_price_vnd`, `entitlements`: the plan as it was when the order was placed (see Payments).
 - `payment_code`: `OCTAP` and 8 random digits, unique across every organization, so a transfer's
   content finds its order. A clash draws again.
 - `status`: `PENDING`, `PAID` or `CANCELED`. An order can be paid for 24 hours; after that a
@@ -192,8 +193,24 @@ extracted none, and locks the organization, then the order (the same order as pl
 | Out of the account | `IGNORED` |
 | No code, or a code no order has | `UNMATCHED` (`NO_CODE`, `UNKNOWN_CODE`) |
 | Order paid, canceled, or past its 24 hours when the money moved | `UNMATCHED` (`ORDER_ALREADY_PAID`, `ORDER_CANCELED`, `ORDER_EXPIRED`), `license.payment_needs_attention` |
-| Less than the order | `UNMATCHED` (`UNDERPAID`), `license.payment_needs_attention` |
+| Less than the order | `UNMATCHED` (`UNDERPAID`), `license.payment_needs_attention`, unless the order's earlier short transfers cover it (below) |
+| Short, but with the order's earlier `UNDERPAID` transfers it covers the amount | `MATCHED`, all of them: the order is paid once, any extra in `overpaid_vnd` of this last transfer (the earlier ones 0, and they keep `UNDERPAID` as history); one `license.*` event |
 | The order's amount or more | `MATCHED`: the order is `PAID`, the license granted (`renewLicenseIn`, `source: PURCHASE`, the order keeps `license_id`), any extra in `overpaid_vnd`; `license.upgraded` on a higher tier than the license in force (it starts now, with the days left added, see Upgrade above), `license.renewed` when it follows a license still in force, else `license.activated` |
+
+**Topping up a short payment.** An Owner who underpays sends the difference with the same code. When a
+transfer for a PENDING, unexpired order is short, the order's earlier `UNMATCHED`/`UNDERPAID`
+transfers are added to it (each counted as `amount_vnd - refunded_vnd`: what was sent back does not
+count). If together they reach the order's amount, the order is paid once and all of them become
+`MATCHED`. An expired order adds nothing (`ORDER_EXPIRED`). The earlier transfers are locked with
+`FOR UPDATE SKIP LOCKED`: the worker holds the current transfer, then the organization and the order,
+while a System Admin's `pay`/`refund`/`ignore` locks its transfer first, so waiting on one the admin
+holds could deadlock. That one is left out, and the admin deals with it.
+
+**The order keeps the plan.** `license_orders` copies the plan's `monthly_price_vnd` and `entitlements`
+when the order is placed, and a payment grants the license from that copy (the plan's id, and the
+order's tier and name), not from the plan as it is when the money arrives. A System Admin editing the
+plan within the 24 hours changes nothing for an order already placed; the license's stored monthly
+price (which later decides upgrade credit) is the one paid.
 
 All of it in one transaction per transfer, so an order is paid once even when two transfers for it
 are processed at the same time. A failure inside it is undone (a savepoint) and the transfer is set
@@ -216,7 +233,11 @@ off (logged at start); a Test mode token needs `SEPAY_API_BASE_URL=https://usera
 UUID (`sepay_transaction_id`); either may be missing, never both. Recording either way first looks
 for the same transfer, by the id or by the bank's reference with the account, amount and direction
 (without a reference: the time, amount and code), and adds the id it lacked instead of a second row.
-A duplicate that slipped through anyway can't pay an order twice: processing pays a PENDING order only.
+`payment_transfers_reference_idx` is a partial unique index on `(account_number, transfer_type,
+amount_vnd, reference_code)` where the reference is set, so a webhook retry and the reconciliation
+recording the same transfer at the same moment leave one row: the insert's `ON CONFLICT DO NOTHING`
+makes the second one report "already recorded". Without a reference only the lookup guards it, and a
+duplicate can't pay an order twice: processing pays a PENDING order only.
 
 **The System Admin's resolution.** `/v1/platform/payment-transfers` (System Admin only):
 

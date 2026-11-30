@@ -69,6 +69,8 @@ describe('SePay webhook and transfer matching (OCT-330, part 2)', () => {
         planName: plans.STARTER.name,
         termMonths: 3,
         amountVnd: 2_970_000,
+        monthlyPriceVnd: plans.STARTER.monthlyPriceVnd,
+        entitlements: plans.STARTER.entitlements,
         paymentCode: `OCTAP${String((nextId += 1)).padStart(8, '0')}`,
         expiresAt: new Date(Date.now() + DAY),
         ...overrides,
@@ -206,6 +208,8 @@ describe('SePay webhook and transfer matching (OCT-330, part 2)', () => {
         tier: 'GROWTH',
         planName: plans.GROWTH.name,
         amountVnd: 8_970_000,
+        monthlyPriceVnd: plans.GROWTH.monthlyPriceVnd,
+        entitlements: plans.GROWTH.entitlements,
       });
       await deliver(transfer({ code: paid.paymentCode, transferAmount: 8_970_000 })).expect(200);
       await work();
@@ -337,6 +341,140 @@ describe('SePay webhook and transfer matching (OCT-330, part 2)', () => {
         ['MATCHED', null],
       ]);
       expect(await orderRow(first.id)).toMatchObject({ status: 'PENDING' });
+    });
+
+    describe('topping up a short payment', () => {
+      it('adds two half transfers with the same code: the order is paid once, both are matched', async () => {
+        const paid = await order();
+        await deliver(transfer({ code: paid.paymentCode, transferAmount: 1_485_000 })).expect(200);
+        await work();
+        expect((await transfers())[0]).toMatchObject({ status: 'UNMATCHED', reason: 'UNDERPAID' });
+        expect(await orderRow(paid.id)).toMatchObject({ status: 'PENDING' });
+
+        await deliver(transfer({ code: paid.paymentCode, transferAmount: 1_485_000 })).expect(200);
+        await work();
+        expect(await orderRow(paid.id)).toMatchObject({ status: 'PAID' });
+        expect(await licensesOf()).toHaveLength(1);
+        const rows = await transfers();
+        expect(rows.map((t) => [t.status, t.orderId, t.organizationId, t.overpaidVnd])).toEqual([
+          ['MATCHED', paid.id, orgId, 0],
+          ['MATCHED', paid.id, orgId, 0],
+        ]);
+        expect(rows.every((t) => t.processedAt !== null)).toBe(true);
+        // The first one keeps why it waited; only one license event, and one warning, for the first.
+        expect(rows[0].reason).toBe('UNDERPAID');
+        expect(await eventsOfType(ctx.db, 'license.activated')).toHaveLength(1);
+        expect(await eventsOfType(ctx.db, 'license.payment_needs_attention')).toHaveLength(1);
+      });
+
+      it('puts what is above the amount on the last transfer, the one that completed it', async () => {
+        const paid = await order();
+        for (const transferAmount of [1_000_000, 1_000_000, 1_500_000])
+          await deliver(transfer({ code: paid.paymentCode, transferAmount })).expect(200);
+        await work();
+        expect(await orderRow(paid.id)).toMatchObject({ status: 'PAID' });
+        expect((await transfers()).map((t) => [t.status, t.overpaidVnd])).toEqual([
+          ['MATCHED', 0],
+          ['MATCHED', 0],
+          ['MATCHED', 530_000],
+        ]);
+        expect((await eventsOfType(ctx.db, 'license.activated'))[0].payload).toMatchObject({ overpaidVnd: 530_000 });
+        expect(await licensesOf()).toHaveLength(1);
+      });
+
+      it('leaves out what a System Admin already sent back of an earlier transfer', async () => {
+        const paid = await order();
+        await deliver(transfer({ code: paid.paymentCode, transferAmount: 1_500_000 })).expect(200);
+        await work();
+        await ctx.db.update(schema.paymentTransfers).set({ refundedVnd: 500_000 });
+        // 1,000,000 kept + 1,500,000 = 2,500,000: short. Counting the refunded part would pay it.
+        await deliver(transfer({ code: paid.paymentCode, transferAmount: 1_500_000 })).expect(200);
+        await work();
+        expect(await orderRow(paid.id)).toMatchObject({ status: 'PENDING' });
+        expect((await transfers()).map((t) => t.status)).toEqual(['UNMATCHED', 'UNMATCHED']);
+        await deliver(transfer({ code: paid.paymentCode, transferAmount: 470_000 })).expect(200);
+        await work();
+        expect(await orderRow(paid.id)).toMatchObject({ status: 'PAID' });
+        expect((await transfers()).map((t) => [t.status, t.overpaidVnd, t.refundedVnd])).toEqual([
+          ['MATCHED', 0, 500_000],
+          ['MATCHED', 0, 0],
+          ['MATCHED', 0, 0],
+        ]);
+      });
+
+      it('skips an earlier transfer a System Admin holds, instead of waiting on it', async () => {
+        const paid = await order();
+        await deliver(transfer({ code: paid.paymentCode, transferAmount: 1_485_000 })).expect(200);
+        await work();
+        const [earlier] = await transfers();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        let held!: () => void;
+        const holding = new Promise<void>((resolve) => (held = resolve));
+        // An admin's action has locked the transfer, as `pay`, `refund` and `ignore` do first.
+        const admin = ctx.db.transaction(async (tx) => {
+          await tx
+            .select()
+            .from(schema.paymentTransfers)
+            .where(eq(schema.paymentTransfers.id, earlier.id))
+            .for('update');
+          held();
+          await gate;
+        });
+        await holding;
+        await deliver(transfer({ code: paid.paymentCode, transferAmount: 1_485_000 })).expect(200);
+        const outcome = await Promise.race([
+          work().then(() => 'done'),
+          new Promise((resolve) => setTimeout(() => resolve('stuck'), 5_000)),
+        ]);
+        release();
+        await admin;
+        expect(outcome).toBe('done');
+        expect(await orderRow(paid.id)).toMatchObject({ status: 'PENDING' });
+        expect(await licensesOf()).toEqual([]);
+        expect((await transfers()).map((t) => [t.status, t.reason])).toEqual([
+          ['UNMATCHED', 'UNDERPAID'],
+          ['UNMATCHED', 'UNDERPAID'],
+        ]);
+      });
+
+      it('does not add up for an order that expired before the money moved', async () => {
+        const paid = await order(undefined, { expiresAt: new Date(Date.now() + 3_600_000) });
+        await deliver(transfer({ code: paid.paymentCode, transferAmount: 1_485_000 })).expect(200);
+        await work();
+        await deliver(
+          transfer({
+            code: paid.paymentCode,
+            transferAmount: 1_485_000,
+            transactionDate: vnTime(new Date(Date.now() + 2 * 3_600_000)),
+          }),
+        ).expect(200);
+        await work();
+        expect(await orderRow(paid.id)).toMatchObject({ status: 'PENDING' });
+        expect((await transfers()).map((t) => [t.status, t.reason])).toEqual([
+          ['UNMATCHED', 'UNDERPAID'],
+          ['UNMATCHED', 'ORDER_EXPIRED'],
+        ]);
+      });
+    });
+
+    it('grants what the order froze, not the plan as it is when the money arrives', async () => {
+      const paid = await order();
+      // The System Admin changes the plan after the order was placed.
+      await ctx.db
+        .update(schema.licensePlans)
+        .set({
+          monthlyPriceVnd: 1_500_000,
+          entitlements: {
+            features: ['voucher.batches'],
+            limits: { transactionsMonthly: 1, members: 1, apiKeys: 1, teamMembers: 1 },
+          },
+        })
+        .where(eq(schema.licensePlans.id, plans.STARTER.id));
+      await deliver(transfer({ code: paid.paymentCode })).expect(200);
+      await work();
+      const [license] = await licensesOf();
+      expect(license).toMatchObject({ monthlyPriceVnd: 990_000, entitlements: plans.STARTER.entitlements });
     });
   });
 });

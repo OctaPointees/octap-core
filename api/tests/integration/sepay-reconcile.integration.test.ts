@@ -41,6 +41,8 @@ describe('reconciliation with SePay (OCT-330, part 3)', () => {
         planName: plans.STARTER.name,
         termMonths: 3,
         amountVnd: 2_970_000,
+        monthlyPriceVnd: plans.STARTER.monthlyPriceVnd,
+        entitlements: plans.STARTER.entitlements,
         paymentCode: `OCTAP${String((nextId += 1)).padStart(8, '0')}`,
         expiresAt: new Date(Date.now() + 24 * HOUR),
       })
@@ -179,6 +181,43 @@ describe('reconciliation with SePay (OCT-330, part 3)', () => {
     const rows = await transfers();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ source: 'RECONCILE', sepayId: 778, sepayTransactionId: transaction.id });
+  });
+
+  it('records once a transfer the webhook and the reconciliation record at the same moment', async () => {
+    const transaction = listed({ code: 'OCTAP99999999' });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    // The webhook's row is inserted, not committed: the reconciliation can't see it.
+    const webhook = ctx.db.transaction(async (tx) => {
+      await tx.insert(schema.paymentTransfers).values({
+        sepayId: 790,
+        source: 'WEBHOOK',
+        gateway: 'MBBank',
+        accountNumber: transaction.account_number,
+        transferType: 'in',
+        amountVnd: transaction.amount_in,
+        code: 'OCTAP99999999',
+        content: transaction.transaction_content,
+        referenceCode: transaction.reference_number,
+        transactionAt: new Date(),
+        raw: {},
+      });
+      held();
+      await gate;
+    });
+    await holding;
+    answers.push(page([transaction]));
+    const reconciled = reconcile();
+    // Let the reconciliation reach its insert and wait on the webhook's row.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    await webhook;
+    expect(await reconciled).toEqual({ listed: 1, recorded: 0 });
+    const rows = await transfers();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ source: 'WEBHOOK', sepayId: 790 });
   });
 
   it('tells a transfer without a bank reference by its time, amount and code', async () => {

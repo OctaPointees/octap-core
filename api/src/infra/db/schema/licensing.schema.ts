@@ -165,6 +165,9 @@ export const licenseOrders = pgTable(
     planName: text('plan_name').notNull(),
     termMonths: integer('term_months').notNull(),
     amountVnd: integer('amount_vnd').notNull(),
+    /** The plan as it was when the order was placed: what a payment grants, whatever the plan becomes. */
+    monthlyPriceVnd: integer('monthly_price_vnd').notNull(),
+    entitlements: jsonb('entitlements').$type<LicenseEntitlements>().notNull(),
     paymentCode: text('payment_code').notNull(),
     status: licenseOrderStatusEnum('status').default('PENDING').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -238,8 +241,11 @@ export const paymentTransfers = pgTable(
   (t) => [
     uniqueIndex('payment_transfers_sepay_id_idx').on(t.sepayId),
     uniqueIndex('payment_transfers_sepay_transaction_id_idx').on(t.sepayTransactionId),
-    // The same transfer from the webhook and from reconciliation: the bank's reference.
-    index('payment_transfers_reference_idx').on(t.accountNumber, t.referenceCode),
+    // The same transfer from the webhook and from reconciliation: the bank's reference. Unique, so two
+    // that record it at the same moment can't both get in.
+    uniqueIndex('payment_transfers_reference_idx')
+      .on(t.accountNumber, t.transferType, t.amountVnd, t.referenceCode)
+      .where(sql`${t.referenceCode} is not null`),
     check('payment_transfers_has_sepay_id', sql`${t.sepayId} is not null or ${t.sepayTransactionId} is not null`),
     check('payment_transfers_refund_not_negative', sql`${t.refundedVnd} >= 0`),
     index('payment_transfers_received_idx')

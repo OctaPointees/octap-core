@@ -75,6 +75,9 @@ describe('license orders (OCT-330, part 1)', () => {
       paidAt: null,
     });
     expect(res.body.paymentCode).toMatch(/^OCTAP\d{8}$/);
+    // The plan as it is now is kept on the order, for what a payment grants.
+    const [snapshot] = await ctx.db.select().from(schema.licenseOrders).where(eq(schema.licenseOrders.id, res.body.id));
+    expect(snapshot).toMatchObject({ monthlyPriceVnd: 990_000, entitlements: plans.STARTER.entitlements });
     const qr = new URL(res.body.qrUrl);
     expect(qr.origin + qr.pathname).toBe('https://qr.sepay.vn/img');
     expect(Object.fromEntries(qr.searchParams)).toEqual({

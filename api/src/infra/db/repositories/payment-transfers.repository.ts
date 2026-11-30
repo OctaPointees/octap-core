@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, asc, desc, eq, isNull, lt, or, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lt, ne, or, type SQL } from 'drizzle-orm';
 import type {
   LicensePaymentNeedsAttentionEventData,
   LicensePurchasedEventData,
@@ -8,7 +8,7 @@ import type {
 } from '@octap/contracts';
 import { LICENSE_PAYMENT_CODE_PREFIX } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { licenseOrders, licensePlans, paymentTransferActions, paymentTransfers } from '../schema/licensing.schema.js';
+import { licenseOrders, paymentTransferActions, paymentTransfers } from '../schema/licensing.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { withTenant } from '../rls.js';
 import { recordAudit } from './audit.repository.js';
@@ -139,9 +139,11 @@ export class PaymentTransfersRepository {
   /**
    * The webhook and SePay's API name a transfer with different ids (a number, a UUID), so a transfer
    * recorded one way is found the other way by the bank's reference (or, without one, by its time,
-   * amount and code), and the id it lacked is added. Otherwise it is inserted; a unique id racing
-   * in is left out by the conflict. A duplicate that slipped through anyway can't pay an order twice:
-   * processing locks the order and pays only a PENDING one.
+   * amount and code), and the id it lacked is added. Otherwise it is inserted. Two recordings of one
+   * transfer at the same moment both find nothing, but the unique indexes (the ids, and the bank's
+   * reference) let only one in: `onConflictDoNothing()` covers any of them, and the loser is `false`,
+   * recorded already. A transfer with no reference stays guarded by the lookup alone; processing
+   * locks the order and pays only a PENDING one, so it can't pay twice.
    */
   private async recordOnce(incoming: IncomingTransfer, raw: Record<string, unknown>): Promise<boolean> {
     return this.db.transaction(async (tx) => {
@@ -273,26 +275,71 @@ export class PaymentTransfersRepository {
     if (order.status === 'CANCELED') return attention('ORDER_CANCELED');
     // Judged at the moment the money moved, not when the worker gets to it.
     if (isExpired(order, transfer.transactionAt)) return attention('ORDER_EXPIRED');
-    if (transfer.amountVnd < order.amountVnd) return attention('UNDERPAID');
+    if (transfer.amountVnd < order.amountVnd) {
+      // Short: the Owner may be topping up an earlier short transfer with the same code.
+      const earlier = await this.earlierUnderpaid(tx, transfer, order);
+      const paidVnd = earlier.reduce((sum, old) => sum + old.amountVnd - old.refundedVnd, transfer.amountVnd);
+      if (paidVnd < order.amountVnd) return attention('UNDERPAID');
+      const paid = await this.payOrder(tx, transfer, order, now, paidVnd);
+      if (!paid) return unmatched('UNKNOWN_CODE');
+      // The earlier ones are part of the payment now; their reason stays as history. Any extra
+      // money is on the transfer that completed the payment, so a refund looks at one place.
+      for (const old of earlier)
+        await tx
+          .update(paymentTransfers)
+          .set({ status: 'MATCHED', organizationId: order.organizationId, orderId: order.id, processedAt: now })
+          .where(eq(paymentTransfers.id, old.id));
+      return paid;
+    }
 
     return (await this.payOrder(tx, transfer, order, now)) ?? unmatched('UNKNOWN_CODE');
   }
 
   /**
-   * Pays a locked, PENDING `order` with `transfer`: grants the license (`renewLicenseIn`), marks the
-   * order PAID and the transfer MATCHED, and records `license.activated`, `.renewed` or `.upgraded`.
-   * `undefined` when the organization is gone. Anything above the order's amount is `overpaidVnd`.
+   * The order's earlier transfers that were short (UNMATCHED, UNDERPAID), oldest first. Locked with
+   * `SKIP LOCKED`: the worker holds the current transfer, then the organization and the order, while a
+   * System Admin's action locks its transfer first. Waiting for one the admin holds could deadlock, so
+   * it is left out (not added up) and the admin deals with it.
+   */
+  private earlierUnderpaid(tx: DrizzleDb, transfer: PaymentTransfer, order: LicenseOrder): Promise<PaymentTransfer[]> {
+    return tx
+      .select()
+      .from(paymentTransfers)
+      .where(
+        and(
+          eq(paymentTransfers.orderId, order.id),
+          eq(paymentTransfers.status, 'UNMATCHED'),
+          eq(paymentTransfers.reason, 'UNDERPAID'),
+          ne(paymentTransfers.id, transfer.id),
+        ),
+      )
+      .orderBy(asc(paymentTransfers.receivedAt), asc(paymentTransfers.id))
+      .for('update', { skipLocked: true });
+  }
+
+  /**
+   * Pays a locked, PENDING `order` with `transfer`: grants the license (`renewLicenseIn`) from the
+   * plan as the order froze it, marks the order PAID and the transfer MATCHED, and records
+   * `license.activated`, `.renewed` or `.upgraded`. `undefined` when the organization is gone.
+   * `paidVnd` is all that was paid for the order (the transfer alone unless earlier short ones are
+   * added in); anything above the order's amount is `overpaidVnd` of `transfer`.
    */
   private async payOrder(
     tx: DrizzleDb,
     transfer: PaymentTransfer,
     order: LicenseOrder,
     now: Date,
+    paidVnd = transfer.amountVnd,
   ): Promise<PaymentTransfer | undefined> {
-    const [plan] = await tx.select().from(licensePlans).where(eq(licensePlans.id, order.planId));
     const granted = await renewLicenseIn(tx, {
       organizationId: order.organizationId,
-      plan,
+      plan: {
+        id: order.planId,
+        tier: order.tier,
+        name: order.planName,
+        monthlyPriceVnd: order.monthlyPriceVnd,
+        entitlements: order.entitlements,
+      },
       months: order.termMonths,
       source: 'PURCHASE',
       now,
@@ -304,7 +351,7 @@ export class PaymentTransfersRepository {
         .set({ status: 'PAID', paidAt: now, licenseId: granted.license.id, updatedAt: now })
         .where(eq(licenseOrders.id, order.id)),
     );
-    const overpaidVnd = Math.max(0, transfer.amountVnd - order.amountVnd);
+    const overpaidVnd = Math.max(0, paidVnd - order.amountVnd);
     const payload: LicensePurchasedEventData = {
       licenseId: granted.license.id,
       orderId: order.id,

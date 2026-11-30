@@ -33,7 +33,8 @@ export class LicenseOrdersRepository {
    * The organization's order for `plan` and `termMonths`. A payable PENDING order for the same plan
    * and term is returned as it is (`created: false`), so a second click doesn't make a second order.
    * A payable one for anything else is CANCELED first, so an old QR code can't be paid by mistake.
-   * The amount is worked out here from the plan, never taken from the request.
+   * The amount is worked out here from the plan, never taken from the request, and the plan's price and
+   * entitlements are copied onto the order: a payment grants what was ordered, whatever the plan becomes.
    */
   async place(
     tx: DrizzleDb,
@@ -72,6 +73,8 @@ export class LicenseOrdersRepository {
             planName: params.plan.name,
             termMonths: params.termMonths,
             amountVnd: params.plan.monthlyPriceVnd * params.termMonths,
+            monthlyPriceVnd: params.plan.monthlyPriceVnd,
+            entitlements: params.plan.entitlements,
             paymentCode: newPaymentCode(),
             expiresAt: new Date(now.getTime() + LICENSE_ORDER_TTL_HOURS * 60 * 60 * 1000),
             createdById: params.createdById,

@@ -1,5 +1,5 @@
 {
-  "id": "b9783a43-2383-4d3f-a6c8-d8967b16644d",
+  "id": "f70b5ca7-4414-4e7e-a411-1821a7a71310",
   "prevId": "2ed8aa35-12fd-4589-922e-d267d7fc1ccc",
   "version": "7",
   "dialect": "postgresql",
@@ -3007,6 +3007,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "monthly_price_vnd": {
+          "name": "monthly_price_vnd",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entitlements": {
+          "name": "entitlements",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
         "payment_code": {
           "name": "payment_code",
           "type": "text",
@@ -3894,13 +3906,26 @@
               "nulls": "last"
             },
             {
+              "expression": "transfer_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "amount_vnd",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "reference_code",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": false,
+          "isUnique": true,
+          "where": "\"payment_transfers\".\"reference_code\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
