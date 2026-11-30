@@ -29,8 +29,9 @@ customers' balances, vouchers or reversals.
   keeps it and gets no trial. Without an active trial plan the approval is refused with 409 and
   rolls back: an approved organization always has a license, since one without would have no limits.
   For the same reason the last active trial plan can't be turned off (`PATCH … { active: false }`
-  answers 409). Every license is written by `insertLicense`, which copies the plan's entitlements
-  and its monthly price (`monthly_price_vnd`, what its days are worth on an upgrade).
+  answers 409). `insertLicense` copies the plan's entitlements. Only purchases (`PURCHASE`) store
+  the plan's monthly price as the amount paid (`monthly_price_vnd`). Free licenses (`MIGRATION`,
+  `ADMIN`, `TRIAL`) store zero.
 
 ## Routes
 
@@ -125,13 +126,14 @@ of its plan when granted and its own monthly counter.
 
 **Upgrade.** A higher tier than the license in force (TRIAL < STARTER < GROWTH < ENTERPRISE), while
 that license hasn't expired, starts now instead. What is left of the license in force and of any
-renewal queued after it, at the monthly price each was granted at, is added to the new license as
-whole days of the new plan, rounded down. The price is the new plan's full price, so an order's
-amount never depends on the day it is paid. The replaced licenses keep their dates and get
+renewal queued after it is valued at each license's stored monthly price paid and added to the new
+license as whole days of the new plan, rounded down. Free licenses store zero, so their remaining days
+add no bonus days. A purchase is charged the new plan's full price, so an order's amount never
+depends on the day it is paid. The replaced licenses keep their dates and get
 `replaced_by_license_id`: history only, never in force, never reminded of their end. Example:
 Starter (990,000 a month) with 60 days left, upgraded to Growth (2,990,000) for 3 months: Growth
-runs from now for 3 months and 19 days (990,000 × 60 ÷ 2,990,000 = 19.9). From a trial (free)
-nothing is added. The new license starts a new monthly counter.
+runs from now for 3 months and 19 days (990,000 × 60 ÷ 2,990,000 = 19.9). The new license starts a new
+monthly counter.
 
 `POST /v1/platform/organizations/:organizationId/license` `{ planId, months }` (System Admin,
 `source: ADMIN`, an active plan that isn't the trial, 1–36 months) renews or upgrades by these rules

@@ -80,8 +80,9 @@ INSERT INTO "license_plans" ("tier", "name", "monthly_price_vnd", "term_months_a
    '{"features":["voucher.batches","voucher.approval","webhooks","mcp","assistant","sandbox"],"limits":{"transactionsMonthly":null,"members":null,"apiKeys":25,"teamMembers":null}}', false);--> statement-breakpoint
 -- Every organization already working keeps working: Growth for 12 months, free. One waiting for
 -- approval gets the trial when it is approved, like any new organization.
+-- Free licenses have no paid value to carry forward on upgrade.
 INSERT INTO "licenses" ("organization_id", "plan_id", "tier", "plan_name", "entitlements", "monthly_price_vnd", "source", "starts_at", "ends_at")
-SELECT o."id", p."id", p."tier", p."name", p."entitlements", p."monthly_price_vnd", 'MIGRATION', now(), now() + interval '12 months'
+SELECT o."id", p."id", p."tier", p."name", p."entitlements", 0, 'MIGRATION', now(), now() + interval '12 months'
 FROM "organizations" o
 CROSS JOIN (SELECT * FROM "license_plans" WHERE "tier" = 'GROWTH' LIMIT 1) p
 WHERE o."status" IN ('ACTIVE', 'SUSPENDED');

@@ -194,7 +194,7 @@ describe('license expiry (OCT-329, part 3)', () => {
       expect(bonus(plans.STARTER.monthlyPriceVnd * left, plans.GROWTH)).toBe(19);
       expect(Math.abs(growth.startsAt.getTime() - now.getTime())).toBeLessThan(60_000);
       expect(growth.endsAt).toEqual(days(addMonths(growth.startsAt, 3), 19));
-      expect(growth).toMatchObject({ tier: 'GROWTH', monthlyPriceVnd: plans.GROWTH.monthlyPriceVnd });
+      expect(growth).toMatchObject({ tier: 'GROWTH', source: 'ADMIN', monthlyPriceVnd: 0 });
       expect(old).toMatchObject({ id: starter.id, replacedByLicenseId: growth.id, endsAt: starter.endsAt });
       // In force at once, with Growth's limits.
       expect(res.body.license).toMatchObject({ id: growth.id, tier: 'GROWTH' });
@@ -202,6 +202,21 @@ describe('license expiry (OCT-329, part 3)', () => {
       const [audit] = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'license.granted'));
       expect(audit).toMatchObject({ organizationId: orgId, targetType: 'license', targetId: growth.id });
       expect(audit.changes).toMatchObject({ kind: 'UPGRADE', bonusDays: 19, months: 3, replaced: [starter.id] });
+    });
+
+    it('starts an upgrade from a free admin grant now without bonus days', async () => {
+      await renew({ planId: plans.STARTER.id, months: 3 }).expect(201);
+      const [starter] = await all();
+      expect(starter).toMatchObject({ source: 'ADMIN', monthlyPriceVnd: 0 });
+
+      const now = new Date();
+      const res = await renew({ planId: plans.GROWTH.id, months: 3 }).expect(201);
+      const [, growth] = await all();
+      expect(Math.abs(growth.startsAt.getTime() - now.getTime())).toBeLessThan(60_000);
+      expect(growth.endsAt).toEqual(addMonths(growth.startsAt, 3));
+      expect(res.body.license).toMatchObject({ id: growth.id, tier: 'GROWTH' });
+      const [audit] = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, growth.id));
+      expect(audit).toMatchObject({ action: 'license.granted', changes: { kind: 'UPGRADE', bonusDays: 0 } });
     });
 
     it('counts a renewal already queued and replaces it too', async () => {

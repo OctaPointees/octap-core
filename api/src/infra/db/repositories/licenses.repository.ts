@@ -321,8 +321,9 @@ export async function grantTrialLicense(tx: DrizzleDb, organizationId: string, n
 }
 
 /**
- * The one way a license is written: from `plan`, copying its entitlements as they are now, so later
- * edits to the plan never change it. Joins the caller's transaction, under the organization's tenant.
+ * Writes a license with the plan's current entitlements. A purchase stores the plan's monthly
+ * price as the amount paid. All other sources store zero. Joins the caller's transaction under
+ * the organization's tenant.
  */
 export async function insertLicense(
   tx: DrizzleDb,
@@ -337,7 +338,7 @@ export async function insertLicense(
         tier: params.plan.tier,
         planName: params.plan.name,
         entitlements: params.plan.entitlements,
-        monthlyPriceVnd: params.plan.monthlyPriceVnd,
+        monthlyPriceVnd: params.source === 'PURCHASE' ? params.plan.monthlyPriceVnd : 0,
         source: params.source,
         startsAt: params.startsAt,
         endsAt: params.endsAt,
@@ -371,11 +372,11 @@ export interface LicenseGrant {
  * locked first, so two grants at once queue up and the second sees the first.
  *
  * - **Upgrade**, when the plan's tier is higher than the license in force and that license hasn't
- *   expired: the new license starts now. What is left of the license in force and of any queued
- *   after it, at the monthly price each was granted at, is added to its end as whole days of the new
- *   plan (rounded down; none when the new plan is free). Those licenses are marked replaced: kept as
- *   history, never in force again. The price paid is the plan's full price, so an order's amount
- *   never depends on the day it is paid.
+ *   expired: the new license starts now. The remaining time of the license in force and of any
+ *   queued after it is valued at each license's stored monthly price paid, which is zero for
+ *   grants. That value is added as whole days of the new plan (rounded down; none when the new
+ *   plan's price is zero). Those licenses are marked replaced and kept as history. A purchase
+ *   is charged the plan's full price, so an order's amount never depends on the day it is paid.
  * - Otherwise (the same tier, a lower one, or nothing working), it follows the latest license from
  *   its `endsAt` while that is active or in grace, so renewing early or late loses no day, and starts
  *   now once it has expired or when there is none.
@@ -428,7 +429,7 @@ export async function renewLicenseIn(
   }
 
   const replaced = [inForce, ...queued];
-  // What the replaced licenses have left, in days of their own plan times its monthly price.
+  // Remaining days of each replaced license times its stored monthly price paid.
   const leftVndDays = replaced.reduce((sum, old) => {
     const left = Math.max(0, old.endsAt.getTime() - Math.max(old.startsAt.getTime(), now.getTime()));
     return sum + old.monthlyPriceVnd * (left / DAY_MS);
