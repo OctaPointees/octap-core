@@ -152,12 +152,12 @@ try {
     for (const name of ['get_member_balance', 'list_member_transactions', 'list_member_vouchers']) {
       const response = await invalidClient.callTool({ name, arguments: { memberId } });
       assert.equal(response.isError, true, `${name} should reject an invalid key`);
-      assert.match(response.content[0].text, /Core denied this read/);
+      assert.match(response.content[0].text, /sign-in expired or was revoked/);
     }
   } finally {
     await invalidClient.close();
   }
-  console.log('Invalid key: all three tools failed with the safe permission error.');
+  console.log('Invalid key: all three tools told the user to sign in again.');
 
   const { client: crossTenantClient } = await connectStdioClient(apiUrl, validKey);
   try {
