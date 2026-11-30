@@ -112,8 +112,22 @@ export class NotificationsRepository {
     }));
   }
 
-  /** The user's read mark on a feed (`organizationId` null: the platform feed), 0 when never read. */
+  /**
+   * The user's read mark on a feed (`organizationId` null: the platform feed). A user's first look at a
+   * feed starts it at the latest event: someone who just joined is not shown the last 30 days as
+   * unread. Whatever is still waiting from before is an open item, which marks don't touch.
+   */
   async readMark(tx: DrizzleDb, systemUserId: string, organizationId: Scope): Promise<number> {
+    const existing = await this.findMark(tx, systemUserId, organizationId);
+    if (existing !== undefined) return existing;
+    await tx
+      .insert(notificationReadMarks)
+      .values({ systemUserId, organizationId, lastReadSequence: await this.latestSequence(tx) })
+      .onConflictDoNothing();
+    return (await this.findMark(tx, systemUserId, organizationId)) ?? 0;
+  }
+
+  private async findMark(tx: DrizzleDb, systemUserId: string, organizationId: Scope): Promise<number | undefined> {
     const [row] = await tx
       .select({ lastReadSequence: notificationReadMarks.lastReadSequence })
       .from(notificationReadMarks)
@@ -125,7 +139,13 @@ export class NotificationsRepository {
             : eq(notificationReadMarks.organizationId, organizationId),
         ),
       );
-    return row?.lastReadSequence ?? 0;
+    return row?.lastReadSequence;
+  }
+
+  /** The highest sequence recorded, in any organization: 0 when there is none. */
+  private async latestSequence(tx: DrizzleDb): Promise<number> {
+    const [{ latest }] = await tx.select({ latest: max(organizationEvents.sequence) }).from(organizationEvents);
+    return Number(latest ?? 0);
   }
 
   /**
@@ -133,8 +153,7 @@ export class NotificationsRepository {
    * the mark as it now is.
    */
   async markRead(tx: DrizzleDb, systemUserId: string, organizationId: Scope, upToSequence: number): Promise<number> {
-    const [{ latest }] = await tx.select({ latest: max(organizationEvents.sequence) }).from(organizationEvents);
-    const to = Math.max(0, Math.min(upToSequence, Number(latest ?? 0)));
+    const to = Math.max(0, Math.min(upToSequence, await this.latestSequence(tx)));
     const [row] = await tx
       .insert(notificationReadMarks)
       .values({ systemUserId, organizationId, lastReadSequence: to })

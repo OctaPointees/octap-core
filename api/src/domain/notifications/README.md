@@ -9,6 +9,8 @@ In-app notifications for the business console (Owner, Business Developer) and th
   OCT-325) that need a person, newest first. Each user has one read mark per feed
   (`notification_read_marks`: an organization's console feed, or the platform feed). Events past the
   mark are unread. Reading moves the mark and does nothing else.
+  A user's first look at a feed starts their mark at the latest event: a newcomer still sees the
+  feed's history (up to 30 days, for their role), all of it already read, so the count starts at 0.
 - **Open items.** Things still waiting for someone, read live from their own records:
 
   | Kind | Who | Waiting while | Resolved by |

@@ -63,6 +63,9 @@ describe('notifications: feed, read mark and open items', () => {
       { organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' },
       { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
     ]);
+    // Everyone opens their feed once, before anything happens: what follows is unread.
+    for (const actor of ['owner', 'developer'] as const) await get(consolePath('/summary'), actor).expect(200);
+    await get('/v1/platform/notifications/summary', 'admin').expect(200);
   });
 
   describe('console', () => {
@@ -101,6 +104,25 @@ describe('notifications: feed, read mark and open items', () => {
 
       expect((await get(consolePath('/summary'), 'owner').expect(200)).body.unread).toBe(3);
       expect((await get(consolePath('/summary'), 'developer').expect(200)).body.unread).toBe(1);
+    });
+
+    it('starts a newcomer’s feed at the latest event, while open items still show what waits', async () => {
+      const before = await record('voucher.publish.failed', { voucherId: randomUUID(), batchId: null });
+      await ctx.db
+        .insert(schema.vouchers)
+        .values({ organizationId: orgId, code: 'FAIL', title: 'Failed', publishStatus: 'FAILED' });
+      const newcomer = (await ctx.http().post('/v1/console/auth/google').send({ idToken: 'outsider' }).expect(201)).body
+        .user.id;
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: orgId, systemUserId: newcomer, role: 'BUSINESS_DEVELOPER' });
+
+      const summary = (await get(consolePath('/summary'), 'outsider').expect(200)).body;
+      expect(summary).toMatchObject({ unread: 0, lastReadSequence: before.sequence, openItems: { total: 1 } });
+      const feed = (await get(consolePath(), 'outsider').expect(200)).body.items;
+      expect(feed).toEqual([expect.objectContaining({ id: before.id, unread: false })]);
+      await record('voucher.publish.failed', { voucherId: randomUUID(), batchId: null });
+      expect((await get(consolePath('/summary'), 'outsider').expect(200)).body.unread).toBe(1);
     });
 
     it('pages with beforeSequence and rejects unknown or invalid query fields', async () => {
