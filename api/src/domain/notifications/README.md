@@ -70,7 +70,10 @@ Platform, for a System Admin, polled (there is no platform stream):
 - `GET /v1/platform/notifications/summary`: unread count, open items, the busiest organizations.
 - `GET /v1/platform/notifications?organizationId=&severity=&beforeSequence=&limit=`: the feed across
   organizations. Reading one organization's feed is recorded in its audit log
-  (`platform.notifications.read`), like its other records (OCT-352).
+  (`platform.notifications.read`), like its other records. The feed across organizations is not:
+  OCT-352's rule records a System Admin's read of one organization's own records, and leaves
+  cross-organization lists and aggregates unrecorded (each organization's log would get a row on
+  every poll, and the list shows only what went wrong, never member or transaction data).
 - `GET /v1/platform/notifications/open-items?organizationId=`: grouped by organization, the busiest
   first; transfers that name no organization form a group of their own.
 - `POST /v1/platform/notifications/read` `{ upToSequence }`
@@ -85,7 +88,9 @@ arriving. Making it a webhook later means moving the type into `WebhookEventType
 
 ## Limits
 
-- The feed shows the outbox's last 30 days (`EventRetentionWorker`).
+- The feed shows the outbox's last 30 days (`EventRetentionWorker`). A page reads only the
+  notifying types below its cursor, through `(organization_id, type, sequence)` and
+  `(type, sequence)`: its cost follows the notifications, not the routine events around them.
 - A page skips what a filter leaves out, so it can hold fewer than `limit` items and still have a
   next one (`nextBeforeSequence`).
 - The unread count stops at `NOTIFICATION_UNREAD_CAP` (100): show "99+".

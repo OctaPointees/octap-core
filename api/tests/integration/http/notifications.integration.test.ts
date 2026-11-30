@@ -219,6 +219,29 @@ describe('notifications: feed, read mark and open items', () => {
       expect(regrouped[0]).toMatchObject({ count: 4, unread: true, data: { failureCode: 'BUDGET_EXHAUSTED' } });
     });
 
+    it('never splits a group across pages: one that spans the cursor is not shown again in part', async () => {
+      const at = (minute: number) => new Date(Date.UTC(2026, 10, 30, 10, minute));
+      const failure = () => ({ transactionId: randomUUID(), failureCode: 'BUDGET_EXHAUSTED' });
+      await record('credits.earn.failed', failure(), at(1));
+      const between = await record('voucher.publish.failed', { voucherId: randomUUID(), batchId: null }, at(3));
+      const newest = await record('credits.earn.failed', failure(), at(5));
+
+      const first = (await get(consolePath(), 'developer', { limit: '1' }).expect(200)).body;
+      expect(first.items).toEqual([expect.objectContaining({ id: newest.id, count: 2 })]);
+      const second = (
+        await get(consolePath(), 'developer', { limit: '1', beforeSequence: String(first.nextBeforeSequence) }).expect(
+          200,
+        )
+      ).body;
+      expect(second.items).toEqual([expect.objectContaining({ id: between.id, count: 1 })]);
+      const third = (
+        await get(consolePath(), 'developer', { limit: '1', beforeSequence: String(second.nextBeforeSequence) }).expect(
+          200,
+        )
+      ).body;
+      expect(third).toEqual({ items: [], nextBeforeSequence: null, hasEarlier: false });
+    });
+
     it('keeps open items until their records are resolved, whatever was read', async () => {
       const [pending] = await ctx.db
         .insert(schema.vouchers)

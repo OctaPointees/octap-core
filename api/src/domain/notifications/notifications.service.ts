@@ -42,6 +42,8 @@ const MAX_READS_PER_PAGE = 5;
 /** Unread platform rows looked at, before leaving some out: enough to count up to the cap. */
 const PLATFORM_UNREAD_SCAN = 500;
 const TOP_ORGANIZATIONS = 20;
+/** Events before the start looked at to tell whether the `earlier` view has anything. */
+const EARLIER_PROBE = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FEED_KEYS = ['beforeSequence', 'limit', 'earlier'];
 const PLATFORM_FEED_KEYS = [...FEED_KEYS, 'organizationId', 'severity'];
@@ -210,8 +212,13 @@ export class NotificationsService {
     const read = (earlier: boolean) => (beforeSequence: number | null, limit: number) =>
       this.notifications.feed(tx, scope, feed, { beforeSequence, startSequence: mark.startSequence, earlier }, limit);
     const result = await page(read(query.earlier), rate, query.beforeSequence, query.limit, mark.lastReadSequence);
+    // One indexed read of the newest events before the start, rated one by one (a platform rule
+    // may leave some out); not a grouped page.
     const hasEarlier =
-      !query.earlier && (await page(read(true), rate, null, 1, mark.lastReadSequence)).items.length > 0;
+      !query.earlier &&
+      (await this.notifications.earlierEvents(tx, scope, feed, mark.startSequence, EARLIER_PROBE)).some(
+        (event) => rate(event as FeedRow) !== null,
+      );
     return { ...result, hasEarlier };
   }
 

@@ -1,5 +1,5 @@
 {
-  "id": "8455b7b1-4cc4-4c47-b449-ed601c6eba5b",
+  "id": "0b7c5367-9205-4820-9c81-0f3e529d800b",
   "prevId": "974b79dc-6ef2-4d8d-a119-1ef7c1589e02",
   "version": "7",
   "dialect": "postgresql",
@@ -4276,6 +4276,54 @@
           "columns": [
             {
               "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "organization_events_org_type_sequence_idx": {
+          "name": "organization_events_org_type_sequence_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "organization_events_type_sequence_idx": {
+          "name": "organization_events_type_sequence_idx",
+          "columns": [
+            {
+              "expression": "type",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

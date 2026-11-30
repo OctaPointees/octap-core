@@ -1,5 +1,22 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, lt, lte, max, notInArray, or, sql, sum, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  lte,
+  max,
+  notInArray,
+  or,
+  sql,
+  sum,
+  type SQL,
+} from 'drizzle-orm';
 import { NOTIFICATION_GROUP_WINDOW_MINUTES, type GovernanceRequestType, type OpenItem } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationEvents } from '../schema/events.schema.js';
@@ -15,6 +32,8 @@ import { withTenant } from '../rls.js';
  * Admin's platform read on the connection's own role, after `withPlatformAdmin` checked that role.
  */
 type Scope = string | null;
+
+const GROUP_WINDOW_MS = NOTIFICATION_GROUP_WINDOW_MINUTES * 60_000;
 
 /** Which event types a feed shows, and which of them group by a payload field. */
 export interface FeedTypes {
@@ -57,6 +76,14 @@ export class NotificationsRepository {
    * user's start (`ReadMark.startSequence`), or with `earlier` those at or before it. Events of a
    * grouped type with the same organization, group value and clock-aligned bucket are one entry; any
    * other event is an entry of its own.
+   *
+   * Both bounds go in `WHERE`, so a page groups only the events below its cursor (through the
+   * `(organization_id, type, sequence)` and `(type, sequence)` indexes), not the whole 30 days. The
+   * start splits a group that spans it: its earlier events belong to the `earlier` view. The cursor
+   * must not split one, or a group shown on the last page would come back here without its newest
+   * events. A group can only span the cursor inside one bucket, so the events of grouped types from
+   * just before the cursor's bucket on are read too, and `HAVING` drops every group the last page
+   * already showed.
    */
   async feed(
     tx: DrizzleDb,
@@ -65,16 +92,57 @@ export class NotificationsRepository {
     range: { beforeSequence: number | null; startSequence: number; earlier: boolean },
     limit: number,
   ) {
-    const latest = max(organizationEvents.sequence);
-    return this.scoped(tx, scope, (db) =>
-      this.grouped(db, scope, feed, {
-        having: and(
-          range.beforeSequence === null ? undefined : lt(latest, range.beforeSequence),
-          range.earlier ? lte(latest, range.startSequence) : gt(latest, range.startSequence),
-        ),
+    const e = organizationEvents;
+    return this.scoped(tx, scope, async (db) => {
+      const side = range.earlier ? lte(e.sequence, range.startSequence) : gt(e.sequence, range.startSequence);
+      if (range.beforeSequence === null) return this.grouped(db, scope, feed, { where: side, limit });
+      let below: SQL | undefined = lt(e.sequence, range.beforeSequence);
+      const groupedTypes = feed.groupBy.map((g) => g.type);
+      if (groupedTypes.length) {
+        const [cursor] = await db
+          .select({ createdAt: e.createdAt })
+          .from(e)
+          .where(eq(e.sequence, range.beforeSequence));
+        // Two windows back: a group's events share a bucket, and `created_at` (the transaction's
+        // start) may run a little behind `sequence` (the insert).
+        if (cursor)
+          below = or(
+            below,
+            and(
+              inArray(e.type, groupedTypes),
+              gte(e.createdAt, new Date(cursor.createdAt.getTime() - 2 * GROUP_WINDOW_MS)),
+            ),
+          );
+      }
+      return this.grouped(db, scope, feed, {
+        where: and(side, below),
+        having: lt(max(e.sequence), range.beforeSequence),
         limit,
-      }),
-    );
+      });
+    });
+  }
+
+  /**
+   * Up to `limit` events of the feed's types at or before the user's start, newest first, one by one:
+   * enough for the caller to tell whether the `earlier` view would show anything.
+   */
+  async earlierEvents(tx: DrizzleDb, scope: Scope, feed: FeedTypes, startSequence: number, limit: number) {
+    if (feed.types.length === 0) return [];
+    const e = organizationEvents;
+    return this.scoped(tx, scope, (db) =>
+      db
+        .select({ type: e.type, payload: e.payload })
+        .from(e)
+        .where(
+          and(
+            inArray(e.type, feed.types),
+            scope ? eq(e.organizationId, scope) : undefined,
+            lte(e.sequence, startSequence),
+          ),
+        )
+        .orderBy(desc(e.sequence))
+        .limit(limit),
+    ) as Promise<{ type: string; payload: Record<string, unknown> }[]>;
   }
 
   /** Entries with an event after `afterSequence` (the read mark): the unread ones, newest first. */
@@ -305,7 +373,14 @@ export class NotificationsRepository {
       })
       .from(r)
       .innerJoin(organizations, eq(organizations.id, r.organizationId))
-      .where(and(eq(r.status, 'PENDING'), organizationId ? eq(r.organizationId, organizationId) : undefined))
+      .where(
+        and(
+          eq(r.status, 'PENDING'),
+          // Every request names its organization (an application creates one first); said here, not assumed.
+          isNotNull(r.organizationId),
+          organizationId ? eq(r.organizationId, organizationId) : undefined,
+        ),
+      )
       .orderBy(asc(r.createdAt));
     return rows.map((row): OpenItem => {
       const base = { id: row.id, organizationId: row.organizationId!, createdAt: row.createdAt.toISOString() };
