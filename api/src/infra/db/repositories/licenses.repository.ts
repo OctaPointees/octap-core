@@ -1,0 +1,457 @@
+import { LICENSE_EXPIRY_REMINDER_DAYS, type LicenseExpiryNoticeEventData, type LicenseFeature } from '@octap/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { alias } from 'drizzle-orm/pg-core';
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, ne, notExists, or } from 'drizzle-orm';
+import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
+import { licensePlans, licenses } from '../schema/licensing.schema.js';
+import { apiCredentials, organizations } from '../schema/organizations.schema.js';
+import { organizationMemberships } from '../schema/auth.schema.js';
+import { asOwnRole, withTenant } from '../rls.js';
+import {
+  activeMemberCount,
+  licenseTransactionsUsed,
+  notReplaced,
+  requireLicenseFeature,
+} from './license-enforcement.js';
+import { recordAudit } from './audit.repository.js';
+import { ConsoleConflictError } from './console-access.js';
+import { recordEvent } from './events.repository.js';
+import { addMonths, daysLeft, graceEndsAt, licenseExpiryStage, licenseState, renewalStart } from './license-period.js';
+
+/** A second reference to `licenses`, for "a later license of the same organization". */
+const later = alias(licenses, 'later');
+
+export type LicensePlan = typeof licensePlans.$inferSelect;
+export type License = typeof licenses.$inferSelect;
+export type NewLicensePlan = typeof licensePlans.$inferInsert;
+export type LicensePlanPatch = Partial<
+  Pick<
+    NewLicensePlan,
+    'name' | 'monthlyPriceVnd' | 'termMonthsAllowed' | 'durationDays' | 'entitlements' | 'purchasable' | 'active'
+  >
+>;
+
+/** The counts behind a license's limits, for one organization. */
+export interface LicenseUsageCounts {
+  transactions: number;
+  members: number;
+  apiKeys: number;
+  teamMembers: number;
+}
+
+/**
+ * Licenses and the plan catalogue (OCT-329). Plans are platform data, read and written without a
+ * tenant. A license is tenant data: it is read and written under its organization's RLS context.
+ */
+@Injectable()
+export class LicensesRepository {
+  constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
+
+  /** 402 unless the organization's license includes `feature`; nothing is enforced without one. */
+  requireFeature(organizationId: string, feature: LicenseFeature): Promise<void> {
+    return requireLicenseFeature(this.db, organizationId, feature);
+  }
+
+  /** The whole catalogue, or only what an Owner may buy (active and purchasable). */
+  listPlans(offeredOnly: boolean): Promise<LicensePlan[]> {
+    return this.db
+      .select()
+      .from(licensePlans)
+      .where(offeredOnly ? and(eq(licensePlans.active, true), eq(licensePlans.purchasable, true)) : undefined)
+      .orderBy(asc(licensePlans.monthlyPriceVnd), asc(licensePlans.createdAt));
+  }
+
+  async findPlan(id: string): Promise<LicensePlan | undefined> {
+    const [plan] = await this.db.select().from(licensePlans).where(eq(licensePlans.id, id));
+    return plan;
+  }
+
+  async createPlan(values: NewLicensePlan): Promise<LicensePlan> {
+    const [plan] = await this.db.insert(licensePlans).values(values).returning();
+    return plan;
+  }
+
+  /**
+   * Licenses already granted keep their own copy of the entitlements. The last active trial plan
+   * can't be turned off: approving an organization grants it, and without one approval is refused.
+   * The active trial plans are locked first, so two turning off at once can't both pass.
+   */
+  async updatePlan(id: string, patch: LicensePlanPatch): Promise<LicensePlan | undefined> {
+    return this.db.transaction(async (tx) => {
+      if (patch.active === false) {
+        const trials = await tx
+          .select({ id: licensePlans.id })
+          .from(licensePlans)
+          .where(and(eq(licensePlans.tier, 'TRIAL'), eq(licensePlans.active, true)))
+          .for('update');
+        if (trials.length === 1 && trials[0].id === id) throw new LastTrialPlanError();
+      }
+      const [plan] = await tx
+        .update(licensePlans)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(eq(licensePlans.id, id))
+        .returning();
+      return plan;
+    });
+  }
+
+  /** Whether the organization exists, whatever its status. Read as the connection owner. */
+  async organizationExists(organizationId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    return row !== undefined;
+  }
+
+  /**
+   * The license in force at `at`: the latest one that has started and wasn't replaced by an upgrade,
+   * expired or not (an expired one still says what the organization had). `undefined` when it never
+   * had one.
+   */
+  async current(organizationId: string, at: Date, db: DrizzleDb = this.db): Promise<License | undefined> {
+    return withTenant(db, organizationId, async (tx) => {
+      const [license] = await tx
+        .select()
+        .from(licenses)
+        .where(and(eq(licenses.organizationId, organizationId), lte(licenses.startsAt, at), notReplaced))
+        .orderBy(desc(licenses.startsAt), desc(licenses.createdAt))
+        .limit(1);
+      return license;
+    });
+  }
+
+  /**
+  /**
+   * Grants `months` of `plan` (OCT-329 part 3), in one transaction; see `renewLicenseIn` for when it
+   * starts. A System Admin's grant (`source: ADMIN`) is audited. `undefined` when the organization
+   * doesn't exist.
+   */
+  async renew(params: {
+    organizationId: string;
+    plan: LicensePlan;
+    months: number;
+    source: License['source'];
+    now?: Date;
+  }): Promise<LicenseGrant | undefined> {
+    return this.db.transaction(async (tx) => {
+      const granted = await renewLicenseIn(tx, params);
+      if (granted && params.source === 'ADMIN') {
+        await recordAudit(tx, {
+          organizationId: params.organizationId,
+          action: 'license.granted',
+          targetType: 'license',
+          targetId: granted.license.id,
+          changes: {
+            kind: granted.kind,
+            planId: params.plan.id,
+            tier: granted.license.tier,
+            months: params.months,
+            bonusDays: granted.bonusDays,
+            startsAt: granted.license.startsAt.toISOString(),
+            endsAt: granted.license.endsAt.toISOString(),
+            replaced: granted.replaced.map((license) => license.id),
+          },
+        });
+      }
+      return granted;
+    });
+  }
+
+  /**
+   * One pass of the expiry notices (`LicenseExpiryWorker`), across every organization: an RLS
+   * exception, like the outbox trim. For each organization's latest license that is within 30 days
+   * of its end, records `license.expiry_notice` for the step it has reached (see
+   * `licenseExpiryStage`), if that step is past the one already sent. The step moves forward with a
+   * conditional update in the same transaction as the event, so a step is sent once, even with
+   * several workers. A license that was renewed (a later one exists) sends nothing more, and when
+   * steps passed unseen only the current one is sent. Returns how many notices were recorded.
+   */
+  async recordExpiryNotices(now = new Date(), pageSize = 200): Promise<number> {
+    const horizon = new Date(now.getTime() + LICENSE_EXPIRY_REMINDER_DAYS[0] * 24 * 60 * 60 * 1000);
+    let sent = 0;
+    let after: { endsAt: Date; id: string } | undefined;
+    for (;;) {
+      const page = await this.db
+        .select({ license: licenses })
+        .from(licenses)
+        .innerJoin(organizations, eq(organizations.id, licenses.organizationId))
+        .where(
+          and(
+            ne(organizations.status, 'ARCHIVED'),
+            lte(licenses.endsAt, horizon),
+            notReplaced,
+            or(isNull(licenses.expiryNoticeStage), ne(licenses.expiryNoticeStage, 'EXPIRED')),
+            notExists(
+              this.db
+                .select({ id: later.id })
+                .from(later)
+                .where(
+                  and(
+                    eq(later.organizationId, licenses.organizationId),
+                    isNull(later.replacedByLicenseId),
+                    or(
+                      gt(later.startsAt, licenses.startsAt),
+                      and(eq(later.startsAt, licenses.startsAt), gt(later.createdAt, licenses.createdAt)),
+                    ),
+                  ),
+                ),
+            ),
+            after
+              ? or(gt(licenses.endsAt, after.endsAt), and(eq(licenses.endsAt, after.endsAt), gt(licenses.id, after.id)))
+              : undefined,
+          ),
+        )
+        .orderBy(asc(licenses.endsAt), asc(licenses.id))
+        .limit(pageSize);
+      for (const { license } of page) {
+        const stage = licenseExpiryStage(license.startsAt, license.endsAt, now);
+        if (!stage) continue;
+        const recorded = await this.db.transaction(async (tx) => {
+          // Enum order is the step order, so `<` means "an earlier step".
+          const [moved] = await tx
+            .update(licenses)
+            .set({ expiryNoticeStage: stage })
+            .where(
+              and(
+                eq(licenses.id, license.id),
+                or(isNull(licenses.expiryNoticeStage), lt(licenses.expiryNoticeStage, stage)),
+              ),
+            )
+            .returning({ id: licenses.id });
+          if (!moved) return false;
+          const payload: LicenseExpiryNoticeEventData = {
+            licenseId: license.id,
+            stage,
+            tier: license.tier,
+            planName: license.planName,
+            endsAt: license.endsAt.toISOString(),
+            graceEndsAt: graceEndsAt(license.endsAt).toISOString(),
+            daysLeft: daysLeft(license.endsAt, now),
+          };
+          await recordEvent(tx, { organizationId: license.organizationId, type: 'license.expiry_notice', payload });
+          return true;
+        });
+        if (recorded) sent += 1;
+      }
+      if (page.length < pageSize) return sent;
+      const last = page[page.length - 1].license;
+      after = { endsAt: last.endsAt, id: last.id };
+    }
+  }
+
+  /**
+   * What counts against the limits now. Transactions are this license month's counter (accepted
+   * earns, redeems and paid voucher claims, less the ones that failed); the rest are counted as they
+   * stand.
+   */
+  async usage(organizationId: string, license: Pick<License, 'id'>, periodStart: Date): Promise<LicenseUsageCounts> {
+    return withTenant(this.db, organizationId, async (tx) => {
+      // One connection per transaction: the queries run one after another.
+      const [apiKeys] = await tx
+        .select({ n: count() })
+        .from(apiCredentials)
+        .where(and(eq(apiCredentials.organizationId, organizationId), eq(apiCredentials.status, 'ACTIVE')));
+      // Memberships are only visible to their own user under RLS, so the team is counted as the
+      // connection's own role, still for this organization only.
+      const [team] = await asOwnRole(tx, (own) =>
+        own
+          .select({ n: count() })
+          .from(organizationMemberships)
+          .where(
+            and(
+              eq(organizationMemberships.organizationId, organizationId),
+              eq(organizationMemberships.status, 'ACTIVE'),
+              inArray(organizationMemberships.role, ['OWNER', 'BUSINESS_DEVELOPER']),
+            ),
+          ),
+      );
+      return {
+        transactions: await licenseTransactionsUsed(tx, organizationId, license, periodStart),
+        members: await activeMemberCount(tx, organizationId),
+        apiKeys: apiKeys.n,
+        teamMembers: team.n,
+      };
+    });
+  }
+}
+
+/** How long the trial lasts when its plan doesn't say. */
+const DEFAULT_TRIAL_DAYS = 14;
+
+/** Approval needs a trial to grant, and the catalogue has no active trial plan. */
+export class NoTrialPlanError extends ConsoleConflictError {
+  constructor() {
+    super('No trial plan is active. Turn one on in the license plans before approving an organization.');
+  }
+}
+
+/** Turning off the only active trial plan, which approval needs. */
+export class LastTrialPlanError extends ConsoleConflictError {
+  constructor() {
+    super(
+      'This is the only active trial plan, and approving an organization grants it. Add or turn on another trial plan first.',
+    );
+  }
+}
+
+/**
+ * Grants the trial to an organization that was just approved, in the approval's transaction, so an
+ * approved organization always has a license (OCT-329): an organization without one would have no
+ * limits at all. Throws `NoTrialPlanError` when the catalogue has no active trial plan, so the
+ * approval rolls back (the last active trial plan can't be turned off, see `updatePlan`).
+ */
+export async function grantTrialLicense(tx: DrizzleDb, organizationId: string, now = new Date()): Promise<void> {
+  // An organization that already has a license (one migrated in, or granted by hand) keeps it: a
+  // trial started now would be the latest license and replace it.
+  const [existing] = await withTenant(tx, organizationId, (inner) =>
+    inner.select({ id: licenses.id }).from(licenses).where(eq(licenses.organizationId, organizationId)).limit(1),
+  );
+  if (existing) return;
+  // The newest active trial plan, so one the System Admin adds takes over from the old one.
+  const [plan] = await tx
+    .select()
+    .from(licensePlans)
+    .where(and(eq(licensePlans.tier, 'TRIAL'), eq(licensePlans.active, true)))
+    .orderBy(desc(licensePlans.createdAt))
+    .limit(1);
+  if (!plan) throw new NoTrialPlanError();
+  const endsAt = new Date(now.getTime() + (plan.durationDays ?? DEFAULT_TRIAL_DAYS) * 24 * 60 * 60 * 1000);
+  await insertLicense(tx, { organizationId, plan, source: 'TRIAL', startsAt: now, endsAt });
+}
+
+/**
+ * Writes a license with the plan's current entitlements. A purchase stores the plan's monthly
+ * price as the amount paid. All other sources store zero. Joins the caller's transaction under
+ * the organization's tenant.
+ */
+export async function insertLicense(
+  tx: DrizzleDb,
+  params: { organizationId: string; plan: LicensePlan; source: License['source']; startsAt: Date; endsAt: Date },
+): Promise<License> {
+  return withTenant(tx, params.organizationId, async (inner) => {
+    const [license] = await inner
+      .insert(licenses)
+      .values({
+        organizationId: params.organizationId,
+        planId: params.plan.id,
+        tier: params.plan.tier,
+        planName: params.plan.name,
+        entitlements: params.plan.entitlements,
+        monthlyPriceVnd: params.source === 'PURCHASE' ? params.plan.monthlyPriceVnd : 0,
+        source: params.source,
+        startsAt: params.startsAt,
+        endsAt: params.endsAt,
+      })
+      .returning();
+    return license;
+  });
+}
+
+/** Plan tiers from lowest to highest: buying a higher one than the license in force is an upgrade. */
+const TIER_RANK: Record<License['tier'], number> = { TRIAL: 0, STARTER: 1, GROWTH: 2, ENTERPRISE: 3 };
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How a grant was placed. `NEW`: there was nothing working, so it starts now. `RENEWAL`: it follows
+ * the latest license from its `endsAt`. `UPGRADE`: a higher tier than the license in force, so it
+ * starts now and the licenses it replaced are worth `bonusDays` more of it.
+ */
+export type LicenseGrantKind = 'NEW' | 'RENEWAL' | 'UPGRADE';
+
+export interface LicenseGrant {
+  license: License;
+  kind: LicenseGrantKind;
+  /** On an upgrade, the license in force and any queued after it, now replaced. */
+  replaced: License[];
+  bonusDays: number;
+}
+
+/**
+ * Grants `months` of `plan` to an organization, in the caller's transaction. The organization row is
+ * locked first, so two grants at once queue up and the second sees the first.
+ *
+ * - **Upgrade**, when the plan's tier is higher than the license in force and that license hasn't
+ *   expired: the new license starts now. The remaining time of the license in force and of any
+ *   queued after it is valued at each license's stored monthly price paid, which is zero for
+ *   grants. That value is added as whole days of the new plan (rounded down; none when the new
+ *   plan's price is zero). Those licenses are marked replaced and kept as history. A purchase
+ *   is charged the plan's full price, so an order's amount never depends on the day it is paid.
+ * - Otherwise (the same tier, a lower one, or nothing working), it follows the latest license from
+ *   its `endsAt` while that is active or in grace, so renewing early or late loses no day, and starts
+ *   now once it has expired or when there is none.
+ *
+ * `undefined` when the organization doesn't exist.
+ */
+export async function renewLicenseIn(
+  tx: DrizzleDb,
+  params: { organizationId: string; plan: LicensePlan; months: number; source: License['source']; now?: Date },
+): Promise<LicenseGrant | undefined> {
+  const now = params.now ?? new Date();
+  const { organizationId, plan } = params;
+  const [organization] = await tx
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId))
+    .for('update');
+  if (!organization) return undefined;
+  const { inForce, queued } = await withTenant(tx, organizationId, async (inner) => {
+    const ofOrganization = and(eq(licenses.organizationId, organizationId), notReplaced);
+    const [started] = await inner
+      .select()
+      .from(licenses)
+      .where(and(ofOrganization, lte(licenses.startsAt, now)))
+      .orderBy(desc(licenses.startsAt), desc(licenses.createdAt))
+      .limit(1);
+    const upcoming = await inner
+      .select()
+      .from(licenses)
+      .where(and(ofOrganization, gt(licenses.startsAt, now)))
+      .orderBy(asc(licenses.startsAt), asc(licenses.createdAt));
+    return { inForce: started as License | undefined, queued: upcoming };
+  });
+
+  const upgrade =
+    inForce !== undefined &&
+    licenseState(inForce.endsAt, now) !== 'EXPIRED' &&
+    TIER_RANK[plan.tier] > TIER_RANK[inForce.tier];
+  if (!upgrade) {
+    const latest = queued.at(-1) ?? inForce;
+    const startsAt = renewalStart(latest, now);
+    const license = await insertLicense(tx, {
+      organizationId,
+      plan,
+      source: params.source,
+      startsAt,
+      endsAt: addMonths(startsAt, params.months),
+    });
+    return { license, kind: startsAt === now ? 'NEW' : 'RENEWAL', replaced: [], bonusDays: 0 };
+  }
+
+  const replaced = [inForce, ...queued];
+  // Remaining days of each replaced license times its stored monthly price paid.
+  const leftVndDays = replaced.reduce((sum, old) => {
+    const left = Math.max(0, old.endsAt.getTime() - Math.max(old.startsAt.getTime(), now.getTime()));
+    return sum + old.monthlyPriceVnd * (left / DAY_MS);
+  }, 0);
+  const bonusDays = plan.monthlyPriceVnd > 0 ? Math.floor(leftVndDays / plan.monthlyPriceVnd + 1e-9) : 0;
+  const license = await insertLicense(tx, {
+    organizationId,
+    plan,
+    source: params.source,
+    startsAt: now,
+    endsAt: new Date(addMonths(now, params.months).getTime() + bonusDays * DAY_MS),
+  });
+  await withTenant(tx, organizationId, (inner) =>
+    inner
+      .update(licenses)
+      .set({ replacedByLicenseId: license.id })
+      .where(
+        inArray(
+          licenses.id,
+          replaced.map((old) => old.id),
+        ),
+      ),
+  );
+  return { license, kind: 'UPGRADE', replaced, bonusDays };
+}

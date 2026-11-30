@@ -4,6 +4,8 @@ import { TestEventThrottledException } from '#domain/webhooks/webhook-endpoints.
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
 import type { RegisterWebhookEndpointBodyDto, SendWebhookTestEventBodyDto } from '../dto/webhooks.dto.js';
+import { RequiresFeature } from '#infra/auth/requires-feature.decorator.js';
+import { LicenseFeatureGuard } from './license-feature.guard.js';
 
 /**
  * Owner or Business Developer reads, sends a test event and replays a delivery; only the Owner
@@ -23,6 +25,8 @@ export class ConsoleWebhooksController {
 
   /** Returns the signing secret, this once. */
   @Post('endpoints')
+  @RequiresFeature('webhooks')
+  @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
   registerEndpoint(
     @Req() req: ConsoleRequest,
@@ -45,6 +49,8 @@ export class ConsoleWebhooksController {
 
   @Post('endpoints/:id/enable')
   @McpWritable()
+  @RequiresFeature('webhooks')
+  @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
   enableEndpoint(
     @Req() req: ConsoleRequest,

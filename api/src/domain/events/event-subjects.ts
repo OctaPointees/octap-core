@@ -71,6 +71,8 @@ const SUBJECT_OF: SubjectOf = {
     memberId: data.organizationEndUserId,
   }),
   'budget.low': () => ({ kind: 'issuanceBudget' }),
+  'license.usage_threshold': () => ({ kind: 'license' }),
+  'license.expiry_notice': () => ({ kind: 'license' }),
   'budget.topped_up': () => ({ kind: 'issuanceBudget' }),
   'budget.top_up.failed': () => ({ kind: 'issuanceBudget' }),
   'program.provisioned': () => ({ kind: 'program' }),
