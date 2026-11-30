@@ -25,6 +25,9 @@ import { AuditRepository } from './repositories/audit.repository.js';
 import { McpToolCallsRepository } from './repositories/mcp-tool-calls.repository.js';
 import { OrganizationEventsRepository } from './repositories/events.repository.js';
 import { RequestLogsRepository } from './repositories/request-logs.repository.js';
+import { LicensesRepository } from './repositories/licenses.repository.js';
+import { LicenseOrdersRepository } from './repositories/license-orders.repository.js';
+import { PaymentTransfersRepository } from './repositories/payment-transfers.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
 import { ProgramAnalyticsRepository } from './repositories/program-analytics.repository.js';
 const repositories = [
@@ -48,6 +51,9 @@ const repositories = [
   OrganizationEventsRepository,
   RequestLogsRepository,
   SandboxRepository,
+  LicensesRepository,
+  LicenseOrdersRepository,
+  PaymentTransfersRepository,
   AuditRepository,
   McpToolCallsRepository,
   EvidenceRepository,

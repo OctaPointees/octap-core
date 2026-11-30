@@ -87,6 +87,118 @@ export interface ApiUsageView {
   byCredential: Array<Stats & { credential: CredentialRef | null }>;
 }
 
+type Circulation = ProgramAnalyticsView['circulation'];
+type VoucherCounts = ProgramAnalyticsView['vouchers'];
+
+export interface VoucherPerformanceView {
+  voucherId: string;
+  code: string;
+  title: string;
+  status: string;
+  campaignId: string | null;
+  claimed: number;
+  redeemed: number;
+  expiredUnused: number;
+}
+
+export interface CampaignPerformanceView {
+  campaignId: string;
+  name: string;
+  status: string;
+  startsAt: string;
+  endsAt: string;
+  boostedEarns: number;
+  boostedPoints: number;
+  vouchersClaimed: number;
+  vouchersRedeemed: number;
+}
+
+export interface MemberSegmentsView {
+  asOf: string;
+  active: number;
+  lapsing: number;
+  dormant: number;
+  neverTransacted: number;
+  enrolled: number;
+  activeDays: number;
+  dormantDays: number;
+}
+
+export interface MemberActivityView {
+  memberId: string;
+  from: string;
+  to: string;
+  points: Circulation;
+  lifetime: Circulation;
+  transactions: { earns: number; redemptions: number };
+  firstActivityAt: string | null;
+  lastActivityAt: string | null;
+  vouchers: { held: number; usedInWindow: number };
+}
+
+export interface ProgramInsightsView {
+  from: string;
+  to: string;
+  previous: { from: string; to: string };
+  circulation: { current: Circulation; previous: Circulation };
+  activeMembers: { current: number; previous: number };
+  vouchers: { current: VoucherCounts; previous: VoucherCounts };
+  budget: { remaining: number; capacity: number; earnedPerDay: number; daysLeft: number | null } | null;
+  expiringSoon: { days: number; vouchers: number };
+  segments: MemberSegmentsView;
+  topVouchers: VoucherPerformanceView[];
+  signals: Array<{ code: string; value: number }>;
+}
+
+export interface AuditEntryView {
+  id: string;
+  occurredAt: string;
+  actor: { type: string; id: string | null; label: string | null };
+  action: string;
+  target: { type: string; id: string | null };
+  requestId: string | null;
+  changes: Record<string, unknown> | null;
+}
+
+export interface AuditLogSearch {
+  from?: string;
+  to?: string;
+  action?: string;
+  actorType?: string;
+  targetType?: string;
+  targetId?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface McpToolCallView {
+  callId: string;
+  occurredAt: string;
+  user: { id: string; label: string | null };
+  clientId: string;
+  persona: string;
+  tool: string;
+  outcome: string;
+  httpStatus: number;
+  requestId: string | null;
+  write: {
+    targetType: string | null;
+    targetId: string | null;
+    confirmationId: string | null;
+    idempotencyKey: string | null;
+  } | null;
+}
+
+export interface McpToolCallSearch {
+  from?: string;
+  to?: string;
+  userId?: string;
+  tool?: string;
+  outcome?: string;
+  limit?: number;
+  cursor?: string;
+}
+
 /** Reads for the program and integration insight tools: the console client has them (`serve-http`). */
 export interface InsightReads {
   consoleTransactions(
@@ -101,6 +213,29 @@ export interface InsightReads {
   getRequestLog(requestId: string, options?: RequestOptions): Promise<RequestLogEntryView>;
   getApiErrors(filters: RequestLogFilters, options?: RequestOptions): Promise<ApiErrorGroupView[]>;
   getApiUsage(filters: RequestLogFilters, options?: RequestOptions): Promise<ApiUsageView>;
+  getProgramInsights(range: { from?: string; to?: string }, options?: RequestOptions): Promise<ProgramInsightsView>;
+  getVoucherPerformance(
+    query: { from?: string; to?: string; campaignId?: string; limit?: number },
+    options?: RequestOptions,
+  ): Promise<{ from: string; to: string; items: VoucherPerformanceView[] }>;
+  getCampaignPerformance(
+    range: { from?: string; to?: string },
+    options?: RequestOptions,
+  ): Promise<{ from: string; to: string; items: CampaignPerformanceView[] }>;
+  getMemberSegments(options?: RequestOptions): Promise<MemberSegmentsView>;
+  getMemberActivity(
+    memberId: string,
+    range: { from?: string; to?: string },
+    options?: RequestOptions,
+  ): Promise<MemberActivityView>;
+  getAuditLog(
+    search: AuditLogSearch,
+    options?: RequestOptions,
+  ): Promise<{ items: AuditEntryView[]; nextCursor: string | null }>;
+  listMcpToolCalls(
+    search: McpToolCallSearch,
+    options?: RequestOptions,
+  ): Promise<{ items: McpToolCallView[]; nextCursor: string | null }>;
 }
 
 export type InsightToolName =
@@ -109,7 +244,14 @@ export type InsightToolName =
   | 'search_request_logs'
   | 'get_request_log'
   | 'get_api_errors'
-  | 'get_api_usage';
+  | 'get_api_usage'
+  | 'get_program_insights'
+  | 'get_voucher_performance'
+  | 'get_campaign_performance'
+  | 'get_member_segments'
+  | 'get_member_summary'
+  | 'get_audit_log'
+  | 'list_mcp_tool_calls';
 
 /** The read each insight tool needs from the client. */
 export const INSIGHT_READ: Record<InsightToolName, keyof InsightReads> = {
@@ -119,6 +261,13 @@ export const INSIGHT_READ: Record<InsightToolName, keyof InsightReads> = {
   get_request_log: 'getRequestLog',
   get_api_errors: 'getApiErrors',
   get_api_usage: 'getApiUsage',
+  get_program_insights: 'getProgramInsights',
+  get_voucher_performance: 'getVoucherPerformance',
+  get_campaign_performance: 'getCampaignPerformance',
+  get_member_segments: 'getMemberSegments',
+  get_member_summary: 'getMemberActivity',
+  get_audit_log: 'getAuditLog',
+  list_mcp_tool_calls: 'listMcpToolCalls',
 };
 
 export const INSIGHT_TOOLS = Object.keys(INSIGHT_READ) as InsightToolName[];
@@ -432,6 +581,371 @@ export function registerInsightTools<Name extends string>(
             byCategory: value.byCategory.map((row) => ({ category: row.category, ...statsOf(row) })),
             byRoute: value.byRoute.map((row) => ({ method: row.method, route: row.route, ...statsOf(row) })),
             byApiKey: value.byCredential.map((row) => ({ apiKey: keyOf(row.credential), ...statsOf(row) })),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  const CIRCULATION = z.object({ earned: z.number(), redeemed: z.number(), reversed: z.number(), net: z.number() });
+  const VOUCHER_COUNTS = z.object({ claimed: z.number(), redeemed: z.number(), expiredUnused: z.number() });
+  const VOUCHER_ROW = z.object({
+    voucherId: z.string(),
+    code: z.string(),
+    title: z.string(),
+    status: z.string(),
+    campaignId: nullableString,
+    claimed: z.number(),
+    redeemed: z.number(),
+    expiredUnused: z.number(),
+  });
+  const SEGMENTS = z.object({
+    asOf: z.string(),
+    active: z.number().describe('Last earn or redemption within activeDays'),
+    lapsing: z.number().describe('Last one between activeDays and dormantDays ago: worth a nudge'),
+    dormant: z.number().describe('Last one more than dormantDays ago'),
+    neverTransacted: z.number(),
+    enrolled: z.number(),
+    activeDays: z.number(),
+    dormantDays: z.number(),
+  });
+  const circulationOf = (value: Circulation) => ({
+    earned: value.earned,
+    redeemed: value.redeemed,
+    reversed: value.reversed,
+    net: value.net,
+  });
+  const countsOf = (value: VoucherCounts) => ({
+    claimed: value.claimed,
+    redeemed: value.redeemed,
+    expiredUnused: value.expiredUnused,
+  });
+  const voucherRowOf = (row: VoucherPerformanceView) => ({
+    voucherId: row.voucherId,
+    code: row.code,
+    title: row.title,
+    status: row.status,
+    campaignId: orNull(row.campaignId),
+    claimed: row.claimed,
+    redeemed: row.redeemed,
+    expiredUnused: row.expiredUnused,
+  });
+  const segmentsOf = (value: MemberSegmentsView) => ({
+    asOf: value.asOf,
+    active: value.active,
+    lapsing: value.lapsing,
+    dormant: value.dormant,
+    neverTransacted: value.neverTransacted,
+    enrolled: value.enrolled,
+    activeDays: value.activeDays,
+    dormantDays: value.dormantDays,
+  });
+
+  if (has('get_program_insights')) {
+    const insights = call('getProgramInsights');
+    registerRead(
+      server,
+      'get_program_insights',
+      {
+        description:
+          'Start here for "how are we doing?": one call compares a period (default the last 30 days) with the ' +
+          'one before it (points, active members, vouchers), says how many days the issuance budget lasts at ' +
+          "this pace, how many vouchers expire unused within 7 days, members' segments, the top vouchers, and " +
+          'signals Core noticed (EARN_DOWN/EARN_UP in %, BUDGET_LOW in days, REVERSALS_HIGH in % of earned, ' +
+          'VOUCHERS_EXPIRING, MEMBERS_LAPSING). Explain the signals with these numbers; do not page through lists.',
+        input: z.object(RANGE).strict(),
+        output: z.object({
+          from: z.string(),
+          to: z.string(),
+          previous: z.object({ from: z.string(), to: z.string() }),
+          circulation: z.object({ current: CIRCULATION, previous: CIRCULATION }),
+          activeMembers: z.object({ current: z.number(), previous: z.number() }),
+          vouchers: z.object({ current: VOUCHER_COUNTS, previous: VOUCHER_COUNTS }),
+          budget: z
+            .object({
+              remaining: z.number(),
+              capacity: z.number(),
+              earnedPerDay: z.number(),
+              daysLeft: nullableNumber,
+            })
+            .nullable()
+            .describe('Null when the chain cannot be read right now'),
+          expiringSoon: z.object({ days: z.number(), vouchers: z.number() }),
+          segments: SEGMENTS,
+          topVouchers: z.array(VOUCHER_ROW),
+          signals: z.array(z.object({ code: z.string(), value: z.number() })),
+        }),
+        run: async (args, signal) => {
+          const value = await insights(definedOnly(args), { signal });
+          return {
+            from: value.from,
+            to: value.to,
+            previous: { from: value.previous.from, to: value.previous.to },
+            circulation: {
+              current: circulationOf(value.circulation.current),
+              previous: circulationOf(value.circulation.previous),
+            },
+            activeMembers: { current: value.activeMembers.current, previous: value.activeMembers.previous },
+            vouchers: { current: countsOf(value.vouchers.current), previous: countsOf(value.vouchers.previous) },
+            budget: value.budget
+              ? {
+                  remaining: value.budget.remaining,
+                  capacity: value.budget.capacity,
+                  earnedPerDay: value.budget.earnedPerDay,
+                  daysLeft: orNull(value.budget.daysLeft),
+                }
+              : null,
+            expiringSoon: { days: value.expiringSoon.days, vouchers: value.expiringSoon.vouchers },
+            segments: segmentsOf(value.segments),
+            topVouchers: value.topVouchers.map(voucherRowOf),
+            signals: value.signals.map((item) => ({ code: item.code, value: item.value })),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('get_voucher_performance')) {
+    const performance = call('getVoucherPerformance');
+    registerRead(
+      server,
+      'get_voucher_performance',
+      {
+        description:
+          'How each voucher did over a period (default the last 30 days): claimed, redeemed and expired unused, ' +
+          "most claimed first; only vouchers with any of them. Optionally one campaign's vouchers.",
+        input: z
+          .object({
+            ...RANGE,
+            campaignId: z.string().uuid().optional().describe('From list_campaigns'),
+            limit: z.number().int().min(1).max(100).default(20),
+          })
+          .strict(),
+        output: z.object({ from: z.string(), to: z.string(), vouchers: z.array(VOUCHER_ROW) }),
+        run: async (args, signal) => {
+          const value = await performance(definedOnly(args), { signal });
+          return { from: value.from, to: value.to, vouchers: value.items.map(voucherRowOf) };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('get_campaign_performance')) {
+    const performance = call('getCampaignPerformance');
+    registerRead(
+      server,
+      'get_campaign_performance',
+      {
+        description:
+          'What each campaign running during a period (default the last 30 days) did in it: earns its ' +
+          'multiplier boosted and the points they credited, and its vouchers claimed and redeemed.',
+        input: z.object(RANGE).strict(),
+        output: z.object({
+          from: z.string(),
+          to: z.string(),
+          campaigns: z.array(
+            z.object({
+              campaignId: z.string(),
+              name: z.string(),
+              status: z.string(),
+              startsAt: z.string(),
+              endsAt: z.string(),
+              boostedEarns: z.number(),
+              boostedPoints: z.number(),
+              vouchersClaimed: z.number(),
+              vouchersRedeemed: z.number(),
+            }),
+          ),
+        }),
+        run: async (args, signal) => {
+          const value = await performance(definedOnly(args), { signal });
+          return {
+            from: value.from,
+            to: value.to,
+            campaigns: value.items.map((row) => ({
+              campaignId: row.campaignId,
+              name: row.name,
+              status: row.status,
+              startsAt: row.startsAt,
+              endsAt: row.endsAt,
+              boostedEarns: row.boostedEarns,
+              boostedPoints: row.boostedPoints,
+              vouchersClaimed: row.vouchersClaimed,
+              vouchersRedeemed: row.vouchersRedeemed,
+            })),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('get_member_segments')) {
+    const segments = call('getMemberSegments');
+    registerRead(
+      server,
+      'get_member_segments',
+      {
+        description:
+          'How many members are active, lapsing, dormant or have never earned or redeemed, by their last ' +
+          'confirmed earn or redemption. Use it to size a re-engagement campaign.',
+        input: z.object({}).strict(),
+        output: SEGMENTS,
+        run: async (_args, signal) => segmentsOf(await segments({ signal })),
+      },
+      project,
+    );
+  }
+
+  if (has('get_member_summary')) {
+    const activity = call('getMemberActivity');
+    registerRead(
+      server,
+      'get_member_summary',
+      {
+        description:
+          "One member's totals in one call: points earned, redeemed, reversed and net over a period (default the " +
+          'last 30 days), how many earns and redemptions, their first and last activity ever, and vouchers held ' +
+          'and used. Use it for any total or "how active is this member" question instead of paging through ' +
+          'list_member_transactions. Confirmed transactions only: a pending earn is in the list but not here yet.',
+        input: z.object({ memberId: z.string().uuid().describe('From find_member'), ...RANGE }).strict(),
+        output: z.object({
+          memberId: z.string(),
+          from: z.string(),
+          to: z.string(),
+          points: CIRCULATION.describe('In the period'),
+          lifetime: CIRCULATION.describe('Since they joined'),
+          transactions: z.object({ earns: z.number(), redemptions: z.number() }).describe('In the period'),
+          firstActivityAt: nullableString,
+          lastActivityAt: nullableString,
+          vouchers: z.object({ held: z.number(), usedInWindow: z.number() }),
+        }),
+        notFound: 'No member with this id in the connected organization.',
+        run: async ({ memberId, ...range }, signal) => {
+          const value = await activity(memberId, definedOnly(range), { signal });
+          return {
+            memberId: value.memberId,
+            from: value.from,
+            to: value.to,
+            points: circulationOf(value.points),
+            lifetime: circulationOf(value.lifetime),
+            transactions: { earns: value.transactions.earns, redemptions: value.transactions.redemptions },
+            firstActivityAt: orNull(value.firstActivityAt),
+            lastActivityAt: orNull(value.lastActivityAt),
+            vouchers: { held: value.vouchers.held, usedInWindow: value.vouchers.usedInWindow },
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('get_audit_log')) {
+    const audit = call('getAuditLog');
+    registerRead(
+      server,
+      'get_audit_log',
+      {
+        description:
+          "The organization's audit log, newest first: who (a user, an API key or OctaP) did what to which " +
+          'target, and when. Filter by time, action (exact, or a prefix ending in ".", e.g. "voucher."), actor ' +
+          'type or target. Owner only. Pass nextCursor back as cursor for the next page.',
+        input: z
+          .object({
+            ...RANGE,
+            action: z.string().min(1).max(100).optional(),
+            actorType: z.enum(['USER', 'CREDENTIAL', 'SYSTEM']).optional(),
+            targetType: z.string().min(1).max(50).optional(),
+            targetId: z.string().min(1).max(100).optional(),
+            limit: z.number().int().min(1).max(50).default(20),
+            cursor: z.string().min(1).max(500).optional(),
+          })
+          .strict(),
+        output: z.object({
+          entries: z.array(
+            z.object({
+              occurredAt: z.string(),
+              actor: z.object({ type: z.string(), label: nullableString }),
+              action: z.string(),
+              target: z.object({ type: z.string(), id: nullableString }),
+              requestId: nullableString,
+              changes: z.record(z.string(), z.unknown()).nullable(),
+            }),
+          ),
+          nextCursor: nullableString,
+        }),
+        run: async (args, signal) => {
+          const page = await audit(definedOnly(args), { signal });
+          return {
+            entries: page.items.map((entry) => ({
+              occurredAt: entry.occurredAt,
+              actor: { type: entry.actor.type, label: orNull(entry.actor.label) },
+              action: entry.action,
+              target: { type: entry.target.type, id: orNull(entry.target.id) },
+              requestId: orNull(entry.requestId),
+              changes: entry.changes ?? null,
+            })),
+            nextCursor: orNull(page.nextCursor),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('list_mcp_tool_calls')) {
+    const calls = call('listMcpToolCalls');
+    registerRead(
+      server,
+      'list_mcp_tool_calls',
+      {
+        description:
+          'What AI assistants did in this organization, newest first: each tool call with who made it, the tool, ' +
+          'the outcome (SUCCESS, DENIED, ERROR) and, for a confirmed change, what it changed. Never arguments or ' +
+          'results. Owner only. Pass nextCursor back as cursor for the next page.',
+        input: z
+          .object({
+            ...RANGE,
+            userId: z.string().uuid().optional(),
+            tool: z
+              .string()
+              .regex(/^[a-z][a-z0-9_]{0,63}$/)
+              .optional(),
+            outcome: z.enum(['SUCCESS', 'DENIED', 'ERROR']).optional(),
+            limit: z.number().int().min(1).max(50).default(20),
+            cursor: z.string().min(1).max(500).optional(),
+          })
+          .strict(),
+        output: z.object({
+          calls: z.array(
+            z.object({
+              occurredAt: z.string(),
+              user: nullableString,
+              tool: z.string(),
+              outcome: z.string(),
+              httpStatus: z.number(),
+              changed: z.object({ targetType: nullableString, targetId: nullableString }).nullable(),
+            }),
+          ),
+          nextCursor: nullableString,
+        }),
+        run: async (args, signal) => {
+          const page = await calls(definedOnly(args), { signal });
+          return {
+            calls: page.items.map((item) => ({
+              occurredAt: item.occurredAt,
+              user: orNull(item.user.label),
+              tool: item.tool,
+              outcome: item.outcome,
+              httpStatus: item.httpStatus,
+              changed: item.write
+                ? { targetType: orNull(item.write.targetType), targetId: orNull(item.write.targetId) }
+                : null,
+            })),
+            nextCursor: orNull(page.nextCursor),
           };
         },
       },

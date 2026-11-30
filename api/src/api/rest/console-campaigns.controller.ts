@@ -19,7 +19,7 @@ export class ConsoleCampaignsController {
   constructor(private readonly campaigns: ConsoleCampaignsService) {}
 
   @Post()
-  @McpWritable()
+  @McpWritable({ type: 'campaign', resultId: 'id' })
   @Header('Cache-Control', 'no-store')
   create(
     @Req() req: ConsoleRequest,
@@ -50,7 +50,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/activate')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   activate(
     @Req() req: ConsoleRequest,
@@ -61,7 +61,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/pause')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   pause(
     @Req() req: ConsoleRequest,
@@ -72,7 +72,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/resume')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   resume(
     @Req() req: ConsoleRequest,
@@ -83,7 +83,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/end')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   end(
     @Req() req: ConsoleRequest,
@@ -94,7 +94,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/archive')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   archive(
     @Req() req: ConsoleRequest,
@@ -105,7 +105,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/vouchers/activate')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   activateVouchers(
     @Req() req: ConsoleRequest,
@@ -117,7 +117,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/vouchers/pause')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   pauseVouchers(
     @Req() req: ConsoleRequest,
@@ -128,7 +128,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/vouchers/resume')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   resumeVouchers(
     @Req() req: ConsoleRequest,
@@ -139,7 +139,7 @@ export class ConsoleCampaignsController {
   }
 
   @Post(':campaignId/vouchers/archive')
-  @McpWritable()
+  @McpWritable({ type: 'campaign', param: 'campaignId' })
   @Header('Cache-Control', 'no-store')
   archiveVouchers(
     @Req() req: ConsoleRequest,

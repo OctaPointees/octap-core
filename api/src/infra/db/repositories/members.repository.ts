@@ -5,6 +5,7 @@ import { ConsoleNotFoundError, ConsoleOrganizationsRepository } from './console-
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { recordAudit } from './audit.repository.js';
 import { canonicalJson } from './operations.repository.js';
+import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 
 const fields = {
   id: organizationEndUsers.id,
@@ -72,6 +73,10 @@ export class MembersRepository {
       );
       const [before] = await tx.select().from(organizationEndUsers).where(ofMember).for('update');
       if (!before) throw new ConsoleNotFoundError();
+      // Back to ACTIVE takes a place under the license, like a new member does (OCT-329). The member
+      // row is locked before the license row, the same order as enrolling one.
+      if (input.status === 'ACTIVE' && before.status !== 'ACTIVE')
+        await requireLicenseCapacity(tx, organizationId, 'members', () => activeMemberCount(tx, organizationId));
       await tx
         .update(organizationEndUsers)
         .set({ ...input, updatedAt: new Date() })

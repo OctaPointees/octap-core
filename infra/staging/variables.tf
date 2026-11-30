@@ -74,9 +74,55 @@ variable "api_feature_secrets" {
   validation {
     condition = alltrue([
       for s in var.api_feature_secrets :
-      contains(["ENOKI_API_KEY", "MCP_OAUTH_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY"], s)
+      contains(["ENOKI_API_KEY", "MCP_OAUTH_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "SEPAY_WEBHOOK_SECRET"], s)
     ])
-    error_message = "Each entry must be one of the API's feature secrets: ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY."
+    error_message = "Each entry must be one of the API's feature secrets: ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, SEPAY_WEBHOOK_SECRET."
+  }
+}
+
+variable "sepay_bank_account" {
+  description = <<-EOT
+    The bank account Owners pay license orders into (OCT-330), as SePay lists it: in Test mode the
+    number SePay gave the test account. Public (it is on every QR). Empty leaves license payments off
+    (503), like a missing SEPAY_WEBHOOK_SECRET.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "sepay_bank_code" {
+  description = "That account's bank, as SePay's QR expects it (e.g. MBBank). Empty with the account."
+  type        = string
+  default     = ""
+}
+
+variable "worker_feature_secrets" {
+  description = <<-EOT
+    The main worker's optional secrets (secrets.tf) to pass to it, like api_feature_secrets for the
+    API: add a name only after its value is set (infra/README.md). Each one left out only turns its
+    job off.
+  EOT
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for s in var.worker_feature_secrets : contains(["SEPAY_API_TOKEN"], s)])
+    error_message = "Each entry must be one of the worker's feature secrets: SEPAY_API_TOKEN."
+  }
+}
+
+variable "sepay_api_base_url" {
+  description = "SePay's API for reconciliation (OCT-330). Empty uses live (https://userapi.sepay.vn/v2); https://userapi-sandbox.sepay.vn/v2 with a Test mode token."
+  type        = string
+  default     = ""
+}
+
+variable "sepay_reconcile_interval_ms" {
+  description = "How often the main worker reconciles with SePay, in ms (OCT-330). Empty keeps Core's default, once a day; a demo on Test mode may use 60000."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9]+)?$", var.sepay_reconcile_interval_ms))
+    error_message = "A whole number of milliseconds, or empty."
   }
 }
 

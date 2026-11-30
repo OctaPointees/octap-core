@@ -21,7 +21,11 @@ Every event has this shape, and `data` depends on `type`:
 | [`voucher.granted`](#vouchergranted) | The chain recorded a grant or free claim | Exactly one per voucher is queued |
 | [`voucher.redeemed`](#voucherredeemed) | The customer signed and the chain marked a voucher used | Exactly one per voucher is queued |
 | [`budget.low`](#budgetlow) | The issuance budget crossed 80% or 95% used | Checked every few minutes, one per crossing |
+| [`license.usage_threshold`](#licenseusage_threshold) | This license month's transactions reached 80% or 100% of the license's limit | Queued with the transaction, once per threshold and license month |
+| [`license.expiry_notice`](#licenseexpiry_notice) | Your license is 30, 7 or 1 days from its end, entered its grace period, or expired | Checked every 15 minutes, one per step |
 | [`program.provisioned` and the other program and budget changes](#program-and-budget-changes) | A change your Owner requested and OctaP approved was applied, or was not | Queued when the worker finishes |
+| [`license.activated`, `license.renewed`, `license.upgraded`](#licenseactivated-licenserenewed-and-licenseupgraded) | Your transfer paid a license order | Queued with the payment, once per order |
+| [`license.payment_needs_attention`](#licensepayment_needs_attention) | A transfer for one of your orders couldn't pay it | Queued with the transfer |
 | [`voucher.created` and the other voucher events](#voucher-lifecycle-events) | A voucher was created, submitted, returned, activated, failed to publish, paused or archived | Queued with the change |
 
 Queued events can still be retried, so your receiver may see the same `id` more than once.
@@ -136,6 +140,41 @@ Your [issuance budget](/concepts/issuance-budget/) is running low. [Request a to
 | `remaining` | `number` | Points left across all shards |
 | `capacity` | `number` | Initial budget plus every applied top-up |
 
+## license.usage_threshold
+
+Your organization's transactions this license month (earns, POS redemptions and paid voucher claims) reached 80% or 100% of what its license allows. Past 100% they keep going until 110%, then each is refused with 402 `LICENSE_LIMIT_REACHED` until the next license month starts at `periodEnd`. Upgrade the license to raise the limit.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `limit` | `'transactionsMonthly'` | The limit it is about |
+| `threshold` | `80 \| 100` | The percentage reached |
+| `used` | `number` | Transactions counted this license month, this one included |
+| `allowed` | `number` | The license's monthly limit |
+| `periodStart` | `string` | When this license month started |
+| `periodEnd` | `string` | When it ends and the count starts again |
+
+## license.expiry_notice
+
+Your organization's license reached a step of its end. Renew it before `graceEndsAt`.
+
+| `stage` | When | What still works |
+| --- | --- | --- |
+| `DAYS_30`, `DAYS_7`, `DAYS_1` | 30, 7 or 1 days before `endsAt`. A reminder longer than the license itself is skipped (a 14-day trial gets `DAYS_7` and `DAYS_1`) | Everything |
+| `GRACE` | `endsAt` has passed | Everything, for 7 more days |
+| `EXPIRED` | `graceEndsAt` has passed | Everything except new transactions: earns, POS redemptions and paid voucher claims answer 402 `LICENSE_EXPIRED`. Confirmations, reversals, balances and vouchers customers already hold keep working |
+
+Each step is sent once. A license that was already renewed sends nothing more. If several steps passed while nothing was checked, only the current one is sent. Renewing extends from `endsAt`, so renewing early loses no day.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `licenseId` | `string` | |
+| `stage` | `'DAYS_30' \| 'DAYS_7' \| 'DAYS_1' \| 'GRACE' \| 'EXPIRED'` | |
+| `tier` | `string` | `TRIAL`, `STARTER`, `GROWTH` or `ENTERPRISE` |
+| `planName` | `string` | |
+| `endsAt` | `string` | |
+| `graceEndsAt` | `string` | When new transactions stop |
+| `daysLeft` | `number` | Whole days until `endsAt`, 0 once it has passed |
+
 ## Program and budget changes
 
 Your program's terms are yours to choose: your Owner requests each change in the console, an OctaP System Admin approves or rejects it, and a worker applies it on the chain. These events report how an approved change ended.
@@ -151,6 +190,36 @@ Your program's terms are yours to choose: your Owner requests each change in the
 
 `outcome` is `FAILED` when nothing reached the chain, so your Owner can request it again. It is `UNKNOWN` when the change may have reached the chain: OctaP never retries it, an operator checks the chain, and no other change of the same kind is approved until then. `changeRequestId` is null only for a change made before requests carried it.
 
+## license.activated, license.renewed and license.upgraded
+
+A bank transfer paid one of your license orders. `license.renewed` when the new license follows one still in force (active or in grace): it starts at that license's `endsAt`, so no day is lost. `license.activated` when none was in force: it starts when the money arrived. `license.upgraded` when the plan is a higher tier than the license in force: it starts at once, and what the old license (and any renewal queued after it) had left is added as `bonusDays` of the new plan.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `licenseId` | `string` | The license the payment granted |
+| `orderId` | `string` | |
+| `paymentCode` | `string` | The `OCTAP…` code in the transfer content |
+| `tier` | `string` | |
+| `planName` | `string` | |
+| `termMonths` | `number` | |
+| `amountVnd` | `number` | The order's amount |
+| `overpaidVnd` | `number` | What came in above it, to be refunded; `0` when exact |
+| `startsAt` | `string` | |
+| `endsAt` | `string` | |
+| `bonusDays` | `number` | `license.upgraded`: the days added for what the replaced licenses had left; `0` otherwise |
+
+## license.payment_needs_attention
+
+A transfer carried one of your orders' codes but couldn't pay it, so no license was granted. OctaP reviews it and contacts you; nothing is lost.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `transferId` | `string` | |
+| `orderId` | `string` | |
+| `paymentCode` | `string` | |
+| `reason` | `'UNDERPAID' \| 'ORDER_EXPIRED' \| 'ORDER_CANCELED' \| 'ORDER_ALREADY_PAID'` | Too little; the order's 24 hours had passed; it was canceled; or it was already paid |
+| `receivedVnd` | `number` | |
+| `expectedVnd` | `number` | The order's amount |
 ## Voucher lifecycle events
 
 `voucher.created`, `voucher.submitted`, `voucher.returned`, `voucher.activated`, `voucher.publish.failed`, `voucher.paused`, `voucher.archived` and `voucher.expired` keep your catalog in step with OctaP. Each one is queued in the same database transaction as the change it reports. Each carries the voucher as it is right after that change:

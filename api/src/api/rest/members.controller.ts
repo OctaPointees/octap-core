@@ -51,7 +51,7 @@ export class MembersController {
     return this.members.vouchers(req.consoleIdentity.user.id, orgId, memberId);
   }
   @Patch(':memberId')
-  @McpWritable()
+  @McpWritable({ type: 'member', param: 'memberId' })
   @Header('Cache-Control', 'no-store')
   patch(
     @Req() req: ConsoleRequest,

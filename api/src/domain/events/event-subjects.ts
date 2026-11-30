@@ -71,12 +71,18 @@ const SUBJECT_OF: SubjectOf = {
     memberId: data.organizationEndUserId,
   }),
   'budget.low': () => ({ kind: 'issuanceBudget' }),
+  'license.usage_threshold': () => ({ kind: 'license' }),
+  'license.expiry_notice': () => ({ kind: 'license' }),
   'budget.topped_up': () => ({ kind: 'issuanceBudget' }),
   'budget.top_up.failed': () => ({ kind: 'issuanceBudget' }),
   'program.provisioned': () => ({ kind: 'program' }),
   'program.provision.failed': () => ({ kind: 'program' }),
   'program.earn_rate.changed': () => ({ kind: 'program' }),
   'program.earn_rate.failed': () => ({ kind: 'program' }),
+  'license.activated': () => ({ kind: 'license' }),
+  'license.renewed': () => ({ kind: 'license' }),
+  'license.payment_needs_attention': () => ({ kind: 'license' }),
+  'license.upgraded': () => ({ kind: 'license' }),
   'webhook.test': (data) => ({ kind: 'webhookEndpoint', id: data.endpointId }),
 };
 

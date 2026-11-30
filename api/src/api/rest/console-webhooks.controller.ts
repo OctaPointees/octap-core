@@ -4,6 +4,8 @@ import { TestEventThrottledException } from '#domain/webhooks/webhook-endpoints.
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
 import type { RegisterWebhookEndpointBodyDto, SendWebhookTestEventBodyDto } from '../dto/webhooks.dto.js';
+import { RequiresFeature } from '#infra/auth/requires-feature.decorator.js';
+import { LicenseFeatureGuard } from './license-feature.guard.js';
 
 /**
  * Owner or Business Developer reads, sends a test event and replays a delivery; only the Owner
@@ -23,6 +25,8 @@ export class ConsoleWebhooksController {
 
   /** Returns the signing secret, this once. */
   @Post('endpoints')
+  @RequiresFeature('webhooks')
+  @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
   registerEndpoint(
     @Req() req: ConsoleRequest,
@@ -33,7 +37,7 @@ export class ConsoleWebhooksController {
   }
 
   @Post('endpoints/:id/disable')
-  @McpWritable()
+  @McpWritable({ type: 'webhook_endpoint', param: 'id' })
   @Header('Cache-Control', 'no-store')
   disableEndpoint(
     @Req() req: ConsoleRequest,
@@ -44,7 +48,9 @@ export class ConsoleWebhooksController {
   }
 
   @Post('endpoints/:id/enable')
-  @McpWritable()
+  @McpWritable({ type: 'webhook_endpoint', param: 'id' })
+  @RequiresFeature('webhooks')
+  @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
   enableEndpoint(
     @Req() req: ConsoleRequest,
@@ -70,7 +76,7 @@ export class ConsoleWebhooksController {
    * and tried once. One per endpoint every 10 seconds: 429 with `Retry-After` otherwise.
    */
   @Post('endpoints/:id/test')
-  @McpWritable()
+  @McpWritable({ type: 'webhook_endpoint', param: 'id' })
   @Header('Cache-Control', 'no-store')
   async sendTestEvent(
     @Req() req: ConsoleRequest,
@@ -95,7 +101,7 @@ export class ConsoleWebhooksController {
 
   /** Re-queues a DEAD_LETTER delivery, same event id. */
   @Post('deliveries/:id/replay')
-  @McpWritable()
+  @McpWritable({ type: 'webhook_delivery', param: 'id' })
   @Header('Cache-Control', 'no-store')
   replayDelivery(
     @Req() req: ConsoleRequest,

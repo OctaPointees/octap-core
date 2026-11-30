@@ -130,6 +130,9 @@ export const loyaltyTransactions = pgTable(
     uniqueIndex('loyalty_tx_org_idempotency_idx').on(t.organizationId, t.idempotencyKey),
     // The organization's history, newest first (OCT-334), and its keyset cursor.
     index('loyalty_tx_org_created_idx').on(t.organizationId, t.createdAt, t.id),
+    // One member's history, newest first, and their totals: the member's transaction list, its cursor,
+    // and the analytics member summary read only that member's rows, however large the organization's ledger.
+    index('loyalty_tx_org_member_created_idx').on(t.organizationId, t.organizationEndUserId, t.createdAt, t.id),
     pgPolicy('tenant_isolation_loyalty_transactions', {
       for: 'all',
       to: authenticatedRole,
