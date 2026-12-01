@@ -126,6 +126,9 @@ export interface LicenseHistoryMonth {
   /** When the 80% and 100% warnings went out that month, if they did. */
   warned80At: string | null;
   warned100At: string | null;
+  /** Requests refused with 402 that month for a used-up limit or an expired license (OCT-346). */
+  refusedCount: number;
+  lastRefusedAt: string | null;
 }
 
 /** One license an organization had, newest first, with the months it counted transactions in. */
@@ -190,6 +193,11 @@ export interface PlatformLicenseListItem {
   usage: Record<keyof LicenseLimits, LicenseLimitUsage>;
   /** The highest `percent` of the four limits; `null` when none has one. */
   usagePercent: number | null;
+  /**
+   * Requests refused with 402 in this license month for a used-up limit or an expired license. An
+   * expired license keeps counting on its last month.
+   */
+  refusedThisMonth: number;
 }
 
 /** `GET /v1/platform/licenses`. Archived organizations are left out. */
@@ -281,6 +289,25 @@ export interface LicenseUsageThresholdEventData {
   used: number;
   /** The plan's `transactionsMonthly`. New transactions stop at 110% of it. */
   allowed: number;
+  periodStart: string;
+  periodEnd: string;
+}
+
+/**
+ * `license.limit_refused` (internal, OCT-346): the first request of a license month refused with 402
+ * for a used-up limit (`LICENSE_LIMIT_REACHED`) or an expired license (`LICENSE_EXPIRED`). Later
+ * refusals that month only add to `license_usage.refused_count`, so the feed isn't flooded. A missing
+ * feature (`LICENSE_FEATURE_NOT_INCLUDED`) isn't a used-up quota and isn't counted.
+ */
+export interface LicenseLimitRefusedEventData {
+  licenseId: string;
+  tier: LicenseTier;
+  planName: string;
+  code: 'LICENSE_LIMIT_REACHED' | 'LICENSE_EXPIRED';
+  /** The limit that was full; `null` for an expired license. */
+  limit: keyof LicenseLimits | null;
+  used: number | null;
+  allowed: number | null;
   periodStart: string;
   periodEnd: string;
 }

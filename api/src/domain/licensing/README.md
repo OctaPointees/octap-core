@@ -288,6 +288,24 @@ went out. A month appears once a transaction was counted in it. Members, API key
 are counted live, so they have no history. It reads one organization's own records, so it records
 `platform.license_history.read` in that organization's audit log; 404 for an unknown organization.
 
+### Refusals (part 3)
+
+A request refused with 402 for a used-up limit (`LICENSE_LIMIT_REACHED`: transactions at 110%,
+members, API keys or team at 100%) or an expired license (`LICENSE_EXPIRED`) is counted in
+`license_usage.refused_count` (and `last_refused_at`) of the license month in force. The error is
+thrown inside the request's transaction, which rolls back, so the count can't be written there:
+`LicenseLimitError` carries the organization's id (never in the response), and
+`LicenseRefusalInterceptor` counts it in its own transaction once the request has failed, then
+rethrows the same 402. A count that can't be written is logged; the client still gets its 402. A
+missing feature (`LICENSE_FEATURE_NOT_INCLUDED`) isn't a used-up quota and isn't counted. An
+expired license keeps counting on its last month.
+
+The month's first refusal also records the internal event `license.limit_refused` (never a webhook):
+an `ACTION` in the Owner's console and a `WARNING` in the platform feed. Later ones only count.
+`license.usage_threshold` at 100% also reaches the platform feed now (80% stays with the Owner);
+expiry (`license.expiry_notice` at GRACE and EXPIRED) already did (OCT-30). The list shows
+`refusedThisMonth`, and the history each month's `refusedCount` and `lastRefusedAt`.
+
 ## Not yet
 
 The console screens (OCT-331/332). Refunds are made by hand at the bank and only recorded here.

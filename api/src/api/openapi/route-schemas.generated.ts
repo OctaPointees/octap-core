@@ -5862,6 +5862,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "credits.reversed",
       "license.activated",
       "license.expiry_notice",
+      "license.limit_refused",
       "license.payment_needs_attention",
       "license.renewed",
       "license.upgraded",
@@ -11125,11 +11126,23 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "refusedCount": {
+        "description": "Requests refused with 402 that month for a used-up limit or an expired license (OCT-346).",
+        "type": "number"
+      },
+      "lastRefusedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
       }
     },
     "required": [
+      "lastRefusedAt",
       "periodEnd",
       "periodStart",
+      "refusedCount",
       "transactions",
       "warned100At",
       "warned80At"
@@ -11598,6 +11611,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
+      },
+      "refusedThisMonth": {
+        "description": "Requests refused with 402 in this license month for a used-up limit or an expired license. An\nexpired license keeps counting on its last month.",
+        "type": "number"
       }
     },
     "required": [
@@ -11606,6 +11623,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationName",
       "periodEnd",
       "periodStart",
+      "refusedThisMonth",
       "state",
       "usage",
       "usagePercent"

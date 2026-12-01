@@ -122,6 +122,7 @@ describe('platform license list and history (OCT-346)', () => {
         teamMembers: { used: 2, allowed: 3, percent: 66 },
       },
       usagePercent: 80,
+      refusedThisMonth: 0,
     });
     // Never limited, but listed, with what it uses and no percentages.
     expect(page.items[1]).toEqual({
@@ -138,6 +139,7 @@ describe('platform license list and history (OCT-346)', () => {
         teamMembers: { used: 0, allowed: null, percent: null },
       },
       usagePercent: null,
+      refusedThisMonth: 0,
     });
   });
 
@@ -320,6 +322,8 @@ describe('platform license list and history (OCT-346)', () => {
         transactions: 120,
         warned80At: null,
         warned100At: null,
+        refusedCount: 0,
+        lastRefusedAt: null,
       });
       expect(old).toMatchObject({
         tier: 'TRIAL',

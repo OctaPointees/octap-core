@@ -113,7 +113,9 @@ export const licenses = pgTable(
  * LICENSE USAGE: the transactions counted against one license month (OCT-329). A transaction takes
  * one when it is accepted, in the same transaction, with a conditional update that stops at 110% of
  * `transactionsMonthly`, so concurrent accepts can't overshoot; one that ends FAILED gives it back.
- * `warned_80_at` and `warned_100_at` make each warning go out once per month.
+ * `warned_80_at` and `warned_100_at` make each warning go out once per month. `refused_count` counts
+ * the requests refused for a used-up limit or an expired license that month (OCT-346), written after
+ * the refused request rolled back; an expired license keeps counting on its last month.
  */
 export const licenseUsage = pgTable(
   'license_usage',
@@ -130,6 +132,8 @@ export const licenseUsage = pgTable(
     transactions: integer('transactions').default(0).notNull(),
     warned80At: timestamp('warned_80_at', { withTimezone: true }),
     warned100At: timestamp('warned_100_at', { withTimezone: true }),
+    refusedCount: integer('refused_count').default(0).notNull(),
+    lastRefusedAt: timestamp('last_refused_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [

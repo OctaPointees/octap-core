@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
+import { LicenseRefusalInterceptor } from './license-refusal.interceptor.js';
 import { McpToolCallInterceptor } from './mcp-tool-call.interceptor.js';
 import { ConsoleMcpToolCallsController } from './console-mcp-tool-calls.controller.js';
 import { DomainModule } from '#domain/domain.module.js';
@@ -59,7 +60,11 @@ import { ConsoleExportsController, PublicExportsController } from './console-exp
 import { SepayWebhookController } from './sepay-webhook.controller.js';
 @Module({
   imports: [DomainModule, AuthModule, ObservabilityModule, PostgresModule],
-  providers: [ConsoleAccessGuard, { provide: APP_INTERCEPTOR, useClass: McpToolCallInterceptor }],
+  providers: [
+    ConsoleAccessGuard,
+    { provide: APP_INTERCEPTOR, useClass: McpToolCallInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: LicenseRefusalInterceptor },
+  ],
   controllers: [
     HealthController,
     PlatformHealthController,

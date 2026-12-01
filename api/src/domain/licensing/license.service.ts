@@ -11,6 +11,7 @@ import {
   LICENSE_TIERS,
   type CreateLicensePlanRequest,
   type LicenseEntitlements,
+  type LicenseErrorBody,
   type LicenseFeature,
   type LicenseLimits,
   type LicensePlanDto,
@@ -136,6 +137,8 @@ export class LicenseService {
               transactions: month.transactions,
               warned80At: month.warned80At?.toISOString() ?? null,
               warned100At: month.warned100At?.toISOString() ?? null,
+              refusedCount: month.refusedCount,
+              lastRefusedAt: month.lastRefusedAt?.toISOString() ?? null,
             })),
           })),
         };
@@ -145,6 +148,11 @@ export class LicenseService {
       if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
       throw error;
     }
+  }
+
+  /** See `LicensesRepository.recordRefusal`. */
+  recordRefusal(organizationId: string, refusal: LicenseErrorBody): Promise<number | null> {
+    return this.licenses.recordRefusal(organizationId, refusal);
   }
 
   async readAsMember(userId: string, organizationId: string): Promise<OrganizationLicenseDto> {
@@ -392,5 +400,6 @@ function toPlatformListItem(row: PlatformLicenseRow, now: Date): PlatformLicense
     periodEnd: period?.end.toISOString() ?? null,
     usage,
     usagePercent: row.usagePercent,
+    refusedThisMonth: row.refusedThisMonth,
   };
 }

@@ -86,6 +86,11 @@ webhook endpoint, and not audited again (the decision writes its own audit row).
 application's decision records none: a rejected organization is archived, an approved Owner is just
 arriving. Making it a webhook later means moving the type into `WebhookEventType`.
 
+The first request of a license month refused with 402 for a used-up limit or an expired license is
+recorded as `license.limit_refused` (OCT-346): an Owner `ACTION` (customers are being turned away)
+and a platform `WARNING`. Later refusals that month only add to `license_usage.refused_count`, so
+the feed isn't flooded. `license.usage_threshold` reaches the platform at 100% only.
+
 ## Limits
 
 - The feed shows the outbox's last 30 days (`EventRetentionWorker`). A page reads only the

@@ -22,8 +22,17 @@ type License = typeof licenses.$inferSelect;
  * an upgrade instead of an error.
  */
 export class LicenseLimitError extends HttpException {
-  constructor(body: Omit<LicenseErrorBody, 'statusCode'>) {
+  /**
+   * The organization refused, so the refusal can be counted once the request has rolled back
+   * (`LicenseRefusalInterceptor`, OCT-346). Not part of the response body.
+   */
+  readonly organizationId: string | undefined;
+  constructor(body: Omit<LicenseErrorBody, 'statusCode'>, organizationId?: string) {
     super({ statusCode: 402, ...body }, 402);
+    this.organizationId = organizationId;
+  }
+  get body(): LicenseErrorBody {
+    return this.getResponse() as LicenseErrorBody;
   }
 }
 
@@ -124,13 +133,16 @@ export async function requireLicenseCapacity(
   if (!license || allowed === null || allowed === undefined) return;
   const inUse = await countInUse();
   if (inUse < allowed) return;
-  throw new LicenseLimitError({
-    code: 'LICENSE_LIMIT_REACHED',
-    limit,
-    used: inUse,
-    allowed,
-    message: `The ${license.planName} license allows ${allowed} ${RESOURCE_NAMES[limit]}, and all of them are in use. Upgrade the license to add more.`,
-  });
+  throw new LicenseLimitError(
+    {
+      code: 'LICENSE_LIMIT_REACHED',
+      limit,
+      used: inUse,
+      allowed,
+      message: `The ${license.planName} license allows ${allowed} ${RESOURCE_NAMES[limit]}, and all of them are in use. Upgrade the license to add more.`,
+    },
+    organizationId,
+  );
 }
 
 /**
@@ -150,10 +162,13 @@ export async function takeLicenseTransaction(tx: DrizzleDb, organizationId: stri
   // Past the grace period only new transactions stop (part 3); confirmations, reversals, balances
   // and vouchers already held never pass through here, so they keep working.
   if (licenseState(license.endsAt, now) === 'EXPIRED') {
-    throw new LicenseLimitError({
-      code: 'LICENSE_EXPIRED',
-      message: `This organization's ${license.planName} license ended on ${license.endsAt.toISOString().slice(0, 10)} and its grace period is over, so new transactions are refused. Renew the license to accept them again.`,
-    });
+    throw new LicenseLimitError(
+      {
+        code: 'LICENSE_EXPIRED',
+        message: `This organization's ${license.planName} license ended on ${license.endsAt.toISOString().slice(0, 10)} and its grace period is over, so new transactions are refused. Renew the license to accept them again.`,
+      },
+      organizationId,
+    );
   }
   const limit = license.entitlements.limits.transactionsMonthly;
   const period = licensePeriod(license.startsAt, license.endsAt, now);
@@ -170,15 +185,18 @@ export async function takeLicenseTransaction(tx: DrizzleDb, organizationId: stri
       .where(hardLimit === null ? where : and(where, sql`${licenseUsage.transactions} < ${hardLimit}`))
       .returning({ transactions: licenseUsage.transactions });
     if (!taken) {
-      throw new LicenseLimitError({
-        code: 'LICENSE_LIMIT_REACHED',
-        limit: 'transactionsMonthly',
-        used: hardLimit!,
-        // The plan's limit, as `license.usage_threshold` and `GET …/license` report it; `used` is past
-        // it by the 10% a month may go over.
-        allowed: limit!,
-        message: `This organization has used the ${limit} transactions its ${license.planName} license allows this month, and the 10% beyond (${hardLimit}). Upgrade or renew the license to accept more.`,
-      });
+      throw new LicenseLimitError(
+        {
+          code: 'LICENSE_LIMIT_REACHED',
+          limit: 'transactionsMonthly',
+          used: hardLimit!,
+          // The plan's limit, as `license.usage_threshold` and `GET …/license` report it; `used` is past
+          // it by the 10% a month may go over.
+          allowed: limit!,
+          message: `This organization has used the ${limit} transactions its ${license.planName} license allows this month, and the 10% beyond (${hardLimit}). Upgrade or renew the license to accept more.`,
+        },
+        organizationId,
+      );
     }
     if (limit === null) return;
     for (const threshold of LICENSE_USAGE_THRESHOLDS) {
