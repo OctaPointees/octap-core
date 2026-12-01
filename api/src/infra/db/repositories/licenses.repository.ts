@@ -284,6 +284,30 @@ export class LicensesRepository {
   }
 
   /**
+   * Every license the organization had, newest first, each with the license months it counted
+   * transactions in (OCT-346). Replaced licenses are included: they are history too. Read in the
+   * caller's transaction, under the organization's RLS context.
+   */
+  async history(
+    organizationId: string,
+    db: DrizzleDb = this.db,
+  ): Promise<{ license: License; months: (typeof licenseUsage.$inferSelect)[] }[]> {
+    return withTenant(db, organizationId, async (tx) => {
+      const all = await tx
+        .select()
+        .from(licenses)
+        .where(eq(licenses.organizationId, organizationId))
+        .orderBy(desc(licenses.startsAt), desc(licenses.createdAt));
+      const months = await tx
+        .select()
+        .from(licenseUsage)
+        .where(eq(licenseUsage.organizationId, organizationId))
+        .orderBy(desc(licenseUsage.periodStart));
+      return all.map((license) => ({ license, months: months.filter((month) => month.licenseId === license.id) }));
+    });
+  }
+
+  /**
    * Every organization that isn't archived, with its license in force and what it uses, for the
    * System Admin (OCT-346), in one query: each organization's current license (a lateral join, the
    * same rule as `licenseInForce`), that license month's `license_usage` row, and the members, API

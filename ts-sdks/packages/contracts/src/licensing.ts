@@ -117,6 +117,43 @@ export interface OrganizationLicenseDto {
   usage: LicenseUsage | null;
 }
 
+/** One license month's counted transactions, from `license_usage`. */
+export interface LicenseHistoryMonth {
+  periodStart: string;
+  periodEnd: string;
+  /** Accepted, less the ones that failed after: the same count the limit uses. */
+  transactions: number;
+  /** When the 80% and 100% warnings went out that month, if they did. */
+  warned80At: string | null;
+  warned100At: string | null;
+}
+
+/** One license an organization had, newest first, with the months it counted transactions in. */
+export interface LicenseHistoryEntry {
+  id: string;
+  planId: string;
+  tier: LicenseTier;
+  planName: string;
+  source: LicenseSource;
+  entitlements: LicenseEntitlements;
+  startsAt: string;
+  endsAt: string;
+  state: LicenseState;
+  /** The license that replaced this one on an upgrade; it stopped counting then. */
+  replacedByLicenseId: string | null;
+  /**
+   * Newest first. A month appears once a transaction was counted in it, so a quiet month has none.
+   * Members, API keys and team members are counted live, so they have no history.
+   */
+  months: LicenseHistoryMonth[];
+}
+
+/** `GET /v1/platform/organizations/:organizationId/license/history` (OCT-346). */
+export interface OrganizationLicenseHistoryDto {
+  organizationId: string;
+  licenses: LicenseHistoryEntry[];
+}
+
 /** A license's state for the System Admin's list; `NONE` is an organization that never had one. */
 export type PlatformLicenseState = LicenseState | 'NONE';
 export const PLATFORM_LICENSE_STATES: readonly PlatformLicenseState[] = ['ACTIVE', 'GRACE', 'EXPIRED', 'NONE'];

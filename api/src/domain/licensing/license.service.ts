@@ -16,6 +16,7 @@ import {
   type LicensePlanDto,
   type LicenseTier,
   type OrganizationLicenseDto,
+  type OrganizationLicenseHistoryDto,
   type PlatformLicenseListItem,
   type PlatformLicensePage,
   type RenewLicenseRequest,
@@ -25,6 +26,8 @@ import {
   ConsoleAccessError,
   ConsoleOrganizationsRepository,
 } from '#infra/db/repositories/console-organizations.repository.js';
+import { ConsoleNotFoundError } from '#infra/db/repositories/console-access.js';
+import { recordPlatformRead } from '#infra/db/repositories/audit.repository.js';
 import {
   LastTrialPlanError,
   LicensesRepository,
@@ -97,6 +100,51 @@ export class LicenseService {
       limit: filter.limit,
       offset: filter.offset,
     };
+  }
+
+  /**
+   * Every license the organization had and the transactions each license month counted, for the
+   * System Admin (OCT-346). It reads one organization's own records, so it is recorded in that
+   * organization's audit log as `platform.license_history.read` (OCT-352). 404 for an organization
+   * that doesn't exist.
+   */
+  async historyForPlatform(
+    userId: string,
+    organizationId: string,
+    now = new Date(),
+  ): Promise<OrganizationLicenseHistoryDto> {
+    try {
+      return await this.access.withPlatformAdmin(userId, organizationId, async (tx) => {
+        const history = await this.licenses.history(organizationId, tx);
+        await recordPlatformRead(tx, organizationId, 'platform.license_history.read', { view: 'history' });
+        return {
+          organizationId,
+          licenses: history.map(({ license, months }) => ({
+            id: license.id,
+            planId: license.planId,
+            tier: license.tier,
+            planName: license.planName,
+            source: license.source,
+            entitlements: license.entitlements,
+            startsAt: license.startsAt.toISOString(),
+            endsAt: license.endsAt.toISOString(),
+            state: licenseState(license.endsAt, now),
+            replacedByLicenseId: license.replacedByLicenseId,
+            months: months.map((month) => ({
+              periodStart: month.periodStart.toISOString(),
+              periodEnd: month.periodEnd.toISOString(),
+              transactions: month.transactions,
+              warned80At: month.warned80At?.toISOString() ?? null,
+              warned100At: month.warned100At?.toISOString() ?? null,
+            })),
+          })),
+        };
+      });
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      throw error;
+    }
   }
 
   async readAsMember(userId: string, organizationId: string): Promise<OrganizationLicenseDto> {

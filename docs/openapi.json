@@ -1575,6 +1575,56 @@
         }
       }
     },
+    "/v1/platform/organizations/{organizationId}/license/history": {
+      "get": {
+        "operationId": "PlatformOrganizationLicenseController_history",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformOrganizationLicenseController_history_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Organization License"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
     "/v1/platform/payment-transfers": {
       "get": {
         "operationId": "PlatformPaymentTransfersController_list",
@@ -20142,6 +20192,25 @@
           }
         ]
       },
+      "PlatformOrganizationLicenseController_history_Response": {
+        "description": "`GET /v1/platform/organizations/:organizationId/license/history` (OCT-346).",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "licenses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenseHistoryEntry"
+            }
+          }
+        },
+        "required": [
+          "licenses",
+          "organizationId"
+        ]
+      },
       "PlatformOrganizationLicenseController_read_Response": {
         "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
         "type": "object",
@@ -23681,6 +23750,102 @@
           "webhooks"
         ],
         "type": "string"
+      },
+      "LicenseHistoryEntry": {
+        "description": "One license an organization had, newest first, with the months it counted transactions in.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LicenseTier"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/LicenseSource"
+          },
+          "entitlements": {
+            "$ref": "#/components/schemas/LicenseEntitlements"
+          },
+          "startsAt": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LicenseState"
+          },
+          "replacedByLicenseId": {
+            "description": "The license that replaced this one on an upgrade; it stopped counting then.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "months": {
+            "description": "Newest first. A month appears once a transaction was counted in it, so a quiet month has none.\nMembers, API keys and team members are counted live, so they have no history.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenseHistoryMonth"
+            }
+          }
+        },
+        "required": [
+          "endsAt",
+          "entitlements",
+          "id",
+          "months",
+          "planId",
+          "planName",
+          "replacedByLicenseId",
+          "source",
+          "startsAt",
+          "state",
+          "tier"
+        ]
+      },
+      "LicenseHistoryMonth": {
+        "description": "One license month's counted transactions, from `license_usage`.",
+        "type": "object",
+        "properties": {
+          "periodStart": {
+            "type": "string"
+          },
+          "periodEnd": {
+            "type": "string"
+          },
+          "transactions": {
+            "description": "Accepted, less the ones that failed after: the same count the limit uses.",
+            "type": "number"
+          },
+          "warned80At": {
+            "description": "When the 80% and 100% warnings went out that month, if they did.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warned100At": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "periodEnd",
+          "periodStart",
+          "transactions",
+          "warned100At",
+          "warned80At"
+        ]
       },
       "LicenseLimitUsage": {
         "description": "One limit's use. `percent` is `floor(used × 100 / allowed)`: rounded down, so 80 is reached exactly\nwhen the 80% warning goes out. Transactions can reach 110 (a month may go 10% over); the others\nstop at 100. `allowed` and `percent` are `null` for no limit, or for an organization without a\nlicense (it is never limited).",

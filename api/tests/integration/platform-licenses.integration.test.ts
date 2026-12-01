@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
 import {
   resetDb,
@@ -14,7 +14,7 @@ import { licensePeriod } from '#infra/db/repositories/license-period.js';
 
 const DAY = 86_400_000;
 
-describe('platform license list (OCT-346, part 1)', () => {
+describe('platform license list and history (OCT-346)', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let plans: Awaited<ReturnType<typeof seedLicensePlans>>;
   let ids: Record<string, string>;
@@ -248,5 +248,120 @@ describe('platform license list (OCT-346, part 1)', () => {
       '?page=2',
     ])
       await list(query, 'admin', 400);
+  });
+
+  describe('history (part 2)', () => {
+    const history = async (organizationId = orgId, actor = 'admin', status = 200) =>
+      (
+        await ctx
+          .http()
+          .get(`/v1/platform/organizations/${organizationId}/license/history`)
+          .set('Authorization', bearer(actor))
+          .expect(status)
+      ).body;
+    const reads = () =>
+      ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(
+          and(eq(schema.auditLog.organizationId, orgId), eq(schema.auditLog.action, 'platform.license_history.read')),
+        );
+
+    it('answers 403 to anyone but the System Admin, and 404 for an unknown organization', async () => {
+      await history(orgId, 'owner', 403);
+      await history(orgId, 'developer', 403);
+      await history('00000000-0000-4000-8000-000000000000', 'admin', 404);
+      expect(await reads()).toEqual([]);
+    });
+
+    it('lists every license newest first, with each month’s counted transactions and warnings', async () => {
+      const trial = await seedLicense(ctx.db, orgId, plans.TRIAL, {
+        startsAt: new Date(Date.now() - 74 * DAY),
+        endsAt: new Date(Date.now() - 60 * DAY),
+        source: 'TRIAL',
+      });
+      const warnedAt = new Date(Date.now() - 62 * DAY);
+      await ctx.db.insert(schema.licenseUsage).values({
+        organizationId: orgId,
+        licenseId: trial.id,
+        periodStart: trial.startsAt,
+        periodEnd: trial.endsAt,
+        transactions: 1000,
+        warned80At: new Date(warnedAt.getTime() - DAY),
+        warned100At: warnedAt,
+      });
+      const starter = await seedLicense(ctx.db, orgId, plans.STARTER, {
+        startsAt: new Date(Date.now() - 45 * DAY),
+        endsAt: new Date(Date.now() + 45 * DAY),
+      });
+      // Two months of the Starter license: the earlier one, and the current one.
+      const first = licensePeriod(starter.startsAt, starter.endsAt, new Date(starter.startsAt.getTime() + DAY));
+      await ctx.db.insert(schema.licenseUsage).values({
+        organizationId: orgId,
+        licenseId: starter.id,
+        periodStart: first.start,
+        periodEnd: first.end,
+        transactions: 120,
+      });
+      await setTransactions(orgId, starter, 7);
+      // Another organization's history never shows up here.
+      const other = await seedOrganization(ctx.db);
+      await setTransactions(other.id, await seedLicense(ctx.db, other.id, plans.GROWTH), 50);
+
+      const body = await history();
+      expect(body.organizationId).toBe(orgId);
+      expect(body.licenses.map((license: { id: string }) => license.id)).toEqual([starter.id, trial.id]);
+      const [current, old] = body.licenses;
+      expect(current).toMatchObject({ tier: 'STARTER', state: 'ACTIVE', replacedByLicenseId: null });
+      expect(current.months.map((month: { transactions: number }) => month.transactions)).toEqual([7, 120]);
+      expect(current.months[1]).toEqual({
+        periodStart: first.start.toISOString(),
+        periodEnd: first.end.toISOString(),
+        transactions: 120,
+        warned80At: null,
+        warned100At: null,
+      });
+      expect(old).toMatchObject({
+        tier: 'TRIAL',
+        source: 'TRIAL',
+        state: 'EXPIRED',
+        entitlements: plans.TRIAL.entitlements,
+        months: [
+          {
+            periodStart: trial.startsAt.toISOString(),
+            periodEnd: trial.endsAt.toISOString(),
+            transactions: 1000,
+            warned80At: new Date(warnedAt.getTime() - DAY).toISOString(),
+            warned100At: warnedAt.toISOString(),
+          },
+        ],
+      });
+    });
+
+    it('keeps a license replaced by an upgrade, and records the read in the organization’s audit log', async () => {
+      const starter = await seedLicense(ctx.db, orgId, plans.STARTER, { startsAt: new Date(Date.now() - 10 * DAY) });
+      const growth = await seedLicense(ctx.db, orgId, plans.GROWTH, { startsAt: new Date(Date.now() - DAY) });
+      await ctx.db
+        .update(schema.licenses)
+        .set({ replacedByLicenseId: growth.id })
+        .where(eq(schema.licenses.id, starter.id));
+
+      const body = await history();
+      expect(
+        body.licenses.map((license: { replacedByLicenseId: string | null }) => license.replacedByLicenseId),
+      ).toEqual([null, growth.id]);
+      const [read] = await reads();
+      expect(read).toMatchObject({
+        actorType: 'USER',
+        actorId: ids.admin,
+        targetType: 'organization',
+        targetId: orgId,
+        changes: { view: 'history' },
+      });
+    });
+
+    it('answers an empty list for an organization that never had a license', async () => {
+      expect(await history()).toEqual({ organizationId: orgId, licenses: [] });
+    });
   });
 });

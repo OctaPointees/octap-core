@@ -218,6 +218,7 @@ export type PlatformLicensePlansController_update_Body = Parameters<PlatformLice
 export type PlatformLicensesController_list_Response = Awaited<ReturnType<PlatformLicensesController['list']>>;
 export type PlatformLicensesController_list_Query = Parameters<PlatformLicensesController['list']>[0];
 export type PlatformOrganizationLicenseController_read_Response = Awaited<ReturnType<PlatformOrganizationLicenseController['read']>>;
+export type PlatformOrganizationLicenseController_history_Response = Awaited<ReturnType<PlatformOrganizationLicenseController['history']>>;
 export type PlatformOrganizationLicenseController_renew_Response = Awaited<ReturnType<PlatformOrganizationLicenseController['renew']>>;
 export type PlatformOrganizationLicenseController_renew_Body = Parameters<PlatformOrganizationLicenseController['renew']>[1];
 export type ConsoleLicenseOrdersController_place_Response = Awaited<ReturnType<ConsoleLicenseOrdersController['place']>>;

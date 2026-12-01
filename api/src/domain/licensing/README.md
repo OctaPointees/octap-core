@@ -43,6 +43,7 @@ customers' balances, vouchers or reversals.
 | `GET`, `POST /v1/platform/license-plans`; `PATCH …/:id` | System Admin |
 | `GET`, `POST /v1/platform/organizations/:organizationId/license` | System Admin (404 for an unknown organization; `POST`: renew, below) |
 | `GET /v1/platform/licenses` | System Admin: every organization's license and usage (OCT-346, below) |
+| `GET /v1/platform/organizations/:organizationId/license/history` | System Admin: every license it had, with each month's transactions (OCT-346, below; audited) |
 
 The license response is `{ organizationId, license, usage }`; `license` and `usage` are `null` for an
 organization that has none. Usage counts the transactions accepted in the current license month (the
@@ -279,6 +280,13 @@ It is one query: each organization's current license through a lateral join (the
 members, keys and team counted per organization. The percentages are worked out in SQL, so filters
 and sorting apply before the page is cut. It is a list across organizations, so it isn't audited
 (OCT-352).
+
+`GET /v1/platform/organizations/:organizationId/license/history` lists every license the
+organization had, newest first, upgraded-away ones included (`replacedByLicenseId`), each with its
+license months from `license_usage`: the counted transactions and when the 80% and 100% warnings
+went out. A month appears once a transaction was counted in it. Members, API keys and team members
+are counted live, so they have no history. It reads one organization's own records, so it records
+`platform.license_history.read` in that organization's audit log; 404 for an unknown organization.
 
 ## Not yet
 

@@ -284,7 +284,11 @@ export async function seedLicense(
   db: DrizzleDb,
   organizationId: string,
   plan: typeof schema.licensePlans.$inferSelect,
-  { startsAt = new Date(), endsAt = new Date(Date.now() + 30 * 86_400_000), source = 'ADMIN' as const } = {},
+  {
+    startsAt = new Date(),
+    endsAt = new Date(Date.now() + 30 * 86_400_000),
+    source = 'ADMIN' as (typeof schema.licenses.$inferInsert)['source'],
+  } = {},
 ) {
   const [license] = await db
     .insert(schema.licenses)

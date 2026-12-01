@@ -19,6 +19,7 @@ import {
   type LicensePlanDto,
   type LicenseTier,
   type OrganizationLicenseDto,
+  type OrganizationLicenseHistoryDto,
   type PlatformLicensePage,
   type PlatformLicenseState,
 } from '@octap/contracts';
@@ -158,6 +159,15 @@ export class PlatformOrganizationLicenseController {
   @Header('Cache-Control', 'no-store')
   read(@Param('organizationId', ParseUUIDPipe) organizationId: string): Promise<OrganizationLicenseDto> {
     return this.licenses.readForPlatform(organizationId);
+  }
+  /** Every license it had, and each license month's transactions (OCT-346). Audited. */
+  @Get('history')
+  @Header('Cache-Control', 'no-store')
+  history(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+  ): Promise<OrganizationLicenseHistoryDto> {
+    return this.licenses.historyForPlatform(req.consoleIdentity.user.id, organizationId);
   }
   /** Renews or upgrades by hand: `months` of `planId`, after the latest license (part 3). */
   @Post()
