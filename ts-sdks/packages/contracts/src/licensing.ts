@@ -126,9 +126,20 @@ export interface LicenseHistoryMonth {
   /** When the 80% and 100% warnings went out that month, if they did. */
   warned80At: string | null;
   warned100At: string | null;
-  /** Requests refused with 402 that month for a used-up limit or an expired license (OCT-346). */
-  refusedCount: number;
+  /** Requests refused with 402 that month (OCT-346). */
+  refused: LicenseRefusalCounts;
   lastRefusedAt: string | null;
+}
+
+/**
+ * Requests refused with 402 in one license month (OCT-346), by what they stopped. A missing feature
+ * isn't a used-up quota and isn't counted.
+ */
+export interface LicenseRefusalCounts {
+  /** Transactions turned away: earns, POS redeems or paid claims at 110% of the limit, or past an expired license's grace. */
+  transactions: number;
+  /** One more member, API key or team member refused at 100% of its limit. */
+  resources: number;
 }
 
 /** One license an organization had, newest first, with the months it counted transactions in. */
@@ -145,7 +156,8 @@ export interface LicenseHistoryEntry {
   /** The license that replaced this one on an upgrade; it stopped counting then. */
   replacedByLicenseId: string | null;
   /**
-   * Newest first. A month appears once a transaction was counted in it, so a quiet month has none.
+   * Newest first. A month appears once a transaction was counted or a request refused in it, so a
+   * quiet month has none.
    * Members, API keys and team members are counted live, so they have no history.
    */
   months: LicenseHistoryMonth[];
@@ -213,10 +225,10 @@ export interface PlatformLicenseListItem {
   /** The highest `percent` of the four limits; `null` when none has one. */
   usagePercent: number | null;
   /**
-   * Requests refused with 402 in this license month for a used-up limit or an expired license. An
-   * expired license keeps counting on its last month.
+   * Requests refused with 402 in this license month, by what they stopped. An expired license keeps
+   * counting on its last month.
    */
-  refusedThisMonth: number;
+  refusedThisMonth: LicenseRefusalCounts;
 }
 
 /** `GET /v1/platform/licenses`. Archived organizations are left out. */
@@ -313,18 +325,19 @@ export interface LicenseUsageThresholdEventData {
 }
 
 /**
- * `license.limit_refused` (internal, OCT-346): the first request of a license month refused with 402
- * for a used-up limit (`LICENSE_LIMIT_REACHED`) or an expired license (`LICENSE_EXPIRED`). Later
- * refusals that month only add to `license_usage.refused_count`, so the feed isn't flooded. A missing
- * feature (`LICENSE_FEATURE_NOT_INCLUDED`) isn't a used-up quota and isn't counted.
+ * `license.limit_refused` (internal, OCT-346): the first transaction of a license month refused with
+ * 402, at 110% of the limit (`LICENSE_LIMIT_REACHED`) or past an expired license's grace
+ * (`LICENSE_EXPIRED`): the business is turning customers away. Later ones that month only add to
+ * `license_usage.refused_transactions`, so the feed isn't flooded. A refused member, API key or team
+ * member is only counted (`refused_resources`): whoever tried got the 402 in the console already.
  */
 export interface LicenseLimitRefusedEventData {
   licenseId: string;
   tier: LicenseTier;
   planName: string;
   code: 'LICENSE_LIMIT_REACHED' | 'LICENSE_EXPIRED';
-  /** The limit that was full; `null` for an expired license. */
-  limit: keyof LicenseLimits | null;
+  /** `transactionsMonthly` when it was full; `null` for an expired license. */
+  limit: 'transactionsMonthly' | null;
   used: number | null;
   allowed: number | null;
   periodStart: string;

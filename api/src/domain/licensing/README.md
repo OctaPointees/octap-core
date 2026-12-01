@@ -284,27 +284,35 @@ and sorting apply before the page is cut. It is a list across organizations, so 
 `GET /v1/platform/organizations/:organizationId/license/history` lists every license the
 organization had, newest first, upgraded-away ones included (`replacedByLicenseId`), each with its
 license months from `license_usage`: the counted transactions and when the 80% and 100% warnings
-went out. A month appears once a transaction was counted in it. Members, API keys and team members
+went out. A month appears once a transaction was counted or a request refused in it (a refusal alone
+creates the month's row, with no transactions). Members, API keys and team members
 are counted live, so they have no history. It reads one organization's own records, so it records
 `platform.license_history.read` in that organization's audit log; 404 for an unknown organization.
 
 ### Refusals (part 3)
 
-A request refused with 402 for a used-up limit (`LICENSE_LIMIT_REACHED`: transactions at 110%,
-members, API keys or team at 100%) or an expired license (`LICENSE_EXPIRED`) is counted in
-`license_usage.refused_count` (and `last_refused_at`) of the license month in force. The error is
-thrown inside the request's transaction, which rolls back, so the count can't be written there:
-`LicenseLimitError` carries the organization's id (never in the response), and
-`LicenseRefusalInterceptor` counts it in its own transaction once the request has failed, then
-rethrows the same 402. A count that can't be written is logged; the client still gets its 402. A
-missing feature (`LICENSE_FEATURE_NOT_INCLUDED`) isn't a used-up quota and isn't counted. An
-expired license keeps counting on its last month.
+A request refused with 402 is counted on the license month in force, by what it stopped:
 
-The month's first refusal also records the internal event `license.limit_refused` (never a webhook):
-an `ACTION` in the Owner's console and a `WARNING` in the platform feed. Later ones only count.
+- `license_usage.refused_transactions`: a transaction turned away, at 110% of `transactionsMonthly`
+  (`LICENSE_LIMIT_REACHED`) or past an expired license's grace (`LICENSE_EXPIRED`). The business
+  is turning customers away.
+- `license_usage.refused_resources`: one more member, API key or team member refused at 100%.
+
+`last_refused_at` is the latest of either. A missing feature (`LICENSE_FEATURE_NOT_INCLUDED`)
+isn't a used-up quota and isn't counted. An expired license keeps counting on its last month.
+
+The error is thrown inside the request's transaction, which rolls back, so the count can't be
+written there: `LicenseLimitError` carries the organization's id (never in the response), and
+`LicenseRefusalInterceptor` counts it in its own transaction once the request has failed, then
+rethrows the same 402. A count that can't be written is logged; the client still gets its 402.
+
+The month's first refused transaction records the internal event `license.limit_refused` (never a
+webhook): an `ACTION` in the Owner's console and a `WARNING` in the platform feed. Later ones only
+count, and a refused resource only counts: whoever tried got the 402 in the console already.
 `license.usage_threshold` at 100% also reaches the platform feed now (80% stays with the Owner);
 expiry (`license.expiry_notice` at GRACE and EXPIRED) already did (OCT-30). The list shows
-`refusedThisMonth`, and the history each month's `refusedCount` and `lastRefusedAt`.
+`refusedThisMonth` and the history each month's `refused`, both as `{ transactions, resources }`,
+and `lastRefusedAt`.
 
 ## Not yet
 

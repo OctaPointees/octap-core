@@ -5,6 +5,7 @@ import {
   type LicenseExpiryNoticeEventData,
   type LicenseFeature,
   type LicenseLimitRefusedEventData,
+  type LicenseRefusalCounts,
   type LicenseTier,
   type PlatformLicenseState,
 } from '@octap/contracts';
@@ -91,7 +92,7 @@ export interface PlatformLicenseRow {
     teamMembers: number | null;
   };
   usagePercent: number | null;
-  refusedThisMonth: number;
+  refusedThisMonth: LicenseRefusalCounts;
 }
 
 /**
@@ -296,15 +297,22 @@ export class LicensesRepository {
   }
 
   /**
-   * Counts a request refused with 402 for a used-up limit or an expired license (OCT-346), on the
-   * license month in force at `now`, in its own transaction: the refused request's transaction has
-   * rolled back, taking anything written in it along. The first refusal of the month also records
-   * `license.limit_refused`, for the Owner's console and the platform feed; later ones only count.
-   * Returns that month's count, or `null` when there is no license to count against.
+   * Counts a request refused with 402 (OCT-346) on the license month in force at `now`, in its own
+   * transaction: the refused request's transaction has rolled back, taking anything written in it
+   * along. A transaction turned away (`LICENSE_EXPIRED`, or `LICENSE_LIMIT_REACHED` on
+   * `transactionsMonthly`) adds to `refused_transactions`, and the month's first one records
+   * `license.limit_refused` for the Owner's console and the platform feed. One more member, API key
+   * or team member refused adds to `refused_resources` only: whoever tried got the 402 already. A
+   * missing feature isn't counted. Returns the month's counts, or `null` when nothing was counted.
    */
-  async recordRefusal(organizationId: string, refusal: LicenseErrorBody, now = new Date()): Promise<number | null> {
+  async recordRefusal(
+    organizationId: string,
+    refusal: LicenseErrorBody,
+    now = new Date(),
+  ): Promise<LicenseRefusalCounts | null> {
     if (refusal.code === 'LICENSE_FEATURE_NOT_INCLUDED') return null;
     const code = refusal.code;
+    const transaction = code === 'LICENSE_EXPIRED' || refusal.limit === 'transactionsMonthly';
     return this.db.transaction(async (tx) => {
       const license = await licenseInForce(tx, organizationId, now);
       if (!license) return null;
@@ -316,16 +324,22 @@ export class LicensesRepository {
           .onConflictDoNothing({ target: [licenseUsage.licenseId, licenseUsage.periodStart] });
         const [row] = await inner
           .update(licenseUsage)
-          .set({ refusedCount: sql`${licenseUsage.refusedCount} + 1`, lastRefusedAt: now, updatedAt: now })
+          .set({
+            ...(transaction
+              ? { refusedTransactions: sql`${licenseUsage.refusedTransactions} + 1` }
+              : { refusedResources: sql`${licenseUsage.refusedResources} + 1` }),
+            lastRefusedAt: now,
+            updatedAt: now,
+          })
           .where(and(eq(licenseUsage.licenseId, license.id), eq(licenseUsage.periodStart, period.start)))
-          .returning({ refusedCount: licenseUsage.refusedCount });
-        if (row.refusedCount === 1) {
+          .returning({ transactions: licenseUsage.refusedTransactions, resources: licenseUsage.refusedResources });
+        if (transaction && row.transactions === 1) {
           const payload: LicenseLimitRefusedEventData = {
             licenseId: license.id,
             tier: license.tier,
             planName: license.planName,
             code,
-            limit: refusal.limit ?? null,
+            limit: code === 'LICENSE_EXPIRED' ? null : 'transactionsMonthly',
             used: refusal.used ?? null,
             allowed: refusal.allowed ?? null,
             periodStart: period.start.toISOString(),
@@ -333,7 +347,7 @@ export class LicensesRepository {
           };
           await recordInternalEvent(inner, { organizationId, type: 'license.limit_refused', payload });
         }
-        return row.refusedCount;
+        return row;
       });
     });
   }
@@ -450,7 +464,8 @@ export class LicensesRepository {
         members: sql<number>`(${used.members})::int`.as('members_used'),
         apiKeys: sql<number>`(${used.apiKeys})::int`.as('api_keys_used'),
         teamMembers: sql<number>`(${used.teamMembers})::int`.as('team_used'),
-        refusedThisMonth: sql<number>`coalesce(${licenseUsage.refusedCount}, 0)`.as('refused_this_month'),
+        refusedTransactions: sql<number>`coalesce(${licenseUsage.refusedTransactions}, 0)`.as('refused_transactions'),
+        refusedResources: sql<number>`coalesce(${licenseUsage.refusedResources}, 0)`.as('refused_resources'),
         transactionsPercent: percent('transactionsMonthly').as('transactions_percent'),
         membersPercent: percent('members').as('members_percent'),
         apiKeysPercent: percent('apiKeys').as('api_keys_percent'),
@@ -528,7 +543,7 @@ export class LicensesRepository {
           teamMembers: row.teamMembersPercent,
         },
         usagePercent: row.usagePercent,
-        refusedThisMonth: row.refusedThisMonth,
+        refusedThisMonth: { transactions: row.refusedTransactions, resources: row.refusedResources },
       })),
     };
   }

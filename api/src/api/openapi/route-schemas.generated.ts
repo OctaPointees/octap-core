@@ -11012,7 +11012,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "months": {
-        "description": "Newest first. A month appears once a transaction was counted in it, so a quiet month has none.\nMembers, API keys and team members are counted live, so they have no history.",
+        "description": "Newest first. A month appears once a transaction was counted or a request refused in it, so a\nquiet month has none.\nMembers, API keys and team members are counted live, so they have no history.",
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/LicenseHistoryMonth"
@@ -11060,9 +11060,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "refusedCount": {
-        "description": "Requests refused with 402 that month for a used-up limit or an expired license (OCT-346).",
-        "type": "number"
+      "refused": {
+        "$ref": "#/components/schemas/LicenseRefusalCounts",
+        "description": "Requests refused with 402 that month (OCT-346)."
       },
       "lastRefusedAt": {
         "type": [
@@ -11075,7 +11075,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "lastRefusedAt",
       "periodEnd",
       "periodStart",
-      "refusedCount",
+      "refused",
       "transactions",
       "warned100At",
       "warned80At"
@@ -11280,6 +11280,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "termMonthsAllowed",
       "tier",
       "updatedAt"
+    ]
+  },
+  "LicenseRefusalCounts": {
+    "description": "Requests refused with 402 in one license month (OCT-346), by what they stopped. A missing feature\nisn't a used-up quota and isn't counted.",
+    "type": "object",
+    "properties": {
+      "transactions": {
+        "description": "Transactions turned away: earns, POS redeems or paid claims at 110% of the limit, or past an expired license's grace.",
+        "type": "number"
+      },
+      "resources": {
+        "description": "One more member, API key or team member refused at 100% of its limit.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "resources",
+      "transactions"
     ]
   },
   "LicenseUsage": {
@@ -11546,8 +11564,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "refusedThisMonth": {
-        "description": "Requests refused with 402 in this license month for a used-up limit or an expired license. An\nexpired license keeps counting on its last month.",
-        "type": "number"
+        "$ref": "#/components/schemas/LicenseRefusalCounts",
+        "description": "Requests refused with 402 in this license month, by what they stopped. An expired license keeps\ncounting on its last month."
       }
     },
     "required": [

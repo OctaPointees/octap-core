@@ -12,6 +12,7 @@ import {
   type CreateLicensePlanRequest,
   type LicenseEntitlements,
   type LicenseErrorBody,
+  type LicenseRefusalCounts,
   type LicenseFeature,
   type LicenseLimits,
   type LicensePlanDto,
@@ -137,7 +138,7 @@ export class LicenseService {
               transactions: month.transactions,
               warned80At: month.warned80At?.toISOString() ?? null,
               warned100At: month.warned100At?.toISOString() ?? null,
-              refusedCount: month.refusedCount,
+              refused: { transactions: month.refusedTransactions, resources: month.refusedResources },
               lastRefusedAt: month.lastRefusedAt?.toISOString() ?? null,
             })),
           })),
@@ -151,7 +152,7 @@ export class LicenseService {
   }
 
   /** See `LicensesRepository.recordRefusal`. */
-  recordRefusal(organizationId: string, refusal: LicenseErrorBody): Promise<number | null> {
+  recordRefusal(organizationId: string, refusal: LicenseErrorBody): Promise<LicenseRefusalCounts | null> {
     return this.licenses.recordRefusal(organizationId, refusal);
   }
 

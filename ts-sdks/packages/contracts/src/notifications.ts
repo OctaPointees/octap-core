@@ -151,7 +151,7 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   'organization.change_request.decided': {
     console: { audience: 'OWNER', severity: (data) => (data.outcome === 'REJECTED' ? 'WARNING' : 'INFO') },
   },
-  // The first refusal of a license month (OCT-346): the business is turning customers away.
+  // The first transaction of a license month refused (OCT-346): the business is turning customers away.
   'license.limit_refused': {
     console: { audience: 'OWNER', severity: always('ACTION') },
     platform: { severity: always('WARNING') },

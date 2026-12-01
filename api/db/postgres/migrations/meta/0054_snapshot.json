@@ -1,5 +1,5 @@
 {
-  "id": "4cdb0ad8-9579-4153-bdfe-9a294353717a",
+  "id": "9fdc5d2e-824a-41f0-9f8b-36f3caae3286",
   "prevId": "0b7c5367-9205-4820-9c81-0f3e529d800b",
   "version": "7",
   "dialect": "postgresql",
@@ -3385,8 +3385,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "refused_count": {
-          "name": "refused_count",
+        "refused_transactions": {
+          "name": "refused_transactions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "refused_resources": {
+          "name": "refused_resources",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

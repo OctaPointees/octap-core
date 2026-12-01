@@ -109,10 +109,15 @@ describe('license refusals for the platform (OCT-346, part 3)', () => {
       allowed: 10,
       message: expect.any(String),
     });
-    expect(await usage()).toMatchObject({ transactions: 11, refusedCount: 1, lastRefusedAt: expect.any(Date) });
+    expect(await usage()).toMatchObject({
+      transactions: 11,
+      refusedTransactions: 1,
+      refusedResources: 0,
+      lastRefusedAt: expect.any(Date),
+    });
     await earn('earn-12').expect(402);
     await earn('earn-13').expect(402);
-    expect((await usage()).refusedCount).toBe(3);
+    expect((await usage()).refusedTransactions).toBe(3);
 
     const events = await refusedEvents();
     expect(events).toHaveLength(1);
@@ -132,15 +137,18 @@ describe('license refusals for the platform (OCT-346, part 3)', () => {
     expect(feed[1].data).toMatchObject({ threshold: 100 });
 
     const [row] = (await ctx.http().get('/v1/platform/licenses').set(bearer('admin')).expect(200)).body.items;
-    expect(row.refusedThisMonth).toBe(3);
+    expect(row.refusedThisMonth).toEqual({ transactions: 3, resources: 0 });
     const history = (
       await ctx.http().get(`/v1/platform/organizations/${orgId}/license/history`).set(bearer('admin')).expect(200)
     ).body;
-    expect(history.licenses[0].months[0]).toMatchObject({ transactions: 11, refusedCount: 3 });
+    expect(history.licenses[0].months[0]).toMatchObject({
+      transactions: 11,
+      refused: { transactions: 3, resources: 0 },
+    });
     expect(history.licenses[0].months[0].lastRefusedAt).toEqual(expect.any(String));
   });
 
-  it('counts a full resource and an expired license, but not a missing feature', async () => {
+  it('counts a full resource apart, without an event; an expired license as a refused transaction; never a missing feature', async () => {
     const full = await license({ apiKeys: 1 }, { features: [] });
     const createKey = () =>
       ctx
@@ -149,8 +157,17 @@ describe('license refusals for the platform (OCT-346, part 3)', () => {
         .set(bearer('owner'))
         .send({ name: 'pos', scope: 'read' });
     await createKey().expect(402);
-    expect(await usage()).toMatchObject({ licenseId: full.id, transactions: 0, refusedCount: 1 });
-    expect((await refusedEvents())[0].payload).toMatchObject({ code: 'LICENSE_LIMIT_REACHED', limit: 'apiKeys' });
+    // A refusal alone creates the month's row, with no transactions.
+    expect(await usage()).toMatchObject({
+      licenseId: full.id,
+      transactions: 0,
+      refusedTransactions: 0,
+      refusedResources: 1,
+    });
+    await createKey().expect(402);
+    expect((await usage()).refusedResources).toBe(2);
+    // The Owner got the 402 in the console: no notification for a refused resource.
+    expect(await refusedEvents()).toEqual([]);
 
     // `webhooks` isn't in this license: a missing feature is refused but never counted.
     await ctx
@@ -159,7 +176,7 @@ describe('license refusals for the platform (OCT-346, part 3)', () => {
       .set(bearer('owner'))
       .send({ url: 'https://example.com/hooks' })
       .expect(402);
-    expect((await usage()).refusedCount).toBe(1);
+    expect((await usage()).refusedResources).toBe(2);
 
     await ctx.db.delete(schema.licenseUsage);
     await ctx.db.delete(schema.organizationEvents);
@@ -168,7 +185,7 @@ describe('license refusals for the platform (OCT-346, part 3)', () => {
     await license({}, { startsAt: new Date(Date.now() - 50 * DAY), endsAt });
     expect((await earn('after-expiry').expect(402)).body.code).toBe('LICENSE_EXPIRED');
     // An expired license keeps counting on its last month.
-    expect(await usage()).toMatchObject({ refusedCount: 1, periodEnd: endsAt });
+    expect(await usage()).toMatchObject({ refusedTransactions: 1, refusedResources: 0, periodEnd: endsAt });
     expect((await refusedEvents())[0].payload).toMatchObject({ code: 'LICENSE_EXPIRED', limit: null, used: null });
   });
 
@@ -182,13 +199,23 @@ describe('license refusals for the platform (OCT-346, part 3)', () => {
     const startsAt = new Date(Date.now() - 40 * DAY);
     await license({ transactionsMonthly: 1 }, { startsAt, endsAt: new Date(Date.now() + 50 * DAY) });
     const repo = new LicensesRepository(ctx.db);
-    const refusal = { statusCode: 402, code: 'LICENSE_LIMIT_REACHED', message: 'full' } as const;
+    const refusal = {
+      statusCode: 402,
+      code: 'LICENSE_LIMIT_REACHED',
+      limit: 'transactionsMonthly',
+      message: 'full',
+    } as const;
     const lastMonth = new Date(startsAt.getTime() + 2 * DAY);
-    expect(await repo.recordRefusal(orgId, refusal, lastMonth)).toBe(1);
-    expect(await repo.recordRefusal(orgId, refusal, lastMonth)).toBe(2);
-    expect(await repo.recordRefusal(orgId, refusal)).toBe(1);
+    expect(await repo.recordRefusal(orgId, refusal, lastMonth)).toEqual({ transactions: 1, resources: 0 });
+    expect(await repo.recordRefusal(orgId, refusal, lastMonth)).toEqual({ transactions: 2, resources: 0 });
+    expect(await repo.recordRefusal(orgId, refusal)).toEqual({ transactions: 1, resources: 0 });
+    // A refused resource counts apart, and records no event.
+    expect(await repo.recordRefusal(orgId, { ...refusal, limit: 'members' })).toEqual({
+      transactions: 1,
+      resources: 1,
+    });
     const months = await ctx.db.select().from(schema.licenseUsage).orderBy(schema.licenseUsage.periodStart);
-    expect(months.map((month) => month.refusedCount)).toEqual([2, 1]);
+    expect(months.map((month) => month.refusedTransactions)).toEqual([2, 1]);
     expect((await refusedEvents()).map((event) => (event.payload as { periodStart: string }).periodStart)).toEqual(
       months.map((month) => month.periodStart.toISOString()),
     );
