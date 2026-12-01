@@ -1,4 +1,38 @@
-import type { WebhookEventType } from './webhooks.js';
+import type { GovernanceRequestType } from './governance.js';
+import type { WebhookEventData, WebhookEventType } from './webhooks.js';
+
+/**
+ * Organization events that are never delivered as webhooks (OCT-30): they reach the console stream and
+ * in-app notifications only. One becomes a webhook by moving it into `WebhookEventType`.
+ */
+export type InternalEventType = 'organization.change_request.decided';
+
+/**
+ * `organization.change_request.decided`: a System Admin approved or rejected one of the organization's
+ * change requests. An approved program change is still on its way: its `program.*` or `budget.*`
+ * result follows. Not sent for an organization application (`CREATE_ORGANIZATION`).
+ */
+export interface ChangeRequestDecidedEventData {
+  changeRequestId: string;
+  requestType: GovernanceRequestType;
+  outcome: 'APPROVED' | 'REJECTED';
+  /** The System Admin's reason; always given for a rejection. */
+  reason: string | null;
+}
+
+interface InternalEventDataOf {
+  'organization.change_request.decided': ChangeRequestDecidedEventData;
+}
+
+/** Every type recorded in an organization's event log: webhook events and internal ones. */
+export type OrganizationEventType = WebhookEventType | InternalEventType;
+
+/** The payload of each organization event type. */
+export type OrganizationEventData<T extends OrganizationEventType> = T extends WebhookEventType
+  ? WebhookEventData<T>
+  : T extends InternalEventType
+    ? InternalEventDataOf[T]
+    : never;
 
 /**
  * What changed, so a console screen knows what to refetch. Only ids: the stream never carries the
@@ -11,7 +45,8 @@ export type OrganizationEventSubject =
   | { kind: 'issuanceBudget' }
   | { kind: 'license' }
   | { kind: 'program' }
-  | { kind: 'webhookEndpoint'; id: string };
+  | { kind: 'webhookEndpoint'; id: string }
+  | { kind: 'changeRequest'; id: string };
 
 /**
  * One message of the console event stream (`GET /v1/console/organizations/:id/events`, OCT-326):
@@ -22,7 +57,8 @@ export interface OrganizationStreamEvent {
   id: string;
   /** Orders the organization's events; sent as the SSE `id`, so a reconnect resumes after it. */
   sequence: number;
-  type: WebhookEventType;
+  /** A webhook event type, or an internal one (`InternalEventType`) that no webhook carries. */
+  type: OrganizationEventType;
   subject: OrganizationEventSubject;
   occurredAt: string;
 }

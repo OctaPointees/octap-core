@@ -8014,6 +8014,470 @@
         "description": "**Auth:** console user (Google ID token), System Admin only."
       }
     },
+    "/v1/console/organizations/{organizationId}/notifications/summary": {
+      "get": {
+        "operationId": "ConsoleNotificationsController_summary",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleNotificationsController_summary_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/notifications/open-items": {
+      "get": {
+        "operationId": "ConsoleNotificationsController_openItems",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleNotificationsController_openItems_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/notifications": {
+      "get": {
+        "operationId": "ConsoleNotificationsController_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "beforeSequence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "earlier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleNotificationsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/notifications/read": {
+      "post": {
+        "operationId": "ConsoleNotificationsController_markRead",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleNotificationsController_markRead_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleNotificationsController_markRead_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/notifications/summary": {
+      "get": {
+        "operationId": "PlatformNotificationsController_summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformNotificationsController_summary_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
+    "/v1/platform/notifications/open-items": {
+      "get": {
+        "operationId": "PlatformNotificationsController_openItems",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformNotificationsController_openItems_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
+    "/v1/platform/notifications": {
+      "get": {
+        "operationId": "PlatformNotificationsController_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "description": "How urgent a notification is, most urgent first.",
+            "schema": {
+              "enum": [
+                "ACTION",
+                "INFO",
+                "WARNING"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "beforeSequence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "earlier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformNotificationsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
+    "/v1/platform/notifications/read": {
+      "post": {
+        "operationId": "PlatformNotificationsController_markRead",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformNotificationsController_markRead_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformNotificationsController_markRead_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/analytics/summary": {
       "get": {
         "operationId": "ConsoleAnalyticsController_summary",
@@ -11965,6 +12429,9 @@
       "name": "Console Mcp Tool Calls"
     },
     {
+      "name": "Console Notifications"
+    },
+    {
       "name": "Console Organizations"
     },
     {
@@ -12017,6 +12484,9 @@
     },
     {
       "name": "Platform License Plans"
+    },
+    {
+      "name": "Platform Notifications"
     },
     {
       "name": "Platform Observability"
@@ -14413,6 +14883,105 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "ConsoleNotificationsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "beforeSequence": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "earlier": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConsoleNotificationsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "nextBeforeSequence": {
+            "description": "Pass as `beforeSequence` for the next, older page; `null` once there is no more. A page can\nhold fewer than `limit` items and still have a next one.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "hasEarlier": {
+            "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hasEarlier",
+          "items",
+          "nextBeforeSequence"
+        ]
+      },
+      "ConsoleNotificationsController_markRead_Body": {
+        "type": "object",
+        "properties": {
+          "upToSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "upToSequence"
+        ]
+      },
+      "ConsoleNotificationsController_markRead_Response": {
+        "type": "object",
+        "properties": {
+          "lastReadSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lastReadSequence"
+        ]
+      },
+      "ConsoleNotificationsController_openItems_Response": {
+        "description": "`GET …/notifications/open-items` in the console: oldest first.",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConsoleNotificationsController_summary_Response": {
+        "description": "`GET /v1/console/organizations/:id/notifications/summary`.",
+        "type": "object",
+        "properties": {
+          "unread": {
+            "description": "Unread notifications, counted up to `NOTIFICATION_UNREAD_CAP` (show \"99+\" past it).",
+            "type": "number"
+          },
+          "openItems": {
+            "$ref": "#/components/schemas/OpenItemCounts"
+          },
+          "lastReadSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lastReadSequence",
+          "openItems",
+          "unread"
         ]
       },
       "ConsoleOrganizationsController_accept_Response": {
@@ -16959,6 +17528,13 @@
         ],
         "type": "string"
       },
+      "Exclude": {
+        "enum": [
+          "EXPIRED",
+          "GRACE"
+        ],
+        "type": "string"
+      },
       "ExportDataset": {
         "description": "CSV exports: the organization's data as a file, for the console and, through a download link, the\nMCP assistant. `GET /v1/console/organizations/{organizationId}/exports/{dataset}.csv` streams the file\nto a signed-in user; `POST …/exports` returns a link to it, for 5 minutes, used once.\n\nEvery file is UTF-8 with a byte order mark (so Excel reads Vietnamese names), comma-separated with\nRFC 4180 quoting, dates as ISO 8601 in the organization's time zone, and text cells that start\nwith `=`, `+`, `-`, `@` or a control character prefixed with `'` so a spreadsheet never runs them as a\nformula. Every export is recorded in the organization's audit log (`export.<dataset>`).",
         "enum": [
@@ -16967,6 +17543,13 @@
           "program-report",
           "transactions",
           "vouchers"
+        ],
+        "type": "string"
+      },
+      "Extract": {
+        "enum": [
+          "MATCHED",
+          "UNMATCHED"
         ],
         "type": "string"
       },
@@ -17796,6 +18379,52 @@
           "$ref": "#/components/schemas/VoucherOwnershipDto"
         }
       },
+      "NotificationSeverity": {
+        "description": "How urgent a notification is, most urgent first.",
+        "enum": [
+          "ACTION",
+          "INFO",
+          "WARNING"
+        ],
+        "type": "string"
+      },
+      "OrganizationEventType": {
+        "description": "Every type recorded in an organization's event log: webhook events and internal ones.",
+        "enum": [
+          "budget.low",
+          "budget.top_up.failed",
+          "budget.topped_up",
+          "credits.earn.confirmed",
+          "credits.earn.failed",
+          "credits.earned",
+          "credits.redemption.confirmed",
+          "credits.reversed",
+          "license.activated",
+          "license.expiry_notice",
+          "license.payment_needs_attention",
+          "license.renewed",
+          "license.upgraded",
+          "license.usage_threshold",
+          "organization.change_request.decided",
+          "program.earn_rate.changed",
+          "program.earn_rate.failed",
+          "program.provision.failed",
+          "program.provisioned",
+          "voucher.activated",
+          "voucher.archived",
+          "voucher.created",
+          "voucher.expired",
+          "voucher.granted",
+          "voucher.member_expired",
+          "voucher.paused",
+          "voucher.publish.failed",
+          "voucher.redeemed",
+          "voucher.returned",
+          "voucher.submitted",
+          "webhook.test"
+        ],
+        "type": "string"
+      },
       "OrganizationPersona": {
         "enum": [
           "BUSINESS_DEVELOPER",
@@ -18390,6 +19019,155 @@
       },
       "PlatformLicensePlansController_update_Response": {
         "$ref": "#/components/schemas/LicensePlanDto"
+      },
+      "PlatformNotificationsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "severity": {
+            "description": "How urgent a notification is, most urgent first.",
+            "enum": [
+              "ACTION",
+              "INFO",
+              "WARNING"
+            ],
+            "type": "string"
+          },
+          "beforeSequence": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "earlier": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PlatformNotificationsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "nextBeforeSequence": {
+            "description": "Pass as `beforeSequence` for the next, older page; `null` once there is no more. A page can\nhold fewer than `limit` items and still have a next one.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "hasEarlier": {
+            "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hasEarlier",
+          "items",
+          "nextBeforeSequence"
+        ]
+      },
+      "PlatformNotificationsController_markRead_Body": {
+        "type": "object",
+        "properties": {
+          "upToSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "upToSequence"
+        ]
+      },
+      "PlatformNotificationsController_markRead_Response": {
+        "type": "object",
+        "properties": {
+          "lastReadSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lastReadSequence"
+        ]
+      },
+      "PlatformNotificationsController_openItems_Query": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          }
+        }
+      },
+      "PlatformNotificationsController_openItems_Response": {
+        "description": "`GET /v1/platform/notifications/open-items`: grouped by organization, the busiest first.",
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformOpenItemGroup"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
+      "PlatformNotificationsController_summary_Response": {
+        "description": "`GET /v1/platform/notifications/summary`, polled by the portal.",
+        "type": "object",
+        "properties": {
+          "organizations": {
+            "description": "Organizations with open items, the busiest first (at most 20).",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "organizationId": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "organizationName": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "openItems": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "openItems",
+                "organizationId",
+                "organizationName"
+              ]
+            }
+          },
+          "unread": {
+            "description": "Unread notifications, counted up to `NOTIFICATION_UNREAD_CAP` (show \"99+\" past it).",
+            "type": "number"
+          },
+          "openItems": {
+            "$ref": "#/components/schemas/OpenItemCounts"
+          },
+          "lastReadSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lastReadSequence",
+          "openItems",
+          "organizations",
+          "unread"
+        ]
       },
       "PlatformObservabilityController_organizationAuditLog_Query": {
         "type": "object",
@@ -23525,6 +24303,397 @@
           "redeemed",
           "status",
           "transactions"
+        ]
+      },
+      "Notification": {
+        "description": "One notification in a feed: one event, or a group of events of the same kind in one bucket (see\n`NotificationRule.groupBy`). `id` and `data` are the latest event's; `sequence` is its sequence and\nthe feed's cursor. A group whose newest event is past the read mark is unread again.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sequence": {
+            "type": "number"
+          },
+          "type": {
+            "$ref": "#/components/schemas/OrganizationEventType"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/NotificationSeverity"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "count": {
+            "description": "How many events it stands for: 1, or more for a group.",
+            "type": "number"
+          },
+          "firstAt": {
+            "description": "When its first and latest events happened.",
+            "type": "string"
+          },
+          "lastAt": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Record_string_unknown",
+            "description": "The latest event's payload, as its webhook carries it (`OrganizationEventData`)."
+          },
+          "unread": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count",
+          "data",
+          "firstAt",
+          "id",
+          "lastAt",
+          "organizationId",
+          "sequence",
+          "severity",
+          "type",
+          "unread"
+        ]
+      },
+      "OpenItem": {
+        "description": "An open item, by what it is waiting for. Every one is waiting for an action, so it has no severity.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "voucherApproval"
+              },
+              "id": {
+                "description": "The approval request.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "voucherId": {
+                "type": "string"
+              },
+              "voucherCode": {
+                "type": "string"
+              },
+              "voucherTitle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "voucherCode",
+              "voucherId",
+              "voucherTitle"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "voucherPublishFailed"
+              },
+              "id": {
+                "description": "The voucher.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "voucherCode": {
+                "type": "string"
+              },
+              "voucherTitle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "voucherCode",
+              "voucherTitle"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "licenseRenewal"
+              },
+              "id": {
+                "description": "The license.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "state": {
+                "$ref": "#/components/schemas/Exclude"
+              },
+              "tier": {
+                "$ref": "#/components/schemas/LicenseTier"
+              },
+              "planName": {
+                "type": "string"
+              },
+              "endsAt": {
+                "type": "string"
+              },
+              "graceEndsAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "endsAt",
+              "graceEndsAt",
+              "id",
+              "kind",
+              "organizationId",
+              "planName",
+              "state",
+              "tier"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "paymentUnderpaid"
+              },
+              "id": {
+                "description": "The order.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "paymentCode": {
+                "type": "string"
+              },
+              "expectedVnd": {
+                "type": "number"
+              },
+              "receivedVnd": {
+                "description": "What the short transfers for it added up to so far.",
+                "type": "number"
+              },
+              "orderExpiresAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "expectedVnd",
+              "id",
+              "kind",
+              "orderExpiresAt",
+              "organizationId",
+              "paymentCode",
+              "receivedVnd"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "organizationApplication"
+              },
+              "id": {
+                "description": "The change request.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "organizationName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "organizationName"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "changeRequest"
+              },
+              "id": {
+                "description": "The change request.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "requestType": {
+                "$ref": "#/components/schemas/GovernanceRequestType"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "requestType"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "paymentTransfer"
+              },
+              "id": {
+                "description": "The transfer.",
+                "type": "string"
+              },
+              "organizationId": {
+                "description": "`null`: the transfer named no organization (no code, or an unknown one).",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/components/schemas/Extract"
+              },
+              "reason": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "amountVnd": {
+                "type": "number"
+              },
+              "owedRefundVnd": {
+                "description": "For a MATCHED transfer: what was paid above the order and not yet sent back.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "amountVnd",
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "owedRefundVnd",
+              "reason",
+              "status"
+            ]
+          }
+        ]
+      },
+      "OpenItemCounts": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "byKind": {
+            "$ref": "#/components/schemas/OpenItemCountsByKind"
+          }
+        },
+        "required": [
+          "byKind",
+          "total"
+        ]
+      },
+      "OpenItemCountsByKind": {
+        "description": "How many open items of each kind; a kind with none is left out. Spelled out rather than\n`Partial<Record<OpenItemKind, number>>`, whose generated schema name would carry a file path.",
+        "type": "object",
+        "properties": {
+          "voucherApproval": {
+            "type": "number"
+          },
+          "voucherPublishFailed": {
+            "type": "number"
+          },
+          "licenseRenewal": {
+            "type": "number"
+          },
+          "paymentUnderpaid": {
+            "type": "number"
+          },
+          "organizationApplication": {
+            "type": "number"
+          },
+          "changeRequest": {
+            "type": "number"
+          },
+          "paymentTransfer": {
+            "type": "number"
+          }
+        }
+      },
+      "PlatformOpenItemGroup": {
+        "description": "One organization's share of the platform's open items. `organizationId` null: no organization.",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenItem"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "organizationId",
+          "organizationName"
         ]
       },
       "ProgramTerms": {
