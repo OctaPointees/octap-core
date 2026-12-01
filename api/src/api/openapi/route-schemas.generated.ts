@@ -5948,50 +5948,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
-  "Pick_import_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseDto_source_startsAt_id_endsAt_tier_planId_planName_graceEndsAt_daysLeft": {
-    "type": "object",
-    "properties": {
-      "source": {
-        "$ref": "#/components/schemas/LicenseSource"
-      },
-      "startsAt": {
-        "type": "string"
-      },
-      "id": {
-        "type": "string"
-      },
-      "endsAt": {
-        "type": "string"
-      },
-      "tier": {
-        "$ref": "#/components/schemas/LicenseTier"
-      },
-      "planId": {
-        "type": "string"
-      },
-      "planName": {
-        "type": "string"
-      },
-      "graceEndsAt": {
-        "type": "string"
-      },
-      "daysLeft": {
-        "description": "Whole days until `endsAt`, 0 once it has passed.",
-        "type": "number"
-      }
-    },
-    "required": [
-      "daysLeft",
-      "endsAt",
-      "graceEndsAt",
-      "id",
-      "planId",
-      "planName",
-      "source",
-      "startsAt",
-      "tier"
-    ]
-  },
   "PlatformChangeRequestsController_approve_Body": {
     "type": "object",
     "properties": {
@@ -8805,29 +8761,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
-  "Record_keyofimport_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseLimits_import_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseLimitUsage": {
-    "type": "object",
-    "properties": {
-      "members": {
-        "$ref": "#/components/schemas/LicenseLimitUsage"
-      },
-      "transactionsMonthly": {
-        "$ref": "#/components/schemas/LicenseLimitUsage"
-      },
-      "apiKeys": {
-        "$ref": "#/components/schemas/LicenseLimitUsage"
-      },
-      "teamMembers": {
-        "$ref": "#/components/schemas/LicenseLimitUsage"
-      }
-    },
-    "required": [
-      "apiKeys",
-      "members",
-      "teamMembers",
-      "transactionsMonthly"
-    ]
-  },
   "Record_string_unknown": {
     "type": "object"
   },
@@ -11578,7 +11511,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "The license in force, or `null` when the organization never had one.",
         "anyOf": [
           {
-            "$ref": "#/components/schemas/Pick_import_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseDto_source_startsAt_id_endsAt_tier_planId_planName_graceEndsAt_daysLeft"
+            "$ref": "#/components/schemas/PlatformLicenseSummary"
           },
           {
             "type": "null"
@@ -11602,7 +11535,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "usage": {
-        "$ref": "#/components/schemas/Record_keyofimport_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseLimits_import_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseLimitUsage",
+        "$ref": "#/components/schemas/PlatformLicenseUsage",
         "description": "Transactions are this license month's counted ones: accepted, less those that failed after.\nMembers, API keys and team members are counted as they stand."
       },
       "usagePercent": {
@@ -11627,6 +11560,75 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "state",
       "usage",
       "usagePercent"
+    ]
+  },
+  "PlatformLicenseSummary": {
+    "description": "The license in force, as `GET /v1/platform/licenses` shows it: `LicenseDto` without the entitlements.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "planId": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "planName": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/LicenseSource"
+      },
+      "startsAt": {
+        "type": "string"
+      },
+      "endsAt": {
+        "type": "string"
+      },
+      "graceEndsAt": {
+        "type": "string"
+      },
+      "daysLeft": {
+        "description": "Whole days until `endsAt`, 0 once it has passed.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "daysLeft",
+      "endsAt",
+      "graceEndsAt",
+      "id",
+      "planId",
+      "planName",
+      "source",
+      "startsAt",
+      "tier"
+    ]
+  },
+  "PlatformLicenseUsage": {
+    "description": "Each limit's use, by limit.",
+    "type": "object",
+    "properties": {
+      "transactionsMonthly": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "members": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "apiKeys": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "teamMembers": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      }
+    },
+    "required": [
+      "apiKeys",
+      "members",
+      "teamMembers",
+      "transactionsMonthly"
     ]
   },
   "CreditBalanceSnapshot": {

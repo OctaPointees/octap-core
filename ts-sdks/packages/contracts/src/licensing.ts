@@ -173,15 +173,34 @@ export interface LicenseLimitUsage {
   percent: number | null;
 }
 
+/** The license in force, as `GET /v1/platform/licenses` shows it: `LicenseDto` without the entitlements. */
+export interface PlatformLicenseSummary {
+  id: string;
+  planId: string;
+  tier: LicenseTier;
+  planName: string;
+  source: LicenseSource;
+  startsAt: string;
+  endsAt: string;
+  graceEndsAt: string;
+  /** Whole days until `endsAt`, 0 once it has passed. */
+  daysLeft: number;
+}
+
+/** Each limit's use, by limit. */
+export interface PlatformLicenseUsage {
+  transactionsMonthly: LicenseLimitUsage;
+  members: LicenseLimitUsage;
+  apiKeys: LicenseLimitUsage;
+  teamMembers: LicenseLimitUsage;
+}
+
 /** One organization in `GET /v1/platform/licenses` (OCT-346). */
 export interface PlatformLicenseListItem {
   organizationId: string;
   organizationName: string;
   /** The license in force, or `null` when the organization never had one. */
-  license: Pick<
-    LicenseDto,
-    'id' | 'planId' | 'tier' | 'planName' | 'source' | 'startsAt' | 'endsAt' | 'graceEndsAt' | 'daysLeft'
-  > | null;
+  license: PlatformLicenseSummary | null;
   state: PlatformLicenseState;
   /** The license month `usage.transactionsMonthly` counts; `null` without a license. */
   periodStart: string | null;
@@ -190,7 +209,7 @@ export interface PlatformLicenseListItem {
    * Transactions are this license month's counted ones: accepted, less those that failed after.
    * Members, API keys and team members are counted as they stand.
    */
-  usage: Record<keyof LicenseLimits, LicenseLimitUsage>;
+  usage: PlatformLicenseUsage;
   /** The highest `percent` of the four limits; `null` when none has one. */
   usagePercent: number | null;
   /**
