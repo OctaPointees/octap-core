@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { readCustomerToken, signCustomerToken } from '#domain/identity/customer-token.js';
 
@@ -19,6 +20,18 @@ describe('customer tokens', () => {
       JSON.stringify({ iss: 'octap', typ: 'octap-customer', ...claims, aud: 'org-2' }),
     ).toString('base64url');
     expect(readCustomerToken(KEY, `${header}.${forged}.${signature}`)).toBeUndefined();
+  });
+
+  it.each([
+    ['not JSON', 'not json'],
+    ['from another issuer', { iss: 'someone', typ: 'octap-customer', ...claims }],
+    ['missing its member', { iss: 'octap', typ: 'octap-customer', ...claims, mid: undefined }],
+    ['missing its expiry', { iss: 'octap', typ: 'octap-customer', ...claims, exp: undefined }],
+  ])('refuses a correctly signed payload that is %s', (_name, payload) => {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const body = Buffer.from(typeof payload === 'string' ? payload : JSON.stringify(payload)).toString('base64url');
+    const signature = createHmac('sha256', KEY).update(`${header}.${body}`).digest('base64url');
+    expect(readCustomerToken(KEY, `${header}.${body}.${signature}`)).toBeUndefined();
   });
 
   it.each([

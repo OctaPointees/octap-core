@@ -127,6 +127,23 @@ describe('IdentityService.startSignIn', () => {
     );
   });
 
+  it('turns a key Enoki cannot read into a 400, and lets other Enoki failures through', async () => {
+    const unreadable = enoki({
+      createZkLoginNonce: vi.fn(async () => {
+        throw new Error('Invalid public key');
+      }),
+    });
+    await expect(start(service(activeOrg(), { enoki: unreadable }))).rejects.toBeInstanceOf(BadRequestException);
+
+    const failure = new Error('Enoki is down');
+    const down = enoki({
+      createZkLoginNonce: vi.fn(async () => {
+        throw failure;
+      }),
+    });
+    await expect(start(service(activeOrg(), { enoki: down }))).rejects.toBe(failure);
+  });
+
   it('refuses a page the organization did not allow, before asking Enoki', async () => {
     const chain = enoki();
     await expect(start(service(activeOrg(['https://other.example']), { enoki: chain }))).rejects.toBeInstanceOf(
@@ -143,6 +160,11 @@ describe('IdentityService.startSignIn', () => {
       findSignInOrganization: async () => ({ name: 'S', logoUrl: null, status: 'SUSPENDED', signInOrigins: [SHOP] }),
     };
     await expect(start(service(suspended))).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('answers 503 until the Google client is configured', async () => {
+    vi.stubEnv('CUSTOMER_GOOGLE_CLIENT_ID', ' ');
+    await expect(start(service(activeOrg()))).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it('answers 503 until customer sign-in is configured', async () => {
@@ -289,6 +311,50 @@ describe('IdentityService.completeSignIn', () => {
     await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(expected);
   });
 
+  it('refuses a request without a Google sign-in', async () => {
+    const { identity, requestId } = await started(enrolled);
+    await expect(identity.completeSignIn(requestId, undefined)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it.each([
+    ['removed', undefined, NotFoundException],
+    ['suspended', { name: 'Shop', logoUrl: null, status: 'SUSPENDED', signInOrigins: [SHOP] }, ConflictException],
+  ] as const)('refuses when the organization was %s during sign-in', async (_name, later, expected) => {
+    let calls = 0;
+    const { identity, requestId } = await started({
+      ...enrolled,
+      findSignInOrganization: async () =>
+        calls++ === 0 ? { name: 'Shop', logoUrl: null, status: 'ACTIVE', signInOrigins: [SHOP] } : later,
+    });
+    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(expected);
+  });
+
+  it('refuses to issue a token when the signing session already ended', async () => {
+    const chain = enoki({
+      createZkLoginNonce: vi.fn(async () => ({
+        nonce: NONCE,
+        randomness: 'r',
+        epoch: 1,
+        maxEpoch: 3,
+        estimatedExpiration: Date.now() - 1000,
+      })),
+    });
+    const { identity, requestId } = await started(enrolled, { enoki: chain });
+    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('lets an unexpected enrollment failure through', async () => {
+    const failure = new Error('database is down');
+    const { identity, requestId } = await started({
+      ...enrolled,
+      findEnrollment: async () => undefined,
+      enroll: async () => {
+        throw failure;
+      },
+    });
+    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBe(failure);
+  });
+
   it('turns a token Enoki rejects into a 401 and writes nothing', async () => {
     const chain = enoki({
       resolveZkLoginAddress: vi.fn(async () => {
@@ -355,5 +421,12 @@ describe('IdentityService.verifyCustomer', () => {
     await expect(blocked.verifyCustomer(token(), ORG)).resolves.toMatchObject({ active: false });
     const removed = service({ ...repo, findEnrollment: async () => undefined });
     await expect(removed.verifyCustomer(token(), ORG)).resolves.toMatchObject({ memberId: null, active: false });
+    const gone = service({ ...repo, findEndUserById: async () => undefined });
+    await expect(gone.verifyCustomer(token(), ORG)).resolves.toEqual({
+      endUserId: null,
+      suiAddress: '0xabc',
+      memberId: null,
+      active: false,
+    });
   });
 });

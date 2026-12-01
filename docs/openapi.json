@@ -15420,7 +15420,22 @@
           "origins"
         ]
       },
-      "ConsoleOrganizationsController_setSignInOrigins_Response": {},
+      "ConsoleOrganizationsController_setSignInOrigins_Response": {
+        "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
+        "type": "object",
+        "properties": {
+          "origins": {
+            "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "origins"
+        ]
+      },
       "ConsoleOrganizationsController_settings_Body": {
         "type": "object",
         "properties": {
@@ -15449,7 +15464,22 @@
           "updated"
         ]
       },
-      "ConsoleOrganizationsController_signInOrigins_Response": {},
+      "ConsoleOrganizationsController_signInOrigins_Response": {
+        "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
+        "type": "object",
+        "properties": {
+          "origins": {
+            "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "origins"
+        ]
+      },
       "ConsoleOrganizationsController_staffAccess_Body": {
         "type": "object",
         "properties": {

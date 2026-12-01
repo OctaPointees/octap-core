@@ -285,6 +285,17 @@ describe('sign-in', () => {
     expect(auth.currentUser).toBeNull();
   });
 
+  it('reports a refusal without details as a plain failure', async () => {
+    const auth = authWith(fakeCore());
+    const signingIn = auth.signIn();
+
+    browser.post({ type: 'octap:sign-in', error: { status: '403', message: 42 } });
+
+    const error = await errorFrom(signingIn);
+    expect(error).toMatchObject({ code: 'api-error', message: 'Sign-in failed.' });
+    expect(error.status).toBeUndefined();
+  });
+
   it.each([
     ['without a token', { customerToken: undefined }],
     ['without a member', { user: { endUserId: 'eu-1', suiAddress: CUSTOMER_ADDRESS } }],
