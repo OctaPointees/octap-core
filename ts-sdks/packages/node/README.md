@@ -53,9 +53,10 @@ signature, which only your page can make.
 | `GET /v1/campaigns/:id` | `getCampaign(campaignId)` |
 | `POST /v1/credits/redeem/reserve`, `/finalize` | `reservePosRedemption`, `finalizePosRedemption` |
 | `POST /v1/credits/transactions/:id/reverse` | `reverseTransaction` |
-| `GET /v1/credits/members/:id/balance`, `/transactions` | `getBalance`, `listTransactions` |
+| `GET /v1/credits/members/:id/balance`, `/transactions` | `getBalance`, `listTransactions(memberId, { limit, cursor, from, to })` |
 | `GET /v1/credits/budget` | `getIssuanceBudget` |
-| `GET /v1/credits/transactions` | `listOrganizationTransactions({ type, status, memberId, limit, cursor })` |
+| `GET /v1/license` | `getLicense` |
+| `GET /v1/credits/transactions` | `listOrganizationTransactions({ type, status, memberId, from, to, limit, cursor })` |
 | `GET /v1/credits/program` | `getProgram` |
 | `GET /v1/credits/members/:id/reconciliation` | `getBalanceReconciliation` |
 | `GET /v1/rewards/refund-policy`, `GET .../history` | `getVoucherRefundPolicy`, `listVoucherRefundPolicyHistory` |
@@ -143,7 +144,9 @@ Deduplicate on `event.id`: retries and replays keep the same id.
 - **Errors.** `OctaApiError` exposes `statusCode`, `statusText`, `responseBody`, and `retryAfter`
   when Core sent that header. `OctaNetworkError` keeps the original `cause`.
   `OctaRequestAbortedError` tells a cancellation apart from a server rejection. All three extend
-  `OctaSdkError`. Do not log raw bodies, tokens, signatures or API keys.
+  `OctaSdkError`. A **402** means the license: `LICENSE_LIMIT_REACHED`, `LICENSE_FEATURE_NOT_INCLUDED`
+  or `LICENSE_EXPIRED` (earns, POS reserves and paid claims); read it with `getLicense()`. Do not
+  log raw bodies, tokens, signatures or API keys.
 - **Cancellation.**
 
   ```ts
