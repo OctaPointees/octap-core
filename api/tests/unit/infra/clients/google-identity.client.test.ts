@@ -74,3 +74,42 @@ describe('GoogleIdentityClient', () => {
     await expect(new GoogleIdentityClient().verify(token())).rejects.toMatchObject({ status: 503 });
   });
 });
+
+describe('GoogleIdentityClient.verifyCustomer', () => {
+  beforeEach(() => {
+    vi.stubEnv('CUSTOMER_GOOGLE_CLIENT_ID', audience);
+    vi.spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync').mockResolvedValue({
+      certs: { fixture: keys.publicKey.export({ type: 'spki', format: 'pem' }).toString() },
+      format: 'PEM' as Awaited<ReturnType<OAuth2Client['getFederatedSignonCertsAsync']>>['format'],
+    });
+  });
+  it('returns the subject and the nonce, and needs no email', async () => {
+    const client = new GoogleIdentityClient();
+    await expect(
+      client.verifyCustomer(token({ azp: audience, nonce: 'n-1', email: undefined, email_verified: undefined })),
+    ).resolves.toMatchObject({ subject: 'google-subject', nonce: 'n-1', expiresAt: expect.any(Number) });
+    expect(await client.verifyCustomer(token())).not.toHaveProperty('nonce');
+  });
+  it.each([{ aud: 'another-client' }, { exp: 1 }, { sub: '' }, { azp: 'another-client' }])(
+    'rejects invalid token claims %j',
+    async (claims) => {
+      await expect(new GoogleIdentityClient().verifyCustomer(token(claims))).rejects.toMatchObject({ status: 401 });
+    },
+  );
+  it('rejects malformed credentials', async () => {
+    const client = new GoogleIdentityClient();
+    for (const credential of ['', 'bad-token', 'x'.repeat(16385)]) {
+      await expect(client.verifyCustomer(credential)).rejects.toMatchObject({ status: 401 });
+    }
+  });
+  it('fails closed when customer sign-in is not configured', async () => {
+    vi.stubEnv('CUSTOMER_GOOGLE_CLIENT_ID', '');
+    await expect(new GoogleIdentityClient().verifyCustomer(token())).rejects.toMatchObject({ status: 503 });
+  });
+  it('reports certificate transport failures as temporary unavailability', async () => {
+    vi.mocked(OAuth2Client.prototype.getFederatedSignonCertsAsync).mockRejectedValueOnce(
+      new Error('Failed to retrieve verification certificates: connection reset'),
+    );
+    await expect(new GoogleIdentityClient().verifyCustomer(token())).rejects.toMatchObject({ status: 503 });
+  });
+});
