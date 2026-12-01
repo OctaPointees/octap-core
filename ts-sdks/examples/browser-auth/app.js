@@ -24,7 +24,7 @@ auth.onAuthStateChanged((user) => {
   show('Current user', user);
 });
 
-auth.renderGoogleButton(document.getElementById('sign-in'), { onError: showError }).catch(showError);
+auth.renderSignInButton(document.getElementById('sign-in'), { onError: showError });
 
 /** The merchant backend's half: it verifies the customer, then claims with its API key. */
 async function askBackend(path, body) {

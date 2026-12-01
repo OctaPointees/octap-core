@@ -7,7 +7,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import type { ConsoleIdentity, OrganizationApplicationInput, OrganizationProfileInput } from '@octap/contracts';
+import type {
+  ConsoleIdentity,
+  OrganizationApplicationInput,
+  OrganizationProfileInput,
+  SignInOriginsDto,
+} from '@octap/contracts';
+import { signInOrigins } from './sign-in-origins.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -186,6 +192,17 @@ export class ConsoleOrganizationsService {
       });
       return { updated: true };
     });
+  }
+  /** Where a customer's sign-in may be delivered (OCT-394). Owner or Business Developer. */
+  signInOrigins(userId: string, orgId: string): Promise<SignInOriginsDto> {
+    return this.run(async () => ({ origins: await this.organizations.signInOrigins(userId, orgId) }));
+  }
+  /** Replaces the list. Each entry is an origin: https, or http on localhost for development. */
+  setSignInOrigins(userId: string, orgId: string, input: Record<string, unknown>): Promise<SignInOriginsDto> {
+    if (!input || typeof input !== 'object' || Object.keys(input).some((key) => key !== 'origins'))
+      throw new BadRequestException('Send origins, the full list of allowed origins');
+    const origins = signInOrigins(input.origins);
+    return this.run(async () => ({ origins: await this.organizations.setSignInOrigins(userId, orgId, origins) }));
   }
   staff(userId: string, orgId: string) {
     return this.run(() => this.organizations.staff(userId, orgId));

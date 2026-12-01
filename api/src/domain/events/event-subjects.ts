@@ -86,6 +86,7 @@ const SUBJECT_OF: SubjectOf = {
   'license.upgraded': () => ({ kind: 'license' }),
   'webhook.test': (data) => ({ kind: 'webhookEndpoint', id: data.endpointId }),
   'organization.change_request.decided': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'license.limit_refused': () => ({ kind: 'license' }),
 };
 
 /**

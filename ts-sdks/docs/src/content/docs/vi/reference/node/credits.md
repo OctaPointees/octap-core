@@ -5,22 +5,22 @@ description: Các method Node SDK để xác minh khách hàng, earn, đọc s�
 
 ## verifyCustomer
 
-Kiểm tra id_token của khách hàng. Không ghi gì.
+Kiểm tra customer token lấy từ `getIdToken()` của Browser SDK. Không ghi gì.
 
 `POST /v1/identity/verify` · Scope: `read`
 
 ```ts
-verifyCustomer(idToken: string, options?): Promise<VerifyCustomerResponse>
+verifyCustomer(token: string, options?): Promise<VerifyCustomerResponse>
 ```
 
 | Field trả về | Kiểu | Mô tả |
 | --- | --- | --- |
-| `endUserId` | `string \| null` | `null` nếu tài khoản Google này chưa từng đăng nhập vào OctaP |
+| `endUserId` | `string \| null` | Chỉ `null` nếu tài khoản của khách bị xóa sau khi đăng nhập |
 | `suiAddress` | `string` | Địa chỉ của khách hàng |
-| `memberId` | `string \| null` | ID của họ trong tổ chức của bạn. `null` cho đến khi đăng ký. |
+| `memberId` | `string \| null` | ID của họ trong tổ chức của bạn. Đăng nhập đã đăng ký họ, nên chỉ `null` nếu tư cách thành viên bị xóa. |
 | `active` | `boolean` | Chỉ true khi các thao tác phần thưởng sẽ chấp nhận thành viên này |
 
-Ném `OctaApiError` với status 401 nếu token không hợp lệ hoặc hết hạn.
+Ném `OctaApiError` với status 401 nếu token không hợp lệ, hết hạn, hoặc được cấp cho tổ chức khác.
 
 ## earnPoints
 

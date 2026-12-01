@@ -95,7 +95,11 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   'voucher.expired': { console: { audience: 'MEMBER', severity: always('INFO') } },
   'voucher.member_expired': null,
   'budget.low': { console: { audience: 'OWNER', severity: always('WARNING') } },
-  'license.usage_threshold': { console: { audience: 'OWNER', severity: always('WARNING') } },
+  'license.usage_threshold': {
+    console: { audience: 'OWNER', severity: always('WARNING') },
+    // The System Admin hears of 100% only: 80% is the Owner's early warning.
+    platform: { severity: (data) => (data.threshold === 100 ? 'WARNING' : null) },
+  },
   'license.expiry_notice': {
     console: {
       audience: 'OWNER',
@@ -146,6 +150,12 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   'webhook.test': null,
   'organization.change_request.decided': {
     console: { audience: 'OWNER', severity: (data) => (data.outcome === 'REJECTED' ? 'WARNING' : 'INFO') },
+  },
+  // The first transaction of a license month refused (OCT-346): the business is turning customers away.
+  'license.limit_refused': {
+    console: { audience: 'OWNER', severity: always('ACTION') },
+    platform: { severity: always('WARNING') },
+    resolves: ['licenseRenewal'],
   },
 };
 

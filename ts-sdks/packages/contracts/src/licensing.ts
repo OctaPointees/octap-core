@@ -117,6 +117,143 @@ export interface OrganizationLicenseDto {
   usage: LicenseUsage | null;
 }
 
+/** One license month's counted transactions, from `license_usage`. */
+export interface LicenseHistoryMonth {
+  periodStart: string;
+  periodEnd: string;
+  /** Accepted, less the ones that failed after: the same count the limit uses. */
+  transactions: number;
+  /** When the 80% and 100% warnings went out that month, if they did. */
+  warned80At: string | null;
+  warned100At: string | null;
+  /** Requests refused with 402 that month (OCT-346). */
+  refused: LicenseRefusalCounts;
+  lastRefusedAt: string | null;
+}
+
+/**
+ * Requests refused with 402 in one license month (OCT-346), by what they stopped. A missing feature
+ * isn't a used-up quota and isn't counted.
+ */
+export interface LicenseRefusalCounts {
+  /** Transactions turned away: earns, POS redeems or paid claims at 110% of the limit, or past an expired license's grace. */
+  transactions: number;
+  /** One more member, API key or team member refused at 100% of its limit. */
+  resources: number;
+}
+
+/** One license an organization had, newest first, with the months it counted transactions in. */
+export interface LicenseHistoryEntry {
+  id: string;
+  planId: string;
+  tier: LicenseTier;
+  planName: string;
+  source: LicenseSource;
+  entitlements: LicenseEntitlements;
+  startsAt: string;
+  endsAt: string;
+  state: LicenseState;
+  /** The license that replaced this one on an upgrade; it stopped counting then. */
+  replacedByLicenseId: string | null;
+  /**
+   * Newest first. A month appears once a transaction was counted or a request refused in it, so a
+   * quiet month has none.
+   * Members, API keys and team members are counted live, so they have no history.
+   */
+  months: LicenseHistoryMonth[];
+}
+
+/** `GET /v1/platform/organizations/:organizationId/license/history` (OCT-346). */
+export interface OrganizationLicenseHistoryDto {
+  organizationId: string;
+  licenses: LicenseHistoryEntry[];
+}
+
+/** A license's state for the System Admin's list; `NONE` is an organization that never had one. */
+export type PlatformLicenseState = LicenseState | 'NONE';
+export const PLATFORM_LICENSE_STATES: readonly PlatformLicenseState[] = ['ACTIVE', 'GRACE', 'EXPIRED', 'NONE'];
+
+/**
+ * One limit's use. `percent` is `floor(used × 100 / allowed)`: rounded down, so 80 is reached exactly
+ * when the 80% warning goes out. Transactions can reach 110 (a month may go 10% over); the others
+ * stop at 100. `allowed` and `percent` are `null` for no limit, or for an organization without a
+ * license (it is never limited).
+ */
+export interface LicenseLimitUsage {
+  used: number;
+  allowed: number | null;
+  percent: number | null;
+}
+
+/** The license in force, as `GET /v1/platform/licenses` shows it: `LicenseDto` without the entitlements. */
+export interface PlatformLicenseSummary {
+  id: string;
+  planId: string;
+  tier: LicenseTier;
+  planName: string;
+  source: LicenseSource;
+  startsAt: string;
+  endsAt: string;
+  graceEndsAt: string;
+  /** Whole days until `endsAt`, 0 once it has passed. */
+  daysLeft: number;
+}
+
+/** Each limit's use, by limit. */
+export interface PlatformLicenseUsage {
+  transactionsMonthly: LicenseLimitUsage;
+  members: LicenseLimitUsage;
+  apiKeys: LicenseLimitUsage;
+  teamMembers: LicenseLimitUsage;
+}
+
+/** One organization in `GET /v1/platform/licenses` (OCT-346). */
+export interface PlatformLicenseListItem {
+  organizationId: string;
+  organizationName: string;
+  /** The license in force, or `null` when the organization never had one. */
+  license: PlatformLicenseSummary | null;
+  state: PlatformLicenseState;
+  /** The license month `usage.transactionsMonthly` counts; `null` without a license. */
+  periodStart: string | null;
+  periodEnd: string | null;
+  /**
+   * Transactions are this license month's counted ones: accepted, less those that failed after.
+   * Members, API keys and team members are counted as they stand.
+   */
+  usage: PlatformLicenseUsage;
+  /** The highest `percent` of the four limits; `null` when none has one. */
+  usagePercent: number | null;
+  /**
+   * Requests refused with 402 in this license month, by what they stopped. An expired license keeps
+   * counting on its last month.
+   */
+  refusedThisMonth: LicenseRefusalCounts;
+}
+
+/** `GET /v1/platform/licenses`. Archived organizations are left out. */
+export interface PlatformLicenseListQuery {
+  state?: PlatformLicenseState;
+  tier?: LicenseTier;
+  /** ACTIVE licenses that end within this many days (`daysLeft` at most this). */
+  expiresWithinDays?: number;
+  /** At least one limit at or above this percentage. */
+  minUsagePercent?: number;
+  /** `daysLeft` (soonest end first, the default) or `usage` (highest `usagePercent` first). */
+  sort?: 'daysLeft' | 'usage';
+  /** 1 to 100, 50 by default. */
+  limit?: number;
+  offset?: number;
+}
+
+export interface PlatformLicensePage {
+  items: PlatformLicenseListItem[];
+  /** Organizations matching the filters, across all pages. */
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 /** `POST /v1/platform/license-plans`. */
 export interface CreateLicensePlanRequest {
   tier: LicenseTier;
@@ -183,6 +320,26 @@ export interface LicenseUsageThresholdEventData {
   used: number;
   /** The plan's `transactionsMonthly`. New transactions stop at 110% of it. */
   allowed: number;
+  periodStart: string;
+  periodEnd: string;
+}
+
+/**
+ * `license.limit_refused` (internal, OCT-346): the first transaction of a license month refused with
+ * 402, at 110% of the limit (`LICENSE_LIMIT_REACHED`) or past an expired license's grace
+ * (`LICENSE_EXPIRED`): the business is turning customers away. Later ones that month only add to
+ * `license_usage.refused_transactions`, so the feed isn't flooded. A refused member, API key or team
+ * member is only counted (`refused_resources`): whoever tried got the 402 in the console already.
+ */
+export interface LicenseLimitRefusedEventData {
+  licenseId: string;
+  tier: LicenseTier;
+  planName: string;
+  code: 'LICENSE_LIMIT_REACHED' | 'LICENSE_EXPIRED';
+  /** `transactionsMonthly` when it was full; `null` for an expired license. */
+  limit: 'transactionsMonthly' | null;
+  used: number | null;
+  allowed: number | null;
   periodStart: string;
   periodEnd: string;
 }

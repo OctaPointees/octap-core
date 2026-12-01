@@ -2847,6 +2847,36 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "revoked"
     ]
   },
+  "ConsoleOrganizationsController_setSignInOrigins_Body": {
+    "type": "object",
+    "properties": {
+      "origins": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "origins"
+    ]
+  },
+  "ConsoleOrganizationsController_setSignInOrigins_Response": {
+    "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
+    "type": "object",
+    "properties": {
+      "origins": {
+        "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "origins"
+    ]
+  },
   "ConsoleOrganizationsController_settings_Body": {
     "type": "object",
     "properties": {
@@ -2873,6 +2903,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "updated"
+    ]
+  },
+  "ConsoleOrganizationsController_signInOrigins_Response": {
+    "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
+    "type": "object",
+    "properties": {
+      "origins": {
+        "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "origins"
     ]
   },
   "ConsoleOrganizationsController_staffAccess_Body": {
@@ -3420,6 +3466,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "cursor": {
         "type": "string"
       },
+      "method": {
+        "type": "string"
+      },
       "status": {
         "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
         "anyOf": [
@@ -3453,9 +3502,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "vouchers",
           "webhooks"
         ],
-        "type": "string"
-      },
-      "method": {
         "type": "string"
       },
       "route": {
@@ -4943,7 +4989,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "endUserId": {
-        "description": "Null when this Google account has never signed in to OctaP.",
+        "description": "Null only when the customer's account was removed after they signed in.",
         "type": [
           "null",
           "string"
@@ -4953,7 +4999,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "memberId": {
-        "description": "The `organizationEndUserId` in the calling organization; null until the customer enrolls.",
+        "description": "The `organizationEndUserId` in the calling organization; null if the membership was removed.",
         "type": [
           "null",
           "string"
@@ -5065,159 +5111,97 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
-  "IdentityController_createNonce_Body": {
+  "IdentityController_complete_Body": {
     "type": "object",
     "properties": {
-      "ephemeralPublicKey": {
+      "requestId": {
         "type": "string"
       },
-      "additionalEpochs": {
-        "type": "number"
+      "credential": {
+        "type": "string"
       }
     },
     "required": [
-      "ephemeralPublicKey"
+      "credential",
+      "requestId"
     ]
   },
-  "IdentityController_createNonce_Response": {
+  "IdentityController_complete_Response": {
+    "description": "What Core's hosted sign-in page posts to the merchant page that opened it (OCT-394), and the\nresponse of `POST /v1/identity/sign-in/complete`. Google's id_token is not in it.",
     "type": "object",
     "properties": {
-      "nonce": {
+      "customerToken": {
+        "description": "For the merchant's backend to check with `verifyCustomer`. Valid for this organization only.",
         "type": "string"
       },
-      "randomness": {
-        "type": "string"
+      "user": {
+        "type": "object",
+        "properties": {
+          "endUserId": {
+            "type": "string"
+          },
+          "memberId": {
+            "description": "The customer's `organizationEndUserId` in this organization.",
+            "type": "string"
+          },
+          "suiAddress": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "endUserId",
+          "memberId",
+          "suiAddress"
+        ]
       },
-      "epoch": {
-        "type": "number"
-      },
-      "maxEpoch": {
-        "type": "number"
-      },
-      "estimatedExpiration": {
-        "type": "number"
+      "signer": {
+        "description": "Lets the page sign with its ephemeral key until `expiresAt` (ms since the epoch).",
+        "type": "object",
+        "properties": {
+          "proof": {
+            "$ref": "#/components/schemas/ZkLoginProofInputs"
+          },
+          "maxEpoch": {
+            "type": "number"
+          },
+          "expiresAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "maxEpoch",
+          "proof"
+        ]
       }
     },
     "required": [
-      "epoch",
-      "estimatedExpiration",
-      "maxEpoch",
-      "nonce",
-      "randomness"
+      "customerToken",
+      "signer",
+      "user"
     ]
   },
-  "IdentityController_createProof_Body": {
+  "IdentityController_page_Query": {
     "type": "object",
     "properties": {
-      "idToken": {
+      "organizationId": {
+        "type": "string"
+      },
+      "origin": {
         "type": "string"
       },
       "ephemeralPublicKey": {
         "type": "string"
-      },
-      "randomness": {
-        "type": "string"
-      },
-      "maxEpoch": {
-        "type": "number"
       }
     },
     "required": [
       "ephemeralPublicKey",
-      "idToken",
-      "maxEpoch",
-      "randomness"
+      "organizationId",
+      "origin"
     ]
   },
-  "IdentityController_createProof_Response": {
-    "type": "object",
-    "properties": {
-      "proofPoints": {
-        "$ref": "#/components/schemas/a_Iterable_string_length_number_b_Iterable_Iterable_string_length_number_length_number_c_Iterable_string_length_number"
-      },
-      "issBase64Details": {
-        "$ref": "#/components/schemas/value_string_indexMod4_number"
-      },
-      "headerBase64": {
-        "type": "string"
-      },
-      "addressSeed": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "addressSeed",
-      "headerBase64",
-      "issBase64Details",
-      "proofPoints"
-    ]
-  },
-  "IdentityController_enroll_Body": {
-    "type": "object",
-    "properties": {
-      "idToken": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "idToken"
-    ]
-  },
-  "IdentityController_enroll_Response": {
-    "type": "object",
-    "properties": {
-      "organizationEndUserId": {
-        "type": "string"
-      },
-      "endUserId": {
-        "description": "The end user the id_token proved, so a caller can check it against the customer it expected.",
-        "type": "string"
-      },
-      "isNewEnrollment": {
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "endUserId",
-      "isNewEnrollment",
-      "organizationEndUserId"
-    ]
-  },
-  "IdentityController_googleLogin_Body": {
-    "type": "object",
-    "properties": {
-      "idToken": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "idToken"
-    ]
-  },
-  "IdentityController_googleLogin_Response": {
-    "type": "object",
-    "properties": {
-      "endUserId": {
-        "type": "string"
-      },
-      "suiAddress": {
-        "type": "string"
-      },
-      "isNewUser": {
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "endUserId",
-      "isNewUser",
-      "suiAddress"
-    ]
-  },
-  "Iterable_Iterable_string_length_number": {
-    "type": "object"
-  },
-  "Iterable_string": {
-    "type": "object"
+  "IdentityController_page_Response": {
+    "type": "string"
   },
   "LicenseController_read_Response": {
     "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
@@ -5862,6 +5846,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "credits.reversed",
       "license.activated",
       "license.expiry_notice",
+      "license.limit_refused",
       "license.payment_needs_attention",
       "license.renewed",
       "license.upgraded",
@@ -6480,6 +6465,92 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "PlatformLicensePlansController_update_Response": {
     "$ref": "#/components/schemas/LicensePlanDto"
+  },
+  "PlatformLicenseState": {
+    "description": "A license's state for the System Admin's list; `NONE` is an organization that never had one.",
+    "enum": [
+      "ACTIVE",
+      "EXPIRED",
+      "GRACE",
+      "NONE"
+    ],
+    "type": "string"
+  },
+  "PlatformLicensesController_list_Query": {
+    "description": "`GET /v1/platform/licenses`. Archived organizations are left out.",
+    "type": "object",
+    "properties": {
+      "state": {
+        "description": "A license's state for the System Admin's list; `NONE` is an organization that never had one.",
+        "enum": [
+          "ACTIVE",
+          "EXPIRED",
+          "GRACE",
+          "NONE"
+        ],
+        "type": "string"
+      },
+      "tier": {
+        "description": "Licenses (OCT-329): what an organization may use, and until when. A license plan is a tier in the\ncatalogue the System Admin manages; a license is one organization's copy of a plan's\nentitlements for a period. Billing never touches customers' points or vouchers.",
+        "enum": [
+          "ENTERPRISE",
+          "GROWTH",
+          "STARTER",
+          "TRIAL"
+        ],
+        "type": "string"
+      },
+      "expiresWithinDays": {
+        "description": "ACTIVE licenses that end within this many days (`daysLeft` at most this).",
+        "type": "number"
+      },
+      "minUsagePercent": {
+        "description": "At least one limit at or above this percentage.",
+        "type": "number"
+      },
+      "sort": {
+        "description": "`daysLeft` (soonest end first, the default) or `usage` (highest `usagePercent` first).",
+        "enum": [
+          "daysLeft",
+          "usage"
+        ],
+        "type": "string"
+      },
+      "limit": {
+        "description": "1 to 100, 50 by default.",
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      }
+    }
+  },
+  "PlatformLicensesController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformLicenseListItem"
+        }
+      },
+      "total": {
+        "description": "Organizations matching the filters, across all pages.",
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "items",
+      "limit",
+      "offset",
+      "total"
+    ]
   },
   "PlatformNotificationsController_list_Query": {
     "type": "object",
@@ -7183,6 +7254,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "cursor": {
         "type": "string"
       },
+      "method": {
+        "type": "string"
+      },
       "status": {
         "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
         "anyOf": [
@@ -7216,9 +7290,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "vouchers",
           "webhooks"
         ],
-        "type": "string"
-      },
-      "method": {
         "type": "string"
       },
       "route": {
@@ -7348,6 +7419,25 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       {
         "$ref": "#/components/schemas/PlatformOrganizationRef"
       }
+    ]
+  },
+  "PlatformOrganizationLicenseController_history_Response": {
+    "description": "`GET /v1/platform/organizations/:organizationId/license/history` (OCT-346).",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "licenses": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LicenseHistoryEntry"
+        }
+      }
+    },
+    "required": [
+      "licenses",
+      "organizationId"
     ]
   },
   "PlatformOrganizationLicenseController_read_Response": {
@@ -10779,6 +10869,70 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     }
   },
+  "ZkLoginProofInputs": {
+    "description": "The zkLogin proof for the merchant page's own ephemeral key, as `@mysten/sui/zklogin` reads it.",
+    "type": "object",
+    "properties": {
+      "proofPoints": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "b": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "c": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "issBase64Details": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "indexMod4": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "indexMod4",
+          "value"
+        ]
+      },
+      "headerBase64": {
+        "type": "string"
+      },
+      "addressSeed": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "addressSeed",
+      "headerBase64",
+      "issBase64Details",
+      "proofPoints"
+    ]
+  },
   "LicenseDto": {
     "type": "object",
     "properties": {
@@ -10866,6 +11020,140 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "webhooks"
     ],
     "type": "string"
+  },
+  "LicenseHistoryEntry": {
+    "description": "One license an organization had, newest first, with the months it counted transactions in.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "planId": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "planName": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/LicenseSource"
+      },
+      "entitlements": {
+        "$ref": "#/components/schemas/LicenseEntitlements"
+      },
+      "startsAt": {
+        "type": "string"
+      },
+      "endsAt": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/LicenseState"
+      },
+      "replacedByLicenseId": {
+        "description": "The license that replaced this one on an upgrade; it stopped counting then.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "months": {
+        "description": "Newest first. A month appears once a transaction was counted or a request refused in it, so a\nquiet month has none.\nMembers, API keys and team members are counted live, so they have no history.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LicenseHistoryMonth"
+        }
+      }
+    },
+    "required": [
+      "endsAt",
+      "entitlements",
+      "id",
+      "months",
+      "planId",
+      "planName",
+      "replacedByLicenseId",
+      "source",
+      "startsAt",
+      "state",
+      "tier"
+    ]
+  },
+  "LicenseHistoryMonth": {
+    "description": "One license month's counted transactions, from `license_usage`.",
+    "type": "object",
+    "properties": {
+      "periodStart": {
+        "type": "string"
+      },
+      "periodEnd": {
+        "type": "string"
+      },
+      "transactions": {
+        "description": "Accepted, less the ones that failed after: the same count the limit uses.",
+        "type": "number"
+      },
+      "warned80At": {
+        "description": "When the 80% and 100% warnings went out that month, if they did.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "warned100At": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "refused": {
+        "$ref": "#/components/schemas/LicenseRefusalCounts",
+        "description": "Requests refused with 402 that month (OCT-346)."
+      },
+      "lastRefusedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "lastRefusedAt",
+      "periodEnd",
+      "periodStart",
+      "refused",
+      "transactions",
+      "warned100At",
+      "warned80At"
+    ]
+  },
+  "LicenseLimitUsage": {
+    "description": "One limit's use. `percent` is `floor(used × 100 / allowed)`: rounded down, so 80 is reached exactly\nwhen the 80% warning goes out. Transactions can reach 110 (a month may go 10% over); the others\nstop at 100. `allowed` and `percent` are `null` for no limit, or for an organization without a\nlicense (it is never limited).",
+    "type": "object",
+    "properties": {
+      "used": {
+        "type": "number"
+      },
+      "allowed": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "percent": {
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "allowed",
+      "percent",
+      "used"
+    ]
   },
   "LicenseLimits": {
     "description": "Caps a plan sets. `null` is no limit.",
@@ -11040,6 +11328,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "termMonthsAllowed",
       "tier",
       "updatedAt"
+    ]
+  },
+  "LicenseRefusalCounts": {
+    "description": "Requests refused with 402 in one license month (OCT-346), by what they stopped. A missing feature\nisn't a used-up quota and isn't counted.",
+    "type": "object",
+    "properties": {
+      "transactions": {
+        "description": "Transactions turned away: earns, POS redeems or paid claims at 110% of the limit, or past an expired license's grace.",
+        "type": "number"
+      },
+      "resources": {
+        "description": "One more member, API key or team member refused at 100% of its limit.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "resources",
+      "transactions"
     ]
   },
   "LicenseUsage": {
@@ -11255,6 +11561,140 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status",
       "transactionAt",
       "transferType"
+    ]
+  },
+  "PlatformLicenseListItem": {
+    "description": "One organization in `GET /v1/platform/licenses` (OCT-346).",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationName": {
+        "type": "string"
+      },
+      "license": {
+        "description": "The license in force, or `null` when the organization never had one.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PlatformLicenseSummary"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "state": {
+        "$ref": "#/components/schemas/PlatformLicenseState"
+      },
+      "periodStart": {
+        "description": "The license month `usage.transactionsMonthly` counts; `null` without a license.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "periodEnd": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "usage": {
+        "$ref": "#/components/schemas/PlatformLicenseUsage",
+        "description": "Transactions are this license month's counted ones: accepted, less those that failed after.\nMembers, API keys and team members are counted as they stand."
+      },
+      "usagePercent": {
+        "description": "The highest `percent` of the four limits; `null` when none has one.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "refusedThisMonth": {
+        "$ref": "#/components/schemas/LicenseRefusalCounts",
+        "description": "Requests refused with 402 in this license month, by what they stopped. An expired license keeps\ncounting on its last month."
+      }
+    },
+    "required": [
+      "license",
+      "organizationId",
+      "organizationName",
+      "periodEnd",
+      "periodStart",
+      "refusedThisMonth",
+      "state",
+      "usage",
+      "usagePercent"
+    ]
+  },
+  "PlatformLicenseSummary": {
+    "description": "The license in force, as `GET /v1/platform/licenses` shows it: `LicenseDto` without the entitlements.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "planId": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "planName": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/LicenseSource"
+      },
+      "startsAt": {
+        "type": "string"
+      },
+      "endsAt": {
+        "type": "string"
+      },
+      "graceEndsAt": {
+        "type": "string"
+      },
+      "daysLeft": {
+        "description": "Whole days until `endsAt`, 0 once it has passed.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "daysLeft",
+      "endsAt",
+      "graceEndsAt",
+      "id",
+      "planId",
+      "planName",
+      "source",
+      "startsAt",
+      "tier"
+    ]
+  },
+  "PlatformLicenseUsage": {
+    "description": "Each limit's use, by limit.",
+    "type": "object",
+    "properties": {
+      "transactionsMonthly": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "members": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "apiKeys": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "teamMembers": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      }
+    },
+    "required": [
+      "apiKeys",
+      "members",
+      "teamMembers",
+      "transactionsMonthly"
     ]
   },
   "CreditBalanceSnapshot": {
@@ -13526,85 +13966,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "refundWindowDays",
       "restockUnused",
       "version"
-    ]
-  },
-  "a_Iterable_string_length_number_b_Iterable_Iterable_string_length_number_length_number_c_Iterable_string_length_number": {
-    "type": "object",
-    "properties": {
-      "a": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Iterable_string"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "length": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "length"
-            ]
-          }
-        ]
-      },
-      "b": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Iterable_Iterable_string_length_number"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "length": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "length"
-            ]
-          }
-        ]
-      },
-      "c": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Iterable_string"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "length": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "length"
-            ]
-          }
-        ]
-      }
-    },
-    "required": [
-      "a",
-      "b",
-      "c"
-    ]
-  },
-  "value_string_indexMod4_number": {
-    "type": "object",
-    "properties": {
-      "value": {
-        "type": "string"
-      },
-      "indexMod4": {
-        "type": "number"
-      }
-    },
-    "required": [
-      "indexMod4",
-      "value"
     ]
   }
 };

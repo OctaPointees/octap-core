@@ -28,16 +28,16 @@ OCTAP_API_URL=… OCTAP_API_KEY=… OCTAP_DEMO_MEMBER_ID=… OCTAP_DEMO_VOUCHER_
 
 1. Chạy API, worker và indexer của Core với `ENOKI_API_KEY` đã đặt và `SUI_NETWORK=testnet`.
 2. Chuẩn bị một tổ chức đang hoạt động và đã provision, một API key có scope `read` và `write`, và một voucher trả phí đang hoạt động.
-3. Đăng ký Google client ID của bạn trong Enoki portal, và thêm `http://localhost:4001` vào authorized JavaScript origins.
+3. Đặt `CUSTOMER_GOOGLE_CLIENT_ID` và `CUSTOMER_TOKEN_SIGNING_KEY` cho Core. Đăng ký Google client đó trong Enoki portal, với origin của Core (`http://localhost:3000`) là authorized JavaScript origin. Sau đó thêm `http://localhost:4001` vào sign-in origins của tổ chức.
 4. Khởi động ví dụ:
 
    ```sh
    npm run build
-   OCTAP_API_KEY=… OCTAP_ORGANIZATION_ID=… GOOGLE_CLIENT_ID=… OCTAP_VOUCHER_ID=… \
+   OCTAP_API_KEY=… OCTAP_ORGANIZATION_ID=… OCTAP_VOUCHER_ID=… \
      node ts-sdks/examples/browser-auth/server.mjs
    ```
 
-5. Mở `http://localhost:4001` và đăng nhập. Trang hiển thị `memberId` và `suiAddress` của bạn. Tải lại trang để kiểm tra phiên được khôi phục.
+5. Mở `http://localhost:4001` và đăng nhập trong cửa sổ của OctaP. Trang hiển thị `memberId` và `suiAddress` của bạn. Tải lại trang để kiểm tra phiên được khôi phục.
 6. Earn đủ điểm đã xác nhận cho thành viên đó, và chờ lệnh earn được xác nhận.
 7. Bấm **Claim voucher**. Trang hiển thị claim `RESERVED`, kết quả finalize, rồi claim ở trạng thái `AVAILABLE`.
 

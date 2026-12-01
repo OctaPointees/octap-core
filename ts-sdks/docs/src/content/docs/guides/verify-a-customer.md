@@ -17,26 +17,24 @@ const response = await fetch('/api/balance', {
 ## On your server
 
 ```ts
-const idToken = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
-const { memberId, active, suiAddress } = await client.verifyCustomer(idToken);
+const token = request.headers.authorization?.replace(/^Bearer /, '') ?? '';
+const { memberId, active, suiAddress } = await client.verifyCustomer(token);
 
-if (!memberId) {
-  // A valid Google sign-in that has not enrolled in your organization yet.
-} else if (!active) {
-  // Enrolled, but blocked: reward operations for this member will be refused.
+if (!memberId || !active) {
+  // Blocked, or no longer a member: reward operations for this customer will be refused.
 } else {
   const balance = await client.getBalance(memberId);
 }
 ```
 
-The call needs the `read` scope and writes nothing. An invalid or expired token throws `OctaApiError` with status 401.
+The call needs the `read` scope and writes nothing. An invalid or expired token, or one issued for another organization than your API key's, throws `OctaApiError` with status 401.
 
 ## What the check proves
 
-It proves who the customer is. It doesn't prove consent. All merchants share one Google client ID, so a token a customer showed to another merchant also verifies here.
+It proves who the customer is, signed in at your website. OctaP signs the token for your organization when the customer signs in on OctaP's page, so a token a customer showed to another merchant is refused here, and yours is refused there. Google's own token never reaches your website or your backend.
 
 Use it to decide whose data to show and whose account to act on. Anything that spends points still needs the customer's signature, and the SDK enforces that.
 
 ## Token expiry
 
-Google's token lasts about an hour. When `getIdToken` finds it has expired, the customer is signed out, your `onAuthStateChanged` listener receives `null`, and the sign-in button returns.
+The customer token lasts up to an hour. When `getIdToken` finds it has expired, the customer is signed out, your `onAuthStateChanged` listener receives `null`, and the sign-in button returns.

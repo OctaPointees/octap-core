@@ -1,11 +1,12 @@
 import type { GovernanceRequestType } from './governance.js';
+import type { LicenseLimitRefusedEventData } from './licensing.js';
 import type { WebhookEventData, WebhookEventType } from './webhooks.js';
 
 /**
  * Organization events that are never delivered as webhooks (OCT-30): they reach the console stream and
  * in-app notifications only. One becomes a webhook by moving it into `WebhookEventType`.
  */
-export type InternalEventType = 'organization.change_request.decided';
+export type InternalEventType = 'organization.change_request.decided' | 'license.limit_refused';
 
 /**
  * `organization.change_request.decided`: a System Admin approved or rejected one of the organization's
@@ -22,6 +23,7 @@ export interface ChangeRequestDecidedEventData {
 
 interface InternalEventDataOf {
   'organization.change_request.decided': ChangeRequestDecidedEventData;
+  'license.limit_refused': LicenseLimitRefusedEventData;
 }
 
 /** Every type recorded in an organization's event log: webhook events and internal ones. */
