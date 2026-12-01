@@ -8,10 +8,20 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import type { LicenseOrderDto, LicensePlanDto, OrganizationLicenseDto } from '@octap/contracts';
+import {
+  LICENSE_TIERS,
+  PLATFORM_LICENSE_STATES,
+  type LicenseOrderDto,
+  type LicensePlanDto,
+  type LicenseTier,
+  type OrganizationLicenseDto,
+  type PlatformLicensePage,
+  type PlatformLicenseState,
+} from '@octap/contracts';
 import { LicenseService } from '#domain/licensing/license.service.js';
 import { LicenseOrderService } from '#domain/licensing/license-order.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
@@ -22,6 +32,7 @@ import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './co
 import type {
   CreateLicenseOrderBodyDto,
   CreateLicensePlanBodyDto,
+  PlatformLicenseListQueryDto,
   RenewLicenseBodyDto,
   UpdateLicensePlanBodyDto,
 } from '../dto/licensing.dto.js';
@@ -91,6 +102,48 @@ export class PlatformLicensePlansController {
   @Header('Cache-Control', 'no-store')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateLicensePlanBodyDto): Promise<LicensePlanDto> {
     return this.licenses.updatePlan(id, body);
+  }
+}
+
+const LIST_QUERY_KEYS = ['state', 'tier', 'expiresWithinDays', 'minUsagePercent', 'sort', 'limit', 'offset'];
+
+/** A whole number from `min` to `max` in the query, or `fallback` when it is absent. */
+function wholeQuery(raw: unknown, name: string, min: number, max: number, fallback?: number): number | undefined {
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (typeof raw !== 'string' || raw.trim() === '' || !Number.isInteger(value) || value < min || value > max)
+    throw new BadRequestException(`${name} must be a whole number from ${min} to ${max}`);
+  return value;
+}
+
+/** Every organization's license and how close it is to its limits, for the System Admin (OCT-346). */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@PlatformAdminOnly()
+@Controller('v1/platform/licenses')
+export class PlatformLicensesController {
+  constructor(private readonly licenses: LicenseService) {}
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  list(@Query() query: PlatformLicenseListQueryDto): Promise<PlatformLicensePage> {
+    const raw = query as Record<string, unknown>;
+    const unknown = Object.keys(raw).filter((key) => !LIST_QUERY_KEYS.includes(key));
+    if (unknown.length) throw new BadRequestException(`Unknown query parameter: ${unknown.join(', ')}`);
+    if (raw.state !== undefined && !PLATFORM_LICENSE_STATES.includes(raw.state as PlatformLicenseState))
+      throw new BadRequestException(`state must be one of ${PLATFORM_LICENSE_STATES.join(', ')}`);
+    if (raw.tier !== undefined && !LICENSE_TIERS.includes(raw.tier as LicenseTier))
+      throw new BadRequestException(`tier must be one of ${LICENSE_TIERS.join(', ')}`);
+    const sort = (raw.sort ?? 'daysLeft') as string;
+    if (sort !== 'daysLeft' && sort !== 'usage') throw new BadRequestException('sort must be daysLeft or usage');
+    return this.licenses.listForPlatform({
+      state: raw.state as PlatformLicenseState | undefined,
+      tier: raw.tier as LicenseTier | undefined,
+      expiresWithinDays: wholeQuery(raw.expiresWithinDays, 'expiresWithinDays', 0, 3650),
+      minUsagePercent: wholeQuery(raw.minUsagePercent, 'minUsagePercent', 0, 110),
+      sort: sort as 'daysLeft' | 'usage',
+      limit: wholeQuery(raw.limit, 'limit', 1, 100, 50)!,
+      offset: wholeQuery(raw.offset, 'offset', 0, 1_000_000, 0)!,
+    });
   }
 }
 

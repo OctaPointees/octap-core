@@ -5947,6 +5947,50 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "Pick_import_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseDto_source_startsAt_id_endsAt_tier_planId_planName_graceEndsAt_daysLeft": {
+    "type": "object",
+    "properties": {
+      "source": {
+        "$ref": "#/components/schemas/LicenseSource"
+      },
+      "startsAt": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "endsAt": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "planId": {
+        "type": "string"
+      },
+      "planName": {
+        "type": "string"
+      },
+      "graceEndsAt": {
+        "type": "string"
+      },
+      "daysLeft": {
+        "description": "Whole days until `endsAt`, 0 once it has passed.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "daysLeft",
+      "endsAt",
+      "graceEndsAt",
+      "id",
+      "planId",
+      "planName",
+      "source",
+      "startsAt",
+      "tier"
+    ]
+  },
   "PlatformChangeRequestsController_approve_Body": {
     "type": "object",
     "properties": {
@@ -6480,6 +6524,92 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "PlatformLicensePlansController_update_Response": {
     "$ref": "#/components/schemas/LicensePlanDto"
+  },
+  "PlatformLicenseState": {
+    "description": "A license's state for the System Admin's list; `NONE` is an organization that never had one.",
+    "enum": [
+      "ACTIVE",
+      "EXPIRED",
+      "GRACE",
+      "NONE"
+    ],
+    "type": "string"
+  },
+  "PlatformLicensesController_list_Query": {
+    "description": "`GET /v1/platform/licenses`. Archived organizations are left out.",
+    "type": "object",
+    "properties": {
+      "state": {
+        "description": "A license's state for the System Admin's list; `NONE` is an organization that never had one.",
+        "enum": [
+          "ACTIVE",
+          "EXPIRED",
+          "GRACE",
+          "NONE"
+        ],
+        "type": "string"
+      },
+      "tier": {
+        "description": "Licenses (OCT-329): what an organization may use, and until when. A license plan is a tier in the\ncatalogue the System Admin manages; a license is one organization's copy of a plan's\nentitlements for a period. Billing never touches customers' points or vouchers.",
+        "enum": [
+          "ENTERPRISE",
+          "GROWTH",
+          "STARTER",
+          "TRIAL"
+        ],
+        "type": "string"
+      },
+      "expiresWithinDays": {
+        "description": "ACTIVE licenses that end within this many days (`daysLeft` at most this).",
+        "type": "number"
+      },
+      "minUsagePercent": {
+        "description": "At least one limit at or above this percentage.",
+        "type": "number"
+      },
+      "sort": {
+        "description": "`daysLeft` (soonest end first, the default) or `usage` (highest `usagePercent` first).",
+        "enum": [
+          "daysLeft",
+          "usage"
+        ],
+        "type": "string"
+      },
+      "limit": {
+        "description": "1 to 100, 50 by default.",
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      }
+    }
+  },
+  "PlatformLicensesController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformLicenseListItem"
+        }
+      },
+      "total": {
+        "description": "Organizations matching the filters, across all pages.",
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "items",
+      "limit",
+      "offset",
+      "total"
+    ]
   },
   "PlatformNotificationsController_list_Query": {
     "type": "object",
@@ -8654,6 +8784,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "VOUCHERS_EXPIRING"
     ],
     "type": "string"
+  },
+  "Record_keyofimport_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseLimits_import_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseLimitUsage": {
+    "type": "object",
+    "properties": {
+      "members": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "transactionsMonthly": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "apiKeys": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "teamMembers": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
+      }
+    },
+    "required": [
+      "apiKeys",
+      "members",
+      "teamMembers",
+      "transactionsMonthly"
+    ]
   },
   "Record_string_unknown": {
     "type": "object"
@@ -10867,6 +11020,32 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "LicenseLimitUsage": {
+    "description": "One limit's use. `percent` is `floor(used × 100 / allowed)`: rounded down, so 80 is reached exactly\nwhen the 80% warning goes out. Transactions can reach 110 (a month may go 10% over); the others\nstop at 100. `allowed` and `percent` are `null` for no limit, or for an organization without a\nlicense (it is never limited).",
+    "type": "object",
+    "properties": {
+      "used": {
+        "type": "number"
+      },
+      "allowed": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "percent": {
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "allowed",
+      "percent",
+      "used"
+    ]
+  },
   "LicenseLimits": {
     "description": "Caps a plan sets. `null` is no limit.",
     "type": "object",
@@ -11255,6 +11434,66 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status",
       "transactionAt",
       "transferType"
+    ]
+  },
+  "PlatformLicenseListItem": {
+    "description": "One organization in `GET /v1/platform/licenses` (OCT-346).",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationName": {
+        "type": "string"
+      },
+      "license": {
+        "description": "The license in force, or `null` when the organization never had one.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Pick_import_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseDto_source_startsAt_id_endsAt_tier_planId_planName_graceEndsAt_daysLeft"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "state": {
+        "$ref": "#/components/schemas/PlatformLicenseState"
+      },
+      "periodStart": {
+        "description": "The license month `usage.transactionsMonthly` counts; `null` without a license.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "periodEnd": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "usage": {
+        "$ref": "#/components/schemas/Record_keyofimport_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseLimits_import_Users_dev_trungnhan_Downloads_Report5_octap_core_346_ts_sdks_packages_contracts_dist_licensing_with_resolution_mode_import_LicenseLimitUsage",
+        "description": "Transactions are this license month's counted ones: accepted, less those that failed after.\nMembers, API keys and team members are counted as they stand."
+      },
+      "usagePercent": {
+        "description": "The highest `percent` of the four limits; `null` when none has one.",
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "license",
+      "organizationId",
+      "organizationName",
+      "periodEnd",
+      "periodStart",
+      "state",
+      "usage",
+      "usagePercent"
     ]
   },
   "CreditBalanceSnapshot": {

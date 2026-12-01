@@ -42,6 +42,7 @@ customers' balances, vouchers or reversals.
 | `GET /v1/license` | API key with `read` |
 | `GET`, `POST /v1/platform/license-plans`; `PATCH …/:id` | System Admin |
 | `GET`, `POST /v1/platform/organizations/:organizationId/license` | System Admin (404 for an unknown organization; `POST`: renew, below) |
+| `GET /v1/platform/licenses` | System Admin: every organization's license and usage (OCT-346, below) |
 
 The license response is `{ organizationId, license, usage }`; `license` and `usage` are `null` for an
 organization that has none. Usage counts the transactions accepted in the current license month (the
@@ -253,6 +254,31 @@ Every action needs a reason, is recorded in `payment_transfer_actions` (inserted
 System Admin and what they did), and, when the transfer has an organization, in its `audit_log`
 (`payment_transfer.paid`, `.refunded`, `.ignored`): `audit_log` can't hold a transfer with no
 organization. `pay` locks the transfer, then the organization, then the order, the worker's order.
+
+## The System Admin's view (OCT-346)
+
+`GET /v1/platform/licenses` lists every organization that isn't archived, with its license in force
+(`license: null` and `state: NONE` for one that never had a license: it is never limited, but it is
+listed) and its use of each limit:
+
+- `used`: transactions are the current license month's counted ones (accepted, less those that
+  failed after: the `license_usage` counter); members, API keys and team members are counted as they
+  stand, as `GET …/license` counts them.
+- `percent` = `floor(used × 100 / allowed)`. Rounded down, so 80 is reached exactly when the 80%
+  warning goes out (`used ≥ ceil(allowed × 80%)`): 799 of 1000 is 79, 800 is 80. Transactions can
+  reach 110; the rest stop at 100. A `null` limit has a `null` percent.
+- `usagePercent`: the highest of the four, used to filter and sort.
+
+Filters: `state` (ACTIVE, GRACE, EXPIRED, NONE), `tier`, `expiresWithinDays` (ACTIVE licenses whose
+`daysLeft` is at most that), `minUsagePercent`. `sort`: `daysLeft` (soonest end first, the
+default) or `usage` (highest first); organizations without a license come last. `limit` (1 to 100,
+50 by default) and `offset`, with `total` across all pages.
+
+It is one query: each organization's current license through a lateral join (the rule of
+`licenseInForce`), that license month's `license_usage` row matched by its stored bounds, and the
+members, keys and team counted per organization. The percentages are worked out in SQL, so filters
+and sorting apply before the page is cut. It is a list across organizations, so it isn't audited
+(OCT-352).
 
 ## Not yet
 

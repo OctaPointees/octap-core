@@ -117,6 +117,67 @@ export interface OrganizationLicenseDto {
   usage: LicenseUsage | null;
 }
 
+/** A license's state for the System Admin's list; `NONE` is an organization that never had one. */
+export type PlatformLicenseState = LicenseState | 'NONE';
+export const PLATFORM_LICENSE_STATES: readonly PlatformLicenseState[] = ['ACTIVE', 'GRACE', 'EXPIRED', 'NONE'];
+
+/**
+ * One limit's use. `percent` is `floor(used × 100 / allowed)`: rounded down, so 80 is reached exactly
+ * when the 80% warning goes out. Transactions can reach 110 (a month may go 10% over); the others
+ * stop at 100. `allowed` and `percent` are `null` for no limit, or for an organization without a
+ * license (it is never limited).
+ */
+export interface LicenseLimitUsage {
+  used: number;
+  allowed: number | null;
+  percent: number | null;
+}
+
+/** One organization in `GET /v1/platform/licenses` (OCT-346). */
+export interface PlatformLicenseListItem {
+  organizationId: string;
+  organizationName: string;
+  /** The license in force, or `null` when the organization never had one. */
+  license: Pick<
+    LicenseDto,
+    'id' | 'planId' | 'tier' | 'planName' | 'source' | 'startsAt' | 'endsAt' | 'graceEndsAt' | 'daysLeft'
+  > | null;
+  state: PlatformLicenseState;
+  /** The license month `usage.transactionsMonthly` counts; `null` without a license. */
+  periodStart: string | null;
+  periodEnd: string | null;
+  /**
+   * Transactions are this license month's counted ones: accepted, less those that failed after.
+   * Members, API keys and team members are counted as they stand.
+   */
+  usage: Record<keyof LicenseLimits, LicenseLimitUsage>;
+  /** The highest `percent` of the four limits; `null` when none has one. */
+  usagePercent: number | null;
+}
+
+/** `GET /v1/platform/licenses`. Archived organizations are left out. */
+export interface PlatformLicenseListQuery {
+  state?: PlatformLicenseState;
+  tier?: LicenseTier;
+  /** ACTIVE licenses that end within this many days (`daysLeft` at most this). */
+  expiresWithinDays?: number;
+  /** At least one limit at or above this percentage. */
+  minUsagePercent?: number;
+  /** `daysLeft` (soonest end first, the default) or `usage` (highest `usagePercent` first). */
+  sort?: 'daysLeft' | 'usage';
+  /** 1 to 100, 50 by default. */
+  limit?: number;
+  offset?: number;
+}
+
+export interface PlatformLicensePage {
+  items: PlatformLicenseListItem[];
+  /** Organizations matching the filters, across all pages. */
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 /** `POST /v1/platform/license-plans`. */
 export interface CreateLicensePlanRequest {
   tier: LicenseTier;

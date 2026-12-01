@@ -16,6 +16,8 @@ import {
   type LicensePlanDto,
   type LicenseTier,
   type OrganizationLicenseDto,
+  type PlatformLicenseListItem,
+  type PlatformLicensePage,
   type RenewLicenseRequest,
   type UpdateLicensePlanRequest,
 } from '@octap/contracts';
@@ -29,6 +31,8 @@ import {
   type License,
   type LicensePlan,
   type LicensePlanPatch,
+  type PlatformLicenseFilter,
+  type PlatformLicenseRow,
 } from '#infra/db/repositories/licenses.repository.js';
 import { daysLeft, graceEndsAt, licensePeriod, licenseState } from '#infra/db/repositories/license-period.js';
 
@@ -79,6 +83,20 @@ export class LicenseService {
     if (!(await this.licenses.organizationExists(organizationId)))
       throw new NotFoundException('Organization not found');
     return this.read(organizationId);
+  }
+
+  /**
+   * Every organization's license and usage, for the System Admin (OCT-346). Not audited: it is a
+   * list across organizations, which OCT-352 leaves unrecorded, like the platform notification feed.
+   */
+  async listForPlatform(filter: PlatformLicenseFilter, now = new Date()): Promise<PlatformLicensePage> {
+    const { rows, total } = await this.licenses.listForPlatform(filter, now);
+    return {
+      items: rows.map((row) => toPlatformListItem(row, now)),
+      total,
+      limit: filter.limit,
+      offset: filter.offset,
+    };
   }
 
   async readAsMember(userId: string, organizationId: string): Promise<OrganizationLicenseDto> {
@@ -292,5 +310,39 @@ function toLicenseDto(license: License, now: Date): NonNullable<OrganizationLice
     graceEndsAt: graceEndsAt(license.endsAt).toISOString(),
     state: licenseState(license.endsAt, now),
     daysLeft: daysLeft(license.endsAt, now),
+  };
+}
+
+function toPlatformListItem(row: PlatformLicenseRow, now: Date): PlatformLicenseListItem {
+  const license = row.license;
+  const period = license ? licensePeriod(license.startsAt, license.endsAt, now) : null;
+  const used: Record<keyof LicenseLimits, number> = {
+    transactionsMonthly: row.transactions,
+    members: row.members,
+    apiKeys: row.apiKeys,
+    teamMembers: row.teamMembers,
+  };
+  const usage = {} as PlatformLicenseListItem['usage'];
+  for (const key of LICENSE_LIMIT_KEYS)
+    usage[key] = { used: used[key], allowed: license?.entitlements.limits[key] ?? null, percent: row.percents[key] };
+  return {
+    organizationId: row.organizationId,
+    organizationName: row.organizationName,
+    license: license && {
+      id: license.id,
+      planId: license.planId,
+      tier: license.tier,
+      planName: license.planName,
+      source: license.source,
+      startsAt: license.startsAt.toISOString(),
+      endsAt: license.endsAt.toISOString(),
+      graceEndsAt: graceEndsAt(license.endsAt).toISOString(),
+      daysLeft: daysLeft(license.endsAt, now),
+    },
+    state: row.state,
+    periodStart: period?.start.toISOString() ?? null,
+    periodEnd: period?.end.toISOString() ?? null,
+    usage,
+    usagePercent: row.usagePercent,
   };
 }

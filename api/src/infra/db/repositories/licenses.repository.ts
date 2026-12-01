@@ -1,9 +1,17 @@
-import { LICENSE_EXPIRY_REMINDER_DAYS, type LicenseExpiryNoticeEventData, type LicenseFeature } from '@octap/contracts';
+import {
+  LICENSE_EXPIRY_REMINDER_DAYS,
+  LICENSE_GRACE_DAYS,
+  type LicenseExpiryNoticeEventData,
+  type LicenseFeature,
+  type LicenseTier,
+  type PlatformLicenseState,
+} from '@octap/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, ne, notExists, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { licensePlans, licenses } from '../schema/licensing.schema.js';
+import { licensePlans, licenses, licenseUsage } from '../schema/licensing.schema.js';
+import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { apiCredentials, organizations } from '../schema/organizations.schema.js';
 import { organizationMemberships } from '../schema/auth.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
@@ -39,6 +47,39 @@ export interface LicenseUsageCounts {
   members: number;
   apiKeys: number;
   teamMembers: number;
+}
+
+/** The System Admin's filters on the license list (OCT-346). */
+export interface PlatformLicenseFilter {
+  state?: PlatformLicenseState;
+  tier?: LicenseTier;
+  expiresWithinDays?: number;
+  minUsagePercent?: number;
+  sort: 'daysLeft' | 'usage';
+  limit: number;
+  offset: number;
+}
+
+/** One organization's row in that list, before the service shapes it. */
+export interface PlatformLicenseRow {
+  organizationId: string;
+  organizationName: string;
+  license: Pick<
+    License,
+    'id' | 'planId' | 'tier' | 'planName' | 'source' | 'startsAt' | 'endsAt' | 'entitlements'
+  > | null;
+  state: PlatformLicenseState;
+  transactions: number;
+  members: number;
+  apiKeys: number;
+  teamMembers: number;
+  percents: {
+    transactionsMonthly: number | null;
+    members: number | null;
+    apiKeys: number | null;
+    teamMembers: number | null;
+  };
+  usagePercent: number | null;
 }
 
 /**
@@ -240,6 +281,175 @@ export class LicensesRepository {
       const last = page[page.length - 1].license;
       after = { endsAt: last.endsAt, id: last.id };
     }
+  }
+
+  /**
+   * Every organization that isn't archived, with its license in force and what it uses, for the
+   * System Admin (OCT-346), in one query: each organization's current license (a lateral join, the
+   * same rule as `licenseInForce`), that license month's `license_usage` row, and the members, API
+   * keys and team counted per organization. The percentages are worked out in SQL, so filtering and
+   * sorting by them happens before the page is cut. Read as the connection's own role, like the
+   * other platform reads.
+   */
+  async listForPlatform(
+    filter: PlatformLicenseFilter,
+    now = new Date(),
+  ): Promise<{ rows: PlatformLicenseRow[]; total: number }> {
+    const at = sql`${now.toISOString()}::timestamptz`;
+    const current = this.db
+      .select({
+        id: licenses.id,
+        planId: licenses.planId,
+        tier: licenses.tier,
+        planName: licenses.planName,
+        source: licenses.source,
+        startsAt: licenses.startsAt,
+        endsAt: licenses.endsAt,
+        entitlements: licenses.entitlements,
+      })
+      .from(licenses)
+      .where(and(eq(licenses.organizationId, organizations.id), lte(licenses.startsAt, now), notReplaced))
+      .orderBy(desc(licenses.startsAt), desc(licenses.createdAt))
+      .limit(1)
+      .as('current');
+    const members = this.db
+      .select({ organizationId: organizationEndUsers.organizationId, n: count().as('members_n') })
+      .from(organizationEndUsers)
+      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+      .where(and(eq(organizationEndUsers.status, 'ACTIVE'), eq(endUsers.status, 'ACTIVE')))
+      .groupBy(organizationEndUsers.organizationId)
+      .as('members');
+    const keys = this.db
+      .select({ organizationId: apiCredentials.organizationId, n: count().as('keys_n') })
+      .from(apiCredentials)
+      .where(eq(apiCredentials.status, 'ACTIVE'))
+      .groupBy(apiCredentials.organizationId)
+      .as('keys');
+    const team = this.db
+      .select({ organizationId: organizationMemberships.organizationId, n: count().as('team_n') })
+      .from(organizationMemberships)
+      .where(
+        and(
+          eq(organizationMemberships.status, 'ACTIVE'),
+          inArray(organizationMemberships.role, ['OWNER', 'BUSINESS_DEVELOPER']),
+        ),
+      )
+      .groupBy(organizationMemberships.organizationId)
+      .as('team');
+    // The month the counter is kept for: the one `now` falls in, or the last one once `endsAt` has
+    // passed (`licensePeriod`). Its row is matched by its stored bounds, so no month arithmetic here.
+    const counted = sql`least(${at}, ${current.endsAt} - interval '1 millisecond')`;
+    const used = {
+      transactionsMonthly: sql`coalesce(${licenseUsage.transactions}, 0)`,
+      members: sql`coalesce(${members.n}, 0)`,
+      apiKeys: sql`coalesce(${keys.n}, 0)`,
+      teamMembers: sql`coalesce(${team.n}, 0)`,
+    };
+    // floor(used × 100 / allowed): whole numbers divide down. A limit of null (none) gives null.
+    const percent = (key: keyof typeof used): SQL<number | null> =>
+      sql<
+        number | null
+      >`((${used[key]})::bigint * 100 / ((${current.entitlements} -> 'limits' ->> ${key})::bigint))::int`;
+    const rows = this.db
+      .select({
+        organizationId: sql<string>`${organizations.id}`.as('organization_id'),
+        organizationName: sql<string>`${organizations.name}`.as('organization_name'),
+        licenseId: sql<string | null>`${current.id}`.as('license_id'),
+        planId: sql<string | null>`${current.planId}`.as('plan_id'),
+        tier: sql<LicenseTier | null>`${current.tier}`.as('tier'),
+        planName: sql<string | null>`${current.planName}`.as('plan_name'),
+        source: sql<License['source'] | null>`${current.source}`.as('source'),
+        startsAt: sql<string | null>`${current.startsAt}`.as('starts_at'),
+        endsAt: sql<string | null>`${current.endsAt}`.as('ends_at'),
+        entitlements: sql<License['entitlements'] | null>`${current.entitlements}`.as('entitlements'),
+        state: sql<PlatformLicenseState>`case
+          when ${current.id} is null then 'NONE'
+          when ${at} < ${current.endsAt} then 'ACTIVE'
+          when ${at} < ${current.endsAt} + make_interval(days => ${LICENSE_GRACE_DAYS}) then 'GRACE'
+          else 'EXPIRED' end`.as('state'),
+        transactions: sql<number>`(${used.transactionsMonthly})::int`.as('transactions'),
+        members: sql<number>`(${used.members})::int`.as('members_used'),
+        apiKeys: sql<number>`(${used.apiKeys})::int`.as('api_keys_used'),
+        teamMembers: sql<number>`(${used.teamMembers})::int`.as('team_used'),
+        transactionsPercent: percent('transactionsMonthly').as('transactions_percent'),
+        membersPercent: percent('members').as('members_percent'),
+        apiKeysPercent: percent('apiKeys').as('api_keys_percent'),
+        teamMembersPercent: percent('teamMembers').as('team_percent'),
+        // greatest() skips nulls, and is null only when every one is.
+        usagePercent: sql<
+          number | null
+        >`greatest(${percent('transactionsMonthly')}, ${percent('members')}, ${percent('apiKeys')}, ${percent('teamMembers')})`.as(
+          'usage_percent',
+        ),
+      })
+      .from(organizations)
+      .leftJoinLateral(current, sql`true`)
+      .leftJoin(
+        licenseUsage,
+        and(
+          eq(licenseUsage.licenseId, current.id),
+          lte(licenseUsage.periodStart, counted),
+          gt(licenseUsage.periodEnd, counted),
+        ),
+      )
+      .leftJoin(members, eq(members.organizationId, organizations.id))
+      .leftJoin(keys, eq(keys.organizationId, organizations.id))
+      .leftJoin(team, eq(team.organizationId, organizations.id))
+      .where(ne(organizations.status, 'ARCHIVED'))
+      .as('rows');
+    const horizon = new Date(now.getTime() + (filter.expiresWithinDays ?? 0) * 24 * 60 * 60 * 1000);
+    const where = and(
+      filter.state ? eq(rows.state, filter.state) : undefined,
+      filter.tier ? eq(rows.tier, filter.tier) : undefined,
+      filter.expiresWithinDays !== undefined
+        ? and(eq(rows.state, 'ACTIVE'), lte(rows.endsAt, horizon.toISOString()))
+        : undefined,
+      filter.minUsagePercent !== undefined ? sql`${rows.usagePercent} >= ${filter.minUsagePercent}` : undefined,
+    );
+    const page = await this.db
+      .select()
+      .from(rows)
+      .where(where)
+      .orderBy(
+        ...(filter.sort === 'usage'
+          ? [sql`${rows.usagePercent} desc nulls last`, sql`${rows.endsAt} asc nulls last`]
+          : [sql`${rows.endsAt} asc nulls last`, sql`${rows.usagePercent} desc nulls last`]),
+        asc(rows.organizationId),
+      )
+      .limit(filter.limit)
+      .offset(filter.offset);
+    const [{ total }] = await this.db.select({ total: count() }).from(rows).where(where);
+    return {
+      total,
+      rows: page.map((row) => ({
+        organizationId: row.organizationId,
+        organizationName: row.organizationName,
+        license: row.licenseId
+          ? {
+              id: row.licenseId,
+              planId: row.planId!,
+              tier: row.tier!,
+              planName: row.planName!,
+              source: row.source!,
+              startsAt: new Date(row.startsAt!),
+              endsAt: new Date(row.endsAt!),
+              entitlements: row.entitlements!,
+            }
+          : null,
+        state: row.state,
+        transactions: row.transactions,
+        members: row.members,
+        apiKeys: row.apiKeys,
+        teamMembers: row.teamMembers,
+        percents: {
+          transactionsMonthly: row.transactionsPercent,
+          members: row.membersPercent,
+          apiKeys: row.apiKeysPercent,
+          teamMembers: row.teamMembersPercent,
+        },
+        usagePercent: row.usagePercent,
+      })),
+    };
   }
 
   /**
