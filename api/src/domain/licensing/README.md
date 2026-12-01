@@ -42,6 +42,8 @@ customers' balances, vouchers or reversals.
 | `GET /v1/license` | API key with `read` |
 | `GET`, `POST /v1/platform/license-plans`; `PATCH …/:id` | System Admin |
 | `GET`, `POST /v1/platform/organizations/:organizationId/license` | System Admin (404 for an unknown organization; `POST`: renew, below) |
+| `GET /v1/platform/licenses` | System Admin: every organization's license and usage (OCT-346, below) |
+| `GET /v1/platform/organizations/:organizationId/license/history` | System Admin: every license it had, with each month's transactions (OCT-346, below; audited) |
 
 The license response is `{ organizationId, license, usage }`; `license` and `usage` are `null` for an
 organization that has none. Usage counts the transactions accepted in the current license month (the
@@ -253,6 +255,64 @@ Every action needs a reason, is recorded in `payment_transfer_actions` (inserted
 System Admin and what they did), and, when the transfer has an organization, in its `audit_log`
 (`payment_transfer.paid`, `.refunded`, `.ignored`): `audit_log` can't hold a transfer with no
 organization. `pay` locks the transfer, then the organization, then the order, the worker's order.
+
+## The System Admin's view (OCT-346)
+
+`GET /v1/platform/licenses` lists every organization that isn't archived, with its license in force
+(`license: null` and `state: NONE` for one that never had a license: it is never limited, but it is
+listed) and its use of each limit:
+
+- `used`: transactions are the current license month's counted ones (accepted, less those that
+  failed after: the `license_usage` counter); members, API keys and team members are counted as they
+  stand, as `GET …/license` counts them.
+- `percent` = `floor(used × 100 / allowed)`. Rounded down, so 80 is reached exactly when the 80%
+  warning goes out (`used ≥ ceil(allowed × 80%)`): 799 of 1000 is 79, 800 is 80. Transactions can
+  reach 110; the rest stop at 100. A `null` limit has a `null` percent.
+- `usagePercent`: the highest of the four, used to filter and sort.
+
+Filters: `state` (ACTIVE, GRACE, EXPIRED, NONE), `tier`, `expiresWithinDays` (ACTIVE licenses whose
+`daysLeft` is at most that), `minUsagePercent`. `sort`: `daysLeft` (soonest end first, the
+default) or `usage` (highest first); organizations without a license come last. `limit` (1 to 100,
+50 by default) and `offset`, with `total` across all pages.
+
+It is one query: each organization's current license through a lateral join (the rule of
+`licenseInForce`), that license month's `license_usage` row matched by its stored bounds, and the
+members, keys and team counted per organization. The percentages are worked out in SQL, so filters
+and sorting apply before the page is cut. It is a list across organizations, so it isn't audited
+(OCT-352).
+
+`GET /v1/platform/organizations/:organizationId/license/history` lists every license the
+organization had, newest first, upgraded-away ones included (`replacedByLicenseId`), each with its
+license months from `license_usage`: the counted transactions and when the 80% and 100% warnings
+went out. A month appears once a transaction was counted or a request refused in it (a refusal alone
+creates the month's row, with no transactions). Members, API keys and team members
+are counted live, so they have no history. It reads one organization's own records, so it records
+`platform.license_history.read` in that organization's audit log; 404 for an unknown organization.
+
+### Refusals (part 3)
+
+A request refused with 402 is counted on the license month in force, by what it stopped:
+
+- `license_usage.refused_transactions`: a transaction turned away, at 110% of `transactionsMonthly`
+  (`LICENSE_LIMIT_REACHED`) or past an expired license's grace (`LICENSE_EXPIRED`). The business
+  is turning customers away.
+- `license_usage.refused_resources`: one more member, API key or team member refused at 100%.
+
+`last_refused_at` is the latest of either. A missing feature (`LICENSE_FEATURE_NOT_INCLUDED`)
+isn't a used-up quota and isn't counted. An expired license keeps counting on its last month.
+
+The error is thrown inside the request's transaction, which rolls back, so the count can't be
+written there: `LicenseLimitError` carries the organization's id (never in the response), and
+`LicenseRefusalInterceptor` counts it in its own transaction once the request has failed, then
+rethrows the same 402. A count that can't be written is logged; the client still gets its 402.
+
+The month's first refused transaction records the internal event `license.limit_refused` (never a
+webhook): an `ACTION` in the Owner's console and a `WARNING` in the platform feed. Later ones only
+count, and a refused resource only counts: whoever tried got the 402 in the console already.
+`license.usage_threshold` at 100% also reaches the platform feed now (80% stays with the Owner);
+expiry (`license.expiry_notice` at GRACE and EXPIRED) already did (OCT-30). The list shows
+`refusedThisMonth` and the history each month's `refused`, both as `{ transactions, resources }`,
+and `lastRefusedAt`.
 
 ## Not yet
 

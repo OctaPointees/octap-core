@@ -3,6 +3,7 @@ import type {
   CreateLicensePlanRequest,
   IgnorePaymentTransferRequest,
   PaymentTransferListQuery,
+  PlatformLicenseListQuery,
   PayPaymentTransferRequest,
   RefundPaymentTransferRequest,
   RenewLicenseRequest,
@@ -17,3 +18,4 @@ export type PaymentTransferListQueryDto = PaymentTransferListQuery;
 export type PayPaymentTransferBodyDto = PayPaymentTransferRequest;
 export type RefundPaymentTransferBodyDto = RefundPaymentTransferRequest;
 export type IgnorePaymentTransferBodyDto = IgnorePaymentTransferRequest;
+export type PlatformLicenseListQueryDto = PlatformLicenseListQuery;

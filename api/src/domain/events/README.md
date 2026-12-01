@@ -20,7 +20,8 @@ see the webhooks README). Anything recorded there with `recordEvent` reaches the
   `changeRequest` (`organization.change_request.decided`). The client refetches it.
 - **Internal events:** `type` is an `OrganizationEventType`: a webhook event, or an internal one
   (`InternalEventType`, recorded with `recordInternalEvent`) that only the stream and in-app
-  notifications see, never a webhook endpoint. Today: `organization.change_request.decided`.
+  notifications see, never a webhook endpoint. Today: `organization.change_request.decided` and
+  `license.limit_refused` (OCT-346).
 - **Resuming:** send `Last-Event-ID` (the last `id` seen) to get what was missed, then new events.
   `stream.reset` instead means that point is gone (older than 30 days, or unknown) or more than
   1000 events back: refetch everything, then carry on.
