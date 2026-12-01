@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, inArray, lt, max, notExists } from 'drizzle-orm';
-import type { WebhookEventData, WebhookEventType } from '@octap/contracts';
+import type { InternalEventType, OrganizationEventData, WebhookEventData, WebhookEventType } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationEvents } from '../schema/events.schema.js';
 import { webhookDeliveries, webhookEndpoints } from '../schema/webhooks.schema.js';
@@ -59,6 +59,22 @@ export async function recordEvent<T extends WebhookEventType>(
       changes: { eventId: event.id },
     });
   }
+  return event;
+}
+
+/**
+ * Records an internal event (OCT-30): one only the console stream and in-app notifications read,
+ * never queued for a webhook endpoint. On the caller's `tx`, like `recordEvent`. Not audited on its
+ * own: the change it reports writes its own audit row (a change request's decision does).
+ */
+export async function recordInternalEvent<T extends InternalEventType>(
+  tx: DrizzleDb,
+  params: { organizationId: string; type: T; payload: OrganizationEventData<T> },
+): Promise<OrganizationEvent> {
+  const [event] = await tx
+    .insert(organizationEvents)
+    .values({ organizationId: params.organizationId, type: params.type, payload: params.payload })
+    .returning();
   return event;
 }
 

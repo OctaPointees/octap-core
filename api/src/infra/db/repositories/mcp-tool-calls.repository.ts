@@ -40,7 +40,7 @@ export class McpToolCallsRepository {
    * Records one request of a call. The call's first request inserts its row. A later one changes it
    * only to report a failure on a call recorded as a success (the first failure is the one kept), or
    * to set write fields the row doesn't have yet (`confirm_change` reads the change, then makes it),
-   * as the table's trigger also requires.
+   * as the table's trigger also requires. Each request adds its own time to `duration_ms`.
    */
   async record(entry: NewMcpToolCall): Promise<void> {
     await withTenant(this.db, entry.organizationId, (tx) =>
@@ -57,8 +57,9 @@ export class McpToolCallsRepository {
             targetId: sql`coalesce(${mcpToolCalls.targetId}, excluded.target_id)`,
             confirmationId: sql`coalesce(${mcpToolCalls.confirmationId}, excluded.confirmation_id)`,
             idempotencyKey: sql`coalesce(${mcpToolCalls.idempotencyKey}, excluded.idempotency_key)`,
+            durationMs: sql`${mcpToolCalls.durationMs} + excluded.duration_ms`,
           },
-          setWhere: sql`${failing} or ${filling}`,
+          setWhere: sql`${failing} or ${filling} or excluded.duration_ms > 0`,
         }),
     );
   }

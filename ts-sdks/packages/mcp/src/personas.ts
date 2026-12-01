@@ -23,6 +23,7 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_organization',
   'find_member',
   'get_member',
+  'get_members',
   'get_member_balance',
   'list_member_transactions',
   'list_member_vouchers',
@@ -51,6 +52,11 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_campaign_performance',
   'get_member_segments',
   'get_member_summary',
+  // A CSV download link; Core decides which datasets each persona may export.
+  'export_csv',
+  // Which members (OCT-376).
+  'top_members',
+  'list_member_segment',
 ];
 
 export const OWNER_TOOLS: readonly ToolName[] = [
@@ -152,6 +158,7 @@ export const DEVELOPER_PROMPTS: readonly PromptName[] = [
   'review_api_keys',
   'check_webhooks',
   'program_summary',
+  'weekly_report',
   'debug_integration',
   // Offered only with the write tools they use (OCT-314).
   'draft_voucher',
@@ -159,6 +166,7 @@ export const DEVELOPER_PROMPTS: readonly PromptName[] = [
 
 export const OWNER_PROMPTS: readonly PromptName[] = [
   ...DEVELOPER_PROMPTS,
+  'win_back_members',
   'review_pending_vouchers',
   'check_budget',
   'review_console_access',

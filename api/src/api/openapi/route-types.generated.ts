@@ -7,6 +7,7 @@ import type { ConsoleAssistantController } from '../rest/console-assistant.contr
 import type { ConsoleAuditLogController } from '../rest/console-audit-log.controller.js';
 import type { ConsoleCampaignsController } from '../rest/console-campaigns.controller.js';
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
+import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
 import type { ConsoleLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
@@ -23,6 +24,7 @@ import type { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController 
 import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicensePlansController, PlatformOrganizationLicenseController } from '../rest/licenses.controller.js';
 import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController, ConsoleMcpTokenController, McpOAuthController } from '../rest/mcp-oauth.controller.js';
 import type { MembersController } from '../rest/members.controller.js';
+import type { ConsoleNotificationsController, PlatformNotificationsController } from '../rest/notifications.controller.js';
 import type { OrganizationResolutionController, PlatformOrganizationsController } from '../rest/organizations.controller.js';
 import type { PlatformObservabilityController } from '../rest/platform-observability.controller.js';
 import type { PlatformPaymentTransfersController } from '../rest/platform-payment-transfers.controller.js';
@@ -54,6 +56,10 @@ export type ConsoleAnalyticsController_campaigns_Response = Awaited<ReturnType<C
 export type ConsoleAnalyticsController_campaigns_Query = Parameters<ConsoleAnalyticsController['campaigns']>[2];
 export type ConsoleAnalyticsController_programInsights_Response = Awaited<ReturnType<ConsoleAnalyticsController['programInsights']>>;
 export type ConsoleAnalyticsController_programInsights_Query = Parameters<ConsoleAnalyticsController['programInsights']>[2];
+export type ConsoleAnalyticsController_topMembers_Response = Awaited<ReturnType<ConsoleAnalyticsController['topMembers']>>;
+export type ConsoleAnalyticsController_topMembers_Query = Parameters<ConsoleAnalyticsController['topMembers']>[2];
+export type ConsoleAnalyticsController_memberSegment_Response = Awaited<ReturnType<ConsoleAnalyticsController['memberSegment']>>;
+export type ConsoleAnalyticsController_memberSegment_Query = Parameters<ConsoleAnalyticsController['memberSegment']>[2];
 export type ConsoleAnalyticsController_memberActivity_Response = Awaited<ReturnType<ConsoleAnalyticsController['memberActivity']>>;
 export type ConsoleAnalyticsController_memberActivity_Query = Parameters<ConsoleAnalyticsController['memberActivity']>[3];
 export type ConsoleAnalyticsController_members_Response = Awaited<ReturnType<ConsoleAnalyticsController['members']>>;
@@ -87,6 +93,9 @@ export type ConsoleEvidenceController_list_Query = Parameters<ConsoleEvidenceCon
 export type ConsoleEvidenceController_detail_Response = Awaited<ReturnType<ConsoleEvidenceController['detail']>>;
 export type ConsoleEvidenceController_verification_Response = Awaited<ReturnType<ConsoleEvidenceController['verification']>>;
 export type ConsoleEvidenceController_bundle_Response = Awaited<ReturnType<ConsoleEvidenceController['bundle']>>;
+export type ConsoleExportsController_createExportLink_Response = Awaited<ReturnType<ConsoleExportsController['createExportLink']>>;
+export type ConsoleExportsController_createExportLink_Body = Parameters<ConsoleExportsController['createExportLink']>[2];
+export type ConsoleExportsController_downloadExport_Query = Parameters<ConsoleExportsController['downloadExport']>[3];
 export type ConsoleIdentityController_login_Response = Awaited<ReturnType<ConsoleIdentityController['login']>>;
 export type ConsoleIdentityController_login_Body = Parameters<ConsoleIdentityController['login']>[0];
 export type ConsoleIdentityController_me_Response = Awaited<ReturnType<ConsoleIdentityController['me']>>;
@@ -243,6 +252,19 @@ export type MembersController_transactions_Query = Parameters<MembersController[
 export type MembersController_vouchers_Response = Awaited<ReturnType<MembersController['vouchers']>>;
 export type MembersController_patch_Response = Awaited<ReturnType<MembersController['patch']>>;
 export type MembersController_patch_Body = Parameters<MembersController['patch']>[3];
+export type ConsoleNotificationsController_summary_Response = Awaited<ReturnType<ConsoleNotificationsController['summary']>>;
+export type ConsoleNotificationsController_openItems_Response = Awaited<ReturnType<ConsoleNotificationsController['openItems']>>;
+export type ConsoleNotificationsController_list_Response = Awaited<ReturnType<ConsoleNotificationsController['list']>>;
+export type ConsoleNotificationsController_list_Query = Parameters<ConsoleNotificationsController['list']>[2];
+export type ConsoleNotificationsController_markRead_Response = Awaited<ReturnType<ConsoleNotificationsController['markRead']>>;
+export type ConsoleNotificationsController_markRead_Body = Parameters<ConsoleNotificationsController['markRead']>[2];
+export type PlatformNotificationsController_summary_Response = Awaited<ReturnType<PlatformNotificationsController['summary']>>;
+export type PlatformNotificationsController_openItems_Response = Awaited<ReturnType<PlatformNotificationsController['openItems']>>;
+export type PlatformNotificationsController_openItems_Query = Parameters<PlatformNotificationsController['openItems']>[1];
+export type PlatformNotificationsController_list_Response = Awaited<ReturnType<PlatformNotificationsController['list']>>;
+export type PlatformNotificationsController_list_Query = Parameters<PlatformNotificationsController['list']>[1];
+export type PlatformNotificationsController_markRead_Response = Awaited<ReturnType<PlatformNotificationsController['markRead']>>;
+export type PlatformNotificationsController_markRead_Body = Parameters<PlatformNotificationsController['markRead']>[1];
 export type PlatformOrganizationsController_list_Response = Awaited<ReturnType<PlatformOrganizationsController['list']>>;
 export type PlatformOrganizationsController_list_Query = Parameters<PlatformOrganizationsController['list']>[1];
 export type PlatformOrganizationsController_detail_Response = Awaited<ReturnType<PlatformOrganizationsController['detail']>>;

@@ -106,7 +106,7 @@ describe('Octap MCP Server', () => {
     it('maps 401 and 403 to permission denial message', () => {
       const res401 = safeError('test_tool', new OctaApiError(401, 'Unauthorized', {}));
       expect(res401.isError).toBe(true);
-      expect(res401.content[0].text).toContain('Core denied this read');
+      expect(res401.content[0].text).toContain('sign in again');
 
       const res403 = safeError('test_tool', { name: 'OctaApiError', statusCode: 403 });
       expect(res403.content[0].text).toContain('Core denied this read');
@@ -114,7 +114,7 @@ describe('Octap MCP Server', () => {
 
     it('maps 404 to not found message', () => {
       const res = safeError('test_tool', new OctaApiError(404, 'Not Found', {}));
-      expect(res.content[0].text).toContain('No matching member or resource was found');
+      expect(res.content[0].text).toContain('Look it up first');
     });
 
     it('maps 429 to rate limit message advising not to retry this turn', () => {
@@ -132,7 +132,7 @@ describe('Octap MCP Server', () => {
 
     it('maps other client status codes to general input rejection message', () => {
       const res = safeError('test_tool', new OctaApiError(400, 'Bad Request', {}));
-      expect(res.content[0].text).toBe('Core rejected this request. Check the tool inputs.');
+      expect(res.content[0].text).toContain('Check the tool inputs');
     });
 
     it('sanitizes unexpected errors without leaking stack or internal details', () => {

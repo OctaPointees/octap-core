@@ -8,6 +8,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "AssistantPageName": {
+    "description": "The console pages a question can be asked beside.",
+    "enum": [
+      "api-keys",
+      "campaigns",
+      "dashboard",
+      "insights",
+      "members",
+      "settings",
+      "team",
+      "transactions",
+      "vouchers",
+      "webhooks"
+    ],
+    "type": "string"
+  },
   "AuditActorType": {
     "description": "A console user, an API key, or OctaP itself (a worker, the chain indexer).",
     "enum": [
@@ -186,6 +202,71 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "to",
       "transactions",
       "vouchers"
+    ]
+  },
+  "ConsoleAnalyticsController_memberSegment_Query": {
+    "type": "object",
+    "properties": {
+      "segment": {
+        "$ref": "#/components/schemas/MemberSegment"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "page": {
+        "description": "From 1.",
+        "type": "string"
+      },
+      "limit": {
+        "description": "1-50, default 20.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "segment"
+    ]
+  },
+  "ConsoleAnalyticsController_memberSegment_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "segment": {
+        "$ref": "#/components/schemas/MemberSegment"
+      },
+      "items": {
+        "description": "Largest balance first, except `new`: the newest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/InsightMember"
+        }
+      },
+      "page": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "total": {
+        "description": "Everyone in the segment, not only this page.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "from",
+      "items",
+      "limit",
+      "page",
+      "segment",
+      "to",
+      "total"
     ]
   },
   "ConsoleAnalyticsController_members_Query": {
@@ -408,6 +489,58 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "vouchers"
     ]
   },
+  "ConsoleAnalyticsController_topMembers_Query": {
+    "type": "object",
+    "properties": {
+      "metric": {
+        "description": "Defaults to `transactions`.",
+        "enum": [
+          "balance",
+          "earned",
+          "redeemed",
+          "transactions"
+        ],
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "limit": {
+        "description": "1-50, default 10.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleAnalyticsController_topMembers_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "metric": {
+        "$ref": "#/components/schemas/TopMembersMetric"
+      },
+      "items": {
+        "description": "Highest first. Members with none of the metric are left out.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TopMember"
+        }
+      }
+    },
+    "required": [
+      "from",
+      "items",
+      "metric",
+      "to"
+    ]
+  },
   "ConsoleAnalyticsController_vouchers_Query": {
     "type": "object",
     "properties": {
@@ -579,6 +712,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "items": {
           "$ref": "#/components/schemas/AssistantTurn"
         }
+      },
+      "timeZone": {
+        "description": "The user's IANA time zone, such as `Asia/Ho_Chi_Minh`, for \"today\" and \"last week\". UTC without it.",
+        "type": "string"
+      },
+      "chatId": {
+        "description": "The browser's id for this chat (a UUID). With it, Core keeps what the tools returned for a short\nwhile, so a follow-up need not read it again. It names the chat only among this user's own.",
+        "type": "string"
+      },
+      "page": {
+        "description": "The page the user has open, for what their question leaves out, such as its period.",
+        "$ref": "#/components/schemas/AssistantPage"
       }
     },
     "required": [
@@ -1291,6 +1436,83 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "seal",
       "sealedManifest"
     ]
+  },
+  "ConsoleExportsController_createExportLink_Body": {
+    "type": "object",
+    "properties": {
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "dataset"
+    ]
+  },
+  "ConsoleExportsController_createExportLink_Response": {
+    "description": "A download link: anyone holding it downloads the file once, within 5 minutes, as the user who asked.",
+    "type": "object",
+    "properties": {
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "url": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "rows": {
+        "description": "Rows the file holds, counted when the link was made.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "dataset",
+      "expiresAt",
+      "rows",
+      "url"
+    ]
+  },
+  "ConsoleExportsController_downloadExport_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      }
+    }
   },
   "ConsoleIdentityController_login_Body": {
     "type": "object",
@@ -2124,6 +2346,105 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "ConsoleNotificationsController_list_Query": {
+    "type": "object",
+    "properties": {
+      "beforeSequence": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "earlier": {
+        "type": "boolean"
+      }
+    }
+  },
+  "ConsoleNotificationsController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Notification"
+        }
+      },
+      "nextBeforeSequence": {
+        "description": "Pass as `beforeSequence` for the next, older page; `null` once there is no more. A page can\nhold fewer than `limit` items and still have a next one.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "hasEarlier": {
+        "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "hasEarlier",
+      "items",
+      "nextBeforeSequence"
+    ]
+  },
+  "ConsoleNotificationsController_markRead_Body": {
+    "type": "object",
+    "properties": {
+      "upToSequence": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "upToSequence"
+    ]
+  },
+  "ConsoleNotificationsController_markRead_Response": {
+    "type": "object",
+    "properties": {
+      "lastReadSequence": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "lastReadSequence"
+    ]
+  },
+  "ConsoleNotificationsController_openItems_Response": {
+    "description": "`GET …/notifications/open-items` in the console: oldest first.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OpenItem"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleNotificationsController_summary_Response": {
+    "description": "`GET /v1/console/organizations/:id/notifications/summary`.",
+    "type": "object",
+    "properties": {
+      "unread": {
+        "description": "Unread notifications, counted up to `NOTIFICATION_UNREAD_CAP` (show \"99+\" past it).",
+        "type": "number"
+      },
+      "openItems": {
+        "$ref": "#/components/schemas/OpenItemCounts"
+      },
+      "lastReadSequence": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "lastReadSequence",
+      "openItems",
+      "unread"
+    ]
+  },
   "ConsoleOrganizationsController_accept_Response": {
     "type": "object",
     "properties": {
@@ -2463,9 +2784,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "voucherApprovalRequired": {
         "type": "boolean"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "currency": {
+        "type": "string"
       }
     },
     "required": [
+      "currency",
       "id",
       "legalName",
       "logoUrl",
@@ -2477,6 +2805,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "slug",
       "status",
       "taxId",
+      "timeZone",
       "voucherApprovalRequired"
     ]
   },
@@ -2524,11 +2853,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherApprovalRequired": {
         "description": "When on, a Business Developer submits a voucher for approval instead of activating it, and an\nAPI key asking for `ACTIVE` puts it in `PENDING_APPROVAL`. Owners never need approval. Turning\nit off leaves vouchers already waiting as they are.",
         "type": "boolean"
+      },
+      "timeZone": {
+        "description": "An IANA time zone, e.g. `Asia/Ho_Chi_Minh`.",
+        "type": "string"
+      },
+      "currency": {
+        "description": "An ISO 4217 currency code, e.g. `VND`.",
+        "type": "string"
       }
-    },
-    "required": [
-      "voucherApprovalRequired"
-    ]
+    }
   },
   "ConsoleOrganizationsController_settings_Response": {
     "type": "object",
@@ -4655,6 +4989,31 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "Exclude": {
+    "enum": [
+      "EXPIRED",
+      "GRACE"
+    ],
+    "type": "string"
+  },
+  "ExportDataset": {
+    "description": "CSV exports: the organization's data as a file, for the console and, through a download link, the\nMCP assistant. `GET /v1/console/organizations/{organizationId}/exports/{dataset}.csv` streams the file\nto a signed-in user; `POST …/exports` returns a link to it, for 5 minutes, used once.\n\nEvery file is UTF-8 with a byte order mark (so Excel reads Vietnamese names), comma-separated with\nRFC 4180 quoting, dates as ISO 8601 in the organization's time zone, and text cells that start\nwith `=`, `+`, `-`, `@` or a control character prefixed with `'` so a spreadsheet never runs them as a\nformula. Every export is recorded in the organization's audit log (`export.<dataset>`).",
+    "enum": [
+      "audit-log",
+      "members",
+      "program-report",
+      "transactions",
+      "vouchers"
+    ],
+    "type": "string"
+  },
+  "Extract": {
+    "enum": [
+      "MATCHED",
+      "UNMATCHED"
+    ],
+    "type": "string"
+  },
   "GovernanceRequestStatus": {
     "enum": [
       "APPROVED",
@@ -5241,6 +5600,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "MemberSegment": {
+    "description": "- `never_redeemed`: holds points now and never had a confirmed redemption, ever.\n- `inactive`: enrolled before the window and neither earned nor redeemed in it.\n- `new`: enrolled in the window.",
+    "enum": [
+      "inactive",
+      "never_redeemed",
+      "new"
+    ],
+    "type": "string"
+  },
   "MembersController_detail_Response": {
     "type": "object",
     "properties": {
@@ -5471,6 +5839,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "items": {
       "$ref": "#/components/schemas/VoucherOwnershipDto"
     }
+  },
+  "NotificationSeverity": {
+    "description": "How urgent a notification is, most urgent first.",
+    "enum": [
+      "ACTION",
+      "INFO",
+      "WARNING"
+    ],
+    "type": "string"
+  },
+  "OrganizationEventType": {
+    "description": "Every type recorded in an organization's event log: webhook events and internal ones.",
+    "enum": [
+      "budget.low",
+      "budget.top_up.failed",
+      "budget.topped_up",
+      "credits.earn.confirmed",
+      "credits.earn.failed",
+      "credits.earned",
+      "credits.redemption.confirmed",
+      "credits.reversed",
+      "license.activated",
+      "license.expiry_notice",
+      "license.payment_needs_attention",
+      "license.renewed",
+      "license.upgraded",
+      "license.usage_threshold",
+      "organization.change_request.decided",
+      "program.earn_rate.changed",
+      "program.earn_rate.failed",
+      "program.provision.failed",
+      "program.provisioned",
+      "voucher.activated",
+      "voucher.archived",
+      "voucher.created",
+      "voucher.expired",
+      "voucher.granted",
+      "voucher.member_expired",
+      "voucher.paused",
+      "voucher.publish.failed",
+      "voucher.redeemed",
+      "voucher.returned",
+      "voucher.submitted",
+      "webhook.test"
+    ],
+    "type": "string"
   },
   "OrganizationPersona": {
     "enum": [
@@ -6066,6 +6480,155 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "PlatformLicensePlansController_update_Response": {
     "$ref": "#/components/schemas/LicensePlanDto"
+  },
+  "PlatformNotificationsController_list_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "severity": {
+        "description": "How urgent a notification is, most urgent first.",
+        "enum": [
+          "ACTION",
+          "INFO",
+          "WARNING"
+        ],
+        "type": "string"
+      },
+      "beforeSequence": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "earlier": {
+        "type": "boolean"
+      }
+    }
+  },
+  "PlatformNotificationsController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Notification"
+        }
+      },
+      "nextBeforeSequence": {
+        "description": "Pass as `beforeSequence` for the next, older page; `null` once there is no more. A page can\nhold fewer than `limit` items and still have a next one.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "hasEarlier": {
+        "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "hasEarlier",
+      "items",
+      "nextBeforeSequence"
+    ]
+  },
+  "PlatformNotificationsController_markRead_Body": {
+    "type": "object",
+    "properties": {
+      "upToSequence": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "upToSequence"
+    ]
+  },
+  "PlatformNotificationsController_markRead_Response": {
+    "type": "object",
+    "properties": {
+      "lastReadSequence": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "lastReadSequence"
+    ]
+  },
+  "PlatformNotificationsController_openItems_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      }
+    }
+  },
+  "PlatformNotificationsController_openItems_Response": {
+    "description": "`GET /v1/platform/notifications/open-items`: grouped by organization, the busiest first.",
+    "type": "object",
+    "properties": {
+      "groups": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformOpenItemGroup"
+        }
+      }
+    },
+    "required": [
+      "groups"
+    ]
+  },
+  "PlatformNotificationsController_summary_Response": {
+    "description": "`GET /v1/platform/notifications/summary`, polled by the portal.",
+    "type": "object",
+    "properties": {
+      "organizations": {
+        "description": "Organizations with open items, the busiest first (at most 20).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "organizationId": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "organizationName": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "openItems": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "openItems",
+            "organizationId",
+            "organizationName"
+          ]
+        }
+      },
+      "unread": {
+        "description": "Unread notifications, counted up to `NOTIFICATION_UNREAD_CAP` (show \"99+\" past it).",
+        "type": "number"
+      },
+      "openItems": {
+        "$ref": "#/components/schemas/OpenItemCounts"
+      },
+      "lastReadSequence": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "lastReadSequence",
+      "openItems",
+      "organizations",
+      "unread"
+    ]
   },
   "PlatformObservabilityController_organizationAuditLog_Query": {
     "type": "object",
@@ -8721,6 +9284,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "TopMembersMetric": {
+    "description": "- `earned`, `redeemed`: points in the window.\n- `transactions`: how many earns and redemptions in the window, the most active first.\n- `balance`: points held now; the window does not change it.",
+    "enum": [
+      "balance",
+      "earned",
+      "redeemed",
+      "transactions"
+    ],
+    "type": "string"
+  },
   "VoucherApprovalStatus": {
     "enum": [
       "APPROVED",
@@ -9572,6 +10145,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status",
       "title",
       "voucherId"
+    ]
+  },
+  "AssistantPage": {
+    "description": "The page the user has open, for what their question leaves out, such as its period.",
+    "type": "object",
+    "properties": {
+      "name": {
+        "$ref": "#/components/schemas/AssistantPageName"
+      },
+      "showing": {
+        "description": "What it shows, such as its period or filters, in one line. At most 300 characters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
     ]
   },
   "AssistantTurn": {
@@ -11022,6 +11611,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "durationMs": {
+        "description": "Core's own time on the call, summed over its requests, in ms. A slow conversation with small\nvalues here is the host and the model, not Core.",
+        "type": "number"
+      },
       "write": {
         "description": "Set by write tools only: what the call changed and how it was confirmed. Null on reads. The\nchange itself is in the audit log, under the same request id.",
         "anyOf": [
@@ -11069,6 +11662,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "callId",
       "clientId",
+      "durationMs",
       "httpStatus",
       "occurredAt",
       "outcome",
@@ -11077,6 +11671,490 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "tool",
       "user",
       "write"
+    ]
+  },
+  "InsightMember": {
+    "description": "A member as a ranking or a segment lists it. No contact details: those are on the member's own page.",
+    "type": "object",
+    "properties": {
+      "memberId": {
+        "type": "string"
+      },
+      "name": {
+        "description": "The customer's display name, when they have one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "externalMemberId": {
+        "description": "The merchant's own id for this member, when it has one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "balance": {
+        "description": "Confirmed points they can spend now, whatever the window.",
+        "type": "number"
+      },
+      "joinedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "balance",
+      "externalMemberId",
+      "joinedAt",
+      "memberId",
+      "name",
+      "status"
+    ]
+  },
+  "TopMember": {
+    "type": "object",
+    "properties": {
+      "earned": {
+        "type": "number"
+      },
+      "redeemed": {
+        "type": "number"
+      },
+      "transactions": {
+        "type": "number"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "name": {
+        "description": "The customer's display name, when they have one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "externalMemberId": {
+        "description": "The merchant's own id for this member, when it has one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "balance": {
+        "description": "Confirmed points they can spend now, whatever the window.",
+        "type": "number"
+      },
+      "joinedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "balance",
+      "earned",
+      "externalMemberId",
+      "joinedAt",
+      "memberId",
+      "name",
+      "redeemed",
+      "status",
+      "transactions"
+    ]
+  },
+  "Notification": {
+    "description": "One notification in a feed: one event, or a group of events of the same kind in one bucket (see\n`NotificationRule.groupBy`). `id` and `data` are the latest event's; `sequence` is its sequence and\nthe feed's cursor. A group whose newest event is past the read mark is unread again.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "sequence": {
+        "type": "number"
+      },
+      "type": {
+        "$ref": "#/components/schemas/OrganizationEventType"
+      },
+      "severity": {
+        "$ref": "#/components/schemas/NotificationSeverity"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "count": {
+        "description": "How many events it stands for: 1, or more for a group.",
+        "type": "number"
+      },
+      "firstAt": {
+        "description": "When its first and latest events happened.",
+        "type": "string"
+      },
+      "lastAt": {
+        "type": "string"
+      },
+      "data": {
+        "$ref": "#/components/schemas/Record_string_unknown",
+        "description": "The latest event's payload, as its webhook carries it (`OrganizationEventData`)."
+      },
+      "unread": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "count",
+      "data",
+      "firstAt",
+      "id",
+      "lastAt",
+      "organizationId",
+      "sequence",
+      "severity",
+      "type",
+      "unread"
+    ]
+  },
+  "OpenItem": {
+    "description": "An open item, by what it is waiting for. Every one is waiting for an action, so it has no severity.",
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "voucherApproval"
+          },
+          "id": {
+            "description": "The approval request.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "voucherId": {
+            "type": "string"
+          },
+          "voucherCode": {
+            "type": "string"
+          },
+          "voucherTitle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId",
+          "voucherCode",
+          "voucherId",
+          "voucherTitle"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "voucherPublishFailed"
+          },
+          "id": {
+            "description": "The voucher.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "voucherCode": {
+            "type": "string"
+          },
+          "voucherTitle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId",
+          "voucherCode",
+          "voucherTitle"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "licenseRenewal"
+          },
+          "id": {
+            "description": "The license.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Exclude"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LicenseTier"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string"
+          },
+          "graceEndsAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "endsAt",
+          "graceEndsAt",
+          "id",
+          "kind",
+          "organizationId",
+          "planName",
+          "state",
+          "tier"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "paymentUnderpaid"
+          },
+          "id": {
+            "description": "The order.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "paymentCode": {
+            "type": "string"
+          },
+          "expectedVnd": {
+            "type": "number"
+          },
+          "receivedVnd": {
+            "description": "What the short transfers for it added up to so far.",
+            "type": "number"
+          },
+          "orderExpiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "expectedVnd",
+          "id",
+          "kind",
+          "orderExpiresAt",
+          "organizationId",
+          "paymentCode",
+          "receivedVnd"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "organizationApplication"
+          },
+          "id": {
+            "description": "The change request.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId",
+          "organizationName"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "changeRequest"
+          },
+          "id": {
+            "description": "The change request.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "requestType": {
+            "$ref": "#/components/schemas/GovernanceRequestType"
+          }
+        },
+        "required": [
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId",
+          "requestType"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "paymentTransfer"
+          },
+          "id": {
+            "description": "The transfer.",
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "`null`: the transfer named no organization (no code, or an unknown one).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Extract"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "amountVnd": {
+            "type": "number"
+          },
+          "owedRefundVnd": {
+            "description": "For a MATCHED transfer: what was paid above the order and not yet sent back.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "amountVnd",
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId",
+          "owedRefundVnd",
+          "reason",
+          "status"
+        ]
+      }
+    ]
+  },
+  "OpenItemCounts": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "number"
+      },
+      "byKind": {
+        "$ref": "#/components/schemas/OpenItemCountsByKind"
+      }
+    },
+    "required": [
+      "byKind",
+      "total"
+    ]
+  },
+  "OpenItemCountsByKind": {
+    "description": "How many open items of each kind; a kind with none is left out. Spelled out rather than\n`Partial<Record<OpenItemKind, number>>`, whose generated schema name would carry a file path.",
+    "type": "object",
+    "properties": {
+      "voucherApproval": {
+        "type": "number"
+      },
+      "voucherPublishFailed": {
+        "type": "number"
+      },
+      "licenseRenewal": {
+        "type": "number"
+      },
+      "paymentUnderpaid": {
+        "type": "number"
+      },
+      "organizationApplication": {
+        "type": "number"
+      },
+      "changeRequest": {
+        "type": "number"
+      },
+      "paymentTransfer": {
+        "type": "number"
+      }
+    }
+  },
+  "PlatformOpenItemGroup": {
+    "description": "One organization's share of the platform's open items. `organizationId` null: no organization.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OpenItem"
+        }
+      }
+    },
+    "required": [
+      "items",
+      "organizationId",
+      "organizationName"
     ]
   },
   "ProgramTerms": {

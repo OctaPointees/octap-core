@@ -13,6 +13,8 @@ export interface TransactionSearch {
   type?: string;
   status?: string;
   memberId?: string;
+  from?: string;
+  to?: string;
   limit?: number;
   cursor?: string;
 }
@@ -64,6 +66,32 @@ export interface ProgramAnalyticsView {
   engagement: { activeMembers: number; enrolledMembers: number };
   vouchers: { claimed: number; redeemed: number; expiredUnused: number };
   dailyTrend: Array<{ start: string; earned: number; redeemed: number }>;
+}
+
+interface InsightMemberView {
+  memberId: string;
+  name: string | null;
+  externalMemberId: string | null;
+  status: string;
+  balance: number;
+  joinedAt: string;
+}
+
+export interface TopMembersView {
+  from: string;
+  to: string;
+  metric: string;
+  items: Array<InsightMemberView & { earned: number; redeemed: number; transactions: number }>;
+}
+
+export interface MemberSegmentView {
+  from: string;
+  to: string;
+  segment: string;
+  items: InsightMemberView[];
+  page: number;
+  limit: number;
+  total: number;
 }
 
 export interface ApiErrorGroupView {
@@ -181,6 +209,7 @@ export interface McpToolCallView {
   outcome: string;
   httpStatus: number;
   requestId: string | null;
+  durationMs?: number;
   write: {
     targetType: string | null;
     targetId: string | null;
@@ -206,6 +235,14 @@ export interface InsightReads {
     options?: RequestOptions,
   ): Promise<{ items: LoyaltyTransactionDto[]; nextCursor: string | null }>;
   getProgramAnalytics(range: { from?: string; to?: string }, options?: RequestOptions): Promise<ProgramAnalyticsView>;
+  topMembers(
+    query: { metric?: string; from?: string; to?: string; limit?: number },
+    options?: RequestOptions,
+  ): Promise<TopMembersView>;
+  memberSegment(
+    query: { segment: string; from?: string; to?: string; page?: number; limit?: number },
+    options?: RequestOptions,
+  ): Promise<MemberSegmentView>;
   searchRequestLogs(
     query: RequestLogFilters & { page?: number; limit?: number },
     options?: RequestOptions,
@@ -241,6 +278,8 @@ export interface InsightReads {
 export type InsightToolName =
   | 'list_transactions'
   | 'get_program_analytics'
+  | 'top_members'
+  | 'list_member_segment'
   | 'search_request_logs'
   | 'get_request_log'
   | 'get_api_errors'
@@ -257,6 +296,8 @@ export type InsightToolName =
 export const INSIGHT_READ: Record<InsightToolName, keyof InsightReads> = {
   list_transactions: 'consoleTransactions',
   get_program_analytics: 'getProgramAnalytics',
+  top_members: 'topMembers',
+  list_member_segment: 'memberSegment',
   search_request_logs: 'searchRequestLogs',
   get_request_log: 'getRequestLog',
   get_api_errors: 'getApiErrors',
@@ -279,11 +320,29 @@ export const INSIGHT_TOOLS = Object.keys(INSIGHT_READ) as InsightToolName[];
 const DATE = z
   .string()
   .datetime({ offset: true })
-  .describe('ISO 8601 with a time zone, e.g. 2026-11-01T00:00:00+07:00');
+  .describe(
+    "ISO 8601 with an offset, e.g. 2026-11-01T00:00:00+07:00. Use the organization's time zone (get_connection) for days and months",
+  );
 const RANGE = {
   from: DATE.optional().describe('Start; defaults to 30 days before `to`'),
   to: DATE.optional().describe('End; defaults to now'),
 };
+const INSIGHT_MEMBER = z.object({
+  memberId: z.string(),
+  name: nullableString,
+  externalMemberId: nullableString,
+  status: z.string(),
+  balance: z.number(),
+  joinedAt: z.string(),
+});
+const insightMemberOf = (member: InsightMemberView): z.infer<typeof INSIGHT_MEMBER> => ({
+  memberId: member.memberId,
+  name: orNull(member.name),
+  externalMemberId: orNull(member.externalMemberId),
+  status: member.status,
+  balance: member.balance,
+  joinedAt: member.joinedAt,
+});
 const LOG_FILTERS = {
   ...RANGE,
   category: z.enum(['credits', 'organizations', 'other', 'refund-policy', 'vouchers', 'webhooks']).optional(),
@@ -385,13 +444,16 @@ export function registerInsightTools<Name extends string>(
       {
         description:
           "The organization's points transactions across every member, newest first, a page at a time: filter " +
-          'by type (EARN, REDEEM, REVERSAL, …), status (PENDING, CONFIRMED, FAILED, REVERSED) or member. Pass ' +
-          'nextCursor back as cursor for the next page.',
+          'by type (EARN, REDEEM, REVERSAL, …), status (PENDING, CONFIRMED, FAILED, REVERSED), member or dates. Pass ' +
+          'nextCursor back as cursor for the next page. To rank or count members, use top_members or ' +
+          'list_member_segment instead of reading every page.',
         input: z
           .object({
             type: z.enum(['ADJUSTMENT', 'EARN', 'EXPIRY', 'REDEEM', 'REVERSAL', 'TRANSFER']).optional(),
             status: z.enum(['CONFIRMED', 'FAILED', 'PENDING', 'REVERSED']).optional(),
             memberId: z.string().uuid().optional().describe('From find_member'),
+            from: DATE.optional().describe('Only transactions created at or after it'),
+            to: DATE.optional().describe('Only transactions created before it'),
             limit: z.number().int().min(1).max(50).default(20),
             cursor: z.string().min(1).max(500).optional(),
           })
@@ -458,6 +520,93 @@ export function registerInsightTools<Name extends string>(
               earned: day.earned,
               redeemed: day.redeemed,
             })),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('top_members')) {
+    const top = call('topMembers');
+    registerRead(
+      server,
+      'top_members',
+      {
+        description:
+          'The members with the most of something over a period (default: the last 30 days): points earned, points ' +
+          'redeemed, transactions (the most active), or balance (points held now, whatever the period). Highest first.',
+        input: z
+          .object({
+            metric: z.enum(['earned', 'redeemed', 'transactions', 'balance']).default('transactions'),
+            ...RANGE,
+            limit: z.number().int().min(1).max(50).default(10),
+          })
+          .strict(),
+        output: z.object({
+          from: z.string(),
+          to: z.string(),
+          metric: z.string(),
+          members: z.array(
+            INSIGHT_MEMBER.extend({ earned: z.number(), redeemed: z.number(), transactions: z.number() }),
+          ),
+        }),
+        run: async (args, signal) => {
+          const value = await top(definedOnly(args), { signal });
+          return {
+            from: value.from,
+            to: value.to,
+            metric: value.metric,
+            members: value.items.map((item) => ({
+              ...insightMemberOf(item),
+              earned: item.earned,
+              redeemed: item.redeemed,
+              transactions: item.transactions,
+            })),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('list_member_segment')) {
+    const segment = call('memberSegment');
+    registerRead(
+      server,
+      'list_member_segment',
+      {
+        description:
+          'A group of members, with how many there are in total: never_redeemed (hold points and never redeemed any), ' +
+          'inactive (enrolled before the period and neither earned nor redeemed in it) or new (enrolled in the ' +
+          'period). The period defaults to the last 30 days; never_redeemed ignores it.',
+        input: z
+          .object({
+            segment: z.enum(['never_redeemed', 'inactive', 'new']),
+            ...RANGE,
+            page: z.number().int().min(1).max(10_000).default(1),
+            limit: z.number().int().min(1).max(50).default(20),
+          })
+          .strict(),
+        output: z.object({
+          from: z.string(),
+          to: z.string(),
+          segment: z.string(),
+          members: z.array(INSIGHT_MEMBER),
+          page: z.number(),
+          limit: z.number(),
+          total: z.number(),
+        }),
+        run: async (args, signal) => {
+          const value = await segment({ ...definedOnly(args), segment: args.segment }, { signal });
+          return {
+            from: value.from,
+            to: value.to,
+            segment: value.segment,
+            members: value.items.map(insightMemberOf),
+            page: value.page,
+            limit: value.limit,
+            total: value.total,
           };
         },
       },
@@ -927,6 +1076,9 @@ export function registerInsightTools<Name extends string>(
               tool: z.string(),
               outcome: z.string(),
               httpStatus: z.number(),
+              coreMs: nullableNumber.describe(
+                "Core's own time on the call; long gaps between calls are the host and the model",
+              ),
               changed: z.object({ targetType: nullableString, targetId: nullableString }).nullable(),
             }),
           ),
@@ -941,6 +1093,7 @@ export function registerInsightTools<Name extends string>(
               tool: item.tool,
               outcome: item.outcome,
               httpStatus: item.httpStatus,
+              coreMs: orNull(item.durationMs),
               changed: item.write
                 ? { targetType: orNull(item.write.targetType), targetId: orNull(item.write.targetId) }
                 : null,

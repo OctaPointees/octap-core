@@ -41,7 +41,8 @@
     "db:generate": "npm run db:generate --workspace @octap/api",
     "db:migrate": "npm run db:migrate --workspace @octap/api",
     "db:push": "npm run db:push --workspace @octap/api",
-    "db:studio": "npm run db:studio --workspace @octap/api"
+    "db:studio": "npm run db:studio --workspace @octap/api",
+    "eval:mcp": "node scripts/mcp-tool-eval.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

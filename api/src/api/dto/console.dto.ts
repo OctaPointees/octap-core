@@ -35,8 +35,16 @@ import type {
   McpConnectionListQuery,
   McpToolCallQuery,
   EvidencePeriodQuery,
+  MemberSegmentQuery,
   ProgramAnalyticsQuery,
+  ExportQuery,
+  ExportLinkInput,
+  TopMembersQuery,
   VoucherPerformanceQuery,
+  MarkNotificationsReadInput,
+  NotificationListQuery,
+  PlatformNotificationListQuery,
+  PlatformOpenItemQuery,
 } from '@octap/contracts';
 
 // The same fields as `T`, as an anonymous object type. The console and platform services still take
@@ -78,9 +86,17 @@ export type McpConnectionListQueryDto = Wire<McpConnectionListQuery>;
 export type McpToolCallQueryDto = Wire<McpToolCallQuery>;
 export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
+export type ExportQueryDto = Wire<ExportQuery>;
+export type ExportLinkBodyDto = Wire<ExportLinkInput>;
+export type TopMembersQueryDto = Wire<TopMembersQuery>;
+export type MemberSegmentQueryDto = Wire<MemberSegmentQuery>;
 export type VoucherPerformanceQueryDto = Wire<VoucherPerformanceQuery>;
 export type PlatformOrganizationAnalyticsQueryDto = Wire<PlatformOrganizationAnalyticsQuery>;
 export type PlatformRequestLogFiltersQueryDto = Wire<PlatformRequestLogFilters>;
 export type PlatformRequestLogListQueryDto = Wire<PlatformRequestLogListQuery>;
 export type PlatformRequestLogTimeseriesQueryDto = Wire<PlatformRequestLogTimeseriesQuery>;
 export type PlatformRequestLogTailQueryDto = Wire<PlatformRequestLogTailQuery>;
+export type NotificationListQueryDto = Wire<NotificationListQuery>;
+export type PlatformNotificationListQueryDto = Wire<PlatformNotificationListQuery>;
+export type PlatformOpenItemQueryDto = Wire<PlatformOpenItemQuery>;
+export type MarkNotificationsReadBodyDto = Wire<MarkNotificationsReadInput>;

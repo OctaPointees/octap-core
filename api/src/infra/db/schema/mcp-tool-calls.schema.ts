@@ -62,6 +62,11 @@ export const mcpToolCalls = pgTable(
     targetId: text('target_id'),
     confirmationId: text('confirmation_id'),
     idempotencyKey: text('idempotency_key'),
+    /**
+     * Core's own time on the call, summed over its requests, in ms: from the guard to the answer. The
+     * gaps between calls are the host and the model; compare `occurred_at` of consecutive calls.
+     */
+    durationMs: integer('duration_ms').default(0).notNull(),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [

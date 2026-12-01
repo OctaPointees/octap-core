@@ -10,6 +10,26 @@ export interface AssistantTurn {
   text: string;
 }
 
+/** The console pages a question can be asked beside. */
+export type AssistantPageName =
+  | 'dashboard'
+  | 'insights'
+  | 'vouchers'
+  | 'campaigns'
+  | 'members'
+  | 'transactions'
+  | 'api-keys'
+  | 'webhooks'
+  | 'team'
+  | 'settings';
+
+/** The page the user has open, for what their question leaves out, such as its period. */
+export interface AssistantPage {
+  name: AssistantPageName;
+  /** What it shows, such as its period or filters, in one line. At most 300 characters. */
+  showing?: string;
+}
+
 /** `POST /v1/console/organizations/:organizationId/assistant/messages` */
 export interface AssistantMessageBody {
   /** The new question. 1–4000 characters. */
@@ -19,6 +39,14 @@ export interface AssistantMessageBody {
    * characters together with the new message.
    */
   history?: AssistantTurn[];
+  /** The user's IANA time zone, such as `Asia/Ho_Chi_Minh`, for "today" and "last week". UTC without it. */
+  timeZone?: string;
+  /**
+   * The browser's id for this chat (a UUID). With it, Core keeps what the tools returned for a short
+   * while, so a follow-up need not read it again. It names the chat only among this user's own.
+   */
+  chatId?: string;
+  page?: AssistantPage;
 }
 
 /**
@@ -29,9 +57,11 @@ export type AssistantStreamEvent =
   /** The next piece of the answer. */
   | { type: 'text'; text: string }
   /** The assistant started reading data with this tool, e.g. `find_member`. */
-  | { type: 'tool'; name: string }
+  | { type: 'tool'; name: string; id?: string }
   /** That tool failed or was refused, e.g. because the user's access changed. */
-  | { type: 'tool_error'; name: string }
+  | { type: 'tool_error'; name: string; id?: string }
+  /** The tool call with this id returned. */
+  | { type: 'tool_done'; name: string; id: string }
   /** The model declined to answer. `category` is the provider's refusal category, when there is one. */
   | { type: 'refusal'; category: string | null }
   /** The turn ended. `reason` says why the answer may be incomplete. */

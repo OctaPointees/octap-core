@@ -28,6 +28,10 @@ export const organizationEvents = pgTable(
   },
   (t) => [
     index('organization_events_org_sequence_idx').on(t.organizationId, t.sequence),
+    // Notification feeds (OCT-30) read a few types among many routine ones: one organization's, or
+    // every organization's for the platform.
+    index('organization_events_org_type_sequence_idx').on(t.organizationId, t.type, t.sequence),
+    index('organization_events_type_sequence_idx').on(t.type, t.sequence),
     pgPolicy('tenant_manage_organization_events', {
       for: 'all',
       to: authenticatedRole,

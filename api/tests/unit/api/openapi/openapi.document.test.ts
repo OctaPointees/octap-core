@@ -140,14 +140,23 @@ describe('OpenAPI request and response schemas', () => {
   });
 
   const STREAMS = new Set(['ConsoleEventsController_stream', 'ConsoleAssistantController_message']);
+  /** Handlers that answer with a CSV file (`@CsvFile`). */
+  const CSV_FILES = new Set([
+    'ConsoleExportsController_downloadExport',
+    'PublicExportsController_downloadLinkedExport',
+  ]);
 
-  it('gives every operation a success response schema: JSON, or text/event-stream for a stream', () => {
+  it('gives every operation a success response schema: JSON, text/event-stream for a stream, text/csv for a file', () => {
     for (const { operation: op } of operations()) {
       const success = Object.entries(op.responses).find(([status]) => /^2\d\d$/.test(status));
       expect(success, op.operationId).toBeDefined();
       const content = (success![1] as { content?: Record<string, unknown> }).content;
       expect(Object.keys(content ?? {}), op.operationId).toEqual(
-        STREAMS.has(op.operationId!) ? ['text/event-stream'] : ['application/json'],
+        STREAMS.has(op.operationId!)
+          ? ['text/event-stream']
+          : CSV_FILES.has(op.operationId!)
+            ? ['text/csv']
+            : ['application/json'],
       );
     }
   });
