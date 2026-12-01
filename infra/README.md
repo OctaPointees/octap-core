@@ -280,7 +280,7 @@ A push to `main` deploys that commit, once every check in `.github/workflows/che
 `deploy` job). A push to `dev` or a PR doesn't. `main` only moves when `dev` is promoted: an
 approved `dev` → `main` PR, which `.github/workflows/promote.yml` fast-forwards (its merge button
 is never used). So releasing to staging is approving that PR. The job assumes `octap-staging-deploy` through
-GitHub's OIDC; the role trusts only `repo:OctaPointees/octap-core:ref:refs/heads/main`
+GitHub's OIDC; the role trusts only `repo:OctaPointees@325336851/octap-core@1402601476:ref:refs/heads/main` (the repository uses immutable OIDC subjects, which carry the owner and repository ids)
 (`deploy_branch`), so no AWS keys are stored in GitHub. It can push to ECR, run the migrate task,
 roll out the four services and write the deployed tag, nothing else (`staging/deploy.tf`).
 
