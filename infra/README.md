@@ -314,7 +314,8 @@ needs a Cloudflare token with Zone Read and DNS Read (environment secret `CLOUDF
 and the `terraform.tfvars` values (environment secret `TF_VAR_BUDGET_ALERT_EMAILS`; repository variables
 `TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, and for license payments
 `TF_VAR_SEPAY_BANK_ACCOUNT`, `TF_VAR_SEPAY_BANK_CODE`, `TF_VAR_SEPAY_API_BASE_URL`,
-`TF_VAR_SEPAY_RECONCILE_INTERVAL_MS`, `TF_VAR_WORKER_FEATURE_SECRETS`; JSON where they're lists). Keep them equal to `terraform.tfvars`,
+`TF_VAR_SEPAY_RECONCILE_INTERVAL_MS`, `TF_VAR_WORKER_FEATURE_SECRETS`, and for the database `TF_VAR_DB_PASSWORD_VERSION`,
+`TF_VAR_DB_TUNNEL_ENABLED`; JSON where they're lists). Keep them equal to `terraform.tfvars`,
 or the plan shows staging's values being removed. Without the first three it skips.
 
 ## The workers (OCT-321)
