@@ -15,14 +15,13 @@ const auth = createOctapAuth(options);
 
 | Tùy chọn | Kiểu | Mô tả |
 | --- | --- | --- |
-| `apiBaseUrl` | `string` | **Bắt buộc.** URL của Core API. |
 | `organizationId` | `string` | **Bắt buộc.** Khách hàng đăng ký vào tổ chức này. |
-| `googleClientId` | `string` | **Bắt buộc.** Client ID do OctaP cung cấp. |
+| `apiBaseUrl` | `string` | URL của Core API. Mặc định là `https://api.octap.biz`. |
 | `persistence` | `'session' \| 'memory'` | Nơi lưu phiên. Mặc định là `'session'`. |
 | `timeoutMs` | `number` | Timeout của request. Mặc định 35 giây. Finalize chờ 90 giây. |
 | `fetch` | `typeof fetch` | Thay thế `fetch` toàn cục. |
 
-Phiên đã lưu gắn với ba giá trị bắt buộc này, nên đổi bất kỳ giá trị nào cũng sẽ không khôi phục được phiên.
+Phiên đã lưu gắn với tổ chức và URL API, nên đổi một trong hai sẽ không khôi phục được phiên.
 
 ## currentUser
 
@@ -46,22 +45,33 @@ Gọi listener với khách hàng hiện tại ngay sau khi đăng ký, rồi m�
 auth.onAuthStateChanged(listener: (user: OctapUser | null) => void): () => void
 ```
 
-## renderGoogleButton
+## signIn
 
-Hiển thị nút của Google, và xử lý key, nonce, đăng ký và proof khi khách hàng dùng nút. Nút không hiển thị khi khách đang đăng nhập.
+Mở cửa sổ đăng nhập của OctaP và trả về khách hàng sau khi họ đăng nhập bằng Google. Lần đăng nhập đầu tiên đăng ký họ vào tổ chức của bạn. Hãy gọi trong handler click, nếu không trình duyệt sẽ chặn cửa sổ. Gọi lại khi cửa sổ đang mở sẽ trả về cùng lần đăng nhập đó.
 
 ```ts
-auth.renderGoogleButton(element: HTMLElement, options?: RenderOptions): Promise<void>
+auth.signIn(options?: { signal?: AbortSignal }): Promise<OctapUser>
+```
+
+Origin của trang phải nằm trong sign-in origins của tổ chức, được đặt trong console. OctaP từ chối gửi kết quả đăng nhập cho trang khác, và khi đó `signIn` lỗi `api-error` với status 403. Nếu website gửi `Cross-Origin-Opener-Policy: same-origin`, hãy dùng `same-origin-allow-popups`, nếu không cửa sổ đăng nhập không báo kết quả về được.
+
+## renderSignInButton
+
+Hiển thị một nút gọi `signIn()`. Nút không hiển thị khi khách đang đăng nhập, và xuất hiện lại khi họ đăng xuất hoặc phiên hết hạn.
+
+```ts
+auth.renderSignInButton(element: HTMLElement, options?: RenderOptions): void
 ```
 
 | Tùy chọn | Kiểu | Mô tả |
 | --- | --- | --- |
 | `onError` | `(error: OctapAuthError) => void` | Lỗi đăng nhập, xảy ra bên ngoài mọi lệnh gọi bạn có thể await |
-| `button` | `object` | Truyền cho nút của Google, như `theme`, `size`, `text` hoặc `shape` |
+| `label` | `string` | Chữ trên nút. Mặc định là "Sign in with Google". |
+| `className` | `string` | Class cho nút, để style giống trang của bạn |
 
 ## getIdToken
 
-Trả về id_token để backend [xác minh](/vi/guides/verify-a-customer/). Nếu đã hết hạn, khách hàng bị đăng xuất và lệnh này ném `token-expired`.
+Trả về customer token để backend [xác minh](/vi/guides/verify-a-customer/). OctaP ký token này cho riêng tổ chức của bạn, có hiệu lực tối đa một giờ. Nếu đã hết hạn, khách hàng bị đăng xuất và lệnh này ném `token-expired`.
 
 ```ts
 auth.getIdToken(): Promise<string>
@@ -100,7 +110,7 @@ auth.signTransaction(transactionBytes: string): Promise<string>
 
 ## signOut
 
-Kết thúc phiên và bỏ mọi lần đăng nhập đang chạy. Nút xuất hiện lại.
+Kết thúc phiên trên trang này và bỏ mọi lần đăng nhập đang chạy. Nút xuất hiện lại.
 
 ```ts
 auth.signOut(): Promise<void>
@@ -108,7 +118,7 @@ auth.signOut(): Promise<void>
 
 ## Bảo mật phiên
 
-Phiên giữ ephemeral signing key, proof và id_token cho đến `maxEpoch` hoặc khi đăng xuất.
+Phiên giữ ephemeral signing key, proof và customer token cho đến khi hết hạn hoặc khi đăng xuất. Token của Google không bao giờ nằm trong phiên.
 
 | `persistence` | Còn sau khi tải lại | Rủi ro |
 | --- | --- | --- |

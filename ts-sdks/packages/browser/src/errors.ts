@@ -1,15 +1,15 @@
 export type OctapAuthErrorCode =
-  /** The customer closed Google's sign-in window. */
+  /** The customer closed the sign-in window. */
   | 'sign-in-canceled'
-  /** Google's token was not issued for this sign-in attempt. */
-  | 'nonce-mismatch'
-  /** Google's sign-in script could not load, or the SDK ran outside a browser. */
+  /** The browser blocked the sign-in window: call `signIn()` from a click handler. */
+  | 'popup-blocked'
+  /** The SDK ran outside a browser. */
   | 'provider-unavailable'
   /** No customer is signed in. */
   | 'not-signed-in'
   /** The signing session passed its `maxEpoch`, so the customer must sign in again. */
   | 'session-expired'
-  /** Google's id_token expired. The signing session may still work, but the backend will refuse the token. */
+  /** The customer token expired, so the backend would refuse it. The customer must sign in again. */
   | 'token-expired'
   /** The transaction is for a different address than the signed-in customer's. */
   | 'wrong-account'

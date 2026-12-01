@@ -10,14 +10,13 @@ npm install @octap/sdk
 
 ## Create a client
 
-Create one client and reuse it. Set `baseUrl` to your Octap Core API: without it, the client calls
-`http://localhost:3000`.
+Create one client and reuse it. It calls `https://api.octap.biz`; set `baseUrl` only to reach
+another Core, such as one running locally. The organization comes from the API key.
 
 ```ts
 import { createOctaPointClient } from '@octap/sdk';
 
 export const client = createOctaPointClient({
-  baseUrl: process.env.OCTAP_API_URL,
   credentials: { apiKey: process.env.OCTAP_API_KEY },
 });
 ```
@@ -27,28 +26,28 @@ optional last argument, `RequestOptions`: `{ organizationId, signal }`.
 
 ## Verifying a customer
 
-Your frontend gets an id_token from the browser SDK and sends it to your backend. Check it before
-acting for that customer, as you would with Firebase Admin's `verifyIdToken`:
+Your frontend gets a customer token from the browser SDK's `getIdToken()` and sends it to your
+backend. Check it before acting for that customer, as you would with Firebase Admin's
+`verifyIdToken`:
 
 ```ts
-const { suiAddress, memberId, active } = await client.verifyCustomer(idToken);
-if (!memberId) {
-  // A valid Google sign-in that has not enrolled in your organization yet.
-} else if (!active) {
-  // Enrolled, but blocked: reward operations for this member will be refused.
+const { suiAddress, memberId, active } = await client.verifyCustomer(token);
+if (!active) {
+  // Blocked, or no longer a member: reward operations for this customer will be refused.
 }
 ```
 
-An invalid or expired token throws `OctaApiError` with status 401. The call needs the `read` scope
-and writes nothing. Every merchant shares one OctaP Google client ID, so a token a customer showed
-to another merchant also verifies here. Treat it as proof of who the customer is, not as consent to
-anything, and keep every spend behind the customer's signature.
+Core signs the token for your organization when the customer signs in on OctaP's page, which
+also enrolls them. An expired token, or one issued for another organization than your API key's,
+throws `OctaApiError` with status 401: a customer signed in at another merchant is never signed in
+here. The call needs the `read` scope and writes nothing. Keep every spend behind the customer's
+signature, which only your page can make.
 
 ## Methods
 
 | Core routes | SDK methods |
 | --- | --- |
-| `POST /v1/identity/verify` | `verifyCustomer(idToken)` |
+| `POST /v1/identity/verify` | `verifyCustomer(token)` |
 | `POST /v1/credits/earn` | `earnPoints({ organizationEndUserId, purchaseAmount, idempotencyKey, campaignId? })` |
 | `GET /v1/campaigns` | `listCampaigns({ live? })` |
 | `GET /v1/campaigns/:id` | `getCampaign(campaignId)` |

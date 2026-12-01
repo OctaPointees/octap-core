@@ -28,16 +28,16 @@ OCTAP_API_URL=… OCTAP_API_KEY=… OCTAP_DEMO_MEMBER_ID=… OCTAP_DEMO_VOUCHER_
 
 1. Run Core's API, worker and indexer with `ENOKI_API_KEY` set and `SUI_NETWORK=testnet`.
 2. Prepare an active, provisioned organization, an API key with the `read` and `write` scopes, and an active paid voucher.
-3. Register your Google client ID in the Enoki portal, and add `http://localhost:4001` to its authorized JavaScript origins.
+3. Set `CUSTOMER_GOOGLE_CLIENT_ID` and `CUSTOMER_TOKEN_SIGNING_KEY` on Core. Register that Google client in the Enoki portal, with Core's origin (`http://localhost:3000`) as its authorized JavaScript origin. Then add `http://localhost:4001` to the organization's sign-in origins.
 4. Start the example:
 
    ```sh
    npm run build
-   OCTAP_API_KEY=… OCTAP_ORGANIZATION_ID=… GOOGLE_CLIENT_ID=… OCTAP_VOUCHER_ID=… \
+   OCTAP_API_KEY=… OCTAP_ORGANIZATION_ID=… OCTAP_VOUCHER_ID=… \
      node ts-sdks/examples/browser-auth/server.mjs
    ```
 
-5. Open `http://localhost:4001` and sign in. The page shows your `memberId` and `suiAddress`. Reload to check that the session restores.
+5. Open `http://localhost:4001` and sign in, in OctaP's window. The page shows your `memberId` and `suiAddress`. Reload to check that the session restores.
 6. Give that member enough confirmed points with an earn, and wait for it to confirm.
 7. Press **Claim voucher**. The page shows the `RESERVED` claim, the finalized result, then the claim as `AVAILABLE`.
 

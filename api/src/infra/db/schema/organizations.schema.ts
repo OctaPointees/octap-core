@@ -36,6 +36,14 @@ export const organizations = pgTable(
     timeZone: text('time_zone').default('Asia/Ho_Chi_Minh').notNull(),
     /** ISO 4217 code of its purchase amounts. */
     currency: text('currency').default('VND').notNull(),
+    /**
+     * Web origins (`https://shop.example`) whose pages may receive a customer's sign-in from Core's
+     * hosted sign-in page (OCT-394). Managed by the Owner or a Business Developer; empty refuses all.
+     */
+    signInOrigins: text('sign_in_origins')
+      .array()
+      .default(sql`'{}'::text[]`)
+      .notNull(),
     suiPackageId: text('sui_package_id'),
     suiTreasuryCap: text('sui_treasury_cap'),
     metadata: jsonb('metadata').default({}),
