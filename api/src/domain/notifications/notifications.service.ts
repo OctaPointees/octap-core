@@ -212,13 +212,14 @@ export class NotificationsService {
     const read = (earlier: boolean) => (beforeSequence: number | null, limit: number) =>
       this.notifications.feed(tx, scope, feed, { beforeSequence, startSequence: mark.startSequence, earlier }, limit);
     const result = await page(read(query.earlier), rate, query.beforeSequence, query.limit, mark.lastReadSequence);
-    // One indexed read of the newest events before the start, rated one by one (a platform rule
-    // may leave some out); not a grouped page.
-    const hasEarlier =
-      !query.earlier &&
-      (await this.notifications.earlierEvents(tx, scope, feed, mark.startSequence, EARLIER_PROBE)).some(
-        (event) => rate(event as FeedRow) !== null,
-      );
+    // One indexed read of the newest events before the start, rated one by one (a platform rule or
+    // severity filter may leave some out); not a grouped page. A full probe with no match still
+    // offers the earlier view: hiding what is there is worse than one empty page.
+    let hasEarlier = false;
+    if (!query.earlier) {
+      const probe = await this.notifications.earlierEvents(tx, scope, feed, mark.startSequence, EARLIER_PROBE);
+      hasEarlier = probe.some((event) => rate(event as FeedRow) !== null) || probe.length === EARLIER_PROBE;
+    }
     return { ...result, hasEarlier };
   }
 

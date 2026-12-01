@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, max } from 'drizzle-orm';
 import { createTestApp } from '../support/app.js';
 import { resetDb, schema, seedLicense, seedLicensePlans, seedOrganization } from '../support/db.js';
 
@@ -242,6 +242,23 @@ describe('notifications: feed, read mark and open items', () => {
       expect(third).toEqual({ items: [], nextBeforeSequence: null, hasEarlier: false });
     });
 
+    it('keeps a group whole past a cursor whose own event has been trimmed', async () => {
+      const at = (minute: number) => new Date(Date.UTC(2026, 10, 30, 10, minute));
+      const failure = () => ({ transactionId: randomUUID(), failureCode: 'BUDGET_EXHAUSTED' });
+      await record('credits.earn.failed', failure(), at(1));
+      const older = await record('voucher.publish.failed', { voucherId: randomUUID(), batchId: null }, at(3));
+      const cursor = await record('voucher.publish.failed', { voucherId: randomUUID(), batchId: null }, at(4));
+      await record('credits.earn.failed', failure(), at(5));
+      // As if retention had removed the cursor's event between two pages.
+      await ctx.db.delete(schema.organizationEvents).where(eq(schema.organizationEvents.id, cursor.id));
+
+      const page = (
+        await get(consolePath(), 'developer', { limit: '5', beforeSequence: String(cursor.sequence) }).expect(200)
+      ).body;
+      // The earn-failure group's newest event is past the cursor: it was on an earlier page, whole.
+      expect(page.items.map((n: { id: string }) => n.id)).toEqual([older.id]);
+    });
+
     it('keeps open items until their records are resolved, whatever was read', async () => {
       const [pending] = await ctx.db
         .insert(schema.vouchers)
@@ -480,6 +497,26 @@ describe('notifications: feed, read mark and open items', () => {
         organizationName: 'Beta Books',
         openItems: 2,
       });
+    });
+
+    it('still offers earlier notifications when a severity filter matches none of the newest ones', async () => {
+      await record('program.provision.failed', { outcome: 'FAILED', reason: 'x' });
+      for (let i = 0; i < 50; i++) await record('license.renewed', { licenseId: randomUUID() });
+      // The System Admin's feed starts after all of them.
+      const [{ latest }] = await ctx.db
+        .select({ latest: max(schema.organizationEvents.sequence) })
+        .from(schema.organizationEvents);
+      await ctx.db
+        .update(schema.notificationReadMarks)
+        .set({ startSequence: Number(latest), lastReadSequence: Number(latest) })
+        .where(eq(schema.notificationReadMarks.systemUserId, ids.admin));
+
+      const warnings = (await get('/v1/platform/notifications', 'admin', { severity: 'WARNING' }).expect(200)).body;
+      expect(warnings).toMatchObject({ items: [], hasEarlier: true });
+      const earlier = (
+        await get('/v1/platform/notifications', 'admin', { severity: 'WARNING', earlier: 'true' }).expect(200)
+      ).body;
+      expect(earlier.items.map((n: { type: string }) => n.type)).toEqual(['program.provision.failed']);
     });
 
     it('shows what went wrong across organizations, and records a read of one organization', async () => {

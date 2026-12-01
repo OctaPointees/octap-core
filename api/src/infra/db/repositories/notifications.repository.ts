@@ -99,10 +99,14 @@ export class NotificationsRepository {
       let below: SQL | undefined = lt(e.sequence, range.beforeSequence);
       const groupedTypes = feed.groupBy.map((g) => g.type);
       if (groupedTypes.length) {
+        // The cursor's own event, or the newest one below it if retention has trimmed it: never later,
+        // so the margin below only grows.
         const [cursor] = await db
           .select({ createdAt: e.createdAt })
           .from(e)
-          .where(eq(e.sequence, range.beforeSequence));
+          .where(and(lte(e.sequence, range.beforeSequence), scope ? eq(e.organizationId, scope) : undefined))
+          .orderBy(desc(e.sequence))
+          .limit(1);
         // Two windows back: a group's events share a bucket, and `created_at` (the transaction's
         // start) may run a little behind `sequence` (the insert).
         if (cursor)
