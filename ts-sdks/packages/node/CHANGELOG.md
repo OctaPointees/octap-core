@@ -6,8 +6,10 @@
 
 - Customer tokens are bound to one organization (OCT-394). `verifyCustomer(token)` takes the
   customer token from `@octap/browser-sdk` 0.2's `getIdToken()`, no longer a Google id_token, and
-  answers 401 for a token issued for another organization than your API key's.
-- `baseUrl` defaults to `https://api.octap.biz` instead of `http://localhost:3000`.
+  answers 401 for a token issued for another organization than your API key's. Its result type,
+  `VerifyCustomerResponse`, is exported.
+- `baseUrl` defaults to `https://api.octap.biz` (exported as `DEFAULT_BASE_URL`) instead of
+  `http://localhost:3000`.
 
 ### Added
 
