@@ -417,6 +417,31 @@ export class ConsoleOrganizationsRepository {
       });
     });
   }
+  /** The origins allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */
+  async signInOrigins(userId: string, organizationId: string): Promise<string[]> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, false, false);
+      return org.signInOrigins;
+    });
+  }
+  /** Replaces the whole list, recording the change. Owner or Business Developer. */
+  async setSignInOrigins(userId: string, organizationId: string, origins: string[]): Promise<string[]> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, false, true);
+      await tx
+        .update(organizations)
+        .set({ signInOrigins: origins, updatedAt: new Date() })
+        .where(eq(organizations.id, organizationId));
+      await recordAudit(tx, {
+        organizationId,
+        action: 'organization.sign_in_origins_updated',
+        targetType: 'organization',
+        targetId: organizationId,
+        changes: { signInOrigins: { from: org.signInOrigins, to: origins } },
+      });
+      return origins;
+    });
+  }
   async staff(userId: string, organizationId: string) {
     return this.db.transaction(async (tx) => {
       await this.member(tx, userId, organizationId, true, false);

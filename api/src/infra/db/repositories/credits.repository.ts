@@ -492,7 +492,7 @@ export class CreditsRepository {
   /**
    * The member's real zkLogin Sui address, via organization_end_users -> end_users. Always
    * populated by the time a member can earn or redeem at all: `organization_end_users` can only
-   * be created by `IdentityService.enrollInOrganization`, which resolves the end user's address
+   * be created by `IdentityService.completeSignIn`, which resolves the end user's address
    * from their id_token first — there is no "enrolled without an address" path in this codebase.
    * A null here is a data integrity problem, not a normal pending state.
    */

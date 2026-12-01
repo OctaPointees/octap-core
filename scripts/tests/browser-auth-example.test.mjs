@@ -9,7 +9,6 @@ const API_KEY = 'octap-merchant-secret-key';
 const config = readConfig({
   OCTAP_API_KEY: API_KEY,
   OCTAP_ORGANIZATION_ID: 'org-1',
-  GOOGLE_CLIENT_ID: 'google-client',
   OCTAP_VOUCHER_ID: 'voucher-1',
 });
 
@@ -65,9 +64,9 @@ test('readConfig names the variable that is missing', () => {
 
 test('the page gets public configuration only, and no credential reaches its bundle', async () => {
   const publicConfig = await (await fetch(`${base}/config`)).json();
-  assert.deepEqual(Object.keys(publicConfig).sort(), ['apiBaseUrl', 'googleClientId', 'organizationId']);
+  assert.deepEqual(Object.keys(publicConfig).sort(), ['apiBaseUrl', 'organizationId']);
   const served = await (await fetch(`${base}/app.js`)).text();
-  assert.ok(served.includes('/v1/identity/zklogin/nonce'), 'the bundle should contain the SDK');
+  assert.ok(served.includes('/v1/identity/sign-in'), 'the bundle should contain the SDK');
   for (const forbidden of [API_KEY, 'ENOKI_API_KEY', 'api.enoki.mystenlabs.com', 'OCTAP_API_KEY']) {
     assert.ok(!served.includes(forbidden), `the bundle must not contain ${forbidden}`);
   }

@@ -1,6 +1,6 @@
 {
   "name": "@octap/verify",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Check an Octap audit evidence bundle against its seal on Sui, without trusting Octap.",
   "license": "MIT",
   "repository": {
@@ -20,13 +20,14 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/cli.js"
   },
   "dependencies": {
     "@mysten/sui": "^2.38.0",
     "@noble/hashes": "^2.3.0",
-    "@octap/contracts": "^0.2.0"
+    "@octap/contracts": "^0.3.0"
   },
   "files": [
     "dist",

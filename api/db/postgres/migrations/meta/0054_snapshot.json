@@ -1,5 +1,5 @@
 {
-  "id": "9fdc5d2e-824a-41f0-9f8b-36f3caae3286",
+  "id": "3a4cd3c8-e546-41b6-bc4a-185e25c2dcae",
   "prevId": "0b7c5367-9205-4820-9c81-0f3e529d800b",
   "version": "7",
   "dialect": "postgresql",
@@ -809,6 +809,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'VND'"
+        },
+        "sign_in_origins": {
+          "name": "sign_in_origins",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
         },
         "sui_package_id": {
           "name": "sui_package_id",
@@ -3381,26 +3388,6 @@
         },
         "warned_100_at": {
           "name": "warned_100_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "refused_transactions": {
-          "name": "refused_transactions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "refused_resources": {
-          "name": "refused_resources",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_refused_at": {
-          "name": "last_refused_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

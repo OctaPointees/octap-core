@@ -4,19 +4,30 @@ import { Transaction } from '@mysten/sui/transactions';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import { verifyTransactionSignature } from '@mysten/sui/verify';
 import { parseZkLoginSignature } from '@mysten/sui/zklogin';
-import type { ClaimVoucherResponse, FinalizePosRedemptionResponse } from '@octap/contracts';
+import type { ClaimVoucherResponse, CustomerSignInResult, FinalizePosRedemptionResponse } from '@octap/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OctapAuthError, createOctapAuth, type FinalizedClaim, type SignableClaim } from '../src/index.js';
+import { CoreApi } from '../src/core-api.js';
+import {
+  DEFAULT_API_BASE_URL,
+  OctapAuthError,
+  createOctapAuth,
+  type FinalizedClaim,
+  type SignableClaim,
+} from '../src/index.js';
+import type { SignInResult } from '../src/sign-in-popup.js';
 
 // The SDK declares its own types so it can publish alone; these keep them honest against Core's.
 const _claimFits = (claim: ClaimVoucherResponse): SignableClaim => claim;
 const _finalizeFits = (response: FinalizePosRedemptionResponse): FinalizedClaim => response;
+const _signInFits = (result: CustomerSignInResult): SignInResult => result;
 void _claimFits;
 void _finalizeFits;
+void _signInFits;
 
 const ORG = 'org-1';
-const NONCE = 'nonce-1';
-const STORAGE_KEY = `octap.auth.${JSON.stringify(['https://core.test', 'google-client', ORG])}`;
+const CORE = 'https://core.test';
+const SHOP = 'https://shop.test';
+const STORAGE_KEY = `octap.auth.${JSON.stringify([CORE, ORG])}`;
 const PROOF = {
   proofPoints: { a: ['1', '2', '3'], b: [['1', '2'], ['3', '4'], ['5', '6']], c: ['1', '2', '3'] }, // prettier-ignore
   issBase64Details: { value: 'wiaXNzIjoiaHR0cHM6Ly9hY2NvdW50cy5nb29nbGUuY29tIiw', indexMod4: 1 },
@@ -26,12 +37,19 @@ const PROOF = {
 
 function jwt(payload: Record<string, unknown>) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  return `${encode({ alg: 'RS256' })}.${encode(payload)}.sig`;
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(payload)}.sig`;
 }
-const validToken = (overrides: Record<string, unknown> = {}) =>
-  jwt({ nonce: NONCE, exp: Math.floor(Date.now() / 1000) + 3600, ...overrides });
+const customerToken = (overrides: Record<string, unknown> = {}) =>
+  jwt({ aud: ORG, sub: 'eu-1', exp: Math.floor(Date.now() / 1000) + 3600, ...overrides });
 
 const CUSTOMER_ADDRESS = Ed25519Keypair.generate().getPublicKey().toSuiAddress();
+
+const result = (overrides: Partial<SignInResult> = {}): SignInResult => ({
+  customerToken: customerToken(),
+  user: { endUserId: 'eu-1', memberId: 'member-1', suiAddress: CUSTOMER_ADDRESS },
+  signer: { proof: PROOF, maxEpoch: 5, expiresAt: Date.now() + 86_400_000 },
+  ...overrides,
+});
 
 /** Sponsored-shaped transaction bytes, built offline with every field a client would have looked up. */
 async function transactionBytes(sender = CUSTOMER_ADDRESS) {
@@ -51,23 +69,10 @@ interface CoreCall {
   body: Record<string, unknown>;
 }
 
-/** A Core double answering with real `Response` objects, so body handling is exercised for real. */
+/** A Core double for the finalize routes, answering with real `Response` objects. */
 function fakeCore(overrides: Record<string, () => Response | Promise<Response>> = {}) {
   const calls: CoreCall[] = [];
   const routes: Record<string, () => Response | Promise<Response>> = {
-    '/v1/identity/zklogin/nonce': () =>
-      Response.json({
-        nonce: NONCE,
-        randomness: 'r',
-        epoch: 1,
-        maxEpoch: 5,
-        estimatedExpiration: Date.now() + 86_400_000,
-      }),
-    '/v1/identity/google-login': () =>
-      Response.json({ endUserId: 'eu-1', suiAddress: CUSTOMER_ADDRESS, isNewUser: true }),
-    [`/v1/identity/organizations/${ORG}/enroll`]: () =>
-      Response.json({ organizationEndUserId: 'member-1', endUserId: 'eu-1', isNewEnrollment: true }),
-    '/v1/identity/zklogin/proof': () => Response.json(PROOF),
     '/v1/rewards/vouchers/use/finalize': () =>
       Response.json({ voucherOwnershipId: 'own-1', status: 'REDEEMED', blockchainDigest: 'DIGEST' }),
     '/v1/credits/redeem/finalize': () =>
@@ -82,7 +87,7 @@ function fakeCore(overrides: Record<string, () => Response | Promise<Response>> 
     ...overrides,
   };
   const fetchFn = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-    const path = String(url).replace('https://core.test', '');
+    const path = String(url).replace(CORE, '');
     calls.push({ path, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
     const route = routes[path];
     if (!route) throw new Error(`Unexpected request to ${path}`);
@@ -91,32 +96,81 @@ function fakeCore(overrides: Record<string, () => Response | Promise<Response>> 
   return { calls, fetch: fetchFn as unknown as typeof fetch };
 }
 
-/** Google's script, with the callback and click listener exposed for the test to drive. */
-function installGoogle() {
-  const google = {
-    callback: undefined as undefined | ((response: { credential: string }) => void),
-    click: undefined as undefined | (() => void),
-    nonces: [] as string[],
-    disableAutoSelect: vi.fn(),
-    initialize(options: { callback: (response: { credential: string }) => void; nonce: string }) {
-      google.callback = options.callback;
-      google.nonces.push(options.nonce);
-    },
-    renderButton: vi.fn((_element: unknown, options: { click_listener: () => void }) => {
-      google.click = options.click_listener;
-    }),
+interface FakePopup {
+  url: URL;
+  closed: boolean;
+  close: () => void;
+}
+
+/** A browser window that records the popups it opens and lets the test post messages from them. */
+function installBrowser() {
+  const listeners = new Set<(event: MessageEvent) => void>();
+  const popups: FakePopup[] = [];
+  const last = (): FakePopup => popups.at(-1)!;
+  /** A message from a window, as `postMessage` would deliver it. */
+  const post = (data: unknown, { source = last() as unknown, origin = CORE } = {}): void => {
+    for (const listener of [...listeners]) listener({ data, source, origin } as MessageEvent);
   };
-  const win = {
-    google: { accounts: { id: google } },
+  const browser = {
+    popups,
+    blockPopups: false,
+    get last() {
+      return last();
+    },
+    post,
+    succeed(value: unknown = result()) {
+      post({ type: 'octap:sign-in', result: value });
+    },
+  };
+  vi.stubGlobal('window', {
+    open: vi.fn((url: string) => {
+      if (browser.blockPopups) return null;
+      const popup: FakePopup = {
+        url: new URL(url),
+        closed: false,
+        close: () => {
+          popup.closed = true;
+        },
+      };
+      popups.push(popup);
+      return popup;
+    }),
+    addEventListener: (type: string, listener: (event: MessageEvent) => void) => {
+      if (type === 'message') listeners.add(listener);
+    },
+    removeEventListener: (type: string, listener: (event: MessageEvent) => void) => {
+      if (type === 'message') listeners.delete(listener);
+    },
     setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
     clearTimeout: (timer: number) => clearTimeout(timer),
     setInterval: (...args: Parameters<typeof setInterval>) => setInterval(...args),
     clearInterval: (timer: number) => clearInterval(timer),
+  });
+  vi.stubGlobal('location', { origin: SHOP });
+  return browser;
+}
+
+/** Just enough DOM for the rendered button. */
+function installDocument() {
+  const element = {
+    children: [] as Array<{ textContent: string; className?: string; click: () => void }>,
+    replaceChildren(...children: Array<{ textContent: string; click: () => void }>) {
+      element.children = children;
+    },
   };
-  const focus = { value: true };
-  vi.stubGlobal('window', win);
-  vi.stubGlobal('document', { hasFocus: () => focus.value });
-  return { google, win, focus };
+  vi.stubGlobal('document', {
+    createElement: () => {
+      const handlers: Array<() => void> = [];
+      return {
+        type: '',
+        textContent: '',
+        className: undefined as string | undefined,
+        addEventListener: (_type: string, handler: () => void) => handlers.push(handler),
+        click: () => handlers.forEach((handler) => handler()),
+      };
+    },
+  });
+  return element as unknown as HTMLElement & typeof element;
 }
 
 function installSessionStorage() {
@@ -131,29 +185,14 @@ function installSessionStorage() {
   return storage;
 }
 
-const element = { replaceChildren: vi.fn() } as unknown as HTMLElement;
 const authWith = (core: ReturnType<typeof fakeCore>, persistence?: 'session' | 'memory') =>
-  createOctapAuth({
-    apiBaseUrl: 'https://core.test/',
-    organizationId: ORG,
-    googleClientId: 'google-client',
-    fetch: core.fetch,
-    persistence,
-  });
+  createOctapAuth({ apiBaseUrl: `${CORE}/`, organizationId: ORG, fetch: core.fetch, persistence });
 
-/** Runs the whole sign-in and waits until the auth state reports it. */
-async function signIn(auth: ReturnType<typeof authWith>, google: ReturnType<typeof installGoogle>['google']) {
-  await auth.renderGoogleButton(element);
-  const signedIn = new Promise<void>((resolve) => {
-    const stop = auth.onAuthStateChanged((user) => {
-      if (user) {
-        stop();
-        resolve();
-      }
-    });
-  });
-  google.callback!({ credential: validToken() });
-  await signedIn;
+/** Runs a whole sign-in. */
+async function signIn(auth: ReturnType<typeof authWith>, browser: ReturnType<typeof installBrowser>) {
+  const signedIn = auth.signIn();
+  browser.succeed();
+  return signedIn;
 }
 
 const errorFrom = (promise: Promise<unknown>) =>
@@ -162,704 +201,386 @@ const errorFrom = (promise: Promise<unknown>) =>
     (err: unknown) => err as OctapAuthError,
   );
 
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
 describe('sign-in', () => {
-  let google: ReturnType<typeof installGoogle>['google'];
+  let browser: ReturnType<typeof installBrowser>;
 
   beforeEach(() => {
-    google = installGoogle().google;
+    browser = installBrowser();
     installSessionStorage();
   });
 
-  it('runs nonce, login, enroll and proof, and sends only the public half of the key', async () => {
-    const core = fakeCore();
-    const auth = authWith(core);
+  it("opens Core's page for this organization and origin, sending only the public half of the key", async () => {
+    const auth = authWith(fakeCore());
+    const signedIn = result();
 
-    await signIn(auth, google);
+    const signingIn = auth.signIn();
+    browser.succeed(signedIn);
+    const user = await signingIn;
 
-    expect(auth.currentUser).toEqual({ endUserId: 'eu-1', memberId: 'member-1', suiAddress: CUSTOMER_ADDRESS });
-    expect(element.replaceChildren).toHaveBeenCalled();
-    expect(core.calls.map((call) => call.path)).toEqual([
-      '/v1/identity/zklogin/nonce',
-      '/v1/identity/google-login',
-      `/v1/identity/organizations/${ORG}/enroll`,
-      '/v1/identity/zklogin/proof',
-    ]);
-    expect(google.nonces).toEqual([NONCE]);
-    const session = JSON.parse(
-      [...(globalThis.sessionStorage as unknown as { data: Map<string, string> }).data.values()][0],
-    ) as {
-      signer: { secretKey: string };
-    };
-    expect(session.signer.secretKey).toMatch(/^suiprivkey/);
-    expect(JSON.stringify(core.calls)).not.toContain(session.signer.secretKey);
+    const { url } = browser.last;
+    expect(url.origin + url.pathname).toBe(`${CORE}/v1/identity/sign-in`);
+    expect(url.searchParams.get('organizationId')).toBe(ORG);
+    expect(url.searchParams.get('origin')).toBe(SHOP);
+    expect(url.searchParams.get('ephemeralPublicKey')).toMatch(/^[A-Za-z0-9+/]{44}$/);
+    expect(user).toEqual({ endUserId: 'eu-1', memberId: 'member-1', suiAddress: CUSTOMER_ADDRESS });
+    expect(auth.currentUser).toEqual(user);
+    await expect(auth.getIdToken()).resolves.toBe(signedIn.customerToken);
+    expect(browser.last.closed).toBe(false); // Core's page closes itself after posting.
+  });
+
+  it("defaults to OctaP's API", async () => {
+    const auth = createOctapAuth({ organizationId: ORG });
+    void auth.signIn().catch(() => undefined);
+    expect(browser.last.url.origin).toBe(new URL(DEFAULT_API_BASE_URL).origin);
+  });
+
+  it('needs an organization', () => {
+    expect(() => createOctapAuth({} as never)).toThrow(TypeError);
+  });
+
+  it('ignores messages from another window, another origin or of another type', async () => {
+    const auth = authWith(fakeCore());
+    const signingIn = auth.signIn();
+    let settled = false;
+    void signingIn.then(() => (settled = true));
+
+    browser.post({ type: 'octap:sign-in', result: result() }, { source: {} });
+    browser.post({ type: 'octap:sign-in', result: result() }, { origin: 'https://evil.test' });
+    browser.post({ type: 'something-else', result: result() });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    browser.succeed();
+    await expect(signingIn).resolves.toMatchObject({ memberId: 'member-1' });
+  });
+
+  it('returns the open sign-in to a second call instead of opening another window', async () => {
+    const auth = authWith(fakeCore());
+    const first = auth.signIn();
+    const second = auth.signIn();
+
+    expect(second).toBe(first);
+    expect(browser.popups).toHaveLength(1);
+    browser.succeed();
+    await first;
+  });
+
+  it('reports what Core refused, with its status, and closes the window', async () => {
+    const auth = authWith(fakeCore());
+    const signingIn = auth.signIn();
+
+    browser.post({ type: 'octap:sign-in', error: { status: 403, message: 'This website is not allowed' } });
+
+    await expect(errorFrom(signingIn)).resolves.toMatchObject({
+      code: 'api-error',
+      status: 403,
+      message: 'This website is not allowed',
+    });
+    expect(browser.last.closed).toBe(true);
+    expect(auth.currentUser).toBeNull();
+  });
+
+  it('reports a refusal without details as a plain failure', async () => {
+    const auth = authWith(fakeCore());
+    const signingIn = auth.signIn();
+
+    browser.post({ type: 'octap:sign-in', error: { status: '403', message: 42 } });
+
+    const error = await errorFrom(signingIn);
+    expect(error).toMatchObject({ code: 'api-error', message: 'Sign-in failed.' });
+    expect(error.status).toBeUndefined();
+  });
+
+  it.each([
+    ['without a token', { customerToken: undefined }],
+    ['without a member', { user: { endUserId: 'eu-1', suiAddress: CUSTOMER_ADDRESS } }],
+    ['with an unusable proof', { signer: { proof: {}, maxEpoch: 5, expiresAt: Date.now() + 1000 } }],
+  ])('refuses a result %s', async (_name, change) => {
+    const auth = authWith(fakeCore());
+    const signingIn = auth.signIn();
+    browser.succeed({ ...result(), ...change });
+    await expect(errorFrom(signingIn)).resolves.toMatchObject({ code: 'invalid-response' });
+    expect(auth.currentUser).toBeNull();
+  });
+
+  it('reports a blocked window', async () => {
+    browser.blockPopups = true;
+    await expect(errorFrom(authWith(fakeCore()).signIn())).resolves.toMatchObject({ code: 'popup-blocked' });
+  });
+
+  it('needs a browser', async () => {
+    vi.stubGlobal('window', undefined);
+    await expect(errorFrom(authWith(fakeCore()).signIn())).resolves.toMatchObject({ code: 'provider-unavailable' });
+  });
+
+  it('reports a cancellation once the window has stayed closed', async () => {
+    vi.useFakeTimers();
+    const auth = authWith(fakeCore());
+    const signingIn = errorFrom(auth.signIn());
+
+    browser.last.close();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    await expect(signingIn).resolves.toMatchObject({ code: 'sign-in-canceled' });
+    expect(auth.currentUser).toBeNull();
+  });
+
+  it('gives up after ten minutes and closes the window', async () => {
+    vi.useFakeTimers();
+    const signingIn = errorFrom(authWith(fakeCore()).signIn());
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    await expect(signingIn).resolves.toMatchObject({ code: 'timeout' });
+    expect(browser.last.closed).toBe(true);
+  });
+
+  it('stops when the caller aborts', async () => {
+    const controller = new AbortController();
+    const signingIn = errorFrom(authWith(fakeCore()).signIn({ signal: controller.signal }));
+    controller.abort();
+    await expect(signingIn).resolves.toMatchObject({ code: 'aborted' });
+    expect(browser.last.closed).toBe(true);
   });
 
   it('notifies listeners with the current state, then on each change, until unsubscribed', async () => {
     const auth = authWith(fakeCore());
-    const seen: unknown[] = [];
+    const seen: Array<string | null> = [];
     const stop = auth.onAuthStateChanged((user) => seen.push(user?.memberId ?? null));
     await Promise.resolve();
-    expect(seen).toEqual([null]);
 
-    await signIn(auth, google);
-    expect(seen).toEqual([null, 'member-1']);
+    await signIn(auth, browser);
     await auth.signOut();
-    expect(seen).toEqual([null, 'member-1', null]);
-
     stop();
-    await signIn(auth, google);
-    expect(seen).toHaveLength(3);
+    await signIn(auth, browser);
+
+    expect(seen).toEqual([null, 'member-1', null]);
   });
 
   it('does not call a listener removed before its first notification', async () => {
-    const auth = authWith(fakeCore());
     const listener = vi.fn();
-    auth.onAuthStateChanged(listener)();
+    authWith(fakeCore()).onAuthStateChanged(listener)();
     await Promise.resolve();
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('reports a token issued for another nonce, skips the backend, and re-arms the button', async () => {
-    const core = fakeCore();
-    const auth = authWith(core);
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-
-    google.callback!({ credential: validToken({ nonce: 'someone-elses' }) });
-    await vi.waitFor(() => expect(google.nonces).toHaveLength(2));
-
-    expect(errors[0].code).toBe('nonce-mismatch');
-    expect(core.calls.map((call) => call.path)).not.toContain('/v1/identity/google-login');
-    expect(auth.currentUser).toBeNull();
-  });
-
-  it('reports an unreadable token as a nonce mismatch', async () => {
+  it('keeps the customer signed out when they sign out while the window is open', async () => {
     const auth = authWith(fakeCore());
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
+    const signingIn = auth.signIn();
 
-    google.callback!({ credential: 'not-a-jwt' });
+    await auth.signOut();
+    browser.succeed();
 
-    await vi.waitFor(() => expect(errors[0]?.code).toBe('nonce-mismatch'));
-  });
-
-  it('reports an expired sign-in attempt', async () => {
-    const core = fakeCore({
-      '/v1/identity/zklogin/nonce': () =>
-        Response.json({ nonce: NONCE, randomness: 'r', maxEpoch: 5, estimatedExpiration: Date.now() - 1 }),
-    });
-    const auth = authWith(core);
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-
-    google.callback!({ credential: validToken() });
-
-    await vi.waitFor(() => expect(errors[0]?.code).toBe('session-expired'));
-  });
-
-  it('reports a failure from Core and leaves a usable button', async () => {
-    const core = fakeCore({
-      [`/v1/identity/organizations/${ORG}/enroll`]: () =>
-        Response.json({ message: 'Not accepting members' }, { status: 409 }),
-    });
-    const auth = authWith(core);
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(google.nonces).toHaveLength(2));
-
-    expect(errors[0]).toMatchObject({ code: 'api-error', status: 409, message: 'Not accepting members' });
+    await expect(errorFrom(signingIn)).resolves.toMatchObject({ code: 'sign-in-canceled' });
     expect(auth.currentUser).toBeNull();
   });
 
-  it.each([
-    ['a proof with missing fields', { '/v1/identity/zklogin/proof': () => Response.json({ proofPoints: {} }) }],
-    ['a login without an address', { '/v1/identity/google-login': () => Response.json({ endUserId: 'eu-1' }) }],
-    [
-      'an enrollment without a member',
-      { [`/v1/identity/organizations/${ORG}/enroll`]: () => Response.json({ endUserId: 'eu-1' }) },
-    ],
-  ])('refuses %s instead of a session that cannot sign', async (_name, overrides) => {
-    const auth = authWith(fakeCore(overrides));
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-
-    google.callback!({ credential: validToken() });
-
-    await vi.waitFor(() => expect(errors[0]?.code).toBe('invalid-response'));
-    expect(auth.currentUser).toBeNull();
-  });
-
-  it('reports when the button cannot be re-armed after a failure', async () => {
-    let nonceCalls = 0;
-    const core = fakeCore({
-      '/v1/identity/zklogin/nonce': () =>
-        ++nonceCalls === 1
-          ? Response.json({ nonce: NONCE, randomness: 'r', maxEpoch: 5, estimatedExpiration: Date.now() + 1000 })
-          : new Response('bad gateway', { status: 502 }),
-      '/v1/identity/google-login': () => new Response('bad gateway', { status: 502 }),
-    });
-    const auth = authWith(core);
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-
-    google.callback!({ credential: validToken() });
-
-    await vi.waitFor(() => expect(errors).toHaveLength(2));
-  });
-
-  it('ignores a second credential while one sign-in is running', async () => {
-    let finishLogin: (response: Response) => void = () => {};
-    const core = fakeCore({
-      '/v1/identity/google-login': () => new Promise<Response>((resolve) => (finishLogin = resolve)),
-    });
-    const auth = authWith(core);
-    await auth.renderGoogleButton(element);
-
-    google.callback!({ credential: validToken() });
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(core.calls.filter((call) => call.path.endsWith('google-login'))).toHaveLength(1));
-    finishLogin(Response.json({ endUserId: 'eu-1', suiAddress: CUSTOMER_ADDRESS }));
-
-    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
-    expect(core.calls.filter((call) => call.path.endsWith('google-login'))).toHaveLength(1);
-  });
-
-  it('wraps an unexpected failure in a typed error', async () => {
+  it('survives a throwing listener: the sign-in stands and other listeners still run', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const auth = authWith(fakeCore());
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-    google.renderButton.mockImplementationOnce(() => {
-      throw new Error('boom');
+    const other = vi.fn();
+    auth.onAuthStateChanged(() => {
+      throw new Error('listener bug');
     });
+    auth.onAuthStateChanged(other);
+    await Promise.resolve();
 
-    google.callback!({ credential: validToken({ nonce: 'wrong' }) });
+    await signIn(auth, browser);
 
-    await vi.waitFor(() => expect(errors).toHaveLength(2));
-    expect(errors[1]).toBeInstanceOf(OctapAuthError);
-    expect(errors[1]).toMatchObject({ code: 'provider-unavailable', message: 'boom' });
+    expect(auth.currentUser).not.toBeNull();
+    expect(other).toHaveBeenLastCalledWith(expect.objectContaining({ memberId: 'member-1' }));
+    expect(log).toHaveBeenCalled();
   });
 });
 
-describe('signing out during a sign-in', () => {
-  let google: ReturnType<typeof installGoogle>['google'];
-  let storage: ReturnType<typeof installSessionStorage>;
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+describe('sign-in button', () => {
+  let browser: ReturnType<typeof installBrowser>;
+  let element: ReturnType<typeof installDocument>;
 
   beforeEach(() => {
-    google = installGoogle().google;
-    storage = installSessionStorage();
-  });
-
-  /** Signs in until Core's proof is requested, and holds that response. */
-  async function heldAtProof(proofs: Array<() => Promise<Response>> = []) {
-    let settleProof: { resolve: (response: Response) => void; reject: (err: Error) => void } | undefined;
-    const held = () =>
-      new Promise<Response>((resolve, reject) => {
-        settleProof = { resolve, reject };
-      });
-    const queue = [held, ...proofs];
-    const core = fakeCore({ '/v1/identity/zklogin/proof': () => queue.shift()!() });
-    const auth = authWith(core);
-    const errors: OctapAuthError[] = [];
-    const seen: unknown[] = [];
-    auth.onAuthStateChanged((user) => seen.push(user?.memberId ?? null));
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(core.calls.some((call) => call.path.endsWith('proof'))).toBe(true));
-    return { auth, core, errors, seen, proof: () => settleProof! };
-  }
-
-  it('keeps the customer signed out when the proof arrives afterwards', async () => {
-    const { auth, seen, proof } = await heldAtProof();
-
-    await auth.signOut();
-    proof().resolve(Response.json(PROOF));
-    await settle();
-
-    expect(auth.currentUser).toBeNull();
-    expect(storage.data.size).toBe(0);
-    expect(seen).not.toContain('member-1');
-  });
-
-  it('stops a sign-in that is still at an earlier step', async () => {
-    let finishLogin: (response: Response) => void = () => {};
-    const core = fakeCore({
-      '/v1/identity/google-login': () => new Promise<Response>((resolve) => (finishLogin = resolve)),
-    });
-    const auth = authWith(core);
-    await auth.renderGoogleButton(element);
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(core.calls.some((call) => call.path.endsWith('google-login'))).toBe(true));
-
-    await auth.signOut();
-    finishLogin(Response.json({ endUserId: 'eu-1', suiAddress: CUSTOMER_ADDRESS }));
-    await settle();
-
-    expect(core.calls.some((call) => call.path.endsWith('enroll'))).toBe(false);
-    expect(auth.currentUser).toBeNull();
-  });
-
-  it('stops after enrollment too', async () => {
-    let finishEnroll: (response: Response) => void = () => {};
-    const core = fakeCore({
-      [`/v1/identity/organizations/${ORG}/enroll`]: () => new Promise<Response>((resolve) => (finishEnroll = resolve)),
-    });
-    const auth = authWith(core);
-    await auth.renderGoogleButton(element);
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(core.calls.some((call) => call.path.endsWith('enroll'))).toBe(true));
-
-    await auth.signOut();
-    finishEnroll(Response.json({ organizationEndUserId: 'member-1', endUserId: 'eu-1' }));
-    await settle();
-
-    expect(core.calls.some((call) => call.path.endsWith('proof'))).toBe(false);
-  });
-
-  it('reports nothing and re-arms nothing when the abandoned sign-in fails', async () => {
-    const { auth, errors, proof } = await heldAtProof();
-    await auth.signOut();
-    const nonces = google.nonces.length;
-
-    proof().reject(new TypeError('fetch failed'));
-    await settle();
-
-    expect(errors).toEqual([]);
-    expect(google.nonces).toHaveLength(nonces);
-  });
-
-  it('lets a new sign-in run, and the abandoned one cannot replace it', async () => {
-    const { auth, core, proof } = await heldAtProof([async () => Response.json(PROOF)]);
-    const abandoned = proof();
-    await auth.signOut();
-
-    google.callback!({ credential: validToken({ sub: 'second' }) });
-    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
-    const session = storage.data.get(STORAGE_KEY);
-    expect(core.calls.filter((call) => call.path.endsWith('google-login'))).toHaveLength(2);
-
-    abandoned.resolve(Response.json(PROOF));
-    await settle();
-
-    expect(storage.data.get(STORAGE_KEY)).toBe(session);
-    expect(auth.currentUser?.memberId).toBe('member-1');
-  });
-
-  it('renders only the latest nonce when buttons are armed in quick succession', async () => {
-    const responses: Array<(response: Response) => void> = [];
-    let calls = 0;
-    const core = fakeCore({
-      '/v1/identity/zklogin/nonce': () =>
-        ++calls === 1
-          ? Response.json({ nonce: NONCE, randomness: 'r', maxEpoch: 5, estimatedExpiration: Date.now() + 86_400_000 })
-          : new Promise<Response>((resolve) => responses.push(resolve)),
-    });
-    const auth = authWith(core);
-    await auth.renderGoogleButton(element);
-    const first = auth.signOut();
-    const second = auth.signOut();
-    await vi.waitFor(() => expect(responses).toHaveLength(2));
-    const nonce = (value: string) =>
-      Response.json({ nonce: value, randomness: 'r', maxEpoch: 5, estimatedExpiration: Date.now() + 86_400_000 });
-
-    responses[1](nonce('newest'));
-    await second;
-    responses[0](nonce('older'));
-    await first;
-
-    expect(google.nonces.at(-1)).toBe('newest');
-    expect(google.nonces).not.toContain('older');
-  });
-
-  it('ignores a credential from a button that was replaced', async () => {
-    const auth = authWith(fakeCore());
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-    const replaced = google.callback!;
-
-    await auth.signOut();
-    replaced({ credential: validToken() });
-    await settle();
-
-    expect(auth.currentUser).toBeNull();
-    expect(errors).toEqual([]);
-  });
-});
-
-describe('canceled sign-in', () => {
-  /** Clicks the button with fake timers running, returning controls for the popup's focus. */
-  async function clickedButton() {
-    const { google, focus } = installGoogle();
+    browser = installBrowser();
+    element = installDocument();
     installSessionStorage();
+  });
+
+  it('renders "Sign in with Google" by default', () => {
+    authWith(fakeCore()).renderSignInButton(element);
+    expect(element.children[0].textContent).toBe('Sign in with Google');
+  });
+
+  it('signs in on click, then renders nothing until the customer signs out', async () => {
     const auth = authWith(fakeCore());
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-    google.click!();
-    return { google, focus, errors };
-  }
+    auth.renderSignInButton(element, { label: 'Sign in', className: 'btn' });
+    expect(element.children[0]).toMatchObject({ textContent: 'Sign in', className: 'btn' });
 
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    element.children[0].click();
+    browser.succeed();
+    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
+    expect(element.children).toEqual([]);
+
+    await auth.signOut();
+    expect(element.children[0].textContent).toBe('Sign in');
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
+  it('reports a failed sign-in through onError and stays usable', async () => {
+    const onError = vi.fn();
+    const auth = authWith(fakeCore());
+    auth.renderSignInButton(element, { onError });
+
+    element.children[0].click();
+    browser.post({ type: 'octap:sign-in', error: { status: 409, message: 'Not accepting members' } });
+
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 409 })));
+    expect(element.children).toHaveLength(1);
   });
 
-  it('reports a cancellation when focus returns with no credential', async () => {
-    const { focus, errors } = await clickedButton();
-
-    focus.value = false;
-    vi.advanceTimersByTime(500);
-    expect(errors).toEqual([]);
-    focus.value = true;
-    vi.advanceTimersByTime(2_000);
-
-    expect(errors.map((err) => err.code)).toEqual(['sign-in-canceled']);
-    vi.advanceTimersByTime(10_000);
-    expect(errors).toHaveLength(1);
-  });
-
-  it('stays quiet when the credential arrives in the grace period', async () => {
-    const { google, focus, errors } = await clickedButton();
-
-    focus.value = false;
-    vi.advanceTimersByTime(500);
-    focus.value = true;
-    vi.advanceTimersByTime(500);
-    google.callback!({ credential: validToken() });
-    vi.advanceTimersByTime(5_000);
-
-    expect(errors).toEqual([]);
-  });
-
-  it('never reports while focus has not left the page', async () => {
-    const { errors } = await clickedButton();
-    vi.advanceTimersByTime(60_000);
-    expect(errors).toEqual([]);
-  });
-
-  it('restarts the wait if the popup takes focus again, and gives up on a popup left open', async () => {
-    const { focus, errors } = await clickedButton();
-
-    focus.value = false;
-    vi.advanceTimersByTime(500);
-    focus.value = true;
-    vi.advanceTimersByTime(500);
-    focus.value = false;
-    vi.advanceTimersByTime(6 * 60_000);
-    focus.value = true;
-    vi.advanceTimersByTime(5_000);
-
-    expect(errors).toEqual([]);
-  });
-});
-
-describe('Google script loading', () => {
-  it('needs a browser', async () => {
-    vi.stubGlobal('window', undefined);
-    const auth = authWith(fakeCore(), 'memory');
-    await expect(errorFrom(auth.renderGoogleButton(element))).resolves.toMatchObject({ code: 'provider-unavailable' });
-  });
-
-  it('loads the script once, and retries after it fails', async () => {
-    const scripts: Array<{ src: string; onload?: () => void; onerror?: () => void; remove: () => void }> = [];
-    const win: Record<string, unknown> = { setTimeout, clearTimeout };
-    vi.stubGlobal('window', win);
-    vi.stubGlobal('document', {
-      createElement: () => ({ remove: vi.fn() }),
-      head: { appendChild: (script: (typeof scripts)[number]) => scripts.push(script) },
+  it('survives a throwing onError handler', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    browser.blockPopups = true;
+    const auth = authWith(fakeCore());
+    auth.renderSignInButton(element, {
+      onError: () => {
+        throw new Error('handler bug');
+      },
     });
-    const auth = authWith(fakeCore(), 'memory');
 
-    const failing = auth.renderGoogleButton(element);
-    await vi.waitFor(() => expect(scripts).toHaveLength(1));
-    expect(scripts[0].src).toBe('https://accounts.google.com/gsi/client');
-    scripts[0].onerror!();
-    await expect(errorFrom(failing)).resolves.toMatchObject({ code: 'provider-unavailable' });
+    element.children[0].click();
 
-    const emptyLoad = auth.renderGoogleButton(element);
-    await vi.waitFor(() => expect(scripts).toHaveLength(2));
-    scripts[1].onload!();
-    await expect(errorFrom(emptyLoad)).resolves.toMatchObject({ code: 'provider-unavailable' });
+    await vi.waitFor(() => expect(log).toHaveBeenCalled());
+  });
 
-    const working = auth.renderGoogleButton(element);
-    const second = auth.renderGoogleButton(element);
-    await vi.waitFor(() => expect(scripts).toHaveLength(3));
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(scripts).toHaveLength(3);
-    const google = { initialize: vi.fn(), renderButton: vi.fn(), disableAutoSelect: vi.fn() };
-    win.google = { accounts: { id: google } };
-    scripts[2].onload!();
-    await Promise.all([working, second]);
-    expect(google.renderButton).toHaveBeenCalled();
+  it('renders nothing for a customer restored from a reload', async () => {
+    await signIn(authWith(fakeCore()), browser);
+    const reloaded = authWith(fakeCore());
+    reloaded.renderSignInButton(element);
+    expect(element.children).toEqual([]);
   });
 });
 
 describe('session', () => {
-  let google: ReturnType<typeof installGoogle>['google'];
+  let browser: ReturnType<typeof installBrowser>;
   let storage: ReturnType<typeof installSessionStorage>;
 
   beforeEach(() => {
-    google = installGoogle().google;
+    browser = installBrowser();
     storage = installSessionStorage();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  it('restores across a reload', async () => {
+    await signIn(authWith(fakeCore()), browser);
 
-  it('restores across a reload, and asks for no new nonce while signed in', async () => {
-    await signIn(authWith(fakeCore()), google);
-
-    const core = fakeCore();
-    const reloaded = authWith(core);
-    await reloaded.renderGoogleButton(element);
+    const reloaded = authWith(fakeCore());
 
     expect(reloaded.currentUser?.memberId).toBe('member-1');
     expect(await reloaded.getIdToken()).toMatch(/\./);
-    expect(core.calls).toEqual([]);
   });
 
   it.each([
     ['API URL', { apiBaseUrl: 'https://another.test' }],
-    ['Google client ID', { googleClientId: 'another-client' }],
     ['organization', { organizationId: 'org-2' }],
   ])('does not restore a session under another %s', async (_name, change) => {
-    await signIn(authWith(fakeCore()), google);
-
-    const other = createOctapAuth({
-      apiBaseUrl: 'https://core.test',
-      organizationId: ORG,
-      googleClientId: 'google-client',
-      fetch: fakeCore().fetch,
-      ...change,
-    });
-
+    await signIn(authWith(fakeCore()), browser);
+    const other = createOctapAuth({ apiBaseUrl: CORE, organizationId: ORG, fetch: fakeCore().fetch, ...change });
     expect(other.currentUser).toBeNull();
   });
 
   it('restores the same configuration, however its URL ends', async () => {
-    await signIn(authWith(fakeCore()), google);
-
-    const same = createOctapAuth({
-      apiBaseUrl: 'https://core.test//',
-      organizationId: ORG,
-      googleClientId: 'google-client',
-      fetch: fakeCore().fetch,
-    });
-
+    await signIn(authWith(fakeCore()), browser);
+    const same = createOctapAuth({ apiBaseUrl: `${CORE}//`, organizationId: ORG, fetch: fakeCore().fetch });
     expect(same.currentUser?.memberId).toBe('member-1');
-  });
-
-  it('keeps an isolated session per organization', async () => {
-    await signIn(authWith(fakeCore()), google);
-    const other = createOctapAuth({
-      apiBaseUrl: 'https://core.test',
-      organizationId: 'org-2',
-      googleClientId: 'google-client',
-      fetch: fakeCore().fetch,
-    });
-    expect(other.currentUser).toBeNull();
   });
 
   it('with memory persistence writes nothing to browser storage and is gone after reload', async () => {
     const auth = authWith(fakeCore(), 'memory');
-    await signIn(auth, google);
+    await signIn(auth, browser);
 
     expect(auth.currentUser).not.toBeNull();
     expect(storage.data.size).toBe(0);
     expect(authWith(fakeCore(), 'memory').currentUser).toBeNull();
   });
 
-  it('signs out, clearing storage and issuing a fresh nonce', async () => {
+  it('signs out, clearing storage', async () => {
     const auth = authWith(fakeCore());
-    await signIn(auth, google);
+    await signIn(auth, browser);
 
     await auth.signOut();
 
     expect(auth.currentUser).toBeNull();
     expect(storage.data.size).toBe(0);
-    expect(google.disableAutoSelect).toHaveBeenCalled();
-    expect(google.nonces).toHaveLength(2);
     await expect(errorFrom(auth.getIdToken())).resolves.toMatchObject({ code: 'not-signed-in' });
   });
 
-  it('signs out cleanly when no button was rendered', async () => {
-    const auth = authWith(fakeCore());
-    await auth.signOut();
-    expect(auth.currentUser).toBeNull();
-  });
-
   it('drops a stored session past maxEpoch on load', async () => {
-    await signIn(authWith(fakeCore()), google);
+    await signIn(authWith(fakeCore()), browser);
     vi.useFakeTimers({ now: Date.now() + 2 * 86_400_000 });
 
     expect(authWith(fakeCore()).currentUser).toBeNull();
     expect(storage.data.size).toBe(0);
   });
 
-  it('expires a live session past maxEpoch with a typed error and a new button', async () => {
+  it('expires a live session past maxEpoch with a typed error', async () => {
     const auth = authWith(fakeCore());
-    await signIn(auth, google);
-    const seen: unknown[] = [];
-    auth.onAuthStateChanged((user) => seen.push(user));
-    await Promise.resolve();
-    seen.length = 0;
-    const bytes = await transactionBytes();
-    vi.useFakeTimers({ now: Date.now() + 2 * 86_400_000, toFake: ['Date'] });
+    await signIn(auth, browser);
+    vi.useFakeTimers({ now: Date.now() + 2 * 86_400_000 });
 
-    await expect(errorFrom(auth.signTransaction(bytes))).resolves.toMatchObject({ code: 'session-expired' });
-
-    expect(auth.currentUser).toBeNull();
-    expect(seen).toEqual([null]);
-    await vi.waitFor(() => expect(google.nonces).toHaveLength(2));
-  });
-
-  it('reports when the button cannot return after a session expires', async () => {
-    let nonceCalls = 0;
-    const core = fakeCore({
-      '/v1/identity/zklogin/nonce': () =>
-        ++nonceCalls === 1
-          ? Response.json({ nonce: NONCE, randomness: 'r', maxEpoch: 5, estimatedExpiration: Date.now() + 86_400_000 })
-          : new Response('bad gateway', { status: 502 }),
+    await expect(errorFrom(auth.signTransaction(await transactionBytes()))).resolves.toMatchObject({
+      code: 'session-expired',
     });
-    const auth = authWith(core);
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
-    const bytes = await transactionBytes();
-    vi.useFakeTimers({ now: Date.now() + 2 * 86_400_000, toFake: ['Date'] });
-
-    await errorFrom(auth.signTransaction(bytes));
-
-    await vi.waitFor(() => expect(errors[0]?.code).toBe('api-error'));
+    expect(auth.currentUser).toBeNull();
   });
 
-  it('signs out on an expired id_token, so the button returns for a new one', async () => {
+  it('signs out on an expired customer token', async () => {
     const auth = authWith(fakeCore());
-    await auth.renderGoogleButton(element);
-    google.callback!({ credential: validToken({ exp: 1 }) });
-    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
-    const seen: unknown[] = [];
-    auth.onAuthStateChanged((user) => seen.push(user));
+    const signingIn = auth.signIn();
+    browser.succeed(result({ customerToken: customerToken({ exp: Math.floor(Date.now() / 1000) - 1 }) }));
+    await signingIn;
+    const changes: Array<unknown> = [];
+    auth.onAuthStateChanged((user) => changes.push(user));
     await Promise.resolve();
-    seen.length = 0;
 
     await expect(errorFrom(auth.getIdToken())).resolves.toMatchObject({ code: 'token-expired' });
-
     expect(auth.currentUser).toBeNull();
-    expect(seen).toEqual([null]);
-    expect(storage.data.size).toBe(0);
-    await vi.waitFor(() => expect(google.nonces).toHaveLength(2));
+    expect(changes.at(-1)).toBeNull();
+  });
+
+  it('returns a token whose expiry it cannot read, leaving the backend to judge it', async () => {
+    const auth = authWith(fakeCore());
+    const signingIn = auth.signIn();
+    browser.succeed(result({ customerToken: 'opaque' }));
+    await signingIn;
+    await expect(auth.getIdToken()).resolves.toBe('opaque');
   });
 
   it('notices maxEpoch passing on an open page, with no call to trip it', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers();
     const auth = authWith(fakeCore());
-    await signIn(auth, google);
-    const seen: unknown[] = [];
-    auth.onAuthStateChanged((user) => seen.push(user));
-    await Promise.resolve();
-    seen.length = 0;
+    const signingIn = auth.signIn();
+    browser.succeed(result({ signer: { proof: PROOF, maxEpoch: 5, expiresAt: Date.now() + 60_000 } }));
+    await signingIn;
+    const listener = vi.fn();
+    auth.onAuthStateChanged(listener);
 
-    vi.advanceTimersByTime(86_400_000 + 1);
+    await vi.advanceTimersByTimeAsync(60_000);
 
-    expect(auth.currentUser).toBeNull();
-    expect(seen).toEqual([null]);
-    expect(storage.data.size).toBe(0);
-    vi.useRealTimers();
-    await vi.waitFor(() => expect(google.nonces).toHaveLength(2));
+    expect(listener).toHaveBeenLastCalledWith(null);
   });
 
   it('checks again when a long session outlasts the longest browser timer', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    const core = fakeCore({
-      '/v1/identity/zklogin/nonce': () =>
-        Response.json({
-          nonce: NONCE,
-          randomness: 'r',
-          maxEpoch: 5,
-          estimatedExpiration: Date.now() + 30 * 86_400_000,
-        }),
-    });
-    const auth = authWith(core);
-    await signIn(auth, google);
+    vi.useFakeTimers();
+    const auth = authWith(fakeCore());
+    const signingIn = auth.signIn();
+    browser.succeed(result({ signer: { proof: PROOF, maxEpoch: 5, expiresAt: Date.now() + 2_147_483_647 + 1_000 } }));
+    await signingIn;
 
-    vi.advanceTimersByTime(2_147_483_647);
+    await vi.advanceTimersByTimeAsync(2_147_483_647);
     expect(auth.currentUser).not.toBeNull();
-
-    vi.advanceTimersByTime(30 * 86_400_000 - 2_147_483_647 + 1);
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(auth.currentUser).toBeNull();
-  });
-
-  it('reads as signed out, and renders the button, once a stored session has lapsed', async () => {
-    const auth = authWith(fakeCore());
-    await signIn(auth, google);
-    google.nonces.length = 0;
-    vi.useFakeTimers({ now: Date.now() + 2 * 86_400_000, toFake: ['Date'] });
-
-    expect(auth.currentUser).toBeNull();
-    await auth.renderGoogleButton(element);
-    expect(google.nonces).toEqual([NONCE]);
-  });
-
-  it('still resolves signOut when the button cannot return, and reports why', async () => {
-    let nonceCalls = 0;
-    const core = fakeCore({
-      '/v1/identity/zklogin/nonce': () =>
-        ++nonceCalls === 1
-          ? Response.json({ nonce: NONCE, randomness: 'r', maxEpoch: 5, estimatedExpiration: Date.now() + 86_400_000 })
-          : Response.json({ message: 'Too many requests' }, { status: 429 }),
-    });
-    const auth = authWith(core);
-    const errors: OctapAuthError[] = [];
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
-
-    await expect(auth.signOut()).resolves.toBeUndefined();
-
-    expect(auth.currentUser).toBeNull();
-    expect(errors[0]).toMatchObject({ code: 'api-error', status: 429 });
-  });
-
-  it('survives a throwing listener: the sign-in stands and other listeners still run', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const auth = authWith(fakeCore());
-    const errors: OctapAuthError[] = [];
-    const seen: unknown[] = [];
-    auth.onAuthStateChanged(() => {
-      throw new Error('merchant bug');
-    });
-    auth.onAuthStateChanged((user) => seen.push(user?.memberId ?? null));
-    await auth.renderGoogleButton(element, { onError: (err) => errors.push(err) });
-
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
-
-    expect(seen.at(-1)).toBe('member-1');
-    expect(errors).toEqual([]);
-    expect(google.nonces).toHaveLength(1);
-    expect(log).toHaveBeenCalled();
-  });
-
-  it('still re-arms when the onError handler throws', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const auth = authWith(fakeCore());
-    await auth.renderGoogleButton(element, {
-      onError: () => {
-        throw new Error('merchant bug');
-      },
-    });
-
-    google.callback!({ credential: validToken({ nonce: 'wrong' }) });
-
-    await vi.waitFor(() => expect(google.nonces).toHaveLength(2));
-    expect(log).toHaveBeenCalled();
   });
 
   it('ignores a stored session whose proof is not usable', () => {
@@ -867,7 +588,7 @@ describe('session', () => {
       STORAGE_KEY,
       JSON.stringify({
         user: { endUserId: 'e', memberId: 'm', suiAddress: 'a' },
-        idToken: 't',
+        token: 't',
         signer: { secretKey: 's', maxEpoch: 1, expiresAt: Date.now() + 1000, proof: {} },
       }),
     );
@@ -875,11 +596,10 @@ describe('session', () => {
   });
 
   it('gives a typed error, not a raw one, for a corrupted stored key', async () => {
-    await signIn(authWith(fakeCore()), google);
-    const key = STORAGE_KEY;
-    const stored = JSON.parse(storage.data.get(key)!) as { signer: { secretKey: string } };
+    await signIn(authWith(fakeCore()), browser);
+    const stored = JSON.parse(storage.data.get(STORAGE_KEY)!) as { signer: { secretKey: string } };
     stored.signer.secretKey = 'corrupted';
-    storage.data.set(key, JSON.stringify(stored));
+    storage.data.set(STORAGE_KEY, JSON.stringify(stored));
 
     const reloaded = authWith(fakeCore());
 
@@ -888,44 +608,25 @@ describe('session', () => {
     });
   });
 
-  it('returns an id_token whose expiry it cannot read, leaving the backend to judge it', async () => {
-    const auth = authWith(fakeCore());
-    await auth.renderGoogleButton(element);
-    google.callback!({ credential: jwt({ nonce: NONCE }) });
-    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
-
-    await expect(auth.getIdToken()).resolves.toEqual(expect.any(String));
-  });
-
   it.each([
     ['unparseable', 'not json'],
     ['the wrong shape', JSON.stringify({ user: { endUserId: 'x' } })],
-  ])('ignores and removes a stored value that is %s', (_name, value) => {
+  ])('ignores a stored value that is %s', (_name, value) => {
     storage.data.set(STORAGE_KEY, value);
-    const auth = authWith(fakeCore());
-    expect(auth.currentUser).toBeNull();
+    expect(authWith(fakeCore()).currentUser).toBeNull();
   });
 
   it('keeps working in memory when browser storage throws', async () => {
-    const auth0 = authWith(fakeCore());
-    vi.stubGlobal('sessionStorage', {
-      getItem: () => {
-        throw new Error('blocked');
-      },
-      setItem: () => {
-        throw new Error('blocked');
-      },
-      removeItem: () => {
-        throw new Error('blocked');
-      },
-    });
+    const blocked = () => {
+      throw new Error('blocked');
+    };
+    vi.stubGlobal('sessionStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
     const auth = authWith(fakeCore());
-    await signIn(auth, google);
+    await signIn(auth, browser);
 
     expect(auth.currentUser?.memberId).toBe('member-1');
     await auth.signOut();
     expect(auth.currentUser).toBeNull();
-    expect(auth0.currentUser).toBeNull();
   });
 
   it('falls back to memory when browser storage is missing or inaccessible', () => {
@@ -946,17 +647,16 @@ describe('session', () => {
 });
 
 describe('signing', () => {
-  let google: ReturnType<typeof installGoogle>['google'];
+  let browser: ReturnType<typeof installBrowser>;
 
   beforeEach(() => {
-    google = installGoogle().google;
+    browser = installBrowser();
     installSessionStorage();
   });
 
   it('produces a zkLogin signature whose inner signature verifies over the exact bytes', async () => {
-    const core = fakeCore();
-    const auth = authWith(core);
-    await signIn(auth, google);
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
     const bytes = await transactionBytes();
 
     const signature = fromBase64(await auth.signTransaction(bytes));
@@ -966,12 +666,13 @@ describe('signing', () => {
     expect(parsed.maxEpoch).toBe('5');
     expect(parsed.inputs.addressSeed).toBe(PROOF.addressSeed);
     const publicKey = await verifyTransactionSignature(fromBase64(bytes), toBase64(parsed.userSignature));
-    expect(publicKey.toSuiPublicKey()).toBe(core.calls[0].body.ephemeralPublicKey);
+    // The key that signs is the one whose public half opened the sign-in page.
+    expect(publicKey.toSuiPublicKey()).toBe(browser.last.url.searchParams.get('ephemeralPublicKey'));
   });
 
   it('refuses to sign for another account', async () => {
     const auth = authWith(fakeCore());
-    await signIn(auth, google);
+    await signIn(auth, browser);
     const bytes = await transactionBytes(Ed25519Keypair.generate().getPublicKey().toSuiAddress());
 
     await expect(errorFrom(auth.signTransaction(bytes))).resolves.toMatchObject({ code: 'wrong-account' });
@@ -979,7 +680,7 @@ describe('signing', () => {
 
   it('refuses bytes it cannot read', async () => {
     const auth = authWith(fakeCore());
-    await signIn(auth, google);
+    await signIn(auth, browser);
     await expect(errorFrom(auth.signTransaction('AAAA'))).resolves.toMatchObject({ code: 'invalid-claim' });
   });
 
@@ -991,21 +692,21 @@ describe('signing', () => {
 
 describe('signAndFinalize', () => {
   const claim = async () => ({ status: 'RESERVED', digest: 'DIGEST', transactionBytes: await transactionBytes() });
-  let google: ReturnType<typeof installGoogle>['google'];
+  let browser: ReturnType<typeof installBrowser>;
 
   beforeEach(() => {
-    google = installGoogle().google;
+    browser = installBrowser();
     installSessionStorage();
   });
 
   it('posts the digest and signature, and returns the confirmed result', async () => {
     const core = fakeCore();
     const auth = authWith(core);
-    await signIn(auth, google);
+    await signIn(auth, browser);
 
-    const result = await auth.signAndFinalize(await claim());
+    const finalized = await auth.signAndFinalize(await claim());
 
-    expect(result).toMatchObject({ status: 'CONFIRMED', newBalance: 75, blockchainDigest: 'DIGEST' });
+    expect(finalized).toMatchObject({ status: 'CONFIRMED', newBalance: 75, blockchainDigest: 'DIGEST' });
     const finalize = core.calls.at(-1)!;
     expect(finalize.path).toBe('/v1/credits/redeem/finalize');
     expect(finalize.body).toEqual({ digest: 'DIGEST', signature: expect.any(String) });
@@ -1018,7 +719,7 @@ describe('signAndFinalize', () => {
     ['a null digest', { status: 'RESERVED', digest: null, transactionBytes: 'AAAA' }],
   ])('refuses %s', async (_name, invalid) => {
     const auth = authWith(fakeCore());
-    await signIn(auth, google);
+    await signIn(auth, browser);
     await expect(errorFrom(auth.signAndFinalize(invalid))).resolves.toMatchObject({ code: 'invalid-claim' });
   });
 
@@ -1027,7 +728,7 @@ describe('signAndFinalize', () => {
       '/v1/credits/redeem/finalize': () => Response.json({ message: 'Too many requests' }, { status: 429 }),
     });
     const auth = authWith(core);
-    await signIn(auth, google);
+    await signIn(auth, browser);
 
     await expect(errorFrom(auth.signAndFinalize(await claim()))).resolves.toMatchObject({
       code: 'api-error',
@@ -1045,30 +746,16 @@ describe('signAndFinalize', () => {
   ])('never retries and reports an unknown outcome on %s', async (_name, respond) => {
     const core = fakeCore({ '/v1/credits/redeem/finalize': respond });
     const auth = authWith(core);
-    await signIn(auth, google);
+    await signIn(auth, browser);
 
     await expect(errorFrom(auth.signAndFinalize(await claim()))).resolves.toMatchObject({ code: 'outcome-unknown' });
     expect(core.calls.filter((call) => call.path.endsWith('finalize'))).toHaveLength(1);
   });
 
   it('keeps the long finalize timeout when a caller passes an undefined one', async () => {
-    const signals: AbortSignal[] = [];
-    const core = fakeCore();
-    const fetchFn = core.fetch;
-    const auth = createOctapAuth({
-      apiBaseUrl: 'https://core.test',
-      organizationId: ORG,
-      googleClientId: 'google-client',
-      timeoutMs: 1,
-      fetch: ((url: string, init: RequestInit) => {
-        signals.push(init.signal!);
-        return fetchFn(url, init);
-      }) as typeof fetch,
-    });
+    const auth = createOctapAuth({ apiBaseUrl: CORE, organizationId: ORG, timeoutMs: 1, fetch: fakeCore().fetch });
     const ownClaim = await claim();
-    await auth.renderGoogleButton(element);
-    google.callback!({ credential: validToken() });
-    await vi.waitFor(() => expect(auth.currentUser).not.toBeNull());
+    await signIn(auth, browser);
     const spy = vi.spyOn(AbortSignal, 'timeout');
 
     await auth.signAndFinalize(ownClaim, { timeoutMs: undefined });
@@ -1085,7 +772,7 @@ describe('signAndFinalize', () => {
       },
     });
     const auth = authWith(core);
-    await signIn(auth, google);
+    await signIn(auth, browser);
 
     await expect(errorFrom(auth.signAndFinalize(await claim(), { signal: controller.signal }))).resolves.toMatchObject({
       code: 'outcome-unknown',
@@ -1094,17 +781,17 @@ describe('signAndFinalize', () => {
 });
 
 describe('signAndFinalizeVoucherUse', () => {
-  let google: ReturnType<typeof installGoogle>['google'];
+  let browser: ReturnType<typeof installBrowser>;
 
   beforeEach(() => {
-    google = installGoogle().google;
+    browser = installBrowser();
     installSessionStorage();
   });
 
   it('signs the bytes and finalizes through the voucher route', async () => {
     const core = fakeCore();
     const auth = authWith(core);
-    await signIn(auth, google);
+    await signIn(auth, browser);
 
     await auth.signAndFinalizeVoucherUse({ digest: 'DIGEST', transactionBytes: await transactionBytes() });
 
@@ -1115,7 +802,7 @@ describe('signAndFinalizeVoucherUse', () => {
 
   it('refuses a use with nothing to sign', async () => {
     const auth = authWith(fakeCore());
-    await signIn(auth, google);
+    await signIn(auth, browser);
     await expect(errorFrom(auth.signAndFinalizeVoucherUse({ digest: null }))).resolves.toMatchObject({
       code: 'invalid-claim',
     });
@@ -1123,21 +810,13 @@ describe('signAndFinalizeVoucherUse', () => {
 });
 
 describe('Core errors', () => {
-  const nonceRoute = (respond: () => Response | Promise<Response>) =>
-    fakeCore({ '/v1/identity/zklogin/nonce': respond });
-
-  beforeEach(() => {
-    installGoogle();
-    installSessionStorage();
-  });
+  const api = (respond: () => Response | Promise<Response>, timeoutMs = 1_000) =>
+    new CoreApi(CORE, (async () => respond()) as unknown as typeof fetch, timeoutMs);
 
   it('reads a non-JSON error body once, without a TypeError', async () => {
-    const auth = authWith(
-      nonceRoute(() => new Response('<html>Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' })),
+    const err = await errorFrom(
+      api(() => new Response('<html>Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' })).post('/x', {}),
     );
-
-    const err = await errorFrom(auth.renderGoogleButton(element));
-
     expect(err).toBeInstanceOf(OctapAuthError);
     expect(err).toMatchObject({
       code: 'api-error',
@@ -1148,75 +827,58 @@ describe('Core errors', () => {
   });
 
   it('uses the message from a JSON error body', async () => {
-    const auth = authWith(nonceRoute(() => Response.json({ message: 'Too many requests' }, { status: 429 })));
-    await expect(errorFrom(auth.renderGoogleButton(element))).resolves.toMatchObject({
-      code: 'api-error',
-      status: 429,
-      message: 'Too many requests',
-    });
+    await expect(
+      errorFrom(api(() => Response.json({ message: 'Too many requests' }, { status: 429 })).post('/x', {})),
+    ).resolves.toMatchObject({ code: 'api-error', status: 429, message: 'Too many requests' });
   });
 
   it('reports a success it cannot read', async () => {
-    const auth = authWith(nonceRoute(() => new Response('ok')));
-    await expect(errorFrom(auth.renderGoogleButton(element))).resolves.toMatchObject({ code: 'invalid-response' });
-  });
-
-  it('reports a nonce response without a nonce', async () => {
-    const auth = authWith(nonceRoute(() => Response.json({ randomness: 'r' })));
-    await expect(errorFrom(auth.renderGoogleButton(element))).resolves.toMatchObject({ code: 'invalid-response' });
-  });
-
-  it('reports a nonce response without randomness', async () => {
-    const auth = authWith(nonceRoute(() => Response.json({ nonce: 'n', maxEpoch: 5, estimatedExpiration: 1 })));
-    await expect(errorFrom(auth.renderGoogleButton(element))).resolves.toMatchObject({ code: 'invalid-response' });
+    await expect(errorFrom(api(() => new Response('ok')).post('/x', {}))).resolves.toMatchObject({
+      code: 'invalid-response',
+    });
   });
 
   it('reports a network failure', async () => {
-    const auth = authWith(nonceRoute(() => Promise.reject(new TypeError('fetch failed'))));
-    await expect(errorFrom(auth.renderGoogleButton(element))).resolves.toMatchObject({
-      code: 'network-error',
-      message: expect.stringContaining('fetch failed'),
-    });
+    await expect(
+      errorFrom(api(() => Promise.reject(new TypeError('fetch failed'))).post('/x', {})),
+    ).resolves.toMatchObject({ code: 'network-error', message: expect.stringContaining('fetch failed') });
   });
 
   it('reports a timeout', async () => {
-    const hanging = vi.fn(
-      (_url: unknown, init?: RequestInit) =>
+    const hanging = new CoreApi(
+      CORE,
+      ((_url: unknown, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init!.signal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
-        }),
+        })) as unknown as typeof fetch,
+      5,
     );
-    const auth = createOctapAuth({
-      apiBaseUrl: 'https://core.test',
-      organizationId: ORG,
-      googleClientId: 'google-client',
-      fetch: hanging as unknown as typeof fetch,
-      timeoutMs: 5,
-    });
-    await expect(errorFrom(auth.renderGoogleButton(element))).resolves.toMatchObject({ code: 'timeout' });
+    await expect(errorFrom(hanging.post('/x', {}))).resolves.toMatchObject({ code: 'timeout' });
   });
 
   it('uses the global fetch by default', async () => {
+    installBrowser();
+    installSessionStorage();
     const core = fakeCore();
     vi.stubGlobal('fetch', core.fetch);
-    const auth = createOctapAuth({
-      apiBaseUrl: 'https://core.test',
-      organizationId: ORG,
-      googleClientId: 'google-client',
-    });
-    await auth.renderGoogleButton(element);
-    expect(core.calls[0].path).toBe('/v1/identity/zklogin/nonce');
+    const browser = installBrowser();
+    const auth = createOctapAuth({ apiBaseUrl: CORE, organizationId: ORG });
+    await signIn(auth, browser);
+    await auth.signAndFinalizeVoucherUse({ digest: 'DIGEST', transactionBytes: await transactionBytes() });
+    expect(core.calls[0].path).toBe('/v1/rewards/vouchers/use/finalize');
   });
 });
 
 describe('package boundary', () => {
-  it('has no Enoki dependency and no credential option', async () => {
-    const { readFile } = await import('node:fs/promises');
+  it('has no Enoki or Google dependency and no credential option', async () => {
+    const { readFile, readdir } = await import('node:fs/promises');
     const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
       dependencies: Record<string, string>;
     };
     expect(Object.keys(pkg.dependencies)).toEqual(['@mysten/sui']);
-    const source = await readFile(new URL('../src/auth.ts', import.meta.url), 'utf8');
-    expect(source).not.toMatch(/apiKey|authorization/i);
+    for (const file of await readdir(new URL('../src/', import.meta.url))) {
+      const source = await readFile(new URL(`../src/${file}`, import.meta.url), 'utf8');
+      expect(source, file).not.toMatch(/apiKey|authorization|accounts\.google\.com|googleClientId/i);
+    }
   });
 });

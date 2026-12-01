@@ -36,7 +36,7 @@ describe('OctaPointClient', () => {
 
     expect(last()).toMatchObject({
       method: 'POST',
-      url: 'http://localhost:3000/v1/identity/verify',
+      url: 'https://api.octap.biz/v1/identity/verify',
       body: { idToken: 'google-jwt' },
       headers: { authorization: 'Bearer test-key' },
     });
@@ -49,7 +49,7 @@ describe('OctaPointClient', () => {
     expect(voucher.status).toBe('PAUSED');
     expect(last()).toMatchObject({
       method: 'PATCH',
-      url: 'http://localhost:3000/v1/rewards/vouchers/voucher-1',
+      url: 'https://api.octap.biz/v1/rewards/vouchers/voucher-1',
       body: { status: 'PAUSED', totalSupply: null },
       headers: { authorization: 'Bearer test-key', 'x-organization-id': 'org-1' },
     });
@@ -145,7 +145,7 @@ describe('OctaPointClient', () => {
       observed_at: 'now',
       stale: true,
     });
-    expect(last().url).toBe('http://localhost:3000/v1/credits/members/user-1/balance?programId=program-1');
+    expect(last().url).toBe('https://api.octap.biz/v1/credits/members/user-1/balance?programId=program-1');
 
     const withCheckpoint = new OctaPointClient({
       fetchFn: recordingFetch(() => ({ ...snapshot, asOfCheckpoint: '42' })).fetchFn,
@@ -320,18 +320,18 @@ describe('voucher refund policy SDK', () => {
     await client.getVoucherRefundPolicy({ signal, organizationId: 'org' });
     expect(last()).toMatchObject({
       method: 'GET',
-      url: 'http://localhost:3000/v1/rewards/refund-policy',
+      url: 'https://api.octap.biz/v1/rewards/refund-policy',
       headers: { 'x-organization-id': 'org' },
     });
     await client.listVoucherRefundPolicyHistory();
-    expect(last()).toMatchObject({ method: 'GET', url: 'http://localhost:3000/v1/rewards/refund-policy/history' });
+    expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/rewards/refund-policy/history' });
     await client.listVoucherRefundPolicyHistory(
       { limit: 2, beforeVersion: 7 },
       { organizationId: 'another-org', signal },
     );
     expect(last()).toMatchObject({
       method: 'GET',
-      url: 'http://localhost:3000/v1/rewards/refund-policy/history?limit=2&beforeVersion=7',
+      url: 'https://api.octap.biz/v1/rewards/refund-policy/history?limit=2&beforeVersion=7',
       headers: { 'x-organization-id': 'another-org' },
     });
   });
@@ -349,7 +349,7 @@ describe('merchant route coverage and cancellation', () => {
     for (const [call, path, method] of calls) {
       await call();
       expect(last()).toMatchObject({
-        url: `http://localhost:3000/v1/webhooks${path}`,
+        url: `https://api.octap.biz/v1/webhooks${path}`,
         method,
         headers: { authorization: 'Bearer server-key', 'x-organization-id': 'tenant' },
       });
@@ -376,12 +376,12 @@ describe('merchant route coverage and cancellation', () => {
 
     expect(calls.map(({ url, method }) => ({ url, method }))).toEqual([
       {
-        url: 'http://localhost:3000/v1/credits/transactions?limit=10&type=EARN&status=CONFIRMED&memberId=m-1',
+        url: 'https://api.octap.biz/v1/credits/transactions?limit=10&type=EARN&status=CONFIRMED&memberId=m-1',
         method: 'GET',
       },
-      { url: 'http://localhost:3000/v1/credits/transactions', method: 'GET' },
-      { url: 'http://localhost:3000/v1/credits/program', method: 'GET' },
-      { url: 'http://localhost:3000/v1/credits/members/member%2F1/reconciliation', method: 'GET' },
+      { url: 'https://api.octap.biz/v1/credits/transactions', method: 'GET' },
+      { url: 'https://api.octap.biz/v1/credits/program', method: 'GET' },
+      { url: 'https://api.octap.biz/v1/credits/members/member%2F1/reconciliation', method: 'GET' },
     ]);
     expect(calls[2].headers).toMatchObject({ 'x-organization-id': 'org' });
   });
@@ -391,7 +391,7 @@ describe('merchant route coverage and cancellation', () => {
       remaining: 10,
     });
     expect(last()).toMatchObject({
-      url: 'http://localhost:3000/v1/credits/budget',
+      url: 'https://api.octap.biz/v1/credits/budget',
       method: 'GET',
       headers: { 'x-organization-id': 'org' },
     });
@@ -404,7 +404,7 @@ describe('merchant route coverage and cancellation', () => {
       usage: null,
     });
     expect(last()).toMatchObject({
-      url: 'http://localhost:3000/v1/license',
+      url: 'https://api.octap.biz/v1/license',
       method: 'GET',
       headers: { 'x-organization-id': 'org' },
     });
@@ -414,12 +414,12 @@ describe('merchant route coverage and cancellation', () => {
     const client = new OctaPointClient({ fetchFn });
     await client.reverseTransaction({ transactionId: 'tx/path', idempotencyKey: 'same-key', reason: 'refund' });
     expect(last()).toMatchObject({
-      url: 'http://localhost:3000/v1/credits/transactions/tx%2Fpath/reverse',
+      url: 'https://api.octap.biz/v1/credits/transactions/tx%2Fpath/reverse',
       body: { idempotencyKey: 'same-key', reason: 'refund' },
     });
     await client.finalizePosRedemption({ digest: 'digest', signature: 'customer-signature' });
     expect(last()).toMatchObject({
-      url: 'http://localhost:3000/v1/credits/redeem/finalize',
+      url: 'https://api.octap.biz/v1/credits/redeem/finalize',
       body: { digest: 'digest', signature: 'customer-signature' },
     });
   });
@@ -428,7 +428,7 @@ describe('merchant route coverage and cancellation', () => {
     const { fetchFn, last } = recordingFetch(() => ({}));
     const client = new OctaPointClient({ fetchFn });
     await client.getBalance('program/1', 'member/1', { organizationId: 'org', signal });
-    expect(last().url).toBe('http://localhost:3000/v1/credits/members/member%2F1/balance?programId=program%2F1');
+    expect(last().url).toBe('https://api.octap.biz/v1/credits/members/member%2F1/balance?programId=program%2F1');
     expect((fetchFn as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1].signal).toBe(signal);
     await client.getBalance('member', { organizationId: 'org', signal });
     expect(last().headers['x-organization-id']).toBe('org');
@@ -478,7 +478,7 @@ describe('voucher batches SDK (OCT-303)', () => {
     await client.createVouchers(items);
     expect(last()).toMatchObject({
       method: 'POST',
-      url: 'http://localhost:3000/v1/rewards/voucher-batches',
+      url: 'https://api.octap.biz/v1/rewards/voucher-batches',
       body: { items },
     });
     expect(last().body).not.toHaveProperty('dryRun');
@@ -486,39 +486,39 @@ describe('voucher batches SDK (OCT-303)', () => {
     expect(last()).toMatchObject({ body: { items, dryRun: true }, headers: { 'x-organization-id': 'org' } });
 
     await client.listVoucherBatches();
-    expect(last()).toMatchObject({ method: 'GET', url: 'http://localhost:3000/v1/rewards/voucher-batches' });
+    expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/rewards/voucher-batches' });
     await client.listVoucherBatches({ includeArchived: true });
-    expect(last().url).toBe('http://localhost:3000/v1/rewards/voucher-batches?includeArchived=true');
+    expect(last().url).toBe('https://api.octap.biz/v1/rewards/voucher-batches?includeArchived=true');
 
     await client.listCampaigns();
-    expect(last()).toMatchObject({ method: 'GET', url: 'http://localhost:3000/v1/campaigns' });
+    expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/campaigns' });
     await client.listCampaigns({ live: true });
-    expect(last().url).toBe('http://localhost:3000/v1/campaigns?live=true');
+    expect(last().url).toBe('https://api.octap.biz/v1/campaigns?live=true');
     await client.getCampaign('c/1');
-    expect(last()).toMatchObject({ method: 'GET', url: 'http://localhost:3000/v1/campaigns/c%2F1' });
+    expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/campaigns/c%2F1' });
 
     await client.getVoucherBatch('b/1');
-    expect(last()).toMatchObject({ method: 'GET', url: 'http://localhost:3000/v1/rewards/voucher-batches/b%2F1' });
+    expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/rewards/voucher-batches/b%2F1' });
     await client.activateVoucherBatch('b-1');
     expect(last()).toMatchObject({
       method: 'POST',
-      url: 'http://localhost:3000/v1/rewards/voucher-batches/b-1/activate',
+      url: 'https://api.octap.biz/v1/rewards/voucher-batches/b-1/activate',
     });
     await client.createVouchers(items, { name: 'catalog.csv' });
     expect(last().body).toEqual({ items, name: 'catalog.csv' });
     await client.createVouchers(items, { campaignId: 'c-1' });
     expect(last().body).toEqual({ items, campaignId: 'c-1' });
     await client.pauseVoucherBatch('b-1');
-    expect(last()).toMatchObject({ method: 'POST', url: 'http://localhost:3000/v1/rewards/voucher-batches/b-1/pause' });
+    expect(last()).toMatchObject({ method: 'POST', url: 'https://api.octap.biz/v1/rewards/voucher-batches/b-1/pause' });
     await client.resumeVoucherBatch('b-1');
     expect(last()).toMatchObject({
       method: 'POST',
-      url: 'http://localhost:3000/v1/rewards/voucher-batches/b-1/resume',
+      url: 'https://api.octap.biz/v1/rewards/voucher-batches/b-1/resume',
     });
     await client.archiveVoucherBatch('b-1');
     expect(last()).toMatchObject({
       method: 'POST',
-      url: 'http://localhost:3000/v1/rewards/voucher-batches/b-1/archive',
+      url: 'https://api.octap.biz/v1/rewards/voucher-batches/b-1/archive',
     });
   });
 });

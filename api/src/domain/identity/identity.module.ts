@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PostgresModule } from '#infra/db/postgres.module.js';
+import { CacheModule } from '#infra/cache/cache.module.js';
 import { ApiCredentialsModule } from '#infra/auth/api-credentials.module.js';
 import { EnokiModule } from '#infra/clients/enoki/enoki.module.js';
 import { SuiTransactionBuilderModule } from '#infra/clients/sui/sui-transaction-builder.module.js';
@@ -11,7 +12,7 @@ import { ConsoleApiCredentialsService } from './console-api-credentials.service.
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
 
 @Module({
-  imports: [PostgresModule, EnokiModule, SuiTransactionBuilderModule, ApiCredentialsModule],
+  imports: [PostgresModule, CacheModule, EnokiModule, SuiTransactionBuilderModule, ApiCredentialsModule],
   providers: [
     IdentityService,
     SponsoredTransactionService,

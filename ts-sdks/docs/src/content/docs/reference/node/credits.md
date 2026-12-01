@@ -5,22 +5,22 @@ description: Node SDK methods for verifying customers, earning, balances and spe
 
 ## verifyCustomer
 
-Checks a customer's id_token. Writes nothing.
+Checks the customer token from the Browser SDK's `getIdToken()`. Writes nothing.
 
 `POST /v1/identity/verify` · Scope: `read`
 
 ```ts
-verifyCustomer(idToken: string, options?): Promise<VerifyCustomerResponse>
+verifyCustomer(token: string, options?): Promise<VerifyCustomerResponse>
 ```
 
 | Returned field | Type | Description |
 | --- | --- | --- |
-| `endUserId` | `string \| null` | `null` if this Google account has never signed in to OctaP |
+| `endUserId` | `string \| null` | `null` only if the customer's account was removed after they signed in |
 | `suiAddress` | `string` | The customer's address |
-| `memberId` | `string \| null` | Their ID in your organization. `null` until they enroll. |
+| `memberId` | `string \| null` | Their ID in your organization. Signing in enrolls them, so `null` only if the membership was removed. |
 | `active` | `boolean` | True only when reward operations will accept this member |
 
-Throws `OctaApiError` with status 401 for an invalid or expired token.
+Throws `OctaApiError` with status 401 for an invalid or expired token, or one issued for another organization.
 
 ## earnPoints
 

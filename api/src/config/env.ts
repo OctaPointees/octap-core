@@ -70,6 +70,15 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   // HTTP-process feature secrets
   { name: 'ENOKI_API_KEY', kind: text, readBy: API, optionalFeature: 'zkLogin and sponsored transactions' },
   { name: 'CONSOLE_GOOGLE_CLIENT_ID', kind: text, readBy: API, optionalFeature: 'console Google sign-in' },
+  // Customer sign-in (OCT-394): the Google client registered in OctaP's Enoki app (the console's,
+  // set separately so it can stay fixed), and the key that signs org-bound customer tokens.
+  { name: 'CUSTOMER_GOOGLE_CLIENT_ID', kind: text, readBy: API, optionalFeature: 'customer sign-in' },
+  {
+    name: 'CUSTOMER_TOKEN_SIGNING_KEY',
+    kind: { type: 'base64Key32' },
+    readBy: API,
+    optionalFeature: 'customer sign-in',
+  },
   {
     name: 'ORGANIZATION_IDENTITY_ENCRYPTION_KEY',
     kind: { type: 'base64Key32' },

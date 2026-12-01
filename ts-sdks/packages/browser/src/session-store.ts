@@ -9,7 +9,8 @@ export interface OctapUser {
 
 export interface StoredSession {
   user: OctapUser;
-  idToken: string;
+  /** The customer token Core signed for this organization, for the merchant's backend. */
+  token: string;
   signer: SignerState;
 }
 
@@ -40,7 +41,7 @@ function isStoredSession(value: unknown): value is StoredSession {
     typeof session?.user?.endUserId === 'string' &&
     typeof session.user.memberId === 'string' &&
     typeof session.user.suiAddress === 'string' &&
-    typeof session.idToken === 'string' &&
+    typeof session.token === 'string' &&
     typeof session.signer?.secretKey === 'string' &&
     typeof session.signer.maxEpoch === 'number' &&
     typeof session.signer.expiresAt === 'number' &&
@@ -85,10 +86,9 @@ function browserStore(storage: Storage, key: string): SessionStore {
   };
 }
 
-/** A session belongs to one configuration: another API or Google client must not restore it. */
+/** A session belongs to one configuration: another API or organization must not restore it. */
 export interface SessionScope {
   apiBaseUrl: string;
-  googleClientId: string;
   organizationId: string;
 }
 
@@ -100,6 +100,6 @@ export function createSessionStore(persistence: Persistence, scope: SessionScope
   } catch {
     storage = undefined;
   }
-  const key = `octap.auth.${JSON.stringify([scope.apiBaseUrl, scope.googleClientId, scope.organizationId])}`;
+  const key = `octap.auth.${JSON.stringify([scope.apiBaseUrl, scope.organizationId])}`;
   return storage ? browserStore(storage, key) : memoryStore();
 }

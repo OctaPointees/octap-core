@@ -54,6 +54,9 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** OctaP's API. Set `baseUrl` only to reach another Core, such as one running locally. */
+export const DEFAULT_BASE_URL = 'https://api.octap.biz';
+
 export interface OctaPointClientOptions {
   baseUrl?: string;
   transport?: Transport;
@@ -75,7 +78,7 @@ export class OctaPointClient {
     if (!resolvedBaseUrl && options.transport && options.transport.kind === 'rest') {
       resolvedBaseUrl = options.transport.baseUrl;
     }
-    this.baseUrl = (resolvedBaseUrl ?? 'http://localhost:3000').replace(/\/+$/, '');
+    this.baseUrl = (resolvedBaseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.apiKey = options.credentials?.apiKey;
     this.defaultOrganizationId = options.organizationId;
 
@@ -166,12 +169,12 @@ export class OctaPointClient {
   // ==========================================
 
   /**
-   * Checks the id_token your frontend got from the browser SDK's `getIdToken()`, like Firebase Admin
-   * `verifyIdToken`. Writes nothing. `memberId` is null until the customer enrolls in your
-   * organization, and `endUserId` is null if they have never signed in to OctaP.
+   * Checks the customer token your frontend got from the browser SDK's `getIdToken()`, like Firebase
+   * Admin `verifyIdToken`. Writes nothing. Core refuses (401) a token that expired or was issued for
+   * another organization than your API key's. `active` is whether reward operations accept the member.
    */
-  async verifyCustomer(idToken: string, options?: RequestOptions): Promise<VerifyCustomerResponse> {
-    return this.request<VerifyCustomerResponse>('/v1/identity/verify', 'POST', { idToken }, options);
+  async verifyCustomer(token: string, options?: RequestOptions): Promise<VerifyCustomerResponse> {
+    return this.request<VerifyCustomerResponse>('/v1/identity/verify', 'POST', { idToken: token }, options);
   }
 
   // ==========================================

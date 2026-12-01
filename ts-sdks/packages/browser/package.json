@@ -1,6 +1,6 @@
 {
   "name": "@octap/browser-sdk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Firebase-style customer sign-in and transaction signing for OctaP loyalty programs.",
   "license": "MIT",
   "type": "module",
@@ -14,6 +14,7 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -24,6 +25,7 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ]
 }

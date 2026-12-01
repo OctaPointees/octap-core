@@ -74,9 +74,9 @@ variable "api_feature_secrets" {
   validation {
     condition = alltrue([
       for s in var.api_feature_secrets :
-      contains(["ENOKI_API_KEY", "MCP_OAUTH_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "SEPAY_WEBHOOK_SECRET"], s)
+      contains(["CUSTOMER_TOKEN_SIGNING_KEY", "ENOKI_API_KEY", "MCP_OAUTH_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "SEPAY_WEBHOOK_SECRET"], s)
     ])
-    error_message = "Each entry must be one of the API's feature secrets: ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, SEPAY_WEBHOOK_SECRET."
+    error_message = "Each entry must be one of the API's feature secrets: CUSTOMER_TOKEN_SIGNING_KEY, ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, SEPAY_WEBHOOK_SECRET."
   }
 }
 

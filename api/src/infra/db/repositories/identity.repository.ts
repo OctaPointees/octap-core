@@ -31,6 +31,24 @@ export class IdentityRepository {
     return created;
   }
 
+  async findEndUserById(endUserId: string) {
+    return this.db.query.endUsers.findFirst({ where: eq(endUsers.id, endUserId) });
+  }
+
+  /** What the hosted sign-in needs to know about an organization (OCT-394). */
+  async findSignInOrganization(organizationId: string) {
+    const [row] = await this.db
+      .select({
+        name: organizations.name,
+        logoUrl: organizations.logoUrl,
+        status: organizations.status,
+        signInOrigins: organizations.signInOrigins,
+      })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    return row;
+  }
+
   async findOrganizationStatus(organizationId: string) {
     const [row] = await this.db
       .select({ status: organizations.status })
