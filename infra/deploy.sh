@@ -8,6 +8,8 @@
 #      back to its last version, and this fails.
 #   3. Writes the tag to the deployed-tag parameter, so a later `terraform apply` keeps it.
 #
+# It refuses while staging is stopped (`/<name>/power-state`, OCT-355).
+#
 # Usage: IMAGE_TAG=<tag> infra/deploy.sh   (needs aws and jq; AWS_REGION set)
 set -euo pipefail
 
@@ -39,6 +41,25 @@ register_with_image() {
   aws ecs register-task-definition --cli-input-json "file://$work/next.json" \
     --query 'taskDefinition.taskDefinitionArn' --output text
 }
+
+# --- 0. Staging must be running (OCT-355)
+
+# Stopped, the database is down: migrations can't run and the services have no tasks to roll. Refuse,
+# and deploy again (re-run this job) after starting staging.
+# Only a missing parameter (power.tf not applied yet) means running. Any other error stops the deploy,
+# so a denied or failed read never passes for running.
+if ! power=$(aws ssm get-parameter --name "/$NAME/power-state" --query Parameter.Value --output text 2>"$work/power.err"); then
+  if grep -q ParameterNotFound "$work/power.err"; then
+    power=running
+  else
+    log "could not read /$NAME/power-state, so nothing was deployed: $(cat "$work/power.err")"
+    exit 1
+  fi
+fi
+if [ "$power" = "stopped" ]; then
+  log "staging is stopped: nothing was deployed. Start it (infra/README.md), then re-run this deploy."
+  exit 1
+fi
 
 # --- 1. Migrations
 

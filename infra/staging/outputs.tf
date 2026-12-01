@@ -70,3 +70,8 @@ output "db_tunnel_command" {
     "--parameters host=${aws_db_instance.postgres.address},portNumber=5432,localPortNumber=15432",
   ]) : null
 }
+
+output "power_function" {
+  description = "Starts, stops and reports on staging (infra/README.md, OCT-355)."
+  value       = aws_lambda_function.power.function_name
+}

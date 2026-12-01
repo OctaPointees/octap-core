@@ -153,7 +153,7 @@ resource "aws_ecs_service" "mcp" {
   name                              = "mcp"
   cluster                           = aws_ecs_cluster.core.id
   task_definition                   = aws_ecs_task_definition.mcp.arn
-  desired_count                     = 1
+  desired_count                     = local.service_counts["mcp"]
   launch_type                       = "FARGATE"
   health_check_grace_period_seconds = 30
 
@@ -175,4 +175,9 @@ resource "aws_ecs_service" "mcp" {
   }
 
   depends_on = [aws_lb_listener_rule.mcp]
+
+  # Staging's power switch (power.tf) sets the count; an apply must not undo a stop.
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }
