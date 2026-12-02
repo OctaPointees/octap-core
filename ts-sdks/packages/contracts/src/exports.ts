@@ -37,3 +37,60 @@ export interface ExportLink {
   /** Rows the file holds, counted when the link was made. */
   rows: number;
 }
+
+/**
+ * A file over the streaming limit (100,000 rows) is refused with a 400 whose `error` is this code; send
+ * the same request as a background export job instead (`POST …/export-jobs`, OCT-402).
+ */
+export const EXPORT_TOO_LARGE = 'EXPORT_TOO_LARGE';
+/** The most rows a background export job may hold. */
+export const EXPORT_JOB_MAX_ROWS = 2_000_000;
+/** How long a finished job's file is kept, in hours; afterwards the job is `EXPIRED`. */
+export const EXPORT_JOB_RETENTION_HOURS = 24;
+
+/**
+ * `QUEUED` until a worker picks it up, `RUNNING` while it writes the file, then `READY` (download it
+ * until `expiresAt`), `FAILED` (`error` says why; nothing is kept) or `EXPIRED` (the file is gone).
+ */
+export type ExportJobStatus = 'QUEUED' | 'RUNNING' | 'READY' | 'FAILED' | 'EXPIRED';
+
+/** `POST /v1/console/organizations/{organizationId}/export-jobs`: the same body as an export link. */
+export type ExportJobInput = ExportLinkInput;
+
+/** A background export (OCT-402): a file over the streaming limit, kept for a day once written. */
+export interface ExportJob {
+  id: string;
+  dataset: ExportDataset;
+  /** The filters it was asked with, checked: `from` and `to` filled in. */
+  filters: Record<string, string>;
+  status: ExportJobStatus;
+  /** Rows counted when it was asked for; the exact count once `READY`. */
+  rows: number;
+  /** Bytes, once `READY`. */
+  sizeBytes: number | null;
+  /** SHA-256 of the file, hex, once `READY`. */
+  sha256: string | null;
+  /** The download file name, e.g. `octap-transactions-2026-12-02.csv`. */
+  filename: string;
+  /** Why it failed, when `FAILED`. */
+  error: string | null;
+  requestedBy: { id: string; name: string | null } | null;
+  createdAt: string;
+  finishedAt: string | null;
+  /** When the file is deleted, once `READY`. */
+  expiresAt: string | null;
+}
+
+export interface ExportJobPage {
+  items: ExportJob[];
+}
+
+/**
+ * A one-time link to a `READY` job's file, for 5 minutes, for the MCP assistant: opening it checks the
+ * user's access again and redirects to the file. Never a storage URL.
+ */
+export interface ExportJobLink {
+  jobId: string;
+  url: string;
+  expiresAt: string;
+}

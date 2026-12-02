@@ -9,7 +9,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
-import type { ExportDataset, ExportLink } from '@octap/contracts';
+import { EXPORT_TOO_LARGE, type ExportDataset, type ExportLink } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
@@ -102,6 +102,40 @@ const DATASETS: Record<ExportDataset, { ownerOnly: boolean; keys: string[]; head
 
 export const EXPORT_DATASETS = Object.keys(DATASETS) as ExportDataset[];
 
+/** Datasets only an Owner may export: members' personal data and the audit log. */
+export const OWNER_ONLY_DATASETS = EXPORT_DATASETS.filter((dataset) => DATASETS[dataset].ownerOnly);
+
+type AccessTx = Parameters<Parameters<ConsoleOrganizationsRepository['withAccess']>[3]>[0];
+
+/**
+ * An export plan back from what a job stored: the checked filters (`from`/`to` included), so the
+ * worker writes the file that was asked for, as it was counted.
+ */
+export function planOf(job: {
+  organizationId: string;
+  dataset: string;
+  filters: Record<string, string>;
+  timeZone: string;
+  rowCount: number;
+  filename: string;
+}): ExportPlan {
+  const dataset = job.dataset as ExportDataset;
+  const now = new Date();
+  const range = {
+    from: job.filters.from ? new Date(job.filters.from) : new Date(now.getTime() - 30 * DAY_MS),
+    to: job.filters.to ? new Date(job.filters.to) : now,
+  };
+  return {
+    organizationId: job.organizationId,
+    dataset,
+    range,
+    filters: job.filters,
+    timeZone: job.timeZone,
+    rows: job.rowCount,
+    filename: job.filename,
+  };
+}
+
 /** Everything a file needs, checked: who asked, what, with which filters, and how many rows. */
 export interface ExportPlan {
   organizationId: string;
@@ -141,20 +175,37 @@ export class ExportsService {
     organizationId: string,
     file: string,
     input: Record<string, unknown>,
-    options: { record?: boolean; actor?: AuditActor } = {},
+    options: {
+      record?: boolean;
+      actor?: AuditActor;
+      /** The most rows allowed: `MAX_ROWS` to stream; a background job allows more. */
+      maxRows?: number;
+      /** Runs in the same transaction, after the checks and the audit row (e.g. to queue a job). */
+      andThen?: (tx: AccessTx, plan: ExportPlan) => Promise<void>;
+    } = {},
   ): Promise<ExportPlan> {
     const dataset = datasetOf(file);
     const { range, filters } = parseFilters(dataset, input);
     const spec = DATASETS[dataset];
-    const run = async (tx: Parameters<Parameters<ConsoleOrganizationsRepository['withAccess']>[3]>[0]) => {
+    const maxRows = options.maxRows ?? MAX_ROWS;
+    const filename = `octap-${dataset}-${new Date().toISOString().slice(0, 10)}.csv`;
+    const run = async (tx: AccessTx) => {
       const rows = await this.count(organizationId, dataset, range, filters);
-      if (rows > MAX_ROWS)
+      if (rows > maxRows)
         throw new BadRequestException(
-          `This export has ${rows} rows; the limit is ${MAX_ROWS}. Narrow the dates or filters.`,
+          maxRows === MAX_ROWS
+            ? {
+                message: `This export has ${rows} rows; the limit is ${MAX_ROWS}. Narrow the dates or filters, or run it in the background.`,
+                error: EXPORT_TOO_LARGE,
+                statusCode: 400,
+              }
+            : `This export has ${rows} rows; the limit is ${maxRows}. Narrow the dates or filters.`,
         );
       const timeZone = await this.exports.timeZoneOf(tx, organizationId);
       if (options.record !== false)
         await this.exports.recordExport(tx, organizationId, dataset, { ...filters, rows }, options.actor);
+      if (options.andThen)
+        await options.andThen(tx, { organizationId, dataset, range, filters, rows, timeZone, filename });
       return { rows, timeZone };
     };
     let checked: { rows: number; timeZone: string };
@@ -169,15 +220,7 @@ export class ExportsService {
         );
       throw error;
     }
-    const stamp = new Date().toISOString().slice(0, 10);
-    return {
-      organizationId,
-      dataset,
-      range,
-      filters,
-      ...checked,
-      filename: `octap-${dataset}-${stamp}.csv`,
-    };
+    return { organizationId, dataset, range, filters, ...checked, filename };
   }
 
   /** The file, line by line: the byte order mark and the header, then the rows in a fixed order. */

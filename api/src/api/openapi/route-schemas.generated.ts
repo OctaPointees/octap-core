@@ -1437,6 +1437,177 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "sealedManifest"
     ]
   },
+  "ConsoleExportJobsController_createExportJobLink_Response": {
+    "description": "A one-time link to a `READY` job's file, for 5 minutes, for the MCP assistant: opening it checks the\nuser's access again and redirects to the file. Never a storage URL.",
+    "type": "object",
+    "properties": {
+      "jobId": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiresAt",
+      "jobId",
+      "url"
+    ]
+  },
+  "ConsoleExportJobsController_getExportJob_Response": {
+    "$ref": "#/components/schemas/ExportJob",
+    "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written."
+  },
+  "ConsoleExportJobsController_listExportJobs_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ExportJob"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleExportJobsController_startExportJob_Body": {
+    "type": "object",
+    "properties": {
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "dataset"
+    ]
+  },
+  "ConsoleExportJobsController_startExportJob_Response": {
+    "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "filters": {
+        "$ref": "#/components/schemas/Record_string_string",
+        "description": "The filters it was asked with, checked: `from` and `to` filled in."
+      },
+      "status": {
+        "$ref": "#/components/schemas/ExportJobStatus"
+      },
+      "rows": {
+        "description": "Rows counted when it was asked for; the exact count once `READY`.",
+        "type": "number"
+      },
+      "sizeBytes": {
+        "description": "Bytes, once `READY`.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sha256": {
+        "description": "SHA-256 of the file, hex, once `READY`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "filename": {
+        "description": "The download file name, e.g. `octap-transactions-2026-12-02.csv`.",
+        "type": "string"
+      },
+      "error": {
+        "description": "Why it failed, when `FAILED`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "requestedBy": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "finishedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "expiresAt": {
+        "description": "When the file is deleted, once `READY`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "createdAt",
+      "dataset",
+      "error",
+      "expiresAt",
+      "filename",
+      "filters",
+      "finishedAt",
+      "id",
+      "requestedBy",
+      "rows",
+      "sha256",
+      "sizeBytes",
+      "status"
+    ]
+  },
   "ConsoleExportsController_createExportLink_Body": {
     "type": "object",
     "properties": {
@@ -5050,6 +5221,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "program-report",
       "transactions",
       "vouchers"
+    ],
+    "type": "string"
+  },
+  "ExportJobStatus": {
+    "description": "`QUEUED` until a worker picks it up, `RUNNING` while it writes the file, then `READY` (download it\nuntil `expiresAt`), `FAILED` (`error` says why; nothing is kept) or `EXPIRED` (the file is gone).",
+    "enum": [
+      "EXPIRED",
+      "FAILED",
+      "QUEUED",
+      "READY",
+      "RUNNING"
     ],
     "type": "string"
   },
@@ -8745,6 +8927,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "Record_string_string": {
+    "type": "object"
+  },
   "Record_string_unknown": {
     "type": "object"
   },
@@ -10728,6 +10913,110 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "count",
       "sha256"
+    ]
+  },
+  "ExportJob": {
+    "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "dataset": {
+        "$ref": "#/components/schemas/ExportDataset"
+      },
+      "filters": {
+        "$ref": "#/components/schemas/Record_string_string",
+        "description": "The filters it was asked with, checked: `from` and `to` filled in."
+      },
+      "status": {
+        "$ref": "#/components/schemas/ExportJobStatus"
+      },
+      "rows": {
+        "description": "Rows counted when it was asked for; the exact count once `READY`.",
+        "type": "number"
+      },
+      "sizeBytes": {
+        "description": "Bytes, once `READY`.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "sha256": {
+        "description": "SHA-256 of the file, hex, once `READY`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "filename": {
+        "description": "The download file name, e.g. `octap-transactions-2026-12-02.csv`.",
+        "type": "string"
+      },
+      "error": {
+        "description": "Why it failed, when `FAILED`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "requestedBy": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "finishedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "expiresAt": {
+        "description": "When the file is deleted, once `READY`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "createdAt",
+      "dataset",
+      "error",
+      "expiresAt",
+      "filename",
+      "filters",
+      "finishedAt",
+      "id",
+      "requestedBy",
+      "rows",
+      "sha256",
+      "sizeBytes",
+      "status"
     ]
   },
   "ChangeRequestCommand": {

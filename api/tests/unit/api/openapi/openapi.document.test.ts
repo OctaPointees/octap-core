@@ -145,9 +145,27 @@ describe('OpenAPI request and response schemas', () => {
     'ConsoleExportsController_downloadExport',
     'PublicExportsController_downloadLinkedExport',
   ]);
+  /** Handlers that redirect to a short-lived file URL (`@FileRedirect`): a 302, no body. */
+  const REDIRECTS = new Set([
+    'ConsoleExportJobsController_downloadExportJob',
+    'PublicExportJobsController_downloadLinkedExportJob',
+  ]);
+
+  it('describes a file redirect as a 302 with a Location header, and no success body', () => {
+    const redirects = operations().filter(({ operation }) => REDIRECTS.has(operation.operationId!));
+    expect(redirects).toHaveLength(REDIRECTS.size);
+    for (const { operation: op } of redirects) {
+      expect(
+        Object.keys(op.responses).filter((status) => /^2\d\d$/.test(status)),
+        op.operationId,
+      ).toEqual([]);
+      expect(op.responses['302'], op.operationId).toMatchObject({ headers: { Location: expect.anything() } });
+    }
+  });
 
   it('gives every operation a success response schema: JSON, text/event-stream for a stream, text/csv for a file', () => {
     for (const { operation: op } of operations()) {
+      if (REDIRECTS.has(op.operationId!)) continue;
       const success = Object.entries(op.responses).find(([status]) => /^2\d\d$/.test(status));
       expect(success, op.operationId).toBeDefined();
       const content = (success![1] as { content?: Record<string, unknown> }).content;

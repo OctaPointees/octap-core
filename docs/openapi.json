@@ -9458,6 +9458,336 @@
         "description": "**Auth:** none (public), rate limited per client IP."
       }
     },
+    "/v1/console/organizations/{organizationId}/export-jobs": {
+      "post": {
+        "operationId": "ConsoleExportJobsController_startExportJob",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportJobsController_startExportJob_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleExportJobsController_startExportJob_Body"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "ConsoleExportJobsController_listExportJobs",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportJobsController_listExportJobs_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/export-jobs/{jobId}": {
+      "get": {
+        "operationId": "ConsoleExportJobsController_getExportJob",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportJobsController_getExportJob_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/export-jobs/{jobId}/download": {
+      "get": {
+        "operationId": "ConsoleExportJobsController_downloadExportJob",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the file for about a minute. Access is checked again first (members and the audit log need an Owner); a job not ready yet is a 409, an expired one a 410.",
+            "headers": {
+              "Location": {
+                "description": "The file, for about a minute.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/export-jobs/{jobId}/link": {
+      "post": {
+        "operationId": "ConsoleExportJobsController_createExportJobLink",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportJobsController_createExportJobLink_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/export-jobs/{token}": {
+      "get": {
+        "operationId": "PublicExportJobsController_downloadLinkedExportJob",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the file for about a minute. Access is checked again first (members and the audit log need an Owner); a job not ready yet is a 409, an expired one a 410. The link works once; a used or expired one is a 410.",
+            "headers": {
+              "Location": {
+                "description": "The file, for about a minute.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public Export Jobs"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
     "/v1/credits/earn": {
       "post": {
         "operationId": "CreditsController_earn",
@@ -12586,6 +12916,9 @@
       "name": "Console Evidence"
     },
     {
+      "name": "Console Export Jobs"
+    },
+    {
       "name": "Console Exports"
     },
     {
@@ -12698,6 +13031,9 @@
     },
     {
       "name": "Platform Payment Transfers"
+    },
+    {
+      "name": "Public Export Jobs"
     },
     {
       "name": "Public Exports"
@@ -14167,6 +14503,177 @@
           "recomputedManifest",
           "seal",
           "sealedManifest"
+        ]
+      },
+      "ConsoleExportJobsController_createExportJobLink_Response": {
+        "description": "A one-time link to a `READY` job's file, for 5 minutes, for the MCP assistant: opening it checks the\nuser's access again and redirects to the file. Never a storage URL.",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "jobId",
+          "url"
+        ]
+      },
+      "ConsoleExportJobsController_getExportJob_Response": {
+        "$ref": "#/components/schemas/ExportJob",
+        "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written."
+      },
+      "ConsoleExportJobsController_listExportJobs_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportJob"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConsoleExportJobsController_startExportJob_Body": {
+        "type": "object",
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/ExportDataset"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset"
+        ]
+      },
+      "ConsoleExportJobsController_startExportJob_Response": {
+        "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/ExportDataset"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Record_string_string",
+            "description": "The filters it was asked with, checked: `from` and `to` filled in."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportJobStatus"
+          },
+          "rows": {
+            "description": "Rows counted when it was asked for; the exact count once `READY`.",
+            "type": "number"
+          },
+          "sizeBytes": {
+            "description": "Bytes, once `READY`.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "sha256": {
+            "description": "SHA-256 of the file, hex, once `READY`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filename": {
+            "description": "The download file name, e.g. `octap-transactions-2026-12-02.csv`.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed, when `FAILED`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresAt": {
+            "description": "When the file is deleted, once `READY`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "dataset",
+          "error",
+          "expiresAt",
+          "filename",
+          "filters",
+          "finishedAt",
+          "id",
+          "requestedBy",
+          "rows",
+          "sha256",
+          "sizeBytes",
+          "status"
         ]
       },
       "ConsoleExportsController_createExportLink_Body": {
@@ -17782,6 +18289,17 @@
           "program-report",
           "transactions",
           "vouchers"
+        ],
+        "type": "string"
+      },
+      "ExportJobStatus": {
+        "description": "`QUEUED` until a worker picks it up, `RUNNING` while it writes the file, then `READY` (download it\nuntil `expiresAt`), `FAILED` (`error` says why; nothing is kept) or `EXPIRED` (the file is gone).",
+        "enum": [
+          "EXPIRED",
+          "FAILED",
+          "QUEUED",
+          "READY",
+          "RUNNING"
         ],
         "type": "string"
       },
@@ -21477,6 +21995,9 @@
         ],
         "type": "string"
       },
+      "Record_string_string": {
+        "type": "object"
+      },
       "Record_string_unknown": {
         "type": "object"
       },
@@ -23460,6 +23981,110 @@
         "required": [
           "count",
           "sha256"
+        ]
+      },
+      "ExportJob": {
+        "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/ExportDataset"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Record_string_string",
+            "description": "The filters it was asked with, checked: `from` and `to` filled in."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportJobStatus"
+          },
+          "rows": {
+            "description": "Rows counted when it was asked for; the exact count once `READY`.",
+            "type": "number"
+          },
+          "sizeBytes": {
+            "description": "Bytes, once `READY`.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "sha256": {
+            "description": "SHA-256 of the file, hex, once `READY`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filename": {
+            "description": "The download file name, e.g. `octap-transactions-2026-12-02.csv`.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed, when `FAILED`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresAt": {
+            "description": "When the file is deleted, once `READY`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "dataset",
+          "error",
+          "expiresAt",
+          "filename",
+          "filters",
+          "finishedAt",
+          "id",
+          "requestedBy",
+          "rows",
+          "sha256",
+          "sizeBytes",
+          "status"
         ]
       },
       "ChangeRequestCommand": {

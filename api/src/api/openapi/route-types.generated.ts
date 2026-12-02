@@ -18,6 +18,7 @@ import type { ConsoleRewardsController } from '../rest/console-rewards.controlle
 import type { ConsoleVoucherBatchesController } from '../rest/console-voucher-batches.controller.js';
 import type { ConsoleWebhooksController } from '../rest/console-webhooks.controller.js';
 import type { CreditsController } from '../rest/credits.controller.js';
+import type { ConsoleExportJobsController } from '../rest/export-jobs.controller.js';
 import type { HealthController, PlatformHealthController } from '../rest/health.controller.js';
 import type { CustomerVerificationController, IdentityController } from '../rest/identity.controller.js';
 import type { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from '../rest/issuance-budget.controller.js';
@@ -196,6 +197,11 @@ export type CreditsController_getBalance_Response = Awaited<ReturnType<CreditsCo
 export type CreditsController_getBalance_Query = { "programId"?: Parameters<CreditsController['getBalance']>[2] };
 export type CreditsController_getTransactions_Response = Awaited<ReturnType<CreditsController['getTransactions']>>;
 export type CreditsController_getTransactions_Query = { "limit"?: Parameters<CreditsController['getTransactions']>[2]; "cursor"?: Parameters<CreditsController['getTransactions']>[3]; "from"?: Parameters<CreditsController['getTransactions']>[4]; "to"?: Parameters<CreditsController['getTransactions']>[5] };
+export type ConsoleExportJobsController_startExportJob_Response = Awaited<ReturnType<ConsoleExportJobsController['startExportJob']>>;
+export type ConsoleExportJobsController_startExportJob_Body = Parameters<ConsoleExportJobsController['startExportJob']>[2];
+export type ConsoleExportJobsController_listExportJobs_Response = Awaited<ReturnType<ConsoleExportJobsController['listExportJobs']>>;
+export type ConsoleExportJobsController_getExportJob_Response = Awaited<ReturnType<ConsoleExportJobsController['getExportJob']>>;
+export type ConsoleExportJobsController_createExportJobLink_Response = Awaited<ReturnType<ConsoleExportJobsController['createExportJobLink']>>;
 export type HealthController_check_Response = Awaited<ReturnType<HealthController['check']>>;
 export type PlatformHealthController_report_Response = Awaited<ReturnType<PlatformHealthController['report']>>;
 export type IdentityController_page_Response = Awaited<ReturnType<IdentityController['page']>>;

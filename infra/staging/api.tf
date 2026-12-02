@@ -159,6 +159,8 @@ resource "aws_ecs_task_definition" "api" {
   cpu                      = 256
   memory                   = 512
   execution_role_arn       = aws_iam_role.task_execution.arn
+  # Its AWS credential: read access to the exports bucket only (exports.tf).
+  task_role_arn = aws_iam_role.api.arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -187,6 +189,9 @@ resource "aws_ecs_task_definition" "api" {
       { name = "MCP_OAUTH_ISSUER_URL", value = "https://${local.api_domain}" },
       # CSV export download links point here (POST .../exports).
       { name = "PUBLIC_API_URL", value = "https://${local.api_domain}" },
+      # Background exports (OCT-402): the API signs 60-second download URLs for the worker's files.
+      { name = "EXPORTS_BUCKET", value = aws_s3_bucket.exports.bucket },
+      { name = "AWS_REGION", value = var.region },
       # The MCP server the dashboard assistant's model calls (mcp.tf).
       { name = "OCTAP_MCP_PUBLIC_URL", value = local.mcp_public_url },
       ],
