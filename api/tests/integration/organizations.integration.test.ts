@@ -247,7 +247,9 @@ describe('organization management and program set-up through change requests', (
       .get('/v1/platform/organizations/00000000-0000-4000-8000-000000000000')
       .set('Authorization', auth())
       .expect(404);
-    await ctx.http().get('/v1/organizations/resolve/BAD').expect(400);
+    // Normalized first (OCT-367): an uppercase slug is looked up, an impossible one refused.
+    await ctx.http().get('/v1/organizations/resolve/BAD').expect(404);
+    await ctx.http().get('/v1/organizations/resolve/a--b').expect(400);
   });
   it('keeps one set-up request open, queues one command on approval, and refuses a second set-up', async () => {
     const request = await propose().expect(201);

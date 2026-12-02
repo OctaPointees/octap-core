@@ -3,6 +3,7 @@ import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import { ConsoleAccessGuard, McpWritable, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type {
+  ChangeOrganizationSlugBodyDto,
   ConsoleInvitationBodyDto,
   ConsoleStaffAccessBodyDto,
   OrganizationApplicationBodyDto,
@@ -40,6 +41,19 @@ export class ConsoleOrganizationsController {
     @Body() body: OrganizationProfileBodyDto,
   ) {
     return this.organizations.profile(request.consoleIdentity.user.id, orgId, body);
+  }
+  /**
+   * Owner only: changes the slug at once, with no review (OCT-367). The old slug redirects to the new
+   * one for 90 days. Not open to MCP: an address change is the Owner's own decision.
+   */
+  @Put('organizations/:organizationId/slug')
+  @Header('Cache-Control', 'no-store')
+  changeSlug(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: ChangeOrganizationSlugBodyDto,
+  ) {
+    return this.organizations.changeSlug(request.consoleIdentity.user.id, orgId, body);
   }
   @Patch('organizations/:organizationId/settings')
   @McpWritable({ type: 'organization', param: 'organizationId' })

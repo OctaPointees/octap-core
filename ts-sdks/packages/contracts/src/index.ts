@@ -10,6 +10,7 @@ export * from './console.js';
 export * from './members.js';
 export * from './governance.js';
 export * from './organizations.js';
+export * from './organization-slugs.js';
 export * from './mcp-auth.js';
 export * from './mcp-tool-calls.js';
 export * from './assistant.js';

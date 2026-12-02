@@ -236,7 +236,7 @@ describe('console onboarding and protected portal operations', () => {
       {},
       { name: 'a', slug: 'valid-slug' },
       { name: 'Business', slug: 'admin' },
-      { name: 'Business', slug: 'BAD' },
+      { name: 'Business', slug: 'my--shop' },
       { name: 'Business', slug: 'valid-slug', legalName: 12 },
     ]) {
       await ctx

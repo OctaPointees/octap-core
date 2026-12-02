@@ -2453,6 +2453,63 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "unread"
     ]
   },
+  "ConsoleOrganizationSlugsController_checkSlug_Query": {
+    "type": "object",
+    "properties": {
+      "slug": {
+        "description": "The slug to check; normalized first.",
+        "type": "string"
+      },
+      "name": {
+        "description": "A business name to suggest slugs from.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleOrganizationSlugsController_checkSlug_Response": {
+    "type": "object",
+    "properties": {
+      "slug": {
+        "description": "The normalized slug checked, or `null` when only `name` was given.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "available": {
+        "type": "boolean"
+      },
+      "reason": {
+        "description": "Why it isn't available, or `null` when it is (or nothing was checked).",
+        "anyOf": [
+          {
+            "enum": [
+              "INVALID",
+              "RESERVED",
+              "TAKEN"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "suggestions": {
+        "description": "Up to 3 available slugs from `name`, best first. Empty without `name`.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "available",
+      "reason",
+      "slug",
+      "suggestions"
+    ]
+  },
   "ConsoleOrganizationsController_accept_Response": {
     "type": "object",
     "properties": {
@@ -2618,6 +2675,38 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "id"
+    ]
+  },
+  "ConsoleOrganizationsController_changeSlug_Body": {
+    "type": "object",
+    "properties": {
+      "slug": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "slug"
+    ]
+  },
+  "ConsoleOrganizationsController_changeSlug_Response": {
+    "type": "object",
+    "properties": {
+      "slug": {
+        "description": "The new, normalized slug.",
+        "type": "string"
+      },
+      "previousSlug": {
+        "description": "The old slug, which redirects to the new one until `redirectUntil`.",
+        "type": "string"
+      },
+      "redirectUntil": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "previousSlug",
+      "redirectUntil",
+      "slug"
     ]
   },
   "ConsoleOrganizationsController_invitations_Response": {
@@ -5888,6 +5977,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "string"
   },
   "OrganizationResolutionController_resolve_Response": {
+    "description": "`GET /v1/organizations/resolve/:slug`. A slug an organization was renamed away from in the last\n`SLUG_REDIRECT_DAYS` days resolves too, with `redirectTo`: its current slug.",
     "type": "object",
     "properties": {
       "organizationId": {
@@ -5897,6 +5987,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "slug": {
+        "description": "The organization's current slug.",
+        "type": "string"
+      },
+      "redirectTo": {
+        "description": "Set when the slug asked for is an old one: send the visitor here.",
         "type": "string"
       }
     },

@@ -161,14 +161,6 @@ export class OrganizationsRepository {
         .limit(25);
     });
   }
-  async resolve(slug: string) {
-    const [org] = await this.db
-      .select({ organizationId: organizations.id, name: organizations.name, slug: organizations.slug })
-      .from(organizations)
-      .where(and(eq(organizations.slug, slug), eq(organizations.status, 'ACTIVE')));
-    if (!org) throw new ConsoleNotFoundError('Active organization not found');
-    return org;
-  }
   /**
    * Settles an organization worker command and records the event that tells the Owner how their
    * approved request ended, in one transaction, so the status and the event never disagree. The

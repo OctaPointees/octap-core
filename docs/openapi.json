@@ -2207,6 +2207,66 @@
         "description": "**Auth:** none (public)."
       }
     },
+    "/v1/console/organization-slugs/check": {
+      "get": {
+        "operationId": "ConsoleOrganizationSlugsController_checkSlug",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": false,
+            "description": "The slug to check; normalized first.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "A business name to suggest slugs from.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOrganizationSlugsController_checkSlug_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Organization Slugs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
     "/v1/console/organizations/{organizationId}/budget": {
       "get": {
         "operationId": "ConsoleIssuanceBudgetController_read",
@@ -11935,6 +11995,66 @@
         }
       }
     },
+    "/v1/console/organizations/{organizationId}/slug": {
+      "put": {
+        "operationId": "ConsoleOrganizationsController_changeSlug",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOrganizationsController_changeSlug_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Organizations"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleOrganizationsController_changeSlug_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/settings": {
       "patch": {
         "operationId": "ConsoleOrganizationsController_settings",
@@ -12728,6 +12848,9 @@
     },
     {
       "name": "Console Notifications"
+    },
+    {
+      "name": "Console Organization Slugs"
     },
     {
       "name": "Console Organizations"
@@ -15296,6 +15419,63 @@
           "unread"
         ]
       },
+      "ConsoleOrganizationSlugsController_checkSlug_Query": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "description": "The slug to check; normalized first.",
+            "type": "string"
+          },
+          "name": {
+            "description": "A business name to suggest slugs from.",
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleOrganizationSlugsController_checkSlug_Response": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "description": "The normalized slug checked, or `null` when only `name` was given.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why it isn't available, or `null` when it is (or nothing was checked).",
+            "anyOf": [
+              {
+                "enum": [
+                  "INVALID",
+                  "RESERVED",
+                  "TAKEN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestions": {
+            "description": "Up to 3 available slugs from `name`, best first. Empty without `name`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "slug",
+          "suggestions"
+        ]
+      },
       "ConsoleOrganizationsController_accept_Response": {
         "type": "object",
         "properties": {
@@ -15461,6 +15641,38 @@
         },
         "required": [
           "id"
+        ]
+      },
+      "ConsoleOrganizationsController_changeSlug_Body": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ]
+      },
+      "ConsoleOrganizationsController_changeSlug_Response": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "description": "The new, normalized slug.",
+            "type": "string"
+          },
+          "previousSlug": {
+            "description": "The old slug, which redirects to the new one until `redirectUntil`.",
+            "type": "string"
+          },
+          "redirectUntil": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "previousSlug",
+          "redirectUntil",
+          "slug"
         ]
       },
       "ConsoleOrganizationsController_invitations_Response": {
@@ -18731,6 +18943,7 @@
         "type": "string"
       },
       "OrganizationResolutionController_resolve_Response": {
+        "description": "`GET /v1/organizations/resolve/:slug`. A slug an organization was renamed away from in the last\n`SLUG_REDIRECT_DAYS` days resolves too, with `redirectTo`: its current slug.",
         "type": "object",
         "properties": {
           "organizationId": {
@@ -18740,6 +18953,11 @@
             "type": "string"
           },
           "slug": {
+            "description": "The organization's current slug.",
+            "type": "string"
+          },
+          "redirectTo": {
+            "description": "Set when the slug asked for is an old one: send the visitor here.",
             "type": "string"
           }
         },

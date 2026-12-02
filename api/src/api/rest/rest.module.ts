@@ -34,7 +34,11 @@ import { ConsoleWebhooksController } from './console-webhooks.controller.js';
 import { ConsoleEventsController } from './console-events.controller.js';
 import { ConsoleApiCredentialsController } from './console-api-credentials.controller.js';
 import { ConsoleChangeRequestsController, PlatformChangeRequestsController } from './administration.controller.js';
-import { PlatformOrganizationsController, OrganizationResolutionController } from './organizations.controller.js';
+import {
+  ConsoleOrganizationSlugsController,
+  OrganizationResolutionController,
+  PlatformOrganizationsController,
+} from './organizations.controller.js';
 import { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from './issuance-budget.controller.js';
 import { HealthController, PlatformHealthController } from './health.controller.js';
 import { ConsoleLedgerController } from './console-ledger.controller.js';
@@ -88,6 +92,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PlatformPaymentTransfersController,
     PlatformOrganizationsController,
     OrganizationResolutionController,
+    ConsoleOrganizationSlugsController,
     ConsoleIssuanceBudgetController,
     PlatformIssuanceBudgetController,
     ConsoleChangeRequestsController,
