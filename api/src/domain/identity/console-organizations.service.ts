@@ -13,6 +13,7 @@ import type {
   OrganizationProfileInput,
   SignInOriginsDto,
 } from '@octap/contracts';
+import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
 import { signInOrigins } from './sign-in-origins.js';
 import {
   ConsoleAccessError,
@@ -114,13 +115,11 @@ export class ConsoleOrganizationsService {
       identity.nationalId !== undefined,
     );
     if (problem) throw new BadRequestException(problem);
-    const slug = input?.slug;
-    if (
-      typeof slug !== 'string' ||
-      !/^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/.test(slug) ||
-      ['admin', 'auth', 'api', 'www', 'docs', 'console', 'support'].includes(slug)
-    )
-      throw new BadRequestException('Use a unique slug of 3–48 lowercase letters, numbers or hyphens');
+    if (typeof input?.slug !== 'string') throw new BadRequestException(slugProblemMessage('INVALID'));
+    // The same rules as the resolve route, the check and a rename (OCT-367): `My-Shop` applies as `my-shop`.
+    const slug = normalizeSlug(input.slug);
+    const slugIssue = slugProblem(slug);
+    if (slugIssue) throw new BadRequestException(slugProblemMessage(slugIssue));
     return this.run(async () => ({
       id: await this.organizations.apply(
         userId,

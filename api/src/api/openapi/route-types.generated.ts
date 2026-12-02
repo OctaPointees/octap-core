@@ -25,7 +25,7 @@ import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleL
 import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController, ConsoleMcpTokenController, McpOAuthController } from '../rest/mcp-oauth.controller.js';
 import type { MembersController } from '../rest/members.controller.js';
 import type { ConsoleNotificationsController, PlatformNotificationsController } from '../rest/notifications.controller.js';
-import type { OrganizationResolutionController, PlatformOrganizationsController } from '../rest/organizations.controller.js';
+import type { ConsoleOrganizationSlugsController, OrganizationResolutionController, PlatformOrganizationsController } from '../rest/organizations.controller.js';
 import type { PlatformObservabilityController } from '../rest/platform-observability.controller.js';
 import type { PlatformPaymentTransfersController } from '../rest/platform-payment-transfers.controller.js';
 import type { RewardsController } from '../rest/rewards.controller.js';
@@ -275,6 +275,8 @@ export type PlatformOrganizationsController_create_Body = Parameters<PlatformOrg
 export type PlatformOrganizationsController_owners_Response = Awaited<ReturnType<PlatformOrganizationsController['owners']>>;
 export type PlatformOrganizationsController_owners_Query = { "q"?: Parameters<PlatformOrganizationsController['owners']>[1] };
 export type OrganizationResolutionController_resolve_Response = Awaited<ReturnType<OrganizationResolutionController['resolve']>>;
+export type ConsoleOrganizationSlugsController_check_Response = Awaited<ReturnType<ConsoleOrganizationSlugsController['check']>>;
+export type ConsoleOrganizationSlugsController_check_Query = Parameters<ConsoleOrganizationSlugsController['check']>[1];
 export type PlatformObservabilityController_platformSummary_Response = Awaited<ReturnType<PlatformObservabilityController['platformSummary']>>;
 export type PlatformObservabilityController_platformSummary_Query = Parameters<PlatformObservabilityController['platformSummary']>[1];
 export type PlatformObservabilityController_organizationFigures_Response = Awaited<ReturnType<PlatformObservabilityController['organizationFigures']>>;

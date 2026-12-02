@@ -9,7 +9,8 @@ export type GovernanceRequestType =
   | 'REINSTATE'
   | 'UPDATE_IDENTITY'
   | 'UPDATE_EARN_RATE'
-  | 'PROVISION_PROGRAM';
+  | 'PROVISION_PROGRAM'
+  | 'UPDATE_SLUG';
 /**
  * `UPDATE_IDENTITY` replaces an organization's legal details once a System Admin approves it. Send
  * at least one field; `organizationType` only classifies an organization that has none yet. The
@@ -30,6 +31,9 @@ export interface GovernanceProposal {
    *   points it may issue.
    * - `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.
    * - `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.
+   *
+   * - `UPDATE_SLUG` (OCT-367): `{ slug }`, the organization's new address, normalized and checked like an
+   *   application's. Once approved the old slug redirects to it for 90 days and stays taken meanwhile.
    */
   payload: {
     name?: string;
@@ -38,6 +42,7 @@ export interface GovernanceProposal {
     earnBps?: number;
     expiryDays?: number;
     totalBudget?: number;
+    slug?: string;
   } & IdentityChangePayload;
 }
 export interface GovernanceRequest {

@@ -1,3 +1,4 @@
+import { takenSlugs } from './organization-slugs.repository.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, count, eq, inArray, lte, desc } from 'drizzle-orm';
@@ -108,6 +109,10 @@ export class ConsoleOrganizationsRepository {
   private admin = requireSystemAdmin;
   async apply(userId: string, input: OrganizationApplicationInput, adminActorId?: string) {
     return this.db.transaction(async (tx) => {
+      // A slug still redirecting for a renamed organization is taken too (OCT-367); the unique slug
+      // below only covers current ones.
+      if ((await takenSlugs(tx, [input.slug])).size)
+        throw new ConsoleConflictError('That organization slug is already reserved');
       if (adminActorId) {
         await this.admin(tx, adminActorId);
         const owner = await tx.query.systemUsers.findFirst({ where: eq(systemUsers.id, userId) });

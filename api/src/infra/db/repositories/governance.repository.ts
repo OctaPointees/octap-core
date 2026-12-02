@@ -7,6 +7,7 @@ import type {
   GovernanceProposal,
   GovernanceRequestType,
 } from '@octap/contracts';
+import { slugProblem, slugProblemMessage } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
   organizationChangeRequests,
@@ -31,7 +32,8 @@ import {
 } from './console-organizations.repository.js';
 import { withInitialOwners, requireSystemAdmin } from './console-access.js';
 import { acceptCommand } from './operations.repository.js';
-import { recordChangeRequestAudit } from './audit.repository.js';
+import { recordAudit, recordChangeRequestAudit } from './audit.repository.js';
+import { renameSlug, takenSlugs } from './organization-slugs.repository.js';
 import { recordInternalEvent } from './events.repository.js';
 import {
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
@@ -249,6 +251,48 @@ export class GovernanceRepository {
       },
     });
   }
+  /**
+   * Checks an `UPDATE_SLUG` request (OCT-367): a different slug, free (an old slug still redirecting
+   * for another organization is taken), and no other slug change waiting. Its rules were checked
+   * already (`slugProblem`).
+   */
+  private async assertSlugChange(tx: Tx, org: Organization, slug: string) {
+    if (slug === org.slug) throw new ConsoleValidationError('The organization already has that slug');
+    if ((await takenSlugs(tx, [slug], org.id)).size)
+      throw new ConsoleConflictError('That organization slug is already taken');
+    const [open] = await tx
+      .select({ id: organizationChangeRequests.id })
+      .from(organizationChangeRequests)
+      .where(
+        and(
+          eq(organizationChangeRequests.organizationId, org.id),
+          eq(organizationChangeRequests.requestType, 'UPDATE_SLUG'),
+          eq(organizationChangeRequests.status, 'PENDING'),
+        ),
+      );
+    if (open) throw new ConsoleConflictError('This organization already has a slug change waiting for review');
+  }
+  /**
+   * Applies an approved `UPDATE_SLUG` request: checks the slug again (rules, and that it's still free),
+   * moves the organization to it and keeps the old one redirecting for 90 days, with an audit row.
+   */
+  private async applySlug(tx: Tx, org: Organization, requestId: string, slug: string) {
+    const problem = slugProblem(slug);
+    if (problem) throw new ConsoleConflictError(slugProblemMessage(problem));
+    if (slug === org.slug) throw new ConsoleConflictError('The organization already has that slug');
+    if ((await takenSlugs(tx, [slug], org.id)).size)
+      throw new ConsoleConflictError(
+        'That organization slug was taken since the request; reject it and ask for another',
+      );
+    const { redirectUntil } = await renameSlug(tx, { organizationId: org.id, oldSlug: org.slug, newSlug: slug });
+    await recordAudit(tx, {
+      organizationId: org.id,
+      action: 'organization.slug_changed',
+      targetType: 'organization',
+      targetId: org.id,
+      changes: { from: org.slug, to: slug, redirectUntil: redirectUntil.toISOString(), changeRequestId: requestId },
+    });
+  }
   /** Applies an approved `UPDATE_IDENTITY` request, refusing it if the details moved since submission. */
   private async applyIdentity(tx: Tx, org: Organization, requestId: string, payload: IdentityPayload) {
     const current = await this.identitySnapshot(tx, org);
@@ -318,11 +362,13 @@ export class GovernanceRepository {
           : undefined;
       if (input.requestType === 'PROVISION_PROGRAM') await this.provisionPayload(tx, orgId);
       if (input.requestType === 'BUDGET_TOP_UP') await this.assertNoPendingTopUp(tx, orgId);
+      if (input.requestType === 'UPDATE_SLUG') await this.assertSlugChange(tx, org, input.payload.slug!);
       const payload = {
         ...(identity ?? input.payload),
         ...earnRate,
         expectedStatus: org.status,
         ...(input.requestType === 'UPDATE_PROFILE' ? { expectedName: org.name } : {}),
+        ...(input.requestType === 'UPDATE_SLUG' ? { previousSlug: org.slug } : {}),
         requestedReason: input.reason,
         ...(input.requestType === 'TRANSFER_OWNERSHIP' ? { previousOwnerId: owners[0]?.systemUserId } : {}),
       };
@@ -612,6 +658,9 @@ export class GovernanceRepository {
             break;
           case 'UPDATE_IDENTITY':
             await this.applyIdentity(tx, org, request.id, request.payload as IdentityPayload);
+            break;
+          case 'UPDATE_SLUG':
+            await this.applySlug(tx, org, request.id, (request.payload as { slug: string }).slug);
             break;
           default:
             throw new ConsoleConflictError('Unsupported request type');

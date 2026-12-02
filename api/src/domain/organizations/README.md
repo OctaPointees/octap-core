@@ -68,3 +68,23 @@ a slug does not grant any role, and protected Core routes still verify tenant ac
 No Host/X-Forwarded-Host tenant trust or wildcard DNS provisioning is introduced.
 
 Slug entry is implemented but not operational by default. ORG_SLUG_ENTRY_ENABLED must explicitly equal true to expose the public resolver; otherwise it returns 404. Coordinate with Web's VITE_ENABLE_ORG_SLUG_ENTRY. No DNS configuration is performed.
+
+## Slugs (OCT-367)
+
+One set of rules (`slugProblem` in `@octap/contracts`, `organization-slugs.ts`) for the application,
+the resolve route, the availability check and a rename. A slug is trimmed and lowercased first
+(`My-Shop` is `my-shop`), then must be 3–48 characters of `a-z`, `0-9` and single hyphens, not
+starting or ending with one, and not in `RESERVED_SLUGS` (every name Core or the web routes, or
+might).
+
+- `GET /v1/console/organization-slugs/check?slug=&name=`, for anyone signed in to the console: `{ slug,
+  available, reason, suggestions }`, `reason` one of `TAKEN`, `RESERVED`, `INVALID`. With `name`, up to
+  3 available slugs from it (`Cà Phê Sữa Đá` gives `ca-phe-sua-da`, then `-2`, `-3`, …). 30 checks a
+  minute per user, so it can't list every organization.
+- **Renames** go through a change request, `UPDATE_SLUG` `{ slug }`, proposed by the Owner (or a System
+  Admin) and approved by a System Admin. The slug is checked when proposed (409 if taken, one waiting
+  at a time) and again on approval. The old slug goes into `organization_slug_history` for 90 days: it
+  resolves with `redirectTo` (the current slug) and nobody else can take it. The organization may
+  take one of its own old slugs back. The rename writes an `organization.slug_changed` audit row
+  (from, to, until when it redirects); the decision's `organization.change_request.decided` event tells
+  the Owner.

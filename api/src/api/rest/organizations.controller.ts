@@ -11,10 +11,16 @@ import {
   UseGuards,
   NotFoundException,
 } from '@nestjs/common';
+import type { OrganizationSlugCheck, ResolvedOrganization } from '@octap/contracts';
+import { OrganizationSlugsService } from '#domain/organizations/organization-slugs.service.js';
 import { OrganizationsService } from '#domain/organizations/organizations.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
-import type { PlatformOrganizationBodyDto, PlatformOrganizationListQueryDto } from '../dto/console.dto.js';
+import type {
+  OrganizationSlugCheckQueryDto,
+  PlatformOrganizationBodyDto,
+  PlatformOrganizationListQueryDto,
+} from '../dto/console.dto.js';
 @Public()
 @UseGuards(ConsoleAccessGuard)
 @PlatformAdminOnly()
@@ -45,11 +51,34 @@ export class PlatformOrganizationsController {
 @Public()
 @Controller('v1/organizations')
 export class OrganizationResolutionController {
-  constructor(private readonly organizations: OrganizationsService) {}
+  constructor(private readonly slugs: OrganizationSlugsService) {}
+  /**
+   * The active organization a slug names, normalized first (OCT-367). A slug the organization was
+   * renamed away from in the last 90 days answers too, with `redirectTo`: its current slug.
+   */
   @Get('resolve/:slug')
   @Header('Cache-Control', 'no-store')
-  resolve(@Param('slug') slug: string) {
+  async resolve(@Param('slug') slug: string): Promise<ResolvedOrganization> {
     if (process.env.ORG_SLUG_ENTRY_ENABLED !== 'true') throw new NotFoundException();
-    return this.organizations.resolve(slug);
+    const organization = await this.slugs.resolve(slug);
+    if (!organization) throw new NotFoundException('Active organization not found');
+    return organization;
+  }
+}
+
+/**
+ * Whether a slug is free, and slugs to suggest from a business name (OCT-367), for anyone signed in
+ * to the console: someone applying for an organization, or an Owner choosing a new slug.
+ * Rate-limited per user.
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@Controller('v1/console/organization-slugs')
+export class ConsoleOrganizationSlugsController {
+  constructor(private readonly slugs: OrganizationSlugsService) {}
+  @Get('check')
+  @Header('Cache-Control', 'no-store')
+  check(@Req() req: ConsoleRequest, @Query() query: OrganizationSlugCheckQueryDto): Promise<OrganizationSlugCheck> {
+    return this.slugs.check(req.consoleIdentity.user.id, query);
   }
 }

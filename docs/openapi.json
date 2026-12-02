@@ -2207,6 +2207,40 @@
         "description": "**Auth:** none (public)."
       }
     },
+    "/v1/console/organization-slugs/check": {
+      "get": {
+        "operationId": "ConsoleOrganizationSlugsController_check",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Organization Slugs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
     "/v1/console/organizations/{organizationId}/budget": {
       "get": {
         "operationId": "ConsoleIssuanceBudgetController_read",
@@ -12620,6 +12654,9 @@
     },
     {
       "name": "Console Notifications"
+    },
+    {
+      "name": "Console Organization Slugs"
     },
     {
       "name": "Console Organizations"

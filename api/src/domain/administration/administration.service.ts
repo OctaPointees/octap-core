@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { GovernanceProposal } from '@octap/contracts';
+import { normalizeSlug, slugProblem, slugProblemMessage, type GovernanceProposal } from '@octap/contracts';
 import { GovernanceRepository } from '#infra/db/repositories/governance.repository.js';
 import {
   ConsoleAccessError,
@@ -31,6 +31,7 @@ const REQUEST_TYPES = [
   'UPDATE_IDENTITY',
   'UPDATE_EARN_RATE',
   'PROVISION_PROGRAM',
+  'UPDATE_SLUG',
 ];
 /**
  * The commercial terms of the loyalty program: the merchant chooses them, so only the
@@ -71,7 +72,9 @@ export class AdministrationService {
                 ? ['earnBps', 'expiryDays', 'totalBudget']
                 : body.requestType === 'UPDATE_IDENTITY'
                   ? [...IDENTITY_FIELDS]
-                  : [];
+                  : body.requestType === 'UPDATE_SLUG'
+                    ? ['slug']
+                    : [];
     if (Object.keys(input).some((key) => !allowed.includes(key)))
       throw new BadRequestException('Unexpected request fields');
     if (
@@ -95,6 +98,14 @@ export class AdministrationService {
       const problem = programTermsProblem(input);
       if (problem) throw new BadRequestException(problem);
     }
+    let slugChange: { slug: string } | undefined;
+    if (body.requestType === 'UPDATE_SLUG') {
+      if (typeof input.slug !== 'string') throw new BadRequestException('A new slug is required');
+      const slug = normalizeSlug(input.slug);
+      const problem = slugProblem(slug);
+      if (problem) throw new BadRequestException(slugProblemMessage(problem));
+      slugChange = { slug };
+    }
     let identity: IdentityChange | undefined;
     if (body.requestType === 'UPDATE_IDENTITY') {
       try {
@@ -109,7 +120,7 @@ export class AdministrationService {
       return await this.governance.propose(
         actor,
         orgId,
-        { requestType: body.requestType, reason, payload: identity ?? payload } as GovernanceProposal,
+        { requestType: body.requestType, reason, payload: identity ?? slugChange ?? payload } as GovernanceProposal,
         platform,
       );
     } catch (error) {
