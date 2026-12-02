@@ -92,6 +92,24 @@ turned away) and a platform `WARNING`. Later ones that month only add to
 `license_usage.refused_transactions`, so the feed isn't flooded; a refused member, API key or team
 member is only counted. `license.usage_threshold` reaches the platform at 100% only.
 
+## Platform announcements (OCT-396)
+
+A System Admin tells organizations something themselves, such as planned maintenance or new prices:
+
+- `POST /v1/platform/announcements` `{ title, body?, link?, severity?, organizationIds | allOrganizations }`:
+  `title` up to 120 characters, `body` up to 1000, `link` https only, `severity` `INFO` (default) or
+  `WARNING`. Named organizations must exist and be active (404, 409), at most 500; `allOrganizations`
+  means every organization active now.
+- `GET /v1/platform/announcements?cursor=&limit=`: what was sent, newest first, with how many
+  organizations each reached and who sent it.
+
+One transaction writes the `platform_announcements` row, then for each target organization a
+`platform.announcement` event (`organization_events`, in-app only, never a webhook) carrying the
+announcement's id and text, and a `platform_announcement.sent` audit row. Every active member sees it
+(audience `MEMBER`), with the severity the admin chose, live on the stream (subject
+`{ kind: 'announcement', id }`) and in the feed. A sent announcement is never edited or deleted: a
+correction is a new one.
+
 ## Limits
 
 - The feed shows the outbox's last 30 days (`EventRetentionWorker`). A page reads only the

@@ -1,3 +1,4 @@
+import type { AnnouncementSeverity } from './announcements.js';
 import type { GovernanceRequestType } from './governance.js';
 import type { LicenseLimitRefusedEventData } from './licensing.js';
 import type { WebhookEventData, WebhookEventType } from './webhooks.js';
@@ -6,7 +7,8 @@ import type { WebhookEventData, WebhookEventType } from './webhooks.js';
  * Organization events that are never delivered as webhooks (OCT-30): they reach the console stream and
  * in-app notifications only. One becomes a webhook by moving it into `WebhookEventType`.
  */
-export type InternalEventType = 'organization.change_request.decided' | 'license.limit_refused';
+export type InternalEventType =
+  'organization.change_request.decided' | 'license.limit_refused' | 'platform.announcement';
 
 /**
  * `organization.change_request.decided`: a System Admin approved or rejected one of the organization's
@@ -21,9 +23,24 @@ export interface ChangeRequestDecidedEventData {
   reason: string | null;
 }
 
+/**
+ * `platform.announcement`: a System Admin posted an announcement to the organization (OCT-396), such as
+ * planned maintenance or new prices. One event per organization it was sent to, with the same
+ * `announcementId`. Every active member sees it.
+ */
+export interface PlatformAnnouncementEventData {
+  announcementId: string;
+  title: string;
+  body: string | null;
+  /** An https link for more, or `null`. */
+  link: string | null;
+  severity: AnnouncementSeverity;
+}
+
 interface InternalEventDataOf {
   'organization.change_request.decided': ChangeRequestDecidedEventData;
   'license.limit_refused': LicenseLimitRefusedEventData;
+  'platform.announcement': PlatformAnnouncementEventData;
 }
 
 /** Every type recorded in an organization's event log: webhook events and internal ones. */
@@ -48,7 +65,8 @@ export type OrganizationEventSubject =
   | { kind: 'license' }
   | { kind: 'program' }
   | { kind: 'webhookEndpoint'; id: string }
-  | { kind: 'changeRequest'; id: string };
+  | { kind: 'changeRequest'; id: string }
+  | { kind: 'announcement'; id: string };
 
 /**
  * One message of the console event stream (`GET /v1/console/organizations/:id/events`, OCT-326):

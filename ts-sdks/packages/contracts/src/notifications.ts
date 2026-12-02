@@ -151,6 +151,8 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   'organization.change_request.decided': {
     console: { audience: 'OWNER', severity: (data) => (data.outcome === 'REJECTED' ? 'WARNING' : 'INFO') },
   },
+  // A System Admin's announcement (OCT-396): for every member, as urgent as the admin marked it.
+  'platform.announcement': { console: { audience: 'MEMBER', severity: (data) => data.severity } },
   // The first transaction of a license month refused (OCT-346): the business is turning customers away.
   'license.limit_refused': {
     console: { audience: 'OWNER', severity: always('ACTION') },

@@ -1,4 +1,6 @@
 import type {
+  AnnouncementListQuery,
+  CreateAnnouncementInput,
   PlatformOrganizationAnalyticsQuery,
   PlatformRequestLogFilters,
   PlatformRequestLogListQuery,
@@ -100,3 +102,5 @@ export type NotificationListQueryDto = Wire<NotificationListQuery>;
 export type PlatformNotificationListQueryDto = Wire<PlatformNotificationListQuery>;
 export type PlatformOpenItemQueryDto = Wire<PlatformOpenItemQuery>;
 export type MarkNotificationsReadBodyDto = Wire<MarkNotificationsReadInput>;
+export type CreateAnnouncementBodyDto = Wire<CreateAnnouncementInput>;
+export type AnnouncementListQueryDto = Wire<AnnouncementListQuery>;
