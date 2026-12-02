@@ -24,7 +24,7 @@ import type { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController 
 import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicensePlansController, PlatformLicensesController, PlatformOrganizationLicenseController } from '../rest/licenses.controller.js';
 import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController, ConsoleMcpTokenController, McpOAuthController } from '../rest/mcp-oauth.controller.js';
 import type { MembersController } from '../rest/members.controller.js';
-import type { ConsoleNotificationsController, PlatformNotificationsController } from '../rest/notifications.controller.js';
+import type { ConsoleNotificationsController, PlatformAnnouncementsController, PlatformNotificationsController } from '../rest/notifications.controller.js';
 import type { ConsoleOrganizationSlugsController, OrganizationResolutionController, PlatformOrganizationsController } from '../rest/organizations.controller.js';
 import type { PlatformObservabilityController } from '../rest/platform-observability.controller.js';
 import type { PlatformPaymentTransfersController } from '../rest/platform-payment-transfers.controller.js';
@@ -269,6 +269,10 @@ export type PlatformNotificationsController_list_Response = Awaited<ReturnType<P
 export type PlatformNotificationsController_list_Query = Parameters<PlatformNotificationsController['list']>[1];
 export type PlatformNotificationsController_markRead_Response = Awaited<ReturnType<PlatformNotificationsController['markRead']>>;
 export type PlatformNotificationsController_markRead_Body = Parameters<PlatformNotificationsController['markRead']>[1];
+export type PlatformAnnouncementsController_sendAnnouncement_Response = Awaited<ReturnType<PlatformAnnouncementsController['sendAnnouncement']>>;
+export type PlatformAnnouncementsController_sendAnnouncement_Body = Parameters<PlatformAnnouncementsController['sendAnnouncement']>[1];
+export type PlatformAnnouncementsController_list_Response = Awaited<ReturnType<PlatformAnnouncementsController['list']>>;
+export type PlatformAnnouncementsController_list_Query = Parameters<PlatformAnnouncementsController['list']>[0];
 export type PlatformOrganizationsController_list_Response = Awaited<ReturnType<PlatformOrganizationsController['list']>>;
 export type PlatformOrganizationsController_list_Query = Parameters<PlatformOrganizationsController['list']>[1];
 export type PlatformOrganizationsController_detail_Response = Awaited<ReturnType<PlatformOrganizationsController['detail']>>;

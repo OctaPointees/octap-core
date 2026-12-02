@@ -48,4 +48,14 @@ describe('notification rules', () => {
   it('knows no rule for a type this build does not know', () => {
     expect(notificationRuleOf('member.invited')).toBeNull();
   });
+
+  it('tells every member about a platform announcement, as urgent as the admin marked it (OCT-396)', () => {
+    const rule = NOTIFICATION_RULES['platform.announcement'];
+    expect(rule?.console?.audience).toBe('MEMBER');
+    expect(rule?.platform).toBeUndefined();
+    expect(rule?.groupBy).toBeUndefined();
+    expect(rule?.resolves).toBeUndefined();
+    expect(severity('platform.announcement', { severity: 'WARNING' })).toBe('WARNING');
+    expect(severity('platform.announcement', { severity: 'INFO' })).toBe('INFO');
+  });
 });

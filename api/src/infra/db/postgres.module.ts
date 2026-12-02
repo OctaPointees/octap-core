@@ -28,6 +28,7 @@ import { RequestLogsRepository } from './repositories/request-logs.repository.js
 import { LicensesRepository } from './repositories/licenses.repository.js';
 import { NotificationsRepository } from './repositories/notifications.repository.js';
 import { OrganizationSlugsRepository } from './repositories/organization-slugs.repository.js';
+import { AnnouncementsRepository } from './repositories/announcements.repository.js';
 import { LicenseOrdersRepository } from './repositories/license-orders.repository.js';
 import { PaymentTransfersRepository } from './repositories/payment-transfers.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
@@ -58,6 +59,7 @@ const repositories = [
   LicensesRepository,
   NotificationsRepository,
   OrganizationSlugsRepository,
+  AnnouncementsRepository,
   LicenseOrdersRepository,
   PaymentTransfersRepository,
   AuditRepository,

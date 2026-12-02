@@ -1,5 +1,5 @@
 {
-  "id": "7f74b1f5-c89a-4388-93d8-2e60d5e9f025",
+  "id": "c65f5206-3ce0-455a-865a-a7b673efa64a",
   "prevId": "c65621b1-1193-4cf6-9093-5507378dcf66",
   "version": "7",
   "dialect": "postgresql",
@@ -710,74 +710,6 @@
         "organization_identity_details_organization_id_organizations_id_fk": {
           "name": "organization_identity_details_organization_id_organizations_id_fk",
           "tableFrom": "organization_identity_details",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.organization_slug_history": {
-      "name": "organization_slug_history",
-      "schema": "",
-      "columns": {
-        "slug": {
-          "name": "slug",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "redirect_until": {
-          "name": "redirect_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "organization_slug_history_org_idx": {
-          "name": "organization_slug_history_org_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "organization_slug_history_organization_id_organizations_id_fk": {
-          "name": "organization_slug_history_organization_id_organizations_id_fk",
-          "tableFrom": "organization_slug_history",
           "tableTo": "organizations",
           "columnsFrom": [
             "organization_id"
@@ -6418,6 +6350,120 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.platform_announcements": {
+      "name": "platform_announcements",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "link": {
+          "name": "link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "severity": {
+          "name": "severity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "all_organizations": {
+          "name": "all_organizations",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_count": {
+          "name": "target_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "platform_announcements_created_idx": {
+          "name": "platform_announcements_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "platform_announcements_created_by_id_system_users_id_fk": {
+          "name": "platform_announcements_created_by_id_system_users_id_fk",
+          "tableFrom": "platform_announcements",
+          "tableTo": "system_users",
+          "columnsFrom": [
+            "created_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "platform_announcements_severity": {
+          "name": "platform_announcements_severity",
+          "value": "\"platform_announcements\".\"severity\" in ('INFO', 'WARNING')"
+        },
+        "platform_announcements_target_count": {
+          "name": "platform_announcements_target_count",
+          "value": "\"platform_announcements\".\"target_count\" > 0"
+        }
+      },
       "isRLSEnabled": true
     }
   },

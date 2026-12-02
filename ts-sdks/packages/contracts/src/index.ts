@@ -23,3 +23,4 @@ export * from './exports.js';
 export * from './member-insights.js';
 export * from './platform-observability.js';
 export * from './notifications.js';
+export * from './announcements.js';

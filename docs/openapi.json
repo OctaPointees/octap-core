@@ -8708,6 +8708,96 @@
         }
       }
     },
+    "/v1/platform/announcements": {
+      "post": {
+        "operationId": "PlatformAnnouncementsController_sendAnnouncement",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAnnouncementsController_sendAnnouncement_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Announcements"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformAnnouncementsController_sendAnnouncement_Body"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "PlatformAnnouncementsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAnnouncementsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Announcements"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
     "/v1/console/organizations/{organizationId}/analytics/summary": {
       "get": {
         "operationId": "ConsoleAnalyticsController_summary",
@@ -12785,6 +12875,9 @@
     },
     {
       "name": "Organization Resolution"
+    },
+    {
+      "name": "Platform Announcements"
     },
     {
       "name": "Platform Change Requests"
@@ -18882,6 +18975,10 @@
         ],
         "type": "string"
       },
+      "PlatformAnnouncementsController_list_Query": {},
+      "PlatformAnnouncementsController_list_Response": {},
+      "PlatformAnnouncementsController_sendAnnouncement_Body": {},
+      "PlatformAnnouncementsController_sendAnnouncement_Response": {},
       "PlatformChangeRequestsController_approve_Body": {
         "type": "object",
         "properties": {
