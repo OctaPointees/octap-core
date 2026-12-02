@@ -149,7 +149,7 @@ export class PlatformAnnouncementsController {
   /** Sends an announcement to some organizations (`organizationIds`) or every active one (`allOrganizations`). */
   @Post()
   @Header('Cache-Control', 'no-store')
-  send(@Req() req: ConsoleRequest, @Body() body: CreateAnnouncementBodyDto): Promise<Announcement> {
+  sendAnnouncement(@Req() req: ConsoleRequest, @Body() body: CreateAnnouncementBodyDto): Promise<Announcement> {
     return this.announcements.send(body, req.consoleIdentity.user.id);
   }
 

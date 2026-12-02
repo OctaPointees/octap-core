@@ -8650,7 +8650,7 @@
     },
     "/v1/platform/announcements": {
       "post": {
-        "operationId": "PlatformAnnouncementsController_send",
+        "operationId": "PlatformAnnouncementsController_sendAnnouncement",
         "parameters": [],
         "responses": {
           "201": {
@@ -8658,7 +8658,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlatformAnnouncementsController_send_Response"
+                  "$ref": "#/components/schemas/PlatformAnnouncementsController_sendAnnouncement_Response"
                 }
               }
             }
@@ -8692,7 +8692,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlatformAnnouncementsController_send_Body"
+                "$ref": "#/components/schemas/PlatformAnnouncementsController_sendAnnouncement_Body"
               }
             }
           }
@@ -18818,7 +18818,7 @@
           "nextCursor"
         ]
       },
-      "PlatformAnnouncementsController_send_Body": {
+      "PlatformAnnouncementsController_sendAnnouncement_Body": {
         "type": "object",
         "properties": {
           "title": {
@@ -18861,7 +18861,7 @@
           "title"
         ]
       },
-      "PlatformAnnouncementsController_send_Response": {
+      "PlatformAnnouncementsController_sendAnnouncement_Response": {
         "description": "A sent announcement, as the platform's list shows it.",
         "type": "object",
         "properties": {

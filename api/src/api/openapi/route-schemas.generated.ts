@@ -5975,7 +5975,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
-  "PlatformAnnouncementsController_send_Body": {
+  "PlatformAnnouncementsController_sendAnnouncement_Body": {
     "type": "object",
     "properties": {
       "title": {
@@ -6018,7 +6018,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title"
     ]
   },
-  "PlatformAnnouncementsController_send_Response": {
+  "PlatformAnnouncementsController_sendAnnouncement_Response": {
     "description": "A sent announcement, as the platform's list shows it.",
     "type": "object",
     "properties": {
