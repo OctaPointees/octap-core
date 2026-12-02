@@ -52,6 +52,8 @@ jobs:
       TF_VAR_worker_feature_secrets: ${{ vars.TF_VAR_WORKER_FEATURE_SECRETS || '[]' }}
       TF_VAR_db_password_version: ${{ vars.TF_VAR_DB_PASSWORD_VERSION || '1' }}
       TF_VAR_db_tunnel_enabled: ${{ vars.TF_VAR_DB_TUNNEL_ENABLED || 'false' }}
+      # Only has to be set: Terraform refuses an empty one, then keeps the deployed tag (deploy.tf).
+      TF_VAR_image_tag: plan-only
       TF_IN_AUTOMATION: 'true'
     steps:
       - name: Settings present?
