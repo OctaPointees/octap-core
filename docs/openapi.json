@@ -2209,7 +2209,7 @@
     },
     "/v1/console/organization-slugs/check": {
       "get": {
-        "operationId": "ConsoleOrganizationSlugsController_check",
+        "operationId": "ConsoleOrganizationSlugsController_checkSlug",
         "parameters": [
           {
             "name": "slug",
@@ -2236,7 +2236,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConsoleOrganizationSlugsController_check_Response"
+                  "$ref": "#/components/schemas/ConsoleOrganizationSlugsController_checkSlug_Response"
                 }
               }
             }
@@ -15246,7 +15246,7 @@
           "unread"
         ]
       },
-      "ConsoleOrganizationSlugsController_check_Query": {
+      "ConsoleOrganizationSlugsController_checkSlug_Query": {
         "type": "object",
         "properties": {
           "slug": {
@@ -15259,7 +15259,7 @@
           }
         }
       },
-      "ConsoleOrganizationSlugsController_check_Response": {
+      "ConsoleOrganizationSlugsController_checkSlug_Response": {
         "type": "object",
         "properties": {
           "slug": {

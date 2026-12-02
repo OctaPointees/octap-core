@@ -78,7 +78,7 @@ export class ConsoleOrganizationSlugsController {
   constructor(private readonly slugs: OrganizationSlugsService) {}
   @Get('check')
   @Header('Cache-Control', 'no-store')
-  check(@Req() req: ConsoleRequest, @Query() query: OrganizationSlugCheckQueryDto): Promise<OrganizationSlugCheck> {
+  checkSlug(@Req() req: ConsoleRequest, @Query() query: OrganizationSlugCheckQueryDto): Promise<OrganizationSlugCheck> {
     return this.slugs.check(req.consoleIdentity.user.id, query);
   }
 }

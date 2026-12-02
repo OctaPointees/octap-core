@@ -2450,7 +2450,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "unread"
     ]
   },
-  "ConsoleOrganizationSlugsController_check_Query": {
+  "ConsoleOrganizationSlugsController_checkSlug_Query": {
     "type": "object",
     "properties": {
       "slug": {
@@ -2463,7 +2463,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     }
   },
-  "ConsoleOrganizationSlugsController_check_Response": {
+  "ConsoleOrganizationSlugsController_checkSlug_Response": {
     "type": "object",
     "properties": {
       "slug": {
