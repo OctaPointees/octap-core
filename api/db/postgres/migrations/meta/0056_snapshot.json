@@ -1,5 +1,5 @@
 {
-  "id": "36877a35-4798-4e06-ad82-eb972b2b0a8c",
+  "id": "c65f5206-3ce0-455a-865a-a7b673efa64a",
   "prevId": "c65621b1-1193-4cf6-9093-5507378dcf66",
   "version": "7",
   "dialect": "postgresql",
@@ -6352,8 +6352,8 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
-    "public.export_jobs": {
-      "name": "export_jobs",
+    "public.platform_announcements": {
+      "name": "platform_announcements",
       "schema": "",
       "columns": {
         "id": {
@@ -6363,86 +6363,47 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
+        "title": {
+          "name": "title",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "requested_by_user_id": {
-          "name": "requested_by_user_id",
-          "type": "uuid",
+        "body": {
+          "name": "body",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "dataset": {
-          "name": "dataset",
+        "link": {
+          "name": "link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "severity": {
+          "name": "severity",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "filters": {
-          "name": "filters",
-          "type": "jsonb",
+        "all_organizations": {
+          "name": "all_organizations",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true
         },
-        "time_zone": {
-          "name": "time_zone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "filename": {
-          "name": "filename",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "export_job_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'QUEUED'"
-        },
-        "row_count": {
-          "name": "row_count",
+        "target_count": {
+          "name": "target_count",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "size_bytes": {
-          "name": "size_bytes",
-          "type": "bigint",
+        "created_by_id": {
+          "name": "created_by_id",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": false
-        },
-        "sha256": {
-          "name": "sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "object_key": {
-          "name": "object_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -6450,59 +6411,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
-        "export_jobs_org_created_idx": {
-          "name": "export_jobs_org_created_idx",
+        "platform_announcements_created_idx": {
+          "name": "platform_announcements_created_idx",
           "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
             {
               "expression": "created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "export_jobs_queue_idx": {
-          "name": "export_jobs_queue_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
             },
             {
-              "expression": "created_at",
+              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -6515,48 +6437,34 @@
         }
       },
       "foreignKeys": {
-        "export_jobs_organization_id_organizations_id_fk": {
-          "name": "export_jobs_organization_id_organizations_id_fk",
-          "tableFrom": "export_jobs",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "export_jobs_requested_by_user_id_system_users_id_fk": {
-          "name": "export_jobs_requested_by_user_id_system_users_id_fk",
-          "tableFrom": "export_jobs",
+        "platform_announcements_created_by_id_system_users_id_fk": {
+          "name": "platform_announcements_created_by_id_system_users_id_fk",
+          "tableFrom": "platform_announcements",
           "tableTo": "system_users",
           "columnsFrom": [
-            "requested_by_user_id"
+            "created_by_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {
-        "tenant_manage_export_jobs": {
-          "name": "tenant_manage_export_jobs",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "authenticated"
-          ],
-          "using": "\"export_jobs\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+      "policies": {},
+      "checkConstraints": {
+        "platform_announcements_severity": {
+          "name": "platform_announcements_severity",
+          "value": "\"platform_announcements\".\"severity\" in ('INFO', 'WARNING')"
+        },
+        "platform_announcements_target_count": {
+          "name": "platform_announcements_target_count",
+          "value": "\"platform_announcements\".\"target_count\" > 0"
         }
       },
-      "checkConstraints": {},
-      "isRLSEnabled": false
+      "isRLSEnabled": true
     }
   },
   "enums": {
@@ -6874,17 +6782,6 @@
       "values": [
         "SEALING",
         "SEALED"
-      ]
-    },
-    "public.export_job_status": {
-      "name": "export_job_status",
-      "schema": "public",
-      "values": [
-        "QUEUED",
-        "RUNNING",
-        "READY",
-        "FAILED",
-        "EXPIRED"
       ]
     }
   },

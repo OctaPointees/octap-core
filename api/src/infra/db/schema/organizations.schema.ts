@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 
 export const organizationStatusEnum = pgEnum('organization_status', [
@@ -102,3 +102,25 @@ export const apiCredentials = pgTable(
     }),
   ],
 );
+
+/**
+ * ORGANIZATION SLUG HISTORY (OCT-367): a slug an organization was renamed away from. Until
+ * `redirect_until` (90 days after the rename) it resolves to the organization's current slug, so links
+ * already shared keep working, and nobody else can take it. One row per old slug: the primary key
+ * keeps two organizations from holding the same one.
+ *
+ * RLS on with no policy: read and written as the connection owner (the resolve route is public, and a
+ * rename is approved by a System Admin).
+ */
+export const organizationSlugHistory = pgTable(
+  'organization_slug_history',
+  {
+    slug: text('slug').primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    redirectUntil: timestamp('redirect_until', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('organization_slug_history_org_idx').on(t.organizationId)],
+).enableRLS();

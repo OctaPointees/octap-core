@@ -34,7 +34,11 @@ import { ConsoleWebhooksController } from './console-webhooks.controller.js';
 import { ConsoleEventsController } from './console-events.controller.js';
 import { ConsoleApiCredentialsController } from './console-api-credentials.controller.js';
 import { ConsoleChangeRequestsController, PlatformChangeRequestsController } from './administration.controller.js';
-import { PlatformOrganizationsController, OrganizationResolutionController } from './organizations.controller.js';
+import {
+  ConsoleOrganizationSlugsController,
+  OrganizationResolutionController,
+  PlatformOrganizationsController,
+} from './organizations.controller.js';
 import { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from './issuance-budget.controller.js';
 import { HealthController, PlatformHealthController } from './health.controller.js';
 import { ConsoleLedgerController } from './console-ledger.controller.js';
@@ -54,7 +58,11 @@ import {
 import { PostgresModule } from '#infra/db/postgres.module.js';
 import { PlatformPaymentTransfersController } from './platform-payment-transfers.controller.js';
 import { PlatformObservabilityController } from './platform-observability.controller.js';
-import { ConsoleNotificationsController, PlatformNotificationsController } from './notifications.controller.js';
+import {
+  ConsoleNotificationsController,
+  PlatformAnnouncementsController,
+  PlatformNotificationsController,
+} from './notifications.controller.js';
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
 import { ConsoleExportsController, PublicExportsController } from './console-exports.controller.js';
 import { ConsoleExportJobsController, PublicExportJobsController } from './export-jobs.controller.js';
@@ -85,6 +93,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PlatformPaymentTransfersController,
     PlatformOrganizationsController,
     OrganizationResolutionController,
+    ConsoleOrganizationSlugsController,
     ConsoleIssuanceBudgetController,
     PlatformIssuanceBudgetController,
     ConsoleChangeRequestsController,
@@ -105,6 +114,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PlatformObservabilityController,
     ConsoleNotificationsController,
     PlatformNotificationsController,
+    PlatformAnnouncementsController,
     ConsoleAnalyticsController,
     ConsoleExportsController,
     PublicExportsController,

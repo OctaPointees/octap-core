@@ -12,6 +12,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type {
+  Announcement,
+  AnnouncementPage,
   NotificationPage,
   NotificationReadMark,
   NotificationSummary,
@@ -19,10 +21,13 @@ import type {
   PlatformNotificationSummary,
   PlatformOpenItemList,
 } from '@octap/contracts';
+import { AnnouncementsService } from '#domain/notifications/announcements.service.js';
 import { NotificationsService } from '#domain/notifications/notifications.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type {
+  AnnouncementListQueryDto,
+  CreateAnnouncementBodyDto,
   MarkNotificationsReadBodyDto,
   NotificationListQueryDto,
   PlatformNotificationListQueryDto,
@@ -125,5 +130,33 @@ export class PlatformNotificationsController {
   @Header('Cache-Control', 'no-store')
   markRead(@Req() req: ConsoleRequest, @Body() body: MarkNotificationsReadBodyDto): Promise<NotificationReadMark> {
     return this.notifications.platformMarkRead(req.consoleIdentity.user.id, body);
+  }
+}
+
+/**
+ * Platform announcements (OCT-396): a System Admin tells organizations something, such as planned
+ * maintenance or new prices. Each target organization's members get it as a `platform.announcement`
+ * notification, live and in the feed; it is never a webhook. Sent announcements are never edited or
+ * deleted: a correction is a new one.
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@PlatformAdminOnly()
+@Controller('v1/platform/announcements')
+export class PlatformAnnouncementsController {
+  constructor(private readonly announcements: AnnouncementsService) {}
+
+  /** Sends an announcement to some organizations (`organizationIds`) or every active one (`allOrganizations`). */
+  @Post()
+  @Header('Cache-Control', 'no-store')
+  sendAnnouncement(@Req() req: ConsoleRequest, @Body() body: CreateAnnouncementBodyDto): Promise<Announcement> {
+    return this.announcements.send(body, req.consoleIdentity.user.id);
+  }
+
+  /** What was sent, newest first, with how many organizations each reached. */
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  list(@Query() query: AnnouncementListQueryDto): Promise<AnnouncementPage> {
+    return this.announcements.list(query);
   }
 }
