@@ -1072,8 +1072,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "TRANSFER_OWNERSHIP",
           "UPDATE_EARN_RATE",
           "UPDATE_IDENTITY",
-          "UPDATE_PROFILE",
-          "UPDATE_SLUG"
+          "UPDATE_PROFILE"
         ],
         "type": "string"
       }
@@ -1110,7 +1109,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {
-        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.\n\n- `UPDATE_SLUG` (OCT-367): `{ slug }`, the organization's new address, normalized and checked like an\n  application's. Once approved the old slug redirects to it for 90 days and stays taken meanwhile.",
+        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.",
         "allOf": [
           {
             "type": "object",
@@ -1132,9 +1131,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               },
               "totalBudget": {
                 "type": "number"
-              },
-              "slug": {
-                "type": "string"
               }
             }
           },
@@ -1199,8 +1195,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "TRANSFER_OWNERSHIP",
           "UPDATE_EARN_RATE",
           "UPDATE_IDENTITY",
-          "UPDATE_PROFILE",
-          "UPDATE_SLUG"
+          "UPDATE_PROFILE"
         ],
         "type": "string"
       },
@@ -2672,6 +2667,38 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "id"
+    ]
+  },
+  "ConsoleOrganizationsController_changeSlug_Body": {
+    "type": "object",
+    "properties": {
+      "slug": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "slug"
+    ]
+  },
+  "ConsoleOrganizationsController_changeSlug_Response": {
+    "type": "object",
+    "properties": {
+      "slug": {
+        "description": "The new, normalized slug.",
+        "type": "string"
+      },
+      "previousSlug": {
+        "description": "The old slug, which redirects to the new one until `redirectUntil`.",
+        "type": "string"
+      },
+      "redirectUntil": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "previousSlug",
+      "redirectUntil",
+      "slug"
     ]
   },
   "ConsoleOrganizationsController_invitations_Response": {
@@ -5141,8 +5168,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "TRANSFER_OWNERSHIP",
       "UPDATE_EARN_RATE",
       "UPDATE_IDENTITY",
-      "UPDATE_PROFILE",
-      "UPDATE_SLUG"
+      "UPDATE_PROFILE"
     ],
     "type": "string"
   },
@@ -6104,8 +6130,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                     "TRANSFER_OWNERSHIP",
                     "UPDATE_EARN_RATE",
                     "UPDATE_IDENTITY",
-                    "UPDATE_PROFILE",
-                    "UPDATE_SLUG"
+                    "UPDATE_PROFILE"
                   ],
                   "type": "string"
                 },
@@ -6208,7 +6233,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {
-        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.\n\n- `UPDATE_SLUG` (OCT-367): `{ slug }`, the organization's new address, normalized and checked like an\n  application's. Once approved the old slug redirects to it for 90 days and stays taken meanwhile.",
+        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.",
         "allOf": [
           {
             "type": "object",
@@ -6230,9 +6255,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               },
               "totalBudget": {
                 "type": "number"
-              },
-              "slug": {
-                "type": "string"
               }
             }
           },
@@ -6297,8 +6319,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "TRANSFER_OWNERSHIP",
           "UPDATE_EARN_RATE",
           "UPDATE_IDENTITY",
-          "UPDATE_PROFILE",
-          "UPDATE_SLUG"
+          "UPDATE_PROFILE"
         ],
         "type": "string"
       },
@@ -10856,8 +10877,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "TRANSFER_OWNERSHIP",
           "UPDATE_EARN_RATE",
           "UPDATE_IDENTITY",
-          "UPDATE_PROFILE",
-          "UPDATE_SLUG"
+          "UPDATE_PROFILE"
         ],
         "type": "string"
       },

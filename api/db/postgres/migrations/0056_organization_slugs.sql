@@ -1,4 +1,3 @@
-ALTER TYPE "public"."change_request_type" ADD VALUE 'UPDATE_SLUG';--> statement-breakpoint
 CREATE TABLE "organization_slug_history" (
 	"slug" text PRIMARY KEY NOT NULL,
 	"organization_id" uuid NOT NULL,

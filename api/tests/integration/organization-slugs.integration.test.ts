@@ -6,7 +6,7 @@ import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedLicensePlans, seedOrganization } from './support/db.js';
 import { SLUG_CHECK_RATE_LIMIT_PER_MINUTE } from '#domain/organizations/organization-slugs.service.js';
 
-/** OCT-367: one set of slug rules, an availability check with suggestions, and renames that redirect. */
+/** OCT-367: one set of slug rules, an availability check with suggestions, and Owner renames that redirect. */
 describe('organization slugs', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let orgId: string;
@@ -22,19 +22,9 @@ describe('organization slugs', () => {
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
       representativeName: 'Business Owner',
     });
-  const proposeSlug = (slug: string) =>
-    ctx
-      .http()
-      .post(`/v1/console/organizations/${orgId}/change-requests`)
-      .set('Authorization', auth('owner'))
-      .send({ requestType: 'UPDATE_SLUG', payload: { slug }, reason: 'We changed our name' });
-  const decide = (id: string, decision = 'approve') =>
-    ctx
-      .http()
-      .post(`/v1/platform/change-requests/${id}/${decision}`)
-      .set('Authorization', auth('admin'))
-      .send({ reason: 'Reviewed' });
-  const rename = async (slug: string) => decide((await proposeSlug(slug).expect(201)).body.id).expect(201);
+  const changeSlug = (slug: unknown, actor = 'owner') =>
+    ctx.http().put(`/v1/console/organizations/${orgId}/slug`).set('Authorization', auth(actor)).send({ slug });
+  const rename = (slug: string) => changeSlug(slug).expect(200);
 
   beforeAll(async () => {
     ctx = await createTestApp(undefined, {
@@ -61,16 +51,17 @@ describe('organization slugs', () => {
     const keys = await redis.keys('ratelimit:slug-check:*');
     if (keys.length) await redis.del(...keys);
     ids = {};
-    for (const actor of ['owner', 'admin', 'applicant'])
+    for (const actor of ['owner', 'developer', 'admin', 'applicant'])
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor })).body.user.id;
     await ctx.db
       .update(schema.systemUsers)
       .set({ systemRole: 'SYSTEM_ADMIN' })
       .where(eq(schema.systemUsers.id, ids.admin));
     orgId = (await seedOrganization(ctx.db, { slug: 'cafe-old', name: 'Cafe Old' })).id;
-    await ctx.db
-      .insert(schema.organizationMemberships)
-      .values({ organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' });
+    await ctx.db.insert(schema.organizationMemberships).values([
+      { organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' },
+      { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
+    ]);
   });
 
   describe('check', () => {
@@ -142,8 +133,10 @@ describe('organization slugs', () => {
   });
 
   describe('rename', () => {
-    it('moves the organization, keeps the old slug redirecting and taken, and audits it', async () => {
-      await rename(' Cafe-New ');
+    it('moves the organization at once, keeps the old slug redirecting and taken, and audits it', async () => {
+      const changed = (await rename(' Cafe-New ')).body;
+      expect(changed).toMatchObject({ slug: 'cafe-new', previousSlug: 'cafe-old' });
+      expect(Date.parse(changed.redirectUntil)).toBeGreaterThan(Date.now() + 89 * 86_400_000);
       const [org] = await ctx.db.select().from(schema.organizations).where(eq(schema.organizations.id, orgId));
       expect(org.slug).toBe('cafe-new');
 
@@ -174,16 +167,12 @@ describe('organization slugs', () => {
         .where(eq(schema.auditLog.action, 'organization.slug_changed'));
       expect(audit).toMatchObject({
         organizationId: orgId,
-        actorId: ids.admin,
+        actorId: ids.owner,
         changes: { from: 'cafe-old', to: 'cafe-new' },
       });
 
-      // The decision tells the Owner, like every change request's.
-      const [event] = await ctx.db
-        .select()
-        .from(schema.organizationEvents)
-        .where(eq(schema.organizationEvents.type, 'organization.change_request.decided'));
-      expect(event.payload).toMatchObject({ requestType: 'UPDATE_SLUG', outcome: 'APPROVED' });
+      // No review: nothing waits for a System Admin.
+      expect(await ctx.db.select().from(schema.organizationChangeRequests)).toEqual([]);
     });
 
     it('frees an old slug once its redirect ends, and lets the organization take its own back', async () => {
@@ -201,22 +190,31 @@ describe('organization slugs', () => {
       expect((await check({ slug: 'cafe-new' }).expect(200)).body.available).toBe(true);
     });
 
-    it('refuses a bad, reserved, taken or unchanged slug when proposed, and a second one waiting', async () => {
+    it('refuses a bad, reserved, taken or unchanged slug, and anyone but an Owner', async () => {
       await seedOrganization(ctx.db, { slug: 'someone-else' });
-      await proposeSlug('my--shop').expect(400);
-      await proposeSlug('admin').expect(400);
-      await proposeSlug('someone-else').expect(409);
-      await proposeSlug('CAFE-OLD').expect(400);
-      await proposeSlug('cafe-new').expect(201);
-      await proposeSlug('cafe-newer').expect(409);
-    });
-
-    it('refuses approval when the slug was taken in the meantime', async () => {
-      const request = (await proposeSlug('cafe-new').expect(201)).body;
-      await seedOrganization(ctx.db, { slug: 'cafe-new' });
-      await decide(request.id).expect(409);
+      await changeSlug('my--shop').expect(400);
+      await changeSlug('admin').expect(400);
+      await changeSlug(42).expect(400);
+      await changeSlug('someone-else').expect(409);
+      await changeSlug('CAFE-OLD').expect(400);
+      await changeSlug('cafe-new', 'developer').expect(403);
+      await changeSlug('cafe-new', 'applicant').expect(403);
       const [org] = await ctx.db.select().from(schema.organizations).where(eq(schema.organizations.id, orgId));
       expect(org.slug).toBe('cafe-old');
+    });
+
+    it('allows 3 changes in 30 days, then refuses until older ones age out', async () => {
+      await rename('cafe-one');
+      await rename('cafe-two');
+      await rename('cafe-three');
+      const refused = await changeSlug('cafe-four').expect(409);
+      expect(refused.body.message).toMatch(/at most 3 times in 30 days/);
+
+      await ctx.db
+        .update(schema.organizationSlugHistory)
+        .set({ createdAt: new Date(Date.now() - 31 * 86_400_000) })
+        .where(eq(schema.organizationSlugHistory.slug, 'cafe-old'));
+      await rename('cafe-four');
     });
   });
 });

@@ -1,5 +1,5 @@
 {
-  "id": "d3273d31-438d-49a0-881c-1fb0905bd218",
+  "id": "7f74b1f5-c89a-4388-93d8-2e60d5e9f025",
   "prevId": "c65621b1-1193-4cf6-9093-5507378dcf66",
   "version": "7",
   "dialect": "postgresql",
@@ -6445,8 +6445,7 @@
         "BUDGET_TOP_UP",
         "UPDATE_IDENTITY",
         "UPDATE_EARN_RATE",
-        "PROVISION_PROGRAM",
-        "UPDATE_SLUG"
+        "PROVISION_PROGRAM"
       ]
     },
     "public.invitation_status": {

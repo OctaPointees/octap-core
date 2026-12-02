@@ -169,6 +169,17 @@ export class ConsoleOrganizationsService {
       return { updated: true };
     });
   }
+  /**
+   * Owner only: a new slug, applied at once (OCT-367). Normalized and checked like an application's;
+   * the repository refuses it when unchanged, taken or changed too often.
+   */
+  changeSlug(userId: string, orgId: string, input: Record<string, unknown>) {
+    if (typeof input?.slug !== 'string') throw new BadRequestException(slugProblemMessage('INVALID'));
+    const slug = normalizeSlug(input.slug);
+    const problem = slugProblem(slug);
+    if (problem) throw new BadRequestException(slugProblemMessage(problem));
+    return this.run(() => this.organizations.changeSlug(userId, orgId, slug));
+  }
   /** Owner only: voucher approval, the time zone and the currency, one or more at a time. */
   settings(userId: string, orgId: string, input: Record<string, unknown>) {
     const keys = Object.keys(input ?? {});

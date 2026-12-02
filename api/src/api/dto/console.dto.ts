@@ -1,4 +1,5 @@
 import type {
+  ChangeOrganizationSlugInput,
   OrganizationSlugCheckQuery,
   PlatformOrganizationAnalyticsQuery,
   PlatformRequestLogFilters,
@@ -102,3 +103,4 @@ export type PlatformNotificationListQueryDto = Wire<PlatformNotificationListQuer
 export type PlatformOpenItemQueryDto = Wire<PlatformOpenItemQuery>;
 export type MarkNotificationsReadBodyDto = Wire<MarkNotificationsReadInput>;
 export type OrganizationSlugCheckQueryDto = Wire<OrganizationSlugCheckQuery>;
+export type ChangeOrganizationSlugBodyDto = Wire<ChangeOrganizationSlugInput>;

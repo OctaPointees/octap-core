@@ -81,10 +81,10 @@ might).
   available, reason, suggestions }`, `reason` one of `TAKEN`, `RESERVED`, `INVALID`. With `name`, up to
   3 available slugs from it (`Cà Phê Sữa Đá` gives `ca-phe-sua-da`, then `-2`, `-3`, …). 30 checks a
   minute per user, so it can't list every organization.
-- **Renames** go through a change request, `UPDATE_SLUG` `{ slug }`, proposed by the Owner (or a System
-  Admin) and approved by a System Admin. The slug is checked when proposed (409 if taken, one waiting
-  at a time) and again on approval. The old slug goes into `organization_slug_history` for 90 days: it
-  resolves with `redirectTo` (the current slug) and nobody else can take it. The organization may
-  take one of its own old slugs back. The rename writes an `organization.slug_changed` audit row
-  (from, to, until when it redirects); the decision's `organization.change_request.decided` event tells
-  the Owner.
+- **Renames:** `PUT /v1/console/organizations/:organizationId/slug` `{ slug }`, Owner only, applied at
+  once with no review (not open to MCP). Refused when unchanged (400), taken (409), or after 3 changes
+  in 30 days (409, `SLUG_CHANGES_PER_WINDOW`), since each change keeps a slug taken for 90 days. The old
+  slug goes into `organization_slug_history` for 90 days: it resolves with `redirectTo` (the current
+  slug) and nobody else can take it. The organization may take one of its own old slugs back. The
+  rename answers `{ slug, previousSlug, redirectUntil }` and writes an `organization.slug_changed`
+  audit row (from, to, until when it redirects).

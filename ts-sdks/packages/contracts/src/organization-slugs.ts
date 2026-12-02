@@ -145,7 +145,26 @@ export interface ResolvedOrganization {
   redirectTo?: string;
 }
 
-/** `UPDATE_SLUG` change request: the organization's new slug, normalized and checked when proposed and again when approved. */
-export interface SlugChangePayload {
+/**
+ * How often an organization may change its slug: at most `SLUG_CHANGES_PER_WINDOW` changes in
+ * `SLUG_CHANGE_WINDOW_DAYS` days. Each change keeps the old slug taken for `SLUG_REDIRECT_DAYS` days,
+ * so without a limit one organization could hold many slugs; a few changes still allow fixing a typo.
+ */
+export const SLUG_CHANGES_PER_WINDOW = 3;
+export const SLUG_CHANGE_WINDOW_DAYS = 30;
+
+/**
+ * `PUT /v1/console/organizations/:organizationId/slug`: the Owner changes the slug, applied at once
+ * with no review. Normalized and checked like an application's.
+ */
+export interface ChangeOrganizationSlugInput {
   slug: string;
+}
+
+export interface OrganizationSlugChange {
+  /** The new, normalized slug. */
+  slug: string;
+  /** The old slug, which redirects to the new one until `redirectUntil`. */
+  previousSlug: string;
+  redirectUntil: string;
 }
