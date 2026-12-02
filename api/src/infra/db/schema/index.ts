@@ -19,3 +19,4 @@ export * from './indexer.schema.js';
 export * from './relations.js';
 export * from './evidence.schema.js';
 export * from './notifications.schema.js';
+export * from './export-jobs.schema.js';

@@ -182,7 +182,8 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `get_campaign_performance` | Each campaign running in a period: earns its multiplier boosted and their points, its vouchers claimed and redeemed |
 | `get_member_segments` | Members active (30 days), lapsing (to 90 days), dormant or never transacted |
 | `get_member_summary` | One member's confirmed totals in a period and since they joined, and their first and last activity, in one call: no paging through transactions to add up |
-| `export_csv` | A download link for a CSV file (transactions, vouchers, program report; members and the audit log for Owners), valid once for 5 minutes. The file goes to the user, never into the conversation |
+| `export_csv` | A download link for a CSV file (transactions, vouchers, program report; members and the audit log for Owners), valid once for 5 minutes. The file goes to the user, never into the conversation. A file over 100,000 rows is made in the background instead: the answer has a `jobId` |
+| `get_export` | A background export's status, and once it is ready, a one-time Core download link for 5 minutes (never a storage URL). The file is kept for a day |
 | `top_members`, `list_member_segment` | Members with the most points or transactions; members who never redeemed, inactive ones and new ones |
 | `get_audit_log`, `list_mcp_tool_calls` | Owner only: who did what, and what AI assistants did (tool, outcome, what a confirmed change changed) |
 

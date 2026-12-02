@@ -67,14 +67,14 @@ export const LIMIT_SCHEMA = z
 const CURSOR_SCHEMA = z.string().min(1).max(500).optional().describe('nextCursor of the previous page');
 
 export type MemberToolName = 'get_member_balance' | 'list_member_transactions' | 'list_member_vouchers';
-export type ToolName = MemberToolName | ConsoleToolName | InsightToolName | WriteToolName | 'export_csv';
+export type ToolName = MemberToolName | ConsoleToolName | InsightToolName | WriteToolName | 'export_csv' | 'get_export';
 export const MEMBER_TOOLS: MemberToolName[] = [
   'get_member_balance',
   'list_member_transactions',
   'list_member_vouchers',
 ];
 /** Every read tool. Write tools are offered only when asked for (`tools`), to a signed-in user. */
-export const ALL_TOOLS: ToolName[] = [...MEMBER_TOOLS, ...CONSOLE_TOOLS, ...INSIGHT_TOOLS, 'export_csv'];
+export const ALL_TOOLS: ToolName[] = [...MEMBER_TOOLS, ...CONSOLE_TOOLS, ...INSIGHT_TOOLS, 'export_csv', 'get_export'];
 
 /** The prompts this server can offer. Each needs certain tools; see `registerPrompts`. */
 export type PromptName =
@@ -110,7 +110,9 @@ export function offeredTools(client: CoreClientLike, allowed: readonly ToolName[
             ? typeof client[INSIGHT_READ[tool as InsightToolName]] === 'function'
             : tool === 'export_csv'
               ? typeof (client as Partial<ExportReads>).createExportLink === 'function'
-              : true,
+              : tool === 'get_export'
+                ? typeof (client as Partial<ExportReads>).getExportJob === 'function'
+                : true,
     ),
   );
 }

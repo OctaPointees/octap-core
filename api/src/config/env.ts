@@ -62,7 +62,8 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'REDIS_URL', kind: { type: 'url', protocols: ['redis:', 'rediss:'] }, readBy: BOTH },
   // Chain
   { name: 'SUI_NETWORK', kind: { type: 'enum', values: SUI_NETWORKS }, readBy: BOTH },
-  { name: 'AWS_REGION', kind: text, readBy: WORKER },
+  // The SDK's region: KMS signing in the worker, the exports bucket in both (OCT-402).
+  { name: 'AWS_REGION', kind: text, readBy: BOTH },
   { name: 'SUI_ISSUER_KMS_KEY_ID', kind: text, readBy: WORKER },
   { name: 'SUI_ISSUER_PRIVATE_KEY', kind: text, readBy: WORKER },
   { name: 'SUI_PROGRAM_ADMIN_KMS_KEY_ID', kind: text, readBy: WORKER },
@@ -106,6 +107,16 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     readBy: API,
     optionalFeature: 'CSV export download links',
   },
+  // Background CSV exports (OCT-402): the private bucket the worker writes files to and the API links
+  // to. Unset, the export-job routes answer 503 and the worker skips them.
+  { name: 'EXPORTS_BUCKET', kind: text, readBy: BOTH, optionalFeature: 'background CSV exports' },
+  // Local development only: an S3-compatible store (MinIO in docker-compose.yml) instead of AWS.
+  {
+    name: 'EXPORTS_S3_ENDPOINT',
+    kind: { type: 'url', protocols: ['https:', 'http:'] },
+    readBy: BOTH,
+    optionalFeature: 'background CSV exports (local S3)',
+  },
   { name: 'OPENAI_API_KEY', kind: text, readBy: API, optionalFeature: 'dashboard assistant' },
   { name: 'OPENAI_MODEL', kind: text, readBy: API, optionalFeature: 'dashboard assistant' },
   // License payments by bank transfer (OCT-330): the account SePay watches, shown in the VietQR code
@@ -121,6 +132,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'CHAIN_OUTCOME_RECONCILE_AFTER_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_OUTCOME_RECONCILE_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'WEBHOOK_DELIVERY_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'EXPORT_JOB_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'WEBHOOK_DELIVERY_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'EVENT_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'REQUEST_LOG_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },

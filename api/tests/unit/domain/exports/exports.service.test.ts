@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { EXPORT_JOB_MAX_ROWS, EXPORT_TOO_LARGE } from '@octap/contracts';
 import { ExportsService, MAX_ROWS } from '#domain/exports/exports.service.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 
@@ -22,8 +23,25 @@ function setup(rows: number) {
 describe('ExportsService.plan', () => {
   it('refuses a file over the row limit before anything is sent or recorded', async () => {
     const { service, exports } = setup(MAX_ROWS + 1);
-    await expect(service.plan('u', 'o', 'transactions.csv', {})).rejects.toThrow(BadRequestException);
+    const refused = await service.plan('u', 'o', 'transactions.csv', {}).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(BadRequestException);
+    // The code tells the console and the assistant to run it in the background instead (OCT-402).
+    expect((refused as BadRequestException).getResponse()).toMatchObject({ error: EXPORT_TOO_LARGE });
     expect(exports.recordExport).not.toHaveBeenCalled();
+  });
+
+  it('allows a background job more rows, up to its own limit, and runs its step in the same transaction', async () => {
+    const { service } = setup(MAX_ROWS + 1);
+    const andThen = vi.fn(async () => undefined);
+    const plan = await service.plan('u', 'o', 'transactions.csv', {}, { maxRows: EXPORT_JOB_MAX_ROWS, andThen });
+    expect(plan.rows).toBe(MAX_ROWS + 1);
+    expect(andThen).toHaveBeenCalledWith({}, expect.objectContaining({ dataset: 'transactions', rows: MAX_ROWS + 1 }));
+
+    const tooBig = setup(EXPORT_JOB_MAX_ROWS + 1);
+    const refused = await tooBig.service
+      .plan('u', 'o', 'transactions.csv', {}, { maxRows: EXPORT_JOB_MAX_ROWS })
+      .catch((error: unknown) => error);
+    expect((refused as BadRequestException).getResponse()).not.toMatchObject({ error: EXPORT_TOO_LARGE });
   });
 
   it('records the export with its filters and rows, unless told not to', async () => {

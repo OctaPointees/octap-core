@@ -42,6 +42,7 @@ const DEVELOPER_TOOLS = [
   'get_campaign',
   'get_campaign_performance',
   'get_connection',
+  'get_export',
   'get_member',
   'get_member_balance',
   'get_member_segments',

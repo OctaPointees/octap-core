@@ -147,7 +147,7 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid       = "PassTaskRoles"
     actions   = ["iam:PassRole"]
-    resources = concat([aws_iam_role.task_execution.arn], [for r in aws_iam_role.worker : r.arn])
+    resources = concat([aws_iam_role.task_execution.arn, aws_iam_role.api.arn], [for r in aws_iam_role.worker : r.arn])
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

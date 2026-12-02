@@ -14,7 +14,7 @@ import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import { SCOPES_KEY } from '#infra/auth/scopes.decorator.js';
 import { ConsoleAccessGuard, PLATFORM_ADMIN_ONLY_KEY } from '#api/rest/console-access.guard.js';
 import { EVENT_STREAM_KEY, type EventStreamOptions } from '#api/rest/event-stream.decorator.js';
-import { CSV_FILE_KEY } from '#api/rest/csv-file.decorator.js';
+import { CSV_FILE_KEY, FILE_REDIRECT_KEY } from '#api/rest/csv-file.decorator.js';
 import { ROUTE_SCHEMAS } from './route-schemas.generated.js';
 
 /** Swagger UI is served at `/docs`, the raw document at `/docs/openapi.json`. */
@@ -163,6 +163,8 @@ function annotateOperations(document: OpenAPIObject, controllers: Map<string, Ty
       if (stream) applyEventStream(operation, stream);
       const csv = Reflect.getMetadata(CSV_FILE_KEY, handler) as string | undefined;
       if (csv) applyCsvFile(operation, csv);
+      const redirect = Reflect.getMetadata(FILE_REDIRECT_KEY, handler) as string | undefined;
+      if (redirect) applyFileRedirect(operation, redirect);
       for (const response of Object.values(operation.responses)) {
         if (response && 'description' in response && !response.description) response.description = 'Success.';
       }
@@ -235,6 +237,14 @@ function applySchemas(operation: OperationObject, method: string, operationId: s
 function applyCsvFile(operation: OperationObject, description: string): void {
   const success = Object.keys(operation.responses).find((status) => /^2\d\d$/.test(status)) ?? '200';
   operation.responses[success] = { description, content: { 'text/csv': { schema: { type: 'string' } } } };
+}
+
+function applyFileRedirect(operation: OperationObject, description: string): void {
+  for (const status of Object.keys(operation.responses)) if (/^2\d\d$/.test(status)) delete operation.responses[status];
+  operation.responses['302'] = {
+    description,
+    headers: { Location: { description: 'The file, for about a minute.', schema: { type: 'string' } } },
+  };
 }
 
 function applyEventStream(operation: OperationObject, stream: EventStreamOptions): void {

@@ -75,3 +75,8 @@ output "power_function" {
   description = "Starts, stops and reports on staging (infra/README.md, OCT-355)."
   value       = aws_lambda_function.power.function_name
 }
+
+output "exports_bucket" {
+  description = "The private bucket background CSV exports are written to (OCT-402)."
+  value       = aws_s3_bucket.exports.bucket
+}

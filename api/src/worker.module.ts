@@ -28,6 +28,7 @@ import { WalrusConsoleModule } from './infra/clients/walrus/walrus-console.modul
 import { LicenseExpiryWorker } from './domain/licensing/license-expiry.worker.js';
 import { PaymentTransferWorker } from './domain/licensing/payment-transfer.worker.js';
 import { SepayReconcileWorker } from './domain/licensing/sepay-reconcile.worker.js';
+import { ExportJobWorker } from './domain/exports/export-job.worker.js';
 import { SepayModule } from './infra/clients/sepay/sepay.module.js';
 // Register <feature>.worker.ts / <feature>.processor.ts providers here, never in AppModule.
 // SuiModule and ProgramAdminModule are imported here only, not in infra/infrastructure.module.ts:
@@ -68,6 +69,7 @@ const EVERYTHING_ELSE: Provider[] = [
   LicenseExpiryWorker,
   PaymentTransferWorker,
   SepayReconcileWorker,
+  ExportJobWorker,
 ];
 
 @Module({})
