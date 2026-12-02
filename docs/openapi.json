@@ -8760,7 +8760,25 @@
       },
       "get": {
         "operationId": "PlatformAnnouncementsController_list",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -12948,6 +12966,14 @@
       }
     },
     "schemas": {
+      "AnnouncementSeverity": {
+        "description": "How urgent an announcement is.",
+        "enum": [
+          "INFO",
+          "WARNING"
+        ],
+        "type": "string"
+      },
       "ApiCredentialEnvironment": {
         "description": "`LIVE` keys (`octap_live_…`) move real points on-chain. `SANDBOX` keys (`octap_test_…`) earn and\nredeem against a separate sandbox ledger: same validation and response shapes, no chain, no real\nbalance, no webhooks. A sandbox key may only call the routes that support sandbox; any other\nwrite is a 403 with `code: \"SANDBOX_NOT_SUPPORTED\"`.",
         "enum": [
@@ -18889,6 +18915,7 @@
           "license.upgraded",
           "license.usage_threshold",
           "organization.change_request.decided",
+          "platform.announcement",
           "program.earn_rate.changed",
           "program.earn_rate.failed",
           "program.provision.failed",
@@ -18975,10 +19002,151 @@
         ],
         "type": "string"
       },
-      "PlatformAnnouncementsController_list_Query": {},
-      "PlatformAnnouncementsController_list_Response": {},
-      "PlatformAnnouncementsController_sendAnnouncement_Body": {},
-      "PlatformAnnouncementsController_sendAnnouncement_Response": {},
+      "PlatformAnnouncementsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "description": "The `nextCursor` of the previous page.",
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          }
+        }
+      },
+      "PlatformAnnouncementsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Announcement"
+            }
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next, older page; `null` once there is no more.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "PlatformAnnouncementsController_sendAnnouncement_Body": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "description": "1–120 characters.",
+            "type": "string"
+          },
+          "body": {
+            "description": "At most 1000 characters.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "link": {
+            "description": "An https URL.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "description": "Default `INFO`.",
+            "enum": [
+              "INFO",
+              "WARNING"
+            ],
+            "type": "string"
+          },
+          "organizationIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allOrganizations": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "PlatformAnnouncementsController_sendAnnouncement_Response": {
+        "description": "A sent announcement, as the platform's list shows it.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AnnouncementSeverity"
+          },
+          "allOrganizations": {
+            "description": "Whether it went to every active organization.",
+            "type": "boolean"
+          },
+          "targetCount": {
+            "description": "How many organizations it reached.",
+            "type": "number"
+          },
+          "sentBy": {
+            "description": "The System Admin who sent it.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "sentAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allOrganizations",
+          "body",
+          "id",
+          "link",
+          "sentAt",
+          "sentBy",
+          "severity",
+          "targetCount",
+          "title"
+        ]
+      },
       "PlatformChangeRequestsController_approve_Body": {
         "type": "object",
         "properties": {
@@ -23282,6 +23450,74 @@
           "status",
           "title",
           "voucherId"
+        ]
+      },
+      "Announcement": {
+        "description": "A sent announcement, as the platform's list shows it.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AnnouncementSeverity"
+          },
+          "allOrganizations": {
+            "description": "Whether it went to every active organization.",
+            "type": "boolean"
+          },
+          "targetCount": {
+            "description": "How many organizations it reached.",
+            "type": "number"
+          },
+          "sentBy": {
+            "description": "The System Admin who sent it.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "sentAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allOrganizations",
+          "body",
+          "id",
+          "link",
+          "sentAt",
+          "sentBy",
+          "severity",
+          "targetCount",
+          "title"
         ]
       },
       "AssistantPage": {
