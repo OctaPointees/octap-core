@@ -355,6 +355,20 @@ describe('digest-first submission (OCT-52)', () => {
     expect(transactionExpirationEpoch(Buffer.from(await offlineBytes({ Epoch: 6 })).toString('base64'))).toBe(6n);
   });
 
+  it('transactionExpirationEpoch reads Validity, the window @mysten/sui 2.39 gives address-balance gas', async () => {
+    const validity = {
+      minEpoch: '4',
+      maxEpoch: '5',
+      minTimestamp: null,
+      maxTimestamp: null,
+      chain: '11111111111111111111111111111111',
+      nonce: 1,
+      allowedProposers: { epoch: '4', proposers: [1, 2] },
+    };
+    expect(transactionExpirationEpoch(await offlineBytes({ Validity: validity }))).toBe(5n);
+    expect(transactionExpirationEpoch(await offlineBytes({ Validity: { ...validity, maxEpoch: null } }))).toBeNull();
+  });
+
   it('sign keeps an expiration the build already set (address-balance gas), and signs exactly those bytes', async () => {
     const c = client();
     const signer = Ed25519Keypair.generate();
@@ -374,6 +388,30 @@ describe('digest-first submission (OCT-52)', () => {
       expirationEpoch: 12n,
     });
     await expect(verifyTransactionSignature(bytes, signed.signature)).resolves.toBeDefined();
+  });
+
+  it('sign keeps a Validity window instead of pinning it to an Epoch the chain would reject', async () => {
+    const c = client();
+    const tx = c.buildCreateProgramTransaction();
+    const bytes = await offlineBytes({
+      Validity: {
+        minEpoch: '1301',
+        maxEpoch: '1302',
+        minTimestamp: null,
+        maxTimestamp: null,
+        chain: '11111111111111111111111111111111',
+        nonce: 7,
+        allowedProposers: { epoch: '1301', proposers: [12, 17] },
+      },
+    });
+    const build = vi.spyOn(tx, 'build').mockResolvedValue(bytes);
+    const setExpiration = vi.spyOn(tx, 'setExpiration');
+
+    const signed = await c.sign(tx, Ed25519Keypair.generate());
+
+    expect(build).toHaveBeenCalledOnce();
+    expect(setExpiration).not.toHaveBeenCalled();
+    expect(signed).toMatchObject({ bytes, expirationEpoch: 1302n });
   });
 
   it('sign pins a never-expiring build to the current epoch and rebuilds', async () => {

@@ -253,6 +253,11 @@ export function transactionExpirationEpoch(bytes: Uint8Array | string): bigint |
   if (expiration?.$kind === 'ValidDuring' && expiration.ValidDuring.maxEpoch !== null) {
     return BigInt(expiration.ValidDuring.maxEpoch);
   }
+  // @mysten/sui 2.39 builds address-balance gas with `Validity` (a `ValidDuring` plus allowed
+  // proposers). Missing it here made `sign` overwrite it with `Epoch`, which the chain rejects.
+  if (expiration?.$kind === 'Validity' && expiration.Validity.maxEpoch !== null) {
+    return BigInt(expiration.Validity.maxEpoch);
+  }
   return null;
 }
 
@@ -644,7 +649,7 @@ export class OctapChainClient {
   /**
    * Builds and signs `tx` without sending it. Every result expires, so a transaction that never
    * reached the network provably can't land once the chain is past `expirationEpoch`: gas paid from
-   * the address balance already gets a short `ValidDuring` window from the SDK (the chain requires
+   * the address balance already gets a short `ValidDuring`/`Validity` window from the SDK (the chain requires
    * one), and anything that would build without an expiration is pinned to the current epoch.
    * Errors here are definitive: nothing was sent.
    */
