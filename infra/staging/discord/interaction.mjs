@@ -49,6 +49,7 @@ export function describe(action, userId, status) {
     `Database ${status.database}, /health ${status.health ?? 'no answer'}, image \`${status.imageTag ?? 'unknown'}\``,
     `Services: ${status.services.map((s) => `${s.name} ${s.running}/${s.normal}`).join(', ')}`,
   ];
+  if (status.cancelled) lines.push('Someone ran `/infra stop` meanwhile, so this start was cancelled.');
   if (action === 'stop' && status.state !== 'stopped')
     lines.push('The database takes a few minutes to stop: run `/infra status` to check.');
   return lines.join('\n');
