@@ -1,8 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, ilike, or } from 'drizzle-orm';
-import type { MemberDirectoryQuery, MemberProfilePatch } from '@octap/contracts';
+import { and, asc, eq, gt, ilike, ne, or } from 'drizzle-orm';
+import type {
+  MemberDirectoryQuery,
+  MemberProfile,
+  MemberProfilePatch,
+  MembershipLevelSource,
+  MembershipMode,
+} from '@octap/contracts';
 import { ConsoleNotFoundError, ConsoleOrganizationsRepository } from './console-organizations.repository.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
+import { levelColumns, levelJoins, toCustomerLevel } from './membership.repository.js';
 import { recordAudit } from './audit.repository.js';
 import { canonicalJson } from './operations.repository.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
@@ -17,7 +25,33 @@ const fields = {
   externalMemberId: organizationEndUsers.externalMemberId,
   metadata: organizationEndUsers.metadata,
   joinedAt: organizationEndUsers.joinedAt,
+  levelId: levelColumns.id,
+  levelName: levelColumns.name,
+  levelSource: levelColumns.source,
+  levelReachedAt: levelColumns.reachedAt,
+  levelMode: levelColumns.mode,
 };
+type Row = Omit<MemberProfile, 'joinedAt' | 'level'> & {
+  joinedAt: Date;
+  levelId: string | null;
+  levelName: string | null;
+  levelSource: MembershipLevelSource | null;
+  levelReachedAt: Date | null;
+  levelMode: MembershipMode | null;
+};
+function toProfile({ levelId, levelName, levelSource, levelReachedAt, levelMode, ...row }: Row): MemberProfile {
+  return {
+    ...row,
+    joinedAt: row.joinedAt.toISOString(),
+    level: toCustomerLevel({
+      id: levelId,
+      name: levelName,
+      source: levelSource,
+      reachedAt: levelReachedAt,
+      mode: levelMode,
+    }),
+  };
+}
 @Injectable()
 export class MembersRepository {
   constructor(private readonly access: ConsoleOrganizationsRepository) {}
@@ -28,12 +62,18 @@ export class MembersRepository {
         .select(fields)
         .from(organizationEndUsers)
         .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+        .leftJoin(membershipCustomerLevels, levelJoins.customer)
+        .leftJoin(membershipLevels, levelJoins.level)
+        .leftJoin(membershipSettings, levelJoins.settings)
         .where(
           and(
             eq(organizationEndUsers.organizationId, organizationId),
             query.cursor ? gt(organizationEndUsers.id, query.cursor) : undefined,
             query.status ? eq(organizationEndUsers.status, query.status) : undefined,
             query.externalMemberId ? eq(organizationEndUsers.externalMemberId, query.externalMemberId) : undefined,
+            query.levelId
+              ? and(eq(membershipCustomerLevels.levelId, query.levelId), ne(membershipSettings.mode, 'OFF'))
+              : undefined,
             pattern
               ? or(
                   ilike(endUsers.displayName, pattern),
@@ -49,7 +89,7 @@ export class MembersRepository {
       const more = rows.length > (query.limit ?? 25);
       if (more) rows.pop();
       return {
-        items: rows.map((row) => ({ ...row, joinedAt: row.joinedAt.toISOString() })),
+        items: rows.map(toProfile),
         nextCursor: more ? rows.at(-1)!.id : null,
       };
     });
@@ -60,9 +100,12 @@ export class MembersRepository {
         .select(fields)
         .from(organizationEndUsers)
         .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+        .leftJoin(membershipCustomerLevels, levelJoins.customer)
+        .leftJoin(membershipLevels, levelJoins.level)
+        .leftJoin(membershipSettings, levelJoins.settings)
         .where(and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.id, memberId)));
       if (!row) throw new ConsoleNotFoundError();
-      return { ...row, joinedAt: row.joinedAt.toISOString() };
+      return toProfile(row);
     });
   }
   patch(userId: string, organizationId: string, memberId: string, input: MemberProfilePatch) {

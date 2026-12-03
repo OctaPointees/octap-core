@@ -2,6 +2,7 @@ export * from './auth.schema.js';
 export * from './organizations.schema.js';
 export * from './members.schema.js';
 export * from './credits.schema.js';
+export * from './membership.schema.js';
 export * from './rewards.schema.js';
 export * from './campaigns.schema.js';
 export * from './voucher-refund-policies.schema.js';

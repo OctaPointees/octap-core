@@ -5,8 +5,10 @@ import { loyaltyTransactions } from '../schema/credits.schema.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { auditLog } from '../schema/audit.schema.js';
+import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import type { AuditActor } from '#observability/request-context.js';
+import { levelColumns, levelJoins } from './membership.repository.js';
 import { recordAudit } from './audit.repository.js';
 import { withTenant } from '../rls.js';
 
@@ -127,11 +129,15 @@ export class ExportsRepository {
         email: endUsers.email,
         phoneNumber: endUsers.phoneNumber,
         status: organizationEndUsers.status,
-        tier: organizationEndUsers.tier,
+        levelName: levelColumns.name,
+        levelMode: levelColumns.mode,
         joinedAt: organizationEndUsers.joinedAt,
       })
       .from(organizationEndUsers)
       .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+      .leftJoin(membershipCustomerLevels, levelJoins.customer)
+      .leftJoin(membershipLevels, levelJoins.level)
+      .leftJoin(membershipSettings, levelJoins.settings)
       .where(
         and(
           eq(organizationEndUsers.organizationId, organizationId),

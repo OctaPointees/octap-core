@@ -45,7 +45,11 @@ export const organizationEndUsers = pgTable(
       .notNull()
       .references(() => endUsers.id, { onDelete: 'cascade' }),
     externalMemberId: text('external_member_id'),
-    tier: text('tier').default('BRONZE').notNull(),
+    /**
+     * No longer used (OCT-408; levels are in `membership_customer_levels`). Kept, empty, for one release so
+     * instances still running the previous one can insert a customer while a deploy rolls out.
+     */
+    tier: text('tier'),
     status: text('status').default('ACTIVE').notNull(),
     metadata: jsonb('metadata').default({}),
     joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
@@ -54,6 +58,8 @@ export const organizationEndUsers = pgTable(
   },
   (t) => [
     uniqueIndex('org_end_user_unique_idx').on(t.organizationId, t.endUserId),
+    // Target of the membership tables' (organization_id, member_id) keys.
+    uniqueIndex('org_end_user_org_id_idx').on(t.organizationId, t.id),
     uniqueIndex('org_external_member_id_idx').on(t.organizationId, t.externalMemberId),
     pgPolicy('tenant_or_user_access_org_end_user', {
       for: 'select',

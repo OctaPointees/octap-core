@@ -2525,6 +2525,588 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "ConsoleMembershipController_memberLevelHistory_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "description": "1–100, 25 by default.",
+        "type": "number"
+      },
+      "cursor": {
+        "description": "The last row's id from the previous page.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleMembershipController_memberLevelHistory_Response": {
+    "description": "Newest first.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MembershipLevelChangeDto"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "ConsoleMembershipController_memberLevel_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "level": {
+        "description": "`null`: no level, or the feature is off.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "progress": {
+        "description": "`null` unless OctaP runs the levels by a rule that counts something.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "#/components/schemas/MembershipRule"
+              },
+              "total": {
+                "description": "What counts so far.",
+                "type": "number"
+              },
+              "countedSince": {
+                "description": "Only purchases from this moment on count; `null` for all of them.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "next": {
+                "description": "The next level up, or `null` at the highest.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "number"
+                      },
+                      "remaining": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "remaining",
+                      "target"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nextDownCheckAt": {
+                "description": "When this customer may move down, or `null` if never.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "countedSince",
+              "next",
+              "nextDownCheckAt",
+              "rule",
+              "total"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "level",
+      "mode",
+      "progress"
+    ]
+  },
+  "ConsoleMembershipController_membershipSettings_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "rule": {
+        "description": "`null` until a rule is picked.",
+        "anyOf": [
+          {
+            "enum": [
+              "MANUAL",
+              "MONEY_SPENT",
+              "POINTS_EARNED",
+              "PURCHASE_COUNT"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "downgrade": {
+        "$ref": "#/components/schemas/MembershipDowngrade"
+      },
+      "levels": {
+        "description": "Lowest first. Kept while the mode is `OFF`.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MembershipLevelDto"
+        }
+      }
+    },
+    "required": [
+      "downgrade",
+      "levels",
+      "mode",
+      "rule"
+    ]
+  },
+  "ConsoleMembershipController_membershipTemplates_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/MembershipTemplateDto"
+    }
+  },
+  "ConsoleMembershipController_previewMembership_Body": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "rule": {
+        "anyOf": [
+          {
+            "enum": [
+              "MANUAL",
+              "MONEY_SPENT",
+              "POINTS_EARNED",
+              "PURCHASE_COUNT"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "downgrade": {
+        "$ref": "#/components/schemas/MembershipDowngrade"
+      },
+      "levels": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MembershipLevelInput"
+        }
+      },
+      "removed": {
+        "description": "Every existing level left out of `levels`. One that customers hold needs `moveToLevelId`: the\nexisting level they get, or `null` for none.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "levelId": {
+              "type": "string"
+            },
+            "moveToLevelId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "levelId"
+          ]
+        }
+      }
+    },
+    "required": [
+      "downgrade",
+      "levels",
+      "mode",
+      "rule"
+    ]
+  },
+  "ConsoleMembershipController_previewMembership_Response": {
+    "description": "How many customers each level would have once these settings are on and everyone is checked.",
+    "type": "object",
+    "properties": {
+      "levels": {
+        "description": "In the order of the request's `levels`.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "customers": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "customers",
+            "name"
+          ]
+        }
+      },
+      "withoutLevel": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "levels",
+      "withoutLevel"
+    ]
+  },
+  "ConsoleMembershipController_removeManualLevel_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "level": {
+        "description": "`null`: no level, or the feature is off.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "progress": {
+        "description": "`null` unless OctaP runs the levels by a rule that counts something.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "#/components/schemas/MembershipRule"
+              },
+              "total": {
+                "description": "What counts so far.",
+                "type": "number"
+              },
+              "countedSince": {
+                "description": "Only purchases from this moment on count; `null` for all of them.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "next": {
+                "description": "The next level up, or `null` at the highest.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "number"
+                      },
+                      "remaining": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "remaining",
+                      "target"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nextDownCheckAt": {
+                "description": "When this customer may move down, or `null` if never.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "countedSince",
+              "next",
+              "nextDownCheckAt",
+              "rule",
+              "total"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "level",
+      "mode",
+      "progress"
+    ]
+  },
+  "ConsoleMembershipController_setMemberLevel_Body": {
+    "type": "object",
+    "properties": {
+      "levelId": {
+        "description": "`null` for no level.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "reason": {
+        "description": "Kept in the history. No personal data.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "levelId"
+    ]
+  },
+  "ConsoleMembershipController_setMemberLevel_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "level": {
+        "description": "`null`: no level, or the feature is off.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "progress": {
+        "description": "`null` unless OctaP runs the levels by a rule that counts something.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "#/components/schemas/MembershipRule"
+              },
+              "total": {
+                "description": "What counts so far.",
+                "type": "number"
+              },
+              "countedSince": {
+                "description": "Only purchases from this moment on count; `null` for all of them.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "next": {
+                "description": "The next level up, or `null` at the highest.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "number"
+                      },
+                      "remaining": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "remaining",
+                      "target"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nextDownCheckAt": {
+                "description": "When this customer may move down, or `null` if never.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "countedSince",
+              "next",
+              "nextDownCheckAt",
+              "rule",
+              "total"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "level",
+      "mode",
+      "progress"
+    ]
+  },
+  "ConsoleMembershipController_updateMembership_Body": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "rule": {
+        "anyOf": [
+          {
+            "enum": [
+              "MANUAL",
+              "MONEY_SPENT",
+              "POINTS_EARNED",
+              "PURCHASE_COUNT"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "downgrade": {
+        "$ref": "#/components/schemas/MembershipDowngrade"
+      },
+      "levels": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MembershipLevelInput"
+        }
+      },
+      "removed": {
+        "description": "Every existing level left out of `levels`. One that customers hold needs `moveToLevelId`: the\nexisting level they get, or `null` for none.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "levelId": {
+              "type": "string"
+            },
+            "moveToLevelId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "levelId"
+          ]
+        }
+      }
+    },
+    "required": [
+      "downgrade",
+      "levels",
+      "mode",
+      "rule"
+    ]
+  },
+  "ConsoleMembershipController_updateMembership_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "rule": {
+        "description": "`null` until a rule is picked.",
+        "anyOf": [
+          {
+            "enum": [
+              "MANUAL",
+              "MONEY_SPENT",
+              "POINTS_EARNED",
+              "PURCHASE_COUNT"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "downgrade": {
+        "$ref": "#/components/schemas/MembershipDowngrade"
+      },
+      "levels": {
+        "description": "Lowest first. Kept while the mode is `OFF`.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MembershipLevelDto"
+        }
+      }
+    },
+    "required": [
+      "downgrade",
+      "levels",
+      "mode",
+      "rule"
+    ]
+  },
   "ConsoleNotificationsController_list_Query": {
     "type": "object",
     "properties": {
@@ -5878,9 +6460,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "balance": {
         "$ref": "#/components/schemas/CreditBalanceSnapshot"
       },
-      "joinedAt": {
-        "type": "string"
-      },
       "id": {
         "type": "string"
       },
@@ -5914,7 +6493,20 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "metadata": {}
+      "metadata": {},
+      "joinedAt": {
+        "type": "string"
+      },
+      "level": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
     },
     "required": [
       "balance",
@@ -5924,6 +6516,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "externalMemberId",
       "id",
       "joinedAt",
+      "level",
       "metadata",
       "phoneNumber",
       "status"
@@ -5950,6 +6543,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "externalMemberId": {
         "type": "string"
+      },
+      "levelId": {
+        "description": "Only customers with this membership level. Empty while the organization's levels are off.",
+        "type": "string"
       }
     }
   },
@@ -5959,57 +6556,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items": {
         "type": "array",
         "items": {
-          "type": "object",
-          "properties": {
-            "joinedAt": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
-            "endUserId": {
-              "type": "string"
-            },
-            "displayName": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "email": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "phoneNumber": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "status": {
-              "type": "string"
-            },
-            "externalMemberId": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "metadata": {}
-          },
-          "required": [
-            "displayName",
-            "email",
-            "endUserId",
-            "externalMemberId",
-            "id",
-            "joinedAt",
-            "metadata",
-            "phoneNumber",
-            "status"
-          ]
+          "$ref": "#/components/schemas/MemberProfile"
         }
       },
       "nextCursor": {
@@ -6102,6 +6649,416 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "items": {
       "$ref": "#/components/schemas/VoucherOwnershipDto"
     }
+  },
+  "MembershipChangeCause": {
+    "enum": [
+      "LEVEL_REMOVED",
+      "MANUAL_REMOVED",
+      "MOVED_DOWN",
+      "MOVED_UP",
+      "SET_BY_OWNER",
+      "SET_BY_SERVER"
+    ],
+    "type": "string"
+  },
+  "MembershipController_progress_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "level": {
+        "description": "`null`: no level, or the feature is off.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "progress": {
+        "description": "`null` unless OctaP runs the levels by a rule that counts something.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "#/components/schemas/MembershipRule"
+              },
+              "total": {
+                "description": "What counts so far.",
+                "type": "number"
+              },
+              "countedSince": {
+                "description": "Only purchases from this moment on count; `null` for all of them.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "next": {
+                "description": "The next level up, or `null` at the highest.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "number"
+                      },
+                      "remaining": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "remaining",
+                      "target"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nextDownCheckAt": {
+                "description": "When this customer may move down, or `null` if never.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "countedSince",
+              "next",
+              "nextDownCheckAt",
+              "rule",
+              "total"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "level",
+      "mode",
+      "progress"
+    ]
+  },
+  "MembershipController_setLevel_Body": {
+    "type": "object",
+    "properties": {
+      "levelId": {
+        "description": "`null` for no level.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "reason": {
+        "description": "Kept in the history. No personal data.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "levelId"
+    ]
+  },
+  "MembershipController_setLevel_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "level": {
+        "description": "`null`: no level, or the feature is off.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "progress": {
+        "description": "`null` unless OctaP runs the levels by a rule that counts something.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "#/components/schemas/MembershipRule"
+              },
+              "total": {
+                "description": "What counts so far.",
+                "type": "number"
+              },
+              "countedSince": {
+                "description": "Only purchases from this moment on count; `null` for all of them.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "next": {
+                "description": "The next level up, or `null` at the highest.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "number"
+                      },
+                      "remaining": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "remaining",
+                      "target"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nextDownCheckAt": {
+                "description": "When this customer may move down, or `null` if never.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "countedSince",
+              "next",
+              "nextDownCheckAt",
+              "rule",
+              "total"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "level",
+      "mode",
+      "progress"
+    ]
+  },
+  "MembershipController_settings_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "rule": {
+        "description": "`null` until a rule is picked.",
+        "anyOf": [
+          {
+            "enum": [
+              "MANUAL",
+              "MONEY_SPENT",
+              "POINTS_EARNED",
+              "PURCHASE_COUNT"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "downgrade": {
+        "$ref": "#/components/schemas/MembershipDowngrade"
+      },
+      "levels": {
+        "description": "Lowest first. Kept while the mode is `OFF`.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MembershipLevelDto"
+        }
+      }
+    },
+    "required": [
+      "downgrade",
+      "levels",
+      "mode",
+      "rule"
+    ]
+  },
+  "MembershipDowngrade": {
+    "description": "`NEVER`: every purchase counts, and no one moves down. `YEARLY`: purchases of the last 12 months\ncount, and a customer may move down 12 months after reaching their level.",
+    "enum": [
+      "NEVER",
+      "YEARLY"
+    ],
+    "type": "string"
+  },
+  "MembershipLevelSource": {
+    "description": "Who decided a customer's level. `MANUAL` survives every automatic check until the Owner removes it.",
+    "enum": [
+      "AUTOMATIC",
+      "MANUAL",
+      "OWN_CODE"
+    ],
+    "type": "string"
+  },
+  "MembershipMode": {
+    "description": "`OFF`: no levels (the default). `OCTAP`: OctaP runs them. `OWN_CODE`: your server sends them, OctaP shows them.",
+    "enum": [
+      "OCTAP",
+      "OFF",
+      "OWN_CODE"
+    ],
+    "type": "string"
+  },
+  "MembershipRule": {
+    "description": "What moves a customer up. `MANUAL`: nothing does, levels are set by hand.",
+    "enum": [
+      "MANUAL",
+      "MONEY_SPENT",
+      "POINTS_EARNED",
+      "PURCHASE_COUNT"
+    ],
+    "type": "string"
+  },
+  "MyMembershipController_myMembership_Body": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "idToken": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idToken",
+      "organizationId"
+    ]
+  },
+  "MyMembershipController_myMembership_Response": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MembershipMode"
+      },
+      "level": {
+        "description": "`null`: no level, or the feature is off.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "progress": {
+        "description": "`null` unless OctaP runs the levels by a rule that counts something.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "#/components/schemas/MembershipRule"
+              },
+              "total": {
+                "description": "What counts so far.",
+                "type": "number"
+              },
+              "countedSince": {
+                "description": "Only purchases from this moment on count; `null` for all of them.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "next": {
+                "description": "The next level up, or `null` at the highest.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "number"
+                      },
+                      "remaining": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "remaining",
+                      "target"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "nextDownCheckAt": {
+                "description": "When this customer may move down, or `null` if never.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "countedSince",
+              "next",
+              "nextDownCheckAt",
+              "rule",
+              "total"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "level",
+      "mode",
+      "progress"
+    ]
   },
   "NotificationSeverity": {
     "description": "How urgent a notification is, most urgent first.",
@@ -12810,6 +13767,311 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "redeemed",
       "status",
       "transactions"
+    ]
+  },
+  "MemberProfile": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "endUserId": {
+        "type": "string"
+      },
+      "displayName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "email": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneNumber": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "externalMemberId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "metadata": {},
+      "joinedAt": {
+        "type": "string"
+      },
+      "level": {
+        "description": "`null`: no level, or the organization's levels are off.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "displayName",
+      "email",
+      "endUserId",
+      "externalMemberId",
+      "id",
+      "joinedAt",
+      "level",
+      "metadata",
+      "phoneNumber",
+      "status"
+    ]
+  },
+  "MembershipCustomerLevel": {
+    "description": "A customer's level as a read shows it.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/MembershipLevelSource"
+      },
+      "reachedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "reachedAt",
+      "source"
+    ]
+  },
+  "MembershipLevelChangeDto": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "from": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "to": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "cause": {
+        "$ref": "#/components/schemas/MembershipChangeCause"
+      },
+      "actorType": {
+        "enum": [
+          "CREDENTIAL",
+          "SYSTEM",
+          "USER"
+        ],
+        "type": "string"
+      },
+      "actorId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reason": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "rule": {
+        "description": "For an automatic move: what was counted, and the target it was compared with.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "$ref": "#/components/schemas/MembershipRule"
+              },
+              "total": {
+                "type": "number"
+              },
+              "target": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "countedSince": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "countedSince",
+              "rule",
+              "target",
+              "total"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "actorId",
+      "actorType",
+      "cause",
+      "createdAt",
+      "from",
+      "id",
+      "reason",
+      "rule",
+      "to"
+    ]
+  },
+  "MembershipLevelDto": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "target": {
+        "description": "What a customer must reach, in the rule's own unit: points, money in the program currency's smallest\nunit (as `purchaseAmount`), or purchases. `null` while levels are set by hand.",
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "customers": {
+        "description": "Customers who hold it now.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "customers",
+      "id",
+      "name",
+      "target"
+    ]
+  },
+  "MembershipLevelInput": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "description": "An existing level's id; leave out for a new level.",
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "target": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "MembershipTemplateDto": {
+    "description": "A starting point. Picking one only fills the form: what is saved is yours and never follows the template.",
+    "type": "object",
+    "properties": {
+      "rule": {
+        "$ref": "#/components/schemas/MembershipRule"
+      },
+      "downgrade": {
+        "$ref": "#/components/schemas/MembershipDowngrade"
+      },
+      "levels": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "target": {
+              "type": [
+                "null",
+                "number"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "target"
+          ]
+        }
+      }
+    },
+    "required": [
+      "downgrade",
+      "levels",
+      "rule"
     ]
   },
   "Notification": {

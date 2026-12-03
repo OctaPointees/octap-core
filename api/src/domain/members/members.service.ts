@@ -32,7 +32,9 @@ export class MembersService {
     }
   }
   list(userId: string, orgId: string, query: Record<string, unknown>) {
-    if (Object.keys(query).some((key) => !['limit', 'cursor', 'q', 'status', 'externalMemberId'].includes(key)))
+    if (
+      Object.keys(query).some((key) => !['limit', 'cursor', 'q', 'status', 'externalMemberId', 'levelId'].includes(key))
+    )
       throw new BadRequestException('Unsupported member search fields');
     const limit = query.limit === undefined ? 25 : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
@@ -44,6 +46,8 @@ export class MembersService {
     }
     if (query.status !== undefined && !['ACTIVE', 'BLOCKED'].includes(String(query.status)))
       throw new BadRequestException('Invalid status');
+    if (query.levelId !== undefined && (typeof query.levelId !== 'string' || !uuid.test(query.levelId)))
+      throw new BadRequestException('Invalid levelId');
     return this.run(() => this.members.list(userId, orgId, { ...query, limit } as MemberDirectoryQuery));
   }
   detail(userId: string, orgId: string, memberId: string) {

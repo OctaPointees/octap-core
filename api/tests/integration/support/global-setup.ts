@@ -42,6 +42,8 @@ export async function teardown(): Promise<void> {
 async function startPostgres(): Promise<string> {
   const container = await new GenericContainer(POSTGRES_IMAGE)
     .withEnvironment({ POSTGRES_USER: 'postgres', POSTGRES_PASSWORD: 'postgres', POSTGRES_DB: 'octap_test' })
+    // Throwaway data. With fsync, dropping a database late in a run waits on one checkpoint for every truncated table.
+    .withCommand(['postgres', '-c', 'fsync=off'])
     .withExposedPorts(5432)
     .withWaitStrategy(Wait.forLogMessage(/database system is ready to accept connections/, 2))
     .start();

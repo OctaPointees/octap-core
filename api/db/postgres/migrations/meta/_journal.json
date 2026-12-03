@@ -414,6 +414,13 @@
       "when": 1796196597929,
       "tag": "0058_export_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796322855443,
+      "tag": "0059_membership_levels",
+      "breakpoints": true
     }
   ]
 }

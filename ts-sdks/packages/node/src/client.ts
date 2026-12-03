@@ -39,6 +39,9 @@ import type {
   VoucherBatchItem,
   CampaignDto,
   ListCampaignsRequest,
+  MembershipProgressDto,
+  MembershipSettingsDto,
+  SetMembershipLevelInput,
 } from '@octap/contracts';
 import type { Transport } from './transports/transport.js';
 import { OctaApiError, OctaSdkError, OctaNetworkError, OctaRequestAbortedError } from './errors/index.js';
@@ -279,6 +282,38 @@ export class OctaPointClient {
 
   async getCampaign(campaignId: string, options?: RequestOptions): Promise<CampaignDto> {
     return this.request<CampaignDto>(`/v1/campaigns/${encodeURIComponent(campaignId)}`, 'GET', undefined, options);
+  }
+
+  /** The organization's membership levels, lowest first. None while the feature is off. */
+  async getMembership(options?: RequestOptions): Promise<MembershipSettingsDto> {
+    return this.request<MembershipSettingsDto>('/v1/membership', 'GET', undefined, options);
+  }
+
+  /** A member's level and how far the next one is. */
+  async getMemberLevel(memberId: string, options?: RequestOptions): Promise<MembershipProgressDto> {
+    return this.request<MembershipProgressDto>(
+      `/v1/membership/members/${encodeURIComponent(memberId)}`,
+      'GET',
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * Sets a member's level, or clears it with `levelId: null`. In own-code mode this is how your level
+   * reaches OctaP. While OctaP runs the levels, it counts as set by hand: the rules leave it alone.
+   */
+  async setMemberLevel(
+    memberId: string,
+    input: SetMembershipLevelInput,
+    options?: RequestOptions,
+  ): Promise<MembershipProgressDto> {
+    return this.request<MembershipProgressDto>(
+      `/v1/membership/members/${encodeURIComponent(memberId)}/level`,
+      'PUT',
+      input,
+      options,
+    );
   }
 
   /**

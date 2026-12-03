@@ -8,6 +8,7 @@ export * from './identity.js';
 export * from './system-users.js';
 export * from './console.js';
 export * from './members.js';
+export * from './membership.js';
 export * from './governance.js';
 export * from './organizations.js';
 export * from './organization-slugs.js';

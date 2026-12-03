@@ -139,6 +139,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'MCP_TOOL_CALL_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'VOUCHER_EXPIRY_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CAMPAIGN_CLOSE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'MEMBERSHIP_LEVEL_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CONSOLE_EVENTS_POLL_INTERVAL_MS', kind: positive, readBy: API },
   { name: 'CONSOLE_EVENTS_HEARTBEAT_MS', kind: positive, readBy: API },
   { name: 'INDEXER_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },

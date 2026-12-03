@@ -221,7 +221,7 @@ describe('OpenAPI request and response schemas', () => {
     const names = (operation('get', '/v1/console/organizations/{organizationId}/members').parameters ?? [])
       .filter((p) => 'in' in p && p.in === 'query')
       .map((p) => ('name' in p ? p.name : ''));
-    expect(names.sort()).toEqual(['cursor', 'externalMemberId', 'limit', 'q', 'status']);
+    expect(names.sort()).toEqual(['cursor', 'externalMemberId', 'levelId', 'limit', 'q', 'status']);
   });
 
   it('documents a keyed @Query param as optional when the handler signature makes it optional', () => {

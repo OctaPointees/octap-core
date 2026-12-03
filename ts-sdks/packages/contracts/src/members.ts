@@ -1,10 +1,13 @@
 import type { CreditBalanceSnapshot } from './loyalty.js';
+import type { MembershipCustomerLevel } from './membership.js';
 export interface MemberDirectoryQuery {
   limit?: number;
   cursor?: string;
   q?: string;
   status?: 'ACTIVE' | 'BLOCKED';
   externalMemberId?: string;
+  /** Only customers with this membership level. Empty while the organization's levels are off. */
+  levelId?: string;
 }
 /**
  * `GET …/members/{memberId}/transactions`: `limit` 1–100 (default 25), `cursor` from the last page,
@@ -28,6 +31,8 @@ export interface MemberProfile {
   externalMemberId: string | null;
   metadata: unknown;
   joinedAt: string;
+  /** `null`: no level, or the organization's levels are off. */
+  level: MembershipCustomerLevel | null;
 }
 export interface MemberProfilePatch {
   status?: 'ACTIVE' | 'BLOCKED';

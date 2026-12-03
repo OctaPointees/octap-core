@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Membership levels (OCT-408): `getMembership()` lists your levels, `getMemberLevel(memberId)` reads a
+  member's level and progress, and `setMemberLevel(memberId, { levelId, reason? })` sets or clears it.
+  Needs `@octap/contracts` with the membership types.
+
 ## 0.4.0
 
 ### Changed
