@@ -279,12 +279,21 @@ export async function seedLicensePlans(db: DrizzleDb) {
   >;
 }
 
-/** A license for `organizationId` from `plan`, copying its entitlements as granting one does. */
+/**
+ * A license for `organizationId` from `plan`, copying its entitlements as granting one does. It
+ * starts a minute ago by default, not at this instant: enforcement compares `startsAt` with the
+ * transaction's `created_at`, which Postgres stamps with its own clock, and a database clock a few
+ * milliseconds behind the test's would make a license that starts "now" not have started yet.
+ */
 export async function seedLicense(
   db: DrizzleDb,
   organizationId: string,
   plan: typeof schema.licensePlans.$inferSelect,
-  { startsAt = new Date(), endsAt = new Date(Date.now() + 30 * 86_400_000), source = 'ADMIN' as const } = {},
+  {
+    startsAt = new Date(Date.now() - 60_000),
+    endsAt = new Date(Date.now() + 30 * 86_400_000),
+    source = 'ADMIN' as (typeof schema.licenses.$inferInsert)['source'],
+  } = {},
 ) {
   const [license] = await db
     .insert(schema.licenses)

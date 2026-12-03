@@ -1347,6 +1347,126 @@
         }
       }
     },
+    "/v1/platform/licenses": {
+      "get": {
+        "operationId": "PlatformLicensesController_list",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "A license's state for the System Admin's list; `NONE` is an organization that never had one.",
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "EXPIRED",
+                "GRACE",
+                "NONE"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "tier",
+            "in": "query",
+            "required": false,
+            "description": "Licenses (OCT-329): what an organization may use, and until when. A license plan is a tier in the\ncatalogue the System Admin manages; a license is one organization's copy of a plan's\nentitlements for a period. Billing never touches customers' points or vouchers.",
+            "schema": {
+              "enum": [
+                "ENTERPRISE",
+                "GROWTH",
+                "STARTER",
+                "TRIAL"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "expiresWithinDays",
+            "in": "query",
+            "required": false,
+            "description": "ACTIVE licenses that end within this many days (`daysLeft` at most this).",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "minUsagePercent",
+            "in": "query",
+            "required": false,
+            "description": "At least one limit at or above this percentage.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "`daysLeft` (soonest end first, the default) or `usage` (highest `usagePercent` first).",
+            "schema": {
+              "enum": [
+                "daysLeft",
+                "usage"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1 to 100, 50 by default.",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformLicensesController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Licenses"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
     "/v1/platform/organizations/{organizationId}/license": {
       "get": {
         "operationId": "PlatformOrganizationLicenseController_read",
@@ -1453,6 +1573,56 @@
             }
           }
         }
+      }
+    },
+    "/v1/platform/organizations/{organizationId}/license/history": {
+      "get": {
+        "operationId": "PlatformOrganizationLicenseController_history",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformOrganizationLicenseController_history_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Organization License"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
       }
     },
     "/v1/platform/payment-transfers": {
@@ -2035,6 +2205,66 @@
           "rateLimited": false
         },
         "description": "**Auth:** none (public)."
+      }
+    },
+    "/v1/console/organization-slugs/check": {
+      "get": {
+        "operationId": "ConsoleOrganizationSlugsController_checkSlug",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": false,
+            "description": "The slug to check; normalized first.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "A business name to suggest slugs from.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOrganizationSlugsController_checkSlug_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Organization Slugs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
       }
     },
     "/v1/console/organizations/{organizationId}/budget": {
@@ -6759,6 +6989,14 @@
             }
           },
           {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -6805,14 +7043,6 @@
                 "vouchers",
                 "webhooks"
               ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "method",
-            "in": "query",
-            "required": false,
-            "schema": {
               "type": "string"
             }
           },
@@ -7860,6 +8090,14 @@
             }
           },
           {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -7906,14 +8144,6 @@
                 "vouchers",
                 "webhooks"
               ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "method",
-            "in": "query",
-            "required": false,
-            "schema": {
               "type": "string"
             }
           },
@@ -8001,6 +8231,578 @@
         },
         "tags": [
           "Platform Observability"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/notifications/summary": {
+      "get": {
+        "operationId": "ConsoleNotificationsController_summary",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleNotificationsController_summary_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/notifications/open-items": {
+      "get": {
+        "operationId": "ConsoleNotificationsController_openItems",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleNotificationsController_openItems_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/notifications": {
+      "get": {
+        "operationId": "ConsoleNotificationsController_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "beforeSequence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "earlier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleNotificationsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/notifications/read": {
+      "post": {
+        "operationId": "ConsoleNotificationsController_markRead",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleNotificationsController_markRead_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleNotificationsController_markRead_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/notifications/summary": {
+      "get": {
+        "operationId": "PlatformNotificationsController_summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformNotificationsController_summary_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
+    "/v1/platform/notifications/open-items": {
+      "get": {
+        "operationId": "PlatformNotificationsController_openItems",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformNotificationsController_openItems_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
+    "/v1/platform/notifications": {
+      "get": {
+        "operationId": "PlatformNotificationsController_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "description": "How urgent a notification is, most urgent first.",
+            "schema": {
+              "enum": [
+                "ACTION",
+                "INFO",
+                "WARNING"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "beforeSequence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "earlier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformNotificationsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only."
+      }
+    },
+    "/v1/platform/notifications/read": {
+      "post": {
+        "operationId": "PlatformNotificationsController_markRead",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformNotificationsController_markRead_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Notifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformNotificationsController_markRead_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/announcements": {
+      "post": {
+        "operationId": "PlatformAnnouncementsController_sendAnnouncement",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAnnouncementsController_sendAnnouncement_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Announcements"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformAnnouncementsController_sendAnnouncement_Body"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "PlatformAnnouncementsController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAnnouncementsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Announcements"
         ],
         "security": [
           {
@@ -8304,6 +9106,188 @@
         "description": "**Auth:** console user (Google ID token)."
       }
     },
+    "/v1/console/organizations/{organizationId}/analytics/top-members": {
+      "get": {
+        "operationId": "ConsoleAnalyticsController_topMembers",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to `transactions`.",
+            "schema": {
+              "enum": [
+                "balance",
+                "earned",
+                "redeemed",
+                "transactions"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1-50, default 10.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAnalyticsController_topMembers_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Analytics"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/analytics/member-segments": {
+      "get": {
+        "operationId": "ConsoleAnalyticsController_memberSegment",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "segment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MemberSegment"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "From 1.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1-50, default 20.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAnalyticsController_memberSegment_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Analytics"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
     "/v1/console/organizations/{organizationId}/analytics/members/{memberId}": {
       "get": {
         "operationId": "ConsoleAnalyticsController_memberActivity",
@@ -8428,6 +9412,548 @@
           "platformAdminOnly": false
         },
         "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/exports": {
+      "post": {
+        "operationId": "ConsoleExportsController_createExportLink",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportsController_createExportLink_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Exports"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleExportsController_createExportLink_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/exports/{file}": {
+      "get": {
+        "operationId": "ConsoleExportsController_downloadExport",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A CSV file (UTF-8 with a byte order mark, RFC 4180, dates in the organization's time zone). `file` is `transactions.csv`, `members.csv` (Owner only), `vouchers.csv`, `program-report.csv` or `audit-log.csv` (Owner only). A file over 100,000 rows is refused with a 400 before anything is sent.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Exports"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/exports/{token}/{file}": {
+      "get": {
+        "operationId": "PublicExportsController_downloadLinkedExport",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A CSV file (UTF-8 with a byte order mark, RFC 4180, dates in the organization's time zone). `file` is `transactions.csv`, `members.csv` (Owner only), `vouchers.csv`, `program-report.csv` or `audit-log.csv` (Owner only). A file over 100,000 rows is refused with a 400 before anything is sent. The link works once; a used or expired one is a 410.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public Exports"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/export-jobs": {
+      "post": {
+        "operationId": "ConsoleExportJobsController_startExportJob",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportJobsController_startExportJob_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleExportJobsController_startExportJob_Body"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "ConsoleExportJobsController_listExportJobs",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportJobsController_listExportJobs_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/export-jobs/{jobId}": {
+      "get": {
+        "operationId": "ConsoleExportJobsController_getExportJob",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportJobsController_getExportJob_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/export-jobs/{jobId}/download": {
+      "get": {
+        "operationId": "ConsoleExportJobsController_downloadExportJob",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the file for about a minute. Access is checked again first (members and the audit log need an Owner); a job not ready yet is a 409, an expired one a 410.",
+            "headers": {
+              "Location": {
+                "description": "The file, for about a minute.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/export-jobs/{jobId}/link": {
+      "post": {
+        "operationId": "ConsoleExportJobsController_createExportJobLink",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleExportJobsController_createExportJobLink_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Export Jobs"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/export-jobs/{token}": {
+      "get": {
+        "operationId": "PublicExportJobsController_downloadLinkedExportJob",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the file for about a minute. Access is checked again first (members and the audit log need an Owner); a job not ready yet is a 409, an expired one a 410. The link works once; a used or expired one is a 410.",
+            "headers": {
+              "Location": {
+                "description": "The file, for about a minute.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public Export Jobs"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
       }
     },
     "/v1/credits/earn": {
@@ -10345,73 +11871,42 @@
         "description": "**Auth:** merchant API key.\n\n**Required scopes:** `read`."
       }
     },
-    "/v1/identity/google-login": {
-      "post": {
-        "operationId": "IdentityController_googleLogin",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IdentityController_googleLogin_Response"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Request rejected. `message` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Identity"
-        ],
-        "security": [],
-        "x-octap-auth": {
-          "kind": "public",
-          "rateLimited": true
-        },
-        "description": "**Auth:** none (public), rate limited per client IP.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityController_googleLogin_Body"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/identity/organizations/{organizationId}/enroll": {
-      "post": {
-        "operationId": "IdentityController_enroll",
+    "/v1/identity/sign-in": {
+      "get": {
+        "operationId": "IdentityController_page",
         "parameters": [
           {
             "name": "organizationId",
+            "in": "query",
             "required": true,
-            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ephemeralPublicKey",
+            "in": "query",
+            "required": true,
             "schema": {
               "type": "string"
             }
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "Success.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IdentityController_enroll_Response"
+                  "$ref": "#/components/schemas/IdentityController_page_Response"
                 }
               }
             }
@@ -10435,30 +11930,20 @@
           "kind": "public",
           "rateLimited": true
         },
-        "description": "**Auth:** none (public), rate limited per client IP.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityController_enroll_Body"
-              }
-            }
-          }
-        }
+        "description": "**Auth:** none (public), rate limited per client IP."
       }
     },
-    "/v1/identity/zklogin/nonce": {
+    "/v1/identity/sign-in/complete": {
       "post": {
-        "operationId": "IdentityController_createNonce",
+        "operationId": "IdentityController_complete",
         "parameters": [],
         "responses": {
-          "201": {
+          "200": {
             "description": "Success.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IdentityController_createNonce_Response"
+                  "$ref": "#/components/schemas/IdentityController_complete_Response"
                 }
               }
             }
@@ -10488,54 +11973,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IdentityController_createNonce_Body"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/identity/zklogin/proof": {
-      "post": {
-        "operationId": "IdentityController_createProof",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IdentityController_createProof_Response"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Request rejected. `message` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Identity"
-        ],
-        "security": [],
-        "x-octap-auth": {
-          "kind": "public",
-          "rateLimited": true
-        },
-        "description": "**Auth:** none (public), rate limited per client IP.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/IdentityController_createProof_Body"
+                "$ref": "#/components/schemas/IdentityController_complete_Body"
               }
             }
           }
@@ -10887,6 +12325,66 @@
         }
       }
     },
+    "/v1/console/organizations/{organizationId}/slug": {
+      "put": {
+        "operationId": "ConsoleOrganizationsController_changeSlug",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOrganizationsController_changeSlug_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Organizations"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleOrganizationsController_changeSlug_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/settings": {
       "patch": {
         "operationId": "ConsoleOrganizationsController_settings",
@@ -10941,6 +12439,114 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ConsoleOrganizationsController_settings_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/sign-in-origins": {
+      "get": {
+        "operationId": "ConsoleOrganizationsController_signInOrigins",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOrganizationsController_signInOrigins_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Organizations"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      },
+      "put": {
+        "operationId": "ConsoleOrganizationsController_setSignInOrigins",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOrganizationsController_setSignInOrigins_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Organizations"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleOrganizationsController_setSignInOrigins_Body"
               }
             }
           }
@@ -11538,6 +13144,12 @@
       "name": "Console Evidence"
     },
     {
+      "name": "Console Export Jobs"
+    },
+    {
+      "name": "Console Exports"
+    },
+    {
       "name": "Console Identity"
     },
     {
@@ -11566,6 +13178,12 @@
     },
     {
       "name": "Console Mcp Tool Calls"
+    },
+    {
+      "name": "Console Notifications"
+    },
+    {
+      "name": "Console Organization Slugs"
     },
     {
       "name": "Console Organizations"
@@ -11610,6 +13228,9 @@
       "name": "Organization Resolution"
     },
     {
+      "name": "Platform Announcements"
+    },
+    {
       "name": "Platform Change Requests"
     },
     {
@@ -11620,6 +13241,12 @@
     },
     {
       "name": "Platform License Plans"
+    },
+    {
+      "name": "Platform Licenses"
+    },
+    {
+      "name": "Platform Notifications"
     },
     {
       "name": "Platform Observability"
@@ -11638,6 +13265,12 @@
     },
     {
       "name": "Platform Payment Transfers"
+    },
+    {
+      "name": "Public Export Jobs"
+    },
+    {
+      "name": "Public Exports"
     },
     {
       "name": "Rewards"
@@ -11669,11 +13302,35 @@
       }
     },
     "schemas": {
+      "AnnouncementSeverity": {
+        "description": "How urgent an announcement is.",
+        "enum": [
+          "INFO",
+          "WARNING"
+        ],
+        "type": "string"
+      },
       "ApiCredentialEnvironment": {
         "description": "`LIVE` keys (`octap_live_…`) move real points on-chain. `SANDBOX` keys (`octap_test_…`) earn and\nredeem against a separate sandbox ledger: same validation and response shapes, no chain, no real\nbalance, no webhooks. A sandbox key may only call the routes that support sandbox; any other\nwrite is a 403 with `code: \"SANDBOX_NOT_SUPPORTED\"`.",
         "enum": [
           "LIVE",
           "SANDBOX"
+        ],
+        "type": "string"
+      },
+      "AssistantPageName": {
+        "description": "The console pages a question can be asked beside.",
+        "enum": [
+          "api-keys",
+          "campaigns",
+          "dashboard",
+          "insights",
+          "members",
+          "settings",
+          "team",
+          "transactions",
+          "vouchers",
+          "webhooks"
         ],
         "type": "string"
       },
@@ -11855,6 +13512,71 @@
           "to",
           "transactions",
           "vouchers"
+        ]
+      },
+      "ConsoleAnalyticsController_memberSegment_Query": {
+        "type": "object",
+        "properties": {
+          "segment": {
+            "$ref": "#/components/schemas/MemberSegment"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "page": {
+            "description": "From 1.",
+            "type": "string"
+          },
+          "limit": {
+            "description": "1-50, default 20.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "segment"
+        ]
+      },
+      "ConsoleAnalyticsController_memberSegment_Response": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "segment": {
+            "$ref": "#/components/schemas/MemberSegment"
+          },
+          "items": {
+            "description": "Largest balance first, except `new`: the newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InsightMember"
+            }
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "total": {
+            "description": "Everyone in the segment, not only this page.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "from",
+          "items",
+          "limit",
+          "page",
+          "segment",
+          "to",
+          "total"
         ]
       },
       "ConsoleAnalyticsController_members_Query": {
@@ -12077,6 +13799,58 @@
           "vouchers"
         ]
       },
+      "ConsoleAnalyticsController_topMembers_Query": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "description": "Defaults to `transactions`.",
+            "enum": [
+              "balance",
+              "earned",
+              "redeemed",
+              "transactions"
+            ],
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "limit": {
+            "description": "1-50, default 10.",
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAnalyticsController_topMembers_Response": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/TopMembersMetric"
+          },
+          "items": {
+            "description": "Highest first. Members with none of the metric are left out.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopMember"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "items",
+          "metric",
+          "to"
+        ]
+      },
       "ConsoleAnalyticsController_vouchers_Query": {
         "type": "object",
         "properties": {
@@ -12248,6 +14022,18 @@
             "items": {
               "$ref": "#/components/schemas/AssistantTurn"
             }
+          },
+          "timeZone": {
+            "description": "The user's IANA time zone, such as `Asia/Ho_Chi_Minh`, for \"today\" and \"last week\". UTC without it.",
+            "type": "string"
+          },
+          "chatId": {
+            "description": "The browser's id for this chat (a UUID). With it, Core keeps what the tools returned for a short\nwhile, so a follow-up need not read it again. It names the chat only among this user's own.",
+            "type": "string"
+          },
+          "page": {
+            "description": "The page the user has open, for what their question leaves out, such as its period.",
+            "$ref": "#/components/schemas/AssistantPage"
           }
         },
         "required": [
@@ -12960,6 +14746,254 @@
           "seal",
           "sealedManifest"
         ]
+      },
+      "ConsoleExportJobsController_createExportJobLink_Response": {
+        "description": "A one-time link to a `READY` job's file, for 5 minutes, for the MCP assistant: opening it checks the\nuser's access again and redirects to the file. Never a storage URL.",
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "jobId",
+          "url"
+        ]
+      },
+      "ConsoleExportJobsController_getExportJob_Response": {
+        "$ref": "#/components/schemas/ExportJob",
+        "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written."
+      },
+      "ConsoleExportJobsController_listExportJobs_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportJob"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConsoleExportJobsController_startExportJob_Body": {
+        "type": "object",
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/ExportDataset"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset"
+        ]
+      },
+      "ConsoleExportJobsController_startExportJob_Response": {
+        "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/ExportDataset"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Record_string_string",
+            "description": "The filters it was asked with, checked: `from` and `to` filled in."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportJobStatus"
+          },
+          "rows": {
+            "description": "Rows counted when it was asked for; the exact count once `READY`.",
+            "type": "number"
+          },
+          "sizeBytes": {
+            "description": "Bytes, once `READY`.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "sha256": {
+            "description": "SHA-256 of the file, hex, once `READY`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filename": {
+            "description": "The download file name, e.g. `octap-transactions-2026-12-02.csv`.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed, when `FAILED`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresAt": {
+            "description": "When the file is deleted, once `READY`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "dataset",
+          "error",
+          "expiresAt",
+          "filename",
+          "filters",
+          "finishedAt",
+          "id",
+          "requestedBy",
+          "rows",
+          "sha256",
+          "sizeBytes",
+          "status"
+        ]
+      },
+      "ConsoleExportsController_createExportLink_Body": {
+        "type": "object",
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/ExportDataset"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset"
+        ]
+      },
+      "ConsoleExportsController_createExportLink_Response": {
+        "description": "A download link: anyone holding it downloads the file once, within 5 minutes, as the user who asked.",
+        "type": "object",
+        "properties": {
+          "dataset": {
+            "$ref": "#/components/schemas/ExportDataset"
+          },
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "rows": {
+            "description": "Rows the file holds, counted when the link was made.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "dataset",
+          "expiresAt",
+          "rows",
+          "url"
+        ]
+      },
+      "ConsoleExportsController_downloadExport_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        }
       },
       "ConsoleIdentityController_login_Body": {
         "type": "object",
@@ -13793,6 +15827,162 @@
           "nextCursor"
         ]
       },
+      "ConsoleNotificationsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "beforeSequence": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "earlier": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConsoleNotificationsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "nextBeforeSequence": {
+            "description": "Pass as `beforeSequence` for the next, older page; `null` once there is no more. A page can\nhold fewer than `limit` items and still have a next one.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "hasEarlier": {
+            "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hasEarlier",
+          "items",
+          "nextBeforeSequence"
+        ]
+      },
+      "ConsoleNotificationsController_markRead_Body": {
+        "type": "object",
+        "properties": {
+          "upToSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "upToSequence"
+        ]
+      },
+      "ConsoleNotificationsController_markRead_Response": {
+        "type": "object",
+        "properties": {
+          "lastReadSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lastReadSequence"
+        ]
+      },
+      "ConsoleNotificationsController_openItems_Response": {
+        "description": "`GET …/notifications/open-items` in the console: oldest first.",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConsoleNotificationsController_summary_Response": {
+        "description": "`GET /v1/console/organizations/:id/notifications/summary`.",
+        "type": "object",
+        "properties": {
+          "unread": {
+            "description": "Unread notifications, counted up to `NOTIFICATION_UNREAD_CAP` (show \"99+\" past it).",
+            "type": "number"
+          },
+          "openItems": {
+            "$ref": "#/components/schemas/OpenItemCounts"
+          },
+          "lastReadSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lastReadSequence",
+          "openItems",
+          "unread"
+        ]
+      },
+      "ConsoleOrganizationSlugsController_checkSlug_Query": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "description": "The slug to check; normalized first.",
+            "type": "string"
+          },
+          "name": {
+            "description": "A business name to suggest slugs from.",
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleOrganizationSlugsController_checkSlug_Response": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "description": "The normalized slug checked, or `null` when only `name` was given.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why it isn't available, or `null` when it is (or nothing was checked).",
+            "anyOf": [
+              {
+                "enum": [
+                  "INVALID",
+                  "RESERVED",
+                  "TAKEN"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestions": {
+            "description": "Up to 3 available slugs from `name`, best first. Empty without `name`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "slug",
+          "suggestions"
+        ]
+      },
       "ConsoleOrganizationsController_accept_Response": {
         "type": "object",
         "properties": {
@@ -13958,6 +16148,38 @@
         },
         "required": [
           "id"
+        ]
+      },
+      "ConsoleOrganizationsController_changeSlug_Body": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ]
+      },
+      "ConsoleOrganizationsController_changeSlug_Response": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "description": "The new, normalized slug.",
+            "type": "string"
+          },
+          "previousSlug": {
+            "description": "The old slug, which redirects to the new one until `redirectUntil`.",
+            "type": "string"
+          },
+          "redirectUntil": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "previousSlug",
+          "redirectUntil",
+          "slug"
         ]
       },
       "ConsoleOrganizationsController_invitations_Response": {
@@ -14132,9 +16354,16 @@
           },
           "voucherApprovalRequired": {
             "type": "boolean"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
           }
         },
         "required": [
+          "currency",
           "id",
           "legalName",
           "logoUrl",
@@ -14146,6 +16375,7 @@
           "slug",
           "status",
           "taxId",
+          "timeZone",
           "voucherApprovalRequired"
         ]
       },
@@ -14187,17 +16417,52 @@
           "revoked"
         ]
       },
+      "ConsoleOrganizationsController_setSignInOrigins_Body": {
+        "type": "object",
+        "properties": {
+          "origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "origins"
+        ]
+      },
+      "ConsoleOrganizationsController_setSignInOrigins_Response": {
+        "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
+        "type": "object",
+        "properties": {
+          "origins": {
+            "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "origins"
+        ]
+      },
       "ConsoleOrganizationsController_settings_Body": {
         "type": "object",
         "properties": {
           "voucherApprovalRequired": {
             "description": "When on, a Business Developer submits a voucher for approval instead of activating it, and an\nAPI key asking for `ACTIVE` puts it in `PENDING_APPROVAL`. Owners never need approval. Turning\nit off leaves vouchers already waiting as they are.",
             "type": "boolean"
+          },
+          "timeZone": {
+            "description": "An IANA time zone, e.g. `Asia/Ho_Chi_Minh`.",
+            "type": "string"
+          },
+          "currency": {
+            "description": "An ISO 4217 currency code, e.g. `VND`.",
+            "type": "string"
           }
-        },
-        "required": [
-          "voucherApprovalRequired"
-        ]
+        }
       },
       "ConsoleOrganizationsController_settings_Response": {
         "type": "object",
@@ -14208,6 +16473,22 @@
         },
         "required": [
           "updated"
+        ]
+      },
+      "ConsoleOrganizationsController_signInOrigins_Response": {
+        "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
+        "type": "object",
+        "properties": {
+          "origins": {
+            "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "origins"
         ]
       },
       "ConsoleOrganizationsController_staffAccess_Body": {
@@ -14755,6 +17036,9 @@
           "cursor": {
             "type": "string"
           },
+          "method": {
+            "type": "string"
+          },
           "status": {
             "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
             "anyOf": [
@@ -14788,9 +17072,6 @@
               "vouchers",
               "webhooks"
             ],
-            "type": "string"
-          },
-          "method": {
             "type": "string"
           },
           "route": {
@@ -16278,7 +18559,7 @@
         "type": "object",
         "properties": {
           "endUserId": {
-            "description": "Null when this Google account has never signed in to OctaP.",
+            "description": "Null only when the customer's account was removed after they signed in.",
             "type": [
               "null",
               "string"
@@ -16288,7 +18569,7 @@
             "type": "string"
           },
           "memberId": {
-            "description": "The `organizationEndUserId` in the calling organization; null until the customer enrolls.",
+            "description": "The `organizationEndUserId` in the calling organization; null if the membership was removed.",
             "type": [
               "null",
               "string"
@@ -16321,6 +18602,42 @@
         "enum": [
           "SEALED",
           "SEALING"
+        ],
+        "type": "string"
+      },
+      "Exclude": {
+        "enum": [
+          "EXPIRED",
+          "GRACE"
+        ],
+        "type": "string"
+      },
+      "ExportDataset": {
+        "description": "CSV exports: the organization's data as a file, for the console and, through a download link, the\nMCP assistant. `GET /v1/console/organizations/{organizationId}/exports/{dataset}.csv` streams the file\nto a signed-in user; `POST …/exports` returns a link to it, for 5 minutes, used once.\n\nEvery file is UTF-8 with a byte order mark (so Excel reads Vietnamese names), comma-separated with\nRFC 4180 quoting, dates as ISO 8601 in the organization's time zone, and text cells that start\nwith `=`, `+`, `-`, `@` or a control character prefixed with `'` so a spreadsheet never runs them as a\nformula. Every export is recorded in the organization's audit log (`export.<dataset>`).",
+        "enum": [
+          "audit-log",
+          "members",
+          "program-report",
+          "transactions",
+          "vouchers"
+        ],
+        "type": "string"
+      },
+      "ExportJobStatus": {
+        "description": "`QUEUED` until a worker picks it up, `RUNNING` while it writes the file, then `READY` (download it\nuntil `expiresAt`), `FAILED` (`error` says why; nothing is kept) or `EXPIRED` (the file is gone).",
+        "enum": [
+          "EXPIRED",
+          "FAILED",
+          "QUEUED",
+          "READY",
+          "RUNNING"
+        ],
+        "type": "string"
+      },
+      "Extract": {
+        "enum": [
+          "MATCHED",
+          "UNMATCHED"
         ],
         "type": "string"
       },
@@ -16375,159 +18692,97 @@
         ],
         "type": "string"
       },
-      "IdentityController_createNonce_Body": {
+      "IdentityController_complete_Body": {
         "type": "object",
         "properties": {
-          "ephemeralPublicKey": {
+          "requestId": {
             "type": "string"
           },
-          "additionalEpochs": {
-            "type": "number"
+          "credential": {
+            "type": "string"
           }
         },
         "required": [
-          "ephemeralPublicKey"
+          "credential",
+          "requestId"
         ]
       },
-      "IdentityController_createNonce_Response": {
+      "IdentityController_complete_Response": {
+        "description": "What Core's hosted sign-in page posts to the merchant page that opened it (OCT-394), and the\nresponse of `POST /v1/identity/sign-in/complete`. Google's id_token is not in it.",
         "type": "object",
         "properties": {
-          "nonce": {
+          "customerToken": {
+            "description": "For the merchant's backend to check with `verifyCustomer`. Valid for this organization only.",
             "type": "string"
           },
-          "randomness": {
-            "type": "string"
+          "user": {
+            "type": "object",
+            "properties": {
+              "endUserId": {
+                "type": "string"
+              },
+              "memberId": {
+                "description": "The customer's `organizationEndUserId` in this organization.",
+                "type": "string"
+              },
+              "suiAddress": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "endUserId",
+              "memberId",
+              "suiAddress"
+            ]
           },
-          "epoch": {
-            "type": "number"
-          },
-          "maxEpoch": {
-            "type": "number"
-          },
-          "estimatedExpiration": {
-            "type": "number"
+          "signer": {
+            "description": "Lets the page sign with its ephemeral key until `expiresAt` (ms since the epoch).",
+            "type": "object",
+            "properties": {
+              "proof": {
+                "$ref": "#/components/schemas/ZkLoginProofInputs"
+              },
+              "maxEpoch": {
+                "type": "number"
+              },
+              "expiresAt": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "expiresAt",
+              "maxEpoch",
+              "proof"
+            ]
           }
         },
         "required": [
-          "epoch",
-          "estimatedExpiration",
-          "maxEpoch",
-          "nonce",
-          "randomness"
+          "customerToken",
+          "signer",
+          "user"
         ]
       },
-      "IdentityController_createProof_Body": {
+      "IdentityController_page_Query": {
         "type": "object",
         "properties": {
-          "idToken": {
+          "organizationId": {
+            "type": "string"
+          },
+          "origin": {
             "type": "string"
           },
           "ephemeralPublicKey": {
             "type": "string"
-          },
-          "randomness": {
-            "type": "string"
-          },
-          "maxEpoch": {
-            "type": "number"
           }
         },
         "required": [
           "ephemeralPublicKey",
-          "idToken",
-          "maxEpoch",
-          "randomness"
+          "organizationId",
+          "origin"
         ]
       },
-      "IdentityController_createProof_Response": {
-        "type": "object",
-        "properties": {
-          "proofPoints": {
-            "$ref": "#/components/schemas/a_Iterable_string_length_number_b_Iterable_Iterable_string_length_number_length_number_c_Iterable_string_length_number"
-          },
-          "issBase64Details": {
-            "$ref": "#/components/schemas/value_string_indexMod4_number"
-          },
-          "headerBase64": {
-            "type": "string"
-          },
-          "addressSeed": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "addressSeed",
-          "headerBase64",
-          "issBase64Details",
-          "proofPoints"
-        ]
-      },
-      "IdentityController_enroll_Body": {
-        "type": "object",
-        "properties": {
-          "idToken": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "idToken"
-        ]
-      },
-      "IdentityController_enroll_Response": {
-        "type": "object",
-        "properties": {
-          "organizationEndUserId": {
-            "type": "string"
-          },
-          "endUserId": {
-            "description": "The end user the id_token proved, so a caller can check it against the customer it expected.",
-            "type": "string"
-          },
-          "isNewEnrollment": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "endUserId",
-          "isNewEnrollment",
-          "organizationEndUserId"
-        ]
-      },
-      "IdentityController_googleLogin_Body": {
-        "type": "object",
-        "properties": {
-          "idToken": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "idToken"
-        ]
-      },
-      "IdentityController_googleLogin_Response": {
-        "type": "object",
-        "properties": {
-          "endUserId": {
-            "type": "string"
-          },
-          "suiAddress": {
-            "type": "string"
-          },
-          "isNewUser": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "endUserId",
-          "isNewUser",
-          "suiAddress"
-        ]
-      },
-      "Iterable_Iterable_string_length_number": {
-        "type": "object"
-      },
-      "Iterable_string": {
-        "type": "object"
+      "IdentityController_page_Response": {
+        "type": "string"
       },
       "LicenseController_read_Response": {
         "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
@@ -16910,6 +19165,15 @@
         ],
         "type": "string"
       },
+      "MemberSegment": {
+        "description": "- `never_redeemed`: holds points now and never had a confirmed redemption, ever.\n- `inactive`: enrolled before the window and neither earned nor redeemed in it.\n- `new`: enrolled in the window.",
+        "enum": [
+          "inactive",
+          "never_redeemed",
+          "new"
+        ],
+        "type": "string"
+      },
       "MembersController_detail_Response": {
         "type": "object",
         "properties": {
@@ -17141,6 +19405,54 @@
           "$ref": "#/components/schemas/VoucherOwnershipDto"
         }
       },
+      "NotificationSeverity": {
+        "description": "How urgent a notification is, most urgent first.",
+        "enum": [
+          "ACTION",
+          "INFO",
+          "WARNING"
+        ],
+        "type": "string"
+      },
+      "OrganizationEventType": {
+        "description": "Every type recorded in an organization's event log: webhook events and internal ones.",
+        "enum": [
+          "budget.low",
+          "budget.top_up.failed",
+          "budget.topped_up",
+          "credits.earn.confirmed",
+          "credits.earn.failed",
+          "credits.earned",
+          "credits.redemption.confirmed",
+          "credits.reversed",
+          "license.activated",
+          "license.expiry_notice",
+          "license.limit_refused",
+          "license.payment_needs_attention",
+          "license.renewed",
+          "license.upgraded",
+          "license.usage_threshold",
+          "organization.change_request.decided",
+          "platform.announcement",
+          "program.earn_rate.changed",
+          "program.earn_rate.failed",
+          "program.provision.failed",
+          "program.provisioned",
+          "voucher.activated",
+          "voucher.archived",
+          "voucher.created",
+          "voucher.expired",
+          "voucher.granted",
+          "voucher.member_expired",
+          "voucher.paused",
+          "voucher.publish.failed",
+          "voucher.redeemed",
+          "voucher.returned",
+          "voucher.submitted",
+          "webhook.test"
+        ],
+        "type": "string"
+      },
       "OrganizationPersona": {
         "enum": [
           "BUSINESS_DEVELOPER",
@@ -17149,6 +19461,7 @@
         "type": "string"
       },
       "OrganizationResolutionController_resolve_Response": {
+        "description": "`GET /v1/organizations/resolve/:slug`. A slug an organization was renamed away from in the last\n`SLUG_REDIRECT_DAYS` days resolves too, with `redirectTo`: its current slug.",
         "type": "object",
         "properties": {
           "organizationId": {
@@ -17158,6 +19471,11 @@
             "type": "string"
           },
           "slug": {
+            "description": "The organization's current slug.",
+            "type": "string"
+          },
+          "redirectTo": {
+            "description": "Set when the slug asked for is an old one: send the visitor here.",
             "type": "string"
           }
         },
@@ -17201,6 +19519,151 @@
           "UNMATCHED"
         ],
         "type": "string"
+      },
+      "PlatformAnnouncementsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "description": "The `nextCursor` of the previous page.",
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          }
+        }
+      },
+      "PlatformAnnouncementsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Announcement"
+            }
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` for the next, older page; `null` once there is no more.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "PlatformAnnouncementsController_sendAnnouncement_Body": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "description": "1–120 characters.",
+            "type": "string"
+          },
+          "body": {
+            "description": "At most 1000 characters.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "link": {
+            "description": "An https URL.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "description": "Default `INFO`.",
+            "enum": [
+              "INFO",
+              "WARNING"
+            ],
+            "type": "string"
+          },
+          "organizationIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allOrganizations": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "PlatformAnnouncementsController_sendAnnouncement_Response": {
+        "description": "A sent announcement, as the platform's list shows it.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AnnouncementSeverity"
+          },
+          "allOrganizations": {
+            "description": "Whether it went to every active organization.",
+            "type": "boolean"
+          },
+          "targetCount": {
+            "description": "How many organizations it reached.",
+            "type": "number"
+          },
+          "sentBy": {
+            "description": "The System Admin who sent it.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "sentAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allOrganizations",
+          "body",
+          "id",
+          "link",
+          "sentAt",
+          "sentBy",
+          "severity",
+          "targetCount",
+          "title"
+        ]
       },
       "PlatformChangeRequestsController_approve_Body": {
         "type": "object",
@@ -17735,6 +20198,241 @@
       },
       "PlatformLicensePlansController_update_Response": {
         "$ref": "#/components/schemas/LicensePlanDto"
+      },
+      "PlatformLicenseState": {
+        "description": "A license's state for the System Admin's list; `NONE` is an organization that never had one.",
+        "enum": [
+          "ACTIVE",
+          "EXPIRED",
+          "GRACE",
+          "NONE"
+        ],
+        "type": "string"
+      },
+      "PlatformLicensesController_list_Query": {
+        "description": "`GET /v1/platform/licenses`. Archived organizations are left out.",
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "A license's state for the System Admin's list; `NONE` is an organization that never had one.",
+            "enum": [
+              "ACTIVE",
+              "EXPIRED",
+              "GRACE",
+              "NONE"
+            ],
+            "type": "string"
+          },
+          "tier": {
+            "description": "Licenses (OCT-329): what an organization may use, and until when. A license plan is a tier in the\ncatalogue the System Admin manages; a license is one organization's copy of a plan's\nentitlements for a period. Billing never touches customers' points or vouchers.",
+            "enum": [
+              "ENTERPRISE",
+              "GROWTH",
+              "STARTER",
+              "TRIAL"
+            ],
+            "type": "string"
+          },
+          "expiresWithinDays": {
+            "description": "ACTIVE licenses that end within this many days (`daysLeft` at most this).",
+            "type": "number"
+          },
+          "minUsagePercent": {
+            "description": "At least one limit at or above this percentage.",
+            "type": "number"
+          },
+          "sort": {
+            "description": "`daysLeft` (soonest end first, the default) or `usage` (highest `usagePercent` first).",
+            "enum": [
+              "daysLeft",
+              "usage"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "description": "1 to 100, 50 by default.",
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        }
+      },
+      "PlatformLicensesController_list_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformLicenseListItem"
+            }
+          },
+          "total": {
+            "description": "Organizations matching the filters, across all pages.",
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "limit",
+          "offset",
+          "total"
+        ]
+      },
+      "PlatformNotificationsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "severity": {
+            "description": "How urgent a notification is, most urgent first.",
+            "enum": [
+              "ACTION",
+              "INFO",
+              "WARNING"
+            ],
+            "type": "string"
+          },
+          "beforeSequence": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "earlier": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PlatformNotificationsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "nextBeforeSequence": {
+            "description": "Pass as `beforeSequence` for the next, older page; `null` once there is no more. A page can\nhold fewer than `limit` items and still have a next one.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "hasEarlier": {
+            "description": "In the main view: whether there are notifications from before the user's first look at this\nfeed, shown only when asked for with `earlier` (a \"show earlier\" control). Always `false` in\nthe `earlier` view.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hasEarlier",
+          "items",
+          "nextBeforeSequence"
+        ]
+      },
+      "PlatformNotificationsController_markRead_Body": {
+        "type": "object",
+        "properties": {
+          "upToSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "upToSequence"
+        ]
+      },
+      "PlatformNotificationsController_markRead_Response": {
+        "type": "object",
+        "properties": {
+          "lastReadSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lastReadSequence"
+        ]
+      },
+      "PlatformNotificationsController_openItems_Query": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          }
+        }
+      },
+      "PlatformNotificationsController_openItems_Response": {
+        "description": "`GET /v1/platform/notifications/open-items`: grouped by organization, the busiest first.",
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformOpenItemGroup"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
+      "PlatformNotificationsController_summary_Response": {
+        "description": "`GET /v1/platform/notifications/summary`, polled by the portal.",
+        "type": "object",
+        "properties": {
+          "organizations": {
+            "description": "Organizations with open items, the busiest first (at most 20).",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "organizationId": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "organizationName": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "openItems": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "openItems",
+                "organizationId",
+                "organizationName"
+              ]
+            }
+          },
+          "unread": {
+            "description": "Unread notifications, counted up to `NOTIFICATION_UNREAD_CAP` (show \"99+\" past it).",
+            "type": "number"
+          },
+          "openItems": {
+            "$ref": "#/components/schemas/OpenItemCounts"
+          },
+          "lastReadSequence": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lastReadSequence",
+          "openItems",
+          "organizations",
+          "unread"
+        ]
       },
       "PlatformObservabilityController_organizationAuditLog_Query": {
         "type": "object",
@@ -18289,6 +20987,9 @@
           "cursor": {
             "type": "string"
           },
+          "method": {
+            "type": "string"
+          },
           "status": {
             "description": "`succeeded` = 2xx/3xx, `failed` = 4xx/5xx; a class (`4xx`) or an exact code (`404`) narrows it further.",
             "anyOf": [
@@ -18322,9 +21023,6 @@
               "vouchers",
               "webhooks"
             ],
-            "type": "string"
-          },
-          "method": {
             "type": "string"
           },
           "route": {
@@ -18454,6 +21152,25 @@
           {
             "$ref": "#/components/schemas/PlatformOrganizationRef"
           }
+        ]
+      },
+      "PlatformOrganizationLicenseController_history_Response": {
+        "description": "`GET /v1/platform/organizations/:organizationId/license/history` (OCT-346).",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "licenses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenseHistoryEntry"
+            }
+          }
+        },
+        "required": [
+          "licenses",
+          "organizationId"
         ]
       },
       "PlatformOrganizationLicenseController_read_Response": {
@@ -19761,6 +22478,9 @@
         ],
         "type": "string"
       },
+      "Record_string_string": {
+        "type": "object"
+      },
       "Record_string_unknown": {
         "type": "object"
       },
@@ -20387,6 +23107,16 @@
         "enum": [
           "SYSTEM_ADMIN",
           "SYSTEM_USER"
+        ],
+        "type": "string"
+      },
+      "TopMembersMetric": {
+        "description": "- `earned`, `redeemed`: points in the window.\n- `transactions`: how many earns and redemptions in the window, the most active first.\n- `balance`: points held now; the window does not change it.",
+        "enum": [
+          "balance",
+          "earned",
+          "redeemed",
+          "transactions"
         ],
         "type": "string"
       },
@@ -21243,6 +23973,90 @@
           "voucherId"
         ]
       },
+      "Announcement": {
+        "description": "A sent announcement, as the platform's list shows it.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "severity": {
+            "$ref": "#/components/schemas/AnnouncementSeverity"
+          },
+          "allOrganizations": {
+            "description": "Whether it went to every active organization.",
+            "type": "boolean"
+          },
+          "targetCount": {
+            "description": "How many organizations it reached.",
+            "type": "number"
+          },
+          "sentBy": {
+            "description": "The System Admin who sent it.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "sentAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allOrganizations",
+          "body",
+          "id",
+          "link",
+          "sentAt",
+          "sentBy",
+          "severity",
+          "targetCount",
+          "title"
+        ]
+      },
+      "AssistantPage": {
+        "description": "The page the user has open, for what their question leaves out, such as its period.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/AssistantPageName"
+          },
+          "showing": {
+            "description": "What it shows, such as its period or filters, in one line. At most 300 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
       "AssistantTurn": {
         "description": "One earlier turn of the conversation. The browser keeps the history; Core stores none.",
         "type": "object",
@@ -21720,6 +24534,110 @@
           "sha256"
         ]
       },
+      "ExportJob": {
+        "description": "A background export (OCT-402): a file over the streaming limit, kept for a day once written.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/ExportDataset"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Record_string_string",
+            "description": "The filters it was asked with, checked: `from` and `to` filled in."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportJobStatus"
+          },
+          "rows": {
+            "description": "Rows counted when it was asked for; the exact count once `READY`.",
+            "type": "number"
+          },
+          "sizeBytes": {
+            "description": "Bytes, once `READY`.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "sha256": {
+            "description": "SHA-256 of the file, hex, once `READY`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "filename": {
+            "description": "The download file name, e.g. `octap-transactions-2026-12-02.csv`.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it failed, when `FAILED`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedBy": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresAt": {
+            "description": "When the file is deleted, once `READY`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "dataset",
+          "error",
+          "expiresAt",
+          "filename",
+          "filters",
+          "finishedAt",
+          "id",
+          "requestedBy",
+          "rows",
+          "sha256",
+          "sizeBytes",
+          "status"
+        ]
+      },
       "ChangeRequestCommand": {
         "description": "The worker command an approved program request queued (`PROVISION_PROGRAM`, `BUDGET_TOP_UP`,\n`UPDATE_EARN_RATE`). `PENDING`/`PROCESSING`: being applied. `SUBMITTED`: applied. `FAILED`: not\napplied, nothing reached the chain. `UNKNOWN`: may have reached the chain; OctaP is checking it.",
         "type": "object",
@@ -21859,6 +24777,70 @@
           }
         }
       },
+      "ZkLoginProofInputs": {
+        "description": "The zkLogin proof for the merchant page's own ephemeral key, as `@mysten/sui/zklogin` reads it.",
+        "type": "object",
+        "properties": {
+          "proofPoints": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "b": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "c": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "a",
+              "b",
+              "c"
+            ]
+          },
+          "issBase64Details": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "indexMod4": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "indexMod4",
+              "value"
+            ]
+          },
+          "headerBase64": {
+            "type": "string"
+          },
+          "addressSeed": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "addressSeed",
+          "headerBase64",
+          "issBase64Details",
+          "proofPoints"
+        ]
+      },
       "LicenseDto": {
         "type": "object",
         "properties": {
@@ -21946,6 +24928,140 @@
           "webhooks"
         ],
         "type": "string"
+      },
+      "LicenseHistoryEntry": {
+        "description": "One license an organization had, newest first, with the months it counted transactions in.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LicenseTier"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/LicenseSource"
+          },
+          "entitlements": {
+            "$ref": "#/components/schemas/LicenseEntitlements"
+          },
+          "startsAt": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LicenseState"
+          },
+          "replacedByLicenseId": {
+            "description": "The license that replaced this one on an upgrade; it stopped counting then.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "months": {
+            "description": "Newest first. A month appears once a transaction was counted or a request refused in it, so a\nquiet month has none.\nMembers, API keys and team members are counted live, so they have no history.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenseHistoryMonth"
+            }
+          }
+        },
+        "required": [
+          "endsAt",
+          "entitlements",
+          "id",
+          "months",
+          "planId",
+          "planName",
+          "replacedByLicenseId",
+          "source",
+          "startsAt",
+          "state",
+          "tier"
+        ]
+      },
+      "LicenseHistoryMonth": {
+        "description": "One license month's counted transactions, from `license_usage`.",
+        "type": "object",
+        "properties": {
+          "periodStart": {
+            "type": "string"
+          },
+          "periodEnd": {
+            "type": "string"
+          },
+          "transactions": {
+            "description": "Accepted, less the ones that failed after: the same count the limit uses.",
+            "type": "number"
+          },
+          "warned80At": {
+            "description": "When the 80% and 100% warnings went out that month, if they did.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warned100At": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refused": {
+            "$ref": "#/components/schemas/LicenseRefusalCounts",
+            "description": "Requests refused with 402 that month (OCT-346)."
+          },
+          "lastRefusedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "lastRefusedAt",
+          "periodEnd",
+          "periodStart",
+          "refused",
+          "transactions",
+          "warned100At",
+          "warned80At"
+        ]
+      },
+      "LicenseLimitUsage": {
+        "description": "One limit's use. `percent` is `floor(used × 100 / allowed)`: rounded down, so 80 is reached exactly\nwhen the 80% warning goes out. Transactions can reach 110 (a month may go 10% over); the others\nstop at 100. `allowed` and `percent` are `null` for no limit, or for an organization without a\nlicense (it is never limited).",
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": "number"
+          },
+          "allowed": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "percent": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "allowed",
+          "percent",
+          "used"
+        ]
       },
       "LicenseLimits": {
         "description": "Caps a plan sets. `null` is no limit.",
@@ -22120,6 +25236,24 @@
           "termMonthsAllowed",
           "tier",
           "updatedAt"
+        ]
+      },
+      "LicenseRefusalCounts": {
+        "description": "Requests refused with 402 in one license month (OCT-346), by what they stopped. A missing feature\nisn't a used-up quota and isn't counted.",
+        "type": "object",
+        "properties": {
+          "transactions": {
+            "description": "Transactions turned away: earns, POS redeems or paid claims at 110% of the limit, or past an expired license's grace.",
+            "type": "number"
+          },
+          "resources": {
+            "description": "One more member, API key or team member refused at 100% of its limit.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "resources",
+          "transactions"
         ]
       },
       "LicenseUsage": {
@@ -22335,6 +25469,140 @@
           "status",
           "transactionAt",
           "transferType"
+        ]
+      },
+      "PlatformLicenseListItem": {
+        "description": "One organization in `GET /v1/platform/licenses` (OCT-346).",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "license": {
+            "description": "The license in force, or `null` when the organization never had one.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformLicenseSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/PlatformLicenseState"
+          },
+          "periodStart": {
+            "description": "The license month `usage.transactionsMonthly` counts; `null` without a license.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "periodEnd": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "usage": {
+            "$ref": "#/components/schemas/PlatformLicenseUsage",
+            "description": "Transactions are this license month's counted ones: accepted, less those that failed after.\nMembers, API keys and team members are counted as they stand."
+          },
+          "usagePercent": {
+            "description": "The highest `percent` of the four limits; `null` when none has one.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "refusedThisMonth": {
+            "$ref": "#/components/schemas/LicenseRefusalCounts",
+            "description": "Requests refused with 402 in this license month, by what they stopped. An expired license keeps\ncounting on its last month."
+          }
+        },
+        "required": [
+          "license",
+          "organizationId",
+          "organizationName",
+          "periodEnd",
+          "periodStart",
+          "refusedThisMonth",
+          "state",
+          "usage",
+          "usagePercent"
+        ]
+      },
+      "PlatformLicenseSummary": {
+        "description": "The license in force, as `GET /v1/platform/licenses` shows it: `LicenseDto` without the entitlements.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LicenseTier"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/LicenseSource"
+          },
+          "startsAt": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string"
+          },
+          "graceEndsAt": {
+            "type": "string"
+          },
+          "daysLeft": {
+            "description": "Whole days until `endsAt`, 0 once it has passed.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "daysLeft",
+          "endsAt",
+          "graceEndsAt",
+          "id",
+          "planId",
+          "planName",
+          "source",
+          "startsAt",
+          "tier"
+        ]
+      },
+      "PlatformLicenseUsage": {
+        "description": "Each limit's use, by limit.",
+        "type": "object",
+        "properties": {
+          "transactionsMonthly": {
+            "$ref": "#/components/schemas/LicenseLimitUsage"
+          },
+          "members": {
+            "$ref": "#/components/schemas/LicenseLimitUsage"
+          },
+          "apiKeys": {
+            "$ref": "#/components/schemas/LicenseLimitUsage"
+          },
+          "teamMembers": {
+            "$ref": "#/components/schemas/LicenseLimitUsage"
+          }
+        },
+        "required": [
+          "apiKeys",
+          "members",
+          "teamMembers",
+          "transactionsMonthly"
         ]
       },
       "CreditBalanceSnapshot": {
@@ -22691,6 +25959,10 @@
               "string"
             ]
           },
+          "durationMs": {
+            "description": "Core's own time on the call, summed over its requests, in ms. A slow conversation with small\nvalues here is the host and the model, not Core.",
+            "type": "number"
+          },
           "write": {
             "description": "Set by write tools only: what the call changed and how it was confirmed. Null on reads. The\nchange itself is in the audit log, under the same request id.",
             "anyOf": [
@@ -22738,6 +26010,7 @@
         "required": [
           "callId",
           "clientId",
+          "durationMs",
           "httpStatus",
           "occurredAt",
           "outcome",
@@ -22746,6 +26019,490 @@
           "tool",
           "user",
           "write"
+        ]
+      },
+      "InsightMember": {
+        "description": "A member as a ranking or a segment lists it. No contact details: those are on the member's own page.",
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The customer's display name, when they have one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalMemberId": {
+            "description": "The merchant's own id for this member, when it has one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "balance": {
+            "description": "Confirmed points they can spend now, whatever the window.",
+            "type": "number"
+          },
+          "joinedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "balance",
+          "externalMemberId",
+          "joinedAt",
+          "memberId",
+          "name",
+          "status"
+        ]
+      },
+      "TopMember": {
+        "type": "object",
+        "properties": {
+          "earned": {
+            "type": "number"
+          },
+          "redeemed": {
+            "type": "number"
+          },
+          "transactions": {
+            "type": "number"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "name": {
+            "description": "The customer's display name, when they have one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalMemberId": {
+            "description": "The merchant's own id for this member, when it has one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "balance": {
+            "description": "Confirmed points they can spend now, whatever the window.",
+            "type": "number"
+          },
+          "joinedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "balance",
+          "earned",
+          "externalMemberId",
+          "joinedAt",
+          "memberId",
+          "name",
+          "redeemed",
+          "status",
+          "transactions"
+        ]
+      },
+      "Notification": {
+        "description": "One notification in a feed: one event, or a group of events of the same kind in one bucket (see\n`NotificationRule.groupBy`). `id` and `data` are the latest event's; `sequence` is its sequence and\nthe feed's cursor. A group whose newest event is past the read mark is unread again.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sequence": {
+            "type": "number"
+          },
+          "type": {
+            "$ref": "#/components/schemas/OrganizationEventType"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/NotificationSeverity"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "count": {
+            "description": "How many events it stands for: 1, or more for a group.",
+            "type": "number"
+          },
+          "firstAt": {
+            "description": "When its first and latest events happened.",
+            "type": "string"
+          },
+          "lastAt": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Record_string_unknown",
+            "description": "The latest event's payload, as its webhook carries it (`OrganizationEventData`)."
+          },
+          "unread": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count",
+          "data",
+          "firstAt",
+          "id",
+          "lastAt",
+          "organizationId",
+          "sequence",
+          "severity",
+          "type",
+          "unread"
+        ]
+      },
+      "OpenItem": {
+        "description": "An open item, by what it is waiting for. Every one is waiting for an action, so it has no severity.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "voucherApproval"
+              },
+              "id": {
+                "description": "The approval request.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "voucherId": {
+                "type": "string"
+              },
+              "voucherCode": {
+                "type": "string"
+              },
+              "voucherTitle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "voucherCode",
+              "voucherId",
+              "voucherTitle"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "voucherPublishFailed"
+              },
+              "id": {
+                "description": "The voucher.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "voucherCode": {
+                "type": "string"
+              },
+              "voucherTitle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "voucherCode",
+              "voucherTitle"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "licenseRenewal"
+              },
+              "id": {
+                "description": "The license.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "state": {
+                "$ref": "#/components/schemas/Exclude"
+              },
+              "tier": {
+                "$ref": "#/components/schemas/LicenseTier"
+              },
+              "planName": {
+                "type": "string"
+              },
+              "endsAt": {
+                "type": "string"
+              },
+              "graceEndsAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "endsAt",
+              "graceEndsAt",
+              "id",
+              "kind",
+              "organizationId",
+              "planName",
+              "state",
+              "tier"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "paymentUnderpaid"
+              },
+              "id": {
+                "description": "The order.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "paymentCode": {
+                "type": "string"
+              },
+              "expectedVnd": {
+                "type": "number"
+              },
+              "receivedVnd": {
+                "description": "What the short transfers for it added up to so far.",
+                "type": "number"
+              },
+              "orderExpiresAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "expectedVnd",
+              "id",
+              "kind",
+              "orderExpiresAt",
+              "organizationId",
+              "paymentCode",
+              "receivedVnd"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "organizationApplication"
+              },
+              "id": {
+                "description": "The change request.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "organizationName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "organizationName"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "changeRequest"
+              },
+              "id": {
+                "description": "The change request.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "requestType": {
+                "$ref": "#/components/schemas/GovernanceRequestType"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "requestType"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "paymentTransfer"
+              },
+              "id": {
+                "description": "The transfer.",
+                "type": "string"
+              },
+              "organizationId": {
+                "description": "`null`: the transfer named no organization (no code, or an unknown one).",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/components/schemas/Extract"
+              },
+              "reason": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "amountVnd": {
+                "type": "number"
+              },
+              "owedRefundVnd": {
+                "description": "For a MATCHED transfer: what was paid above the order and not yet sent back.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "amountVnd",
+              "createdAt",
+              "id",
+              "kind",
+              "organizationId",
+              "owedRefundVnd",
+              "reason",
+              "status"
+            ]
+          }
+        ]
+      },
+      "OpenItemCounts": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "byKind": {
+            "$ref": "#/components/schemas/OpenItemCountsByKind"
+          }
+        },
+        "required": [
+          "byKind",
+          "total"
+        ]
+      },
+      "OpenItemCountsByKind": {
+        "description": "How many open items of each kind; a kind with none is left out. Spelled out rather than\n`Partial<Record<OpenItemKind, number>>`, whose generated schema name would carry a file path.",
+        "type": "object",
+        "properties": {
+          "voucherApproval": {
+            "type": "number"
+          },
+          "voucherPublishFailed": {
+            "type": "number"
+          },
+          "licenseRenewal": {
+            "type": "number"
+          },
+          "paymentUnderpaid": {
+            "type": "number"
+          },
+          "organizationApplication": {
+            "type": "number"
+          },
+          "changeRequest": {
+            "type": "number"
+          },
+          "paymentTransfer": {
+            "type": "number"
+          }
+        }
+      },
+      "PlatformOpenItemGroup": {
+        "description": "One organization's share of the platform's open items. `organizationId` null: no organization.",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenItem"
+            }
+          }
+        },
+        "required": [
+          "items",
+          "organizationId",
+          "organizationName"
         ]
       },
       "ProgramTerms": {
@@ -24117,85 +27874,6 @@
           "refundWindowDays",
           "restockUnused",
           "version"
-        ]
-      },
-      "a_Iterable_string_length_number_b_Iterable_Iterable_string_length_number_length_number_c_Iterable_string_length_number": {
-        "type": "object",
-        "properties": {
-          "a": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Iterable_string"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "length": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "length"
-                ]
-              }
-            ]
-          },
-          "b": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Iterable_Iterable_string_length_number"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "length": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "length"
-                ]
-              }
-            ]
-          },
-          "c": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Iterable_string"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "length": {
-                    "type": "number"
-                  }
-                },
-                "required": [
-                  "length"
-                ]
-              }
-            ]
-          }
-        },
-        "required": [
-          "a",
-          "b",
-          "c"
-        ]
-      },
-      "value_string_indexMod4_number": {
-        "type": "object",
-        "properties": {
-          "value": {
-            "type": "string"
-          },
-          "indexMod4": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "indexMod4",
-          "value"
         ]
       },
       "ErrorResponse": {

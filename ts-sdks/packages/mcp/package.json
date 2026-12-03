@@ -1,7 +1,7 @@
 {
   "name": "@octap/mcp",
-  "version": "0.2.1",
-  "description": "Read-only Model Context Protocol server for Octap loyalty points, transactions and vouchers.",
+  "version": "0.3.0",
+  "description": "Model Context Protocol server for Octap loyalty points, transactions and vouchers: reads, and user-confirmed changes when the user allows them.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,7 +14,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "bin": {
     "octap-mcp": "dist/cli.js"
@@ -34,7 +35,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "~2.4.0",
-    "@octap/sdk": "^0.3.0",
+    "@octap/sdk": "^0.4.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {

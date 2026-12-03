@@ -1,6 +1,7 @@
 # Infrastructure
 
 Terraform for Core's AWS staging environment (OCT-316), region `ap-southeast-2`.
+Releasing, checking, rolling back and fixing staging: [docs/deployment.md](../docs/deployment.md).
 
 - `bootstrap/`: the S3 bucket that holds Terraform's state. Run once per AWS account.
 - `staging/`: everything else. So far: the network, the image registry, the log groups and a
@@ -53,7 +54,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    `db_password_version` and apply. If an apply fails halfway, bump `db_password_version` again:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
-3. **The other secrets** (`ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
+3. **The other secrets** (`CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
    `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`; what each one is: `.env.example`):
 
    ```sh
@@ -253,13 +254,34 @@ curl -s https://mcp.octap.biz/.well-known/oauth-protected-resource/mcp   # point
 curl -si -X POST https://mcp.octap.biz/mcp | head -5                     # 401 with WWW-Authenticate
 ```
 
+## Customer sign-in (OCT-394)
+
+Customers sign in on a page Core serves (`GET /v1/identity/sign-in`), so merchants configure no
+Google client and no origin of their own. Two settings:
+
+- `CUSTOMER_GOOGLE_CLIENT_ID`: Terraform sets it to `console_google_client_id`. Customers and
+  console users sign in with one Google client, which therefore must be registered in OctaP's
+  Enoki app, with `https://api.octap.biz` among its authorized JavaScript origins (MCP sign-in
+  already needs that). Every customer's zkLogin address is derived from this client, so never swap
+  it for another one once customers have signed in.
+- `CUSTOMER_TOKEN_SIGNING_KEY`, 32 random bytes in base64. It signs the org-bound customer tokens
+  merchants check with `verifyCustomer`; changing it signs every customer out.
+
+  ```sh
+  aws secretsmanager put-secret-value --secret-id octap-staging/CUSTOMER_TOKEN_SIGNING_KEY     --secret-string "$(openssl rand -base64 32)"
+  ```
+
+  Then add `CUSTOMER_TOKEN_SIGNING_KEY` to `api_feature_secrets` and apply.
+
+Until both are set, the sign-in page and `verifyCustomer` answer 503.
+
 ## Deploys (OCT-322)
 
 A push to `main` deploys that commit, once every check in `.github/workflows/check.yml` passes (its
 `deploy` job). A push to `dev` or a PR doesn't. `main` only moves when `dev` is promoted: an
 approved `dev` → `main` PR, which `.github/workflows/promote.yml` fast-forwards (its merge button
 is never used). So releasing to staging is approving that PR. The job assumes `octap-staging-deploy` through
-GitHub's OIDC; the role trusts only `repo:OctaPointees/octap-core:ref:refs/heads/main`
+GitHub's OIDC; the role trusts only `repo:OctaPointees@325336851/octap-core@1402601476:ref:refs/heads/main` (the repository uses immutable OIDC subjects, which carry the owner and repository ids)
 (`deploy_branch`), so no AWS keys are stored in GitHub. It can push to ECR, run the migrate task,
 roll out the four services and write the deployed tag, nothing else (`staging/deploy.tf`).
 
@@ -293,54 +315,9 @@ needs a Cloudflare token with Zone Read and DNS Read (environment secret `CLOUDF
 and the `terraform.tfvars` values (environment secret `TF_VAR_BUDGET_ALERT_EMAILS`; repository variables
 `TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, and for license payments
 `TF_VAR_SEPAY_BANK_ACCOUNT`, `TF_VAR_SEPAY_BANK_CODE`, `TF_VAR_SEPAY_API_BASE_URL`,
-`TF_VAR_SEPAY_RECONCILE_INTERVAL_MS`, `TF_VAR_WORKER_FEATURE_SECRETS`; JSON where they're lists). Keep them equal to `terraform.tfvars`,
+`TF_VAR_SEPAY_RECONCILE_INTERVAL_MS`, `TF_VAR_WORKER_FEATURE_SECRETS`, and for the database `TF_VAR_DB_PASSWORD_VERSION`,
+`TF_VAR_DB_TUNNEL_ENABLED`; JSON where they're lists). Keep them equal to `terraform.tfvars`,
 or the plan shows staging's values being removed. Without the first three it skips.
-
-## The workers (OCT-321)
-
-Two ECS services run `node api/dist/worker.js` from the same image, each with its own task role,
-which is its only AWS credential (`workers.tf`, `docs/kms-signer.md`):
-
-| Service | Jobs | KMS |
-| --- | --- | --- |
-| `worker` | everything but organization setup: chain submission, the indexer, webhooks, sweeps | `Sign` on the issuer key |
-| `org-worker` | organization setup, budget top-ups, earn-rate changes (`WORKER_JOBS=org-setup`) | `Sign` on the program-admin key, the issuer key's public key only |
-
-The keys (`alias/octap-testnet-issuer`, `alias/octap-testnet-program-admin`) exist outside
-Terraform, which only looks them up. A deploy stops a worker's old task before it starts the new
-one, so no job runs twice at once.
-
-Both sign as the same Sui addresses as every developer's local worker, so they spend the same
-testnet SUI.
-
-Check them:
-
-```sh
-aws ecs describe-services --cluster octap-staging --services worker org-worker   --query 'services[].[serviceName,runningCount,desiredCount]'
-MSYS_NO_PATHCONV=1 aws logs tail /octap/staging/worker --since 15m      # Git Bash needs MSYS_NO_PATHCONV
-```
-
-## The first System Admin
-
-A new environment has no System Admin, so nobody can approve an organization. `scripts/console-operator.mjs --action bootstrap-admin` makes the first one: it verifies a Google ID token for `console_google_client_id` and gives that Google account the `SYSTEM_ADMIN` role, creating the user if needed. It refuses once a System Admin exists. Every later admin is made from the admin app.
-
-It needs the database, so it runs as a one-off task of the API's task definition (which has the database, Redis and the Google client id), with the command replaced:
-
-1. **A Google ID token.** Sign in to the business app with the account to promote, and copy the `idToken` that `POST /v1/console/auth/google` sends (DevTools → Network). It expires within an hour. Put it in your shell only, never in a file or a chat: `read -rs GOOGLE_ID_TOKEN` then paste.
-2. **Run it:**
-
-   ```sh
-   aws ecs run-task --cluster octap-staging --launch-type FARGATE --task-definition octap-staging-api \
-     --network-configuration "awsvpcConfiguration={subnets=[$(terraform output -json public_subnet_ids | jq -r '.[0]')],securityGroups=[$(terraform output -raw tasks_security_group_id)],assignPublicIp=ENABLED}" \
-     --overrides "$(jq -n --arg token "$GOOGLE_ID_TOKEN" --arg operator "$(git config user.name)" '{containerOverrides: [{
-       name: "api",
-       environment: [{name: "GOOGLE_ID_TOKEN", value: $token}, {name: "OPERATOR", value: $operator}],
-       command: ["sh", "-c", "printf %s \"$GOOGLE_ID_TOKEN\" | node scripts/console-operator.mjs --action bootstrap-admin --operator \"$OPERATOR\" --reason \"First System Admin\" --audit-file /tmp/operator.jsonl; s=$?; cat /tmp/operator.jsonl; exit $s"]
-     }]}')"
-   unset GOOGLE_ID_TOKEN
-   ```
-
-   The token passes as an environment override, so it is visible in the task's details and in CloudTrail until it expires; the tool never prints it. The result and the audit records (no token) are in `/octap/staging/api`.
 
 ## The database from a laptop (OCT-357)
 

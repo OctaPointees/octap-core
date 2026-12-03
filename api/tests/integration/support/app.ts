@@ -20,7 +20,7 @@ export function fakeChainAdapters() {
       randomness: 'rand',
       epoch: 1,
       maxEpoch: 3,
-      estimatedExpiration: 0,
+      estimatedExpiration: Date.now() + 86_400_000,
     })),
     createZkLoginProof: vi.fn(async () => ({ proofPoints: { a: [], b: [], c: [] } })),
     createSponsoredTransaction: vi.fn(async () => ({ bytes: 'sponsored-bytes', digest: 'SPONSORED-DIGEST' })),
@@ -70,7 +70,7 @@ export type ChainAdapters = ReturnType<typeof fakeChainAdapters>;
  */
 export async function createTestApp(
   adapters: ChainAdapters = fakeChainAdapters(),
-  google?: Pick<GoogleIdentityClient, 'verify'>,
+  google?: Partial<Pick<GoogleIdentityClient, 'verify' | 'verifyCustomer'>>,
   beforeInit?: (app: INestApplication) => void,
   /** More providers to replace, e.g. a vendor client a test fakes. */
   overrides: Array<{ provide: unknown; useValue: unknown }> = [],

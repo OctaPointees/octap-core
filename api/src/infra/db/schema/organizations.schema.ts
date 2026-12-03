@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 
 export const organizationStatusEnum = pgEnum('organization_status', [
@@ -32,6 +32,18 @@ export const organizations = pgTable(
     status: organizationStatusEnum('status').default('ACTIVE').notNull(),
     /** Business Developers' vouchers need an Owner's approval to go live (OCT-59). Owner-only setting. */
     voucherApprovalRequired: boolean('voucher_approval_required').default(false).notNull(),
+    /** IANA time zone the organization's days start in: reports, "this month" for the assistant. */
+    timeZone: text('time_zone').default('Asia/Ho_Chi_Minh').notNull(),
+    /** ISO 4217 code of its purchase amounts. */
+    currency: text('currency').default('VND').notNull(),
+    /**
+     * Web origins (`https://shop.example`) whose pages may receive a customer's sign-in from Core's
+     * hosted sign-in page (OCT-394). Managed by the Owner or a Business Developer; empty refuses all.
+     */
+    signInOrigins: text('sign_in_origins')
+      .array()
+      .default(sql`'{}'::text[]`)
+      .notNull(),
     suiPackageId: text('sui_package_id'),
     suiTreasuryCap: text('sui_treasury_cap'),
     metadata: jsonb('metadata').default({}),
@@ -90,3 +102,25 @@ export const apiCredentials = pgTable(
     }),
   ],
 );
+
+/**
+ * ORGANIZATION SLUG HISTORY (OCT-367): a slug an organization was renamed away from. Until
+ * `redirect_until` (90 days after the rename) it resolves to the organization's current slug, so links
+ * already shared keep working, and nobody else can take it. One row per old slug: the primary key
+ * keeps two organizations from holding the same one.
+ *
+ * RLS on with no policy: read and written as the connection owner (the resolve route is public, and a
+ * rename is approved by a System Admin).
+ */
+export const organizationSlugHistory = pgTable(
+  'organization_slug_history',
+  {
+    slug: text('slug').primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    redirectUntil: timestamp('redirect_until', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('organization_slug_history_org_idx').on(t.organizationId)],
+).enableRLS();

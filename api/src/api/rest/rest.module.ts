@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
+import { LicenseRefusalInterceptor } from './license-refusal.interceptor.js';
 import { McpToolCallInterceptor } from './mcp-tool-call.interceptor.js';
 import { ConsoleMcpToolCallsController } from './console-mcp-tool-calls.controller.js';
 import { DomainModule } from '#domain/domain.module.js';
@@ -33,7 +34,11 @@ import { ConsoleWebhooksController } from './console-webhooks.controller.js';
 import { ConsoleEventsController } from './console-events.controller.js';
 import { ConsoleApiCredentialsController } from './console-api-credentials.controller.js';
 import { ConsoleChangeRequestsController, PlatformChangeRequestsController } from './administration.controller.js';
-import { PlatformOrganizationsController, OrganizationResolutionController } from './organizations.controller.js';
+import {
+  ConsoleOrganizationSlugsController,
+  OrganizationResolutionController,
+  PlatformOrganizationsController,
+} from './organizations.controller.js';
 import { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from './issuance-budget.controller.js';
 import { HealthController, PlatformHealthController } from './health.controller.js';
 import { ConsoleLedgerController } from './console-ledger.controller.js';
@@ -47,16 +52,28 @@ import {
   ConsoleLicensePlansController,
   LicenseController,
   PlatformLicensePlansController,
+  PlatformLicensesController,
   PlatformOrganizationLicenseController,
 } from './licenses.controller.js';
 import { PostgresModule } from '#infra/db/postgres.module.js';
 import { PlatformPaymentTransfersController } from './platform-payment-transfers.controller.js';
 import { PlatformObservabilityController } from './platform-observability.controller.js';
+import {
+  ConsoleNotificationsController,
+  PlatformAnnouncementsController,
+  PlatformNotificationsController,
+} from './notifications.controller.js';
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
+import { ConsoleExportsController, PublicExportsController } from './console-exports.controller.js';
+import { ConsoleExportJobsController, PublicExportJobsController } from './export-jobs.controller.js';
 import { SepayWebhookController } from './sepay-webhook.controller.js';
 @Module({
   imports: [DomainModule, AuthModule, ObservabilityModule, PostgresModule],
-  providers: [ConsoleAccessGuard, { provide: APP_INTERCEPTOR, useClass: McpToolCallInterceptor }],
+  providers: [
+    ConsoleAccessGuard,
+    { provide: APP_INTERCEPTOR, useClass: McpToolCallInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: LicenseRefusalInterceptor },
+  ],
   controllers: [
     HealthController,
     PlatformHealthController,
@@ -71,10 +88,12 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleLicensePlansController,
     LicenseController,
     PlatformLicensePlansController,
+    PlatformLicensesController,
     PlatformOrganizationLicenseController,
     PlatformPaymentTransfersController,
     PlatformOrganizationsController,
     OrganizationResolutionController,
+    ConsoleOrganizationSlugsController,
     ConsoleIssuanceBudgetController,
     PlatformIssuanceBudgetController,
     ConsoleChangeRequestsController,
@@ -93,7 +112,14 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleApiCredentialsController,
     ConsoleRequestLogsController,
     PlatformObservabilityController,
+    ConsoleNotificationsController,
+    PlatformNotificationsController,
+    PlatformAnnouncementsController,
     ConsoleAnalyticsController,
+    ConsoleExportsController,
+    PublicExportsController,
+    ConsoleExportJobsController,
+    PublicExportJobsController,
     CreditsController,
     RewardsController,
     VoucherBatchesController,

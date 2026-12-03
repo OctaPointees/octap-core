@@ -66,13 +66,17 @@ export async function recordChangeRequestAudit(
 
 /**
  * Records that the current caller, a System Admin, read one of the organization's own records (its
- * audit log or request log), so the organization sees in its audit log that OctaP looked (OCT-352).
+ * audit log, request log or license history), so the organization sees in its audit log that OctaP looked (OCT-352).
  * `changes` says what was read (the view and filters), never the data itself.
  */
 export async function recordPlatformRead(
   tx: DrizzleDb,
   organizationId: string,
-  action: 'platform.audit_log.read' | 'platform.request_log.read',
+  action:
+    | 'platform.audit_log.read'
+    | 'platform.request_log.read'
+    | 'platform.notifications.read'
+    | 'platform.license_history.read',
   changes: Record<string, unknown>,
 ): Promise<void> {
   await recordAudit(tx, { organizationId, action, targetType: 'organization', targetId: organizationId, changes });

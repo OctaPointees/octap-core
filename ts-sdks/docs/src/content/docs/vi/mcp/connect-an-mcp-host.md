@@ -159,7 +159,7 @@ Mọi tool chỉ trả về danh sách trường đã được whitelist: mã `s
 
 ## Dashboard assistant endpoint trên Core
 
-Core cũng cung cấp endpoint `POST /v1/console/organizations/:organizationId/assistant/messages` (chỉ nhận đăng nhập Google Console; từ chối MCP token). Khi cấu hình đủ (`OPENAI_API_KEY`, `OPENAI_MODEL`, `OCTAP_MCP_PUBLIC_URL` và cấu hình MCP sign-in), Core cấp tạm một MCP token 10 phút theo persona của người dùng, gọi OpenAI Responses API với `mcp` tool, stream kết quả qua SSE (`text`, `tool`, `tool_error`, `refusal`, `done`/`error`), giới hạn tối đa 12 lần gọi tool mỗi lượt và thu hồi token ngay khi kết thúc.
+Core cũng cung cấp endpoint `POST /v1/console/organizations/:organizationId/assistant/messages` (chỉ nhận đăng nhập Google Console; từ chối MCP token). Khi cấu hình đủ (`OPENAI_API_KEY`, `OPENAI_MODEL`, `OCTAP_MCP_PUBLIC_URL` và cấu hình MCP sign-in), Core cấp tạm một MCP token 10 phút theo persona của người dùng, gọi OpenAI Responses API với `mcp` tool, stream kết quả qua SSE (`text`, `tool`, `tool_done`, `tool_error`, `refusal`, `done`/`error`), giới hạn tối đa 12 lần gọi tool mỗi lượt và thu hồi token ngay khi kết thúc.
 
 ---
 

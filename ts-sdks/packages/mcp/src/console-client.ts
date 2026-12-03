@@ -26,6 +26,7 @@ import type {
 } from './server.js';
 import type { IssuanceBudgetDto, VoucherBatchDetailDto, VoucherBatchDto, VoucherDto } from '@octap/sdk';
 import { currentToolCall } from './tool-kit.js';
+import type { ExportReads } from './export-tools.js';
 
 /** Core records each tool call under these (OCT-296), and refuses an MCP request without them. */
 export const MCP_TOOL_HEADER = 'X-OctaP-MCP-Tool';
@@ -64,16 +65,20 @@ export function consoleCoreClient(
   apiUrl: string,
   accessToken: string,
   organizationId: string,
-): CoreClientLike & ConsoleReads & InsightReads & ConsoleWrites {
+): CoreClientLike & ConsoleReads & InsightReads & ConsoleWrites & ExportReads {
   const root = apiUrl.replace(/\/+$/, '');
   const organization = `/v1/console/organizations/${encodeURIComponent(organizationId)}`;
-  const get = async <T>(path: string, options?: RequestOptions): Promise<T> => {
+  // Core refuses a request with an MCP token that names no tool call (OCT-296): reads and writes alike.
+  const callHeaders = (): Record<string, string> => {
     const call = currentToolCall();
+    return call ? { [MCP_TOOL_HEADER]: call.tool, [MCP_CALL_HEADER]: call.id } : {};
+  };
+  const get = async <T>(path: string, options?: RequestOptions): Promise<T> => {
     const response = await fetch(`${root}${path}`, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',
-        ...(call ? { [MCP_TOOL_HEADER]: call.tool, [MCP_CALL_HEADER]: call.id } : {}),
+        ...callHeaders(),
       },
       signal: options?.signal,
     });
@@ -94,6 +99,7 @@ export function consoleCoreClient(
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',
         'Content-Type': 'application/json',
+        ...callHeaders(),
         ...headers,
       },
       body: JSON.stringify(body),
@@ -117,8 +123,11 @@ export function consoleCoreClient(
       const bound = me.organizations.find((candidate) => candidate.organizationId === organizationId);
       // Core lists only the token's organization; anything else means the token changed under us.
       if (!bound) throw new OctaApiError(401, 'Unauthorized', null);
+      const detail = await get<OrganizationView>(organization, options);
       const connection: ConnectionInfo = {
         organization: { id: bound.organizationId, name: bound.name, slug: bound.slug },
+        timeZone: detail.timeZone ?? null,
+        currency: detail.currency ?? null,
         persona: bound.persona,
         signedInAs: me.user.fullName,
         expiresAt: me.expiresAt,
@@ -185,6 +194,10 @@ export function consoleCoreClient(
     consoleTransactions: async (search, options) =>
       get(withQuery(`${organization}/transactions`, { ...search }), options),
     getProgramAnalytics: async (range, options) => get(withQuery(`${organization}/analytics/summary`, range), options),
+    topMembers: async (query, options) =>
+      get(withQuery(`${organization}/analytics/top-members`, { ...query }), options),
+    memberSegment: async (query, options) =>
+      get(withQuery(`${organization}/analytics/member-segments`, { ...query }), options),
     searchRequestLogs: async (query, options) => get(withQuery(`${organization}/request-logs`, { ...query }), options),
     getRequestLog: async (requestId, options) =>
       get(`${organization}/request-logs/${encodeURIComponent(requestId)}`, options),
@@ -203,6 +216,11 @@ export function consoleCoreClient(
     getAuditLog: async (search, options) => get(withQuery(`${organization}/audit-log`, { ...search }), options),
     listMcpToolCalls: async (search, options) =>
       get(withQuery(`${organization}/mcp-tool-calls`, { ...search }), options),
+    createExportLink: async (request, options) => send('POST', `${organization}/exports`, request, {}, options),
+    startExportJob: async (request, options) => send('POST', `${organization}/export-jobs`, request, {}, options),
+    getExportJob: async (jobId, options) => get(`${organization}/export-jobs/${encodeURIComponent(jobId)}`, options),
+    createExportJobLink: async (jobId, options) =>
+      send('POST', `${organization}/export-jobs/${encodeURIComponent(jobId)}/link`, {}, {}, options),
     organizationPath: (suffix = '') => `${organization}${suffix}`,
     prepareChange: async (change, options) => send<PreparedChange>('POST', confirmations, change, {}, options),
     getChange: async (confirmationId, options) =>

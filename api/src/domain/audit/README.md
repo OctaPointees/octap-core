@@ -38,8 +38,8 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
     `program.provision.failed`, `program.earn_rate.changed`, `program.earn_rate.failed`,
     `budget.topped_up`, `budget.top_up.failed` (target: the request), the same event the Owner
     hears (`recordEvent(..., { audit: 'always' })`)
-  - `platform.audit_log.read` / `platform.request_log.read`: a System Admin read this log, or one
-    organization's request log (`changes`: the view and filters, never the data), so the
+  - `platform.audit_log.read` / `platform.request_log.read` / `platform.license_history.read`: a
+    System Admin read this log, one organization's request log or its license history (`changes`: the view and filters, never the data), so the
     organization sees that OctaP looked (OCT-352)
 
   A change that changes nothing (disabling a disabled endpoint, suspending a suspended member)

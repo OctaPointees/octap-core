@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "sign_in_origins" text[] DEFAULT '{}'::text[] NOT NULL;

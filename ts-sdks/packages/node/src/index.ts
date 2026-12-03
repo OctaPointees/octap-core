@@ -1,4 +1,10 @@
-export { OctaPointClient, createOctaPointClient, type OctaPointClientOptions, type RequestOptions } from './client.js';
+export {
+  DEFAULT_BASE_URL,
+  OctaPointClient,
+  createOctaPointClient,
+  type OctaPointClientOptions,
+  type RequestOptions,
+} from './client.js';
 
 export { OctaSdkError, OctaApiError, OctaNetworkError, OctaRequestAbortedError } from './errors/index.js';
 
@@ -101,4 +107,5 @@ export type {
   CreditsEarnFailedEventData,
   EarnFailureCode,
   BudgetLowEventData,
+  VerifyCustomerResponse,
 } from '@octap/contracts';

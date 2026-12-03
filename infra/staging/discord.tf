@@ -113,3 +113,14 @@ resource "aws_lambda_permission" "discord_url" {
   principal              = "*"
   function_url_auth_type = "NONE"
 }
+
+# A public function URL needs this as well as lambda:InvokeFunctionUrl, or AWS answers 403. Limited to
+# calls that come through the URL.
+resource "aws_lambda_permission" "discord_url_invoke" {
+  count                    = local.discord_enabled ? 1 : 0
+  statement_id             = "DiscordFunctionUrlInvoke"
+  action                   = "lambda:InvokeFunction"
+  function_name            = aws_lambda_function.discord[0].function_name
+  principal                = "*"
+  invoked_via_function_url = true
+}

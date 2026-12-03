@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { createTestApp } from '../support/app.js';
+import { customerToken } from '../support/customer.js';
 import {
   getOwnership,
   resetDb,
@@ -238,7 +239,7 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
       .http()
       .post('/v1/identity/verify')
       .set(sandbox)
-      .send({ idToken: 'google-jwt' })
+      .send({ idToken: customerToken(orgId) })
       .expect(200);
     expect(verified.body).toMatchObject({ suiAddress: '0xzklogin' });
   });

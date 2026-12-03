@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import { ConsoleAccessGuard, McpWritable, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type {
+  ChangeOrganizationSlugBodyDto,
   ConsoleInvitationBodyDto,
   ConsoleStaffAccessBodyDto,
   OrganizationApplicationBodyDto,
@@ -10,6 +11,7 @@ import type {
   OrganizationSettingsBodyDto,
   ReviewDecisionBodyDto,
 } from '../dto/console.dto.js';
+import type { SignInOriginsBodyDto } from '../dto/identity.dto.js';
 
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -40,6 +42,19 @@ export class ConsoleOrganizationsController {
   ) {
     return this.organizations.profile(request.consoleIdentity.user.id, orgId, body);
   }
+  /**
+   * Owner only: changes the slug at once, with no review (OCT-367). The old slug redirects to the new
+   * one for 90 days. Not open to MCP: an address change is the Owner's own decision.
+   */
+  @Put('organizations/:organizationId/slug')
+  @Header('Cache-Control', 'no-store')
+  changeSlug(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: ChangeOrganizationSlugBodyDto,
+  ) {
+    return this.organizations.changeSlug(request.consoleIdentity.user.id, orgId, body);
+  }
   @Patch('organizations/:organizationId/settings')
   @McpWritable({ type: 'organization', param: 'organizationId' })
   settings(
@@ -48,6 +63,26 @@ export class ConsoleOrganizationsController {
     @Body() body: OrganizationSettingsBodyDto,
   ) {
     return this.organizations.settings(request.consoleIdentity.user.id, orgId, body);
+  }
+  /** The pages allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */
+  @Get('organizations/:organizationId/sign-in-origins')
+  @Header('Cache-Control', 'no-store')
+  signInOrigins(@Req() request: ConsoleRequest, @Param('organizationId', ParseUUIDPipe) orgId: string) {
+    return this.organizations.signInOrigins(request.consoleIdentity.user.id, orgId);
+  }
+  /** Replaces the whole list. */
+  @Put('organizations/:organizationId/sign-in-origins')
+  @Header('Cache-Control', 'no-store')
+  setSignInOrigins(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: SignInOriginsBodyDto,
+  ) {
+    return this.organizations.setSignInOrigins(
+      request.consoleIdentity.user.id,
+      orgId,
+      body as unknown as Record<string, unknown>,
+    );
   }
   @Get('organizations/:organizationId/staff')
   @Header('Cache-Control', 'no-store')

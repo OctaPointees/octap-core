@@ -29,7 +29,7 @@ describe('McpToolCallInterceptor', () => {
     const { record, run } = setup();
     expect(await lastValueFrom(run(() => of(1, 2, 3)).pipe(toArray()))).toEqual([1, 2, 3]);
     expect(record).toHaveBeenCalledTimes(1);
-    expect(record).toHaveBeenCalledWith(token, call, 200, undefined);
+    expect(record).toHaveBeenCalledWith(token, call, 200, undefined, 0);
   });
 
   it('records the status of an HTTP error, or 500 for anything else, and rethrows it', async () => {
@@ -37,9 +37,9 @@ describe('McpToolCallInterceptor', () => {
     await expect(firstValueFrom(run(() => throwError(() => new NotFoundException())))).rejects.toThrow(
       NotFoundException,
     );
-    expect(record).toHaveBeenLastCalledWith(token, call, 404, undefined);
+    expect(record).toHaveBeenLastCalledWith(token, call, 404, undefined, 0);
     await expect(firstValueFrom(run(() => throwError(() => new Error('boom'))))).rejects.toThrow('boom');
-    expect(record).toHaveBeenLastCalledWith(token, call, 500, undefined);
+    expect(record).toHaveBeenLastCalledWith(token, call, 500, undefined, 0);
   });
 
   it("keeps the request's own error when its record fails", async () => {
@@ -62,9 +62,9 @@ describe('McpToolCallInterceptor', () => {
     const { record, run } = setup({ mcpToken: token, mcpCall: call, mcpWrite, params: { id: 'v1' }, body: {} });
     const write = { targetType: 'voucher', targetId: 'v1', confirmationId: 'conf', idempotencyKey: null };
     await firstValueFrom(run(() => of({ id: 'v1' })));
-    expect(record).toHaveBeenLastCalledWith(token, call, 200, write);
+    expect(record).toHaveBeenLastCalledWith(token, call, 200, write, 0);
     await expect(firstValueFrom(run(() => throwError(() => new NotFoundException())))).rejects.toThrow();
-    expect(record).toHaveBeenLastCalledWith(token, call, 404, write);
+    expect(record).toHaveBeenLastCalledWith(token, call, 404, write, 0);
   });
 });
 

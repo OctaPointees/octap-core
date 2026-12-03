@@ -1,12 +1,16 @@
+import { renameSlug, takenSlugs } from './organization-slugs.repository.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, count, eq, inArray, lte, desc } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, lte, desc } from 'drizzle-orm';
 import { recordAudit, recordChangeRequestAudit } from './audit.repository.js';
-import type {
-  ConsoleIdentity,
-  OrganizationApplicationInput,
-  OrganizationProfileInput,
-  OrganizationSettingsInput,
+import {
+  SLUG_CHANGES_PER_WINDOW,
+  SLUG_CHANGE_WINDOW_DAYS,
+  type ConsoleIdentity,
+  type OrganizationApplicationInput,
+  type OrganizationProfileInput,
+  type OrganizationSettingsInput,
+  type OrganizationSlugChange,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
@@ -15,7 +19,12 @@ import {
   organizationMemberships,
   systemUsers,
 } from '../schema/auth.schema.js';
-import { organizations, apiCredentials, organizationIdentityDetails } from '../schema/organizations.schema.js';
+import {
+  organizations,
+  apiCredentials,
+  organizationIdentityDetails,
+  organizationSlugHistory,
+} from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
 import { programs } from '../schema/programs.schema.js';
 import { programTermsOf } from './organizations.repository.js';
@@ -108,6 +117,10 @@ export class ConsoleOrganizationsRepository {
   private admin = requireSystemAdmin;
   async apply(userId: string, input: OrganizationApplicationInput, adminActorId?: string) {
     return this.db.transaction(async (tx) => {
+      // A slug still redirecting for a renamed organization is taken too (OCT-367); the unique slug
+      // below only covers current ones.
+      if ((await takenSlugs(tx, [input.slug])).size)
+        throw new ConsoleConflictError('That organization slug is already reserved');
       if (adminActorId) {
         await this.admin(tx, adminActorId);
         const owner = await tx.query.systemUsers.findFirst({ where: eq(systemUsers.id, userId) });
@@ -323,6 +336,8 @@ export class ConsoleOrganizationsRepository {
         representativeName: org.representativeName,
         logoUrl: org.logoUrl,
         voucherApprovalRequired: org.voucherApprovalRequired,
+        timeZone: org.timeZone,
+        currency: org.currency,
         ...(membership.role === 'OWNER' ? { nationalIdLast4: masked[0]?.last4 ?? null } : {}),
         status: org.status,
         persona: membership.role === 'OWNER' ? ('BUSINESS_OWNER' as const) : ('BUSINESS_DEVELOPER' as const),
@@ -390,6 +405,41 @@ export class ConsoleOrganizationsRepository {
     });
   }
   /**
+   * Owner-only slug change (OCT-367), applied at once with no review. `slug` is normalized and its
+   * rules checked already. The organization row is locked, so two changes can't race. Refused when
+   * unchanged, taken (another organization's slug, or an old one still redirecting), or past
+   * `SLUG_CHANGES_PER_WINDOW` changes in `SLUG_CHANGE_WINDOW_DAYS` days. The old slug redirects for
+   * `SLUG_REDIRECT_DAYS` days and stays taken meanwhile.
+   */
+  async changeSlug(userId: string, organizationId: string, slug: string): Promise<OrganizationSlugChange> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, true);
+      if (slug === org.slug) throw new ConsoleValidationError('The organization already has that slug');
+      if ((await takenSlugs(tx, [slug], organizationId)).size)
+        throw new ConsoleConflictError('That organization slug is already taken');
+      const since = new Date(Date.now() - SLUG_CHANGE_WINDOW_DAYS * 86_400_000);
+      const [recent] = await tx
+        .select({ n: count() })
+        .from(organizationSlugHistory)
+        .where(
+          and(eq(organizationSlugHistory.organizationId, organizationId), gt(organizationSlugHistory.createdAt, since)),
+        );
+      if ((recent?.n ?? 0) >= SLUG_CHANGES_PER_WINDOW)
+        throw new ConsoleConflictError(
+          `The slug can change at most ${SLUG_CHANGES_PER_WINDOW} times in ${SLUG_CHANGE_WINDOW_DAYS} days`,
+        );
+      const { redirectUntil } = await renameSlug(tx, { organizationId, oldSlug: org.slug, newSlug: slug });
+      await recordAudit(tx, {
+        organizationId,
+        action: 'organization.slug_changed',
+        targetType: 'organization',
+        targetId: organizationId,
+        changes: { from: org.slug, to: slug, redirectUntil: redirectUntil.toISOString() },
+      });
+      return { slug, previousSlug: org.slug, redirectUntil: redirectUntil.toISOString() };
+    });
+  }
+  /**
    * Owner-only. The organization row is locked for update, so a voucher write in progress (which
    * reads the setting FOR SHARE) finishes under the old value first.
    */
@@ -401,17 +451,43 @@ export class ConsoleOrganizationsRepository {
       if (input.voucherApprovalRequired) await requireLicenseFeature(tx, organizationId, 'voucher.approval');
       await tx
         .update(organizations)
-        .set({ voucherApprovalRequired: input.voucherApprovalRequired, updatedAt: new Date() })
+        .set({ ...input, updatedAt: new Date() })
         .where(eq(organizations.id, organizationId));
+      const changes: Record<string, { from: unknown; to: unknown }> = {};
+      for (const key of ['voucherApprovalRequired', 'timeZone', 'currency'] as const)
+        if (input[key] !== undefined) changes[key] = { from: org[key], to: input[key] };
       await recordAudit(tx, {
         organizationId,
         action: 'organization.settings_updated',
         targetType: 'organization',
         targetId: organizationId,
-        changes: {
-          voucherApprovalRequired: { from: org.voucherApprovalRequired, to: input.voucherApprovalRequired },
-        },
+        changes,
       });
+    });
+  }
+  /** The origins allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */
+  async signInOrigins(userId: string, organizationId: string): Promise<string[]> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, false, false);
+      return org.signInOrigins;
+    });
+  }
+  /** Replaces the whole list, recording the change. Owner or Business Developer. */
+  async setSignInOrigins(userId: string, organizationId: string, origins: string[]): Promise<string[]> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, false, true);
+      await tx
+        .update(organizations)
+        .set({ signInOrigins: origins, updatedAt: new Date() })
+        .where(eq(organizations.id, organizationId));
+      await recordAudit(tx, {
+        organizationId,
+        action: 'organization.sign_in_origins_updated',
+        targetType: 'organization',
+        targetId: organizationId,
+        changes: { signInOrigins: { from: org.signInOrigins, to: origins } },
+      });
+      return origins;
     });
   }
   async staff(userId: string, organizationId: string) {

@@ -7,7 +7,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import type { ConsoleIdentity, OrganizationApplicationInput, OrganizationProfileInput } from '@octap/contracts';
+import type {
+  ConsoleIdentity,
+  OrganizationApplicationInput,
+  OrganizationProfileInput,
+  SignInOriginsDto,
+} from '@octap/contracts';
+import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
+import { signInOrigins } from './sign-in-origins.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -50,6 +57,24 @@ function logoUrl(value: unknown): string | null {
   return normalized;
 }
 
+const SETTINGS = ['voucherApprovalRequired', 'timeZone', 'currency'];
+
+/** A time zone `Intl` knows, by its IANA name (`Asia/Ho_Chi_Minh`, `UTC`). */
+export function isTimeZone(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 64 || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** An ISO 4217 code `Intl` knows (`VND`, `USD`). */
+export function isCurrency(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Z]{3}$/.test(value) && Intl.supportedValuesOf('currency').includes(value);
+}
+
 @Injectable()
 export class ConsoleOrganizationsService {
   constructor(private readonly organizations: ConsoleOrganizationsRepository) {}
@@ -90,13 +115,11 @@ export class ConsoleOrganizationsService {
       identity.nationalId !== undefined,
     );
     if (problem) throw new BadRequestException(problem);
-    const slug = input?.slug;
-    if (
-      typeof slug !== 'string' ||
-      !/^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/.test(slug) ||
-      ['admin', 'auth', 'api', 'www', 'docs', 'console', 'support'].includes(slug)
-    )
-      throw new BadRequestException('Use a unique slug of 3–48 lowercase letters, numbers or hyphens');
+    if (typeof input?.slug !== 'string') throw new BadRequestException(slugProblemMessage('INVALID'));
+    // The same rules as the resolve route, the check and a rename (OCT-367): `My-Shop` applies as `my-shop`.
+    const slug = normalizeSlug(input.slug);
+    const slugIssue = slugProblem(slug);
+    if (slugIssue) throw new BadRequestException(slugProblemMessage(slugIssue));
     return this.run(async () => ({
       id: await this.organizations.apply(
         userId,
@@ -146,20 +169,50 @@ export class ConsoleOrganizationsService {
       return { updated: true };
     });
   }
-  /** Owner only. Only `voucherApprovalRequired` exists so far. */
+  /**
+   * Owner only: a new slug, applied at once (OCT-367). Normalized and checked like an application's;
+   * the repository refuses it when unchanged, taken or changed too often.
+   */
+  changeSlug(userId: string, orgId: string, input: Record<string, unknown>) {
+    if (typeof input?.slug !== 'string') throw new BadRequestException(slugProblemMessage('INVALID'));
+    const slug = normalizeSlug(input.slug);
+    const problem = slugProblem(slug);
+    if (problem) throw new BadRequestException(slugProblemMessage(problem));
+    return this.run(() => this.organizations.changeSlug(userId, orgId, slug));
+  }
+  /** Owner only: voucher approval, the time zone and the currency, one or more at a time. */
   settings(userId: string, orgId: string, input: Record<string, unknown>) {
-    if (
-      !input ||
-      typeof input.voucherApprovalRequired !== 'boolean' ||
-      Object.keys(input).some((key) => key !== 'voucherApprovalRequired')
-    )
+    const keys = Object.keys(input ?? {});
+    const unknown = keys.filter((key) => !SETTINGS.includes(key));
+    if (!input || keys.length === 0 || unknown.length > 0)
+      throw new BadRequestException(`Send one or more of ${SETTINGS.join(', ')}`);
+    if (input.voucherApprovalRequired !== undefined && typeof input.voucherApprovalRequired !== 'boolean')
       throw new BadRequestException('Send voucherApprovalRequired as true or false');
+    if (input.timeZone !== undefined && !isTimeZone(input.timeZone))
+      throw new BadRequestException('timeZone must be an IANA time zone, e.g. Asia/Ho_Chi_Minh');
+    if (input.currency !== undefined && !isCurrency(input.currency))
+      throw new BadRequestException('currency must be an ISO 4217 code, e.g. VND');
     return this.run(async () => {
       await this.organizations.settings(userId, orgId, {
-        voucherApprovalRequired: input.voucherApprovalRequired as boolean,
+        ...(input.voucherApprovalRequired !== undefined
+          ? { voucherApprovalRequired: input.voucherApprovalRequired as boolean }
+          : {}),
+        ...(input.timeZone !== undefined ? { timeZone: input.timeZone as string } : {}),
+        ...(input.currency !== undefined ? { currency: input.currency as string } : {}),
       });
       return { updated: true };
     });
+  }
+  /** Where a customer's sign-in may be delivered (OCT-394). Owner or Business Developer. */
+  signInOrigins(userId: string, orgId: string): Promise<SignInOriginsDto> {
+    return this.run(async () => ({ origins: await this.organizations.signInOrigins(userId, orgId) }));
+  }
+  /** Replaces the list. Each entry is an origin: https, or http on localhost for development. */
+  setSignInOrigins(userId: string, orgId: string, input: Record<string, unknown>): Promise<SignInOriginsDto> {
+    if (!input || typeof input !== 'object' || Object.keys(input).some((key) => key !== 'origins'))
+      throw new BadRequestException('Send origins, the full list of allowed origins');
+    const origins = signInOrigins(input.origins);
+    return this.run(async () => ({ origins: await this.organizations.setSignInOrigins(userId, orgId, origins) }));
   }
   staff(userId: string, orgId: string) {
     return this.run(() => this.organizations.staff(userId, orgId));

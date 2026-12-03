@@ -1,6 +1,6 @@
+import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { CoreApi, normalizeBaseUrl, type RequestOptions } from './core-api.js';
 import { OctapAuthError } from './errors.js';
-import { createGoogleProvider, type IdTokenProvider } from './google-provider.js';
 import {
   createSessionStore,
   type OctapUser,
@@ -8,16 +8,20 @@ import {
   type SessionStore,
   type StoredSession,
 } from './session-store.js';
-import { PendingSignIn, idTokenExpiry, signWithZkLogin } from './zklogin-signer.js';
+import { openSignInPopup, type SignInResult } from './sign-in-popup.js';
+import { isZkProof, signWithZkLogin, tokenExpiry } from './zklogin-signer.js';
+
+/** OctaP's API. Set `apiBaseUrl` only to reach another Core, such as one running locally. */
+export const DEFAULT_API_BASE_URL = 'https://api.octap.biz';
 
 export interface OctapAuthOptions {
-  apiBaseUrl: string;
   organizationId: string;
-  googleClientId: string;
+  /** Defaults to `https://api.octap.biz`. */
+  apiBaseUrl?: string;
   /**
-   * Where the signing key, proof and id_token are kept until `maxEpoch` or sign-out. `session` (the
-   * default) survives a reload in this tab; `memory` does not. Any script running on your page can
-   * read a `session` value, so an XSS flaw exposes it until it expires.
+   * Where the signing key, proof and customer token are kept until they expire or sign-out. `session`
+   * (the default) survives a reload in this tab; `memory` does not. Any script running on your page
+   * can read a `session` value, so an XSS flaw exposes it until it expires.
    */
   persistence?: Persistence;
   timeoutMs?: number;
@@ -25,10 +29,12 @@ export interface OctapAuthOptions {
 }
 
 export interface RenderOptions {
-  /** Sign-in failures, including a customer closing Google's window. */
+  /** Sign-in failures, including a customer closing the sign-in window. */
   onError?: (error: OctapAuthError) => void;
-  /** Passed through to Google's button, such as `theme`, `size`, `text` or `shape`. */
-  button?: Record<string, unknown>;
+  /** The button's text. Defaults to "Sign in with Google". */
+  label?: string;
+  /** A class for the button, to style it like the rest of your page. */
+  className?: string;
 }
 
 /** The merchant backend's claim result, as `@octap/sdk`'s `claimVoucher` returns it. */
@@ -73,30 +79,48 @@ const FINALIZE_TIMEOUT_MS = 90_000;
 /** Browsers run a longer `setTimeout` immediately. */
 const MAX_TIMER_MS = 2_147_483_647;
 
+function isSignInResult(value: unknown): value is SignInResult {
+  const result = value as Partial<SignInResult> | null;
+  return (
+    typeof result?.customerToken === 'string' &&
+    typeof result.user?.endUserId === 'string' &&
+    typeof result.user.memberId === 'string' &&
+    typeof result.user.suiAddress === 'string' &&
+    isZkProof(result.signer?.proof) &&
+    Number.isFinite(result.signer.maxEpoch) &&
+    Number.isFinite(result.signer.expiresAt)
+  );
+}
+
+/**
+ * Customer sign-in and signing for one organization. Sign-in happens on OctaP's own page, in a
+ * popup: Google's token never reaches this page or your backend. What comes back is the customer, a
+ * proof for a signing key that never leaves this page, and a customer token your backend checks with
+ * `@octap/sdk`'s `verifyCustomer`. That token is valid for this organization only.
+ *
+ * Your page's origin must be one of the organization's sign-in origins (console, Developer settings).
+ */
 export class OctapAuth {
   private readonly api: CoreApi;
+  private readonly apiBaseUrl: string;
   private readonly store: SessionStore;
   private readonly organizationId: string;
-  private readonly googleClientId: string;
   private readonly listeners = new Set<AuthStateListener>();
   private session: StoredSession | null;
-  private provider?: IdTokenProvider;
   private button?: { element: HTMLElement; options: RenderOptions };
-  private signingIn = false;
+  private signingIn?: Promise<OctapUser>;
   /** Changes when the session ends, so a sign-in still running cannot bring it back. */
   private signInGeneration = 0;
-  /** Changes on each new button, so only the latest nonce can be rendered or used. */
-  private armGeneration = 0;
   private expiryTimer?: number;
 
   constructor(options: OctapAuthOptions) {
+    if (!options?.organizationId) throw new TypeError('OctapAuth needs an organizationId.');
     const fetchFn = options.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
-    this.api = new CoreApi(options.apiBaseUrl, fetchFn, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    this.apiBaseUrl = normalizeBaseUrl(options.apiBaseUrl ?? DEFAULT_API_BASE_URL);
+    this.api = new CoreApi(this.apiBaseUrl, fetchFn, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     this.organizationId = options.organizationId;
-    this.googleClientId = options.googleClientId;
     this.store = createSessionStore(options.persistence ?? 'session', {
-      apiBaseUrl: normalizeBaseUrl(options.apiBaseUrl),
-      googleClientId: options.googleClientId,
+      apiBaseUrl: this.apiBaseUrl,
       organizationId: options.organizationId,
     });
     this.session = this.store.load();
@@ -124,27 +148,72 @@ export class OctapAuth {
   }
 
   /**
-   * Renders Google's button. Key, nonce, enrollment and proof are handled when the customer uses it.
-   * While a customer is signed in it renders nothing, and appears once they sign out or expire.
+   * Opens OctaP's sign-in window and resolves with the customer once they have signed in. Call it
+   * from a click handler: browsers block a window opened any other way. Signing in the first time
+   * joins this organization's loyalty program. A call while a sign-in is open returns that sign-in.
    */
-  async renderGoogleButton(element: HTMLElement, options: RenderOptions = {}): Promise<void> {
-    this.button = { element, options };
-    this.provider = createGoogleProvider(this.googleClientId, options.button);
-    if (!this.currentUser) await this.arm();
+  signIn(options: { signal?: AbortSignal } = {}): Promise<OctapUser> {
+    if (this.signingIn) return this.signingIn;
+    const generation = this.signInGeneration;
+    const keypair = new Ed25519Keypair();
+    const url = new URL(`${this.apiBaseUrl}/v1/identity/sign-in`);
+    url.searchParams.set('organizationId', this.organizationId);
+    url.searchParams.set('origin', typeof location === 'undefined' ? '' : location.origin);
+    url.searchParams.set('ephemeralPublicKey', keypair.getPublicKey().toSuiPublicKey());
+
+    const attempt = openSignInPopup(url, options.signal)
+      .then((result) => {
+        if (!isSignInResult(result)) {
+          throw new OctapAuthError('invalid-response', 'OctaP returned an incomplete sign-in.', { body: result });
+        }
+        if (generation !== this.signInGeneration) {
+          throw new OctapAuthError('sign-in-canceled', 'The customer signed out while signing in.');
+        }
+        const session: StoredSession = {
+          user: { ...result.user },
+          token: result.customerToken,
+          signer: {
+            secretKey: keypair.getSecretKey(),
+            maxEpoch: result.signer.maxEpoch,
+            expiresAt: result.signer.expiresAt,
+            proof: result.signer.proof,
+          },
+        };
+        this.session = session;
+        this.store.save(session);
+        this.scheduleExpiry();
+        this.renderButton();
+        this.notify();
+        return session.user;
+      })
+      .finally(() => {
+        if (this.signingIn === attempt) this.signingIn = undefined;
+      });
+    this.signingIn = attempt;
+    return attempt;
   }
 
   /**
-   * The id_token for your backend to check with `@octap/sdk`'s `verifyCustomer`. Google's token lasts
-   * about an hour. When it has expired the customer is signed out, so the button returns for a new one.
+   * Renders a button into `element` that calls `signIn()`, reporting failures through `onError`.
+   * While a customer is signed in it renders nothing, and appears again once they sign out or expire.
+   */
+  renderSignInButton(element: HTMLElement, options: RenderOptions = {}): void {
+    this.button = { element, options };
+    this.renderButton();
+  }
+
+  /**
+   * The customer token for your backend to check with `@octap/sdk`'s `verifyCustomer`. It lasts up
+   * to an hour; once it has expired the customer is signed out, so the button returns.
    */
   async getIdToken(): Promise<string> {
-    const { idToken } = this.requireSession();
-    const expiry = idTokenExpiry(idToken);
+    const { token } = this.requireSession();
+    const expiry = tokenExpiry(token);
     if (expiry !== undefined && Date.now() >= expiry * 1000) {
-      this.expireSession();
-      throw new OctapAuthError('token-expired', 'The sign-in token expired. Sign in again.');
+      this.endSession();
+      throw new OctapAuthError('token-expired', 'The sign-in expired. Sign in again.');
     }
-    return idToken;
+    return token;
   }
 
   /** Lower-level signing: returns the zkLogin signature over base64 transaction bytes. */
@@ -215,12 +284,9 @@ export class OctapAuth {
     }
   }
 
-  /** Always ends the session. A button that cannot return is reported through `onError`. */
+  /** Ends the session on this page. */
   async signOut(): Promise<void> {
-    this.provider?.signOut();
     this.endSession();
-    // The button's nonce belongs to a key this session may have used, so issue a fresh one.
-    await this.rearm();
   }
 
   private requireSession(): StoredSession {
@@ -228,24 +294,19 @@ export class OctapAuth {
       throw new OctapAuthError('not-signed-in', 'No customer is signed in.');
     }
     if (Date.now() >= this.session.signer.expiresAt) {
-      this.expireSession();
+      this.endSession();
       throw new OctapAuthError('session-expired', 'The signing session expired. Sign in again.');
     }
     return this.session;
   }
 
-  private expireSession(): void {
-    this.endSession();
-    void this.rearm();
-  }
-
   private endSession(): void {
     const hadSession = this.session !== null;
     this.signInGeneration++;
-    this.signingIn = false;
     this.store.clear();
     this.session = null;
     this.scheduleExpiry();
+    this.renderButton();
     if (hadSession) this.notify();
   }
 
@@ -257,7 +318,7 @@ export class OctapAuth {
     const remaining = this.session.signer.expiresAt - Date.now();
     this.expiryTimer = window.setTimeout(
       () => {
-        if (this.session && Date.now() >= this.session.signer.expiresAt) this.expireSession();
+        if (this.session && Date.now() >= this.session.signer.expiresAt) this.endSession();
         else this.scheduleExpiry();
       },
       Math.min(Math.max(remaining, 0), MAX_TIMER_MS),
@@ -281,7 +342,7 @@ export class OctapAuth {
     const error =
       err instanceof OctapAuthError
         ? err
-        : new OctapAuthError('provider-unavailable', err instanceof Error ? err.message : String(err));
+        : new OctapAuthError('api-error', err instanceof Error ? err.message : String(err));
     try {
       this.button?.options.onError?.(error);
     } catch (handlerError: unknown) {
@@ -289,68 +350,22 @@ export class OctapAuth {
     }
   }
 
-  /** Puts a usable button back, if one was rendered, reporting rather than throwing a failure. */
-  private async rearm(): Promise<void> {
-    if (!this.button) return;
-    await this.arm().catch((err: unknown) => this.reportError(err));
-  }
-
-  /** Prepares a key and nonce and renders the button with them. A newer call replaces an older one. */
-  private async arm(): Promise<void> {
-    const generation = ++this.armGeneration;
-    const pending = await PendingSignIn.start(this.api);
-    if (generation !== this.armGeneration) return;
-    await this.provider!.render(this.button!.element, pending.nonce, {
-      onIdToken: (idToken) => {
-        if (generation === this.armGeneration) void this.completeSignIn(pending, idToken);
-      },
-      onCanceled: () => {
-        if (generation === this.armGeneration) {
-          this.reportError(new OctapAuthError('sign-in-canceled', 'Google sign-in was canceled.'));
-        }
-      },
-    });
-  }
-
-  private async completeSignIn(pending: PendingSignIn, idToken: string): Promise<void> {
-    if (this.signingIn) return;
-    this.signingIn = true;
-    const generation = this.signInGeneration;
-    const superseded = () => generation !== this.signInGeneration;
-    try {
-      pending.assertIssuedForThisAttempt(idToken);
-      const { suiAddress } = await this.api.post<{ suiAddress: string }>('/v1/identity/google-login', { idToken });
-      if (superseded()) return;
-      const { endUserId, organizationEndUserId } = await this.api.post<{
-        endUserId: string;
-        organizationEndUserId: string;
-      }>(`/v1/identity/organizations/${encodeURIComponent(this.organizationId)}/enroll`, { idToken });
-      if (superseded()) return;
-      if (
-        typeof suiAddress !== 'string' ||
-        typeof endUserId !== 'string' ||
-        typeof organizationEndUserId !== 'string'
-      ) {
-        throw new OctapAuthError('invalid-response', 'OctaP returned an incomplete customer.');
-      }
-      const signer = await pending.prove(this.api, idToken);
-      if (superseded()) return;
-
-      this.session = { user: { endUserId, memberId: organizationEndUserId, suiAddress }, idToken, signer };
-      this.store.save(this.session);
-      this.scheduleExpiry();
-      // A button armed for another attempt must not outlive this session's sign-in.
-      this.armGeneration++;
-      this.button?.element.replaceChildren();
-      this.notify();
-    } catch (err: unknown) {
-      if (superseded()) return;
-      this.reportError(err);
-      // A nonce is good for one attempt, so a failure must leave a usable button behind.
-      await this.rearm();
-    } finally {
-      if (!superseded()) this.signingIn = false;
+  /** Shows the sign-in button while nobody is signed in, and nothing while someone is. */
+  private renderButton(): void {
+    if (!this.button || typeof document === 'undefined') return;
+    const { element, options } = this.button;
+    if (this.currentUser) {
+      element.replaceChildren();
+      return;
     }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = options.label ?? 'Sign in with Google';
+    if (options.className) button.className = options.className;
+    button.addEventListener('click', () => {
+      this.signIn().catch((err: unknown) => this.reportError(err));
+    });
+    element.replaceChildren(button);
   }
 }
 

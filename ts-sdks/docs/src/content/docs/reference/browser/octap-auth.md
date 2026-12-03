@@ -15,14 +15,13 @@ const auth = createOctapAuth(options);
 
 | Option | Type | Description |
 | --- | --- | --- |
-| `apiBaseUrl` | `string` | **Required.** Core API URL. |
 | `organizationId` | `string` | **Required.** Customers enroll in this organization. |
-| `googleClientId` | `string` | **Required.** The client ID OctaP gives you. |
+| `apiBaseUrl` | `string` | Core API URL. Defaults to `https://api.octap.biz`. |
 | `persistence` | `'session' \| 'memory'` | Where the session is kept. Defaults to `'session'`. |
 | `timeoutMs` | `number` | Request timeout. Defaults to 35 seconds. Finalize waits 90 seconds. |
 | `fetch` | `typeof fetch` | Replaces the global `fetch`. |
 
-A stored session is tied to these three required values, so changing any of them doesn't restore it.
+A stored session is tied to the organization and the API URL, so changing either doesn't restore it.
 
 ## currentUser
 
@@ -46,22 +45,33 @@ Calls the listener with the current customer soon after subscribing, then on eve
 auth.onAuthStateChanged(listener: (user: OctapUser | null) => void): () => void
 ```
 
-## renderGoogleButton
+## signIn
 
-Renders Google's button, and handles the key, nonce, enrollment and proof when the customer uses it. It renders nothing while a customer is signed in.
+Opens OctaP's sign-in window and resolves with the customer once they have signed in with Google. Signing in the first time enrolls them in your organization. Call it from a click handler, or the browser blocks the window. A call while the window is open returns the same sign-in.
 
 ```ts
-auth.renderGoogleButton(element: HTMLElement, options?: RenderOptions): Promise<void>
+auth.signIn(options?: { signal?: AbortSignal }): Promise<OctapUser>
+```
+
+Your page's origin must be in your organization's sign-in origins, set in the console. OctaP refuses to send a sign-in to any other page, and `signIn` then fails with `api-error` and status 403. If your site sends `Cross-Origin-Opener-Policy: same-origin`, use `same-origin-allow-popups` instead, or the window can't report back.
+
+## renderSignInButton
+
+Renders a button that calls `signIn()`. It renders nothing while a customer is signed in, and returns after they sign out or their session expires.
+
+```ts
+auth.renderSignInButton(element: HTMLElement, options?: RenderOptions): void
 ```
 
 | Option | Type | Description |
 | --- | --- | --- |
 | `onError` | `(error: OctapAuthError) => void` | Sign-in failures, which happen outside any call you could await |
-| `button` | `object` | Passed to Google's button, such as `theme`, `size`, `text` or `shape` |
+| `label` | `string` | The button's text. Defaults to "Sign in with Google". |
+| `className` | `string` | A class for the button, to style it like your page |
 
 ## getIdToken
 
-Returns the id_token for your backend to [verify](/guides/verify-a-customer/). If it has expired, the customer is signed out, and this throws `token-expired`.
+Returns the customer token for your backend to [verify](/guides/verify-a-customer/). OctaP signed it for your organization only, and it lasts up to an hour. If it has expired, the customer is signed out, and this throws `token-expired`.
 
 ```ts
 auth.getIdToken(): Promise<string>
@@ -100,7 +110,7 @@ auth.signTransaction(transactionBytes: string): Promise<string>
 
 ## signOut
 
-Ends the session and abandons any sign-in still running. The button returns.
+Ends the session on this page and abandons any sign-in still running. The button returns.
 
 ```ts
 auth.signOut(): Promise<void>
@@ -108,7 +118,7 @@ auth.signOut(): Promise<void>
 
 ## Session security
 
-The session holds the ephemeral signing key, the proof and the id_token until its `maxEpoch` or sign-out.
+The session holds the ephemeral signing key, the proof and the customer token until they expire or sign-out. Google's token is never in it.
 
 | `persistence` | Survives a reload | Risk |
 | --- | --- | --- |

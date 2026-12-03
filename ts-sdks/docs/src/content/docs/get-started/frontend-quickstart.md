@@ -5,21 +5,17 @@ description: Add Google sign-in to your website and prove the customer to your b
 
 Add sign-in the way you would add Firebase Auth. You never handle OAuth nonces, ephemeral keys, zero-knowledge proofs or Enoki.
 
-You need your OctaP API URL, your organization ID and OctaP's Google client ID, with your site's origin added to that client.
+You need your organization ID, and your site's origin added to your organization's sign-in origins in the console (`https://shop.example`, plus `http://localhost:3000` while developing). There is no Google client to set up: customers sign in on OctaP's own page.
 
 ## 1. Create the auth object
 
 ```ts title="auth.ts"
 import { createOctapAuth } from '@octap/browser-sdk';
 
-export const auth = createOctapAuth({
-  apiBaseUrl: 'https://your-octap-api.example',
-  organizationId: 'your-organization-id',
-  googleClientId: 'octap-google-client-id',
-});
+export const auth = createOctapAuth({ organizationId: 'your-organization-id' });
 ```
 
-None of these values are secret. The API key stays on your server.
+The organization ID isn't secret. The API key stays on your server. Set `apiBaseUrl` only to reach a Core other than `https://api.octap.biz`, such as one running locally.
 
 ## 2. Show the button
 
@@ -28,12 +24,14 @@ None of these values are secret. The API key stays on your server.
 ```
 
 ```ts
-await auth.renderGoogleButton(document.getElementById('sign-in'), {
+auth.renderSignInButton(document.getElementById('sign-in'), {
   onError: (error) => showMessage(error.message),
 });
 ```
 
-Signing in also enrolls the customer in your organization. The button renders nothing while a customer is signed in, and returns when they sign out or their session expires.
+The button opens OctaP's sign-in window, where the customer signs in with Google. Signing in also enrolls the customer in your organization. The button renders nothing while a customer is signed in, and returns when they sign out or their session expires.
+
+To use your own button, call `auth.signIn()` from its click handler. Browsers block a window opened any other way.
 
 ## 3. React to the signed-in customer
 
@@ -52,7 +50,7 @@ The listener also runs once on load, after a reload restores the session. `auth.
 
 ## 4. Call your backend
 
-Send the customer's token to your backend, and [verify it there](/guides/verify-a-customer/). Never trust a member ID your frontend sends on its own.
+Send the customer token to your backend, and [verify it there](/guides/verify-a-customer/). It is valid for your organization only. Never trust a member ID your frontend sends on its own.
 
 ```ts
 const response = await fetch('/api/balance', {

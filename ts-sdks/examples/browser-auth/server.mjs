@@ -20,7 +20,6 @@ export function readConfig(env = process.env) {
     apiBaseUrl: env.OCTAP_API_URL?.trim() || 'http://127.0.0.1:3000',
     apiKey: required('OCTAP_API_KEY'),
     organizationId: required('OCTAP_ORGANIZATION_ID'),
-    googleClientId: required('GOOGLE_CLIENT_ID'),
     voucherId: required('OCTAP_VOUCHER_ID'),
     runId: env.OCTAP_EXAMPLE_RUN_ID?.trim() || 'browser-auth',
   };
@@ -58,11 +57,7 @@ export function createHandler(config, merchant, page) {
     'GET /': async () => ({ type: 'text/html', body: page.html }),
     'GET /app.js': async () => ({ type: 'text/javascript', body: page.script }),
     'GET /config': async () => ({
-      json: {
-        apiBaseUrl: config.apiBaseUrl,
-        organizationId: config.organizationId,
-        googleClientId: config.googleClientId,
-      },
+      json: { apiBaseUrl: config.apiBaseUrl, organizationId: config.organizationId },
     }),
     'POST /api/claim': async (request) => {
       const memberId = await verifiedMember(request);

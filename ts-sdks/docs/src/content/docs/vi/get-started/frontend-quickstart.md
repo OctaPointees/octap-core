@@ -5,21 +5,17 @@ description: Thêm đăng nhập Google vào website và chứng minh khách hà
 
 Thêm đăng nhập giống như cách bạn thêm Firebase Auth. Bạn không phải xử lý OAuth nonce, ephemeral key, zero-knowledge proof hay Enoki.
 
-Bạn cần URL API của OctaP, ID tổ chức của bạn và Google client ID của OctaP, trong đó đã thêm origin của website bạn.
+Bạn cần ID tổ chức của bạn, và origin của website đã được thêm vào sign-in origins của tổ chức trong console (`https://shop.example`, thêm `http://localhost:3000` khi phát triển). Bạn không phải cấu hình Google client: khách hàng đăng nhập trên trang của chính OctaP.
 
 ## 1. Tạo đối tượng auth
 
 ```ts title="auth.ts"
 import { createOctapAuth } from '@octap/browser-sdk';
 
-export const auth = createOctapAuth({
-  apiBaseUrl: 'https://your-octap-api.example',
-  organizationId: 'your-organization-id',
-  googleClientId: 'octap-google-client-id',
-});
+export const auth = createOctapAuth({ organizationId: 'your-organization-id' });
 ```
 
-Các giá trị này đều không phải bí mật. API key vẫn nằm trên server của bạn.
+ID tổ chức không phải bí mật. API key vẫn nằm trên server của bạn. Chỉ đặt `apiBaseUrl` khi cần gọi một Core khác `https://api.octap.biz`, ví dụ Core chạy local.
 
 ## 2. Hiển thị nút đăng nhập
 
@@ -28,12 +24,14 @@ Các giá trị này đều không phải bí mật. API key vẫn nằm trên s
 ```
 
 ```ts
-await auth.renderGoogleButton(document.getElementById('sign-in'), {
+auth.renderSignInButton(document.getElementById('sign-in'), {
   onError: (error) => showMessage(error.message),
 });
 ```
 
-Khi đăng nhập, khách hàng cũng được đăng ký vào tổ chức của bạn. Nút không hiển thị khi khách đang đăng nhập, và xuất hiện lại khi họ đăng xuất hoặc phiên hết hạn.
+Nút mở cửa sổ đăng nhập của OctaP, nơi khách hàng đăng nhập bằng Google. Khi đăng nhập, khách hàng cũng được đăng ký vào tổ chức của bạn. Nút không hiển thị khi khách đang đăng nhập, và xuất hiện lại khi họ đăng xuất hoặc phiên hết hạn.
+
+Nếu muốn dùng nút của riêng bạn, hãy gọi `auth.signIn()` trong handler click của nút. Trình duyệt chặn cửa sổ được mở theo cách khác.
 
 ## 3. Phản ứng theo khách hàng đã đăng nhập
 

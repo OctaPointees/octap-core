@@ -30,7 +30,7 @@ Server-to-server authentication and tenant resolution for the REST API.
   the global guard, for the console (`IdentityModule`).
 - `public.decorator.ts`: `@Public()` opts a route or controller out of the guard entirely. Only
   for customer-device endpoints whose caller never holds a merchant credential and where
-  something else proves authorization: `IdentityController` (Google id_token, validated by Enoki)
+  something else proves authorization: `IdentityController` (customer sign-in on Core's page: Google's credential, checked by Core and Enoki)
   and `POST /v1/credits/redeem/finalize` (the customer's zkLogin signature over the sponsored
   digest). A public route has no `request.tenant`.
 - `public-rate-limit.guard.ts`: the per-client-IP limit on those two public surfaces, applied with

@@ -84,6 +84,7 @@ export class McpToolCallsService {
     call: McpToolCallRef,
     httpStatus: number,
     write?: McpToolCallWrite,
+    durationMs = 0,
   ): Promise<void> {
     await this.calls.record({
       organizationId: token.organizationId,
@@ -99,6 +100,7 @@ export class McpToolCallsService {
       targetId: write?.targetId ?? null,
       confirmationId: write?.confirmationId ?? null,
       idempotencyKey: write?.idempotencyKey ?? null,
+      durationMs: Math.max(0, Math.round(durationMs)),
     });
   }
 
@@ -168,6 +170,7 @@ function toEntry(row: McpToolCallRow): McpToolCallEntry {
     outcome: row.outcome,
     httpStatus: row.httpStatus,
     requestId: row.requestId,
+    durationMs: row.durationMs,
     write:
       wrote === null
         ? null

@@ -1,12 +1,12 @@
 import type {
+  OrganizationEventData,
   OrganizationEventSubject,
+  OrganizationEventType,
   OrganizationStreamEvent,
-  WebhookEventData,
-  WebhookEventType,
 } from '@octap/contracts';
 import type { OrganizationEvent } from '#infra/db/repositories/events.repository.js';
 
-type SubjectOf = { [T in WebhookEventType]: (data: WebhookEventData<T>) => OrganizationEventSubject };
+type SubjectOf = { [T in OrganizationEventType]: (data: OrganizationEventData<T>) => OrganizationEventSubject };
 
 const voucher = (data: { voucherId: string; batchId: string | null }): OrganizationEventSubject => ({
   kind: 'voucher',
@@ -15,8 +15,9 @@ const voucher = (data: { voucherId: string; batchId: string | null }): Organizat
 });
 
 /**
- * What each event type is about. Typed over every `WebhookEventType`, so a new event type does not
- * compile until it says which subject it reports, and then reaches the console stream on its own.
+ * What each event type is about. Typed over every `OrganizationEventType` (webhook and internal), so
+ * a new event type does not compile until it says which subject it reports, and then reaches the
+ * console stream on its own.
  */
 const SUBJECT_OF: SubjectOf = {
   'credits.earned': (data) => ({
@@ -84,6 +85,9 @@ const SUBJECT_OF: SubjectOf = {
   'license.payment_needs_attention': () => ({ kind: 'license' }),
   'license.upgraded': () => ({ kind: 'license' }),
   'webhook.test': (data) => ({ kind: 'webhookEndpoint', id: data.endpointId }),
+  'organization.change_request.decided': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'license.limit_refused': () => ({ kind: 'license' }),
+  'platform.announcement': (data) => ({ kind: 'announcement', id: data.announcementId }),
 };
 
 /**
@@ -91,13 +95,13 @@ const SUBJECT_OF: SubjectOf = {
  * build does not know (recorded by a newer deployment during a rollout): skipped, not guessed at.
  */
 export function toStreamEvent(event: OrganizationEvent): OrganizationStreamEvent | null {
-  const subjectOf = SUBJECT_OF[event.type as WebhookEventType] as
+  const subjectOf = SUBJECT_OF[event.type as OrganizationEventType] as
     ((data: unknown) => OrganizationEventSubject) | undefined;
   if (!subjectOf) return null;
   return {
     id: event.id,
     sequence: event.sequence,
-    type: event.type as WebhookEventType,
+    type: event.type as OrganizationEventType,
     subject: subjectOf(event.payload),
     occurredAt: event.createdAt.toISOString(),
   };

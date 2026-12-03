@@ -17,25 +17,25 @@ try {
 }
 ```
 
-Failures during sign-in reach you through the `onError` option of `renderGoogleButton`.
+`signIn()` rejects with these. With `renderSignInButton`, sign-in failures reach you through its `onError` option.
 
 | Code | Meaning | What to do |
 | --- | --- | --- |
-| `sign-in-canceled` | The customer closed Google's window | Nothing. The button still works. |
-| `nonce-mismatch` | Google's token wasn't issued for this attempt | Ask them to sign in again |
-| `provider-unavailable` | Google's script couldn't load, or the SDK ran outside a browser | Check for blocked scripts |
+| `sign-in-canceled` | The customer closed the sign-in window | Nothing. The button still works. |
+| `popup-blocked` | The browser blocked the sign-in window | Call `signIn()` from a click handler |
+| `provider-unavailable` | The SDK ran outside a browser | Sign in from the browser |
 | `not-signed-in` | No customer is signed in | Show the button |
 | `session-expired` | The signing session passed `maxEpoch` | Ask them to sign in again |
-| `token-expired` | Google's token expired, after about an hour | Ask them to sign in again |
+| `token-expired` | The customer token expired, after up to an hour | Ask them to sign in again |
 | `wrong-account` | The transaction belongs to a different customer | Ask them to use that account |
 | `invalid-claim` | The claim has nothing to sign, or its bytes are invalid | Check the claim's status |
 | `outcome-unknown` | Finalize may have reached the chain | Read the claim. Don't re-create it. |
-| `api-error` | OctaP answered with an error | See `status` and `message` |
+| `api-error` | OctaP answered with an error, or refused the sign-in (403: your origin isn't a sign-in origin) | See `status` and `message` |
 | `network-error` | OctaP couldn't be reached | Retry later |
 | `timeout` | The request took too long | Retry later |
 | `aborted` | Your `AbortSignal` fired | Nothing |
 | `invalid-response` | OctaP's response couldn't be read | Report it |
 
 :::note
-`sign-in-canceled` is a best guess from the page regaining focus, because Google's button doesn't report cancellation. It can fire while the popup is still open if the customer clicks back to the page, and may not fire at all. Use it only to show a message.
+`sign-in-canceled` fires about a second after the sign-in window closes without a result.
 :::

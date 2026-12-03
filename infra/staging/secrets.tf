@@ -4,6 +4,7 @@
 # the Google client id) are plain task settings instead.
 locals {
   secret_names = toset([
+    "CUSTOMER_TOKEN_SIGNING_KEY",
     "DATABASE_URL",
     "ENOKI_API_KEY",
     "MCP_OAUTH_SIGNING_KEY",

@@ -16,8 +16,12 @@ see the webhooks README). Anything recorded there with `recordEvent` reaches the
   event's `sequence`, SSE `event` is its type, and `data` is an `OrganizationStreamEvent`
   (`@octap/contracts`): `{ id, sequence, type, subject, occurredAt }`. `subject` says what changed:
   a `voucher` (with its `batchId`), a `voucherOwnership`, a `loyaltyTransaction`, the
-  `issuanceBudget` (`budget.*`) or the `program` (`program.*`: set-up and earn-rate results). The
-  client refetches it.
+  `issuanceBudget` (`budget.*`), the `program` (`program.*`: set-up and earn-rate results) or a
+  `changeRequest` (`organization.change_request.decided`). The client refetches it.
+- **Internal events:** `type` is an `OrganizationEventType`: a webhook event, or an internal one
+  (`InternalEventType`, recorded with `recordInternalEvent`) that only the stream and in-app
+  notifications see, never a webhook endpoint. Today: `organization.change_request.decided` and
+  `license.limit_refused` (OCT-346).
 - **Resuming:** send `Last-Event-ID` (the last `id` seen) to get what was missed, then new events.
   `stream.reset` instead means that point is gone (older than 30 days, or unknown) or more than
   1000 events back: refetch everything, then carry on.

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { CreditsController } from '#api/rest/credits.controller.js';
 import { RewardsController } from '#api/rest/rewards.controller.js';
 import { CustomerVerificationController, IdentityController } from '#api/rest/identity.controller.js';
@@ -186,38 +187,40 @@ describe('RewardsController', () => {
 });
 
 describe('IdentityController', () => {
-  it('validates required fields and maps the enroll path parameter', async () => {
-    const service = {
-      loginWithGoogle: ok({ endUserId: 'eu' }),
-      enrollInOrganization: ok({ organizationEndUserId: 'oeu' }),
-      createZkLoginNonce: ok({ nonce: 'n' }),
-      createZkLoginProof: ok({ proofPoints: {} }),
-    };
+  it('passes the request id and credential through to the service', async () => {
+    const service = { completeSignIn: ok({ customerToken: 't' }) };
     const c = new IdentityController(stub<IdentityService>(service));
 
-    await c.googleLogin({ idToken: 'jwt' });
-    await c.enroll('org-1', { idToken: 'jwt' });
-    await c.createNonce({ ephemeralPublicKey: 'epk' });
-    await c.createProof({ idToken: 'jwt', ephemeralPublicKey: 'epk', randomness: 'r', maxEpoch: 1 });
+    await c.complete({ requestId: 'r', credential: 'jwt' });
+    await c.complete(undefined as never);
 
-    expect(service.loginWithGoogle).toHaveBeenCalledWith('jwt');
-    expect(service.enrollInOrganization).toHaveBeenCalledWith({
-      idToken: 'jwt',
-      organizationId: 'org-1',
-    });
-    expect(service.createZkLoginNonce).toHaveBeenCalledWith({ ephemeralPublicKey: 'epk' });
-    expect(service.createZkLoginProof).toHaveBeenCalledWith({
-      idToken: 'jwt',
-      ephemeralPublicKey: 'epk',
-      randomness: 'r',
-      maxEpoch: 1,
-    });
+    expect(service.completeSignIn).toHaveBeenNthCalledWith(1, 'r', 'jwt');
+    expect(service.completeSignIn).toHaveBeenNthCalledWith(2, undefined, undefined);
+  });
 
-    await bad(c.googleLogin({ idToken: '' }), /idToken is required/);
-    await bad(c.enroll('org-1', { idToken: '' }), /idToken is required/);
-    await bad(c.enroll('org-1', { endUserId: 'eu' } as never), /idToken is required/);
-    await bad(c.googleLogin({ idToken: 42 } as never), /idToken is required/);
-    await bad(c.googleLogin(undefined as never), /idToken is required/);
+  it('renders a refused sign-in as a page with its status, and lets a server failure through', async () => {
+    const status = vi.fn();
+    const refused = new IdentityController(
+      stub<IdentityService>({
+        startSignIn: async () => {
+          throw new ForbiddenException('This website is <not> allowed');
+        },
+      }),
+    );
+    const page = await refused.page('org-1', 'https://evil.example', 'epk', { status });
+    expect(status).toHaveBeenCalledWith(403);
+    expect(page).toContain('This website is &#60;not&#62; allowed');
+
+    const down = new IdentityController(
+      stub<IdentityService>({
+        startSignIn: async () => {
+          throw new ServiceUnavailableException('not configured');
+        },
+      }),
+    );
+    await expect(down.page('org-1', 'https://shop.example', 'epk', { status })).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
   });
 });
 

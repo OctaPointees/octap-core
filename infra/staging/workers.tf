@@ -24,6 +24,8 @@ locals {
       environment = concat([
         { name = "WORKER_JOBS", value = "all" },
         { name = "ORG_PROVISION_WORKER_ENABLED", value = "false" },
+        # Background CSV exports (OCT-402): this worker writes them (exports.tf).
+        { name = "EXPORTS_BUCKET", value = aws_s3_bucket.exports.bucket },
         ],
         # License payment reconciliation (OCT-330): SePay's sandbox while staging uses Test mode.
         var.sepay_api_base_url == "" ? [] : [{ name = "SEPAY_API_BASE_URL", value = var.sepay_api_base_url }],

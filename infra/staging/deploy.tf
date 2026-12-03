@@ -4,8 +4,12 @@
 # second, read-only role.
 
 locals {
-  github_repository = "OctaPointees/octap-core"
-  github_oidc_host  = "token.actions.githubusercontent.com"
+  # The start of every OIDC subject this repository's runs get. The repository uses GitHub's
+  # immutable subjects (`gh api repos/OctaPointees/octap-core/actions/oidc/customization/sub`), which
+  # name the owner and repository with their ids as well, so a renamed or re-created repository with
+  # the same name can't assume these roles.
+  github_subject_prefix = "repo:OctaPointees@325336851/octap-core@1402601476"
+  github_oidc_host      = "token.actions.githubusercontent.com"
   # The GitHub environment the PR plan runs in. Its required reviewers approve each run first.
   plan_environment = "staging-plan"
   # The tag every task definition here runs: the one the last deploy wrote (below).
@@ -35,10 +39,10 @@ resource "aws_iam_openid_connect_provider" "github" {
 # Who may assume a role: a workflow run of this repository whose token's subject is `subject`.
 data "aws_iam_policy_document" "github_assume" {
   for_each = {
-    deploy = "repo:${local.github_repository}:ref:refs/heads/${var.deploy_branch}"
+    deploy = "${local.github_subject_prefix}:ref:refs/heads/${var.deploy_branch}"
     # Only a run a reviewer approved: a PR runs its own copy of the workflow, so trusting every PR
     # would let anyone with write access read the account (PR #113 review).
-    plan = "repo:${local.github_repository}:environment:${local.plan_environment}"
+    plan = "${local.github_subject_prefix}:environment:${local.plan_environment}"
   }
 
   statement {
@@ -143,7 +147,7 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid       = "PassTaskRoles"
     actions   = ["iam:PassRole"]
-    resources = concat([aws_iam_role.task_execution.arn], [for r in aws_iam_role.worker : r.arn])
+    resources = concat([aws_iam_role.task_execution.arn, aws_iam_role.api.arn], [for r in aws_iam_role.worker : r.arn])
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

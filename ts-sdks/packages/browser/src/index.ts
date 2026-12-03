@@ -1,4 +1,5 @@
 export {
+  DEFAULT_API_BASE_URL,
   OctapAuth,
   createOctapAuth,
   type AuthStateListener,

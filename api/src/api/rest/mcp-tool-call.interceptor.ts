@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { catchError, concatMap, from, map, throwError, type Observable } from 'rxjs';
 import { McpToolCallsService, type McpToolCallWrite } from '#domain/mcp-auth/mcp-tool-calls.service.js';
-import type { ConsoleRequest } from './console-access.guard.js';
+import { elapsed, type ConsoleRequest } from './console-access.guard.js';
 
 /**
  * The write fields of a confirmed MCP write (OCT-314), or undefined for any other request. The
@@ -68,7 +68,7 @@ export class McpToolCallInterceptor implements NestInterceptor {
       catchError((error: unknown) => {
         const status = error instanceof HttpException ? error.getStatus() : 500;
         return from(
-          this.toolCalls.record(token, call, status, writeOf(request)).catch((failure: unknown) => {
+          this.toolCalls.record(token, call, status, writeOf(request), elapsed(request)).catch((failure: unknown) => {
             this.logger.error(
               `Could not record MCP tool call ${call.id}: ${failure instanceof Error ? failure.message : String(failure)}`,
             );
@@ -78,9 +78,9 @@ export class McpToolCallInterceptor implements NestInterceptor {
       concatMap((value) => {
         if (recorded) return from([value]);
         recorded = true;
-        return from(this.toolCalls.record(token, call, response.statusCode, writeOf(request, value))).pipe(
-          map(() => value),
-        );
+        return from(
+          this.toolCalls.record(token, call, response.statusCode, writeOf(request, value), elapsed(request)),
+        ).pipe(map(() => value));
       }),
     );
   }

@@ -112,7 +112,7 @@ const ofOrganization = (column: Parameters<typeof eq>[0], organizationId: Scope)
 /** The origin day buckets are aligned to, so every bucket starts at UTC midnight. */
 const UTC_MIDNIGHT = '2000-01-01T00:00:00Z';
 
-const CONFIRMED_IN_RANGE = (organizationId: Scope, range: AnalyticsRange) =>
+export const CONFIRMED_IN_RANGE = (organizationId: Scope, range: AnalyticsRange) =>
   and(
     ofOrganization(loyaltyTransactions.organizationId, organizationId),
     eq(loyaltyTransactions.status, 'CONFIRMED'),
@@ -513,6 +513,11 @@ export class ProgramAnalyticsRepository {
       earns: sums.EARN?.count ?? 0,
       redemptions: sums.REDEEM?.count ?? 0,
     };
+  }
+
+  /** dailyTrend on its own connection, for a read outside an access-checked transaction (CSV exports). */
+  dailyTrendOf(organizationId: string, range: AnalyticsRange): Promise<DailyPoint[]> {
+    return this.dailyTrend(this.db, organizationId, range);
   }
 
   /** Platform only: how many organizations are ACTIVE now. */

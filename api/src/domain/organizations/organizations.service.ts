@@ -56,8 +56,4 @@ export class OrganizationsService {
       throw new BadRequestException('Search existing Google users with 2–160 characters');
     return this.run(() => this.organizations.owners(actor, query.trim()));
   }
-  resolve(slug: string) {
-    if (!/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/.test(slug)) throw new BadRequestException('Invalid organization slug');
-    return this.run(() => this.organizations.resolve(slug));
-  }
 }
