@@ -26,14 +26,7 @@ export type AdminCommandOutcome = 'SUBMITTED' | ProgramChangeFailureOutcome;
 const DAY_MS = 86_400_000;
 /** A program row's terms as the console and the platform read them; null without a program. */
 export function programTermsOf(
-  program: {
-    status: string;
-    earnBps: number;
-    expiryMs: number;
-    totalBudget: number;
-    budgetCap: number;
-    policyVersion: number;
-  } | null,
+  program: { status: string; earnBps: number; expiryMs: number; totalBudget: number; policyVersion: number } | null,
 ): ProgramTerms | null {
   if (!program) return null;
   return {
@@ -41,7 +34,6 @@ export function programTermsOf(
     earnBps: program.earnBps,
     expiryDays: program.expiryMs / DAY_MS,
     initialBudget: program.totalBudget,
-    budgetCap: program.budgetCap,
     policyVersion: program.policyVersion,
   };
 }
@@ -50,7 +42,6 @@ const programFields = {
   programEarnBps: programs.earnBps,
   programExpiryMs: programs.expiryMs,
   programTotalBudget: programs.totalBudget,
-  programBudgetCap: programs.budgetCap,
   programPolicyVersion: programs.policyVersion,
 };
 interface ProgramColumns {
@@ -58,11 +49,10 @@ interface ProgramColumns {
   programEarnBps: number | null;
   programExpiryMs: number | null;
   programTotalBudget: number | null;
-  programBudgetCap: number | null;
   programPolicyVersion: number | null;
 }
 function withProgram<T extends ProgramColumns>(row: T) {
-  const { programEarnBps, programExpiryMs, programTotalBudget, programBudgetCap, programPolicyVersion, ...rest } = row;
+  const { programEarnBps, programExpiryMs, programTotalBudget, programPolicyVersion, ...rest } = row;
   return {
     ...rest,
     program:
@@ -73,7 +63,6 @@ function withProgram<T extends ProgramColumns>(row: T) {
             earnBps: programEarnBps!,
             expiryMs: programExpiryMs!,
             totalBudget: programTotalBudget!,
-            budgetCap: programBudgetCap!,
             policyVersion: programPolicyVersion!,
           }),
   };
