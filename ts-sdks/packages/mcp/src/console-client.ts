@@ -68,13 +68,17 @@ export function consoleCoreClient(
 ): CoreClientLike & ConsoleReads & InsightReads & ConsoleWrites & ExportReads {
   const root = apiUrl.replace(/\/+$/, '');
   const organization = `/v1/console/organizations/${encodeURIComponent(organizationId)}`;
-  const get = async <T>(path: string, options?: RequestOptions): Promise<T> => {
+  // Core refuses a request with an MCP token that names no tool call (OCT-296): reads and writes alike.
+  const callHeaders = (): Record<string, string> => {
     const call = currentToolCall();
+    return call ? { [MCP_TOOL_HEADER]: call.tool, [MCP_CALL_HEADER]: call.id } : {};
+  };
+  const get = async <T>(path: string, options?: RequestOptions): Promise<T> => {
     const response = await fetch(`${root}${path}`, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',
-        ...(call ? { [MCP_TOOL_HEADER]: call.tool, [MCP_CALL_HEADER]: call.id } : {}),
+        ...callHeaders(),
       },
       signal: options?.signal,
     });
@@ -95,6 +99,7 @@ export function consoleCoreClient(
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',
         'Content-Type': 'application/json',
+        ...callHeaders(),
         ...headers,
       },
       body: JSON.stringify(body),

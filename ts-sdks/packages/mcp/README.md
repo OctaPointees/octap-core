@@ -1,7 +1,8 @@
 # @octap/mcp
 
 Model Context Protocol (MCP) server for Octap Core loyalty points, transactions, and vouchers. Read-only by
-default; over `serve-http`, a signed-in user can also allow voucher changes, each one confirmed first.
+default; over `serve-http`, a signed-in user can also allow changes (vouchers, batches, campaigns, members,
+API keys, settings, webhooks), each one confirmed first.
 
 It translates MCP tool calls from LLM hosts into authorized REST calls via `@octap/sdk`. It never touches PostgreSQL directly, does not hold Sui private keys, and enforces tenant boundaries through the Core API credential.
 
