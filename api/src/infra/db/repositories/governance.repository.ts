@@ -30,7 +30,7 @@ import {
   ConsoleValidationError,
 } from './console-organizations.repository.js';
 import { withInitialOwners, requireSystemAdmin } from './console-access.js';
-import { acceptCommand } from './operations.repository.js';
+import { acceptCommand, sumUnfailedAmounts } from './operations.repository.js';
 import { recordChangeRequestAudit } from './audit.repository.js';
 import { recordInternalEvent } from './events.repository.js';
 import {
@@ -47,6 +47,8 @@ const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
   BUDGET_TOP_UP: 'budget-top-up-',
   UPDATE_EARN_RATE: 'earn-rate-change-',
 };
+/** The decision recorded on a top-up that applied without review, because it fit within the approved cap. */
+export const WITHIN_CAP_REASON = 'Applied without review: within the approved budget cap';
 type Organization = typeof organizations.$inferSelect;
 const reviewer = alias(systemUsers, 'reviewer');
 
@@ -211,29 +213,97 @@ export class GovernanceRepository {
       );
     if (open) throw new ConsoleConflictError('This organization already has a program set-up waiting for review');
   }
+  /** The organization's active program; a 409 saying what it was needed for when there is none. */
+  private async activeProgram(tx: Tx, orgId: string, purpose: string) {
+    const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, orgId) });
+    if (program?.status !== 'ACTIVE')
+      throw new ConsoleConflictError(`This organization has no active program ${purpose}`);
+    return program;
+  }
   /**
-   * One top-up waits for review at a time, like every other program request, so two can't be
-   * approved by accident. The caller holds the organization row FOR UPDATE.
+   * What the program is funded with or about to be: its initial budget plus every top-up that has
+   * not FAILED, counting queued, running and UNKNOWN ones (which may have reached the chain). An earn
+   * only moves points from remaining to issued, so this is issued + remaining, read without the chain.
+   * Only a top-up raises it and only a cap change bounds it; both run under the organization row
+   * lock, so the caller's read cannot go stale before it commits.
    */
-  private async assertNoPendingTopUp(tx: Tx, orgId: string) {
+  private async committedBudget(tx: Tx, program: { organizationId: string; totalBudget: number }) {
+    return (
+      Number(program.totalBudget) +
+      (await sumUnfailedAmounts(tx, program.organizationId, ORGANIZATION_BUDGET_TOP_UP_COMMAND))
+    );
+  }
+  /**
+   * Queues a top-up for the worker holding the program admin key, if it keeps the program within its
+   * approved cap; otherwise the Owner must raise the cap first (`PROGRAM_CAP_CHANGE`). The caller
+   * holds the organization row FOR UPDATE.
+   */
+  private async queueTopUp(tx: Tx, orgId: string, requestId: string, amount: number) {
+    const program = await this.activeProgram(tx, orgId, 'to top up');
+    const committed = await this.committedBudget(tx, program);
+    if (committed + amount > program.budgetCap)
+      throw new ConsoleConflictError(
+        `This top-up would fund the program with ${committed + amount} points, above its approved cap of ` +
+          `${program.budgetCap}; at most ${Math.max(0, program.budgetCap - committed)} more fit. Ask to raise the cap first.`,
+      );
+    // The worker holding the program admin key executes it; this process never signs.
+    await acceptCommand(tx, {
+      tenantId: orgId,
+      idempotencyKey: `budget-top-up-${requestId}`,
+      commandType: ORGANIZATION_BUDGET_TOP_UP_COMMAND,
+      payload: { amount, changeRequestId: requestId },
+    });
+  }
+  /**
+   * Checks a `PROGRAM_CAP_CHANGE` proposal and returns what it stores besides `budgetCap`: the cap it
+   * was proposed against, so an approval after another change is refused. One waits for review at a
+   * time; the caller holds the organization row FOR UPDATE.
+   */
+  private async capChangePayload(tx: Tx, orgId: string, budgetCap: number) {
+    const program = await this.activeProgram(tx, orgId, 'to change the budget cap of');
+    if (program.budgetCap === budgetCap) throw new ConsoleValidationError('The budget cap is already this value');
+    await this.assertCapCovers(tx, program, budgetCap, ConsoleValidationError);
     const [open] = await tx
       .select({ id: organizationChangeRequests.id })
       .from(organizationChangeRequests)
       .where(
         and(
           eq(organizationChangeRequests.organizationId, orgId),
-          eq(organizationChangeRequests.requestType, 'BUDGET_TOP_UP'),
+          eq(organizationChangeRequests.requestType, 'PROGRAM_CAP_CHANGE'),
           eq(organizationChangeRequests.status, 'PENDING'),
         ),
       );
-    if (open) throw new ConsoleConflictError('This organization already has a budget top-up waiting for review');
+    if (open) throw new ConsoleConflictError('This organization already has a budget cap change waiting for review');
+    return { expectedBudgetCap: program.budgetCap };
+  }
+  /** A cap never goes below what the program is already funded with: nothing is taken back from the chain. */
+  private async assertCapCovers(
+    tx: Tx,
+    program: { organizationId: string; totalBudget: number },
+    budgetCap: number,
+    Problem: typeof ConsoleValidationError | typeof ConsoleConflictError,
+  ) {
+    const committed = await this.committedBudget(tx, program);
+    if (budgetCap < committed)
+      throw new Problem(`The budget cap cannot go below the ${committed} points the program is already funded with`);
+  }
+  /**
+   * Applies an approved `PROGRAM_CAP_CHANGE`: refused when the cap moved since the proposal, or when
+   * top-ups since then funded the program past the new cap.
+   */
+  private async applyCapChange(tx: Tx, orgId: string, payload: { budgetCap?: number; expectedBudgetCap?: number }) {
+    const program = await this.activeProgram(tx, orgId, 'to change the budget cap of');
+    if (program.budgetCap !== payload.expectedBudgetCap)
+      throw new ConsoleConflictError('The budget cap changed since this request was submitted');
+    await this.assertCapCovers(tx, program, payload.budgetCap!, ConsoleConflictError);
+    await tx.update(programs).set({ budgetCap: payload.budgetCap! }).where(eq(programs.id, program.id));
   }
   /** Queues an approved `PROVISION_PROGRAM` for the worker holding the program admin key. */
   private async queueProvision(
     tx: Tx,
     orgId: string,
     requestId: string,
-    payload: { earnBps?: number; expiryDays?: number; totalBudget?: number },
+    payload: { earnBps?: number; expiryDays?: number; totalBudget?: number; budgetCap?: number },
   ) {
     await this.assertNoProgram(tx, orgId);
     // The worker holding the program admin key executes it; this process never signs.
@@ -245,6 +315,7 @@ export class GovernanceRepository {
         earnBps: payload.earnBps,
         expiryDays: payload.expiryDays,
         totalBudget: payload.totalBudget,
+        ...(payload.budgetCap !== undefined ? { budgetCap: payload.budgetCap } : {}),
         changeRequestId: requestId,
       },
     });
@@ -317,10 +388,16 @@ export class GovernanceRepository {
           ? await this.earnRatePayload(tx, orgId, input.payload.earnBps!)
           : undefined;
       if (input.requestType === 'PROVISION_PROGRAM') await this.provisionPayload(tx, orgId);
-      if (input.requestType === 'BUDGET_TOP_UP') await this.assertNoPendingTopUp(tx, orgId);
+      const capChange =
+        input.requestType === 'PROGRAM_CAP_CHANGE'
+          ? await this.capChangePayload(tx, orgId, input.payload.budgetCap!)
+          : undefined;
+      // A top-up within the cap a System Admin already approved needs no second decision.
+      const autoApproved = input.requestType === 'BUDGET_TOP_UP';
       const payload = {
         ...(identity ?? input.payload),
         ...earnRate,
+        ...capChange,
         expectedStatus: org.status,
         ...(input.requestType === 'UPDATE_PROFILE' ? { expectedName: org.name } : {}),
         requestedReason: input.reason,
@@ -338,7 +415,8 @@ export class GovernanceRepository {
           requestedById: actor,
           requestType: input.requestType,
           payload,
-          reason: input.reason,
+          reason: autoApproved ? WITHIN_CAP_REASON : input.reason,
+          ...(autoApproved ? { status: 'APPROVED' as const, reviewedAt: new Date() } : {}),
         })
         .returning();
       if (identity && input.payload.nationalId)
@@ -354,6 +432,17 @@ export class GovernanceRepository {
         outcome: 'proposed',
         reason: input.reason,
       });
+      if (autoApproved) {
+        // Refused, with nothing recorded, when the top-up does not fit within the cap.
+        await this.queueTopUp(tx, orgId, row.id, input.payload.amount!);
+        await recordChangeRequestAudit(tx, {
+          organizationId: orgId,
+          changeRequestId: row.id,
+          requestType: input.requestType,
+          outcome: 'approved',
+          reason: WITHIN_CAP_REASON,
+        });
+      }
       return row;
     };
     return platform
@@ -530,6 +619,8 @@ export class GovernanceRepository {
         expiryDays?: number;
         totalBudget?: number;
         expectedPolicyVersion?: number;
+        budgetCap?: number;
+        expectedBudgetCap?: number;
       };
       if (approve) {
         if (org.status !== payload.expectedStatus)
@@ -591,19 +682,10 @@ export class GovernanceRepository {
               .set({ name: payload.name.trim(), updatedAt: new Date() })
               .where(eq(organizations.id, org.id));
             break;
-          case 'BUDGET_TOP_UP': {
-            const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, org.id) });
-            if (program?.status !== 'ACTIVE')
-              throw new ConsoleConflictError('This organization has no active program to top up');
-            // The worker holding the program admin key executes it; this process never signs.
-            await acceptCommand(tx, {
-              tenantId: org.id,
-              idempotencyKey: `budget-top-up-${request.id}`,
-              commandType: ORGANIZATION_BUDGET_TOP_UP_COMMAND,
-              payload: { amount: payload.amount, changeRequestId: request.id },
-            });
+          // BUDGET_TOP_UP is never PENDING: it applies on submission or is refused (see `propose`).
+          case 'PROGRAM_CAP_CHANGE':
+            await this.applyCapChange(tx, org.id, payload);
             break;
-          }
           case 'UPDATE_EARN_RATE':
             await this.queueEarnRateChange(tx, org.id, request.id, payload);
             break;

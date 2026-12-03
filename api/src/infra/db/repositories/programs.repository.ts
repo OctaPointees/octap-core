@@ -57,6 +57,7 @@ export class ProgramsRepository {
     expiryMs: number;
     shardCount: number;
     totalBudget: number;
+    budgetCap: number;
   }) {
     const [reserved] = await this.db.insert(programs).values(params).returning();
     return reserved;

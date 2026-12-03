@@ -74,6 +74,7 @@ export async function seedProgram(
       expiryMs: 30 * 24 * 60 * 60 * 1000,
       shardCount: 1,
       totalBudget: 1_000_000,
+      budgetCap: 3_000_000,
       operationShardIds: [`0xop0-${organizationId}`],
       budgetShardIds: [`0xbudget0-${organizationId}`],
       ...overrides,

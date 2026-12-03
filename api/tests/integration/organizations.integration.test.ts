@@ -219,6 +219,10 @@ describe('organization management and program set-up through change requests', (
       { ...terms, expiryDays: 3651 },
       { ...terms, totalBudget: 0 },
       { ...terms, totalBudget: 1.5 },
+      { ...terms, budgetCap: 0 },
+      { ...terms, budgetCap: 1.5 },
+      // A cap below the initial budget would be broken from the start.
+      { ...terms, budgetCap: 9999 },
       { earnBps: 100, expiryDays: 365 },
     ])
       await propose(bad).expect(400);
@@ -296,6 +300,7 @@ describe('organization management and program set-up through change requests', (
       expiryMs: 86400000,
       shardCount: 1,
       totalBudget: 1,
+      budgetCap: 1,
     });
     await decide(first.body.id).expect(409);
     expect(await ctx.db.select().from(schema.operations)).toEqual([]);
@@ -314,7 +319,15 @@ describe('organization management and program set-up through change requests', (
       shardCount: 2,
       issuerRecipient: '0xrecipient',
     });
-    const program = { status: 'ACTIVE', earnBps: 100, expiryDays: 365, initialBudget: 10000, policyVersion: 1 };
+    // No cap asked for: it defaults to the initial budget, so every top-up first needs a cap raise.
+    const program = {
+      status: 'ACTIVE',
+      earnBps: 100,
+      expiryDays: 365,
+      initialBudget: 10000,
+      budgetCap: 10000,
+      policyVersion: 1,
+    };
     const detail = await ctx.http().get(`/v1/platform/organizations/${orgId}`).set('Authorization', auth()).expect(200);
     expect(detail.body).toMatchObject({
       programStatus: 'ACTIVE',
@@ -336,6 +349,15 @@ describe('organization management and program set-up through change requests', (
       { changeRequestId: requestId, earnBps: 100, expiryDays: 365, initialBudget: 10000 },
     ]);
     await propose().expect(409);
+  });
+  it('keeps the budget cap the Owner chose at set-up, approved in the same decision', async () => {
+    const request = await propose({ ...terms, budgetCap: 50000 }).expect(201);
+    await decide(request.body.id).expect(201);
+    const [job] = await claim();
+    expect(job.payload).toMatchObject({ totalBudget: 10000, budgetCap: 50000 });
+    await processor().service.process(job);
+    const own = await ctx.http().get(`/v1/console/organizations/${orgId}`).set('Authorization', auth('owner'));
+    expect(own.body.program).toMatchObject({ initialBudget: 10000, budgetCap: 50000 });
   });
   it('allows a new request after a pre-chain failure, but never retries an unknown chain outcome', async () => {
     const firstId = await approved();

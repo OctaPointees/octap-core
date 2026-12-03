@@ -1074,6 +1074,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "enum": [
           "BUDGET_TOP_UP",
           "DEACTIVATE",
+          "PROGRAM_CAP_CHANGE",
           "PROVISION_PROGRAM",
           "REINSTATE",
           "SUSPEND",
@@ -1117,7 +1118,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {
-        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.",
+        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget, budgetCap? }` sets up the\n  organization's loyalty program. `earnBps` 0–10000 (points per 10,000 units of purchase),\n  `expiryDays` 1–3650 (how long earned points last; never changes afterwards), `totalBudget` a\n  positive whole number of points it may issue, `budgetCap` the most it may ever be funded with,\n  top-ups included: at least `totalBudget`, which it defaults to.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first).\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. Applies on approval, with no chain call.",
         "allOf": [
           {
             "type": "object",
@@ -1138,6 +1139,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "type": "number"
               },
               "totalBudget": {
+                "type": "number"
+              },
+              "budgetCap": {
                 "type": "number"
               }
             }
@@ -1197,6 +1201,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "BUDGET_TOP_UP",
           "CREATE_ORGANIZATION",
           "DEACTIVATE",
+          "PROGRAM_CAP_CHANGE",
           "PROVISION_PROGRAM",
           "REINSTATE",
           "SUSPEND",
@@ -1912,6 +1917,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "`initialBudget` plus every applied top-up.",
         "type": "number"
       },
+      "budgetCap": {
+        "description": "The most the program may ever be funded with, top-ups included (see `ProgramTerms.budgetCap`).",
+        "type": "number"
+      },
+      "topUpHeadroom": {
+        "description": "How many points a top-up may add right now without review: `budgetCap` minus `initialBudget` and\nevery top-up not known to have failed (queued and unsettled ones count). A larger top-up is\nrefused until a `PROGRAM_CAP_CHANGE` raises the cap.",
+        "type": "number"
+      },
       "warningThreshold": {
         "description": "80 or 95 once the fullest shard has used that percentage of its share, otherwise null.",
         "anyOf": [
@@ -1946,6 +1959,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "budgetCap",
       "capacity",
       "initialBudget",
       "observedAt",
@@ -1953,6 +1967,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "recentTopUps",
       "remaining",
       "shards",
+      "topUpHeadroom",
       "warningThreshold"
     ]
   },
@@ -4876,6 +4891,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "`initialBudget` plus every applied top-up.",
         "type": "number"
       },
+      "budgetCap": {
+        "description": "The most the program may ever be funded with, top-ups included (see `ProgramTerms.budgetCap`).",
+        "type": "number"
+      },
+      "topUpHeadroom": {
+        "description": "How many points a top-up may add right now without review: `budgetCap` minus `initialBudget` and\nevery top-up not known to have failed (queued and unsettled ones count). A larger top-up is\nrefused until a `PROGRAM_CAP_CHANGE` raises the cap.",
+        "type": "number"
+      },
       "warningThreshold": {
         "description": "80 or 95 once the fullest shard has used that percentage of its share, otherwise null.",
         "anyOf": [
@@ -4910,6 +4933,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "budgetCap",
       "capacity",
       "initialBudget",
       "observedAt",
@@ -4917,6 +4941,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "recentTopUps",
       "remaining",
       "shards",
+      "topUpHeadroom",
       "warningThreshold"
     ]
   },
@@ -5352,6 +5377,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "enum": [
       "BUDGET_TOP_UP",
       "DEACTIVATE",
+      "PROGRAM_CAP_CHANGE",
       "PROVISION_PROGRAM",
       "REINSTATE",
       "SUSPEND",
@@ -6460,6 +6486,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                     "BUDGET_TOP_UP",
                     "CREATE_ORGANIZATION",
                     "DEACTIVATE",
+                    "PROGRAM_CAP_CHANGE",
                     "PROVISION_PROGRAM",
                     "REINSTATE",
                     "SUSPEND",
@@ -6569,7 +6596,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {
-        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty\n  program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how\n  long earned points last; never changes afterwards), `totalBudget` a positive whole number of\n  points it may issue.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.",
+        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget, budgetCap? }` sets up the\n  organization's loyalty program. `earnBps` 0–10000 (points per 10,000 units of purchase),\n  `expiryDays` 1–3650 (how long earned points last; never changes afterwards), `totalBudget` a\n  positive whole number of points it may issue, `budgetCap` the most it may ever be funded with,\n  top-ups included: at least `totalBudget`, which it defaults to.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first).\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. Applies on approval, with no chain call.",
         "allOf": [
           {
             "type": "object",
@@ -6590,6 +6617,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "type": "number"
               },
               "totalBudget": {
+                "type": "number"
+              },
+              "budgetCap": {
                 "type": "number"
               }
             }
@@ -6649,6 +6679,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "BUDGET_TOP_UP",
           "CREATE_ORGANIZATION",
           "DEACTIVATE",
+          "PROGRAM_CAP_CHANGE",
           "PROVISION_PROGRAM",
           "REINSTATE",
           "SUSPEND",
@@ -6765,6 +6796,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "`initialBudget` plus every applied top-up.",
         "type": "number"
       },
+      "budgetCap": {
+        "description": "The most the program may ever be funded with, top-ups included (see `ProgramTerms.budgetCap`).",
+        "type": "number"
+      },
+      "topUpHeadroom": {
+        "description": "How many points a top-up may add right now without review: `budgetCap` minus `initialBudget` and\nevery top-up not known to have failed (queued and unsettled ones count). A larger top-up is\nrefused until a `PROGRAM_CAP_CHANGE` raises the cap.",
+        "type": "number"
+      },
       "warningThreshold": {
         "description": "80 or 95 once the fullest shard has used that percentage of its share, otherwise null.",
         "anyOf": [
@@ -6799,6 +6838,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "budgetCap",
       "capacity",
       "initialBudget",
       "observedAt",
@@ -6806,6 +6846,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "recentTopUps",
       "remaining",
       "shards",
+      "topUpHeadroom",
       "warningThreshold"
     ]
   },
@@ -11382,6 +11423,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "BUDGET_TOP_UP",
           "CREATE_ORGANIZATION",
           "DEACTIVATE",
+          "PROGRAM_CAP_CHANGE",
           "PROVISION_PROGRAM",
           "REINSTATE",
           "SUSPEND",
@@ -13204,7 +13246,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ProgramTerms": {
-    "description": "An organization's loyalty program terms, as approved through `PROVISION_PROGRAM` and later\n`UPDATE_EARN_RATE` requests. `status` is `PROVISIONING` while the chain calls run, then `ACTIVE`.",
+    "description": "An organization's loyalty program terms, as approved through `PROVISION_PROGRAM` and later\n`UPDATE_EARN_RATE` and `PROGRAM_CAP_CHANGE` requests. `status` is `PROVISIONING` while the chain calls run, then `ACTIVE`.",
     "type": "object",
     "properties": {
       "status": {
@@ -13222,12 +13264,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "The issuance budget set at provisioning, before any top-up (see the budget read for the live figure).",
         "type": "number"
       },
+      "budgetCap": {
+        "description": "The most the program may ever be funded with, top-ups included. Top-ups up to it apply without\nreview; raising or lowering it is a `PROGRAM_CAP_CHANGE` request a System Admin decides.",
+        "type": "number"
+      },
       "policyVersion": {
         "description": "1 at provisioning; each applied earn-rate change adds one.",
         "type": "number"
       }
     },
     "required": [
+      "budgetCap",
       "earnBps",
       "expiryDays",
       "initialBudget",

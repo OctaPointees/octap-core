@@ -46,12 +46,17 @@ export class IssuanceBudgetService {
       throw new ServiceUnavailableException('The budget could not be read from the chain; try again');
     }
     const capacity = await this.capacityOf(organizationId, Number(program.totalBudget));
+    const committed =
+      Number(program.totalBudget) +
+      (await this.operations.sumUnfailedAmounts(organizationId, ORGANIZATION_BUDGET_TOP_UP_COMMAND));
     const topUps = await this.operations.listRecent(organizationId, ORGANIZATION_BUDGET_TOP_UP_COMMAND, RECENT_TOP_UPS);
     return {
       organizationId,
       remaining: shards.reduce((total, shard) => total + shard.remaining, 0),
       initialBudget: Number(program.totalBudget),
       capacity,
+      budgetCap: Number(program.budgetCap),
+      topUpHeadroom: Math.max(0, Number(program.budgetCap) - committed),
       warningThreshold: warningThresholdFor(capacity, shards),
       shards,
       recentTopUps: topUps.map((operation) => ({

@@ -7,7 +7,7 @@ only ever runs against the program provisioned for it.
 - `programs.service.ts`: `provisionForOrganization()` creates a new `ProgramControl`, publishes
   and activates a `PolicyVersion`, and mints an `IssuerCap` for a given recipient address, then
   records the resulting object ids in Postgres (`infra/db/repositories/programs.repository.ts`).
-  Race-safe: the organization's `programs` row is reserved (`PROVISIONING`) *before* any chain
+  Race-safe: the organization's `programs` row is reserved (`PROVISIONING`) _before_ any chain
   call, so the unique index on `organization_id` admits exactly one concurrent caller — every
   other caller gets a `ConflictException` without minting anything. An on-chain failure releases
   the reservation for a retry; a DB failure after minting leaves it `PROVISIONING` (no duplicate
@@ -19,7 +19,14 @@ only ever runs against the program provisioned for it.
 - `topUpBudget()` refills an organization's issuance budget (`budget_shard::top_up`, signed by the
   same `AdminCap` key) when its budget shards drain, split across shards like the initial budget.
   `programs.total_budget` keeps the provisioning-time figure; the chain holds the live remaining.
-  An approved `BUDGET_TOP_UP` change request is the only way to run it (`domain/administration`).
+  A `BUDGET_TOP_UP` change request is the only way to run it (`domain/administration`). It needs no
+  review when it fits within `programs.budget_cap`, and is refused otherwise.
+- `programs.budget_cap` is the most the program may ever be funded with: the initial budget plus
+  every top-up that has not FAILED must stay within it. Since an earn only moves points from
+  remaining to issued, that sum is issued + remaining, so it is checked in Postgres without reading
+  the chain. The cap is Core-only (no Move change, the chain never sees it): it gates whether a
+  `top_up` may be sent. It is set at set-up (`budgetCap`, default `totalBudget`) and changed only by
+  an approved `PROGRAM_CAP_CHANGE`, never below what is already funded, so nothing is clawed back.
 - `rotateEarnRate()` replaces the organization's base earn rate (OCT-341): it publishes policy
   version `n + 1` with the new `earn_bps` (same expiry) and calls `activate_policy` only, never
   `issue_cap`, so the existing `IssuerCap` keeps signing earns. The `programs` row is then updated in
@@ -32,7 +39,7 @@ only ever runs against the program provisioned for it.
   `EPolicyNotActive`; the earn submit path then resubmits once against the row's new policy.
 - `provisionForOrganization()` runs only for an approved `PROVISION_PROGRAM` change request
   (`OrganizationProvisioningProcessor`): the Owner proposes the terms (earn rate, point expiry,
-  initial budget), a System Admin approves, and the worker executes. The shard count is not a
+  initial budget, optional budget cap), a System Admin approves, and the worker executes. The shard count is not a
   merchant term: the worker takes it from `PROGRAM_SHARD_COUNT` (1–16, default 1). There is no
   direct route or script: the merchant chooses its commercial terms and OctaP executes them.
 
@@ -51,7 +58,7 @@ non-empty, equal-length shard pair; anything else throws `ProgramNotProvisionedE
 
 - `EarnService` and `PosRedemptionService.reserve` check it (via `requireProgramConfig`) before
   holding any points and map it to **HTTP 422** (`Organization <id> has no on-chain program
-  provisioned (<reason>)`) — the request is rejected, nothing is recorded. Redeem resolves nothing
+provisioned (<reason>)`) — the request is rejected, nothing is recorded. Redeem resolves nothing
   further: `credit_account::redeem` takes only the member's `CreditAccount`, which was opened in
   (and records) its organization's program.
 - `ChainSubmitProcessor` resolves it again from the operation's `tenantId` before any chain call

@@ -6,7 +6,7 @@ import { ProgramsService } from '../programs/programs.service.js';
 type Operation = Awaited<ReturnType<OperationsRepository['claimNextPending']>>[number];
 
 /**
- * Worker-only: executes a top-up a System Admin approved, telling the Owner how it ended
+ * Worker-only: executes a top-up that fit within the approved budget cap, telling the Owner how it ended
  * (`budget.topped_up` or `budget.top_up.failed`). An unknown outcome is never retried.
  */
 @Injectable()

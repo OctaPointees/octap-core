@@ -9,7 +9,8 @@ export type GovernanceRequestType =
   | 'REINSTATE'
   | 'UPDATE_IDENTITY'
   | 'UPDATE_EARN_RATE'
-  | 'PROVISION_PROGRAM';
+  | 'PROVISION_PROGRAM'
+  | 'PROGRAM_CAP_CHANGE';
 /**
  * `UPDATE_IDENTITY` replaces an organization's legal details once a System Admin approves it. Send
  * at least one field; `organizationType` only classifies an organization that has none yet. The
@@ -24,12 +25,17 @@ export interface GovernanceProposal {
   /**
    * The program terms are the merchant's to choose and are proposed by the organization's Owner
    * only; a System Admin approves or rejects them with a reason, and never proposes them:
-   * - `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget }` sets up the organization's loyalty
-   *   program. `earnBps` 0–10000 (points per 10,000 units of purchase), `expiryDays` 1–3650 (how
-   *   long earned points last; never changes afterwards), `totalBudget` a positive whole number of
-   *   points it may issue.
-   * - `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows.
+   * - `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget, budgetCap? }` sets up the
+   *   organization's loyalty program. `earnBps` 0–10000 (points per 10,000 units of purchase),
+   *   `expiryDays` 1–3650 (how long earned points last; never changes afterwards), `totalBudget` a
+   *   positive whole number of points it may issue, `budgetCap` the most it may ever be funded with,
+   *   top-ups included: at least `totalBudget`, which it defaults to.
+   * - `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs
+   *   no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and
+   *   refused with 409 otherwise (raise the cap first).
    * - `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.
+   * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never
+   *   below what the program is already funded with. Applies on approval, with no chain call.
    */
   payload: {
     name?: string;
@@ -38,6 +44,7 @@ export interface GovernanceProposal {
     earnBps?: number;
     expiryDays?: number;
     totalBudget?: number;
+    budgetCap?: number;
   } & IdentityChangePayload;
 }
 export interface GovernanceRequest {
