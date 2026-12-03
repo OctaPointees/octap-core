@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.3.0
+
+### Added
+
+- Write tools over `serve-http` (OCT-314), offered only when the user ticks **Also allow it to make
+  changes** at sign-in (`mcp:write`). Each change takes two calls: a tool such as `create_voucher`
+  prepares it and returns a summary, and `confirm_change` makes it once the user agreed. Covers
+  vouchers (including approve and reject for an Owner), voucher batches, campaigns, members (details,
+  block, unblock), API keys (rename, revoke), the refund policy, settings, the organization display
+  name and logo, and webhooks (test event, replay).
+- Every request to Core names its tool call (`X-OctaP-MCP-Tool`, `X-OctaP-MCP-Call`), for the
+  per-user trail of MCP tool calls (OCT-296). Core refuses a request with an MCP token that names
+  none, so `serve-http` needs this version against a current Core.
+- Program, campaign and integration reads: program analytics and insights, member summaries and
+  segments, top members, the organization's transactions, request logs, API errors and usage.
+- `export_csv` and `get_export`: CSV exports, in the background past the streaming limit.
+
+### Changed
+
+- Fewer, better-aimed tool calls: reads return what the next step needs (#127).
+- Requires `@octap/sdk` ^0.4.0.
+
+### Fixed
+
+- Writes and exports now send the tool-call headers too. In the repository before this release
+  only reads did, so Core refused every prepare, `confirm_change` and export with 400.
