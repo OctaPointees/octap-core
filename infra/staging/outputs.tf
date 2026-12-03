@@ -76,6 +76,11 @@ output "power_function" {
   value       = aws_lambda_function.power.function_name
 }
 
+output "discord_interactions_url" {
+  description = "Paste into the Discord application's Interactions Endpoint URL (OCT-356)."
+  value       = local.discord_enabled ? aws_lambda_function_url.discord[0].function_url : null
+}
+
 output "exports_bucket" {
   description = "The private bucket background CSV exports are written to (OCT-402)."
   value       = aws_s3_bucket.exports.bucket

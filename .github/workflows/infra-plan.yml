@@ -18,6 +18,9 @@
 #            license payments (OCT-330), optional
 #   variable TF_VAR_DB_PASSWORD_VERSION, TF_VAR_DB_TUNNEL_ENABLED: the database password's version and
 #            whether the tunnel host runs (OCT-357), optional; unset means Terraform's defaults (1, false)
+#   variable TF_VAR_DISCORD_APPLICATION_ID, TF_VAR_DISCORD_PUBLIC_KEY, TF_VAR_DISCORD_GUILD_ID,
+#            TF_VAR_DISCORD_ALLOWED_USER_IDS (JSON list), TF_VAR_DISCORD_ALLOWED_ROLE_ID:
+#            the Discord bot (OCT-356), optional
 # Each one must match terraform.tfvars, or the plan shows staging's value being removed.
 # Without the secrets, the job says so and skips.
 name: Infra plan
@@ -52,6 +55,11 @@ jobs:
       TF_VAR_worker_feature_secrets: ${{ vars.TF_VAR_WORKER_FEATURE_SECRETS || '[]' }}
       TF_VAR_db_password_version: ${{ vars.TF_VAR_DB_PASSWORD_VERSION || '1' }}
       TF_VAR_db_tunnel_enabled: ${{ vars.TF_VAR_DB_TUNNEL_ENABLED || 'false' }}
+      TF_VAR_discord_application_id: ${{ vars.TF_VAR_DISCORD_APPLICATION_ID }}
+      TF_VAR_discord_public_key: ${{ vars.TF_VAR_DISCORD_PUBLIC_KEY }}
+      TF_VAR_discord_guild_id: ${{ vars.TF_VAR_DISCORD_GUILD_ID }}
+      TF_VAR_discord_allowed_user_ids: ${{ vars.TF_VAR_DISCORD_ALLOWED_USER_IDS || '[]' }}
+      TF_VAR_discord_allowed_role_id: ${{ vars.TF_VAR_DISCORD_ALLOWED_ROLE_ID }}
       # Only has to be set: Terraform refuses an empty one, then keeps the deployed tag (deploy.tf).
       TF_VAR_image_tag: plan-only
       TF_IN_AUTOMATION: 'true'
