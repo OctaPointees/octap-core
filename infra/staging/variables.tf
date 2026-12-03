@@ -80,6 +80,12 @@ variable "api_feature_secrets" {
   }
 }
 
+variable "openai_model" {
+  description = "The OpenAI model the dashboard assistant uses (OCT-308). Empty leaves the assistant off (503), like a missing OPENAI_API_KEY."
+  type        = string
+  default     = ""
+}
+
 variable "sepay_bank_account" {
   description = <<-EOT
     The bank account Owners pay license orders into (OCT-330), as SePay lists it: in Test mode the
