@@ -46,8 +46,6 @@ export class ProgramsService {
     issuerRecipient: string;
     shardCount: number;
     totalBudget: number;
-    /** Core-only ceiling on the budget, top-ups included; the chain never sees it. */
-    budgetCap: number;
   }) {
     let reservation: Awaited<ReturnType<ProgramsRepository['reserve']>>;
     try {
@@ -58,7 +56,6 @@ export class ProgramsService {
         expiryMs: params.expiryMs,
         shardCount: params.shardCount,
         totalBudget: params.totalBudget,
-        budgetCap: params.budgetCap,
       });
     } catch (err: unknown) {
       if (isUniqueViolation(err)) {
@@ -148,8 +145,8 @@ export class ProgramsService {
   /**
    * Refills an organization's on-chain issuance budget by `amount` credits, split across its
    * budget shards like the initial budget. The `programs` row's `totalBudget` stays the
-   * provisioning-time figure; the chain's `BudgetShard.remaining` is the live one. Runs only for a
-   * `BUDGET_TOP_UP` change request that fit within the program's `budgetCap` (`BudgetTopUpProcessor`).
+   * provisioning-time figure; the chain's `BudgetShard.remaining` is the live one. Runs only for an
+   * approved `BUDGET_TOP_UP` change request (`BudgetTopUpProcessor`).
    */
   async topUpBudget(params: { organizationId: string; amount: number }): Promise<BudgetShardTopUp[]> {
     const program = await this.repo.findByOrganization(params.organizationId);

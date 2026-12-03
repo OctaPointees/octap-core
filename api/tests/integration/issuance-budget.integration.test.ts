@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { IssuanceBudgetService } from '#domain/credits/issuance-budget.service.js';
 import { BudgetTopUpProcessor } from '#domain/organizations/budget-top-up.processor.js';
 import type { ProgramsService } from '#domain/programs/programs.service.js';
@@ -9,7 +9,6 @@ import {
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
   OrganizationsRepository,
 } from '#infra/db/repositories/organizations.repository.js';
-import { WITHIN_CAP_REASON } from '#infra/db/repositories/governance.repository.js';
 import { NotFoundException } from '@nestjs/common';
 import { stub } from '../helpers/stub.js';
 import { createTestApp } from './support/app.js';
@@ -41,17 +40,6 @@ describe('issuance budget', () => {
       .post(`/v1/${platform ? 'platform' : 'console'}/organizations/${orgId}/change-requests`)
       .set('Authorization', session(actor))
       .send({ requestType: 'BUDGET_TOP_UP', payload: { amount }, reason: 'Campaign next month' });
-  /** Moves every top-up command still waiting to `status`, as the worker would. */
-  const settleTopUps = (status: 'SUBMITTED' | 'PROCESSING' | 'UNKNOWN' | 'FAILED' = 'SUBMITTED') =>
-    ctx.db
-      .update(schema.operations)
-      .set({ status })
-      .where(
-        and(
-          eq(schema.operations.commandType, ORGANIZATION_BUDGET_TOP_UP_COMMAND),
-          eq(schema.operations.status, 'PENDING'),
-        ),
-      );
   const decide = (id: string, decision = 'approve', actor = 'admin') =>
     ctx
       .http()
@@ -134,109 +122,73 @@ describe('issuance budget', () => {
     });
   });
 
-  describe('top-ups', () => {
+  describe('top-up requests', () => {
     const outcomes = async () =>
       [
         ...(await eventsOfType(ctx.db, 'budget.topped_up')),
         ...(await eventsOfType(ctx.db, 'budget.top_up.failed')),
       ].map((event) => ({ type: event.type, ...(event.payload as object) }));
-    const budget = async () =>
-      (await ctx.http().get(`/v1/console/organizations/${orgId}/budget`).set('Authorization', session('owner'))).body;
-    // The seeded program: 1,000,000 points at set-up, with a cap of 3,000,000.
-
-    it('applies an Owner top-up within the cap at once, with no review', async () => {
+    it('lets an Owner propose and only a System Admin approve, queuing one command', async () => {
       await propose(0).expect(400);
       await propose(1.5).expect(400);
       await propose(5000, 'developer').expect(403);
-      // The merchant chooses its budget: a System Admin never proposes it.
+      // The merchant chooses its budget: a System Admin only decides.
       await propose(5000, 'admin', true).expect(403);
       const request = await propose(5000).expect(201);
-      expect(request.body).toMatchObject({ status: 'APPROVED', reviewedById: null, reason: WITHIN_CAP_REASON });
-      expect(request.body.payload).toMatchObject({ amount: 5000, requestedReason: 'Campaign next month' });
+      expect(await topUpOperations()).toEqual([]);
+
+      await decide(request.body.id, 'approve', 'owner').expect(403);
+      await decide(request.body.id).expect(201);
+      await decide(request.body.id).expect(409);
+
       expect(await topUpOperations()).toMatchObject([
         { tenantId: orgId, status: 'PENDING', payload: { amount: 5000, changeRequestId: request.body.id } },
       ]);
-      // There is nothing left to decide.
-      await decide(request.body.id).expect(409);
-      // The next one waits for it to finish, then needs no review either.
-      await propose(700).expect(409);
-      await settleTopUps();
-      await propose(700).expect(201);
-      expect(await topUpOperations()).toHaveLength(2);
-      expect(await budget()).toMatchObject({ budgetCap: 3_000_000, topUpHeadroom: 1_994_300 });
+      const record = await ctx.db.query.organizationChangeRequests.findFirst({
+        where: eq(schema.organizationChangeRequests.id, request.body.id),
+      });
+      expect(record).toMatchObject({
+        status: 'APPROVED',
+        requestedById: ids.owner,
+        reviewedById: ids.admin,
+        reason: 'Matches the forecast',
+      });
     });
 
-    it('tops up once however often it is sent: one runs at a time, and an unknown outcome waits for an operator', async () => {
+    it('keeps one top-up waiting for review at a time', async () => {
       const first = await propose(5000).expect(201);
-      // A second click, or a retry after a lost response, while the first is queued or running.
-      for (const status of [undefined, 'PROCESSING'] as const) {
-        if (status) await settleTopUps(status);
-        const again = await propose(5000).expect(409);
-        expect(again.body.message).toContain('still being applied');
-      }
-      // The repeats left nothing behind: one request, one command.
-      expect(await ctx.db.select().from(schema.organizationChangeRequests)).toMatchObject([{ id: first.body.id }]);
-      expect(await topUpOperations()).toHaveLength(1);
-      // An outcome nobody knows may have funded the program already: an operator settles it first.
-      await ctx.db.update(schema.operations).set({ status: 'UNKNOWN' });
-      expect((await propose(5000).expect(409)).body.message).toContain('operator reconciliation');
-      // Settled either way, the next top-up applies at once.
-      await ctx.db.update(schema.operations).set({ status: 'FAILED' });
-      await propose(5000).expect(201);
-      await settleTopUps();
-      await propose(5000).expect(201);
-      expect(await topUpOperations()).toHaveLength(3);
+      const second = await propose(700).expect(409);
+      expect(second.body.message).toContain('waiting for review');
+      await decide(first.body.id, 'reject').expect(201);
+      const afterReject = await propose(700).expect(201);
+      await decide(afterReject.body.id).expect(201);
+      await propose(300).expect(201);
+      expect(await topUpOperations()).toMatchObject([{ payload: { amount: 700 } }]);
     });
 
-    it('refuses a top-up past the cap, counting queued and unsettled top-ups but not failed ones', async () => {
-      const refused = await propose(2_000_001).expect(409);
-      expect(refused.body.message).toContain('at most 2000000 more fit');
-      expect(refused.body.message).toContain('raise the cap');
-      // A refused top-up leaves no request, command or audit row behind.
-      expect(await ctx.db.select().from(schema.organizationChangeRequests)).toEqual([]);
-      expect(await topUpOperations()).toEqual([]);
-      expect(await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.organizationId, orgId))).toEqual([]);
-
-      await propose(1_500_000).expect(201);
-      // Still being applied, it already counts.
-      expect(await budget()).toMatchObject({ topUpHeadroom: 500_000 });
-      await settleTopUps();
-      expect((await propose(500_001).expect(409)).body.message).toContain('at most 500000 more fit');
-      const last = await propose(500_000).expect(201);
-      await settleTopUps();
-      expect(await budget()).toMatchObject({ topUpHeadroom: 0 });
-      await propose(1).expect(409);
-
-      // Unsettled on the chain: it may have landed, so it keeps counting.
-      await ctx.db
-        .update(schema.operations)
-        .set({ status: 'UNKNOWN' })
-        .where(eq(schema.operations.idempotencyKey, `budget-top-up-${last.body.id}`));
-      expect(await budget()).toMatchObject({ topUpHeadroom: 0 });
-      // Known not to have reached the chain: its room comes back.
-      await ctx.db
-        .update(schema.operations)
-        .set({ status: 'FAILED' })
-        .where(eq(schema.operations.idempotencyKey, `budget-top-up-${last.body.id}`));
-      expect(await budget()).toMatchObject({ topUpHeadroom: 500_000 });
-      await propose(500_000).expect(201);
-    });
-
-    it('refuses a top-up without an active program', async () => {
+    it('queues nothing when rejected or when there is no active program', async () => {
+      const rejected = await propose(5000).expect(201);
+      await decide(rejected.body.id, 'reject').expect(201);
+      const stranded = await propose(5000).expect(201);
       await ctx.db.delete(schema.programs).where(eq(schema.programs.organizationId, orgId));
-      await propose(5000).expect(409);
+      await decide(stranded.body.id).expect(409);
       expect(await topUpOperations()).toEqual([]);
     });
 
-    it('executes a top-up and shows it, and never retries an unknown outcome', async () => {
+    it('executes an approved top-up and shows it, and never retries an unknown outcome', async () => {
       const request = await propose(5000).expect(201);
+      await decide(request.body.id).expect(201);
       const operations = new OperationsRepository(ctx.db);
       const [job] = await operations.claimNextPending([ORGANIZATION_BUDGET_TOP_UP_COMMAND]);
       const topUpBudget = vi.fn(async () => []);
       await processor(topUpBudget).process(job);
       expect(topUpBudget).toHaveBeenCalledWith({ organizationId: orgId, amount: 5000 });
       expect(await topUpOperations()).toMatchObject([{ status: 'SUBMITTED' }]);
-      expect((await budget()).recentTopUps).toMatchObject([{ operationId: job.id, amount: 5000, status: 'SUBMITTED' }]);
+      const budget = await ctx
+        .http()
+        .get(`/v1/console/organizations/${orgId}/budget`)
+        .set('Authorization', session('owner'));
+      expect(budget.body.recentTopUps).toMatchObject([{ operationId: job.id, amount: 5000, status: 'SUBMITTED' }]);
       expect(await outcomes()).toEqual([{ type: 'budget.topped_up', changeRequestId: request.body.id, amount: 5000 }]);
       // The result is also in the organization's audit trail, as the system, about the request (OCT-352).
       const trail = await ctx.db
@@ -251,6 +203,7 @@ describe('issuance budget', () => {
       ]);
 
       const second = await propose(700).expect(201);
+      await decide(second.body.id).expect(201);
       const [unknown] = await operations.claimNextPending([ORGANIZATION_BUDGET_TOP_UP_COMMAND]);
       await processor(async () => {
         throw new Error('connection lost');
@@ -263,12 +216,11 @@ describe('issuance budget', () => {
         amount: 700,
         outcome: 'UNKNOWN',
       });
-      // Until an operator settles it, no other top-up runs.
-      await propose(700).expect(409);
     });
 
     it('fails a top-up without touching the chain when the program is gone', async () => {
       const request = await propose(5000).expect(201);
+      await decide(request.body.id).expect(201);
       const [job] = await new OperationsRepository(ctx.db).claimNextPending([ORGANIZATION_BUDGET_TOP_UP_COMMAND]);
       await processor(async () => {
         throw new NotFoundException('gone');
@@ -277,72 +229,6 @@ describe('issuance budget', () => {
       expect(await outcomes()).toMatchObject([
         { type: 'budget.top_up.failed', changeRequestId: request.body.id, amount: 5000, outcome: 'FAILED' },
       ]);
-    });
-  });
-
-  describe('budget cap changes', () => {
-    const proposeCap = (budgetCap: unknown, actor = 'owner', platform = false) =>
-      ctx
-        .http()
-        .post(`/v1/${platform ? 'platform' : 'console'}/organizations/${orgId}/change-requests`)
-        .set('Authorization', session(actor))
-        .send({ requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap }, reason: 'Season plan' });
-    const cap = async () =>
-      (await ctx.db.query.programs.findFirst({ where: eq(schema.programs.organizationId, orgId) }))!.budgetCap;
-
-    it('lets the Owner propose a new cap and only a System Admin approve it', async () => {
-      for (const bad of [0, 1.5, '5000000', undefined]) await proposeCap(bad).expect(400);
-      await proposeCap(5_000_000, 'developer').expect(403);
-      await proposeCap(5_000_000, 'admin', true).expect(403);
-      expect((await proposeCap(3_000_000).expect(400)).body.message).toContain('already this value');
-
-      const request = await proposeCap(5_000_000).expect(201);
-      expect(request.body).toMatchObject({
-        status: 'PENDING',
-        payload: { budgetCap: 5_000_000, expectedBudgetCap: 3_000_000 },
-      });
-      expect((await proposeCap(6_000_000).expect(409)).body.message).toContain('waiting for review');
-      // Waiting for review changes nothing yet: the old cap still bounds top-ups.
-      await propose(2_000_001).expect(409);
-
-      await decide(request.body.id, 'approve', 'owner').expect(403);
-      await decide(request.body.id).expect(201);
-      expect(await cap()).toBe(5_000_000);
-      await propose(4_000_000).expect(201);
-      // Nothing for the chain to do: the cap is Core's alone.
-      expect(await topUpOperations()).toMatchObject([{ payload: { amount: 4_000_000 } }]);
-    });
-
-    it('lowers the cap, never below what the program is already funded with', async () => {
-      await propose(500_000).expect(201);
-      // Funded with 1,500,000: the initial budget plus a queued top-up.
-      expect((await proposeCap(1_499_999).expect(400)).body.message).toContain('1500000 points');
-      const lower = await proposeCap(2_000_000).expect(201);
-
-      // A top-up within the old cap lands while the decrease waits, so the decrease no longer fits.
-      await settleTopUps();
-      await propose(600_000).expect(201);
-      expect((await decide(lower.body.id).expect(409)).body.message).toContain('2100000 points');
-      expect(await cap()).toBe(3_000_000);
-
-      await decide(lower.body.id, 'reject').expect(201);
-      const exact = await proposeCap(2_100_000).expect(201);
-      await decide(exact.body.id).expect(201);
-      expect(await cap()).toBe(2_100_000);
-      await settleTopUps();
-      expect((await propose(1).expect(409)).body.message).toContain('at most 0 more fit');
-    });
-
-    it('refuses an approval when the cap moved since the proposal, or the program is gone', async () => {
-      const request = await proposeCap(4_000_000).expect(201);
-      await ctx.db
-        .update(schema.programs)
-        .set({ budgetCap: 3_500_000 })
-        .where(eq(schema.programs.organizationId, orgId));
-      expect((await decide(request.body.id).expect(409)).body.message).toContain('changed since');
-      await ctx.db.delete(schema.programs).where(eq(schema.programs.organizationId, orgId));
-      await decide(request.body.id).expect(409);
-      await proposeCap(4_000_000).expect(409);
     });
   });
 
@@ -376,7 +262,8 @@ describe('issuance budget', () => {
       expect((await warnings()).at(-1)).toEqual({ threshold: 95, remaining: 50_000, capacity: 1_000_000 });
       expect(await warnings()).toHaveLength(2);
 
-      await propose(1_000_000).expect(201);
+      const request = await propose(1_000_000).expect(201);
+      await decide(request.body.id).expect(201);
       const [job] = await new OperationsRepository(ctx.db).claimNextPending([ORGANIZATION_BUDGET_TOP_UP_COMMAND]);
       await processor(vi.fn(async () => [])).process(job);
       remaining(1_050_000n);

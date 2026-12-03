@@ -57,8 +57,8 @@ try {
     await tx`insert into api_credentials (organization_id, name, key_prefix, key_hash, scopes)
       values (${organizationId}, 'disposable-sdk-demo', ${credential.prefix}, ${credential.hash}, '["read","write"]')`;
   });
-  await database`insert into programs (organization_id, status, program_control_id, policy_version_id, issuer_cap_id, policy_version, earn_bps, expiry_ms, shard_count, total_budget, budget_cap, operation_shard_ids, budget_shard_ids)
-    values (${organizationId}, 'ACTIVE', '0xprogram', '0xpolicy', '0xissuer', 1, 100, 86400000, 1, 10000, 10000, ARRAY['0xop'], ARRAY['0xbudget'])`;
+  await database`insert into programs (organization_id, status, program_control_id, policy_version_id, issuer_cap_id, policy_version, earn_bps, expiry_ms, shard_count, total_budget, operation_shard_ids, budget_shard_ids)
+    values (${organizationId}, 'ACTIVE', '0xprogram', '0xpolicy', '0xissuer', 1, 100, 86400000, 1, 10000, ARRAY['0xop'], ARRAY['0xbudget'])`;
   const { EnokiClient } = await import('../api/dist/infra/clients/enoki/enoki.client.js');
   const { SuiTransactionBuilderClient } =
     await import('../api/dist/infra/clients/sui/sui-transaction-builder.client.js');
