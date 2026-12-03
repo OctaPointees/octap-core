@@ -140,7 +140,6 @@ describe('ProgramsRepository', () => {
       expiryMs: 86_400_000,
       shardCount: 2,
       totalBudget: 1000,
-      budgetCap: 1000,
     });
 
   it('reserves PROVISIONING, refuses a second reservation for the organization, activates, and releases', async () => {

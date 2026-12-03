@@ -6,7 +6,7 @@ import { ProgramsService } from '../programs/programs.service.js';
 type Operation = Awaited<ReturnType<OperationsRepository['claimNextPending']>>[number];
 
 /**
- * Worker-only: executes a top-up that fit within the approved budget cap, telling the Owner how it ended
+ * Worker-only: executes a top-up a System Admin approved, telling the Owner how it ended
  * (`budget.topped_up` or `budget.top_up.failed`). An unknown outcome is never retried.
  */
 @Injectable()
@@ -29,7 +29,7 @@ export class BudgetTopUpProcessor {
         await this.organizations.settle(
           operation,
           'UNKNOWN',
-          'The top-up may have reached the chain. Operator reconciliation is required before another top-up.',
+          'The top-up may have reached the chain. Operator reconciliation is required before approving another.',
         );
       }
     }

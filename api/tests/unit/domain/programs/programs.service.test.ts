@@ -12,7 +12,6 @@ const PROVISION_PARAMS = {
   issuerRecipient: '0xissuer',
   shardCount: 2,
   totalBudget: 1_000_000,
-  budgetCap: 2_000_000,
 };
 
 const PROVISIONED = {
@@ -55,9 +54,7 @@ describe('ProgramsService.provisionForOrganization', () => {
       expiryMs: 2_592_000_000,
       shardCount: 2,
       totalBudget: 1_000_000,
-      budgetCap: 2_000_000,
     });
-    // The cap is Core's alone: the chain only ever sees the budget itself.
     expect(provisionProgram).toHaveBeenCalledWith({
       earnBps: 100,
       expiryMs: 2_592_000_000,
