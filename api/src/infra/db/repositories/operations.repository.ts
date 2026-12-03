@@ -1,8 +1,22 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { operations } from '../schema/operations.schema.js';
+
+/**
+ * The total `amount` of a tenant's commands of this type that have not FAILED: queued, running,
+ * applied, and UNKNOWN ones, which may have reached the chain. Pass a `tx` to read inside its locks.
+ */
+export async function sumUnfailedAmounts(db: DrizzleDb, tenantId: string, commandType: string): Promise<number> {
+  const [row] = await db
+    .select({ total: sql<string>`coalesce(sum((${operations.payload} ->> 'amount')::bigint), 0)` })
+    .from(operations)
+    .where(
+      and(eq(operations.tenantId, tenantId), eq(operations.commandType, commandType), ne(operations.status, 'FAILED')),
+    );
+  return Number(row.total);
+}
 
 /** Thrown by `acceptCommand` when an idempotency key is reused with a different payload. */
 export class OperationPayloadConflictError extends Error {
@@ -131,6 +145,10 @@ export class OperationsRepository {
         ),
       );
     return Number(row.total);
+  }
+
+  sumUnfailedAmounts(tenantId: string, commandType: string): Promise<number> {
+    return sumUnfailedAmounts(this.db, tenantId, commandType);
   }
 
   async claimNextPending(commandTypes: string[], limit = 5) {

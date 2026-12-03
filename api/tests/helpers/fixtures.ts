@@ -169,6 +169,7 @@ export function buildProgramRow(
     expiryMs: 30 * 24 * 60 * 60 * 1000,
     shardCount: 1,
     totalBudget: 1_000_000,
+    budgetCap: 1_000_000,
     operationShardIds: [`0xop0-${organizationId}`],
     budgetShardIds: [`0xbudget0-${organizationId}`],
     createdAt: new Date('2026-10-01T00:00:00Z'),

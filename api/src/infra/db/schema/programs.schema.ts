@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, integer, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, check, integer, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
 
@@ -31,6 +31,12 @@ export const programs = pgTable(
     shardCount: integer('shard_count').notNull(),
     /** Issuance budget in credits at provisioning time, split across `budgetShardIds`. */
     totalBudget: bigint('total_budget', { mode: 'number' }).notNull(),
+    /**
+     * The most the program may ever be funded with: the initial budget plus every top-up not known to
+     * have failed. The Owner chooses it (at set-up, then through `PROGRAM_CAP_CHANGE`) and a System
+     * Admin approves it; a top-up within it applies without review. Core-only: the chain never sees it.
+     */
+    budgetCap: bigint('budget_cap', { mode: 'number' }).notNull(),
     /** The last `budget.low` threshold reported: 0, 80 or 95. Stops a crossing being sent twice. */
     budgetWarningThreshold: integer('budget_warning_threshold').default(0).notNull(),
     /** `OperationShard` object ids in shard-index order; null until `ACTIVE`, like the ids above. */
@@ -41,6 +47,7 @@ export const programs = pgTable(
   },
   (t) => [
     uniqueIndex('programs_organization_id_idx').on(t.organizationId),
+    check('programs_budget_cap_covers_initial_budget', sql`${t.budgetCap} >= ${t.totalBudget}`),
     pgPolicy('tenant_can_view_own_program', {
       for: 'select',
       to: authenticatedRole,

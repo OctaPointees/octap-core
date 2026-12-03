@@ -20,7 +20,7 @@ import {
   parseIdentityChange,
   type IdentityChange,
 } from '#infra/db/organization-identity.rules.js';
-import { programTermsProblem } from '../organizations/program-terms.js';
+import { BUDGET_CAP_MESSAGE, isBudgetCap, programTermsProblem } from '../organizations/program-terms.js';
 const REQUEST_TYPES = [
   'UPDATE_PROFILE',
   'TRANSFER_OWNERSHIP',
@@ -31,12 +31,14 @@ const REQUEST_TYPES = [
   'UPDATE_IDENTITY',
   'UPDATE_EARN_RATE',
   'PROVISION_PROGRAM',
+  'PROGRAM_CAP_CHANGE',
 ];
 /**
  * The commercial terms of the loyalty program: the merchant chooses them, so only the
- * organization's Owner proposes them, and a System Admin only approves or rejects.
+ * organization's Owner proposes them, and a System Admin only approves or rejects (a top-up within
+ * the approved cap needs no decision).
  */
-const OWNER_PROPOSED = ['PROVISION_PROGRAM', 'BUDGET_TOP_UP', 'UPDATE_EARN_RATE'];
+const OWNER_PROPOSED = ['PROVISION_PROGRAM', 'BUDGET_TOP_UP', 'UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE'];
 @Injectable()
 export class AdministrationService {
   constructor(private readonly governance: GovernanceRepository) {}
@@ -68,10 +70,12 @@ export class AdministrationService {
             : body.requestType === 'UPDATE_EARN_RATE'
               ? ['earnBps']
               : body.requestType === 'PROVISION_PROGRAM'
-                ? ['earnBps', 'expiryDays', 'totalBudget']
-                : body.requestType === 'UPDATE_IDENTITY'
-                  ? [...IDENTITY_FIELDS]
-                  : [];
+                ? ['earnBps', 'expiryDays', 'totalBudget', 'budgetCap']
+                : body.requestType === 'PROGRAM_CAP_CHANGE'
+                  ? ['budgetCap']
+                  : body.requestType === 'UPDATE_IDENTITY'
+                    ? [...IDENTITY_FIELDS]
+                    : [];
     if (Object.keys(input).some((key) => !allowed.includes(key)))
       throw new BadRequestException('Unexpected request fields');
     if (
@@ -95,6 +99,8 @@ export class AdministrationService {
       const problem = programTermsProblem(input);
       if (problem) throw new BadRequestException(problem);
     }
+    if (body.requestType === 'PROGRAM_CAP_CHANGE' && !isBudgetCap(input.budgetCap))
+      throw new BadRequestException(BUDGET_CAP_MESSAGE);
     let identity: IdentityChange | undefined;
     if (body.requestType === 'UPDATE_IDENTITY') {
       try {

@@ -1,7 +1,7 @@
 import type { OrganizationApplicationInput } from './console.js';
 /**
  * An organization's loyalty program terms, as approved through `PROVISION_PROGRAM` and later
- * `UPDATE_EARN_RATE` requests. `status` is `PROVISIONING` while the chain calls run, then `ACTIVE`.
+ * `UPDATE_EARN_RATE` and `PROGRAM_CAP_CHANGE` requests. `status` is `PROVISIONING` while the chain calls run, then `ACTIVE`.
  */
 export interface ProgramTerms {
   status: string;
@@ -11,6 +11,11 @@ export interface ProgramTerms {
   expiryDays: number;
   /** The issuance budget set at provisioning, before any top-up (see the budget read for the live figure). */
   initialBudget: number;
+  /**
+   * The most the program may ever be funded with, top-ups included. Top-ups up to it apply without
+   * review; raising or lowering it is a `PROGRAM_CAP_CHANGE` request a System Admin decides.
+   */
+  budgetCap: number;
   /** 1 at provisioning; each applied earn-rate change adds one. */
   policyVersion: number;
 }
