@@ -240,6 +240,21 @@ export class GovernanceRepository {
    */
   private async queueTopUp(tx: Tx, orgId: string, requestId: string, amount: number) {
     const program = await this.activeProgram(tx, orgId, 'to top up');
+    // No reviewer sees a top-up any more, so a second click or a retry after a lost response must not
+    // fund the program twice: one runs at a time, and one that ended UNKNOWN waits for an operator,
+    // as set-up and earn-rate changes do.
+    const [inFlight] = await tx
+      .select({ id: operations.id })
+      .from(operations)
+      .where(
+        and(
+          eq(operations.tenantId, orgId),
+          eq(operations.commandType, ORGANIZATION_BUDGET_TOP_UP_COMMAND),
+          inArray(operations.status, ['PENDING', 'PROCESSING', 'UNKNOWN']),
+        ),
+      );
+    if (inFlight)
+      throw new ConsoleConflictError('Another budget top-up is still being applied or needs operator reconciliation');
     const committed = await this.committedBudget(tx, program);
     if (committed + amount > program.budgetCap)
       throw new ConsoleConflictError(

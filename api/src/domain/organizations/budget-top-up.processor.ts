@@ -29,7 +29,7 @@ export class BudgetTopUpProcessor {
         await this.organizations.settle(
           operation,
           'UNKNOWN',
-          'The top-up may have reached the chain. Operator reconciliation is required before approving another.',
+          'The top-up may have reached the chain. Operator reconciliation is required before another top-up.',
         );
       }
     }

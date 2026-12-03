@@ -32,7 +32,8 @@ export interface GovernanceProposal {
    *   top-ups included: at least `totalBudget`, which it defaults to.
    * - `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs
    *   no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and
-   *   refused with 409 otherwise (raise the cap first).
+   *   refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still
+   *   being applied, or ended UNKNOWN, another is a 409, so a repeated submission never tops up twice.
    * - `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.
    * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never
    *   below what the program is already funded with. Applies on approval, with no chain call.

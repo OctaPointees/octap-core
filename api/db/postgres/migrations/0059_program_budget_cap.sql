@@ -9,3 +9,9 @@ UPDATE "programs" SET "budget_cap" = "total_budget" + coalesce((
 ), 0);--> statement-breakpoint
 ALTER TABLE "programs" ALTER COLUMN "budget_cap" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "programs" ADD CONSTRAINT "programs_budget_cap_covers_initial_budget" CHECK ("programs"."budget_cap" >= "programs"."total_budget");
+--> statement-breakpoint
+-- A top-up no longer waits for review, so one still waiting can never be decided: cancel it. The
+-- Owner sends it again, and it applies at once if it fits within the cap.
+UPDATE "organization_change_requests" SET "status" = 'CANCELLED', "updated_at" = now()
+-- Compared as text: run in one transaction with 0020, an enum value added there can't be used yet.
+WHERE "request_type"::text = 'BUDGET_TOP_UP' AND "status" = 'PENDING';

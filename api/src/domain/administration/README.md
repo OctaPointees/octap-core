@@ -58,9 +58,11 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   "Applied without review: within the approved budget cap", audited as proposed then approved) and
   one durable command is queued in the same transaction, which the worker with
   `ORG_PROVISION_WORKER_ENABLED=true` executes. If not, it is a 409 naming how much still fits, and
-  nothing is recorded: the Owner raises the cap first. So a top-up is never PENDING, and several may
-  run at once. An unknown chain outcome becomes UNKNOWN and is never retried. The budget only grows;
-  a top-up raises how many points may be issued, no money moves.
+  nothing is recorded: the Owner raises the cap first. So a top-up is never PENDING. With no reviewer
+  to catch a duplicate, one runs at a time: while a top-up command is PENDING, PROCESSING or UNKNOWN,
+  another is a 409, so a second click or a retry after a lost response never funds the program twice.
+  An unknown chain outcome becomes UNKNOWN, is never retried, and waits for an operator. The budget
+  only grows; a top-up raises how many points may be issued, no money moves.
 - PROGRAM_CAP_CHANGE: `{budgetCap}` is a positive whole number of points, different from the current
   cap, and not below what the program is already funded with (the sum above); otherwise 400. Owner-only
   proposal; it needs an active program, and only one can wait for review at a time (409). The payload
@@ -71,6 +73,7 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
 Every top-up and cap change runs under the organization row lock (`FOR UPDATE`) and re-checks the cap
 against the operations as they are at that moment, so a top-up and a cap decrease can never both
 pass on stale figures. An earn never changes the funded sum, so it takes no part.
+
 - UPDATE_EARN_RATE: `{earnBps}` is a whole number of basis points from 0 to 10000, different from the
   current rate. Owner-only proposal (OCT-341). It needs an active program, and only
   one can wait for review at a time (409). The payload records the program's `expectedPolicyVersion`
@@ -101,7 +104,8 @@ transaction (`OrganizationsRepository.settle`), so status and event never disagr
 | BUDGET_TOP_UP     | `budget.topped_up`          | `budget.top_up.failed`                                   |
 
 FAILED means nothing reached the chain; the Owner may ask again. UNKNOWN means it may have: it is
-never retried and blocks the same kind of change until an operator settles it. A command a worker
+never retried and blocks the same kind of change until an operator settles it (an UNKNOWN top-up
+also keeps counting against the cap until then). A command a worker
 abandoned (PROCESSING over 30 minutes) becomes UNKNOWN with its event too. Each carries the
 `changeRequestId`. They reach the console stream (`program` / `issuanceBudget` subjects) and the
 organization's active webhook endpoints.

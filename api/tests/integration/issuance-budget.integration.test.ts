@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { IssuanceBudgetService } from '#domain/credits/issuance-budget.service.js';
 import { BudgetTopUpProcessor } from '#domain/organizations/budget-top-up.processor.js';
 import type { ProgramsService } from '#domain/programs/programs.service.js';
@@ -41,6 +41,17 @@ describe('issuance budget', () => {
       .post(`/v1/${platform ? 'platform' : 'console'}/organizations/${orgId}/change-requests`)
       .set('Authorization', session(actor))
       .send({ requestType: 'BUDGET_TOP_UP', payload: { amount }, reason: 'Campaign next month' });
+  /** Moves every top-up command still waiting to `status`, as the worker would. */
+  const settleTopUps = (status: 'SUBMITTED' | 'PROCESSING' | 'UNKNOWN' | 'FAILED' = 'SUBMITTED') =>
+    ctx.db
+      .update(schema.operations)
+      .set({ status })
+      .where(
+        and(
+          eq(schema.operations.commandType, ORGANIZATION_BUDGET_TOP_UP_COMMAND),
+          eq(schema.operations.status, 'PENDING'),
+        ),
+      );
   const decide = (id: string, decision = 'approve', actor = 'admin') =>
     ctx
       .http()
@@ -147,10 +158,34 @@ describe('issuance budget', () => {
       ]);
       // There is nothing left to decide.
       await decide(request.body.id).expect(409);
-      // Another may follow straight away while the first is still queued.
+      // The next one waits for it to finish, then needs no review either.
+      await propose(700).expect(409);
+      await settleTopUps();
       await propose(700).expect(201);
       expect(await topUpOperations()).toHaveLength(2);
       expect(await budget()).toMatchObject({ budgetCap: 3_000_000, topUpHeadroom: 1_994_300 });
+    });
+
+    it('tops up once however often it is sent: one runs at a time, and an unknown outcome waits for an operator', async () => {
+      const first = await propose(5000).expect(201);
+      // A second click, or a retry after a lost response, while the first is queued or running.
+      for (const status of [undefined, 'PROCESSING'] as const) {
+        if (status) await settleTopUps(status);
+        const again = await propose(5000).expect(409);
+        expect(again.body.message).toContain('still being applied');
+      }
+      // The repeats left nothing behind: one request, one command.
+      expect(await ctx.db.select().from(schema.organizationChangeRequests)).toMatchObject([{ id: first.body.id }]);
+      expect(await topUpOperations()).toHaveLength(1);
+      // An outcome nobody knows may have funded the program already: an operator settles it first.
+      await ctx.db.update(schema.operations).set({ status: 'UNKNOWN' });
+      expect((await propose(5000).expect(409)).body.message).toContain('operator reconciliation');
+      // Settled either way, the next top-up applies at once.
+      await ctx.db.update(schema.operations).set({ status: 'FAILED' });
+      await propose(5000).expect(201);
+      await settleTopUps();
+      await propose(5000).expect(201);
+      expect(await topUpOperations()).toHaveLength(3);
     });
 
     it('refuses a top-up past the cap, counting queued and unsettled top-ups but not failed ones', async () => {
@@ -163,17 +198,21 @@ describe('issuance budget', () => {
       expect(await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.organizationId, orgId))).toEqual([]);
 
       await propose(1_500_000).expect(201);
-      await propose(500_001).expect(409);
+      // Still being applied, it already counts.
+      expect(await budget()).toMatchObject({ topUpHeadroom: 500_000 });
+      await settleTopUps();
+      expect((await propose(500_001).expect(409)).body.message).toContain('at most 500000 more fit');
       const last = await propose(500_000).expect(201);
+      await settleTopUps();
       expect(await budget()).toMatchObject({ topUpHeadroom: 0 });
       await propose(1).expect(409);
 
-      // Still unsettled on the chain: it may have landed, so it keeps counting.
+      // Unsettled on the chain: it may have landed, so it keeps counting.
       await ctx.db
         .update(schema.operations)
         .set({ status: 'UNKNOWN' })
         .where(eq(schema.operations.idempotencyKey, `budget-top-up-${last.body.id}`));
-      await propose(1).expect(409);
+      expect(await budget()).toMatchObject({ topUpHeadroom: 0 });
       // Known not to have reached the chain: its room comes back.
       await ctx.db
         .update(schema.operations)
@@ -224,6 +263,8 @@ describe('issuance budget', () => {
         amount: 700,
         outcome: 'UNKNOWN',
       });
+      // Until an operator settles it, no other top-up runs.
+      await propose(700).expect(409);
     });
 
     it('fails a top-up without touching the chain when the program is gone', async () => {
@@ -279,6 +320,7 @@ describe('issuance budget', () => {
       const lower = await proposeCap(2_000_000).expect(201);
 
       // A top-up within the old cap lands while the decrease waits, so the decrease no longer fits.
+      await settleTopUps();
       await propose(600_000).expect(201);
       expect((await decide(lower.body.id).expect(409)).body.message).toContain('2100000 points');
       expect(await cap()).toBe(3_000_000);
@@ -287,7 +329,8 @@ describe('issuance budget', () => {
       const exact = await proposeCap(2_100_000).expect(201);
       await decide(exact.body.id).expect(201);
       expect(await cap()).toBe(2_100_000);
-      await propose(1).expect(409);
+      await settleTopUps();
+      expect((await propose(1).expect(409)).body.message).toContain('at most 0 more fit');
     });
 
     it('refuses an approval when the cap moved since the proposal, or the program is gone', async () => {
