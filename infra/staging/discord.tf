@@ -1,4 +1,4 @@
-# The Discord bot (OCT-356): `/infra status`, `start` and `stop` from the team's server, through the
+# The Discord slash command (OCT-356): `/infra status`, `start` and `stop` from the team's server, through the
 # power Lambda (power.tf). Discord calls this Lambda's public function URL; every request must carry
 # Discord's signature, checked against the application's public key. It holds no secret: the reply is
 # edited through each interaction's own token, and the bot token stays in the terminal that runs

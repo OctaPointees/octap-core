@@ -138,12 +138,12 @@ variable "db_tunnel_enabled" {
   default     = false
 }
 
-# --- Discord bot (OCT-356) ------------------------------------------------------------------------
+# --- Discord slash command (OCT-356) ---------------------------------------------------------------
 # None of these is secret: Discord publishes the application's public key so anyone can check its
 # signatures, and ids are not credentials. The bot token never goes here (discord/register.mjs).
 
 variable "discord_application_id" {
-  description = "The Discord application's id. Empty: no bot."
+  description = "The Discord application's id. Empty: no slash command."
   type        = string
   default     = ""
   validation {
@@ -163,7 +163,7 @@ variable "discord_public_key" {
 }
 
 variable "discord_guild_id" {
-  description = "The OctaP Discord server's id: the bot refuses commands from anywhere else."
+  description = "The OctaP Discord server's id: the slash command refuses calls from anywhere else."
   type        = string
   default     = ""
   validation {

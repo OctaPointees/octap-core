@@ -20,8 +20,8 @@ sepay_api_base_url     = ""
 # How often reconciliation runs, in ms; empty is once a day.
 sepay_reconcile_interval_ms = ""
 
-# Discord bot (OCT-356): /infra status, start and stop. Ids from Discord with Developer Mode on.
-# Empty application id: no bot. Never put the bot token here.
+# Discord slash command (OCT-356): /infra status, start and stop. Ids from Discord with Developer Mode on.
+# Empty application id: no slash command. Never put the bot token here.
 discord_application_id   = ""
 discord_public_key       = ""
 discord_guild_id         = ""

@@ -1,4 +1,4 @@
-// The Discord bot for staging (OCT-356): `/infra status`, `/infra start` and `/infra stop`, which call
+// The Discord slash command for staging (OCT-356): `/infra status`, `/infra start` and `/infra stop`, which call
 // the power Lambda (power/index.mjs, OCT-355). Discord posts each command to this Lambda's function
 // URL; it answers within Discord's 3 seconds with a deferred reply, then invokes itself
 // asynchronously to do the work and edit that reply with the outcome.

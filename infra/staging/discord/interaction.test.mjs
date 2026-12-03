@@ -1,4 +1,4 @@
-// node --test infra/staging/discord/interaction.test.mjs  (OCT-356): what the bot decides, without AWS or Discord.
+// node --test infra/staging/discord/interaction.test.mjs  (OCT-356): what the slash command decides, without AWS or Discord.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { test } from 'node:test';

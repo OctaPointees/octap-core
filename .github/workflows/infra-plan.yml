@@ -21,7 +21,7 @@
 #            whether the tunnel host runs (OCT-357), optional; unset means Terraform's defaults (1, false)
 #   variable TF_VAR_DISCORD_APPLICATION_ID, TF_VAR_DISCORD_PUBLIC_KEY, TF_VAR_DISCORD_GUILD_ID,
 #            TF_VAR_DISCORD_ALLOWED_USER_IDS (JSON list), TF_VAR_DISCORD_ALLOWED_ROLE_ID:
-#            the Discord bot (OCT-356), optional
+#            the Discord slash command (OCT-356), optional
 # Each one must match terraform.tfvars, or the plan shows staging's value being removed.
 # Without the secrets, the job says so and skips.
 name: Infra plan
