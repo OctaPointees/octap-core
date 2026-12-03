@@ -1,5 +1,5 @@
 // Starts, stops and reports on staging (OCT-355), so it doesn't bill while nobody tests. Invoked by
-// hand (`aws lambda invoke`), by the Discord bot (OCT-356), and daily by a schedule (`enforce`).
+// hand (`aws lambda invoke`), by the Discord slash command (OCT-356), and daily by a schedule (`enforce`).
 // Its role reaches only these four services, this database and these two parameters (power.tf).
 //
 //   { "action": "status" }   what is running now, and whether staging is up

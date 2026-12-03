@@ -1,4 +1,4 @@
-// What the Discord bot (index.mjs) decides, kept apart from AWS so it can be tested without it.
+// What the Discord slash command (index.mjs) decides, kept apart from AWS so it can be tested without it.
 import { createPublicKey, verify } from 'node:crypto';
 
 /** A signed request older than this is refused, so a captured one can't be replayed later. */

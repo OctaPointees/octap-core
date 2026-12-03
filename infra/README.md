@@ -442,7 +442,7 @@ Discord calls, through a public function URL:
    ```
 
 To let someone else start and stop staging, add their user id to `discord_allowed_user_ids` (or give
-them the role) and apply. Run the bot's tests with
+them the role) and apply. Run the command's tests with
 `node --test infra/staging/discord/interaction.test.mjs`.
 
 ## Rules
