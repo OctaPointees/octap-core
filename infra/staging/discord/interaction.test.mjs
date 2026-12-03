@@ -58,3 +58,9 @@ test('says who ran what and where staging is now', () => {
   assert.match(text, /takes a few minutes to stop/);
   assert.doesNotMatch(describe('status', '1', { ...status, state: 'running' }), /takes a few minutes/);
 });
+
+test('says a start was cancelled by a stop', () => {
+  const status = { state: 'stopping', database: 'stopping', health: null, imageTag: 'abc', services: [] };
+  assert.match(describe('start', '1', { ...status, cancelled: true }), /this start was cancelled/);
+  assert.doesNotMatch(describe('start', '1', status), /cancelled/);
+});

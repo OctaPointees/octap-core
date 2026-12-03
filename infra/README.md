@@ -354,14 +354,15 @@ goes through a migration or an operator script.
 ## Starting and stopping staging (OCT-355)
 
 Staging bills by the hour, so it is stopped while nobody tests. The `octap-staging-power` Lambda
-(`staging/power.tf`, `staging/power/index.mjs`) does it with a role that reaches only the four
+(`staging/power.tf`, `staging/power/`) does it with a role that reaches only the four
 services, the database and two parameters:
 
 | Action | What it does |
 | --- | --- |
 | `status` | Each service's running and desired tasks, the database state, `/health`, the deployed tag, and one word: `running`, `stopped`, `starting`, `stopping` or `half up` |
 | `stop` | Scales `api`, `mcp`, `worker` and `org-worker` to 0 tasks, then stops the database |
-| `start` | Starts the database and waits for it, starts `api` and waits for `/health` to answer 200, then the other services, and returns once each runs its count (`service_counts` in `power.tf`). The API goes first because the MCP server reads its sign-in metadata at boot |
+| `start` | Starts the database and waits for it, starts `api` and waits for `/health` to answer 200, then the other services, and returns once each runs its count (`service_counts` in `power.tf`). The API goes first because the MCP server reads its sign-in metadata at boot. A `stop` run meanwhile cancels it, and it stops what it had started |
+| `enforce` | Daily schedule: if staging is meant to be stopped, scales the services to 0 and stops the database again |
 
 From Discord, run `/infra status`, `/infra start` or `/infra stop` (see the next section). With your
 own AWS credentials:
@@ -391,6 +392,8 @@ Stopped, staging still bills Redis, the load balancer, storage and the tunnel ho
   Change a normal count in `service_counts`; it takes effect at the next `start`.
 - **A deploy refuses while staging is stopped** (`infra/deploy.sh`): the migrations need the
   database. Start staging, then re-run the deploy job. It also refuses when it can't read the power state; only a missing parameter counts as running.
+- **The last command wins:** `start` re-reads that value at each step. A failed `start` is never
+  retried by AWS, so it can't undo a later `stop`. Tests: `node --test infra/staging/power/start.test.mjs`.
 - Logs: `MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/octap-staging-power --since 1h`.
 
 ## Starting and stopping staging from Discord (OCT-356)
