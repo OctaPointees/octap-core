@@ -105,6 +105,8 @@ Terraform, DNS only: Cloudflare's proxy would cut a stream at 100 seconds.
    api_feature_secrets = ["ENOKI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY"]
    ```
 
+   The dashboard assistant (OCT-308) needs `OPENAI_API_KEY` there, and its model in `openai_model`.
+
 4. **Google sign-in.** Add `https://api.octap.biz` to the OAuth client's Authorized JavaScript
    origins (Google Cloud console). Terraform doesn't manage the client.
 
@@ -313,7 +315,7 @@ a PR runs its own copy of the workflow. Before approving, check that the PR leav
 repository is public, its comment lists only the resources and actions, never the plan itself. It
 needs a Cloudflare token with Zone Read and DNS Read (environment secret `CLOUDFLARE_API_TOKEN_READ`)
 and the `terraform.tfvars` values (environment secret `TF_VAR_BUDGET_ALERT_EMAILS`; repository variables
-`TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, and for license payments
+`TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, `TF_VAR_OPENAI_MODEL`, and for license payments
 `TF_VAR_SEPAY_BANK_ACCOUNT`, `TF_VAR_SEPAY_BANK_CODE`, `TF_VAR_SEPAY_API_BASE_URL`,
 `TF_VAR_SEPAY_RECONCILE_INTERVAL_MS`, `TF_VAR_WORKER_FEATURE_SECRETS`, and for the database `TF_VAR_DB_PASSWORD_VERSION`,
 `TF_VAR_DB_TUNNEL_ENABLED`; JSON where they're lists). Keep them equal to `terraform.tfvars`,
