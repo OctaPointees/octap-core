@@ -340,9 +340,9 @@ describe('0046_licensing', () => {
   });
 });
 
-describe('0059_membership_levels', () => {
+describe('0061_membership_levels', () => {
   it('clears the default tier, keeps every customer, and starts every organization with levels off', async () => {
-    await withDatabaseAt(58, async (client) => {
+    await withDatabaseAt(60, async (client) => {
       const [org] = await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`;
       const [user] = await client`insert into end_users default values returning id`;
       const [member] = await client`insert into organization_end_users (organization_id, end_user_id)
@@ -357,6 +357,17 @@ describe('0059_membership_levels', () => {
       await client`update organization_end_users set tier = 'BRONZE'`;
       for (const table of ['settings', 'levels', 'customer_levels', 'level_changes'])
         expect(await client`select * from ${client(`membership_${table}`)}`).toHaveLength(0);
+    });
+  });
+
+  it('adds membership levels to the Trial, Growth and Enterprise plans, not Starter', async () => {
+    await withDatabaseAt(60, async (client) => {
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+      const plans = await client`select tier, entitlements->'features' as features from license_plans`;
+      const has = Object.fromEntries(
+        plans.map((p) => [p.tier, (p.features as string[]).filter((f) => f === 'membership.levels').length]),
+      );
+      expect(has).toEqual({ TRIAL: 1, STARTER: 0, GROWTH: 1, ENTERPRISE: 1 });
     });
   });
 });
