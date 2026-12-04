@@ -580,6 +580,7 @@ export class GovernanceRepository {
                 : null,
           reviewReason: row.status === 'PENDING' ? null : row.reason,
           reviewedAt: row.reviewedAt?.toISOString() ?? null,
+          appliedWithoutReview: row.status === 'APPROVED' && row.reviewedById === null,
           createdAt: row.createdAt.toISOString(),
           command: command
             ? {

@@ -142,6 +142,14 @@ describe('earn-rate change requests', () => {
     ]);
     // Nobody decides it, so nothing is left for a System Admin.
     await decide(request.body.id).expect(409);
+    const own = await ctx
+      .http()
+      .get(`/v1/console/organizations/${orgId}/change-requests`)
+      .set('Authorization', session('owner'))
+      .expect(200);
+    expect(own.body.items).toMatchObject([
+      { id: request.body.id, appliedWithoutReview: true, reviewReason: OWNER_CONFIRMED_REASON },
+    ]);
     expect(await earnRateOperations()).toMatchObject([
       {
         tenantId: orgId,
@@ -211,6 +219,12 @@ describe('earn-rate change requests', () => {
     expect((await propose({ earnBps: 300 }).expect(409)).body.message).toContain('waiting for review');
     await decide(pending.id, 'approve', 'owner').expect(403);
     await decide(pending.id).expect(201);
+    const own = await ctx
+      .http()
+      .get(`/v1/console/organizations/${orgId}/change-requests`)
+      .set('Authorization', session('owner'))
+      .expect(200);
+    expect(own.body.items).toMatchObject([{ id: pending.id, status: 'APPROVED', appliedWithoutReview: false }]);
     expect(await earnRateOperations()).toMatchObject([{ payload: { earnBps: 250, changeRequestId: pending.id } }]);
   });
 

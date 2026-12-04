@@ -120,6 +120,11 @@ export interface ConsoleChangeRequest {
   /** The System Admin's reason; null while `PENDING`. */
   reviewReason: string | null;
   reviewedAt: string | null;
+  /**
+   * True for a request approved on submission, with no System Admin: a top-up within the cap, or an
+   * earn-rate change or cap decrease the Owner confirmed (OCT-407). `reviewReason` then says which.
+   */
+  appliedWithoutReview: boolean;
   createdAt: string;
   /** Null for a request that queues no command, or one not approved. */
   command: ChangeRequestCommand | null;

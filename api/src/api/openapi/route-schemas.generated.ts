@@ -12698,6 +12698,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "appliedWithoutReview": {
+        "description": "True for a request approved on submission, with no System Admin: a top-up within the cap, or an\nearn-rate change or cap decrease the Owner confirmed (OCT-407). `reviewReason` then says which.",
+        "type": "boolean"
+      },
       "createdAt": {
         "type": "string"
       },
@@ -12714,6 +12718,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "appliedWithoutReview",
       "command",
       "createdAt",
       "id",
