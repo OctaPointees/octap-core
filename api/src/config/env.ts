@@ -145,6 +145,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'INDEXER_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'INDEXER_PAGE_SIZE', kind: positive, readBy: WORKER },
   { name: 'INDEXER_MAX_PAGES_PER_POLL', kind: positive, readBy: WORKER },
+  { name: 'SUI_TRUSTED_HISTORY_MS', kind: positive, readBy: WORKER },
   { name: 'ORG_PROVISION_WORKER_ENABLED', kind: bool, readBy: WORKER },
   { name: 'WORKER_JOBS', kind: { type: 'enum', values: WORKER_JOB_SETS }, readBy: WORKER },
   { name: 'ORG_PROVISION_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },

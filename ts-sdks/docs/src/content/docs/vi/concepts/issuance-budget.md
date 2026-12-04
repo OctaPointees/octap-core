@@ -9,7 +9,7 @@ Ngân sách là số điểm, không phải tiền. Top-up chỉ tăng con số 
 
 ## Cách hoạt động
 
-1. **Bạn đặt một lần.** Owner chọn ngân sách ban đầu, cùng tỷ lệ tích điểm và thời hạn điểm, trong change request `PROVISION_PROGRAM` để thiết lập chương trình. System Admin của OctaP duyệt hoặc từ chối.
+1. **Bạn đặt một lần.** Owner chọn ngân sách ban đầu, cùng tỷ lệ tích điểm và thời hạn điểm, trong change request `PROVISION_PROGRAM` để thiết lập chương trình. Cùng request đó có thể đặt **trần ngân sách** (`budgetCap`): tổng mức tối đa chương trình được cấp, tính cả các lần top-up. Trần ít nhất bằng ngân sách ban đầu, và mặc định bằng nó. System Admin của OctaP duyệt hoặc từ chối request.
 2. **Earn dùng ngân sách.** Lệnh earn đã xác nhận trừ số điểm của nó. Đảo một lệnh earn có điểm chưa bị tiêu sẽ trả lại số đó.
 3. **Không tự reset.** Ngân sách tính trên toàn bộ vòng đời chương trình, không theo tháng.
 
@@ -19,7 +19,7 @@ Ngân sách là số điểm, không phải tiền. Top-up chỉ tăng con số 
 
 ```ts
 const budget = await client.getIssuanceBudget();
-// budget.remaining, budget.initialBudget, budget.shards, budget.recentTopUps
+// budget.remaining, budget.initialBudget, budget.budgetCap, budget.topUpHeadroom, budget.shards, budget.recentTopUps
 ```
 
 Lệnh này cần scope `read`. Nó đọc từ chain, nên các lệnh earn đang xử lý chưa bị trừ. Nếu nhận 503 nghĩa là không đọc được chain, hãy thử lại.
@@ -31,9 +31,9 @@ Người dùng portal đọc cùng dữ liệu qua các route sau:
 | Thành viên của tổ chức | `GET /v1/console/organizations/:id/budget` |
 | System Admin | `GET /v1/platform/organizations/:id/budget` |
 
-## Yêu cầu top-up
+## Top-up
 
-Owner của tổ chức đề xuất số lượng và lý do:
+Owner của tổ chức gửi số lượng kèm lý do:
 
 ```http
 POST /v1/console/organizations/:id/change-requests
@@ -42,7 +42,9 @@ Authorization: Bearer <Google ID token>
 { "requestType": "BUDGET_TOP_UP", "payload": { "amount": 50000 }, "reason": "Campaign in December" }
 ```
 
-Sau đó System Admin của OctaP duyệt hoặc từ chối tại `POST /v1/platform/change-requests/:id/approve` hoặc `/reject`, bắt buộc có lý do. Người duyệt và lý do được lưu lại. Sau khi duyệt, một worker thực hiện top-up trên chain, và nó xuất hiện trong `recentTopUps`. Event [`budget.topped_up`](/vi/reference/webhook-events/#thay-đổi-chương-trình-và-ngân-sách) hoặc `budget.top_up.failed` cho biết kết quả. OctaP không bao giờ đề xuất top-up thay bạn, và ngân sách chỉ tăng.
+Top-up nằm trong trần ngân sách không cần duyệt: request được tạo ở trạng thái `APPROVED`, và một worker thực hiện nó trên chain ngay. Nó xuất hiện trong `recentTopUps`, và event [`budget.topped_up`](/vi/reference/webhook-events/#thay-đổi-chương-trình-và-ngân-sách) hoặc `budget.top_up.failed` cho biết kết quả. `topUpHeadroom` trong kết quả đọc ngân sách là số điểm còn top-up được ngay: trần trừ ngân sách ban đầu và mọi lần top-up chưa thất bại, kể cả các lần đang thực hiện.
+
+Top-up vượt trần bị từ chối với 409, và không có gì được ghi lại. Hãy nâng trần trước rồi gửi lại. Mỗi lúc chỉ một top-up được chạy: khi lần trước còn đang thực hiện, hoặc kết thúc `UNKNOWN` và chờ operator đối soát, lần sau bị từ chối với 409. Gửi lại sau khi lần trước đã xong được tính là một top-up mới, vẫn bị trần giới hạn. OctaP không bao giờ đề xuất top-up thay bạn, và ngân sách chỉ tăng.
 
 | `recentTopUps[].status` | Ý nghĩa |
 | --- | --- |
@@ -50,6 +52,19 @@ Sau đó System Admin của OctaP duyệt hoặc từ chối tại `POST /v1/pla
 | `SUBMITTED` | Đã áp dụng |
 | `FAILED` | Chưa áp dụng, vì chương trình không còn tồn tại |
 | `UNKNOWN` | Có thể đã áp dụng. Operator phải kiểm tra, và không bao giờ tự thử lại. |
+
+## Đổi trần ngân sách
+
+Trần là con số ngân sách duy nhất mà System Admin của OctaP luôn phải duyệt. Owner đề xuất trần mới:
+
+```http
+POST /v1/console/organizations/:id/change-requests
+Authorization: Bearer <Google ID token>
+
+{ "requestType": "PROGRAM_CAP_CHANGE", "payload": { "budgetCap": 2000000 }, "reason": "Season plan" }
+```
+
+System Admin duyệt hoặc từ chối tại `POST /v1/platform/change-requests/:id/approve` hoặc `/reject`, bắt buộc có lý do. Mỗi lúc chỉ có một request chờ duyệt. Trần có thể tăng hoặc giảm, nhưng không bao giờ thấp hơn mức chương trình đã được cấp: điểm đã nằm trên chain không bao giờ bị thu lại. Lúc duyệt điều kiện này được kiểm tra lại, nên một lần top-up diễn ra trong lúc request đang chờ có thể khiến việc duyệt thất bại với 409. Trần là giới hạn riêng của OctaP, nên đổi trần không cần giao dịch nào trên chain.
 
 API này không nằm trong SDK, vì đề xuất và duyệt dùng phiên portal thay vì API key.
 

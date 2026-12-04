@@ -20,7 +20,10 @@ import {
   type RewardsRepository,
 } from '#infra/db/repositories/rewards.repository.js';
 import type { SuiClientService } from '#infra/clients/sui/sui.client.js';
-import type { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
+import {
+  TRUSTED_CHAIN_HISTORY_MS,
+  type SuiTransactionBuilderClient,
+} from '#infra/clients/sui/sui-transaction-builder.client.js';
 import { stub } from '../../../helpers/stub.js';
 import { buildLoyaltyTransaction, buildOperation } from '../../../helpers/fixtures.js';
 
@@ -248,6 +251,31 @@ describe('ChainOutcomeReconciler', () => {
       'FAILED',
       'DIGEST-E never landed and expired after epoch 10',
     );
+  });
+
+  it('an expired digest older than the trusted history is not found but never FAILED: it may have been pruned', async () => {
+    const old = new Date(Date.now() - TRUSTED_CHAIN_HISTORY_MS - 60_000);
+    for (const operation of [unknownEarn({ createdAt: old }), posFinalize({ createdAt: old })]) {
+      const { ops, credits, reconciler } = fixture({ operations: [operation], epoch: 11n });
+
+      await expect(reconciler.reconcileOnce()).resolves.toEqual(['waiting']);
+      expect(ops.settleFromChain).not.toHaveBeenCalled();
+      expect(credits.failEarnOnChain).not.toHaveBeenCalled();
+      expect(credits.failPosRedemptionOnChain).not.toHaveBeenCalled();
+      expect(ops.touch).toHaveBeenCalledWith(operation.id);
+    }
+  });
+
+  it('an old digest that is found still settles from it', async () => {
+    const old = new Date(Date.now() - TRUSTED_CHAIN_HISTORY_MS - 60_000);
+    const { ops, reconciler } = fixture({
+      operations: [unknownEarn({ createdAt: old })],
+      outcomes: { 'DIGEST-E': { digest: 'DIGEST-E', status: 'failure', errorMessage: 'MoveAbort', events: [] } },
+      epoch: 11n,
+    });
+
+    await expect(reconciler.reconcileOnce()).resolves.toEqual(['failed']);
+    expect(ops.settleFromChain).toHaveBeenCalledWith('op-1', 'FAILED', 'MoveAbort');
   });
 
   it('a digest with no expiration is never declared dead; it waits for a human', async () => {

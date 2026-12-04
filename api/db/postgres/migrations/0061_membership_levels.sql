@@ -10,6 +10,7 @@ CREATE TABLE "membership_customer_levels" (
 	"source" "membership_level_source" DEFAULT 'AUTOMATIC' NOT NULL,
 	"reached_at" timestamp with time zone,
 	"check_requested_at" timestamp with time zone,
+	"reversed_transaction_id" uuid,
 	"next_down_check_at" timestamp with time zone,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -60,6 +61,7 @@ ALTER TABLE "organization_end_users" ALTER COLUMN "tier" DROP DEFAULT;--> statem
 ALTER TABLE "organization_end_users" ALTER COLUMN "tier" DROP NOT NULL;--> statement-breakpoint
 -- Nobody chose BRONZE: it was a default (OCT-408). The empty column goes in a later release.
 UPDATE "organization_end_users" SET "tier" = NULL;--> statement-breakpoint
+-- The unique keys first: the composite foreign keys below need them.
 CREATE UNIQUE INDEX "membership_levels_org_id_idx" ON "membership_levels" USING btree ("organization_id","id");--> statement-breakpoint
 CREATE UNIQUE INDEX "org_end_user_org_id_idx" ON "organization_end_users" USING btree ("organization_id","id");--> statement-breakpoint
 ALTER TABLE "membership_customer_levels" ADD CONSTRAINT "membership_customer_levels_member_fk" FOREIGN KEY ("organization_id","member_id") REFERENCES "public"."organization_end_users"("organization_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -75,4 +77,12 @@ CREATE POLICY "tenant_manage_membership_customer_levels" ON "membership_customer
 CREATE POLICY "tenant_read_membership_level_changes" ON "membership_level_changes" AS PERMISSIVE FOR SELECT TO "authenticated" USING ("membership_level_changes"."organization_id"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')));--> statement-breakpoint
 CREATE POLICY "tenant_insert_membership_level_changes" ON "membership_level_changes" AS PERMISSIVE FOR INSERT TO "authenticated" WITH CHECK ("membership_level_changes"."organization_id"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')));--> statement-breakpoint
 CREATE POLICY "tenant_manage_membership_levels" ON "membership_levels" AS PERMISSIVE FOR ALL TO "authenticated" USING ("membership_levels"."organization_id"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')));--> statement-breakpoint
-CREATE POLICY "tenant_manage_membership_settings" ON "membership_settings" AS PERMISSIVE FOR ALL TO "authenticated" USING ("membership_settings"."organization_id"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')));
+CREATE POLICY "tenant_manage_membership_settings" ON "membership_settings" AS PERMISSIVE FOR ALL TO "authenticated" USING ("membership_settings"."organization_id"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')));--> statement-breakpoint
+-- Membership levels are a license feature (OCT-408): Trial, Growth and Enterprise, not Starter. A license
+-- and an order keep a copy of the plan's features, so they get it too, or existing customers would lose it.
+UPDATE "license_plans" SET "entitlements" = jsonb_set("entitlements", '{features}', ("entitlements"->'features') || '["membership.levels"]'::jsonb)
+  WHERE "tier" IN ('TRIAL', 'GROWTH', 'ENTERPRISE') AND NOT ("entitlements"->'features') ? 'membership.levels';--> statement-breakpoint
+UPDATE "licenses" SET "entitlements" = jsonb_set("entitlements", '{features}', ("entitlements"->'features') || '["membership.levels"]'::jsonb)
+  WHERE "tier" IN ('TRIAL', 'GROWTH', 'ENTERPRISE') AND NOT ("entitlements"->'features') ? 'membership.levels';--> statement-breakpoint
+UPDATE "license_orders" SET "entitlements" = jsonb_set("entitlements", '{features}', ("entitlements"->'features') || '["membership.levels"]'::jsonb)
+  WHERE "tier" IN ('TRIAL', 'GROWTH', 'ENTERPRISE') AND NOT ("entitlements"->'features') ? 'membership.levels';

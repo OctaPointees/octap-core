@@ -20,14 +20,16 @@ existing onboarding transaction, including initial Owner assignment and rejected
 
 Other proposal bodies are `{requestType,reason,payload}`.
 
-The program terms (`PROVISION_PROGRAM`, `BUDGET_TOP_UP`, `UPDATE_EARN_RATE`) are the merchant's to
-choose: only the organization's Owner proposes them (console route), and the platform route answers
-403 for them. A System Admin only approves or rejects, with a reason. A Business Developer never
+The program terms (`PROVISION_PROGRAM`, `BUDGET_TOP_UP`, `UPDATE_EARN_RATE`, `PROGRAM_CAP_CHANGE`)
+are the merchant's to choose: only the organization's Owner proposes them (console route), and the
+platform route answers 403 for them. A System Admin only approves or rejects, with a reason; a
+top-up within the approved budget cap needs no decision at all. A Business Developer never
 proposes them either (Owner-only console proposals). The worker reports each approved change's
 result to the Owner as an event (console stream and webhooks; see "Results" below).
 
-- PROVISION_PROGRAM: `{earnBps, expiryDays, totalBudget}`: `earnBps` 0–10000, `expiryDays` 1–3650,
-  `totalBudget` a positive safe integer of points. Other fields, `shardCount` included, are rejected:
+- PROVISION_PROGRAM: `{earnBps, expiryDays, totalBudget, budgetCap?}`: `earnBps` 0–10000,
+  `expiryDays` 1–3650, `totalBudget` a positive safe integer of points, `budgetCap` (optional) a
+  safe integer of at least `totalBudget`, which it defaults to. Other fields, `shardCount` included, are rejected:
   Core sets the shard count (`PROGRAM_SHARD_COUNT` on the worker, default 1). The organization must
   be ACTIVE with no program row and no PENDING/PROCESSING/UNKNOWN provisioning command, and only one
   can wait for review at a time (409). Approval re-checks the program and command, then queues the
@@ -49,11 +51,29 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   is stored encrypted in `organization_change_request_secrets`, never in the payload (only its last
   four digits); approval copies the ciphertext into `organization_identity_details`, and either
   decision deletes the row. See `docs/console-google-login.md`.
-- BUDGET_TOP_UP: `{amount}` is a positive whole number of points. Owner-only proposal. Only one can wait for review at a time (409); ask again
-  after the decision. The budget only grows.
-  Approval needs an active program and queues one durable command in the same transaction, which the
-  worker with `ORG_PROVISION_WORKER_ENABLED=true` executes. An unknown chain outcome becomes UNKNOWN and is
-  never retried. A top-up raises how many points may be issued; no money moves.
+- BUDGET_TOP_UP: `{amount}` is a positive whole number of points. Owner-only proposal, never
+  reviewed: it needs an active program, and the program's initial budget plus every top-up that has
+  not FAILED (queued, running and UNKNOWN ones count) plus `amount` must stay within
+  `programs.budget_cap`. If it fits, the request is inserted `APPROVED` (no reviewer, reason
+  "Applied without review: within the approved budget cap", audited as proposed then approved) and
+  one durable command is queued in the same transaction, which the worker with
+  `ORG_PROVISION_WORKER_ENABLED=true` executes. If not, it is a 409 naming how much still fits, and
+  nothing is recorded: the Owner raises the cap first. So a top-up is never PENDING. With no reviewer
+  to catch a duplicate, one runs at a time: while a top-up command is PENDING, PROCESSING or UNKNOWN,
+  another is a 409, so a second click or a retry after a lost response never funds the program twice.
+  An unknown chain outcome becomes UNKNOWN, is never retried, and waits for an operator. The budget
+  only grows; a top-up raises how many points may be issued, no money moves.
+- PROGRAM_CAP_CHANGE: `{budgetCap}` is a positive whole number of points, different from the current
+  cap, and not below what the program is already funded with (the sum above); otherwise 400. Owner-only
+  proposal; it needs an active program, and only one can wait for review at a time (409). The payload
+  records `expectedBudgetCap`. Approval rejects with 409 when the cap moved since then, or when top-ups
+  since the proposal funded the program past the new cap; otherwise it updates `programs.budget_cap`
+  in the same transaction. No worker and no chain call.
+
+Every top-up and cap change runs under the organization row lock (`FOR UPDATE`) and re-checks the cap
+against the operations as they are at that moment, so a top-up and a cap decrease can never both
+pass on stale figures. An earn never changes the funded sum, so it takes no part.
+
 - UPDATE_EARN_RATE: `{earnBps}` is a whole number of basis points from 0 to 10000, different from the
   current rate. Owner-only proposal (OCT-341). It needs an active program, and only
   one can wait for review at a time (409). The payload records the program's `expectedPolicyVersion`
@@ -77,14 +97,15 @@ terms cannot be a System Admin's own proposal, since only the Owner proposes the
 The organization worker settles each approved program command and records its event in one
 transaction (`OrganizationsRepository.settle`), so status and event never disagree:
 
-| Request | Applied | Not applied (`outcome` FAILED or UNKNOWN, with `reason`) |
-| --- | --- | --- |
-| PROVISION_PROGRAM | `program.provisioned` | `program.provision.failed` |
-| UPDATE_EARN_RATE | `program.earn_rate.changed` | `program.earn_rate.failed` |
-| BUDGET_TOP_UP | `budget.topped_up` | `budget.top_up.failed` |
+| Request           | Applied                     | Not applied (`outcome` FAILED or UNKNOWN, with `reason`) |
+| ----------------- | --------------------------- | -------------------------------------------------------- |
+| PROVISION_PROGRAM | `program.provisioned`       | `program.provision.failed`                               |
+| UPDATE_EARN_RATE  | `program.earn_rate.changed` | `program.earn_rate.failed`                               |
+| BUDGET_TOP_UP     | `budget.topped_up`          | `budget.top_up.failed`                                   |
 
 FAILED means nothing reached the chain; the Owner may ask again. UNKNOWN means it may have: it is
-never retried and blocks the same kind of change until an operator settles it. A command a worker
+never retried and blocks the same kind of change until an operator settles it (an UNKNOWN top-up
+also keeps counting against the cap until then). A command a worker
 abandoned (PROCESSING over 30 minutes) becomes UNKNOWN with its event too. Each carries the
 `changeRequestId`. They reach the console stream (`program` / `issuanceBudget` subjects) and the
 organization's active webhook endpoints.

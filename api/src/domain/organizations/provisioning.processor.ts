@@ -4,7 +4,7 @@ import type { OperationsRepository } from '#infra/db/repositories/operations.rep
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { SuiClientService } from '#infra/clients/sui/sui.client.js';
 import { ProgramsService } from '../programs/programs.service.js';
-import { programShardCount, programTermsProblem, type ProgramTermsInput } from './program-terms.js';
+import { budgetCapOf, programShardCount, programTermsProblem, type ProgramTermsInput } from './program-terms.js';
 type Operation = Awaited<ReturnType<OperationsRepository['claimNextPending']>>[number];
 /**
  * Worker-only: sets up the program an approved `PROVISION_PROGRAM` request describes, telling the
@@ -28,7 +28,7 @@ export class OrganizationProvisioningProcessor {
       const terms = operation.payload as Record<string, unknown>;
       const problem = programTermsProblem(terms);
       if (problem) throw new Error(problem);
-      const { earnBps, expiryDays, totalBudget } = terms as unknown as ProgramTermsInput;
+      const { earnBps, expiryDays, totalBudget, budgetCap } = terms as unknown as ProgramTermsInput;
       const issuerRecipient = await this.sui.issuerAddress();
       attempted = true;
       await this.programs.provisionForOrganization({
@@ -36,6 +36,7 @@ export class OrganizationProvisioningProcessor {
         earnBps,
         expiryMs: expiryDays * 86400000,
         totalBudget,
+        budgetCap: budgetCapOf({ totalBudget, budgetCap }),
         shardCount: programShardCount(),
         issuerRecipient,
       });

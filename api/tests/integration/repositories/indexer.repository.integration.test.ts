@@ -1,10 +1,20 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   CREDIT_ACCOUNT_STREAM,
   IndexerCursorMovedError,
   IndexerRepository,
 } from '#infra/db/repositories/indexer.repository.js';
-import { connectTestDb, resetDb, schema, seedOrganization } from '../support/db.js';
+import { EVENT_SETTLED_COMMAND_TYPES } from '#domain/indexer/checkpoint-indexer.processor.js';
+import { REVERSAL_COMMAND_TYPE } from '#domain/credits/chain-outcome.reconciler.js';
+import {
+  connectTestDb,
+  insertLoyaltyTransaction,
+  resetDb,
+  schema,
+  seedMember,
+  seedOrganization,
+} from '../support/db.js';
 
 const { db, client } = connectTestDb();
 const repo = new IndexerRepository(db);
@@ -148,5 +158,117 @@ describe('IndexerRepository', () => {
       repo.replaceCursor(CREDIT_ACCOUNT_STREAM, { expectedCursor: 'RESUME_AT_HEAD', cursor: 'X' }),
     ).rejects.toThrow(IndexerCursorMovedError);
     expect((await repo.getCursor(CREDIT_ACCOUNT_STREAM))?.cursor).toBeNull();
+  });
+});
+
+describe('IndexerRepository.skipPrunedGapIfNothingWaits', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const boundary = new Date(Date.now() - 3 * DAY);
+  const older = new Date(boundary.getTime() - DAY);
+  const newer = new Date(boundary.getTime() + DAY);
+  const skip = () =>
+    repo.skipPrunedGapIfNothingWaits(CREDIT_ACCOUNT_STREAM, {
+      expectedCursor: 'C5',
+      createdBefore: boundary,
+      commandTypes: EVENT_SETTLED_COMMAND_TYPES,
+      gap: { fromCheckpoint: '800', toCheckpoint: '5000' },
+    });
+
+  async function seedWorld() {
+    const org = await seedOrganization(db);
+    const { memberId } = await seedMember(db, org.id);
+    const [voucher] = await db
+      .insert(schema.vouchers)
+      .values({ organizationId: org.id, code: `V-${randomUUID()}`, title: 'Coffee' })
+      .returning();
+    const ledger = (values: Partial<typeof schema.loyaltyTransactions.$inferInsert>) =>
+      insertLoyaltyTransaction(db, {
+        organizationId: org.id,
+        organizationEndUserId: memberId,
+        transactionType: 'EARN',
+        pointsAmount: 100,
+        idempotencyKey: randomUUID(),
+        status: 'CONFIRMED',
+        ...values,
+      });
+    const operation = async (values: Partial<typeof schema.operations.$inferInsert>) => {
+      const [row] = await db
+        .insert(schema.operations)
+        .values({ tenantId: org.id, idempotencyKey: randomUUID(), commandType: 'CREDIT_EARN_CHAIN_SUBMIT', ...values })
+        .returning();
+      return row;
+    };
+    const ownership = async (values: Partial<typeof schema.voucherOwnerships.$inferInsert>) => {
+      const [row] = await db
+        .insert(schema.voucherOwnerships)
+        .values({ voucherId: voucher.id, organizationEndUserId: memberId, serialCode: randomUUID(), ...values })
+        .returning();
+      return row;
+    };
+    return { ledger, operation, ownership };
+  }
+
+  it('with nothing waiting from before the boundary, moves the cursor to null and records the skip', async () => {
+    await repo.initCursor(CREDIT_ACCOUNT_STREAM, 'C5', '800');
+    const { ledger, operation, ownership } = await seedWorld();
+    // Settled rows, rows created after the boundary, and commands no event settles never block.
+    await ledger({ status: 'CONFIRMED', createdAt: older });
+    await ledger({ status: 'FAILED', createdAt: older });
+    await ledger({ status: 'PENDING', createdAt: newer });
+    await operation({ status: 'SUBMITTED', createdAt: older });
+    await operation({ status: 'FAILED', createdAt: older });
+    await operation({ status: 'UNKNOWN', createdAt: newer });
+    await operation({ status: 'UNKNOWN', commandType: REVERSAL_COMMAND_TYPE, createdAt: older });
+    await ownership({ status: 'AVAILABLE', createdAt: older });
+    await ownership({ status: 'RESERVED', createdAt: newer });
+
+    expect(await skip()).toEqual([]);
+
+    const row = await repo.getCursor(CREDIT_ACCOUNT_STREAM);
+    expect(row).toMatchObject({
+      cursor: null,
+      lastCheckpoint: '800',
+      lastSkippedGap: {
+        fromCursor: 'C5',
+        fromCheckpoint: '800',
+        toCheckpoint: '5000',
+        noWaitingRowsBefore: boundary.toISOString(),
+      },
+    });
+    expect(Date.parse(row!.lastSkippedGap!.skippedAt)).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it('returns each kind of waiting row from before the boundary, oldest first, and leaves the cursor', async () => {
+    await repo.initCursor(CREDIT_ACCOUNT_STREAM, 'C5', '800');
+    const { ledger, operation, ownership } = await seedWorld();
+    const oldest = new Date(older.getTime() - DAY);
+    const pending = await ledger({ status: 'PENDING', createdAt: older });
+    const stuck = [];
+    for (const status of ['PENDING', 'PROCESSING', 'UNKNOWN']) {
+      stuck.push(await operation({ status, commandType: 'VOUCHER_USE_RESERVE', createdAt: older }));
+    }
+    const grant = await ownership({ status: 'RESERVED', createdAt: oldest });
+    // A paid claim's reservation waits on its loyalty transaction, already counted above.
+    const paidClaim = await ledger({ status: 'CONFIRMED', transactionType: 'REDEEM', createdAt: older });
+    await ownership({ status: 'RESERVED', loyaltyTransactionId: paidClaim.id, createdAt: older });
+
+    const waiting = await skip();
+
+    expect(waiting[0]).toMatchObject({ table: 'voucher_ownerships', id: grant.id, status: 'RESERVED' });
+    expect(waiting.map((row) => `${row.table}:${row.id}:${row.status}`).sort()).toEqual(
+      [
+        `voucher_ownerships:${grant.id}:RESERVED`,
+        `loyalty_transactions:${pending.id}:PENDING`,
+        ...stuck.map((op) => `operations:${op.id}:${op.status}`),
+      ].sort(),
+    );
+    expect(await repo.getCursor(CREDIT_ACCOUNT_STREAM)).toMatchObject({ cursor: 'C5', lastSkippedGap: null });
+  });
+
+  it('loses cleanly when another instance moved the cursor first', async () => {
+    await repo.initCursor(CREDIT_ACCOUNT_STREAM, 'C6', '900');
+
+    await expect(skip()).rejects.toBeInstanceOf(IndexerCursorMovedError);
+    expect(await repo.getCursor(CREDIT_ACCOUNT_STREAM)).toMatchObject({ cursor: 'C6', lastSkippedGap: null });
   });
 });

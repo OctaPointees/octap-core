@@ -1,0 +1,1 @@
+ALTER TABLE "indexer_cursors" ADD COLUMN "last_skipped_gap" jsonb;

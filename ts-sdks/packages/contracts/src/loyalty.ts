@@ -183,6 +183,14 @@ export interface IssuanceBudgetDto {
   initialBudget: number;
   /** `initialBudget` plus every applied top-up. */
   capacity: number;
+  /** The most the program may ever be funded with, top-ups included (see `ProgramTerms.budgetCap`). */
+  budgetCap: number;
+  /**
+   * How many points a top-up may add right now without review: `budgetCap` minus `initialBudget` and
+   * every top-up not known to have failed (queued and unsettled ones count). A larger top-up is
+   * refused until a `PROGRAM_CAP_CHANGE` raises the cap.
+   */
+  topUpHeadroom: number;
   /** 80 or 95 once the fullest shard has used that percentage of its share, otherwise null. */
   warningThreshold: BudgetWarningThreshold | null;
   /** A shard never borrows from another, so an earn can fail while the total is above zero. */

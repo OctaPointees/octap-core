@@ -1,5 +1,5 @@
 {
-  "id": "135fdc8e-4811-4cbd-b349-d9fc73314549",
+  "id": "51fc7b9f-91e9-4a28-894a-f49c068deec2",
   "prevId": "a0e5e135-636a-4b48-b2e7-77c9b2dba987",
   "version": "7",
   "dialect": "postgresql",
@@ -1089,7 +1089,8 @@
           "name": "tier",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'BRONZE'"
         },
         "status": {
           "name": "status",
@@ -1139,27 +1140,6 @@
             },
             {
               "expression": "end_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "org_end_user_org_id_idx": {
-          "name": "org_end_user_org_id_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1862,540 +1842,6 @@
         }
       },
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.membership_customer_levels": {
-      "name": "membership_customer_levels",
-      "schema": "",
-      "columns": {
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "level_id": {
-          "name": "level_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "membership_level_source",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'AUTOMATIC'"
-        },
-        "reached_at": {
-          "name": "reached_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "check_requested_at": {
-          "name": "check_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_down_check_at": {
-          "name": "next_down_check_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "membership_customer_levels_level_idx": {
-          "name": "membership_customer_levels_level_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "level_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "membership_customer_levels_check_idx": {
-          "name": "membership_customer_levels_check_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "check_requested_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"membership_customer_levels\".\"check_requested_at\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "membership_customer_levels_down_idx": {
-          "name": "membership_customer_levels_down_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "next_down_check_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"membership_customer_levels\".\"next_down_check_at\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "membership_customer_levels_member_fk": {
-          "name": "membership_customer_levels_member_fk",
-          "tableFrom": "membership_customer_levels",
-          "tableTo": "organization_end_users",
-          "columnsFrom": [
-            "organization_id",
-            "member_id"
-          ],
-          "columnsTo": [
-            "organization_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "membership_customer_levels_level_fk": {
-          "name": "membership_customer_levels_level_fk",
-          "tableFrom": "membership_customer_levels",
-          "tableTo": "membership_levels",
-          "columnsFrom": [
-            "organization_id",
-            "level_id"
-          ],
-          "columnsTo": [
-            "organization_id",
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "tenant_manage_membership_customer_levels": {
-          "name": "tenant_manage_membership_customer_levels",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "authenticated"
-          ],
-          "using": "\"membership_customer_levels\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.membership_level_changes": {
-      "name": "membership_level_changes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_level_id": {
-          "name": "from_level_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "from_level_name": {
-          "name": "from_level_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_level_id": {
-          "name": "to_level_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_level_name": {
-          "name": "to_level_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cause": {
-          "name": "cause",
-          "type": "membership_change_cause",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_type": {
-          "name": "actor_type",
-          "type": "audit_actor_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rule": {
-          "name": "rule",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "membership_level_changes_member_idx": {
-          "name": "membership_level_changes_member_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "member_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "membership_level_changes_member_fk": {
-          "name": "membership_level_changes_member_fk",
-          "tableFrom": "membership_level_changes",
-          "tableTo": "organization_end_users",
-          "columnsFrom": [
-            "organization_id",
-            "member_id"
-          ],
-          "columnsTo": [
-            "organization_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "tenant_read_membership_level_changes": {
-          "name": "tenant_read_membership_level_changes",
-          "as": "PERMISSIVE",
-          "for": "SELECT",
-          "to": [
-            "authenticated"
-          ],
-          "using": "\"membership_level_changes\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
-        },
-        "tenant_insert_membership_level_changes": {
-          "name": "tenant_insert_membership_level_changes",
-          "as": "PERMISSIVE",
-          "for": "INSERT",
-          "to": [
-            "authenticated"
-          ],
-          "withCheck": "\"membership_level_changes\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
-        }
-      },
-      "checkConstraints": {
-        "membership_level_changes_actor": {
-          "name": "membership_level_changes_actor",
-          "value": "(\"membership_level_changes\".\"actor_type\" = 'SYSTEM') = (\"membership_level_changes\".\"actor_id\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.membership_levels": {
-      "name": "membership_levels",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target": {
-          "name": "target",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "membership_levels_org_id_idx": {
-          "name": "membership_levels_org_id_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "membership_levels_organization_id_organizations_id_fk": {
-          "name": "membership_levels_organization_id_organizations_id_fk",
-          "tableFrom": "membership_levels",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "tenant_manage_membership_levels": {
-          "name": "tenant_manage_membership_levels",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "authenticated"
-          ],
-          "using": "\"membership_levels\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
-        }
-      },
-      "checkConstraints": {
-        "membership_levels_target": {
-          "name": "membership_levels_target",
-          "value": "\"membership_levels\".\"target\" is null or \"membership_levels\".\"target\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.membership_settings": {
-      "name": "membership_settings",
-      "schema": "",
-      "columns": {
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "mode": {
-          "name": "mode",
-          "type": "membership_mode",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'OFF'"
-        },
-        "rule": {
-          "name": "rule",
-          "type": "membership_rule",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "downgrade": {
-          "name": "downgrade",
-          "type": "membership_downgrade",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'NEVER'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "membership_settings_organization_id_organizations_id_fk": {
-          "name": "membership_settings_organization_id_organizations_id_fk",
-          "tableFrom": "membership_settings",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "tenant_manage_membership_settings": {
-          "name": "tenant_manage_membership_settings",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "authenticated"
-          ],
-          "using": "\"membership_settings\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
-        }
-      },
-      "checkConstraints": {
-        "membership_settings_octap_rule": {
-          "name": "membership_settings_octap_rule",
-          "value": "\"membership_settings\".\"mode\" <> 'OCTAP' or \"membership_settings\".\"rule\" is not null"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.voucher_approval_requests": {
@@ -6490,6 +5936,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "budget_cap": {
+          "name": "budget_cap",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
         "budget_warning_threshold": {
           "name": "budget_warning_threshold",
           "type": "integer",
@@ -6562,7 +6014,12 @@
           "using": "\"programs\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
         }
       },
-      "checkConstraints": {},
+      "checkConstraints": {
+        "programs_budget_cap_covers_initial_budget": {
+          "name": "programs_budget_cap_covers_initial_budget",
+          "value": "\"programs\".\"budget_cap\" >= \"programs\".\"total_budget\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.documents": {
@@ -7319,7 +6776,8 @@
         "BUDGET_TOP_UP",
         "UPDATE_IDENTITY",
         "UPDATE_EARN_RATE",
-        "PROVISION_PROGRAM"
+        "PROVISION_PROGRAM",
+        "PROGRAM_CAP_CHANGE"
       ]
     },
     "public.invitation_status": {
@@ -7426,54 +6884,6 @@
         "TRANSFER",
         "EXPIRY",
         "ADJUSTMENT"
-      ]
-    },
-    "public.membership_change_cause": {
-      "name": "membership_change_cause",
-      "schema": "public",
-      "values": [
-        "MOVED_UP",
-        "MOVED_DOWN",
-        "SET_BY_OWNER",
-        "SET_BY_SERVER",
-        "MANUAL_REMOVED",
-        "LEVEL_REMOVED"
-      ]
-    },
-    "public.membership_downgrade": {
-      "name": "membership_downgrade",
-      "schema": "public",
-      "values": [
-        "NEVER",
-        "YEARLY"
-      ]
-    },
-    "public.membership_level_source": {
-      "name": "membership_level_source",
-      "schema": "public",
-      "values": [
-        "AUTOMATIC",
-        "MANUAL",
-        "OWN_CODE"
-      ]
-    },
-    "public.membership_mode": {
-      "name": "membership_mode",
-      "schema": "public",
-      "values": [
-        "OFF",
-        "OCTAP",
-        "OWN_CODE"
-      ]
-    },
-    "public.membership_rule": {
-      "name": "membership_rule",
-      "schema": "public",
-      "values": [
-        "POINTS_EARNED",
-        "MONEY_SPENT",
-        "PURCHASE_COUNT",
-        "MANUAL"
       ]
     },
     "public.voucher_approval_status": {
