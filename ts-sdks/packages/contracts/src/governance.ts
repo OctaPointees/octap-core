@@ -35,9 +35,13 @@ export interface GovernanceProposal {
    *   refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still
    *   being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished
    *   is a new top-up, still bounded by `budgetCap`.
-   * - `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate once approved.
+   * - `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate. Needs no review
+   *   once `confirmation` holds the organization's slug: it is created `APPROVED` and queued at once.
+   *   One runs at a time: while the last is still being applied, or ended UNKNOWN, another is a 409.
    * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never
-   *   below what the program is already funded with. Applies on approval, with no chain call.
+   *   below what the program is already funded with. No chain call. A decrease needs no review once
+   *   `confirmation` holds the organization's slug, and applies at once; an increase waits for a
+   *   System Admin, since the cap is what lets top-ups skip review.
    */
   payload: {
     name?: string;
@@ -48,6 +52,13 @@ export interface GovernanceProposal {
     totalBudget?: number;
     budgetCap?: number;
   } & IdentityChangePayload;
+  /**
+   * The organization's slug, typed exactly by the Owner, for a change that applies without review: an
+   * `UPDATE_EARN_RATE` or a `PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a
+   * 400. It guards against a slip, not a taken-over session, so a cap increase and an ownership
+   * transfer still wait for a System Admin. Only those two request types accept it.
+   */
+  confirmation?: string;
 }
 export interface GovernanceRequest {
   id: string;

@@ -49,6 +49,12 @@ const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
 };
 /** The decision recorded on a top-up that applied without review, because it fit within the approved cap. */
 export const WITHIN_CAP_REASON = 'Applied without review: within the approved budget cap';
+/**
+ * The decision recorded on an earn-rate change or a cap decrease the Owner confirmed by typing the
+ * organization's slug (OCT-407). Their risk is a slip, which the typed slug guards against; a cap
+ * increase and an ownership transfer still wait for a System Admin.
+ */
+export const OWNER_CONFIRMED_REASON = 'Applied without review: confirmed by the Owner';
 type Organization = typeof organizations.$inferSelect;
 const reviewer = alias(systemUsers, 'reviewer');
 
@@ -110,9 +116,9 @@ export class GovernanceRepository {
   }
   /**
    * Checks an `UPDATE_EARN_RATE` proposal against the organization's program and returns what the
-   * request stores besides `earnBps`: the policy version it was proposed against, so an approval
-   * after another rotation is refused rather than applied on top of it. The caller holds the
-   * organization row FOR UPDATE, which serializes the one-open-request check.
+   * request stores besides `earnBps`: the policy version it was proposed against. Since OCT-407 a new
+   * one applies on submission; the open-request check still holds one proposed before that until a
+   * System Admin decides it. The caller holds the organization row FOR UPDATE.
    */
   private async earnRatePayload(tx: Tx, orgId: string, earnBps: number) {
     const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, orgId) });
@@ -271,8 +277,9 @@ export class GovernanceRepository {
   }
   /**
    * Checks a `PROGRAM_CAP_CHANGE` proposal and returns what it stores besides `budgetCap`: the cap it
-   * was proposed against, so an approval after another change is refused. One waits for review at a
-   * time; the caller holds the organization row FOR UPDATE.
+   * was proposed against, so an approval after another change is refused. An increase waits for
+   * review, one at a time; a decrease applies on submission (OCT-407), but not while an increase
+   * waits, which was proposed against the same cap. The caller holds the organization row FOR UPDATE.
    */
   private async capChangePayload(tx: Tx, orgId: string, budgetCap: number) {
     const program = await this.activeProgram(tx, orgId, 'to change the budget cap of');
@@ -407,8 +414,17 @@ export class GovernanceRepository {
         input.requestType === 'PROGRAM_CAP_CHANGE'
           ? await this.capChangePayload(tx, orgId, input.payload.budgetCap!)
           : undefined;
-      // A top-up within the cap a System Admin already approved needs no second decision.
-      const autoApproved = input.requestType === 'BUDGET_TOP_UP';
+      // A top-up within the cap a System Admin already approved needs no second decision. An earn-rate
+      // change or a cap decrease needs none either, once the Owner typed the organization's slug.
+      const ownerConfirmed =
+        input.requestType === 'UPDATE_EARN_RATE' ||
+        (capChange !== undefined && input.payload.budgetCap! < capChange.expectedBudgetCap);
+      if (ownerConfirmed && input.confirmation !== org.slug)
+        throw new ConsoleValidationError(
+          "This change applies without review: set confirmation to the organization's slug, typed exactly",
+        );
+      const autoApproval =
+        input.requestType === 'BUDGET_TOP_UP' ? WITHIN_CAP_REASON : ownerConfirmed ? OWNER_CONFIRMED_REASON : undefined;
       const payload = {
         ...(identity ?? input.payload),
         ...earnRate,
@@ -430,8 +446,8 @@ export class GovernanceRepository {
           requestedById: actor,
           requestType: input.requestType,
           payload,
-          reason: autoApproved ? WITHIN_CAP_REASON : input.reason,
-          ...(autoApproved ? { status: 'APPROVED' as const, reviewedAt: new Date() } : {}),
+          reason: autoApproval ?? input.reason,
+          ...(autoApproval ? { status: 'APPROVED' as const, reviewedAt: new Date() } : {}),
         })
         .returning();
       if (identity && input.payload.nationalId)
@@ -447,15 +463,18 @@ export class GovernanceRepository {
         outcome: 'proposed',
         reason: input.reason,
       });
-      if (autoApproved) {
-        // Refused, with nothing recorded, when the top-up does not fit within the cap.
-        await this.queueTopUp(tx, orgId, row.id, input.payload.amount!);
+      if (autoApproval) {
+        // Each refuses, with nothing recorded, what the System Admin's approval would have refused: a
+        // top-up past the cap, an earn-rate change while another is running or UNKNOWN.
+        if (input.requestType === 'BUDGET_TOP_UP') await this.queueTopUp(tx, orgId, row.id, input.payload.amount!);
+        else if (input.requestType === 'UPDATE_EARN_RATE') await this.queueEarnRateChange(tx, orgId, row.id, payload);
+        else await this.applyCapChange(tx, orgId, payload);
         await recordChangeRequestAudit(tx, {
           organizationId: orgId,
           changeRequestId: row.id,
           requestType: input.requestType,
           outcome: 'approved',
-          reason: WITHIN_CAP_REASON,
+          reason: autoApproval,
         });
       }
       return row;

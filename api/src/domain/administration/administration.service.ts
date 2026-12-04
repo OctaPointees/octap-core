@@ -39,6 +39,8 @@ const REQUEST_TYPES = [
  * the approved cap needs no decision).
  */
 const OWNER_PROPOSED = ['PROVISION_PROGRAM', 'BUDGET_TOP_UP', 'UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE'];
+/** The requests an Owner may confirm by typing the organization's slug, so they apply without review (OCT-407). */
+const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE'];
 @Injectable()
 export class AdministrationService {
   constructor(private readonly governance: GovernanceRepository) {}
@@ -56,6 +58,13 @@ export class AdministrationService {
       throw new ForbiddenException(
         "Program terms are proposed by the organization's Owner; a System Admin approves or rejects them",
       );
+    const confirmation = body.confirmation;
+    if (confirmation !== undefined) {
+      if (!CONFIRMED_TYPES.includes(String(body.requestType)))
+        throw new BadRequestException('confirmation is only for an earn-rate change or a budget cap change');
+      if (typeof confirmation !== 'string' || confirmation.length > 100)
+        throw new BadRequestException('confirmation must be the organization slug');
+    }
     const payload = body.payload ?? {};
     if (!payload || typeof payload !== 'object' || Array.isArray(payload))
       throw new BadRequestException('Invalid payload');
@@ -115,7 +124,12 @@ export class AdministrationService {
       return await this.governance.propose(
         actor,
         orgId,
-        { requestType: body.requestType, reason, payload: identity ?? payload } as GovernanceProposal,
+        {
+          requestType: body.requestType,
+          reason,
+          payload: identity ?? payload,
+          ...(confirmation !== undefined ? { confirmation } : {}),
+        } as GovernanceProposal,
         platform,
       );
     } catch (error) {

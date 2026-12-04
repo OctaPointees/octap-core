@@ -55,7 +55,7 @@ A top-up that doesn't fit is refused with a 409, and nothing is recorded. Raise 
 
 ## Change the budget cap
 
-The cap is the one budget figure an OctaP System Admin always reviews. The Owner proposes a new one:
+The Owner proposes a new cap:
 
 ```http
 POST /v1/console/organizations/:id/change-requests
@@ -64,7 +64,17 @@ Authorization: Bearer <Google ID token>
 { "requestType": "PROGRAM_CAP_CHANGE", "payload": { "budgetCap": 2000000 }, "reason": "Season plan" }
 ```
 
-A System Admin approves or rejects it at `POST /v1/platform/change-requests/:id/approve` or `/reject`, with a required reason. Only one can wait for review at a time. The cap can go up or down, but never below what the program is already funded with: points already on the chain are never taken back. Approval checks this again, so a top-up that landed while the request waited can make it fail with a 409. The cap is OctaP's own limit, so changing it involves no chain transaction.
+The cap can go up or down, but never below what the program is already funded with: points already on the chain are never taken back. The cap is OctaP's own limit, so changing it involves no chain transaction.
+
+**Raising the cap** is the one budget change an OctaP System Admin always reviews, because the cap is what lets top-ups skip review. A System Admin approves or rejects it at `POST /v1/platform/change-requests/:id/approve` or `/reject`, with a required reason. Only one can wait for review at a time. Approval checks the funded amount again, so a top-up that landed while the request waited can make it fail with a 409.
+
+**Lowering the cap** only makes the program safer, so it needs no review. The Owner confirms it by typing the organization's slug in `confirmation`, and it applies at once:
+
+```json
+{ "requestType": "PROGRAM_CAP_CHANGE", "payload": { "budgetCap": 1500000 }, "reason": "Smaller season", "confirmation": "your-org-slug" }
+```
+
+Without the slug, typed exactly, it is a 400. While an increase waits for review, a decrease is a 409: both start from the same cap, so wait for the decision first.
 
 This API isn't part of the SDK, because proposing and approving use portal sessions rather than API keys.
 

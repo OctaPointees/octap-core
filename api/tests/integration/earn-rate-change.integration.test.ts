@@ -9,14 +9,19 @@ import {
   OrganizationsRepository,
 } from '#infra/db/repositories/organizations.repository.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
+import { OWNER_CONFIRMED_REASON } from '#infra/db/repositories/governance.repository.js';
 import { stub } from '../helpers/stub.js';
 import { createTestApp } from './support/app.js';
 import { eventsOfType, resetDb, schema, seedOrganization, seedProgram } from './support/db.js';
 
-/** OCT-341: an Owner asks, a System Admin approves, the worker rotates the policy. */
+/**
+ * OCT-341: the Owner asks and the worker rotates the policy. Since OCT-407 the Owner confirms by typing
+ * the organization's slug and no System Admin decides.
+ */
 describe('earn-rate change requests', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let orgId: string;
+  let slug: string;
   let ids: Record<string, string>;
   const session = (actor: string) => `Bearer ${actor}`;
   const earnRateOperations = () =>
@@ -26,12 +31,18 @@ describe('earn-rate change requests', () => {
       .where(eq(schema.operations.commandType, ORGANIZATION_EARN_RATE_CHANGE_COMMAND));
   const program = async () =>
     (await ctx.db.query.programs.findFirst({ where: eq(schema.programs.organizationId, orgId) }))!;
-  const propose = (payload: unknown, actor = 'owner') =>
+  /** `null` sends no confirmation at all. */
+  const propose = (payload: unknown, actor = 'owner', confirmation: unknown = slug) =>
     ctx
       .http()
       .post(`/v1/console/organizations/${orgId}/change-requests`)
       .set('Authorization', session(actor))
-      .send({ requestType: 'UPDATE_EARN_RATE', payload, reason: 'Matching a competitor' });
+      .send({
+        requestType: 'UPDATE_EARN_RATE',
+        payload,
+        reason: 'Matching a competitor',
+        confirmation: confirmation ?? undefined,
+      });
   const decide = (id: string, decision = 'approve', actor = 'admin') =>
     ctx
       .http()
@@ -63,7 +74,7 @@ describe('earn-rate change requests', () => {
   beforeEach(async () => {
     await resetDb(ctx.db);
     ids = {};
-    orgId = (await seedOrganization(ctx.db)).id;
+    ({ id: orgId, slug } = await seedOrganization(ctx.db));
     await seedProgram(ctx.db, orgId);
     for (const actor of ['owner', 'developer', 'admin']) {
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor })).body.user.id;
@@ -80,7 +91,7 @@ describe('earn-rate change requests', () => {
       .where(eq(schema.systemUsers.id, ids.admin));
   });
 
-  it('validates the proposal: range, fields, Owner only, a real change, one at a time', async () => {
+  it('validates the proposal: range, fields, Owner only, a real change, the typed slug', async () => {
     await propose({ earnBps: -1 }).expect(400);
     await propose({ earnBps: 10001 }).expect(400);
     await propose({ earnBps: 1.5 }).expect(400);
@@ -93,13 +104,11 @@ describe('earn-rate change requests', () => {
       .send({ requestType: 'UPDATE_EARN_RATE', payload: { earnBps: 200 }, reason: 'On their behalf' })
       .expect(403);
     await propose({ earnBps: 100 }).expect(400); // the seeded rate already
-    const request = await propose({ earnBps: 200 }).expect(201);
-    expect(request.body).toMatchObject({
-      requestType: 'UPDATE_EARN_RATE',
-      payload: { earnBps: 200, expectedPolicyVersion: 1, previousEarnBps: 100 },
-    });
-    await propose({ earnBps: 300 }).expect(409);
+    for (const confirmation of [null, '', slug.toUpperCase(), ` ${slug}`, 'another-org'])
+      expect((await propose({ earnBps: 200 }, 'owner', confirmation).expect(400)).body.message).toContain('slug');
+    await propose({ earnBps: 200 }, 'owner', 42).expect(400);
     expect(await earnRateOperations()).toEqual([]);
+    expect(await ctx.db.select().from(schema.organizationChangeRequests)).toEqual([]);
   });
 
   it('refuses a proposal without an active program', async () => {
@@ -107,10 +116,32 @@ describe('earn-rate change requests', () => {
     await propose({ earnBps: 200 }).expect(409);
   });
 
-  it('runs propose → approve → worker, rotating the policy and updating the row in place', async () => {
+  it('applies on submission once confirmed, then the worker rotates the policy in place', async () => {
     const request = await propose({ earnBps: 250 }).expect(201);
-    await decide(request.body.id, 'approve', 'owner').expect(403);
-    await decide(request.body.id).expect(201);
+    expect(request.body).toMatchObject({
+      requestType: 'UPDATE_EARN_RATE',
+      status: 'APPROVED',
+      reviewedById: null,
+      reason: OWNER_CONFIRMED_REASON,
+      payload: {
+        earnBps: 250,
+        expectedPolicyVersion: 1,
+        previousEarnBps: 100,
+        requestedReason: 'Matching a competitor',
+      },
+    });
+    expect(request.body.payload).not.toHaveProperty('confirmation');
+    // The Owner is the actor of both steps: no System Admin took part.
+    expect(
+      (await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, request.body.id))).map(
+        ({ action, actorId }) => ({ action, actorId }),
+      ),
+    ).toEqual([
+      { action: 'change_request.proposed', actorId: ids.owner },
+      { action: 'change_request.approved', actorId: ids.owner },
+    ]);
+    // Nobody decides it, so nothing is left for a System Admin.
+    await decide(request.body.id).expect(409);
     expect(await earnRateOperations()).toMatchObject([
       {
         tenantId: orgId,
@@ -118,7 +149,7 @@ describe('earn-rate change requests', () => {
         payload: { earnBps: 250, fromPolicyVersion: 1, previousEarnBps: 100, changeRequestId: request.body.id },
       },
     ]);
-    // Nothing changes before the worker runs: approval never applies the effect inline.
+    // Nothing changes before the worker runs: the effect is never applied inline.
     expect(await program()).toMatchObject({ earnBps: 100, policyVersion: 1 });
 
     const before = await program();
@@ -142,36 +173,49 @@ describe('earn-rate change requests', () => {
     expect((await eventsOfType(ctx.db, 'program.earn_rate.changed')).map((event) => event.payload)).toEqual([
       { changeRequestId: request.body.id, earnBps: 250, previousEarnBps: 100, policyVersion: 2 },
     ]);
+    // The next change starts from the rotated policy.
+    await propose({ earnBps: 300 }).expect(201);
   });
 
-  it('refuses an approval once the policy moved since the proposal', async () => {
-    const request = await propose({ earnBps: 250 }).expect(201);
-    await ctx.db.update(schema.programs).set({ policyVersion: 2 }).where(eq(schema.programs.organizationId, orgId));
-    await decide(request.body.id).expect(409);
-    expect(await earnRateOperations()).toEqual([]);
-  });
-
-  it('never queues a second change while one is unsettled, and never retries an unknown outcome', async () => {
-    const first = await propose({ earnBps: 250 }).expect(201);
-    await decide(first.body.id).expect(201);
+  it('runs one at a time, never retries an unknown outcome, and records nothing when refused', async () => {
+    await propose({ earnBps: 250 }).expect(201);
+    // A second click while the first is queued.
+    expect((await propose({ earnBps: 250 }).expect(409)).body.message).toContain('still being applied');
     await processor(async () => {
       throw new Error('connection lost');
     }).process(await claim());
     expect(await earnRateOperations()).toMatchObject([{ status: 'UNKNOWN' }]);
     expect((await eventsOfType(ctx.db, 'program.earn_rate.failed')).map((event) => event.payload)).toMatchObject([
-      { changeRequestId: first.body.id, earnBps: 250, outcome: 'UNKNOWN' },
+      { changeRequestId: expect.any(String), earnBps: 250, outcome: 'UNKNOWN' },
     ]);
     expect(await claim()).toBeUndefined();
     expect(await program()).toMatchObject({ earnBps: 100, policyVersion: 1 });
 
-    const second = await propose({ earnBps: 300 }).expect(201);
-    await decide(second.body.id).expect(409);
+    await propose({ earnBps: 300 }).expect(409);
     expect(await earnRateOperations()).toHaveLength(1);
+    expect(await ctx.db.select().from(schema.organizationChangeRequests)).toHaveLength(1);
+  });
+
+  it('still lets a System Admin decide a change proposed before it applied without review', async () => {
+    const [pending] = await ctx.db
+      .insert(schema.organizationChangeRequests)
+      .values({
+        organizationId: orgId,
+        requestedById: ids.owner,
+        requestType: 'UPDATE_EARN_RATE',
+        reason: 'Matching a competitor',
+        payload: { earnBps: 250, expectedPolicyVersion: 1, previousEarnBps: 100, expectedStatus: 'ACTIVE' },
+      })
+      .returning();
+    // It holds the next one, as any open earn-rate request did.
+    expect((await propose({ earnBps: 300 }).expect(409)).body.message).toContain('waiting for review');
+    await decide(pending.id, 'approve', 'owner').expect(403);
+    await decide(pending.id).expect(201);
+    expect(await earnRateOperations()).toMatchObject([{ payload: { earnBps: 250, changeRequestId: pending.id } }]);
   });
 
   it('fails without touching the chain when the program is gone or the command is stale', async () => {
     const request = await propose({ earnBps: 250 }).expect(201);
-    await decide(request.body.id).expect(201);
     const job = await claim();
     await ctx.db.update(schema.programs).set({ policyVersion: 5 }).where(eq(schema.programs.organizationId, orgId));
     const rotatePolicy = vi.fn(async () => ({ policyVersionId: '0xnever' }));
@@ -183,8 +227,7 @@ describe('earn-rate change requests', () => {
     ]);
 
     await ctx.db.update(schema.programs).set({ policyVersion: 1 }).where(eq(schema.programs.organizationId, orgId));
-    const again = await propose({ earnBps: 400 }).expect(201);
-    await decide(again.body.id).expect(201);
+    await propose({ earnBps: 400 }).expect(201);
     const gone = await claim();
     await ctx.db.delete(schema.programs).where(eq(schema.programs.organizationId, orgId));
     await processor(rotatePolicy).process(gone);
