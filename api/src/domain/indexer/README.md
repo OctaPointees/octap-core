@@ -58,8 +58,27 @@ node's own error.
   on from N. It logs a warning and skips nothing. This is the usual case: the worker was running
   and the stream was just quiet.
 - Otherwise (no mark, the mark is below N − 1, or the error has no N): the worker was down longer
-  than the window. The gap may hold events the indexer can no longer read, so every poll fails
-  with "the gap may hold events the indexer can no longer read". That needs the runbook below.
+  than the window, and the gap may hold events the indexer can no longer read. An event only
+  changes a row that is waiting for it, so the worker looks for one (OCT-418): a `PENDING`
+  loyalty transaction, an unsettled operation (`PENDING`, `PROCESSING` or `UNKNOWN`) of a command
+  an event settles, or a voucher `RESERVED` by a free grant. It only counts rows created more than
+  `TRUSTED_CHAIN_HISTORY_MS` ago (3 days, `SUI_TRUSTED_HISTORY_MS`): a younger row's transaction
+  was built inside every node's window, so its events are still readable.
+  - None: the worker sets `cursor` to null, reads on from N, logs a warning and records what it
+    skipped in `indexer_cursors.last_skipped_gap`. This is the usual case after staging was
+    stopped for weeks: with Core stopped, nothing was sent.
+  - Some: every poll fails with "the gap may hold events the indexer can no longer read, and these
+    rows may be waiting for one: ...", naming up to ten of them. That needs the runbook below.
+
+  Not counted: a voucher used on-chain with no command behind it (the customer paid their own gas
+  outside the app). Such a use in the gap stays `AVAILABLE` here while the chain refuses a second
+  use; only reading the voucher's state, not its history, would catch it.
+
+`ChainOutcomeReconciler` uses the same bound: a lookup that does not find a digest only proves the
+transaction never landed while the command is younger than `TRUSTED_CHAIN_HISTORY_MS`. A landed
+transaction past the window reads as `notFound` too (checked live on testnet), so an older one is
+left as it is, with a warning, instead of being marked `FAILED`. The indexer then counts it as
+waiting.
 
 The resume-at-head sentinel (`RESUME_AT_HEAD`) is replaced in place, never deleted first, and a
 failed head lookup leaves it for the next poll.
@@ -69,7 +88,7 @@ failed head lookup leaves it for the next poll.
 **Symptom.** Every poll logs one of these:
 
 ```
-ERROR [CheckpointIndexerWorker] poll failed: octap::credit_account cursor was pruned by the node (...) the gap may hold events the indexer can no longer read. ...
+ERROR [CheckpointIndexerWorker] poll failed: octap::credit_account cursor was pruned by the node (...) the gap may hold events the indexer can no longer read, and these rows may be waiting for one: ...
 ERROR [CheckpointIndexerWorker] poll failed: octap::credit_account cursor is unset but loyalty_transactions already has rows — refusing to start at the chain head ...
 ```
 
@@ -86,7 +105,8 @@ ones it did not finish, which the indexer would have repaired from the skipped e
 
 `CreditExpired` needs nothing: balance reads already expire buckets by clock.
 
-**1. Check for stuck rows** (read-only):
+**1. Check for stuck rows.** For a pruned cursor the worker has already done this, and the error
+names the rows (oldest first, ten at most). For a lost cursor, or to see them all (read-only):
 
 ```sql
 select transaction_type, status, count(*) from loyalty_transactions group by 1, 2;

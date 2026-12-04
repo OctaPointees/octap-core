@@ -1,4 +1,16 @@
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+/** What the indexer skipped the last time it read on past a pruned gap with no row waiting (OCT-418). */
+export interface SkippedGap {
+  /** The cursor it left, and the checkpoint of the last event projected before it. */
+  fromCursor: string | null;
+  fromCheckpoint: string | null;
+  /** The refusing node's oldest checkpoint: reading went on from there. Null if the node didn't say. */
+  toCheckpoint: string | null;
+  /** Waiting rows created before this would have blocked the skip; there were none. */
+  noWaitingRowsBefore: string;
+  skippedAt: string;
+}
 
 /**
  * INDEXER CURSOR: resume point for one Sui event stream (`domain/indexer`). Global, not
@@ -17,5 +29,10 @@ export const indexerCursors = pgTable('indexer_cursors', {
    * cursor lost nothing (see the `domain/indexer` README, "Pruned cursor").
    */
   caughtUpCheckpoint: text('caught_up_checkpoint'),
+  /**
+   * The last pruned gap the indexer read past on its own, because no row could have been waiting for
+   * an event in it (see the `domain/indexer` README, "Pruned cursor"). Kept for a human; null if never.
+   */
+  lastSkippedGap: jsonb('last_skipped_gap').$type<SkippedGap>(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

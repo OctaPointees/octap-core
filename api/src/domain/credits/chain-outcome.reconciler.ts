@@ -18,7 +18,10 @@ import {
 import type { operations } from '#infra/db/schema/operations.schema.js';
 import { SuiClientService } from '#infra/clients/sui/sui.client.js';
 import { voucherClaimIssuedAt, voucherIssuedAtIn } from '#domain/rewards/voucher-issued-at.js';
-import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
+import {
+  SuiTransactionBuilderClient,
+  TRUSTED_CHAIN_HISTORY_MS,
+} from '#infra/clients/sui/sui-transaction-builder.client.js';
 
 export const EARN_COMMAND_TYPE = 'CREDIT_EARN_CHAIN_SUBMIT';
 export const REVERSAL_COMMAND_TYPE = 'CREDIT_REVERSAL_CHAIN_SUBMIT';
@@ -55,7 +58,9 @@ export type ReconcileOutcome = 'confirmed' | 'failed' | 'waiting';
  *   the indexer got there first: the PENDING guard)
  * - found + failure -> release the hold, FAILED
  * - not found, chain past the transaction's expiration epoch -> it never landed and never can:
- *   release the hold, FAILED
+ *   release the hold, FAILED. Only while the command is younger than `TRUSTED_CHAIN_HISTORY_MS`:
+ *   past that, the node may have pruned a transaction that did land, and "not found" proves
+ *   nothing (OCT-418). Then it is left as it is, for a human with an archive explorer.
  * - not found, still within its expiration -> leave it and look again later
  *
  * A reversal has no hold: confirming links its digest, failing only marks the command FAILED (the
@@ -150,7 +155,17 @@ export class ChainOutcomeReconciler {
 
     const expiration = operation.suiTxExpirationEpoch;
     if (expiration !== null && (await currentEpoch()) > expiration) {
-      return this.fail(operation, `${operation.suiTxDigest} never landed and expired after epoch ${expiration}`);
+      if (Date.now() - operation.createdAt.getTime() <= TRUSTED_CHAIN_HISTORY_MS) {
+        return this.fail(operation, `${operation.suiTxDigest} never landed and expired after epoch ${expiration}`);
+      }
+      // Created before every node's history is sure to reach: it may have landed and been pruned.
+      this.logger.warn(
+        `${operation.suiTxDigest} (operation ${operation.id}, created ${operation.createdAt.toISOString()}) is not ` +
+          "found, but it is older than the node's history is sure to reach, so it may have landed and been " +
+          `pruned; left ${operation.status} for a human to check on an archive explorer`,
+      );
+      await this.operationsRepo.touch(operation.id);
+      return 'waiting';
     }
     if (expiration === null) {
       this.logger.warn(

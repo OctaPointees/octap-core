@@ -1,14 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CreditAccountEvent, CreditAccountEventPage } from '@octap/chain';
-import { CheckpointIndexerProcessor } from '#domain/indexer/checkpoint-indexer.processor.js';
+import {
+  CheckpointIndexerProcessor,
+  EVENT_SETTLED_COMMAND_TYPES,
+} from '#domain/indexer/checkpoint-indexer.processor.js';
+import { EARN_COMMAND_TYPE } from '#domain/credits/chain-outcome.reconciler.js';
 import type { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
-import type { IndexerRepository } from '#infra/db/repositories/indexer.repository.js';
+import type { IndexerRepository, WaitingChainRow } from '#infra/db/repositories/indexer.repository.js';
+import type { SkippedGap } from '#infra/db/schema/indexer.schema.js';
 import type { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
 import type { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
 import {
   ChainHistoryPrunedError,
+  TRUSTED_CHAIN_HISTORY_MS,
   type SuiTransactionBuilderClient,
 } from '#infra/clients/sui/sui-transaction-builder.client.js';
+import {
+  POS_RESERVE_COMMAND_TYPE,
+  VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
+} from '#infra/db/repositories/credits.repository.js';
+import { VOUCHER_GRANT_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE } from '#infra/db/repositories/rewards.repository.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { stub } from '../../../helpers/stub.js';
 import { b64, buildLoyaltyTransaction, earnedEvent } from '../../../helpers/fixtures.js';
@@ -18,6 +29,7 @@ type CursorRow = {
   cursor: string | null;
   lastCheckpoint: string | null;
   caughtUpCheckpoint?: string | null;
+  lastSkippedGap?: SkippedGap | null;
 };
 type FakeTx = { writes: string[] };
 
@@ -29,9 +41,38 @@ type FakeTx = { writes: string[] };
 const raise = (current: string | null | undefined, next: bigint) =>
   (current != null && BigInt(current) > next ? BigInt(current) : next).toString();
 
-function fakeIndexerStore(initial: CursorRow | undefined) {
-  const store = { row: initial, committedWrites: [] as string[] };
+function fakeIndexerStore(initial: CursorRow | undefined, waiting: WaitingChainRow[] = []) {
+  const store = {
+    row: initial,
+    committedWrites: [] as string[],
+    waitingQueries: [] as { createdBefore: Date; commandTypes: readonly string[] }[],
+  };
   const repo = {
+    skipPrunedGapIfNothingWaits: async (
+      _streamName: string,
+      params: {
+        expectedCursor: string | null;
+        createdBefore: Date;
+        commandTypes: readonly string[];
+        gap: { fromCheckpoint: string | null; toCheckpoint: string | null };
+      },
+    ) => {
+      store.waitingQueries.push({ createdBefore: params.createdBefore, commandTypes: params.commandTypes });
+      const found = waiting.filter((row) => row.createdAt < params.createdBefore);
+      if (found.length > 0) return found;
+      expect(params.expectedCursor).toBe(store.row!.cursor);
+      store.row = {
+        ...store.row!,
+        cursor: null,
+        lastSkippedGap: {
+          fromCursor: params.expectedCursor,
+          ...params.gap,
+          noWaitingRowsBefore: params.createdBefore.toISOString(),
+          skippedAt: new Date().toISOString(),
+        },
+      };
+      return [];
+    },
     getCursor: async () => store.row,
     replaceCursor: async (
       _streamName: string,
@@ -633,45 +674,81 @@ describe('CheckpointIndexerProcessor pruned cursor', () => {
     expect(store.row).toMatchObject({ cursor: null, lastCheckpoint: '800', caughtUpCheckpoint: '4999' });
   });
 
-  it('refuses when the mark stops short of the node’s oldest checkpoint, leaving the row as it was', async () => {
-    const store = fakeIndexerStore(stream({ caughtUpCheckpoint: '4998' }));
-
-    await expect(
-      processor(
-        store.repo,
-        {},
-        {},
-        {
-          listCreditAccountEvents: async () => {
-            throw pruned(5_000n);
-          },
-        },
-      ).processNextPage(),
-    ).rejects.toThrow(/may hold events the indexer can no longer read[\s\S]*cursor = null/);
-
-    expect(store.row).toEqual(stream({ caughtUpCheckpoint: '4998' }));
+  const prunedAt = (lowest: bigint | null) => ({
+    listCreditAccountEvents: async () => {
+      throw pruned(lowest);
+    },
+  });
+  const ago = (ms: number) => new Date(Date.now() - ms);
+  const waitingRow = (table: WaitingChainRow['table'], status: string, createdAt: Date): WaitingChainRow => ({
+    table,
+    id: `${table}-1`,
+    status,
+    createdAt,
   });
 
-  it('refuses with no mark at all, or when the node does not say where it starts', async () => {
+  it('a gap the mark does not cover is read past when no row is waiting, and the skip is recorded', async () => {
     for (const [row, lowest] of [
+      [stream({ caughtUpCheckpoint: '4998' }), 5_000n],
       [stream({}), 5_000n],
       [stream({ caughtUpCheckpoint: '9999' }), null],
     ] as const) {
       const store = fakeIndexerStore(row);
-      await expect(
-        processor(
-          store.repo,
-          {},
-          {},
-          {
-            listCreditAccountEvents: async () => {
-              throw pruned(lowest);
-            },
-          },
-        ).processNextPage(),
-      ).rejects.toThrow(/may hold events/);
-      expect(store.row?.cursor).toBe('C5');
+
+      expect(await processor(store.repo, {}, {}, prunedAt(lowest)).processNextPage()).toBe(true);
+
+      expect(store.row).toMatchObject({
+        cursor: null,
+        lastCheckpoint: '800',
+        lastSkippedGap: { fromCursor: 'C5', fromCheckpoint: '800', toCheckpoint: lowest?.toString() ?? null },
+      });
     }
+  });
+
+  it('counts only rows older than the trusted history, of the commands an event settles', async () => {
+    const store = fakeIndexerStore(stream({}));
+    const before = Date.now();
+
+    await processor(store.repo, {}, {}, prunedAt(5_000n)).processNextPage();
+
+    const [query] = store.waitingQueries;
+    expect(query.createdBefore.getTime()).toBeGreaterThanOrEqual(before - TRUSTED_CHAIN_HISTORY_MS);
+    expect(query.createdBefore.getTime()).toBeLessThanOrEqual(Date.now() - TRUSTED_CHAIN_HISTORY_MS);
+    // Every command whose operation an event handler settles through `markSubmittedFromChain`.
+    expect([...query.commandTypes].sort()).toEqual(
+      [
+        EARN_COMMAND_TYPE,
+        POS_RESERVE_COMMAND_TYPE,
+        VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
+        VOUCHER_GRANT_COMMAND_TYPE,
+        VOUCHER_USE_COMMAND_TYPE,
+      ].sort(),
+    );
+    expect(query.commandTypes).toBe(EVENT_SETTLED_COMMAND_TYPES);
+  });
+
+  it('refuses while an older row may be waiting for an event in the gap, naming it and leaving the row as it was', async () => {
+    const old = ago(TRUSTED_CHAIN_HISTORY_MS + 60_000);
+    for (const waiting of [
+      waitingRow('loyalty_transactions', 'PENDING', old),
+      waitingRow('operations', 'UNKNOWN', old),
+      waitingRow('voucher_ownerships', 'RESERVED', old),
+    ]) {
+      const store = fakeIndexerStore(stream({ caughtUpCheckpoint: '4998' }), [waiting]);
+
+      const refusal = processor(store.repo, {}, {}, prunedAt(5_000n)).processNextPage();
+      await expect(refusal).rejects.toThrow(/may hold events the indexer can no longer read[\s\S]*cursor = null/);
+      await expect(refusal).rejects.toThrow(`${waiting.table} ${waiting.id} (${waiting.status}, created`);
+      expect(store.row).toEqual(stream({ caughtUpCheckpoint: '4998' }));
+    }
+  });
+
+  it('a waiting row created within the trusted history does not block the skip (live traffic at start-up)', async () => {
+    const store = fakeIndexerStore(stream({}), [waitingRow('loyalty_transactions', 'PENDING', ago(60_000))]);
+
+    await processor(store.repo, {}, {}, prunedAt(5_000n)).processNextPage();
+
+    expect(store.row?.cursor).toBeNull();
   });
 
   it('rethrows any other chain error unchanged', async () => {
