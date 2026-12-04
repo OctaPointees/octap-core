@@ -23,7 +23,14 @@ import {
   membershipSettings,
 } from '../schema/membership.schema.js';
 import { recordAudit } from './audit.repository.js';
-import { addYears, countedSince, indexAfterCheck, isCounting, type CountingRule } from './membership-rules.js';
+import {
+  addYears,
+  countedForLevelSince,
+  countedSince,
+  indexAfterCheck,
+  isCounting,
+  type CountingRule,
+} from './membership-rules.js';
 
 export class MembershipRuleError extends Error {
   constructor(
@@ -55,15 +62,22 @@ export const LEVEL_CHECK_BATCH_SIZE = 200;
 
 /**
  * Asks the level worker to check a customer. A function, not a method, like `recordEvent`: it runs on the
- * caller's `tx`, so the request commits with the earn (or enrollment) that causes it. It does not look at
- * the mode: a purchase confirmed while the Owner turns the feature on is then never missed.
+ * caller's `tx`, so the request commits with the earn (or enrollment, or refund) that causes it. It does
+ * not look at the mode: a purchase confirmed while the Owner turns the feature on is then never missed.
+ * A refund passes the reversed earn, so the check may lower the level at once.
  */
-export async function requestLevelCheck(tx: DrizzleDb, organizationId: string, memberId: string): Promise<void> {
+export async function requestLevelCheck(
+  tx: DrizzleDb,
+  organizationId: string,
+  memberId: string,
+  reversedTransactionId?: string,
+): Promise<void> {
   const now = new Date();
+  const set = { checkRequestedAt: now, ...(reversedTransactionId ? { reversedTransactionId } : {}) };
   await tx
     .insert(customerLevels)
-    .values({ organizationId, memberId, checkRequestedAt: now })
-    .onConflictDoUpdate({ target: customerLevels.memberId, set: { checkRequestedAt: now } });
+    .values({ organizationId, memberId, ...set })
+    .onConflictDoUpdate({ target: customerLevels.memberId, set });
 }
 
 /**
@@ -420,7 +434,9 @@ export class MembershipRepository {
             id: organizationEndUsers.id,
             levelId: customerLevels.levelId,
             source: customerLevels.source,
+            reachedAt: customerLevels.reachedAt,
             nextDownCheckAt: customerLevels.nextDownCheckAt,
+            reversedTransactionId: customerLevels.reversedTransactionId,
           })
           .from(organizationEndUsers)
           .leftJoin(customerLevels, eq(customerLevels.memberId, organizationEndUsers.id))
@@ -436,6 +452,19 @@ export class MembershipRepository {
         const totals = rule ? await totalsOf(tx, organizationId, ids, rule, since) : undefined;
         for (const row of rows) {
           const currentIndex = indexFor(row.levelId);
+          // A refund still waiting for its check lowers at once, as the worker will. Rare: one count each.
+          const reversalTotal =
+            rule && row.reversedTransactionId && row.source !== 'MANUAL' && !(row.levelId && moved.has(row.levelId))
+              ? ((
+                  await totalsOf(
+                    tx,
+                    organizationId,
+                    [row.id],
+                    rule,
+                    countedForLevelSince(values.downgrade, row.reachedAt),
+                  )
+                ).get(row.id) ?? 0)
+              : undefined;
           const index = totals
             ? indexAfterCheck({
                 targets,
@@ -447,6 +476,7 @@ export class MembershipRepository {
                   !(row.levelId && moved.has(row.levelId)) &&
                   row.nextDownCheckAt !== null &&
                   row.nextDownCheckAt <= now,
+                reversalTotal,
               })
             : currentIndex;
           if (index < 0) withoutLevel += 1;
@@ -485,6 +515,12 @@ export class MembershipRepository {
       const to = params.levelId ? levels.find((level) => level.id === params.levelId) : undefined;
       if (params.levelId && !to) throw new MembershipRuleError('NOT_FOUND', 'Level not found in this organization');
       const source = settings.mode === 'OWN_CODE' && params.by === 'SERVER' ? 'OWN_CODE' : 'MANUAL';
+      // A level the Owner set by hand stays until the Owner hands it back, even from the business's server.
+      if (source === 'OWN_CODE' && row.source === 'MANUAL')
+        throw new MembershipRuleError(
+          'CONFLICT',
+          "The Owner set this customer's level by hand; it stays until the Owner removes the manual choice",
+        );
       if (row.levelId !== params.levelId || row.source !== source) {
         const now = new Date();
         const same = row.levelId === params.levelId;
@@ -697,20 +733,25 @@ export class MembershipRepository {
       if (!row || (!row.checkRequestedAt && !downCheck)) return false;
       const own = eq(customerLevels.memberId, memberId);
       if (row.source === 'MANUAL') {
-        await tx.update(customerLevels).set({ checkRequestedAt: null, nextDownCheckAt: null }).where(own);
+        await tx
+          .update(customerLevels)
+          .set({ checkRequestedAt: null, nextDownCheckAt: null, reversedTransactionId: null })
+          .where(own);
         return false;
       }
       const levels = await readLevels(tx, organizationId);
       const currentIndex = levels.findIndex((level) => level.id === row.levelId);
       const since = countedSince(settings.downgrade, now);
       const total = (await totalsOf(tx, organizationId, [memberId], rule, since)).get(memberId) ?? 0;
-      const index = indexAfterCheck({
-        targets: levels.map((level) => level.target),
-        currentIndex,
-        manual: false,
-        total,
-        downCheck,
-      });
+      const reversal = row.reversedTransactionId;
+      const reversalSince = countedForLevelSince(settings.downgrade, row.reachedAt);
+      const reversalTotal = reversal
+        ? ((await totalsOf(tx, organizationId, [memberId], rule, reversalSince)).get(memberId) ?? 0)
+        : undefined;
+      const check = { targets: levels.map((level) => level.target), currentIndex, manual: false, total, downCheck };
+      const index = indexAfterCheck({ ...check, reversalTotal });
+      // Lowered by the refund: lower than the same check without it. The history then says so.
+      const byRefund = reversalTotal !== undefined && index < indexAfterCheck(check);
       const moved = index !== currentIndex;
       const from = levels[currentIndex];
       const to = levels[index];
@@ -725,6 +766,7 @@ export class MembershipRepository {
         .update(customerLevels)
         .set({
           checkRequestedAt: null,
+          reversedTransactionId: null,
           nextDownCheckAt,
           ...(moved
             ? { levelId: to?.id ?? null, source: 'AUTOMATIC' as const, reachedAt: to ? now : null, updatedAt: now }
@@ -740,10 +782,11 @@ export class MembershipRepository {
           actor: SYSTEM_ACTOR,
           rule: {
             rule,
-            total,
+            total: byRefund ? reversalTotal : total,
             // Moving up: the target reached. Moving down: the target no longer reached.
             target: (index > currentIndex ? to : from)?.target ?? null,
-            countedSince: since?.toISOString() ?? null,
+            countedSince: (byRefund ? reversalSince : since)?.toISOString() ?? null,
+            ...(byRefund ? { reversedTransactionId: reversal! } : {}),
           },
         });
       return moved;

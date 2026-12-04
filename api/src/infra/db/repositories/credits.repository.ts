@@ -1449,6 +1449,10 @@ export class CreditsRepository {
         });
       }
 
+      // A refunded purchase stops counting toward the customer's level, and may lower it at once (OCT-408).
+      if (params.original.transactionType === 'EARN')
+        await requestLevelCheck(tx, params.organizationId, params.original.organizationEndUserId, params.original.id);
+
       // Outbox (OCT-244), same contract as the `*.confirmed` events: queued in this transaction, so
       // the webhook exists exactly when the reversal does. A replayed key never reaches here.
       await recordEvent(tx, {

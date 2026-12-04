@@ -2917,7 +2917,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "reason": {
-        "description": "Kept in the history. No personal data.",
+        "description": "Why, kept in the history. No personal data. Required when the Owner sets a level in the console;\noptional with an API key.",
         "type": "string"
       }
     },
@@ -6794,7 +6794,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "reason": {
-        "description": "Kept in the history. No personal data.",
+        "description": "Why, kept in the history. No personal data. Required when the Owner sets a level in the console;\noptional with an API key.",
         "type": "string"
       }
     },
@@ -12619,6 +12619,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "enum": [
       "assistant",
       "mcp",
+      "membership.levels",
       "sandbox",
       "voucher.approval",
       "voucher.batches",
@@ -13977,7 +13978,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "rule": {
-        "description": "For an automatic move: what was counted, and the target it was compared with.",
+        "description": "For an automatic move: what was counted, and the target it was compared with. After a refund,\n`reversedTransactionId` names the reversed earn that lowered the level.",
         "anyOf": [
           {
             "type": "object",
@@ -13999,6 +14000,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                   "null",
                   "string"
                 ]
+              },
+              "reversedTransactionId": {
+                "type": "string"
               }
             },
             "required": [

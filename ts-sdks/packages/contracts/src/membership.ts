@@ -109,7 +109,10 @@ export interface SetMembershipLevelInput {
    * @TJS-type ["string", "null"]
    */
   levelId: string | null;
-  /** Kept in the history. No personal data. */
+  /**
+   * Why, kept in the history. No personal data. Required when the Owner sets a level in the console;
+   * optional with an API key.
+   */
   reason?: string;
 }
 
@@ -127,8 +130,17 @@ export interface MembershipLevelChangeDto {
   actorType: 'USER' | 'CREDENTIAL' | 'SYSTEM';
   actorId: string | null;
   reason: string | null;
-  /** For an automatic move: what was counted, and the target it was compared with. */
-  rule: { rule: MembershipRule; total: number; target: number | null; countedSince: string | null } | null;
+  /**
+   * For an automatic move: what was counted, and the target it was compared with. After a refund,
+   * `reversedTransactionId` names the reversed earn that lowered the level.
+   */
+  rule: {
+    rule: MembershipRule;
+    total: number;
+    target: number | null;
+    countedSince: string | null;
+    reversedTransactionId?: string;
+  } | null;
   createdAt: string;
 }
 

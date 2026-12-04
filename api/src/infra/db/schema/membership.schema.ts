@@ -108,6 +108,11 @@ export const membershipCustomerLevels = pgTable(
     source: membershipLevelSourceEnum('source').default('AUTOMATIC').notNull(),
     reachedAt: timestamp('reached_at', { withTimezone: true }),
     checkRequestedAt: timestamp('check_requested_at', { withTimezone: true }),
+    /**
+     * A reversed earn whose check is still waiting. That check may lower the level at once: a refund
+     * undoes a purchase. The latest reversal wins; the check clears it.
+     */
+    reversedTransactionId: uuid('reversed_transaction_id'),
     /** When this customer may move down; null when they never do. */
     nextDownCheckAt: timestamp('next_down_check_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

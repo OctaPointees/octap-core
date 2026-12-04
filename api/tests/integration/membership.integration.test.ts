@@ -11,6 +11,8 @@ import {
   schema,
   seedCredential,
   seedMember,
+  seedLicense,
+  seedLicensePlans,
   seedOrganization,
   seedProgram,
 } from './support/db.js';
@@ -590,7 +592,11 @@ describe('membership levels', () => {
       await put(await same({ downgrade: 'YEARLY' })).expect(200);
       expect(await worker.pollOnce()).toBe(0);
       expect(await levelName()).toBe('Gold');
+      // One level per yearly check: Gold, then Silver a year later, then none.
       expect(await worker.pollOnce(ahead(370))).toBe(1);
+      expect(await levelName()).toBe('Silver');
+      expect(await worker.pollOnce(ahead(500))).toBe(0);
+      expect(await worker.pollOnce(ahead(740))).toBe(1);
       expect(await levelName()).toBeNull();
     });
 
@@ -639,6 +645,178 @@ describe('membership levels', () => {
       expect(await broken.pollOnce()).toBe(1);
       expect(await worker.pollOnce()).toBe(1);
       expect(await levelName()).toBe('Gold');
+    });
+  });
+
+  describe('refunds, reasons, own code and the license (review of #156)', () => {
+    /** A real earn, confirmed as the chain worker would, so it can be refunded. */
+    const confirmedEarn = async (purchaseAmount: number, points: number, idempotencyKey: string) => {
+      const accepted = (
+        await ctx
+          .http()
+          .post('/v1/credits/earn')
+          .set(key)
+          .send({ organizationEndUserId: memberId, purchaseAmount, idempotencyKey })
+          .expect(201)
+      ).body;
+      await ctx.app.get(CreditsRepository).confirmEarnOnChain({
+        loyaltyTransactionId: accepted.transactionId,
+        organizationEndUserId: memberId,
+        confirmedPointsAmount: points,
+        digest: randomUUID(),
+        sender: '0xsender',
+        bucketExpiresAtMs: Date.now() + 100 * DAY,
+      });
+      return accepted.transactionId as string;
+    };
+    const refund = (transactionId: string) =>
+      ctx
+        .http()
+        .post(`/v1/credits/transactions/${transactionId}/reverse`)
+        .set(key)
+        .send({ idempotencyKey: `refund-${transactionId}`, reason: 'refund' })
+        .expect(201);
+
+    it('lowers the level at once when the purchase that bought it is refunded, and says why', async () => {
+      await turnOn();
+      // The seeded program earns 1%: 60,000 is 600 points, Gold.
+      const big = await confirmedEarn(60_000, 600, 'big');
+      await worker.pollOnce();
+      expect(await levelName()).toBe('Gold');
+      await refund(big);
+      expect(await worker.pollOnce()).toBe(1);
+      expect(await levelName()).toBeNull();
+      expect((await history())[0]).toMatchObject({
+        from: { name: 'Gold' },
+        to: null,
+        cause: 'MOVED_DOWN',
+        actorType: 'SYSTEM',
+        rule: { rule: 'POINTS_EARNED', total: 0, target: 500, reversedTransactionId: big },
+      });
+      const [row] = await ctx.db
+        .select()
+        .from(schema.membershipCustomerLevels)
+        .where(eq(schema.membershipCustomerLevels.memberId, memberId));
+      expect(row.reversedTransactionId).toBeNull();
+    });
+
+    it('keeps the level a refund leaves reached, and lowers only as far as what remains', async () => {
+      await turnOn();
+      const small = await confirmedEarn(20_000, 200, 'small');
+      await confirmedEarn(40_000, 400, 'medium');
+      await worker.pollOnce();
+      expect(await levelName()).toBe('Gold');
+      await refund(small);
+      expect(await worker.pollOnce()).toBe(1);
+      expect(await levelName()).toBe('Silver');
+    });
+
+    it('leaves a level set by hand alone after a refund', async () => {
+      const levels = await turnOn();
+      const big = await confirmedEarn(60_000, 600, 'big');
+      await setByOwner(levels.Gold).expect(200);
+      await refund(big);
+      await worker.pollOnce();
+      expect(await levelName()).toBe('Gold');
+    });
+
+    it('shows a refund waiting for its check in the preview, as the worker will apply it', async () => {
+      await turnOn();
+      const big = await confirmedEarn(60_000, 600, 'big');
+      await worker.pollOnce();
+      await refund(big);
+      expect(await preview(await same())).toMatchObject({
+        levels: [
+          { name: 'Silver', customers: 0 },
+          { name: 'Gold', customers: 0 },
+        ],
+        withoutLevel: 1,
+      });
+    });
+
+    it('lowers one level per yearly check, in the preview too', async () => {
+      await turnOn({ downgrade: 'YEARLY' });
+      await earned(600);
+      await worker.pollOnce();
+      // Make the down check due now, with nothing counted in the last 12 months.
+      await ctx.db
+        .update(schema.loyaltyTransactions)
+        .set({ createdAt: ago(400) })
+        .where(eq(schema.loyaltyTransactions.organizationEndUserId, memberId));
+      await ctx.db
+        .update(schema.membershipCustomerLevels)
+        .set({ nextDownCheckAt: ago(1) })
+        .where(eq(schema.membershipCustomerLevels.memberId, memberId));
+      expect((await preview(await same())).levels).toEqual([
+        { name: 'Silver', customers: 1 },
+        { name: 'Gold', customers: 0 },
+      ]);
+      expect(await worker.pollOnce()).toBe(1);
+      expect(await levelName()).toBe('Silver');
+    });
+
+    it('needs a reason when the Owner sets a level, but not with an API key', async () => {
+      const levels = await turnOn({ rule: 'MANUAL', levels: [{ name: 'VIP', target: null }] });
+      const owner = (body: object) => ctx.http().put(`${base()}/members/${memberId}/level`).set(as('owner')).send(body);
+      await owner({ levelId: levels.VIP }).expect(400);
+      await owner({ levelId: levels.VIP, reason: '   ' }).expect(400);
+      await owner({ levelId: levels.VIP, reason: 'VIP guest' }).expect(200);
+      // A Business Developer still hears 403 first, reason or not.
+      await ctx
+        .http()
+        .put(`${base()}/members/${memberId}/level`)
+        .set(as('developer'))
+        .send({ levelId: null })
+        .expect(403);
+      await setByServer(null).expect(200);
+      expect((await history())[0]).toMatchObject({ cause: 'SET_BY_SERVER', reason: null });
+    });
+
+    it("refuses the business's server over a level the Owner set by hand, until the Owner hands it back", async () => {
+      const { levels } = (
+        await put({
+          mode: 'OWN_CODE',
+          rule: null,
+          downgrade: 'NEVER',
+          levels: [
+            { name: 'Silver', target: null },
+            { name: 'Gold', target: null },
+          ],
+        }).expect(200)
+      ).body;
+      const [silver, gold] = levels.map((l: { id: string }) => l.id);
+      await setByServer(silver).expect(200);
+      await setByOwner(gold).expect(200);
+      await setByServer(silver).expect(409);
+      expect(await levelName()).toBe('Gold');
+      await ctx.http().delete(`${base()}/members/${memberId}/level/manual`).set(as('owner')).expect(200);
+      await setByServer(silver).expect(200);
+      expect(await levelName()).toBe('Silver');
+    });
+
+    it('is a license feature: a plan without it reads levels but changes nothing (402)', async () => {
+      const levels = await turnOn();
+      const plans = await seedLicensePlans(ctx.db);
+      await seedLicense(ctx.db, orgId, plans.STARTER);
+      const refused = async (request: { expect: (status: number) => Promise<{ body: unknown }> }) =>
+        expect((await request.expect(402)).body).toMatchObject({
+          code: 'LICENSE_FEATURE_NOT_INCLUDED',
+          feature: 'membership.levels',
+        });
+      await refused(put(await same()));
+      await refused(setByOwner(levels.Gold));
+      await refused(ctx.http().delete(`${base()}/members/${memberId}/level/manual`).set(as('owner')));
+      await refused(setByServer(levels.Gold));
+      // Reads keep working, the preview too.
+      expect((await read()).levels).toHaveLength(2);
+      await preview(await same());
+      await progress();
+      await ctx.http().get('/v1/membership').set(key).expect(200);
+
+      // Growth includes it.
+      await ctx.db.delete(schema.licenses).where(eq(schema.licenses.organizationId, orgId));
+      await seedLicense(ctx.db, orgId, plans.GROWTH);
+      await setByOwner(levels.Gold).expect(200);
     });
   });
 

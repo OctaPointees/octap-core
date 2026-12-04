@@ -147,11 +147,15 @@ export class ConsoleMembershipService {
   }
 
   setLevel(userId: string, orgId: string, memberId: string, body: unknown): Promise<MembershipProgressDto> {
-    const values = parseSetLevel(body);
     return run(
       () =>
         this.organizations.withOwnerAccess(userId, orgId, (tx) =>
-          this.membership.setLevel({ organizationId: orgId, memberId, by: 'OWNER', ...values }, tx),
+          this.membership.setLevel(
+            // The Owner overrides one customer's level: the history must say why. Checked once access
+            // is, so a Business Developer hears 403, not what the body lacks.
+            { organizationId: orgId, memberId, by: 'OWNER', ...parseSetLevel(body, true) },
+            tx,
+          ),
         ),
       OWNER_DENIED,
     );
@@ -240,12 +244,17 @@ export function parseSettings(body: unknown): MembershipSettingsValues {
   return { mode, rule, downgrade, levels, removed };
 }
 
-function parseSetLevel(body: unknown): { levelId: string | null; reason?: string } {
+function parseSetLevel(body: unknown, reasonRequired = false): { levelId: string | null; reason?: string } {
   const input = objectOf(body, ['levelId', 'reason']);
   if (input.levelId === undefined) throw new BadRequestException('levelId is required; null for no level');
   const levelId = input.levelId === null ? null : idOf(input.levelId, 'levelId');
-  if (input.reason === undefined) return { levelId };
-  if (typeof input.reason !== 'string' || input.reason.length > MEMBERSHIP_MAX_REASON_LENGTH)
+  if (
+    input.reason !== undefined &&
+    (typeof input.reason !== 'string' || input.reason.length > MEMBERSHIP_MAX_REASON_LENGTH)
+  )
     throw new BadRequestException(`reason must be a string of at most ${MEMBERSHIP_MAX_REASON_LENGTH} characters`);
-  return { levelId, reason: input.reason.trim() || undefined };
+  const reason = typeof input.reason === 'string' ? input.reason.trim() || undefined : undefined;
+  if (reasonRequired && !reason)
+    throw new BadRequestException('reason is required: say why you set this level by hand');
+  return { levelId, ...(reason ? { reason } : {}) };
 }

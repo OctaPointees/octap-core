@@ -8,7 +8,8 @@ customers' balances, vouchers or reversals.
 - **`license_plans`**: the catalogue the System Admin manages. One row per tier (`TRIAL`, `STARTER`,
   `GROWTH`, `ENTERPRISE`): `monthlyPriceVnd` (an integer), the terms it is sold for
   (`termMonthsAllowed`), a fixed `durationDays` for the trial, and `entitlements`:
-  `features` (`voucher.batches`, `voucher.approval`, `webhooks`, `mcp`, `assistant`, `sandbox`) and
+  `features` (`voucher.batches`, `voucher.approval`, `webhooks`, `mcp`, `assistant`, `sandbox`,
+  `membership.levels`) and
   `limits` (`transactionsMonthly`, `members`, `apiKeys`, `teamMembers`; `null` is no limit). A plan
   is never deleted, only made inactive. `purchasable` plans need at least one term.
 - **`licenses`**: one organization's copy of a plan's entitlements from `starts_at` to `ends_at`,
@@ -88,6 +89,7 @@ caller is known to belong to the organization (an outsider still gets its 403):
 | `mcp` | issuing an MCP code, and each use of an MCP token |
 | `voucher.approval` | turning the setting on (turning it off always works) |
 | `sandbox` | every request with a sandbox key |
+| `membership.levels` | saving the level settings, and setting or handing back a customer's level (console and API key). Reads and automatic moves go on |
 
 What already exists keeps working (endpoints, batches, pending approvals); only new uses are refused.
 

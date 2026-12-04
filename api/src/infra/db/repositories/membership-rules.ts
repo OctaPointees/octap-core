@@ -24,8 +24,13 @@ export function earnedIndex(targets: (number | null)[], total: number): number {
 }
 
 /**
- * The level index after a check. Outside a down check a customer only ever moves up. The worker and the
- * preview both call this, so they cannot disagree.
+ * The level index after a check. The worker and the preview both call this, so they cannot disagree.
+ *
+ * - Outside a down check a customer only moves up.
+ * - A yearly down check lowers at most one level, however little the last 12 months earned.
+ * - After a refund (`reversalTotal`), the customer gets at most the level their remaining purchases
+ *   earn, at once and as far down as that is: a refund undoes a purchase, so it can't keep a level
+ *   the purchase bought. `reversalTotal` counts the purchases that could have earned the current level.
  */
 export function indexAfterCheck(params: {
   targets: (number | null)[];
@@ -33,8 +38,18 @@ export function indexAfterCheck(params: {
   manual: boolean;
   total: number;
   downCheck: boolean;
+  reversalTotal?: number;
 }): number {
   if (params.manual) return params.currentIndex;
   const earned = earnedIndex(params.targets, params.total);
-  return params.downCheck ? earned : Math.max(params.currentIndex, earned);
+  const index = params.downCheck ? Math.max(earned, params.currentIndex - 1) : Math.max(params.currentIndex, earned);
+  if (params.reversalTotal === undefined) return index;
+  return Math.min(index, Math.max(earned, earnedIndex(params.targets, params.reversalTotal)));
 }
+
+/**
+ * Since when purchases could have earned a level reached at `reachedAt`: with yearly moves down, the
+ * 12 months before it; otherwise all of them.
+ */
+export const countedForLevelSince = (downgrade: MembershipDowngrade, reachedAt: Date | null): Date | null =>
+  downgrade === 'YEARLY' && reachedAt ? addYears(reachedAt, -1) : null;

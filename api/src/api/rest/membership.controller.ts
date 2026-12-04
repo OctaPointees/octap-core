@@ -22,11 +22,13 @@ import type {
 } from '@octap/contracts';
 import { ConsoleMembershipService, MembershipService } from '#domain/membership/membership.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
+import { RequiresFeature } from '#infra/auth/requires-feature.decorator.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import { Scopes } from '#infra/auth/scopes.decorator.js';
 import { Tenant } from '#infra/auth/tenant.decorator.js';
 import type { TenantContext } from '#infra/auth/tenant-context.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
+import { LicenseFeatureGuard } from './license-feature.guard.js';
 import type {
   MembershipHistoryQueryDto,
   MembershipSettingsBodyDto,
@@ -59,7 +61,10 @@ export class ConsoleMembershipController {
     return this.membership.templates(req.consoleIdentity.user.id, orgId);
   }
 
+  /** A plan without levels keeps reading them, but can't change them (402). */
   @Put('membership')
+  @RequiresFeature('membership.levels')
+  @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
   updateMembership(
     @Req() req: ConsoleRequest,
@@ -104,6 +109,8 @@ export class ConsoleMembershipController {
 
   /** Sets or clears the level by hand: the rules leave it alone until the manual choice is removed. */
   @Put('members/:memberId/level')
+  @RequiresFeature('membership.levels')
+  @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
   setMemberLevel(
     @Req() req: ConsoleRequest,
@@ -116,6 +123,8 @@ export class ConsoleMembershipController {
 
   /** Removes the manual choice: the customer keeps the level until the rules move them. */
   @Delete('members/:memberId/level/manual')
+  @RequiresFeature('membership.levels')
+  @UseGuards(LicenseFeatureGuard)
   @Header('Cache-Control', 'no-store')
   removeManualLevel(
     @Req() req: ConsoleRequest,
@@ -148,6 +157,8 @@ export class MembershipController {
 
   @Put('members/:memberId/level')
   @Scopes('write')
+  @RequiresFeature('membership.levels')
+  @UseGuards(LicenseFeatureGuard)
   setLevel(
     @Tenant() tenant: TenantContext,
     @Param('memberId', ParseUUIDPipe) memberId: string,

@@ -11,7 +11,8 @@ export const LICENSE_TIERS: readonly LicenseTier[] = ['TRIAL', 'STARTER', 'GROWT
  * Features a plan switches on. `core` (earn, redeem, vouchers, members, console) is never listed:
  * every license has it.
  */
-export type LicenseFeature = 'voucher.batches' | 'voucher.approval' | 'webhooks' | 'mcp' | 'assistant' | 'sandbox';
+export type LicenseFeature =
+  'voucher.batches' | 'voucher.approval' | 'webhooks' | 'mcp' | 'assistant' | 'sandbox' | 'membership.levels';
 export const LICENSE_FEATURES: readonly LicenseFeature[] = [
   'voucher.batches',
   'voucher.approval',
@@ -19,6 +20,7 @@ export const LICENSE_FEATURES: readonly LicenseFeature[] = [
   'mcp',
   'assistant',
   'sandbox',
+  'membership.levels',
 ];
 
 /** Caps a plan sets. `null` is no limit. */
