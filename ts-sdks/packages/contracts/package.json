@@ -1,6 +1,6 @@
 {
   "name": "@octap/contracts",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Typed request/response contracts for the Octap Core REST API.",
   "license": "MIT",
   "repository": {
@@ -23,7 +23,8 @@
   "dependencies": {},
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "publishConfig": {
     "access": "public"
