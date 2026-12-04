@@ -50,7 +50,8 @@ export interface SignableVoucherUse {
   transactionBytes?: string | null;
 }
 
-export interface FinalizedVoucherUse {
+/** One voucher the chain marked used. */
+export interface FinalizedVoucher {
   voucherOwnershipId: string;
   voucherId: string;
   serialCode: string;
@@ -61,6 +62,16 @@ export interface FinalizedVoucherUse {
   discountValue?: string | null;
   blockchainDigest: string;
 }
+
+/** A use of several vouchers, signed once: every voucher of it, in `serialCode` order. */
+export interface FinalizedVoucherUses {
+  vouchers: FinalizedVoucher[];
+  blockchainDigest: string;
+  orderReference: string | null;
+}
+
+/** A use of one voucher: its fields at the top level too. */
+export interface FinalizedVoucherUse extends FinalizedVoucher, FinalizedVoucherUses {}
 
 export interface FinalizedClaim {
   transactionId: string;
@@ -242,20 +253,19 @@ export class OctapAuth {
   }
 
   /**
-   * Signs the customer's use of a voucher and finalizes it. Show the customer what they are using
-   * first: this signature is the only thing that can mark their voucher used. Never retried
-   * automatically; on `outcome-unknown`, read the voucher from your backend.
+   * Signs the customer's use of a voucher, or of several at once, and finalizes it. Show the customer
+   * what they are using first: this one signature is the only thing that can mark their vouchers used.
+   * Never retried automatically; on `outcome-unknown`, read the vouchers from your backend. A use of
+   * several vouchers answers `FinalizedVoucherUses`: pass it as the type argument.
    */
-  async signAndFinalizeVoucherUse(use: SignableVoucherUse, options: RequestOptions = {}): Promise<FinalizedVoucherUse> {
+  async signAndFinalizeVoucherUse<T extends FinalizedVoucherUses = FinalizedVoucherUse>(
+    use: SignableVoucherUse,
+    options: RequestOptions = {},
+  ): Promise<T> {
     if (!use.digest || !use.transactionBytes) {
       throw new OctapAuthError('invalid-claim', 'Only a voucher use with transaction bytes can be signed.');
     }
-    return this.submitSigned<FinalizedVoucherUse>(
-      '/v1/rewards/vouchers/use/finalize',
-      use.digest,
-      use.transactionBytes,
-      options,
-    );
+    return this.submitSigned<T>('/v1/rewards/vouchers/use/finalize', use.digest, use.transactionBytes, options);
   }
 
   private async submitSigned<T>(

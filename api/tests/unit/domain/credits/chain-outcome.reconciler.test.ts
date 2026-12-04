@@ -518,6 +518,44 @@ describe('ChainOutcomeReconciler voucher commands', () => {
     expect(ops.settleFromChain).toHaveBeenCalledWith('op-v', 'SUBMITTED');
   });
 
+  it('confirms every voucher of a use from its one digest when finalize never arrived', async () => {
+    const confirmVoucherUse = vi.fn<(params: { voucherOwnershipId: string; digest: string }) => Promise<{ key: null }>>(
+      async () => ({ key: null }),
+    );
+    const { reconciler, ops } = fixture({
+      operations: [op(VOUCHER_USE_COMMAND_TYPE, { voucherOwnershipIds: ['own-1', 'own-2', 'own-3'] })],
+      outcomes: { 'DIGEST-V': landed('DIGEST-V') },
+      rewardsRepo: { confirmVoucherUse },
+    });
+    expect(await reconciler.reconcileOnce()).toEqual(['confirmed']);
+    expect(confirmVoucherUse.mock.calls.map(([params]) => params)).toEqual([
+      { voucherOwnershipId: 'own-1', digest: 'DIGEST-V' },
+      { voucherOwnershipId: 'own-2', digest: 'DIGEST-V' },
+      { voucherOwnershipId: 'own-3', digest: 'DIGEST-V' },
+    ]);
+    expect(ops.settleFromChain).toHaveBeenCalledWith('op-v', 'SUBMITTED');
+  });
+
+  it('an abandoned unsigned use of several vouchers frees all of them', async () => {
+    const ended = vi.fn(async () => true);
+    const { reconciler } = fixture({
+      operations: [
+        op(
+          VOUCHER_USE_COMMAND_TYPE,
+          { voucherOwnershipIds: ['own-1', 'own-2'] },
+          { status: 'PENDING', suiTxDigest: null },
+        ),
+      ],
+      rewardsRepo: { failVoucherUse: ended },
+    });
+    expect(await reconciler.reconcileOnce()).toEqual(['failed']);
+    expect(ended).toHaveBeenCalledWith({
+      operationId: 'op-v',
+      voucherOwnershipIds: ['own-1', 'own-2'],
+      onlyIfUnsubmitted: true,
+    });
+  });
+
   it('ends an abandoned unsigned use, and yields if finalize pinned a digest first', async () => {
     const operation = op(
       VOUCHER_USE_COMMAND_TYPE,
@@ -527,7 +565,11 @@ describe('ChainOutcomeReconciler voucher commands', () => {
     const ended = vi.fn(async () => true);
     const released = fixture({ operations: [operation], rewardsRepo: { failVoucherUse: ended } });
     expect(await released.reconciler.reconcileOnce()).toEqual(['failed']);
-    expect(ended).toHaveBeenCalledWith({ operationId: 'op-v', voucherOwnershipId: 'own-1', onlyIfUnsubmitted: true });
+    expect(ended).toHaveBeenCalledWith({
+      operationId: 'op-v',
+      voucherOwnershipIds: ['own-1'],
+      onlyIfUnsubmitted: true,
+    });
 
     const yielded = fixture({ operations: [operation], rewardsRepo: { failVoucherUse: async () => false } });
     expect(await yielded.reconciler.reconcileOnce()).toEqual(['waiting']);

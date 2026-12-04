@@ -100,6 +100,19 @@ describe('OctapChainClient transaction builders', () => {
     expect(moveCalls(c.buildUseVoucherTransaction({ accountId: ID(1), termsId: ID(2), reference }))).toEqual([
       `${PKG}::credit_account::use_voucher`,
     ]);
+    // Several vouchers: one call each, in one transaction the customer signs once.
+    expect(
+      moveCalls(
+        c.buildUseVouchersTransaction({
+          accountId: ID(1),
+          uses: [
+            { termsId: ID(2), reference },
+            { termsId: ID(3), reference },
+            { termsId: ID(4), reference },
+          ],
+        }),
+      ),
+    ).toEqual(Array(3).fill(`${PKG}::credit_account::use_voucher`));
     expect(moveCalls(c.buildCancelVoucherTransaction({ issuerCapId: ID(1), accountId: ID(2), reference }))).toEqual([
       `${PKG}::credit_account::cancel_voucher`,
     ]);

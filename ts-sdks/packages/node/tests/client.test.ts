@@ -181,6 +181,17 @@ describe('OctaPointClient', () => {
     await client.prepareVoucherUse({ serialCode: 'DISCOUNT-ABC123', idempotencyKey: 'use-1' });
     expect(last()).toMatchObject({ url: 'https://api.octap.network/v1/rewards/vouchers/use', method: 'POST' });
 
+    await client.prepareVoucherUse({
+      serialCodes: ['A-1', 'B-2'],
+      idempotencyKey: 'order-1',
+      orderReference: 'ORDER-1',
+    });
+    expect(last()).toMatchObject({
+      url: 'https://api.octap.network/v1/rewards/vouchers/use',
+      method: 'POST',
+      body: { serialCodes: ['A-1', 'B-2'], idempotencyKey: 'order-1', orderReference: 'ORDER-1' },
+    });
+
     await client.finalizeVoucherUse({ digest: 'd', signature: 's' });
     expect(last()).toMatchObject({ url: 'https://api.octap.network/v1/rewards/vouchers/use/finalize', method: 'POST' });
 

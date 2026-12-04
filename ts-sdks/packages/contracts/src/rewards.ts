@@ -225,32 +225,63 @@ export interface GrantVoucherRequest {
 }
 
 /** Asks the customer to use a voucher. Only their signature marks it used. */
+/**
+ * One voucher, by `serialCode`. To use several of one customer's vouchers with one signature, send
+ * `PrepareVoucherUsesRequest` instead. How vouchers combine, and the discount, stay with you.
+ */
 export interface PrepareVoucherUseRequest {
   serialCode: string;
   /** Persist the same key across retries. */
   idempotencyKey: string;
+  /** Your order, echoed on the response and on each `voucher.redeemed`. 1–100 characters, no personal data. */
+  orderReference?: string;
 }
 
-export interface PrepareVoucherUseResponse {
+/**
+ * Several vouchers of one customer, used in one transaction they sign once: the chain marks all of
+ * them used, or none. 1–5 serials, no duplicates. If any one can't be used, nothing is prepared and
+ * the error names its serial. The same key with another set or `orderReference` is a 409.
+ */
+export interface PrepareVoucherUsesRequest {
+  serialCodes: string[];
+  /** Persist the same key across retries. */
+  idempotencyKey: string;
+  /** Your order, echoed on the response and on each `voucher.redeemed`. 1–100 characters, no personal data. */
+  orderReference?: string;
+}
+
+/** One voucher of a use, as prepared. */
+export interface VoucherUseItem {
   voucherOwnershipId: string;
   voucherId: string;
   serialCode: string;
   /** AVAILABLE until the chain confirms the use. */
   status: VoucherOwnershipStatus;
-  /** For the customer's device to sign. Null once the use has settled. */
-  digest: string | null;
-  transactionBytes: string | null;
   voucherTitle: string;
   discountType?: string | null;
   discountValue?: string | null;
 }
+
+/** What `POST /v1/rewards/vouchers/use` answers to `serialCodes`. */
+export interface PrepareVoucherUsesResponse {
+  /** Every voucher of the use, in `serialCode` order. */
+  vouchers: VoucherUseItem[];
+  /** For the customer's device to sign, once for all of them. Null once the use has settled. */
+  digest: string | null;
+  transactionBytes: string | null;
+  orderReference: string | null;
+}
+
+/** What `POST /v1/rewards/vouchers/use` answers to one `serialCode`: the voucher's fields at the top level too. */
+export interface PrepareVoucherUseResponse extends VoucherUseItem, PrepareVoucherUsesResponse {}
 
 export interface FinalizeVoucherUseRequest {
   digest: string;
   signature: string;
 }
 
-export interface RedeemVoucherResponse {
+/** One voucher the chain marked used. */
+export interface RedeemedVoucher {
   voucherOwnershipId: string;
   voucherId: string;
   serialCode: string;
@@ -259,9 +290,20 @@ export interface RedeemVoucherResponse {
   voucherTitle: string;
   discountType?: string | null;
   discountValue?: string | null;
-  /** The customer-signed transaction that marked it used. */
+  /** The customer-signed transaction that marked it used, shared by every voucher of the use. */
   blockchainDigest: string;
 }
+
+/** What finalize answers for a use of several vouchers. */
+export interface RedeemVouchersResponse {
+  /** Every voucher of the use, in `serialCode` order. */
+  vouchers: RedeemedVoucher[];
+  blockchainDigest: string;
+  orderReference: string | null;
+}
+
+/** What finalize answers for a use of one voucher: its fields at the top level too. */
+export interface RedeemVoucherResponse extends RedeemedVoucher, RedeemVouchersResponse {}
 
 export interface VoucherOwnershipDto {
   refundPolicy?: VoucherRefundPolicySnapshot;

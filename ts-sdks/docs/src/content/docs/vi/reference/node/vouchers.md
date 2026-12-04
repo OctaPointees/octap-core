@@ -269,14 +269,19 @@ Yêu cầu khách hàng dùng voucher. Trả về bytes để thiết bị của
 
 ```ts
 prepareVoucherUse(request: PrepareVoucherUseRequest, options?): Promise<PrepareVoucherUseResponse>
+prepareVoucherUse(request: PrepareVoucherUsesRequest, options?): Promise<PrepareVoucherUsesResponse>
 ```
 
 | Tham số | Kiểu | Mô tả |
 | --- | --- | --- |
-| `serialCode` | `string` | **Bắt buộc.** 1–100 chữ cái, chữ số, `_` hoặc `-`. |
+| `serialCode` | `string` | Một voucher. 1–100 chữ cái, chữ số, `_` hoặc `-`. Gửi trường này hoặc `serialCodes`, không gửi cả hai. |
+| `serialCodes` | `string[]` | Nhiều voucher của cùng một khách hàng, dùng với một chữ ký. 1–5 serial, không trùng nhau. |
 | `idempotencyKey` | `string` | **Bắt buộc.** 1–100 chữ cái, chữ số, `:`, `_` hoặc `-`. |
+| `orderReference` | `string` | Tuỳ chọn. Mã đơn hàng của bạn, 1–100 ký tự in được, không chứa dữ liệu cá nhân. Được trả lại trong phản hồi và trong từng `voucher.redeemed`. |
 
-Trả về `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `digest`, `transactionBytes`, `voucherTitle`, `discountType` và `discountValue`. `digest` và `transactionBytes` là null khi lượt dùng đã kết thúc.
+Luôn trả về `vouchers` (mỗi phần tử có `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `voucherTitle`, `discountType` và `discountValue`, theo thứ tự `serialCode`), cùng `digest`, `transactionBytes` và `orderReference`. Với `serialCode`, các trường của voucher vẫn nằm ở cấp trên cùng như trước. `digest` và `transactionBytes` là null khi lượt dùng đã kết thúc.
+
+Với `serialCodes`, mọi voucher phải thuộc cùng một khách hàng, đang `AVAILABLE` và còn trong thời hạn dùng. Nếu có một voucher không đạt, không có gì được chuẩn bị và lỗi nêu rõ serial đó. Khách hàng ký một lần, và chain đánh dấu tất cả đã dùng, hoặc không voucher nào. Cùng key nhưng khác bộ serial hoặc khác `orderReference` sẽ bị 409. Voucher nào được dùng chung trong một đơn, và mức giảm giá, vẫn do bạn quyết định: hãy ghi quy tắc của bạn trong `terms` của voucher.
 
 ## finalizeVoucherUse
 
@@ -285,10 +290,15 @@ Gửi chữ ký của khách hàng cho một lượt dùng. Trên trình duyệt
 `POST /v1/rewards/vouchers/use/finalize` · Công khai: chữ ký là thứ cho phép
 
 ```ts
-finalizeVoucherUse(request: { digest: string; signature: string }, options?): Promise<RedeemVoucherResponse>
+finalizeVoucherUse<T extends RedeemVouchersResponse = RedeemVoucherResponse>(
+  request: { digest: string; signature: string },
+  options?,
+): Promise<T>
 ```
 
-Trả về `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `redeemedAt`, `voucherTitle`, `discountType`, `discountValue` và `blockchainDigest`.
+Trả về `vouchers` (mỗi phần tử có `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `redeemedAt`, `voucherTitle`, `discountType`, `discountValue` và `blockchainDigest`), `blockchainDigest` và `orderReference`. Lượt dùng một voucher vẫn có các trường của voucher đó ở cấp trên cùng như trước. Với lượt dùng nhiều voucher, hãy gọi `finalizeVoucherUse<RedeemVouchersResponse>(...)`.
+
+Mỗi voucher vẫn gửi `voucher.redeemed` riêng. Các voucher của cùng một lượt dùng có chung `blockchainDigest` và `orderReference`, nên hãy chờ đủ mọi voucher của đơn hàng rồi mới trao ưu đãi.
 
 ## listMemberVouchers
 

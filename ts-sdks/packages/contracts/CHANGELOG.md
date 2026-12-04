@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.4
+
+Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.
+
+### Added
+
+- Several vouchers with one signature (OCT-218): `PrepareVoucherUsesRequest` (`serialCodes`, 1–5)
+  and `PrepareVoucherUsesResponse`; `VoucherUseItem`, `RedeemedVoucher` and `RedeemVouchersResponse`.
+  `PrepareVoucherUseRequest` takes an optional `orderReference`. `PrepareVoucherUseResponse` and
+  `RedeemVoucherResponse` gain `vouchers` and `orderReference`, and keep every field they had.
+  `VoucherRedeemedEventData` gains `orderReference`.
+
 ## 0.3.3
 
 Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.

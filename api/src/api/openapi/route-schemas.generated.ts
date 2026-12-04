@@ -10569,51 +10569,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "RewardsController_finalizeVoucherUse_Response": {
-    "type": "object",
-    "properties": {
-      "voucherOwnershipId": {
-        "type": "string"
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/RedeemVouchersResponse"
       },
-      "voucherId": {
-        "type": "string"
-      },
-      "serialCode": {
-        "type": "string"
-      },
-      "status": {
-        "$ref": "#/components/schemas/VoucherOwnershipStatus"
-      },
-      "redeemedAt": {
-        "type": "string"
-      },
-      "voucherTitle": {
-        "type": "string"
-      },
-      "discountType": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "discountValue": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "blockchainDigest": {
-        "description": "The customer-signed transaction that marked it used.",
-        "type": "string"
+      {
+        "$ref": "#/components/schemas/RedeemVoucherResponse"
       }
-    },
-    "required": [
-      "blockchainDigest",
-      "redeemedAt",
-      "serialCode",
-      "status",
-      "voucherId",
-      "voucherOwnershipId",
-      "voucherTitle"
     ]
   },
   "RewardsController_getClaim_Response": {
@@ -10908,75 +10870,23 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     }
   },
   "RewardsController_prepareVoucherUse_Body": {
-    "description": "Asks the customer to use a voucher. Only their signature marks it used.",
-    "type": "object",
-    "properties": {
-      "serialCode": {
-        "type": "string"
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/PrepareVoucherUseRequest"
       },
-      "idempotencyKey": {
-        "description": "Persist the same key across retries.",
-        "type": "string"
+      {
+        "$ref": "#/components/schemas/PrepareVoucherUsesRequest"
       }
-    },
-    "required": [
-      "idempotencyKey",
-      "serialCode"
     ]
   },
   "RewardsController_prepareVoucherUse_Response": {
-    "type": "object",
-    "properties": {
-      "voucherOwnershipId": {
-        "type": "string"
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/PrepareVoucherUsesResponse"
       },
-      "voucherId": {
-        "type": "string"
-      },
-      "serialCode": {
-        "type": "string"
-      },
-      "status": {
-        "$ref": "#/components/schemas/VoucherOwnershipStatus",
-        "description": "AVAILABLE until the chain confirms the use."
-      },
-      "digest": {
-        "description": "For the customer's device to sign. Null once the use has settled.",
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "transactionBytes": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "voucherTitle": {
-        "type": "string"
-      },
-      "discountType": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "discountValue": {
-        "type": [
-          "null",
-          "string"
-        ]
+      {
+        "$ref": "#/components/schemas/PrepareVoucherUseResponse"
       }
-    },
-    "required": [
-      "digest",
-      "serialCode",
-      "status",
-      "transactionBytes",
-      "voucherId",
-      "voucherOwnershipId",
-      "voucherTitle"
     ]
   },
   "RewardsController_updateVoucher_Body": {
@@ -15267,6 +15177,300 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "succeeded"
     ]
   },
+  "PrepareVoucherUseRequest": {
+    "description": "One voucher, by `serialCode`. To use several of one customer's vouchers with one signature, send\n`PrepareVoucherUsesRequest` instead. How vouchers combine, and the discount, stay with you.",
+    "type": "object",
+    "properties": {
+      "serialCode": {
+        "type": "string"
+      },
+      "idempotencyKey": {
+        "description": "Persist the same key across retries.",
+        "type": "string"
+      },
+      "orderReference": {
+        "description": "Your order, echoed on the response and on each `voucher.redeemed`. 1–100 characters, no personal data.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "serialCode"
+    ]
+  },
+  "PrepareVoucherUseResponse": {
+    "description": "What `POST /v1/rewards/vouchers/use` answers to one `serialCode`: the voucher's fields at the top level too.",
+    "type": "object",
+    "properties": {
+      "voucherOwnershipId": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/VoucherOwnershipStatus",
+        "description": "AVAILABLE until the chain confirms the use."
+      },
+      "voucherTitle": {
+        "type": "string"
+      },
+      "discountType": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "discountValue": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "vouchers": {
+        "description": "Every voucher of the use, in `serialCode` order.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/VoucherUseItem"
+        }
+      },
+      "digest": {
+        "description": "For the customer's device to sign, once for all of them. Null once the use has settled.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionBytes": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "digest",
+      "orderReference",
+      "serialCode",
+      "status",
+      "transactionBytes",
+      "voucherId",
+      "voucherOwnershipId",
+      "voucherTitle",
+      "vouchers"
+    ]
+  },
+  "PrepareVoucherUsesRequest": {
+    "description": "Several vouchers of one customer, used in one transaction they sign once: the chain marks all of\nthem used, or none. 1–5 serials, no duplicates. If any one can't be used, nothing is prepared and\nthe error names its serial. The same key with another set or `orderReference` is a 409.",
+    "type": "object",
+    "properties": {
+      "serialCodes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "idempotencyKey": {
+        "description": "Persist the same key across retries.",
+        "type": "string"
+      },
+      "orderReference": {
+        "description": "Your order, echoed on the response and on each `voucher.redeemed`. 1–100 characters, no personal data.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "serialCodes"
+    ]
+  },
+  "PrepareVoucherUsesResponse": {
+    "description": "What `POST /v1/rewards/vouchers/use` answers to `serialCodes`.",
+    "type": "object",
+    "properties": {
+      "vouchers": {
+        "description": "Every voucher of the use, in `serialCode` order.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/VoucherUseItem"
+        }
+      },
+      "digest": {
+        "description": "For the customer's device to sign, once for all of them. Null once the use has settled.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionBytes": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "digest",
+      "orderReference",
+      "transactionBytes",
+      "vouchers"
+    ]
+  },
+  "RedeemVoucherResponse": {
+    "description": "What finalize answers for a use of one voucher: its fields at the top level too.",
+    "type": "object",
+    "properties": {
+      "voucherOwnershipId": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/VoucherOwnershipStatus"
+      },
+      "redeemedAt": {
+        "type": "string"
+      },
+      "voucherTitle": {
+        "type": "string"
+      },
+      "discountType": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "discountValue": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "blockchainDigest": {
+        "description": "The customer-signed transaction that marked it used, shared by every voucher of the use.",
+        "type": "string"
+      },
+      "vouchers": {
+        "description": "Every voucher of the use, in `serialCode` order.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RedeemedVoucher"
+        }
+      },
+      "orderReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "blockchainDigest",
+      "orderReference",
+      "redeemedAt",
+      "serialCode",
+      "status",
+      "voucherId",
+      "voucherOwnershipId",
+      "voucherTitle",
+      "vouchers"
+    ]
+  },
+  "RedeemVouchersResponse": {
+    "description": "What finalize answers for a use of several vouchers.",
+    "type": "object",
+    "properties": {
+      "vouchers": {
+        "description": "Every voucher of the use, in `serialCode` order.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RedeemedVoucher"
+        }
+      },
+      "blockchainDigest": {
+        "type": "string"
+      },
+      "orderReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "blockchainDigest",
+      "orderReference",
+      "vouchers"
+    ]
+  },
+  "RedeemedVoucher": {
+    "description": "One voucher the chain marked used.",
+    "type": "object",
+    "properties": {
+      "voucherOwnershipId": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/VoucherOwnershipStatus"
+      },
+      "redeemedAt": {
+        "type": "string"
+      },
+      "voucherTitle": {
+        "type": "string"
+      },
+      "discountType": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "discountValue": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "blockchainDigest": {
+        "description": "The customer-signed transaction that marked it used, shared by every voucher of the use.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "blockchainDigest",
+      "redeemedAt",
+      "serialCode",
+      "status",
+      "voucherId",
+      "voucherOwnershipId",
+      "voucherTitle"
+    ]
+  },
   "VoucherActorRef": {
     "description": "Who did something to a voucher: a console user or an API key; `null` once that user or key is deleted.",
     "anyOf": [
@@ -16110,6 +16314,47 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "updatedAt",
       "voucherId"
+    ]
+  },
+  "VoucherUseItem": {
+    "description": "One voucher of a use, as prepared.",
+    "type": "object",
+    "properties": {
+      "voucherOwnershipId": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/VoucherOwnershipStatus",
+        "description": "AVAILABLE until the chain confirms the use."
+      },
+      "voucherTitle": {
+        "type": "string"
+      },
+      "discountType": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "discountValue": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "serialCode",
+      "status",
+      "voucherId",
+      "voucherOwnershipId",
+      "voucherTitle"
     ]
   },
   "VoucherRefundPolicyDto": {

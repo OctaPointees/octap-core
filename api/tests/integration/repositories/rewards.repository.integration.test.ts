@@ -54,9 +54,11 @@ const claim = (voucherId: string, key = 'claim-1', member = memberId) =>
 let useCount = 0;
 /** What the customer's signature leads to: the use is accepted, then the chain confirms it. */
 const use = async (serialCode: string, organizationId = orgId) => {
-  const { ownership } = await repo.reserveVoucherUse({
+  const {
+    items: [{ ownership }],
+  } = await repo.reserveVoucherUse({
     organizationId,
-    serialCode,
+    serialCodes: [serialCode],
     idempotencyKey: `use-${++useCount}`,
   });
   const confirmed = await repo.confirmVoucherUse({
@@ -886,7 +888,7 @@ describe('validity from the issue date (OCT-291)', () => {
       .set({ expiresAt: new Date(Date.now() - 1) })
       .where(eq(schema.voucherOwnerships.id, granted.voucherOwnershipId));
     await expect(
-      repo.reserveVoucherUse({ organizationId: orgId, serialCode: granted.serialCode, idempotencyKey: 'late-use' }),
+      repo.reserveVoucherUse({ organizationId: orgId, serialCodes: [granted.serialCode], idempotencyKey: 'late-use' }),
     ).rejects.toThrow(/expired/);
   });
 });
@@ -895,8 +897,10 @@ describe('customer-signed voucher use', () => {
   let issuedCount = 0;
   const issued = async (overrides = {}) =>
     confirm(await claim((await create(overrides)).id, `issued-${++issuedCount}`));
-  const reserve = (serialCode: string, idempotencyKey = 'use-key') =>
-    repo.reserveVoucherUse({ organizationId: orgId, serialCode, idempotencyKey });
+  const reserve = async (serialCode: string, idempotencyKey = 'use-key') => {
+    const reserved = await repo.reserveVoucherUse({ organizationId: orgId, serialCodes: [serialCode], idempotencyKey });
+    return { ...reserved, ownership: reserved.items[0].ownership };
+  };
 
   it('accepting a use changes nothing the customer owns', async () => {
     const coupon = await issued();
@@ -1005,7 +1009,7 @@ describe('customer-signed voucher use', () => {
     expect(
       await repo.failVoucherUse({
         operationId: operation.id,
-        voucherOwnershipId: coupon.voucherOwnershipId,
+        voucherOwnershipIds: [coupon.voucherOwnershipId],
         onlyIfUnsubmitted: true,
       }),
     ).toBe(true);
@@ -1018,7 +1022,7 @@ describe('customer-signed voucher use', () => {
     const coupon = await issued();
     const { operation } = await reserve(coupon.serialCode);
     await db.update(schema.operations).set({ suiTxDigest: 'pinned' }).where(eq(schema.operations.id, operation.id));
-    const params = { operationId: operation.id, voucherOwnershipId: coupon.voucherOwnershipId };
+    const params = { operationId: operation.id, voucherOwnershipIds: [coupon.voucherOwnershipId] };
     expect(await repo.failVoucherUse({ ...params, onlyIfUnsubmitted: true })).toBe(false);
     expect(await repo.failVoucherUse(params)).toBe(true);
     expect(await repo.failVoucherUse({ ...params, operationId: crypto.randomUUID() })).toBe(false);
@@ -1046,6 +1050,119 @@ describe('customer-signed voucher use', () => {
       payload: {},
     });
     await expect(reserve(coupon.serialCode, 'earn-key')).rejects.toThrow(/different payload/);
+  });
+});
+
+describe('several vouchers with one signature (OCT-218)', () => {
+  let issuedCount = 0;
+  const issued = async (member = memberId) =>
+    confirm(
+      await claim(
+        (await create({ code: `MULTI-${++issuedCount}`, pointsCost: 10 })).id,
+        `multi-${issuedCount}`,
+        member,
+      ),
+    );
+  const reserveAll = (serialCodes: string[], idempotencyKey = 'order-key', orderReference?: string) =>
+    repo.reserveVoucherUse({
+      organizationId: orgId,
+      serialCodes,
+      idempotencyKey,
+      ...(orderReference !== undefined ? { orderReference } : {}),
+    });
+  const pending = async (voucherOwnershipId: string) =>
+    (
+      await db
+        .select({ pendingOperationId: schema.voucherOwnerships.pendingOperationId })
+        .from(schema.voucherOwnerships)
+        .where(eq(schema.voucherOwnerships.id, voucherOwnershipId))
+    )[0].pendingOperationId;
+
+  it('holds every voucher under one command, in serial order, and announces each one with the shared digest', async () => {
+    const coupons = [await issued(), await issued(), await issued()];
+    await db
+      .insert(schema.webhookEndpoints)
+      .values({ organizationId: orgId, url: 'https://example.com/hook', secret: 'test-secret' });
+    const serials = coupons.map((coupon) => coupon.serialCode);
+    const { items, operation, isNew } = await reserveAll([...serials].reverse(), 'order-key', 'ORDER-42');
+    expect(isNew).toBe(true);
+    expect(items.map((item) => item.ownership.serialCode)).toEqual([...serials].sort());
+    expect(operation.payload).toMatchObject({
+      voucherOwnershipIds: items.map((item) => item.ownership.id),
+      organizationEndUserId: memberId,
+      orderReference: 'ORDER-42',
+    });
+    for (const coupon of coupons) expect(await pending(coupon.voucherOwnershipId)).toBe(operation.id);
+
+    for (const coupon of coupons)
+      await repo.confirmVoucherUse({ voucherOwnershipId: coupon.voucherOwnershipId, digest: 'order-digest' });
+    const deliveries = await deliveriesWithEvents(db);
+    expect(deliveries.filter((d) => d.eventType === 'voucher.redeemed')).toHaveLength(3);
+    for (const delivery of deliveries.filter((d) => d.eventType === 'voucher.redeemed'))
+      expect(delivery.payload).toMatchObject({ blockchainDigest: 'order-digest', orderReference: 'ORDER-42' });
+  });
+
+  it('prepares nothing when one voucher cannot be used, and names it', async () => {
+    const [fresh, used] = [await issued(), await issued()];
+    await repo.confirmVoucherUse({ voucherOwnershipId: used.voucherOwnershipId, digest: 'earlier' });
+    await expect(reserveAll([fresh.serialCode, used.serialCode])).rejects.toThrow(
+      new RegExp(`status is currently REDEEMED: ${used.serialCode}`),
+    );
+    const late = await issued();
+    await db
+      .update(schema.voucherOwnerships)
+      .set({ expiresAt: new Date(Date.now() - 1) })
+      .where(eq(schema.voucherOwnerships.id, late.voucherOwnershipId));
+    await expect(reserveAll([fresh.serialCode, late.serialCode], 'late-key')).rejects.toThrow(
+      new RegExp(`expired: ${late.serialCode}`),
+    );
+    await expect(reserveAll([fresh.serialCode, 'NO-SUCH-SERIAL'], 'missing-key')).rejects.toThrow(
+      /not found: NO-SUCH-SERIAL/,
+    );
+    expect(await pending(fresh.voucherOwnershipId)).toBeNull();
+    expect(
+      (await db.select().from(schema.operations)).filter((o) => o.commandType === 'VOUCHER_USE_RESERVE'),
+    ).toHaveLength(0);
+  });
+
+  it('refuses vouchers of two customers in one use', async () => {
+    const other = (await seedMember(db, orgId)).memberId;
+    await setOwnership(db, other, { confirmedBalance: 100, lifetimeEarned: 100, suiCreditAccountId: '0xother' });
+    const [mine, theirs] = [await issued(), await issued(other)];
+    await expect(reserveAll([mine.serialCode, theirs.serialCode])).rejects.toThrow(/same customer/);
+    expect(await pending(mine.voucherOwnershipId)).toBeNull();
+  });
+
+  it('a retry with the same set replays it; another set or order reference under the key is a conflict', async () => {
+    const [a, b, c] = [await issued(), await issued(), await issued()];
+    const first = await reserveAll([a.serialCode, b.serialCode], 'order-key', 'ORDER-1');
+    const again = await reserveAll([b.serialCode, a.serialCode], 'order-key', 'ORDER-1');
+    expect(again).toMatchObject({ isNew: false, operation: { id: first.operation.id } });
+    await expect(reserveAll([a.serialCode, c.serialCode], 'order-key', 'ORDER-1')).rejects.toThrow(/different payload/);
+    await expect(reserveAll([a.serialCode, b.serialCode], 'order-key', 'ORDER-2')).rejects.toThrow(/different payload/);
+  });
+
+  it('a new key replaces an unsigned use and frees every voucher it held', async () => {
+    const [a, b] = [await issued(), await issued()];
+    const first = await reserveAll([a.serialCode, b.serialCode], 'first-key');
+    const second = await reserveAll([a.serialCode], 'second-key');
+    const [replaced] = await db.select().from(schema.operations).where(eq(schema.operations.id, first.operation.id));
+    expect(replaced.status).toBe('FAILED');
+    expect(await pending(a.voucherOwnershipId)).toBe(second.operation.id);
+    expect(await pending(b.voucherOwnershipId)).toBeNull();
+  });
+
+  it('a use that will not land frees all of its vouchers', async () => {
+    const [a, b] = [await issued(), await issued()];
+    const { operation, items } = await reserveAll([a.serialCode, b.serialCode]);
+    expect(
+      await repo.failVoucherUse({
+        operationId: operation.id,
+        voucherOwnershipIds: items.map((item) => item.ownership.id),
+      }),
+    ).toBe(true);
+    expect(await pending(a.voucherOwnershipId)).toBeNull();
+    expect(await pending(b.voucherOwnershipId)).toBeNull();
   });
 });
 

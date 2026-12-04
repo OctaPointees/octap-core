@@ -19,8 +19,11 @@ import type {
   GrantVoucherRequest,
   PrepareVoucherUseRequest,
   PrepareVoucherUseResponse,
+  PrepareVoucherUsesRequest,
+  PrepareVoucherUsesResponse,
   FinalizeVoucherUseRequest,
   RedeemVoucherResponse,
+  RedeemVouchersResponse,
   VoucherOwnershipDto,
   ListVoucherRefundPolicyHistoryRequest,
   VoucherRefundPolicyDto,
@@ -615,20 +618,35 @@ export class OctaPointClient {
   /**
    * Ask the customer to use a voucher. Returns bytes for their device to sign: your API key cannot
    * mark a voucher used. Deliver the benefit on the `voucher.redeemed` webhook.
+   *
+   * Send `serialCodes` (1–5) to use several of one customer's vouchers on one order: they sign once,
+   * and the chain marks all of them used or none. Each still gets its own `voucher.redeemed`, sharing
+   * the digest and your `orderReference`. Which vouchers combine, and the discount, stay with you.
    */
   async prepareVoucherUse(
     request: PrepareVoucherUseRequest,
     options?: RequestOptions,
-  ): Promise<PrepareVoucherUseResponse> {
-    return this.request<PrepareVoucherUseResponse>('/v1/rewards/vouchers/use', 'POST', request, options);
+  ): Promise<PrepareVoucherUseResponse>;
+  async prepareVoucherUse(
+    request: PrepareVoucherUsesRequest,
+    options?: RequestOptions,
+  ): Promise<PrepareVoucherUsesResponse>;
+  async prepareVoucherUse(
+    request: PrepareVoucherUseRequest | PrepareVoucherUsesRequest,
+    options?: RequestOptions,
+  ): Promise<PrepareVoucherUseResponse | PrepareVoucherUsesResponse> {
+    return this.request('/v1/rewards/vouchers/use', 'POST', request, options);
   }
 
-  /** The customer signs the returned bytes with their zkLogin session; finalize needs no merchant key. */
-  async finalizeVoucherUse(
+  /**
+   * The customer signs the returned bytes with their zkLogin session; finalize needs no merchant key.
+   * A use of several vouchers answers `RedeemVouchersResponse`: pass it as the type argument.
+   */
+  async finalizeVoucherUse<T extends RedeemVouchersResponse = RedeemVoucherResponse>(
     request: FinalizeVoucherUseRequest,
     options?: RequestOptions,
-  ): Promise<RedeemVoucherResponse> {
-    return this.request<RedeemVoucherResponse>('/v1/rewards/vouchers/use/finalize', 'POST', request, options);
+  ): Promise<T> {
+    return this.request<T>('/v1/rewards/vouchers/use/finalize', 'POST', request, options);
   }
 
   /**

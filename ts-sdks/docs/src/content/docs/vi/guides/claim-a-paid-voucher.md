@@ -82,6 +82,22 @@ await auth.signAndFinalizeVoucherUse(use);
 
 Hãy giao quyền lợi khi nhận webhook `voucher.redeemed`. Thử lại với cùng key sẽ tiếp tục đúng lượt dùng đó. Nếu khách hàng không ký, hãy chuẩn bị lại với key mới, key này sẽ thay thế lượt dùng chưa ký. Lượt dùng không ai ký sẽ kết thúc sau 30 phút và voucher vẫn là `AVAILABLE`. Trong khi đang có lượt dùng, voucher không thể được hoàn tiền.
 
+Để dùng nhiều voucher của khách hàng cho một đơn hàng, hãy gửi `serialCodes` (tối đa 5) và `orderReference` của bạn. Khách hàng ký một lần, và chain đánh dấu tất cả đã dùng, hoặc không voucher nào:
+
+```ts title="Server của bạn"
+const use = await client.prepareVoucherUse({
+  serialCodes: order.voucherSerials,
+  idempotencyKey: `use-${order.id}`,
+  orderReference: order.id,
+});
+```
+
+```ts title="Trình duyệt của khách hàng"
+const { vouchers } = await auth.signAndFinalizeVoucherUse<FinalizedVoucherUses>(use);
+```
+
+Mỗi voucher vẫn gửi `voucher.redeemed` riêng, có chung digest và `orderReference`. Voucher nào được dùng chung, và tổng mức giảm, là quy tắc của bạn: OctaP chỉ bảo đảm từng voucher thuộc về khách hàng và còn dùng được.
+
 ## Quy tắc cho giao diện của bạn
 
 Dù giao diện thế nào, hãy tuân theo các quy tắc sau:

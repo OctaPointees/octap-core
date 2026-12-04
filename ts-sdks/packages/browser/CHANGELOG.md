@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1
+
+Additive only: types for a use of several vouchers; nothing that worked before changes.
+
+### Added
+
+- Several vouchers with one signature (OCT-218): `signAndFinalizeVoucherUse` still signs one set of
+  bytes; for a use of several vouchers, `signAndFinalizeVoucherUse<FinalizedVoucherUses>()` returns
+  `vouchers`, `blockchainDigest` and `orderReference`. `FinalizedVoucherUse` gains `vouchers` and
+  `orderReference` and keeps every field it had. `FinalizedVoucher` and `FinalizedVoucherUses` are
+  exported.
+
 ## 0.2.0
 
 Breaking. Upgrade together with `@octap/sdk` 0.4, whose `verifyCustomer` takes the new customer

@@ -16,6 +16,12 @@ interface SponsoredVoucherParams {
   reference: Uint8Array;
 }
 
+interface SponsoredVoucherUseParams {
+  beneficiaryAddress: string;
+  accountId: string;
+  uses: Array<{ termsId: string; reference: Uint8Array }>;
+}
+
 /**
  * The only place a sponsored customer-signed transaction gets built: `redeem`, `claim_voucher` or
  * `use_voucher`. Callers pass typed domain values, never raw transaction bytes, and no parameter
@@ -51,7 +57,8 @@ export class SponsoredTransactionService {
   }
 
   /** Sponsors a customer-signed `use_voucher`. */
-  async previewSponsoredUseVoucher(params: SponsoredVoucherParams): Promise<SponsoredRedeemPreview> {
+  /** Several vouchers of one customer, used in one transaction they sign once. */
+  async previewSponsoredUseVoucher(params: SponsoredVoucherUseParams): Promise<SponsoredRedeemPreview> {
     const kindBytes = await this.builder.buildUseVoucherTransactionKind(params);
     return this.sponsor(params.beneficiaryAddress, kindBytes, this.builder.useVoucherMoveCallTarget);
   }

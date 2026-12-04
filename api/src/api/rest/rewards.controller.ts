@@ -32,10 +32,12 @@ import type {
   VoucherDto,
   ClaimVoucherResponse,
   RedeemVoucherResponse,
+  RedeemVouchersResponse,
   VoucherOwnershipDto,
   PrepareVoucherUseResponse,
   VoucherTermsEvidence,
   VoucherOwnershipEvidence,
+  PrepareVoucherUsesResponse,
 } from '@octap/contracts';
 
 @Controller('v1/rewards')
@@ -144,14 +146,19 @@ export class RewardsController {
     return this.rewardsService.grantVoucher(tenant.organizationId, voucherId, body);
   }
 
-  /** Returns bytes for the customer to sign. An API key alone cannot mark a voucher used. */
+  /**
+   * Returns bytes for the customer to sign. An API key alone cannot mark a voucher used. Send
+   * `serialCode` for one voucher, or `serialCodes` (1–5) to use several of one customer's vouchers
+   * with one signature: all of them or none.
+   */
   @Post('vouchers/use')
   @Scopes('write')
   async prepareVoucherUse(
     @Tenant() tenant: TenantContext,
     @Body() body: PrepareVoucherUseBodyDto,
-  ): Promise<PrepareVoucherUseResponse> {
-    if (!body?.serialCode || !body.idempotencyKey) {
+  ): Promise<PrepareVoucherUseResponse | PrepareVoucherUsesResponse> {
+    const serials = body as { serialCode?: unknown; serialCodes?: unknown } | undefined;
+    if (!(serials?.serialCode || serials?.serialCodes) || !body.idempotencyKey) {
       throw new BadRequestException('serialCode and idempotencyKey are required');
     }
     return this.voucherUseService.prepare(tenant.organizationId, body);
@@ -164,7 +171,9 @@ export class RewardsController {
   @Public()
   @UseGuards(PublicRateLimitGuard)
   @Post('vouchers/use/finalize')
-  async finalizeVoucherUse(@Body() body: FinalizeVoucherUseBodyDto): Promise<RedeemVoucherResponse> {
+  async finalizeVoucherUse(
+    @Body() body: FinalizeVoucherUseBodyDto,
+  ): Promise<RedeemVoucherResponse | RedeemVouchersResponse> {
     if (!body?.digest || !body.signature) {
       throw new BadRequestException('digest and signature are required');
     }

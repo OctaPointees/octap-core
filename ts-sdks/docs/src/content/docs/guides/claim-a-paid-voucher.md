@@ -82,6 +82,22 @@ await auth.signAndFinalizeVoucherUse(use);
 
 Deliver the benefit when the `voucher.redeemed` webhook arrives. A retry with the same key resumes the same use. If the customer doesn't sign, prepare again with a new key, which replaces the unsigned use. A use nobody signs ends after 30 minutes and leaves the voucher `AVAILABLE`. While a use is in progress, the voucher can't be refunded.
 
+To use several of the customer's vouchers on one order, send `serialCodes` (up to 5) and your `orderReference`. They sign once, and the chain marks all of them used or none:
+
+```ts title="Your server"
+const use = await client.prepareVoucherUse({
+  serialCodes: order.voucherSerials,
+  idempotencyKey: `use-${order.id}`,
+  orderReference: order.id,
+});
+```
+
+```ts title="Customer's browser"
+const { vouchers } = await auth.signAndFinalizeVoucherUse<FinalizedVoucherUses>(use);
+```
+
+Each voucher still sends its own `voucher.redeemed`, with the same digest and `orderReference`. Whether vouchers combine, and the total discount, are your rules: OctaP only makes sure each one is the customer's and usable.
+
 ## Rules for your interface
 
 Whatever your interface looks like, follow these:

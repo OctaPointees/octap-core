@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0
+
+Needs `@octap/contracts` 0.3.4 or later.
+
+### Added
+
+- Several vouchers with one signature (OCT-218): `prepareVoucherUse({ serialCodes, idempotencyKey,
+  orderReference? })` prepares 1–5 of one customer's vouchers as one transaction they sign once, and
+  answers `PrepareVoucherUsesResponse`. `finalizeVoucherUse<RedeemVouchersResponse>()` reads the
+  list. One `serialCode` answers as before, plus `vouchers` and `orderReference`.
+
 ## 0.5.0
 
 Needs `@octap/contracts` 0.3.2 or later.

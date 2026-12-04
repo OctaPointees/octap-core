@@ -269,14 +269,19 @@ Asks the customer to use a voucher. It returns bytes for their device to sign an
 
 ```ts
 prepareVoucherUse(request: PrepareVoucherUseRequest, options?): Promise<PrepareVoucherUseResponse>
+prepareVoucherUse(request: PrepareVoucherUsesRequest, options?): Promise<PrepareVoucherUsesResponse>
 ```
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `serialCode` | `string` | **Required.** 1–100 letters, numbers, `_` or `-`. |
+| `serialCode` | `string` | One voucher. 1–100 letters, numbers, `_` or `-`. Send this or `serialCodes`, never both. |
+| `serialCodes` | `string[]` | Several vouchers of one customer, used with one signature. 1–5 serials, no duplicates. |
 | `idempotencyKey` | `string` | **Required.** 1–100 letters, numbers, `:`, `_` or `-`. |
+| `orderReference` | `string` | Optional. Your order, 1–100 printable characters, no personal data. Echoed on the response and on each `voucher.redeemed`. |
 
-Returns `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `digest`, `transactionBytes`, `voucherTitle`, `discountType` and `discountValue`. `digest` and `transactionBytes` are null once the use has settled.
+Always returns `vouchers` (each with `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `voucherTitle`, `discountType` and `discountValue`, in `serialCode` order), plus `digest`, `transactionBytes` and `orderReference`. With `serialCode`, the voucher's fields are also at the top level, as before. `digest` and `transactionBytes` are null once the use has settled.
+
+With `serialCodes`, every voucher must belong to the same customer, be `AVAILABLE` and be within its use window. If one isn't, nothing is prepared and the error names its serial. The customer signs once, and the chain marks all of them used or none. The same key with another set of serials or another `orderReference` is a 409. Which vouchers combine on an order, and the discount, stay with you: write your rules in the voucher's `terms`.
 
 ## finalizeVoucherUse
 
@@ -285,10 +290,15 @@ Submits the customer's signature for a use. In a browser, use `auth.signAndFinal
 `POST /v1/rewards/vouchers/use/finalize` · Public: the signature authorizes it
 
 ```ts
-finalizeVoucherUse(request: { digest: string; signature: string }, options?): Promise<RedeemVoucherResponse>
+finalizeVoucherUse<T extends RedeemVouchersResponse = RedeemVoucherResponse>(
+  request: { digest: string; signature: string },
+  options?,
+): Promise<T>
 ```
 
-Returns `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `redeemedAt`, `voucherTitle`, `discountType`, `discountValue` and `blockchainDigest`.
+Returns `vouchers` (each with `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `redeemedAt`, `voucherTitle`, `discountType`, `discountValue` and `blockchainDigest`), `blockchainDigest` and `orderReference`. A use of one voucher also has that voucher's fields at the top level, as before. For a use of several, call `finalizeVoucherUse<RedeemVouchersResponse>(...)`.
+
+Each voucher still sends its own `voucher.redeemed`. Those of one use share `blockchainDigest` and `orderReference`, so wait for every voucher of the order before you deliver its benefit.
 
 ## listMemberVouchers
 
