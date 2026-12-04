@@ -1,7 +1,7 @@
 # Start, stop and status for staging (OCT-355): a Lambda (power/index.mjs) that scales the four
 # services to 0 and stops RDS, and brings them back. Stopped, staging bills only Redis, the load
 # balancer, the tunnel host if on, and storage. Its role reaches only these services, this database
-# and two parameters, so neither the Discord bot (OCT-356) nor a teammate needs AWS credentials
+# and two parameters, so neither the Discord slash command (OCT-356) nor a teammate needs AWS credentials
 # beyond invoking it.
 
 locals {
@@ -24,7 +24,8 @@ resource "aws_ssm_parameter" "power_state" {
 
 data "archive_file" "power" {
   type        = "zip"
-  source_file = "${path.module}/power/index.mjs"
+  source_dir  = "${path.module}/power"
+  excludes    = ["start.test.mjs"]
   output_path = "${path.module}/.build/power.zip"
 }
 
@@ -114,6 +115,14 @@ resource "aws_lambda_function" "power" {
   }
 
   depends_on = [aws_iam_role_policy.power, aws_cloudwatch_log_group.power]
+}
+
+# AWS retries a failed asynchronous call twice by default. A retried `start` would set the state back to
+# "running" and undo a `stop` issued in between; its error says to invoke `start` again instead. The
+# daily `enforce` isn't retried either: the next day's run covers it.
+resource "aws_lambda_function_event_invoke_config" "power" {
+  function_name          = aws_lambda_function.power.function_name
+  maximum_retry_attempts = 0
 }
 
 # --- Daily: keep a stopped staging stopped ------------------------------------------------------

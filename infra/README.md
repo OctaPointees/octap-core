@@ -105,6 +105,8 @@ Terraform, DNS only: Cloudflare's proxy would cut a stream at 100 seconds.
    api_feature_secrets = ["ENOKI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY"]
    ```
 
+   The dashboard assistant (OCT-308) needs `OPENAI_API_KEY` there, and its model in `openai_model`.
+
 4. **Google sign-in.** Add `https://api.octap.biz` to the OAuth client's Authorized JavaScript
    origins (Google Cloud console). Terraform doesn't manage the client.
 
@@ -313,7 +315,7 @@ a PR runs its own copy of the workflow. Before approving, check that the PR leav
 repository is public, its comment lists only the resources and actions, never the plan itself. It
 needs a Cloudflare token with Zone Read and DNS Read (environment secret `CLOUDFLARE_API_TOKEN_READ`)
 and the `terraform.tfvars` values (environment secret `TF_VAR_BUDGET_ALERT_EMAILS`; repository variables
-`TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, and for license payments
+`TF_VAR_CONSOLE_GOOGLE_CLIENT_ID`, `TF_VAR_API_FEATURE_SECRETS`, `TF_VAR_OPENAI_MODEL`, and for license payments
 `TF_VAR_SEPAY_BANK_ACCOUNT`, `TF_VAR_SEPAY_BANK_CODE`, `TF_VAR_SEPAY_API_BASE_URL`,
 `TF_VAR_SEPAY_RECONCILE_INTERVAL_MS`, `TF_VAR_WORKER_FEATURE_SECRETS`, and for the database `TF_VAR_DB_PASSWORD_VERSION`,
 `TF_VAR_DB_TUNNEL_ENABLED`; JSON where they're lists). Keep them equal to `terraform.tfvars`,
@@ -352,16 +354,18 @@ goes through a migration or an operator script.
 ## Starting and stopping staging (OCT-355)
 
 Staging bills by the hour, so it is stopped while nobody tests. The `octap-staging-power` Lambda
-(`staging/power.tf`, `staging/power/index.mjs`) does it with a role that reaches only the four
+(`staging/power.tf`, `staging/power/`) does it with a role that reaches only the four
 services, the database and two parameters:
 
 | Action | What it does |
 | --- | --- |
 | `status` | Each service's running and desired tasks, the database state, `/health`, the deployed tag, and one word: `running`, `stopped`, `starting`, `stopping` or `half up` |
 | `stop` | Scales `api`, `mcp`, `worker` and `org-worker` to 0 tasks, then stops the database |
-| `start` | Starts the database and waits for it, starts `api` and waits for `/health` to answer 200, then the other services, and returns once each runs its count (`service_counts` in `power.tf`). The API goes first because the MCP server reads its sign-in metadata at boot |
+| `start` | Starts the database and waits for it, starts `api` and waits for `/health` to answer 200, then the other services, and returns once each runs its count (`service_counts` in `power.tf`). The API goes first because the MCP server reads its sign-in metadata at boot. A `stop` run meanwhile cancels it, and it stops what it had started |
+| `enforce` | Daily schedule: if staging is meant to be stopped, scales the services to 0 and stops the database again |
 
-Run it with your AWS credentials until the Discord bot (OCT-356) does it:
+From Discord, run `/infra status`, `/infra start` or `/infra stop` (see the next section). With your
+own AWS credentials:
 
 ```sh
 # status (answers in a few seconds)
@@ -388,7 +392,61 @@ Stopped, staging still bills Redis, the load balancer, storage and the tunnel ho
   Change a normal count in `service_counts`; it takes effect at the next `start`.
 - **A deploy refuses while staging is stopped** (`infra/deploy.sh`): the migrations need the
   database. Start staging, then re-run the deploy job. It also refuses when it can't read the power state; only a missing parameter counts as running.
+- **The last command wins:** `start` re-reads that value at each step. A failed `start` is never
+  retried by AWS, so it can't undo a later `stop`. Tests: `node --test infra/staging/power/start.test.mjs`.
 - Logs: `MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/octap-staging-power --since 1h`.
+
+## Starting and stopping staging from Discord (OCT-356)
+
+`/infra status`, `/infra start` and `/infra stop` in the OctaP server call the power Lambda above.
+Anyone in the server may run `status`; `start` and `stop` need a listed user or role, and anyone else
+gets a refusal only they see. The reply first shows "thinking…" under the name of whoever ran it, then
+the outcome: `start` takes about 6 minutes, `stop` answers at once and the database stops a few
+minutes later.
+
+The `octap-staging-discord` Lambda (`staging/discord.tf`, `staging/discord/`) is the endpoint
+Discord calls, through a public function URL:
+
+- **Every request must carry Discord's signature**, checked with the application's public key, and
+  be under 5 minutes old; anything else gets 401. Commands from any other server are refused.
+- **It holds no secret.** The public key is public by design, and the reply is edited through the
+  command's own token (valid 15 minutes). The bot token is used once, from your terminal, to register
+  the command, and never goes into Terraform, AWS or the repo.
+- It answers Discord within 3 seconds, then invokes itself without waiting to run the action, and
+  never retries it, so a `start` or `stop` never runs twice.
+- Logs: who ran what and the outcome, never the token:
+  `MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/octap-staging-discord --since 1h`.
+
+### Setting it up
+
+1. In the [Discord developer portal](https://discord.com/developers/applications), create an
+   application, for example "OctaP Infra". Copy its **Application ID** and **Public Key** from General
+   Information. Under Bot, reset and copy the **token**, and keep it in your password manager.
+2. With Developer Mode on in Discord (Settings → Advanced), copy the server's id, and the user ids (or
+   one role id) allowed to start and stop.
+3. Set them in `terraform.tfvars` and apply. None of them is secret:
+
+   ```hcl
+   discord_application_id   = "…"
+   discord_public_key       = "…"
+   discord_guild_id         = "…"
+   discord_allowed_user_ids = ["…", "…"]
+   discord_allowed_role_id  = "" # or a role id
+   ```
+
+4. Paste the `discord_interactions_url` output into **Interactions Endpoint URL** in General
+   Information and save. Discord checks it with a signed ping, so the apply must come first.
+5. Add the application to the server: OAuth2 → URL Generator, scope `applications.commands`, open the
+   URL and pick the OctaP server.
+6. Register the command, from your terminal:
+
+   ```sh
+   DISCORD_APPLICATION_ID=… DISCORD_GUILD_ID=… DISCORD_BOT_TOKEN=… node infra/staging/discord/register.mjs
+   ```
+
+To let someone else start and stop staging, add their user id to `discord_allowed_user_ids` (or give
+them the role) and apply. Run the command's tests with
+`node --test infra/staging/discord/interaction.test.mjs`.
 
 ## Rules
 

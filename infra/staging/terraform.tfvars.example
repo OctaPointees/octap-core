@@ -6,6 +6,9 @@ image_tag = "0123abc"
 console_google_client_id = "1234567890-abc.apps.googleusercontent.com"
 # The API's feature secrets to pass to it: only ones whose value is set (infra/README.md).
 api_feature_secrets = []
+# The dashboard assistant (OCT-308): its OpenAI model. Empty keeps it off. Set OPENAI_API_KEY's value
+# and add it to api_feature_secrets as well.
+openai_model = ""
 # License payments (OCT-330): the SePay bank account orders are paid into, and its bank. Empty keeps
 # them off. Set SEPAY_WEBHOOK_SECRET's value and add it to api_feature_secrets as well.
 sepay_bank_account = ""
@@ -16,3 +19,11 @@ worker_feature_secrets = []
 sepay_api_base_url     = ""
 # How often reconciliation runs, in ms; empty is once a day.
 sepay_reconcile_interval_ms = ""
+
+# Discord slash command (OCT-356): /infra status, start and stop. Ids from Discord with Developer Mode on.
+# Empty application id: no slash command. Never put the bot token here.
+discord_application_id   = ""
+discord_public_key       = ""
+discord_guild_id         = ""
+discord_allowed_user_ids = []
+discord_allowed_role_id  = ""

@@ -80,6 +80,12 @@ variable "api_feature_secrets" {
   }
 }
 
+variable "openai_model" {
+  description = "The OpenAI model the dashboard assistant uses (OCT-308). Empty leaves the assistant off (503), like a missing OPENAI_API_KEY."
+  type        = string
+  default     = ""
+}
+
 variable "sepay_bank_account" {
   description = <<-EOT
     The bank account Owners pay license orders into (OCT-330), as SePay lists it: in Test mode the
@@ -130,4 +136,58 @@ variable "db_tunnel_enabled" {
   description = "Runs the SSM tunnel host to reach Postgres from a laptop (db-tunnel.tf). About $10 a month while on, off the free plan."
   type        = bool
   default     = false
+}
+
+# --- Discord slash command (OCT-356) ---------------------------------------------------------------
+# None of these is secret: Discord publishes the application's public key so anyone can check its
+# signatures, and ids are not credentials. The bot token never goes here (discord/register.mjs).
+
+variable "discord_application_id" {
+  description = "The Discord application's id. Empty: no slash command."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9]{17,20})?$", var.discord_application_id))
+    error_message = "A Discord id (17 to 20 digits), or empty."
+  }
+}
+
+variable "discord_public_key" {
+  description = "The application's public key (General Information in the developer portal), to check Discord's signatures."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9a-f]{64})?$", var.discord_public_key))
+    error_message = "64 hex characters, or empty."
+  }
+}
+
+variable "discord_guild_id" {
+  description = "The OctaP Discord server's id: the slash command refuses calls from anywhere else."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9]{17,20})?$", var.discord_guild_id))
+    error_message = "A Discord id (17 to 20 digits), or empty."
+  }
+}
+
+variable "discord_allowed_user_ids" {
+  description = "Discord users who may /infra start and stop. Anyone in the server may run status."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for id in var.discord_allowed_user_ids : can(regex("^[0-9]{17,20}$", id))])
+    error_message = "Each one a Discord user id (17 to 20 digits)."
+  }
+}
+
+variable "discord_allowed_role_id" {
+  description = "A Discord role whose members may /infra start and stop, besides the listed users. Empty: none."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^([0-9]{17,20})?$", var.discord_allowed_role_id))
+    error_message = "A Discord role id (17 to 20 digits), or empty."
+  }
 }

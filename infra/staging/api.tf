@@ -200,6 +200,11 @@ resource "aws_ecs_task_definition" "api" {
       var.sepay_bank_account == "" ? [] : [
         { name = "SEPAY_BANK_ACCOUNT", value = var.sepay_bank_account },
         { name = "SEPAY_BANK_CODE", value = var.sepay_bank_code },
+      ],
+      # The dashboard assistant's model (OCT-308). Left out until it is set: the assistant answers 503.
+      # It also needs OPENAI_API_KEY in api_feature_secrets.
+      var.openai_model == "" ? [] : [
+        { name = "OPENAI_MODEL", value = var.openai_model },
     ])
     # A task can't start while a secret it names has no value, so only the ones already set are
     # named here: DATABASE_URL always, the others once filled in (var.api_feature_secrets).
