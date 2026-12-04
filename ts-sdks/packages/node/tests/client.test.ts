@@ -497,6 +497,17 @@ describe('voucher batches SDK (OCT-303)', () => {
     await client.getCampaign('c/1');
     expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/campaigns/c%2F1' });
 
+    await client.getMembership();
+    expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/membership' });
+    await client.getMemberLevel('m/1');
+    expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/membership/members/m%2F1' });
+    await client.setMemberLevel('m/1', { levelId: null });
+    expect(last()).toMatchObject({
+      method: 'PUT',
+      url: 'https://api.octap.biz/v1/membership/members/m%2F1/level',
+      body: { levelId: null },
+    });
+
     await client.getVoucherBatch('b/1');
     expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/rewards/voucher-batches/b%2F1' });
     await client.activateVoucherBatch('b-1');

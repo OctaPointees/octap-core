@@ -428,6 +428,13 @@
       "when": 1796363030214,
       "tag": "0060_indexer_last_skipped_gap",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796376877038,
+      "tag": "0061_membership_levels",
+      "breakpoints": true
     }
   ]
 }

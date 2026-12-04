@@ -16,6 +16,7 @@ import { ConsoleOrganizationsRepository } from './repositories/console-organizat
 import { OrganizationIdentityCipher } from './organization-identity.cipher.js';
 
 import { MembersRepository } from './repositories/members.repository.js';
+import { MembershipRepository } from './repositories/membership.repository.js';
 
 import { GovernanceRepository } from './repositories/governance.repository.js';
 import { OrganizationsRepository } from './repositories/organizations.repository.js';
@@ -40,6 +41,7 @@ const repositories = [
   OrganizationsRepository,
   GovernanceRepository,
   MembersRepository,
+  MembershipRepository,
   ConsoleOperatorRepository,
   ConsoleOrganizationsRepository,
   ConsoleUsersRepository,

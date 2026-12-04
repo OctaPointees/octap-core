@@ -33,8 +33,14 @@ describe('IdentityRepository', () => {
     expect(enrollment).toMatchObject({
       organizationId: orgId,
       endUserId: endUser.id,
-      tier: 'BRONZE',
+      tier: null,
     });
+    // A new customer is queued for a membership level check (OCT-408).
+    const [level] = await db
+      .select()
+      .from(schema.membershipCustomerLevels)
+      .where(eq(schema.membershipCustomerLevels.memberId, enrollment.id));
+    expect(level).toMatchObject({ organizationId: orgId, levelId: null, checkRequestedAt: expect.any(Date) });
     expect((await repo.findEnrollment(orgId, endUser.id))?.id).toBe(enrollment.id);
     expect(await repo.enroll({ organizationId: orgId, endUserId: endUser.id })).toBeUndefined();
 

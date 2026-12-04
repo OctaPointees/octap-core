@@ -113,7 +113,7 @@ describe('tenant customer member directory', () => {
     expect(
       (await ctx.db.query.organizationEndUsers.findFirst({ where: eq(schema.organizationEndUsers.id, memberId) }))
         ?.tier,
-    ).toBe('BRONZE');
+    ).toBeNull();
   });
   it('blocks new earn/redemption acceptance for blocked members before creating operations', async () => {
     await ctx

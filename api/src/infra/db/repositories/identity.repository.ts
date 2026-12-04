@@ -4,6 +4,7 @@ import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
+import { requestLevelCheck } from './membership.repository.js';
 
 /** Eligibility changed after the service's early check, so nothing was written. */
 export class EnrollmentRefusedError extends Error {
@@ -107,6 +108,8 @@ export class IdentityRepository {
         .values(params)
         .onConflictDoNothing({ target: [organizationEndUsers.organizationId, organizationEndUsers.endUserId] })
         .returning();
+      // The lowest level may be open to a customer who has bought nothing yet (OCT-408).
+      if (created) await requestLevelCheck(tx, params.organizationId, created.id);
       return created;
     });
   }

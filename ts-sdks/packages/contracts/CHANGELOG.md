@@ -13,3 +13,6 @@ Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up
 - Platform announcements (OCT-396).
 - Organization slug rules and availability check (OCT-367).
 - Background CSV export types (OCT-402).
+- Membership levels (OCT-408): settings, templates, preview, a customer's level and progress, and the
+  history of changes (`rule.reversedTransactionId` after a refund). `LicenseFeature` gains
+  `membership.levels`.

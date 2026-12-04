@@ -23,6 +23,7 @@ import {
   OperationPayloadConflictError,
 } from './operations.repository.js';
 import { recordEvent } from './events.repository.js';
+import { requestLevelCheck } from './membership.repository.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { asOwnRole, withRls, withTenant } from '../rls.js';
 import { releaseLicenseTransaction, takeLicenseTransaction } from './license-enforcement.js';
@@ -917,6 +918,8 @@ export class CreditsRepository {
             },
           });
         }
+        // Last, so an earn's locks are always taken before its customer's level row (OCT-408).
+        await requestLevelCheck(tx, pending.organizationId, params.organizationEndUserId);
 
         return blockchainTx;
       },
@@ -1445,6 +1448,10 @@ export class CreditsRepository {
           },
         });
       }
+
+      // A refunded purchase stops counting toward the customer's level, and may lower it at once (OCT-408).
+      if (params.original.transactionType === 'EARN')
+        await requestLevelCheck(tx, params.organizationId, params.original.organizationEndUserId, params.original.id);
 
       // Outbox (OCT-244), same contract as the `*.confirmed` events: queued in this transaction, so
       // the webhook exists exactly when the reversal does. A replayed key never reaches here.

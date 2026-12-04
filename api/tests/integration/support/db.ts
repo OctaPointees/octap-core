@@ -225,7 +225,15 @@ export async function seedDelivery(
 
 /** The four plans migration 0038 seeds (`resetDb` empties them), by tier. */
 export async function seedLicensePlans(db: DrizzleDb) {
-  const all = ['voucher.batches', 'voucher.approval', 'webhooks', 'mcp', 'assistant', 'sandbox'] as const;
+  const all = [
+    'voucher.batches',
+    'voucher.approval',
+    'webhooks',
+    'mcp',
+    'assistant',
+    'sandbox',
+    'membership.levels',
+  ] as const;
   const rows = await db
     .insert(schema.licensePlans)
     .values([

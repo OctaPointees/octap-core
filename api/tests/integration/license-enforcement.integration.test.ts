@@ -25,6 +25,7 @@ const ALL: LicenseEntitlements['features'] = [
   'mcp',
   'assistant',
   'sandbox',
+  'membership.levels',
 ];
 
 describe('license enforcement (OCT-329, part 2)', () => {
