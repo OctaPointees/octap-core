@@ -44,7 +44,7 @@ Authorization: Bearer <Google ID token>
 
 Top-up nằm trong trần ngân sách không cần duyệt: request được tạo ở trạng thái `APPROVED`, và một worker thực hiện nó trên chain ngay. Nó xuất hiện trong `recentTopUps`, và event [`budget.topped_up`](/vi/reference/webhook-events/#thay-đổi-chương-trình-và-ngân-sách) hoặc `budget.top_up.failed` cho biết kết quả. `topUpHeadroom` trong kết quả đọc ngân sách là số điểm còn top-up được ngay: trần trừ ngân sách ban đầu và mọi lần top-up chưa thất bại, kể cả các lần đang thực hiện.
 
-Top-up vượt trần bị từ chối với 409, và không có gì được ghi lại. Hãy nâng trần trước rồi gửi lại. Mỗi lúc chỉ một top-up được chạy: khi lần trước còn đang thực hiện, hoặc kết thúc `UNKNOWN` và chờ operator đối soát, lần sau bị từ chối với 409, nên gửi lặp không bao giờ nạp hai lần. OctaP không bao giờ đề xuất top-up thay bạn, và ngân sách chỉ tăng.
+Top-up vượt trần bị từ chối với 409, và không có gì được ghi lại. Hãy nâng trần trước rồi gửi lại. Mỗi lúc chỉ một top-up được chạy: khi lần trước còn đang thực hiện, hoặc kết thúc `UNKNOWN` và chờ operator đối soát, lần sau bị từ chối với 409. Gửi lại sau khi lần trước đã xong được tính là một top-up mới, vẫn bị trần giới hạn. OctaP không bao giờ đề xuất top-up thay bạn, và ngân sách chỉ tăng.
 
 | `recentTopUps[].status` | Ý nghĩa |
 | --- | --- |
