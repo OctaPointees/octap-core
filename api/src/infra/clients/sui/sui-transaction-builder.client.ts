@@ -160,6 +160,17 @@ export class ChainHistoryPrunedError extends Error {
   }
 }
 
+/**
+ * How far back every node behind the public endpoint still holds history. The endpoint balances
+ * across fullnodes whose retained windows differ (testnet: about 6 to 15 days seen, OCT-290/OCT-418),
+ * and nothing says which node answers a given read, so one node's lower bound proves nothing about
+ * the next read. A transaction younger than this is in every node's history: a lookup that does not
+ * find it means it never landed, and its events are still readable. Older than this, "not found"
+ * may only mean pruned (checked live: a landed testnet transaction past the window reads `notFound`,
+ * like one that never existed). Override for a network that keeps more or less.
+ */
+export const TRUSTED_CHAIN_HISTORY_MS = Number(process.env.SUI_TRUSTED_HISTORY_MS ?? 3 * 24 * 60 * 60 * 1000);
+
 /** gRPC answers OUT_OF_RANGE: "requested data below earliest available; lowest available checkpoint is N". */
 function toChainHistoryPrunedError(err: unknown): ChainHistoryPrunedError | null {
   const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };

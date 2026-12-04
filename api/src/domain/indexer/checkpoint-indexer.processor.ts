@@ -2,17 +2,29 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { CreditAccountEvent, CreditAccountEventPage } from '@octap/chain';
 import {
   CreditsRepository,
+  POS_RESERVE_COMMAND_TYPE,
+  VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
   parsePosRedemptionReference,
   parseVoucherClaimReference,
 } from '#infra/db/repositories/credits.repository.js';
 import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
-import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
-import { CREDIT_ACCOUNT_STREAM, IndexerRepository } from '#infra/db/repositories/indexer.repository.js';
+import {
+  RewardsRepository,
+  VOUCHER_GRANT_COMMAND_TYPE,
+  VOUCHER_USE_COMMAND_TYPE,
+} from '#infra/db/repositories/rewards.repository.js';
+import {
+  CREDIT_ACCOUNT_STREAM,
+  IndexerRepository,
+  type WaitingChainRow,
+} from '#infra/db/repositories/indexer.repository.js';
+import { EARN_COMMAND_TYPE } from '#domain/credits/chain-outcome.reconciler.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { voucherClaimIssuedAt, voucherIssuedAt } from '#domain/rewards/voucher-issued-at.js';
 import {
   ChainHistoryPrunedError,
   SuiTransactionBuilderClient,
+  TRUSTED_CHAIN_HISTORY_MS,
 } from '#infra/clients/sui/sui-transaction-builder.client.js';
 
 const PAGE_SIZE = Number(process.env.INDEXER_PAGE_SIZE ?? 50);
@@ -39,6 +51,22 @@ const MANUAL_RESUME_HINT =
   "on from the node's oldest checkpoint (skipping only what the node pruned), run: " +
   `insert into indexer_cursors (stream_name, cursor) values ('${CREDIT_ACCOUNT_STREAM}', null) ` +
   'on conflict (stream_name) do update set cursor = null;';
+
+/**
+ * The commands whose operation an event settles (`markSubmittedFromChain`): an earn and a paid
+ * redemption through their loyalty transaction's key, a free grant and a voucher use through the
+ * ownership's `pendingOperationId`. Reversals, publishes and governance commands have no event here.
+ */
+export const EVENT_SETTLED_COMMAND_TYPES = [
+  EARN_COMMAND_TYPE,
+  POS_RESERVE_COMMAND_TYPE,
+  VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
+  VOUCHER_GRANT_COMMAND_TYPE,
+  VOUCHER_USE_COMMAND_TYPE,
+] as const;
+
+const describeWaitingRow = (row: WaitingChainRow) =>
+  `${row.table} ${row.id} (${row.status}, created ${row.createdAt.toISOString()})`;
 
 export type EventOutcome = 'confirmed' | 'skipped';
 
@@ -227,8 +255,12 @@ export class CheckpointIndexerProcessor {
    * it. Events after the cursor sit above `caughtUpCheckpoint` (an empty poll saw none up to there).
    * When that mark reaches the node's lowest checkpoint, every one of them is still retained, and
    * a null cursor (read forward from that lowest checkpoint) skips none: resume, no human needed.
-   * Otherwise the worker was down for longer than the window, the gap may hold events the indexer
-   * will never see, and it refuses, as for a lost cursor.
+   *
+   * Otherwise the worker was down for longer than the window and the gap may hold events this
+   * indexer will never read. An event only changes a row that is waiting for it, so the gap can only
+   * cost something if such a row exists. A row created within `TRUSTED_CHAIN_HISTORY_MS` can't be
+   * one: its transaction was built after that, so its events are in every node's history. With no
+   * older waiting row, read on and record the skip (OCT-418); with one, refuse and name it.
    */
   private async resumePrunedCursor(
     state: { cursor: string | null; lastCheckpoint: string | null; caughtUpCheckpoint: string | null },
@@ -244,10 +276,28 @@ export class CheckpointIndexerProcessor {
       await this.indexerRepo.replaceCursor(CREDIT_ACCOUNT_STREAM, { expectedCursor: state.cursor, cursor: null });
       return;
     }
+
+    const createdBefore = new Date(Date.now() - TRUSTED_CHAIN_HISTORY_MS);
+    const waiting = await this.indexerRepo.skipPrunedGapIfNothingWaits(CREDIT_ACCOUNT_STREAM, {
+      expectedCursor: state.cursor,
+      createdBefore,
+      commandTypes: EVENT_SETTLED_COMMAND_TYPES,
+      gap: { fromCheckpoint: state.lastCheckpoint, toCheckpoint: lowest?.toString() ?? null },
+    });
+    if (waiting.length === 0) {
+      this.logger.warn(
+        `${CREDIT_ACCOUNT_STREAM} cursor was pruned and the gap after checkpoint ${state.lastCheckpoint ?? 'unknown'} ` +
+          `(node keeps checkpoints from ${lowest ?? 'an unknown point'}) is unread, but no row created before ` +
+          `${createdBefore.toISOString()} is waiting for an event, so nothing in it could change this database: ` +
+          "reading on from the node's oldest checkpoint (recorded in indexer_cursors.last_skipped_gap)",
+      );
+      return;
+    }
     throw new Error(
       `${CREDIT_ACCOUNT_STREAM} cursor was pruned by the node (it keeps checkpoints from ${lowest ?? 'an unknown point'}), ` +
         `and events after the cursor (last at checkpoint ${state.lastCheckpoint ?? 'unknown'}) are only known to be ` +
-        `absent up to ${caughtUp ?? 'nowhere'}: the gap may hold events the indexer can no longer read. ` +
+        `absent up to ${caughtUp ?? 'nowhere'}: the gap may hold events the indexer can no longer read, and these ` +
+        `rows may be waiting for one: ${waiting.map(describeWaitingRow).join('; ')}. ` +
         MANUAL_RESUME_HINT,
     );
   }
