@@ -44,7 +44,7 @@ Authorization: Bearer <Google ID token>
 
 A top-up that fits within the budget cap needs no review: the request is created `APPROVED`, and a worker applies it on the chain at once. It appears in `recentTopUps`, and the [`budget.topped_up`](/reference/webhook-events/#program-and-budget-changes) or `budget.top_up.failed` event tells you how it ended. `topUpHeadroom` in the budget read is how much fits right now: the cap minus the initial budget and every top-up that hasn't failed, including ones still being applied.
 
-A top-up that doesn't fit is refused with a 409, and nothing is recorded. Raise the cap first, then ask again. One top-up runs at a time: while the last one is still being applied, or ended `UNKNOWN` and waits for an operator, another is refused with a 409, so a repeated submission never tops up twice. OctaP never proposes a top-up for you, and the budget only grows.
+A top-up that doesn't fit is refused with a 409, and nothing is recorded. Raise the cap first, then ask again. One top-up runs at a time: while the last one is still being applied, or ended `UNKNOWN` and waits for an operator, another is refused with a 409. A repeat sent after the first one has finished counts as a new top-up, still bounded by the cap. OctaP never proposes a top-up for you, and the budget only grows.
 
 | `recentTopUps[].status` | Meaning |
 | --- | --- |
