@@ -9,7 +9,7 @@ import {
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
   OrganizationsRepository,
 } from '#infra/db/repositories/organizations.repository.js';
-import { WITHIN_CAP_REASON } from '#infra/db/repositories/governance.repository.js';
+import { OWNER_CONFIRMED_REASON, WITHIN_CAP_REASON } from '#infra/db/repositories/governance.repository.js';
 import { NotFoundException } from '@nestjs/common';
 import { stub } from '../helpers/stub.js';
 import { createTestApp } from './support/app.js';
@@ -289,12 +289,18 @@ describe('issuance budget', () => {
   });
 
   describe('budget cap changes', () => {
-    const proposeCap = (budgetCap: unknown, actor = 'owner', platform = false) =>
+    const proposeCap = (budgetCap: unknown, actor = 'owner', platform = false, confirmation?: string) =>
       ctx
         .http()
         .post(`/v1/${platform ? 'platform' : 'console'}/organizations/${orgId}/change-requests`)
         .set('Authorization', session(actor))
-        .send({ requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap }, reason: 'Season plan' });
+        .send({ requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap }, reason: 'Season plan', confirmation });
+    /** A decrease, which the Owner confirms by typing the organization's slug (OCT-407). */
+    const lowerCap = (budgetCap: number) => proposeCap(budgetCap, 'owner', false, slug);
+    let slug: string;
+    beforeEach(async () => {
+      slug = (await ctx.db.query.organizations.findFirst({ where: eq(schema.organizations.id, orgId) }))!.slug;
+    });
     const cap = async () =>
       (await ctx.db.query.programs.findFirst({ where: eq(schema.programs.organizationId, orgId) }))!.budgetCap;
 
@@ -321,24 +327,55 @@ describe('issuance budget', () => {
       expect(await topUpOperations()).toMatchObject([{ payload: { amount: 4_000_000 } }]);
     });
 
-    it('lowers the cap, never below what the program is already funded with', async () => {
+    it('lowers the cap at once once the Owner types the slug, never below what is funded', async () => {
       await propose(500_000).expect(201);
       // Funded with 1,500,000: the initial budget plus a queued top-up.
-      expect((await proposeCap(1_499_999).expect(400)).body.message).toContain('1500000 points');
-      const lower = await proposeCap(2_000_000).expect(201);
-
-      // A top-up within the old cap lands while the decrease waits, so the decrease no longer fits.
-      await settleTopUps();
-      await propose(600_000).expect(201);
-      expect((await decide(lower.body.id).expect(409)).body.message).toContain('2100000 points');
+      for (const confirmation of [undefined, 'wrong-slug'])
+        expect((await proposeCap(2_000_000, 'owner', false, confirmation).expect(400)).body.message).toContain('slug');
+      expect((await lowerCap(1_499_999).expect(400)).body.message).toContain('1500000 points');
       expect(await cap()).toBe(3_000_000);
 
-      await decide(lower.body.id, 'reject').expect(201);
-      const exact = await proposeCap(2_100_000).expect(201);
-      await decide(exact.body.id).expect(201);
-      expect(await cap()).toBe(2_100_000);
+      const lower = await lowerCap(2_000_000).expect(201);
+      expect(lower.body).toMatchObject({
+        status: 'APPROVED',
+        reviewedById: null,
+        reason: OWNER_CONFIRMED_REASON,
+        payload: { budgetCap: 2_000_000, expectedBudgetCap: 3_000_000 },
+      });
+      expect(await cap()).toBe(2_000_000);
+      await decide(lower.body.id).expect(409);
+      await settleTopUps();
+      expect((await propose(500_001).expect(409)).body.message).toContain('at most 500000 more fit');
+
+      // Down to exactly what is funded: nothing more fits.
+      await propose(400_000).expect(201);
+      await lowerCap(1_900_000).expect(201);
+      expect(await cap()).toBe(1_900_000);
       await settleTopUps();
       expect((await propose(1).expect(409)).body.message).toContain('at most 0 more fit');
+    });
+
+    it('keeps an increase for review, and lowers nothing while one waits', async () => {
+      // A typed slug does not let an increase skip review.
+      const raise = await proposeCap(4_000_000, 'owner', false, slug).expect(201);
+      expect(raise.body).toMatchObject({ status: 'PENDING' });
+      expect(await cap()).toBe(3_000_000);
+      // Both were proposed against the same cap: the Owner withdraws or waits for the decision.
+      expect((await lowerCap(2_000_000).expect(409)).body.message).toContain('waiting for review');
+      await decide(raise.body.id, 'reject').expect(201);
+      await lowerCap(2_000_000).expect(201);
+      expect(await cap()).toBe(2_000_000);
+    });
+
+    it('accepts confirmation only on the requests it confirms', async () => {
+      const body = await ctx
+        .http()
+        .post(`/v1/console/organizations/${orgId}/change-requests`)
+        .set('Authorization', session('owner'))
+        .send({ requestType: 'BUDGET_TOP_UP', payload: { amount: 1 }, reason: 'x', confirmation: slug })
+        .expect(400);
+      expect(body.body.message).toContain('only for');
+      expect(await topUpOperations()).toEqual([]);
     });
 
     it('refuses an approval when the cap moved since the proposal, or the program is gone', async () => {

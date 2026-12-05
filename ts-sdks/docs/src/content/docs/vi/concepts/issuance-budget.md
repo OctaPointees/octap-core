@@ -55,7 +55,7 @@ Top-up vượt trần bị từ chối với 409, và không có gì được gh
 
 ## Đổi trần ngân sách
 
-Trần là con số ngân sách duy nhất mà System Admin của OctaP luôn phải duyệt. Owner đề xuất trần mới:
+Owner đề xuất trần mới:
 
 ```http
 POST /v1/console/organizations/:id/change-requests
@@ -64,7 +64,17 @@ Authorization: Bearer <Google ID token>
 { "requestType": "PROGRAM_CAP_CHANGE", "payload": { "budgetCap": 2000000 }, "reason": "Season plan" }
 ```
 
-System Admin duyệt hoặc từ chối tại `POST /v1/platform/change-requests/:id/approve` hoặc `/reject`, bắt buộc có lý do. Mỗi lúc chỉ có một request chờ duyệt. Trần có thể tăng hoặc giảm, nhưng không bao giờ thấp hơn mức chương trình đã được cấp: điểm đã nằm trên chain không bao giờ bị thu lại. Lúc duyệt điều kiện này được kiểm tra lại, nên một lần top-up diễn ra trong lúc request đang chờ có thể khiến việc duyệt thất bại với 409. Trần là giới hạn riêng của OctaP, nên đổi trần không cần giao dịch nào trên chain.
+Trần có thể tăng hoặc giảm, nhưng không bao giờ thấp hơn mức chương trình đã được cấp: điểm đã nằm trên chain không bao giờ bị thu lại. Trần là giới hạn riêng của OctaP, nên đổi trần không cần giao dịch nào trên chain.
+
+**Tăng trần** là thay đổi ngân sách duy nhất mà System Admin của OctaP luôn phải duyệt, vì chính trần là thứ cho phép top-up không cần duyệt. System Admin duyệt hoặc từ chối tại `POST /v1/platform/change-requests/:id/approve` hoặc `/reject`, bắt buộc có lý do. Mỗi lúc chỉ có một request chờ duyệt. Lúc duyệt, mức đã cấp được kiểm tra lại, nên một lần top-up diễn ra trong lúc request đang chờ có thể khiến việc duyệt thất bại với 409.
+
+**Giảm trần** chỉ làm chương trình an toàn hơn, nên không cần duyệt. Owner xác nhận bằng cách gõ slug của tổ chức vào `confirmation`, và trần mới áp dụng ngay:
+
+```json
+{ "requestType": "PROGRAM_CAP_CHANGE", "payload": { "budgetCap": 1500000 }, "reason": "Smaller season", "confirmation": "your-org-slug" }
+```
+
+Thiếu slug, hoặc gõ không khớp chính xác, là 400. Trong lúc một yêu cầu tăng trần đang chờ duyệt, yêu cầu giảm trần là 409: cả hai cùng xuất phát từ một mức trần, nên hãy chờ quyết định trước.
 
 API này không nằm trong SDK, vì đề xuất và duyệt dùng phiên portal thay vì API key.
 

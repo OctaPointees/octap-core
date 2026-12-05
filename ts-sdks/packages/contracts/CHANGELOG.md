@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.3
+
+Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.
+
+### Added
+
+- `GovernanceProposal.confirmation` (OCT-407): the organization's slug, typed by the Owner. An
+  `UPDATE_EARN_RATE` and a `PROGRAM_CAP_CHANGE` that lowers the cap now need it, and then apply
+  without review (created `APPROVED`); without it they are a 400. A cap increase still waits for a
+  System Admin. Clients that change the earn rate must send it.
+- `ConsoleChangeRequest.appliedWithoutReview`: true for a request approved on submission (a top-up
+  within the cap, or one the Owner confirmed), so clients need not match `reviewReason`.
+
 ## 0.3.2
 
 Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.

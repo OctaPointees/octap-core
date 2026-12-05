@@ -26,12 +26,13 @@ only ever runs against the program provisioned for it.
   remaining to issued, that sum is issued + remaining, so it is checked in Postgres without reading
   the chain. The cap is Core-only (no Move change, the chain never sees it): it gates whether a
   `top_up` may be sent. It is set at set-up (`budgetCap`, default `totalBudget`) and changed only by
-  an approved `PROGRAM_CAP_CHANGE`, never below what is already funded, so nothing is clawed back.
+  a `PROGRAM_CAP_CHANGE` (an increase approved by a System Admin, a decrease the Owner confirmed), never below what is already funded, so nothing is clawed back.
 - `rotateEarnRate()` replaces the organization's base earn rate (OCT-341): it publishes policy
   version `n + 1` with the new `earn_bps` (same expiry) and calls `activate_policy` only, never
   `issue_cap`, so the existing `IssuerCap` keeps signing earns. The `programs` row is then updated in
   place (`policyVersionId`, `policyVersion`, `earnBps`): it tracks whichever policy is active now.
-  An approved `UPDATE_EARN_RATE` change request is the only way to run it
+  An approved `UPDATE_EARN_RATE` change request (since OCT-407 approved on submission, once the Owner
+  typed the organization's slug) is the only way to run it
   (`EarnRateChangeProcessor`). The request records the policy version it was proposed against, so an
   approval or a worker run after another rotation is refused; an unknown chain outcome stays
   `UNKNOWN` and blocks approving another rotation until an operator settles it. An earn signed

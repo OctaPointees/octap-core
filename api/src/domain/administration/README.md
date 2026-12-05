@@ -23,7 +23,8 @@ Other proposal bodies are `{requestType,reason,payload}`.
 The program terms (`PROVISION_PROGRAM`, `BUDGET_TOP_UP`, `UPDATE_EARN_RATE`, `PROGRAM_CAP_CHANGE`)
 are the merchant's to choose: only the organization's Owner proposes them (console route), and the
 platform route answers 403 for them. A System Admin only approves or rejects, with a reason; a
-top-up within the approved budget cap needs no decision at all. A Business Developer never
+top-up within the approved budget cap needs no decision at all, and neither does an earn-rate change or
+a cap decrease the Owner confirmed (OCT-407, below). A Business Developer never
 proposes them either (Owner-only console proposals). The worker reports each approved change's
 result to the Owner as an event (console stream and webhooks; see "Results" below).
 
@@ -65,20 +66,30 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   only grows; a top-up raises how many points may be issued, no money moves.
 - PROGRAM_CAP_CHANGE: `{budgetCap}` is a positive whole number of points, different from the current
   cap, and not below what the program is already funded with (the sum above); otherwise 400. Owner-only
-  proposal; it needs an active program, and only one can wait for review at a time (409). The payload
-  records `expectedBudgetCap`. Approval rejects with 409 when the cap moved since then, or when top-ups
-  since the proposal funded the program past the new cap; otherwise it updates `programs.budget_cap`
-  in the same transaction. No worker and no chain call.
+  proposal; it needs an active program, and while one waits for review another is a 409. The payload
+  records `expectedBudgetCap`. An increase waits for a System Admin: approval rejects with 409 when the
+  cap moved since then, or when top-ups since the proposal funded the program past the new cap;
+  otherwise it updates `programs.budget_cap` in the same transaction. A decrease needs the Owner's
+  confirmation (below) and applies on submission through the same checks. No worker and no chain call.
+
+Owner confirmation (OCT-407): an `UPDATE_EARN_RATE` and a cap decrease carry `confirmation`, the
+organization's slug typed exactly, beside `payload`; without it they are a 400 and nothing is recorded.
+The request is inserted `APPROVED` with the reason "Applied without review: confirmed by the Owner"
+(no reviewer; the Owner is the actor of both audit rows, and no `organization.change_request.decided`
+event is sent, as for a top-up). `confirmation` is accepted only on these two request types (400
+otherwise) and is never stored. It guards against a slip, not a taken-over session, so a cap increase
+and an ownership transfer still wait for a System Admin.
 
 Every top-up and cap change runs under the organization row lock (`FOR UPDATE`) and re-checks the cap
 against the operations as they are at that moment, so a top-up and a cap decrease can never both
 pass on stale figures. An earn never changes the funded sum, so it takes no part.
 
 - UPDATE_EARN_RATE: `{earnBps}` is a whole number of basis points from 0 to 10000, different from the
-  current rate. Owner-only proposal (OCT-341). It needs an active program, and only
-  one can wait for review at a time (409). The payload records the program's `expectedPolicyVersion`
-  and `previousEarnBps`. Approval rejects with 409 when the policy moved since then, or while another
-  earn-rate change is still running or ended UNKNOWN. Approval queues one durable command; the worker
+  current rate. Owner-only proposal (OCT-341), confirmed by the Owner (below) and approved on
+  submission (OCT-407). It needs an active program. The payload records the program's
+  `expectedPolicyVersion` and `previousEarnBps`. It is a 409, with nothing recorded, while another
+  earn-rate change is still running or ended UNKNOWN, or while one proposed before OCT-407 still waits
+  for a System Admin (who can still decide it). It queues one durable command; the worker
   publishes and activates a new policy version (never a new `IssuerCap`) and updates the program row.
   An unknown chain outcome becomes UNKNOWN and is never retried. See `domain/programs/README.md`.
 - SUSPEND: `{}` changes ACTIVE to SUSPENDED.
