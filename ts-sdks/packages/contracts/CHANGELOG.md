@@ -13,6 +13,10 @@ Additive only: no type was removed or narrowed.
 - `LicenseExpiryNoticeEventData` gains `featuresLost` (the features the next license lacks, `[]` without
   one) and `nextPlanName`. A renewed license now still sends the 30, 7 and 1 days reminders when the next
   license drops a feature, never `GRACE` or `EXPIRED`.
+- `AssistantStreamEvent` gains `{ type: 'confirmation'; confirmation: McpConfirmation }` (OCT-422): a
+  change the dashboard assistant prepared, for the user to confirm or cancel. A consumer that switches
+  on `type` should ignore types it doesn't know.
+- `VoucherPlanPreviewRequest`, `VoucherPlanPreview` and their parts (OCT-420).
 
 ## 0.3.4
 

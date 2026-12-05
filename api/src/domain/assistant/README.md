@@ -62,7 +62,26 @@ The MCP server must be reachable from the internet, because the provider's serve
 `octap-mcp serve-http` behind a temporary tunnel and set `OCTAP_MCP_PUBLIC_URL` to the tunnel's
 origin, or point it at the deployed server (OCT-307).
 
+## Changes, confirmed by the user (OCT-422)
+
+The assistant's token has `mcp:write`, so the model can call the write tools (`create_voucher`, …).
+Each only **prepares** the change: Core stores the exact request for this user, organization and the
+assistant, for 5 minutes. The model never makes it: `confirm_change` is not among its tools, and the
+console guard refuses a confirmation sent with the assistant's token. The prompt tells it to ask the
+user to press Confirm, and never to say a change is made, even when told to skip asking.
+
+When a tool's output names a prepared change, the stream sends a `confirmation` event with Core's
+stored change (`McpConfirmation`: summary, method, path, body, expiry), not anything the model wrote.
+The chat shows it as a card:
+
+- **Confirm**: the console sends that exact request, signed in with Google as the user, with
+  `X-Assistant-Confirmation: <confirmationId>`. The guard uses the confirmation up (once, for exactly
+  that request, for the user it was prepared for); the route's own membership and persona checks run as
+  for any console change, and the audit log names the user. A second click gets the first answer back.
+- **Cancel**: `DELETE /v1/console/organizations/:organizationId/assistant/confirmations/:confirmationId`.
+- `GET` on the same path shows a pending change; both are for the user's Google sign-in only. After 5
+  minutes the change is gone (404, and Confirm answers 409): the user asks again.
+
 ## Not here yet
 
-Write actions (they will stream a confirmation event first), saved conversations, the chat panel
-(OCT-309), and audit-trail entries for tool calls (OCT-296).
+Audit-trail entries for the assistant's own tool calls (OCT-296).
