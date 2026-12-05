@@ -12,6 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
   CustomerSignInPhoneRequired,
+  CustomerSignInPhoneShare,
   CustomerSignInResult,
   SentPhoneCode,
   VerifyCustomerResponse,
@@ -58,10 +59,13 @@ interface PendingSignIn {
 }
 
 /**
- * A new customer past Google, waiting to verify a phone number (OCT-280). Nothing is enrolled yet. The
- * proof is kept rather than Google's token: it is useless without the merchant page's ephemeral key.
+ * A customer past Google, waiting on the phone step. Nothing is enrolled yet. `VERIFY` (or none, as
+ * before OCT-424): a new customer verifies a number (OCT-280). `SHARE`: a customer with a verified
+ * number joins this business and says whether to share it (OCT-424). The proof is kept rather than
+ * Google's token: it is useless without the merchant page's ephemeral key.
  */
 interface PendingPhone {
+  step?: 'VERIFY' | 'SHARE';
   organizationId: string;
   origin: string;
   endUserId: string;
@@ -162,13 +166,14 @@ export class IdentityService {
    * anything else is refused. A request is used once.
    *
    * A new customer (no number, no membership anywhere) gets `phoneRequired` instead (OCT-280): sign-in
-   * finishes on the same page with `sendSignInPhoneCode` and `verifySignInPhone`. An existing
-   * customer is never asked.
+   * finishes on the same page with `sendSignInPhoneCode` and `verifySignInPhone`. A customer with a
+   * verified number who joins this business for the first time gets `phoneShareRequired` (OCT-424),
+   * and finishes with `shareSignInPhone`. A member of this business is never asked.
    */
   async completeSignIn(
     requestId: unknown,
     credential: unknown,
-  ): Promise<CustomerSignInResult | CustomerSignInPhoneRequired> {
+  ): Promise<CustomerSignInResult | CustomerSignInPhoneRequired | CustomerSignInPhoneShare> {
     const raw = typeof requestId === 'string' && requestId ? await this.redis.getdel(this.key(requestId)) : null;
     if (!raw) throw signInExpired();
     const pending = JSON.parse(raw) as PendingSignIn;
@@ -192,14 +197,22 @@ export class IdentityService {
         }),
       );
 
+    // What is left of the request's 10 minutes, which the merchant page's popup waits for.
+    const left = () => {
+      const seconds = pending.expiresAt
+        ? Math.ceil((pending.expiresAt - Date.now()) / 1000)
+        : SIGN_IN_REQUEST_TTL_SECONDS;
+      if (seconds <= 0) throw signInExpired();
+      return seconds;
+    };
+
     if (!endUser.phoneNumber && !(await this.repo.hasMembership(endUser.id))) {
       if (endUser.status !== 'ACTIVE') throw customerNotActive();
       // Without codes a new customer could never finish: say so now, in words for the store.
       if (oneTimeCodeDelivery() === 'off') throw signUpUnavailable();
-      // What is left of the request's 10 minutes, which the merchant page's popup waits for.
-      const left = pending.expiresAt ? Math.ceil((pending.expiresAt - Date.now()) / 1000) : SIGN_IN_REQUEST_TTL_SECONDS;
-      if (left <= 0) throw signInExpired();
+      const ttl = left();
       const waiting: PendingPhone = {
+        step: 'VERIFY',
         organizationId: pending.organizationId,
         origin: pending.origin,
         endUserId: endUser.id,
@@ -209,8 +222,33 @@ export class IdentityService {
         maxEpoch: pending.maxEpoch,
         estimatedExpiration: pending.estimatedExpiration,
       };
-      await this.savePhoneStep(requestId as string, waiting, left);
+      await this.savePhoneStep(requestId as string, waiting, ttl);
       return { phoneRequired: true };
+    }
+
+    // Joining this business with a number verified for another one: asked once, here (OCT-424).
+    if (
+      endUser.phoneNumber &&
+      endUser.phoneVerifiedAt &&
+      !(await this.repo.findEnrollment(pending.organizationId, endUser.id))
+    ) {
+      if (endUser.status !== 'ACTIVE') throw customerNotActive();
+      const ttl = left();
+      await this.savePhoneStep(
+        requestId as string,
+        {
+          step: 'SHARE',
+          organizationId: pending.organizationId,
+          origin: pending.origin,
+          endUserId: endUser.id,
+          suiAddress,
+          proof: (await proofFor()) as unknown as ZkLoginProofInputs,
+          maxEpoch: pending.maxEpoch,
+          estimatedExpiration: pending.estimatedExpiration,
+        },
+        ttl,
+      );
+      return { phoneShareRequired: true, phoneNumberEnding: endUser.phoneNumber.slice(-4) };
     }
 
     const memberId = await this.enroll(pending.organizationId, endUser);
@@ -229,7 +267,7 @@ export class IdentityService {
     body: { phoneNumber?: unknown; consent?: unknown },
     ip?: string,
   ): Promise<SentPhoneCode> {
-    const { pending, ttl } = await this.phoneStep(requestId);
+    const { pending, ttl } = await this.phoneStep(requestId, 'VERIFY');
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     requireConsent(body.consent);
     const now = new Date();
@@ -247,7 +285,7 @@ export class IdentityService {
    * customer's, verified, and sign-in finishes as `completeSignIn` would have, joining the business.
    */
   async verifySignInPhone(requestId: unknown, code: unknown): Promise<CustomerSignInResult> {
-    const { pending } = await this.phoneStep(requestId);
+    const { pending } = await this.phoneStep(requestId, 'VERIFY');
     if (!pending.phoneNumber || !pending.consentAt)
       throw new BadRequestException('Ask for a code for your phone number first.');
     await this.requireSignInOrganization(pending.organizationId, pending.origin);
@@ -263,7 +301,25 @@ export class IdentityService {
 
     const endUser = await this.repo.findEndUserById(pending.endUserId);
     if (!endUser) throw signInExpired();
-    const memberId = await this.enroll(pending.organizationId, endUser);
+    // The customer agreed to share the number with this business when they asked for the code.
+    const memberId = await this.enroll(pending.organizationId, endUser, new Date(pending.consentAt));
+    return this.signedIn(pending, memberId);
+  }
+
+  /**
+   * `POST /v1/identity/sign-in/phone/share` (OCT-424): a customer with a verified number joins this
+   * business, sharing the number with it or not. No code: the number is already theirs. Not sharing
+   * still joins; the business then sees no number, and the customer isn't asked again.
+   */
+  async shareSignInPhone(requestId: unknown, share: unknown): Promise<CustomerSignInResult> {
+    if (typeof share !== 'boolean') throw new BadRequestException('share must be true or false');
+    const { pending } = await this.phoneStep(requestId, 'SHARE');
+    await this.requireSignInOrganization(pending.organizationId, pending.origin);
+    // Once only, even if two tabs got here.
+    if (!(await this.redis.getdel(this.phoneKey(requestId as string)))) throw signInExpired();
+    const endUser = await this.repo.findEndUserById(pending.endUserId);
+    if (!endUser) throw signInExpired();
+    const memberId = await this.enroll(pending.organizationId, endUser, share ? new Date() : undefined);
     return this.signedIn(pending, memberId);
   }
 
@@ -322,12 +378,20 @@ export class IdentityService {
     if (!organization.signInOrigins.includes(origin)) throw originNotAllowed();
   }
 
-  private async phoneStep(requestId: unknown): Promise<{ pending: PendingPhone; ttl: number }> {
+  private async phoneStep(
+    requestId: unknown,
+    step: 'VERIFY' | 'SHARE',
+  ): Promise<{ pending: PendingPhone; ttl: number }> {
     if (typeof requestId !== 'string' || !requestId) throw signInExpired();
     const key = this.phoneKey(requestId);
     const [raw, ttl] = await Promise.all([this.redis.get(key), this.redis.ttl(key)]);
     if (!raw || ttl <= 0) throw signInExpired();
-    return { pending: JSON.parse(raw) as PendingPhone, ttl };
+    const pending = JSON.parse(raw) as PendingPhone;
+    if ((pending.step ?? 'VERIFY') !== step)
+      throw new BadRequestException(
+        step === 'SHARE' ? 'Verify your phone number first.' : 'Your phone number is already verified.',
+      );
+    return { pending, ttl };
   }
 
   /** Within the 10 minutes the sign-in started with: a code asked for later doesn't extend them. */
@@ -338,14 +402,22 @@ export class IdentityService {
   /**
    * Enrolls the end user in one organization's loyalty program. Idempotent, including for concurrent
    * requests; refuses an organization or customer that is not ACTIVE, checking again under row locks.
+   * `phoneConsentAt`: the customer shares their number with this business (OCT-424).
    */
-  private async enroll(organizationId: string, endUser: { id: string; status: string }): Promise<string> {
+  private async enroll(
+    organizationId: string,
+    endUser: { id: string; status: string },
+    phoneConsentAt?: Date,
+  ): Promise<string> {
     if (endUser.status !== 'ACTIVE') throw customerNotActive();
     const existing = await this.repo.findEnrollment(organizationId, endUser.id);
-    if (existing) return existing.id;
+    if (existing) {
+      if (phoneConsentAt) await this.repo.sharePhone(organizationId, endUser.id, phoneConsentAt);
+      return existing.id;
+    }
     let created: Awaited<ReturnType<IdentityRepository['enroll']>>;
     try {
-      created = await this.repo.enroll({ organizationId, endUserId: endUser.id });
+      created = await this.repo.enroll({ organizationId, endUserId: endUser.id, phoneConsentAt });
     } catch (err: unknown) {
       if (err instanceof EnrollmentRefusedError) {
         throw err.reason === 'ORGANIZATION_NOT_ACTIVE' ? organizationNotActive() : customerNotActive();
@@ -353,6 +425,7 @@ export class IdentityService {
       throw err;
     }
     if (created) return created.id;
+    if (phoneConsentAt) await this.repo.sharePhone(organizationId, endUser.id, phoneConsentAt);
     const winner = await this.repo.findEnrollment(organizationId, endUser.id);
     return winner!.id;
   }

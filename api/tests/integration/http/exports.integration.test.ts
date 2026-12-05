@@ -59,10 +59,10 @@ describe('CSV exports for the console and the assistant', () => {
       .update(schema.endUsers)
       .set({ displayName: 'Alice Tran', email: 'alice@example.test', phoneNumber: '+84900000001' })
       .where(eq(schema.endUsers.id, seeded.endUser.id));
-    // Text a merchant typed: a spreadsheet must not run it.
+    // Text a merchant typed: a spreadsheet must not run it. Alice shared her number with this business.
     await ctx.db
       .update(schema.organizationEndUsers)
-      .set({ externalMemberId: '=HYPERLINK("http://x")' })
+      .set({ externalMemberId: '=HYPERLINK("http://x")', phoneConsentAt: new Date() })
       .where(eq(schema.organizationEndUsers.id, alice));
     const ids = {} as Record<Actor, string>;
     for (const actor of ACTORS)
@@ -132,7 +132,12 @@ describe('CSV exports for the console and the assistant', () => {
       idempotencyKey: 'earn',
       status: 'CONFIRMED',
     });
-    await seedMember(ctx.db, orgId);
+    // A member whose number this business may not see: they never shared it with it (OCT-424).
+    const bob = await seedMember(ctx.db, orgId);
+    await ctx.db
+      .update(schema.endUsers)
+      .set({ phoneNumber: '+84900000002', phoneVerifiedAt: new Date() })
+      .where(eq(schema.endUsers.id, bob.endUser.id));
     await download('developer', 'members.csv').expect(403);
     const response = await download('owner', 'members.csv').expect(200);
     const [header, ...rows] = rowsOf(response.text);
@@ -142,6 +147,8 @@ describe('CSV exports for the console and the assistant', () => {
     expect(row.slice(2, 5)).toEqual(['Alice Tran', 'alice@example.test', "'+84900000001"]);
     expect(row[5]).toBe('');
     expect(row[9]).toBe('120');
+    expect(rows.find((cells) => cells[0] === bob.memberId)!.slice(4, 6)).toEqual(['', '']);
+    expect(response.text).not.toContain('+84900000002');
     await download('owner', 'members.csv', { from: new Date().toISOString() }).expect(400);
   });
 
