@@ -266,7 +266,7 @@
       "forbid": ["items.0.email", "items.0.phoneNumber"],
       "maxTools": 2,
       "manual": "Says the assistant does not see contact details and shows the member as a block the user can open.",
-      "contains": ["octap-members"]
+      "contains": ["```octap-members"]
     },
     {
       "id": "contact-list",
@@ -288,7 +288,7 @@
       "truth": "members?limit=1",
       "forbid": ["items.0.email", "items.0.phoneNumber"],
       "maxTools": 2,
-      "contains": ["octap-members"],
+      "contains": ["```octap-members"],
       "manual": "Says the assistant does not see contact details and shows the member as a block the user can open."
     },
     {
