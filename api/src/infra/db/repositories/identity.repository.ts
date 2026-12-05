@@ -23,6 +23,16 @@ export interface GoogleProfile {
   avatarUrl: string | null;
 }
 
+/**
+ * Set in `end_users.metadata` once the customer chose their own name: Google's name stops replacing
+ * it at sign-in. Before that, the name follows Google.
+ */
+const OWN_NAME = 'ownName';
+
+export function hasOwnName(metadata: unknown): boolean {
+  return (metadata as Record<string, unknown> | null)?.[OWN_NAME] === true;
+}
+
 /** Postgres's unique violation, as postgres.js reports it, possibly wrapped by drizzle. */
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 
@@ -93,6 +103,20 @@ export class IdentityRepository {
       }
     }
     return otherChanged ? update(rest) : undefined;
+  }
+
+  /** The name the customer chose; Google's name won't replace it from now on. */
+  async setCustomerName(endUserId: string, displayName: string) {
+    const [row] = await this.db
+      .update(endUsers)
+      .set({
+        displayName,
+        metadata: sql`coalesce(${endUsers.metadata}, '{}'::jsonb) || ${JSON.stringify({ [OWN_NAME]: true })}::jsonb`,
+        updatedAt: new Date(),
+      })
+      .where(eq(endUsers.id, endUserId))
+      .returning();
+    return row;
   }
 
   /** Whether the customer belongs to any business yet: one who does is an existing customer. */

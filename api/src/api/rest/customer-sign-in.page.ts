@@ -8,72 +8,183 @@ const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u0
 /** The message type `@octap/browser-sdk` listens for. */
 export const SIGN_IN_MESSAGE = 'octap:sign-in';
 
+/** Manrope for text, JetBrains Mono for hosts. `display=swap` shows the fallback until they load. */
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Manrope:wght@400;500;600;700;800&display=swap">`;
+
+/** OctaP's colors, from octap-web's shared `octap-light` / `octap-dark` themes. */
 const STYLE = `
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
-  main { width: min(400px, calc(100vw - 32px)); padding: 28px; border: 1px solid #8884; border-radius: 12px; text-align: center; }
-  img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
-  h1 { font-size: 20px; margin: 12px 0; }
-  p { line-height: 1.5; margin: 0 0 16px; }
-  .muted { opacity: 0.75; font-size: 14px; }
-  #google { display: flex; justify-content: center; min-height: 44px; }
-  [role=alert] { color: #c62828; }
-  form { display: grid; gap: 10px; text-align: left; margin: 0 0 16px; }
-  form[hidden] { display: none; }
-  label { display: grid; gap: 4px; font-size: 14px; }
-  label.consent { display: flex; gap: 8px; align-items: flex-start; }
-  input[type=tel], input[inputmode=numeric] { font: inherit; padding: 10px 12px; border: 1px solid #8888; border-radius: 8px; background: Field; color: FieldText; }
-  input[inputmode=numeric] { letter-spacing: 0.3em; font-size: 20px; text-align: center; }
-  button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #8888; background: ButtonFace; color: ButtonText; cursor: pointer; }
-  button[type=submit] { background: #1a73e8; color: white; border-color: #1a73e8; }
-  button:disabled { opacity: 0.6; cursor: default; }
+  :root {
+    color-scheme: light dark;
+    --primary: #9f0261; --primary-soft: #fbe7f1;
+    --ground: #f9f8f6; --surface: #ffffff; --line: #e9e6e1; --chip: #f1efeb;
+    --ink: #1a1523; --muted: #5f5b66; --ok: #15803d; --error: #dc2626; --error-soft: #fef2f2;
+    --sans: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+    font-family: var(--sans);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --primary: #d6338a; --primary-soft: #d6338a24;
+      --ground: #1a1722; --surface: #221e2b; --line: #363042; --chip: #2f2a3a;
+      --ink: #edeaf2; --muted: #a59fb0; --ok: #52d684; --error: #f27474; --error-soft: #f274741a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; }
+  .mark { flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--primary); display: grid; place-items: center; }
+  .mark svg { width: 19px; height: 19px; }
+  .origin {
+    display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--surface); font: 500 12px var(--mono); color: var(--muted);
+  }
+  .origin:has(#host:empty) { display: none; }
+  .origin svg { width: 12px; height: 12px; }
+  main { flex: 1; display: grid; place-items: center; padding: 0 16px 32px; }
+  .card { width: min(448px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .card-body { padding: 32px 28px 28px; text-align: center; }
+  .pair { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 28px; }
+  .pair > img, .pair > span:not(.link) { flex: none; width: 64px; height: 64px; border-radius: 14px; }
+  .org-logo { object-fit: cover; border: 1px solid var(--line); }
+  .org-tile { display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
+  .org-tile svg { width: 28px; height: 28px; }
+  .octap-tile { display: grid; place-items: center; background: var(--primary); }
+  .octap-tile svg { width: 42px; height: 42px; }
+  .link { display: grid; place-items: center; color: var(--muted); }
+  .link svg { width: 22px; height: 22px; }
+  h1 { font: 800 26px/1.2 var(--sans); letter-spacing: -0.02em; margin: 0 0 12px; overflow-wrap: anywhere; }
+  p { margin: 0; }
+  .lead { color: var(--muted); font-size: 14px; line-height: 1.65; }
+  .lead strong, .step strong { font: 500 12px var(--mono); color: var(--ink); background: var(--chip); padding: 2px 6px; border-radius: 4px; }
+  #google { display: flex; justify-content: center; min-height: 40px; margin-top: 24px; }
+  #status { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; margin-top: 24px; color: var(--muted); font-size: 14px; }
+  [hidden] { display: none !important; }
+  .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--primary-soft); border-top-color: var(--primary); animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+  .step { display: grid; gap: 16px; margin-top: 8px; text-align: left; }
+  .step > p { color: var(--muted); font-size: 14px; line-height: 1.65; text-align: center; }
+  .field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+  .field input {
+    font: 500 15px var(--sans); color: var(--ink); background: var(--surface); padding: 11px 12px;
+    border: 1px solid var(--line); border-radius: 8px; outline: none;
+  }
+  .field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+  .field input[inputmode=numeric] { font: 500 22px var(--mono); letter-spacing: 0.4em; text-align: center; padding-left: calc(12px + 0.4em); }
+  .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .consent input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); }
+  .step button { font: 600 14px var(--sans); border-radius: 8px; cursor: pointer; }
+  .step button[type=submit] { height: 44px; border: 0; background: var(--primary); color: #fff; }
+  .step button:disabled { opacity: 0.55; cursor: default; }
+  /* The phone steps hold more, so the header shrinks to keep the popup (480x640) free of scrolling. */
+  .compact .card-body { padding-top: 24px; }
+  .compact .pair { margin-bottom: 20px; }
+  .compact .pair > img, .compact .pair > span:not(.link) { width: 48px; height: 48px; border-radius: 12px; }
+  .compact .octap-tile svg { width: 32px; height: 32px; }
+  .compact .org-tile svg { width: 22px; height: 22px; }
+  .compact h1 { font-size: 22px; }
+  .compact .step { gap: 14px; }
+  .compact #error { margin-top: 12px; }
+  /* The notes are about Google sign-in, which is done by then. */
+  .compact .notes { display: none; }
+  .actions { display: flex; justify-content: center; gap: 4px; }
+  .actions button { padding: 6px 10px; border: 0; background: none; color: var(--muted); font-weight: 500; font-size: 13px; }
+  .actions button:not(:disabled):hover { color: var(--primary); }
+  #error { margin-top: 16px; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; color: var(--error); background: var(--error-soft); }
+  #error:empty { display: none; }
+  .notes { list-style: none; margin: 0; padding: 20px 28px 22px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+  .notes li { display: flex; gap: 10px; align-items: flex-start; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  .notes svg { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+  .notes .ok { color: var(--ok); }
+  .error-tile { width: 64px; height: 64px; border-radius: 14px; display: grid; place-items: center; background: var(--error-soft); color: var(--error); margin: 0 auto 28px; }
+  .error-tile svg { width: 28px; height: 28px; }
 `;
 
+const icon = (paths: string, className = '') =>
+  `<svg${className ? ` class="${className}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+
+/** OctaP's octopus, in white on the brand tile. */
+const MARK = `<svg viewBox="0 0 512 512" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M150 300C128 200 140 56 256 56s128 144 106 244"/>
+<path d="M150 300c-8 52-58 66-82 40-18-20-4-48 20-40"/>
+<path d="M362 300c8 52 58 66 82 40 18-20 4-48-20-40"/>
+<path d="M212 318c-6 84 40 150 170 162"/><path d="M300 318c0 64 40 86 120 76"/>
+<circle cx="212" cy="212" r="10" fill="#fff"/><circle cx="300" cy="212" r="10" fill="#fff"/></svg>`;
+
+const LOCK = icon('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>');
+const TAG = icon(
+  '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+);
+const SHIELD = icon(
+  '<path d="M20 13c0 5-3.5 7.5-7.7 9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  'ok',
+);
+const EYE_OFF = icon(
+  '<path d="M10.7 5.1A10.7 10.7 0 0 1 22 12a10.8 10.8 0 0 1-1.4 2.2M14.1 14.2a3 3 0 0 1-4.2-4.2M17.5 17.5A10.8 10.8 0 0 1 2 12a10.8 10.8 0 0 1 4.4-5.4M2 2l20 20"/>',
+);
+const ALERT = icon('<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>');
+const LINK = icon('<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><path d="M8 12h8"/>');
+
+/** The top bar shows the page's own host, as the address bar would, so a customer can check where they are. */
 const shell = (body: string, script = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in with OctaP</title>
-<style>${STYLE}</style>${script ? '<script src="https://accounts.google.com/gsi/client" async></script>' : ''}</head>
-<body><main>${body}</main>${script}</body></html>`;
+${FONTS}<style>${STYLE}</style>${script ? '<script src="https://accounts.google.com/gsi/client" async></script>' : ''}</head>
+<body><header><div class="brand"><span class="mark">${MARK}</span>OctaP Core API | Auth</div>
+<div class="origin">${LOCK}<span id="host"></span></div></header>
+<main><div class="card">${body}</div></main>
+<script>document.getElementById('host').textContent = location.host;</script>${script}</body></html>`;
 
 /** A request that cannot start, such as a page the organization did not allow. Nothing is posted back. */
 export function renderSignInError(message: string) {
-  return shell(`<h1>Cannot sign in</h1><p role="alert">${escapeHtml(message)}</p>
-<p class="muted">Close this window and try again from the store.</p>`);
+  return shell(`<div class="card-body"><div class="error-tile">${ALERT}</div><h1>Cannot sign in</h1>
+<p class="lead" role="alert">${escapeHtml(message)}</p></div>
+<ul class="notes"><li>${ALERT}<span>Close this window and try again from the store.</span></li></ul>`);
 }
 
 /**
  * Google sign-in for one organization (OCT-394), opened by `@octap/browser-sdk` in a popup. The
  * credential goes to Core only; the result is posted to the opener, and only if the opener's origin
  * is the one the organization allowed (`postMessage`'s target origin), then the window closes.
+ * A customer without a phone number shared with this organization verifies or shares one first (OCT-280, OCT-424).
  */
 export function renderSignInPage(view: SignInPageView) {
+  const name = escapeHtml(view.organizationName);
   const logo = view.organizationLogoUrl
-    ? `<img src="${escapeHtml(view.organizationLogoUrl)}" alt="" referrerpolicy="no-referrer">`
-    : '';
+    ? `<img src="${escapeHtml(view.organizationLogoUrl)}" class="org-logo" alt="" referrerpolicy="no-referrer">`
+    : `<span class="org-tile">${TAG}</span>`;
   return shell(
-    `${logo}<h1>Sign in to ${escapeHtml(view.organizationName)}</h1>
-<p>Sign in to collect and use your points at <strong>${escapeHtml(new URL(view.origin).host)}</strong>.
+    `<div class="card-body"><div class="pair">${logo}<span class="link">${LINK}</span><span class="octap-tile">${MARK}</span></div>
+<h1>Sign in to ${name}</h1>
+<p id="intro" class="lead">Sign in to collect and use your points at <strong>${escapeHtml(new URL(view.origin).host)}</strong>.
 Signing in the first time joins its loyalty program.</p>
 <div id="google"></div>
-<form id="phone" hidden novalidate>
-  <p>One more step: your phone number. ${escapeHtml(view.organizationName)} uses it to recognize you, and it's verified with a code by SMS.</p>
-  <label>Phone number<input id="phone-number" type="tel" autocomplete="tel" placeholder="0912 345 678" required></label>
-  <label class="consent"><input id="consent" type="checkbox" required><span>I agree to share my phone number with ${escapeHtml(view.organizationName)}.</span></label>
+<div id="status" role="status" hidden><span class="spinner" aria-hidden="true"></span>Finishing sign-in...</div>
+<form id="phone" class="step" hidden novalidate>
+  <p>One more step: your name and phone number. We'll verify the number with a code by SMS.</p>
+  <label class="field">Your name<input id="display-name" type="text" autocomplete="name" maxlength="80" required></label>
+  <label class="field">Phone number<input id="phone-number" type="tel" autocomplete="tel" placeholder="0912 345 678" required></label>
+  <label class="consent"><input id="consent" type="checkbox" required><span>I agree to share the above information with ${name}.</span></label>
   <button type="submit">Send code</button>
 </form>
-<form id="share" hidden novalidate>
-  <p>One more step: your phone number <strong id="share-ending"></strong> is verified with OctaP. You choose whether ${escapeHtml(view.organizationName)} gets it.</p>
-  <label class="consent"><input id="share-consent" type="checkbox"><span>I agree to share my phone number with ${escapeHtml(view.organizationName)}.</span></label>
+<form id="share" class="step" hidden novalidate>
+  <p>One more step: your phone number <strong id="share-ending"></strong> is verified with OctaP. You choose whether ${name} gets it.</p>
+  <label class="consent"><input id="share-consent" type="checkbox"><span>I agree to share the above information with ${name}.</span></label>
   <button type="submit">Continue</button>
 </form>
-<form id="code" hidden novalidate>
+<form id="code" class="step" hidden novalidate>
   <p id="code-sent"></p>
-  <label>Code<input id="code-value" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required></label>
+  <label class="field">Code<input id="code-value" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required></label>
   <button type="submit">Verify</button>
-  <button id="resend" type="button" disabled>Send a new code</button>
-  <button id="change" type="button">Use another number</button>
+  <div class="actions"><button id="resend" type="button" disabled>Send a new code</button><button id="change" type="button">Use another number</button></div>
 </form>
-<p id="error" role="alert"></p>
-<p class="muted">Secured by OctaP. The store never sees your Google sign-in.</p>`,
+<p id="error" role="alert"></p></div>
+<ul class="notes">
+<li>${SHIELD}<span>One Google account, no store password. Your OctaP membership syncs automatically.</span></li>
+<li>${EYE_OFF}<span>Secured by OctaP. The store never sees your Google sign-in.</span></li>
+</ul>`,
     `<script id="config" type="application/json">${scriptJson({
       requestId: view.requestId,
       googleClientId: view.googleClientId,
@@ -84,15 +195,24 @@ Signing in the first time joins its loyalty program.</p>
 <script>
 (() => {
   const config = JSON.parse(document.getElementById('config').textContent);
-  const error = document.getElementById('error');
+  const $ = (id) => document.getElementById(id);
+  const error = $('error');
+  // One step shows at a time: the Google button, the wait after it, or a phone form.
+  const step = (shown) => {
+    for (const id of ['google', 'status', 'phone', 'share', 'code']) $(id).hidden = id !== shown;
+    const form = shown === 'phone' || shown === 'share' || shown === 'code';
+    $('intro').hidden = form;
+    document.body.classList.toggle('compact', form);
+  };
   const reply = (message) => {
     if (window.opener) window.opener.postMessage({ type: config.type, ...message }, config.origin);
   };
   if (!window.opener) {
+    step(null);
+    $('intro').hidden = false;
     error.textContent = 'Open this page from the store\\'s sign-in button.';
     return;
   }
-  const $ = (id) => document.getElementById(id);
   const post = async (path, body) => {
     const response = await fetch(path, {
       method: 'POST',
@@ -108,6 +228,7 @@ Signing in the first time joins its loyalty program.</p>
     throw new Error(message);
   };
   const finish = (data) => {
+    step('status');
     reply({ result: data });
     window.close();
   };
@@ -132,13 +253,13 @@ Signing in the first time joins its loyalty program.</p>
     busy(form, true);
     try {
       const { response, data } = await post('/v1/identity/sign-in/phone', {
+        displayName: $('display-name').value,
         phoneNumber: $('phone-number').value,
         consent: $('consent').checked,
       });
       if (response.status === 404) fail(response, data);
       if (!response.ok) { error.textContent = data.message || 'The code could not be sent. Try again.'; return; }
-      form.hidden = true;
-      $('code').hidden = false;
+      step('code');
       $('code-sent').textContent = 'Enter the 6-digit code sent to ' + data.phoneNumber + '.';
       $('code-value').value = '';
       $('code-value').focus();
@@ -152,14 +273,12 @@ Signing in the first time joins its loyalty program.</p>
     sendCode().catch((cause) => { error.textContent = cause.message; });
   });
   $('resend').addEventListener('click', () => {
-    $('code').hidden = true;
-    $('phone').hidden = false;
+    step('phone');
     sendCode().catch((cause) => { error.textContent = cause.message; });
   });
   $('change').addEventListener('click', () => {
     error.textContent = '';
-    $('code').hidden = true;
-    $('phone').hidden = false;
+    step('phone');
     $('phone-number').focus();
   });
   $('code').addEventListener('submit', (event) => {
@@ -188,18 +307,19 @@ Signing in the first time joins its loyalty program.</p>
   });
   const complete = async (credential) => {
     error.textContent = '';
+    step('status');
     const { response, data } = await post('/v1/identity/sign-in/complete', { credential });
     if (!response.ok) fail(response, data);
     if (data.phoneRequired) {
-      $('google').hidden = true;
-      $('phone').hidden = false;
-      $('phone-number').focus();
+      // Google's name, which the customer keeps or changes.
+      $('display-name').value = data.displayName || '';
+      step('phone');
+      ($('display-name').value ? $('phone-number') : $('display-name')).focus();
       return;
     }
     if (data.phoneShareRequired) {
-      $('google').hidden = true;
       $('share-ending').textContent = 'ending in ' + data.phoneNumberEnding;
-      $('share').hidden = false;
+      step('share');
       return;
     }
     finish(data);
@@ -210,9 +330,12 @@ Signing in the first time joins its loyalty program.</p>
       client_id: config.googleClientId,
       nonce: config.nonce,
       auto_select: false,
-      callback: ({ credential }) => { complete(credential).catch((cause) => { error.textContent = cause.message; }); },
+      callback: ({ credential }) => { complete(credential).catch((cause) => { step('google'); error.textContent = cause.message; }); },
     });
-    google.accounts.id.renderButton(document.getElementById('google'), { theme: 'outline', size: 'large', text: 'signin_with' });
+    // Google caps its button at 400px; fill the card up to that.
+    const button = $('google');
+    const width = Math.min(400, Math.max(200, button.clientWidth));
+    google.accounts.id.renderButton(button, { theme: 'outline', size: 'large', shape: 'rectangular', text: 'signin_with', width });
   };
   start();
 })();

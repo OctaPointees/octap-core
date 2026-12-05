@@ -25,10 +25,13 @@ sponsored on-chain transaction boundary redemption will sign.
 - **Phone number (OCT-280).** `completeSignIn()` binds the end user and keeps Google's email, name and
   picture on them (an email another customer has is left out). A customer with no number and no
   membership anywhere is new: instead of enrolling, it builds the proof, keeps it in Redis under the
-  same request for what is left of the 10 minutes, and answers `{ phoneRequired: true }`. The page
-  then asks for a Vietnamese mobile number and the customer's consent to share it (`sendSignInPhoneCode`,
-  a `PHONE_VERIFY` code from `domain/otp`) and the code (`verifySignInPhone`): only a right code sets
-  the number, `phone_verified_at` and `phone_consent_at`, enrolls and returns the result, once. A
+  same request for what is left of the 10 minutes, and answers `{ phoneRequired: true, displayName }`
+  with Google's name. The page then asks for the customer's name (filled with Google's), a Vietnamese
+  mobile number and the customer's consent to share it (`sendSignInPhoneCode`, a `PHONE_VERIFY` code
+  from `domain/otp`) and the code (`verifySignInPhone`): only a right code sets the number,
+  `phone_verified_at` and `phone_consent_at`, enrolls and returns the result, once. A name other than
+  Google's is saved then too, with `metadata.ownName`: from then on Google's name no longer replaces
+  it at sign-in. A
   number another customer has gets a code like any other and is refused (409) only after the right
   code, so the sign-in page never tells whose number belongs to an OctaP customer. Where codes are
   off (`OTP_DELIVERY`/`OTP_CODE_KEY` unset), a new customer is told at once that new accounts can't

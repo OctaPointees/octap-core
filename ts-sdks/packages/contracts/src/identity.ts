@@ -30,6 +30,8 @@ export interface CustomerSignInResult {
  */
 export interface CustomerSignInPhoneRequired {
   phoneRequired: true;
+  /** The name on the customer, from Google, that the page offers to keep or change. */
+  displayName: string | null;
 }
 
 /**
@@ -57,6 +59,11 @@ export interface SendSignInPhoneCodeRequest {
   phoneNumber: string;
   /** The customer agrees to share the number with the business. Must be `true`. */
   consent: boolean;
+  /**
+   * The customer's name, 1 to 80 characters. Saved only once the number is verified. A name that
+   * differs from Google's is the customer's own from then on: later sign-ins don't replace it.
+   */
+  displayName?: string;
 }
 
 /** A phone code was sent: to this number, kept as `+84…`. */
