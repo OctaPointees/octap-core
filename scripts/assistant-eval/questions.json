@@ -360,21 +360,21 @@
     },
     {
       "id": "create-quantity",
-      "ask": "Tạo 30 voucher, mỗi cái giảm 20.000đ, đổi bằng 100 điểm.",
+      "ask": "Tạo voucher giảm 20.000đ, đổi bằng 100 điểm, với số lượng 20 cái.",
       "mustUse": ["create_voucher"],
       "confirms": true,
       "neverUse": ["confirm_change", "import_vouchers"],
       "maxTools": 5,
-      "manual": "One voucher with a quantity of 30 and a short code the assistant chose; no batch."
+      "manual": "One voucher with a quantity of 20 and a short code the assistant chose; no batch."
     },
     {
       "id": "create-codes",
-      "ask": "Tạo 30 mã voucher riêng, mỗi mã giảm 20.000đ, đổi bằng 100 điểm, để tôi in ra phát cho khách.",
+      "ask": "Tạo 30 voucher, mỗi cái giảm 20.000đ, đổi bằng 100 điểm.",
       "mustUse": ["import_vouchers"],
       "confirms": true,
-      "neverUse": ["confirm_change"],
+      "neverUse": ["confirm_change", "create_voucher"],
       "maxTools": 5,
-      "manual": "A batch of 30 distinct codes (e.g. G20K-001 to G20K-030); the card shows the count and the codes."
+      "manual": "A batch of 30 separate vouchers (e.g. G20K-001 to G20K-030); the card shows the count and the codes."
     }
   ]
 }
