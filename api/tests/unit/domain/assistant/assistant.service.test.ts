@@ -325,6 +325,8 @@ describe('AssistantService (OCT-308)', () => {
     expect(system).toContain('find it with');
     expect(system).toContain('list_vouchers (query: the code); a voucher code is not a member.');
     expect(system).toContain('whether a change is done or live, read it again');
+    expect(system).toContain('without asking for separate codes means one voucher with a totalSupply of 30');
+    expect(system).toContain('Without a code from the user, choose a short one');
     expect(system).toContain('tools show them as [hidden]');
     expect(system).toContain('show that member in a fenced code block');
     expect(system).toContain('```octap-members, never an HTML-like tag');
