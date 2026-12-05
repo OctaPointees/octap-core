@@ -12,8 +12,8 @@ Các tool trong `@octap/mcp` chỉ đọc, trừ khi người dùng đã đăng 
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 31 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
-| **Business Owner** | Toàn bộ 31 tool của Developer + 6 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `get_audit_log`, `list_mcp_tool_calls`) | Toàn bộ 5 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 37 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
+| **Business Owner** | Toàn bộ 37 tool của Developer + 6 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `get_audit_log`, `list_mcp_tool_calls`) | Toàn bộ 5 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core luôn kiểm tra lại organization, quy tắc ghi và persona trên mỗi HTTP request.
 
@@ -66,8 +66,10 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 
 | Tool | Persona | Đầu vào | Dữ liệu trả về |
 | --- | --- | --- | --- |
-| `find_member` | Developer, Owner | `query` (tên/email/SĐT), `posId`, `status`, `limit` (1–50), `cursor` | Danh sách thành viên phân trang (`items`, `nextCursor`) và `memberId` để gọi các tool khác |
+| `find_member` | Developer, Owner | `query` (tên/email/SĐT), `posId`, `status`, `levelId` (lấy từ `get_membership`), `limit` (1–50), `cursor` | Danh sách thành viên phân trang (`items`, `nextCursor`), kèm hạng thành viên của từng người, và `memberId` để gọi các tool khác |
 | `get_member` | Developer, Owner | `memberId` (UUID), tùy chọn lấy kèm giao dịch & voucher | Hồ sơ thành viên, trạng thái, số dư điểm và tùy chọn giao dịch/voucher (ẩn mã serial) |
+| `get_membership` | Developer, Owner | Không | Các hạng thành viên: chế độ (`OFF`, `OCTAP`, `OWN_CODE`), quy tắc và đơn vị của nó (điểm, tiền theo đơn vị tiền tệ của tổ chức, số lần mua), cách khách bị hạ hạng, và mỗi hạng với mức cần đạt, điểm thưởng thêm và số khách đang giữ |
+| `get_member_level` | Developer, Owner | `memberIds` (1–20 UUID), `includeHistory` (chỉ với một thành viên) | Hạng của từng thành viên và còn cách hạng kế tiếp bao xa, ai gần nhất đứng đầu; với một thành viên, kèm các lần đổi hạng gần nhất (ai đổi và lý do, không bao giờ có user id) |
 
 ### Voucher & batch
 
@@ -100,6 +102,7 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `get_program_analytics` | Developer, Owner | Điểm phát, tiêu và đảo; thành viên hoạt động/đã đăng ký; voucher được nhận, dùng và hết hạn; xu hướng theo ngày |
 | `top_members` | Developer, Owner | Thành viên có nhiều điểm được phát hoặc đã tiêu, nhiều giao dịch, hoặc số dư cao nhất |
 | `list_member_segment` | Developer, Owner | Thành viên có điểm nhưng chưa từng tiêu, không hoạt động, và mới tham gia, kèm tổng số |
+| `preview_voucher_plan` | Developer, Owner | Kiểm tra một kế hoạch voucher mà không tạo gì: mọi quy tắc Core sẽ từ chối, chi phí tối đa so với ngân sách (nếu có), số thành viên trong một nhóm đã đủ điểm để đổi, và số voucher thường được dùng, theo lịch sử của tổ chức |
 | `search_request_logs`, `get_request_log` | Developer, Owner | Các lời gọi API theo thời gian, trạng thái hoặc route, và một lời gọi theo request id |
 | `get_api_errors` | Developer, Owner | Các lời gọi lỗi, nhóm theo route, mã trạng thái và lỗi |
 | `get_api_usage` | Developer, Owner | Số request, tỉ lệ lỗi và độ trễ theo nhóm, route và API key |

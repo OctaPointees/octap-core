@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Needs `@octap/sdk` 0.7.0 or later. Local (stdio) setups need no change.
 
 ### Added
 
@@ -13,10 +15,11 @@
   organization's history. Read-only, for Owners and Business Developers; needs a Core with
   `POST .../analytics/voucher-plan`.
 - `get_membership` and `get_member_level` (OCT-425): the organization's membership levels (mode, rule and
-  its unit, with the organization's currency for a money rule, how customers move down, each level's target, extra points and customers), and 1 to 20 members'
-  levels with how far each is from the next one, plus one member's level history. Read-only, for Owners and
-  Business Developers, through the console client only. `find_member` takes a `levelId` and every member
-  result (`find_member`, `get_member`, `get_members`) carries the member's level.
+  its unit, with the organization's currency for a money rule, how customers move down, each level's
+  target, extra points and customers), and 1 to 20 members' levels with how far each is from the next one,
+  plus one member's level history. Read-only, for Owners and Business Developers, through the console
+  client only. `find_member` takes a `levelId` and every member result (`find_member`, `get_member`,
+  `get_members`) carries the member's level.
 
 ### Changed
 
@@ -26,14 +29,13 @@
   (`CreateServerOptions.confirmedBy: 'user'`); other hosts keep `confirm_change`.
 - `serve-http` shows every `email` and `phoneNumber` as `[hidden]` to the dashboard assistant's tokens
   (client `octap-dashboard-assistant`), which send tool results to a third-party model, and any email
-  address inside another string too, such as an audit actor label that falls back to a user's email. `hideContacts`
-  is the projection it uses. Other hosts see contacts as before.
+  address inside another string too, such as an audit actor label that falls back to a user's email.
+  `hideContacts` is the projection it uses. Other hosts see contacts as before.
 
 ### Fixed
 
 - `import_vouchers`, `activate_voucher_batch` and `activate_campaign_vouchers` keep their summary within the
   1,000 characters Core takes: a long list ends in "and N more". A 100-voucher import was refused before.
-
 
 ## 0.3.0
 

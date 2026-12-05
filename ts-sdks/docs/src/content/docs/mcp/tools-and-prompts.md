@@ -12,8 +12,8 @@ Tools in `@octap/mcp` are read-only, unless a signed-in user allows changes ([wr
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 31 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
-| **Business Owner** | All 31 Developer tools + 6 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `get_audit_log`, `list_mcp_tool_calls`) | All 5 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 37 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
+| **Business Owner** | All 37 Developer tools + 6 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `get_audit_log`, `list_mcp_tool_calls`) | All 5 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core re-checks the organization, the write rules, and the persona on every HTTP request.
 
@@ -66,8 +66,10 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 
 | Tool | Persona | Inputs | What it returns |
 | --- | --- | --- | --- |
-| `find_member` | Developer, Owner | `query` (name/email/phone), `posId`, `status`, `limit` (1–50), `cursor` | Paged member profiles (`items`, `nextCursor`) and member UUIDs for other member tools |
+| `find_member` | Developer, Owner | `query` (name/email/phone), `posId`, `status`, `levelId` (from `get_membership`), `limit` (1–50), `cursor` | Paged member profiles (`items`, `nextCursor`), each with its membership level, and member UUIDs for other member tools |
 | `get_member` | Developer, Owner | `memberId` (UUID), optional flags to include recent transactions and vouchers | Member profile, status, points balance, and optional transactions/vouchers (serial codes omitted) |
+| `get_membership` | Developer, Owner | None | Membership levels: mode (`OFF`, `OCTAP`, `OWN_CODE`), the rule and its unit (points, money in the organization's currency, purchases), how customers move down, and each level's target, extra points and customers now |
+| `get_member_level` | Developer, Owner | `memberIds` (1–20 UUIDs), `includeHistory` (one member only) | Each member's level and how far they are from the next one, closest first; with one member, their latest level changes (who and why, never a user id) |
 
 ### Vouchers & batches
 
@@ -100,6 +102,7 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `get_program_analytics` | Developer, Owner | Points earned, redeemed and reversed; active vs enrolled members; voucher claims, redemptions and expiries; daily trend |
 | `top_members` | Developer, Owner | Members with the most points earned or redeemed, transactions, or balance |
 | `list_member_segment` | Developer, Owner | Members who hold points and never redeemed, inactive members, and new members, with a total |
+| `preview_voucher_plan` | Developer, Owner | Checks a voucher plan without creating anything: every rule Core would refuse it for, the most it can cost against an optional budget, how many members of a group can already pay its points, and how many vouchers get used, from the organization's history |
 | `search_request_logs`, `get_request_log` | Developer, Owner | API calls by time, status or route, and one call by its request id |
 | `get_api_errors` | Developer, Owner | Failing calls grouped by route, status and error |
 | `get_api_usage` | Developer, Owner | Requests, error rate and latency per category, route and API key |
