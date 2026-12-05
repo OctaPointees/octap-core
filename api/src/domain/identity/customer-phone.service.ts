@@ -24,6 +24,10 @@ export class CustomerPhoneService {
     private readonly codes: OneTimeCodesService,
   ) {}
 
+  /**
+   * A code to the new number. A number another customer has gets one too, and is refused only after
+   * the right code (`confirm`), so this never tells whose number belongs to an OctaP customer.
+   */
   async send(
     body: { customerToken?: unknown; phoneNumber?: unknown; consent?: unknown },
     ip?: string,
@@ -32,7 +36,6 @@ export class CustomerPhoneService {
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     requireConsent(body.consent);
     if (phoneNumber === endUser.phoneNumber) throw new BadRequestException('This is already your phone number.');
-    if (await this.repo.phoneTakenByOther(endUser.id, phoneNumber)) throw phoneTaken();
     const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: endUser.id, ip });
     return {
       phoneNumber,

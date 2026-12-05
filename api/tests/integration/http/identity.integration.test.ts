@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { and, desc, eq } from 'drizzle-orm';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
@@ -106,6 +107,13 @@ const sendPhone = (requestId: string, phoneNumber: string = PHONE, consent: unkn
   ctx.http().post('/v1/identity/sign-in/phone').send({ requestId, phoneNumber, consent });
 const verifyPhone = (requestId: string, code: string) =>
   ctx.http().post('/v1/identity/sign-in/phone/verify').send({ requestId, code });
+
+/** The resend wait is Redis's; dropping it stands in for 60 seconds passing. */
+async function waitResend() {
+  const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+  const keys = await redis.keys('otp:cooldown:*');
+  if (keys.length) await redis.del(...keys);
+}
 
 /** The code mock delivery kept for the last message to this number. */
 async function lastCode(phoneNumber = PHONE) {
@@ -351,15 +359,45 @@ describe('the phone step of a new customer (OCT-280)', () => {
     await sendPhone('made-up').expect(404);
   });
 
-  it("refuses another customer's number, without sending it a code", async () => {
+  it("refuses another customer's number only after its right code, so the page tells no one whose it is", async () => {
     await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: PHONE, phoneVerifiedAt: new Date() });
     const requestId = await start();
     await complete(requestId).expect(200);
 
-    expect((await sendPhone(requestId, '0912345678').expect(409)).body.message).toMatch(/another account/);
-    expect(await ctx.db.select().from(schema.testMessages)).toEqual([]);
-    // Another number works.
+    // Sent like any number: a wrong code reads the same as for a free one.
+    await sendPhone(requestId, '0912345678').expect(200);
+    const code = (await lastCode())!;
+    await verifyPhone(requestId, code === '000000' ? '111111' : '000000').expect(400);
+    await waitResend();
+    await sendPhone(requestId, '0912345678').expect(200);
+    expect((await verifyPhone(requestId, (await lastCode())!).expect(409)).body.message).toMatch(/another account/);
+    // The step stays: another number works.
+    await waitResend();
     await sendPhone(requestId, '0987 654 321').expect(200);
+    await verifyPhone(requestId, (await lastCode('+84987654321'))!).expect(200);
+  });
+
+  it('tells a new customer at once, in plain words, when codes are off here', async () => {
+    delete process.env.OTP_DELIVERY;
+    try {
+      const refused = await complete(await start()).expect(503);
+      expect(refused.body.message).toBe("New accounts can't be created here right now. Please try again later.");
+      expect(await ctx.db.select().from(schema.organizationEndUsers)).toEqual([]);
+    } finally {
+      process.env.OTP_DELIVERY = 'mock';
+    }
+  });
+
+  it('gives the phone step only what is left of the 10 minutes', async () => {
+    const requestId = await start();
+    const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+    const requestKey = `customer-sign-in:${createHash('sha256').update(requestId).digest('hex')}`;
+    const pending = JSON.parse((await redis.get(requestKey))!);
+    await redis.set(requestKey, JSON.stringify({ ...pending, expiresAt: Date.now() + 120_000 }), 'EX', 120);
+    await complete(requestId).expect(200);
+    const ttl = await redis.ttl(`customer-sign-in:phone:${createHash('sha256').update(requestId).digest('hex')}`);
+    expect(ttl).toBeGreaterThan(100);
+    expect(ttl).toBeLessThanOrEqual(120);
   });
 
   it('waits 60 seconds between codes, and the newest code is the one that works', async () => {
@@ -405,6 +443,10 @@ describe('the phone step of a new customer (OCT-280)', () => {
     await signIn();
     const mine = await ctx.db.select().from(endUsers).where(eq(endUsers.suiAddress, '0xzklogin'));
     expect(mine[0]).toMatchObject({ email: null, displayName: 'Sam Shopper' });
+    // Nothing else changed: the next sign-in writes nothing.
+    await signIn();
+    const again = await ctx.db.select().from(endUsers).where(eq(endUsers.suiAddress, '0xzklogin'));
+    expect(again[0].updatedAt).toEqual(mine[0].updatedAt);
   });
 });
 
@@ -433,7 +475,11 @@ describe('a signed-in customer changes their number (OCT-280)', () => {
     const { customerToken } = await signIn();
     await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: NEW });
 
-    await send({ customerToken, phoneNumber: NEW, consent: true }).expect(409);
+    // A code goes out like for any number; the number is refused only after the right code.
+    await send({ customerToken, phoneNumber: NEW, consent: true }).expect(200);
+    expect(
+      (await confirm({ customerToken, phoneNumber: NEW, code: (await lastCode(NEW))! }).expect(409)).body.message,
+    ).toMatch(/another account/);
     await send({ customerToken, phoneNumber: PHONE, consent: true }).expect(400);
     await send({ customerToken, phoneNumber: '0911 111 111', consent: false }).expect(400);
     await send({ customerToken: `${customerToken}x`, phoneNumber: '0911 111 111', consent: true }).expect(401);

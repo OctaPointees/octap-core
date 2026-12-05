@@ -48,9 +48,10 @@ export class IdentityRepository {
   /**
    * Keeps Google's email, name and picture on the customer, when they changed. An email another
    * customer already has is left out (it should not happen: one Google account gives one address),
-   * so a sign-in never fails over it.
+   * so a sign-in never fails over it. Then nothing is written unless `otherChanged` (the name or
+   * picture changed): `undefined`, the customer as they were.
    */
-  async updateGoogleProfile(endUserId: string, profile: GoogleProfile) {
+  async updateGoogleProfile(endUserId: string, profile: GoogleProfile, { otherChanged = true } = {}) {
     const update = async (values: Partial<GoogleProfile>) => {
       const [row] = await this.db
         .update(endUsers)
@@ -73,7 +74,7 @@ export class IdentityRepository {
         }
       }
     }
-    return update(rest);
+    return otherChanged ? update(rest) : undefined;
   }
 
   /** Whether the customer belongs to any business yet: one who does is an existing customer. */

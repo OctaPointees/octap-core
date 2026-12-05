@@ -29,7 +29,11 @@ sponsored on-chain transaction boundary redemption will sign.
   then asks for a Vietnamese mobile number and the customer's consent to share it (`sendSignInPhoneCode`,
   a `PHONE_VERIFY` code from `domain/otp`) and the code (`verifySignInPhone`): only a right code sets
   the number, `phone_verified_at` and `phone_consent_at`, enrolls and returns the result, once. A
-  number another customer has is refused (409) before a code is sent and again when set. Customers
+  number another customer has gets a code like any other and is refused (409) only after the right
+  code, so the sign-in page never tells whose number belongs to an OctaP customer. Where codes are
+  off (`OTP_DELIVERY`/`OTP_CODE_KEY` unset), a new customer is told at once that new accounts can't
+  be created here (503), before the proof is made; a local Core needs `OTP_DELIVERY=mock` for
+  anyone new to sign in. Customers
   who joined before this have a membership, so they are never asked. `customer-phone.service.ts`
   lets a signed-in customer add or change their number later with their customer token
   (`POST /v1/identity/phone/send`, `…/confirm`, called by `@octap/browser-sdk`); the new number

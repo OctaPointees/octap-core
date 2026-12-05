@@ -21,7 +21,7 @@ import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { EnrollmentRefusedError, IdentityRepository } from '#infra/db/repositories/identity.repository.js';
 import { EnokiClient, EnokiTokenRejectedError } from '#infra/clients/enoki/enoki.client.js';
 import { GoogleIdentityClient, type VerifiedGoogleCustomer } from '#infra/clients/google/google-identity.client.js';
-import { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
+import { OneTimeCodesService, oneTimeCodeDelivery } from '#domain/otp/one-time-codes.service.js';
 import { readCustomerToken, signCustomerToken } from './customer-token.js';
 import { canonicalOrigin } from './sign-in-origins.js';
 import { customerPhoneNumber, phoneTaken, phoneTarget, requireConsent, wrongCode } from './customer-phone.js';
@@ -33,6 +33,9 @@ const originNotAllowed = () =>
     'This website is not allowed to sign customers in to this organization. Its Owner or Developer adds it under sign-in origins in the console.',
   );
 const signInExpired = () => new NotFoundException('This sign-in expired. Close this window and sign in again.');
+/** Codes are off here (OCT-280): a new customer can't verify a phone number, so can't sign up yet. */
+const signUpUnavailable = () =>
+  new ServiceUnavailableException("New accounts can't be created here right now. Please try again later.");
 const invalidToken = () => new UnauthorizedException('The sign-in token is invalid or has expired; sign in again');
 
 /** How long a started sign-in waits for Google, and the longest a customer token lasts. */
@@ -50,6 +53,8 @@ interface PendingSignIn {
   randomness: string;
   maxEpoch: number;
   estimatedExpiration: number;
+  /** When the request stops working (epoch ms): the phone step gets only what is left of it. */
+  expiresAt?: number;
 }
 
 /**
@@ -137,6 +142,7 @@ export class IdentityService {
       randomness: nonce.randomness,
       maxEpoch: nonce.maxEpoch,
       estimatedExpiration: nonce.estimatedExpiration,
+      expiresAt: Date.now() + SIGN_IN_REQUEST_TTL_SECONDS * 1000,
     };
     const requestId = randomBytes(32).toString('base64url');
     await this.redis.set(this.key(requestId), JSON.stringify(pending), 'EX', SIGN_IN_REQUEST_TTL_SECONDS);
@@ -188,6 +194,11 @@ export class IdentityService {
 
     if (!endUser.phoneNumber && !(await this.repo.hasMembership(endUser.id))) {
       if (endUser.status !== 'ACTIVE') throw customerNotActive();
+      // Without codes a new customer could never finish: say so now, in words for the store.
+      if (oneTimeCodeDelivery() === 'off') throw signUpUnavailable();
+      // What is left of the request's 10 minutes, which the merchant page's popup waits for.
+      const left = pending.expiresAt ? Math.ceil((pending.expiresAt - Date.now()) / 1000) : SIGN_IN_REQUEST_TTL_SECONDS;
+      if (left <= 0) throw signInExpired();
       const waiting: PendingPhone = {
         organizationId: pending.organizationId,
         origin: pending.origin,
@@ -198,7 +209,7 @@ export class IdentityService {
         maxEpoch: pending.maxEpoch,
         estimatedExpiration: pending.estimatedExpiration,
       };
-      await this.savePhoneStep(requestId as string, waiting, SIGN_IN_REQUEST_TTL_SECONDS);
+      await this.savePhoneStep(requestId as string, waiting, left);
       return { phoneRequired: true };
     }
 
@@ -209,8 +220,9 @@ export class IdentityService {
 
   /**
    * `POST /v1/identity/sign-in/phone` (OCT-280): sends a code to the number a new customer typed,
-   * once they agree to share it. Another number later replaces it; a number another customer has is
-   * refused before any code is sent.
+   * once they agree to share it. Another number later replaces it. A number another customer has
+   * gets a code too, and is refused only after the right code: before that, saying so would tell
+   * anyone at the sign-in page whose number belongs to an OctaP customer.
    */
   async sendSignInPhoneCode(
     requestId: unknown,
@@ -220,7 +232,6 @@ export class IdentityService {
     const { pending, ttl } = await this.phoneStep(requestId);
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     requireConsent(body.consent);
-    if (await this.repo.phoneTakenByOther(pending.endUserId, phoneNumber)) throw phoneTaken();
     const now = new Date();
     const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: pending.endUserId, ip }, now);
     await this.savePhoneStep(requestId as string, { ...pending, phoneNumber, consentAt: now.toISOString() }, ttl);
@@ -357,16 +368,22 @@ export class IdentityService {
       (await this.repo.createEndUser({ suiAddress })) ??
       (await this.repo.findEndUserBySuiAddress(suiAddress))!;
     const profile = { email: google.email, displayName: google.fullName, avatarUrl: google.avatarUrl };
-    const changed =
-      (profile.email !== null && profile.email !== endUser.email) ||
+    const emailChanged = profile.email !== null && profile.email !== endUser.email;
+    const otherChanged =
       (profile.displayName !== null && profile.displayName !== endUser.displayName) ||
       profile.avatarUrl !== endUser.avatarUrl;
-    if (!changed) return { endUser, suiAddress };
-    const updated = await this.repo.updateGoogleProfile(endUser.id, {
-      email: profile.email ?? endUser.email,
-      displayName: profile.displayName ?? endUser.displayName,
-      avatarUrl: profile.avatarUrl,
-    });
+    if (!emailChanged && !otherChanged) return { endUser, suiAddress };
+    // An email another customer has is never stored, so it differs at every sign-in: then the name
+    // and picture are written only when they changed.
+    const updated = await this.repo.updateGoogleProfile(
+      endUser.id,
+      {
+        email: profile.email ?? endUser.email,
+        displayName: profile.displayName ?? endUser.displayName,
+        avatarUrl: profile.avatarUrl,
+      },
+      { otherChanged },
+    );
     return { endUser: updated ?? endUser, suiAddress };
   }
 
