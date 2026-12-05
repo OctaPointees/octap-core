@@ -917,7 +917,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleAssistantController_confirmation_Response": {
-    "description": "A prepared change. The host shows `summary`, and only once the user agrees sends `method path` with\nexactly `body` and the header `X-Mcp-Confirmation: <confirmationId>`. The id works once, for that\nrequest only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
+    "description": "A prepared change. It is shown with `summary`, and only once the user agrees, `method path` is sent with\nexactly `body` and the confirmation header: `X-Mcp-Confirmation: <confirmationId>` from the MCP host that\nprepared it, or `X-Assistant-Confirmation: <confirmationId>` from the console, signed in with Google, when\nthe user pressed Confirm on a change the dashboard assistant prepared (OCT-422). The id works once, for that\nrequest and user only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
     "type": "object",
     "properties": {
       "confirmationId": {
@@ -2671,7 +2671,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleMcpConfirmationsController_prepare_Response": {
-    "description": "A prepared change. The host shows `summary`, and only once the user agrees sends `method path` with\nexactly `body` and the header `X-Mcp-Confirmation: <confirmationId>`. The id works once, for that\nrequest only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
+    "description": "A prepared change. It is shown with `summary`, and only once the user agrees, `method path` is sent with\nexactly `body` and the confirmation header: `X-Mcp-Confirmation: <confirmationId>` from the MCP host that\nprepared it, or `X-Assistant-Confirmation: <confirmationId>` from the console, signed in with Google, when\nthe user pressed Confirm on a change the dashboard assistant prepared (OCT-422). The id works once, for that\nrequest and user only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
     "type": "object",
     "properties": {
       "confirmationId": {
@@ -2709,7 +2709,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleMcpConfirmationsController_read_Response": {
-    "description": "A prepared change. The host shows `summary`, and only once the user agrees sends `method path` with\nexactly `body` and the header `X-Mcp-Confirmation: <confirmationId>`. The id works once, for that\nrequest only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
+    "description": "A prepared change. It is shown with `summary`, and only once the user agrees, `method path` is sent with\nexactly `body` and the confirmation header: `X-Mcp-Confirmation: <confirmationId>` from the MCP host that\nprepared it, or `X-Assistant-Confirmation: <confirmationId>` from the console, signed in with Google, when\nthe user pressed Confirm on a change the dashboard assistant prepared (OCT-422). The id works once, for that\nrequest and user only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
     "type": "object",
     "properties": {
       "confirmationId": {
