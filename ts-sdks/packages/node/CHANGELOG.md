@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.6.0
+## 0.5.1
 
-Needs `@octap/contracts` 0.3.4 or later.
+Types only: the requests sent are unchanged. Needs `@octap/contracts` 0.3.4 or later.
 
 ### Added
 

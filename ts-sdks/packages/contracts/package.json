@@ -1,6 +1,6 @@
 {
   "name": "@octap/contracts",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Typed request/response contracts for the Octap Core REST API.",
   "license": "MIT",
   "repository": {

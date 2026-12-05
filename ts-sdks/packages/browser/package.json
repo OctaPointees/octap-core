@@ -1,6 +1,6 @@
 {
   "name": "@octap/browser-sdk",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Firebase-style customer sign-in and transaction signing for OctaP loyalty programs.",
   "license": "MIT",
   "type": "module",
