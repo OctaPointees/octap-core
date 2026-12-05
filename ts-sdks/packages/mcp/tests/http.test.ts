@@ -9,6 +9,10 @@ const CORE = 'https://core.test';
 const PUBLIC = 'http://localhost:4100';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const MEMBER = '22222222-2222-4222-8222-222222222222';
+const SILVER = '66666666-6666-4666-8666-666666666661';
+const GOLD = '66666666-6666-4666-8666-666666666662';
+const PLATINUM = '66666666-6666-4666-8666-666666666663';
+const STRANGER = '77777777-7777-4777-8777-777777777777';
 const GOOD = 'octap_mcp_good';
 const DEVELOPER = 'octap_mcp_developer';
 const OTHER_AUDIENCE = 'octap_mcp_other_audience';
@@ -55,9 +59,11 @@ const DEVELOPER_TOOLS = [
   'get_export',
   'get_member',
   'get_member_balance',
+  'get_member_level',
   'get_member_segments',
   'get_member_summary',
   'get_members',
+  'get_membership',
   'get_organization',
   'get_program',
   'get_program_analytics',
@@ -372,6 +378,85 @@ function fakeCore() {
           token: 'invite-token-must-never-reach-the-model',
         },
       ]);
+    // Membership levels (OCT-425).
+    if (url === `${org}/membership`)
+      return Response.json({
+        mode: 'OCTAP',
+        rule: 'POINTS_EARNED',
+        downgrade: 'NEVER',
+        levels: [
+          { id: GOLD, name: 'Gold', target: 20000, multiplierBps: 15000, customers: 11 },
+          { id: PLATINUM, name: 'Platinum', target: 50000, multiplierBps: 20000, customers: 9 },
+        ],
+      });
+    if (url === `${org}/members?levelId=${GOLD}&limit=20`)
+      return Response.json({
+        items: [
+          {
+            id: MEMBER,
+            displayName: 'Lan Nguyen',
+            email: 'lan@example.test',
+            phoneNumber: '+84900000001',
+            status: 'ACTIVE',
+            externalMemberId: 'POS-77',
+            joinedAt: '2026-10-01T00:00:00.000Z',
+            level: {
+              id: GOLD,
+              name: 'Gold',
+              source: 'MANUAL',
+              reachedAt: '2026-12-01T00:00:00.000Z',
+              multiplierBps: 15000,
+            },
+          },
+        ],
+        nextCursor: null,
+      });
+    if (url === `${org}/members/${MEMBER}/level`)
+      return Response.json({
+        mode: 'OCTAP',
+        level: {
+          id: GOLD,
+          name: 'Gold',
+          source: 'MANUAL',
+          reachedAt: '2026-12-01T00:00:00.000Z',
+          multiplierBps: 15000,
+        },
+        progress: {
+          rule: 'POINTS_EARNED',
+          total: 17170,
+          countedSince: null,
+          next: { id: PLATINUM, name: 'Platinum', target: 50000, remaining: 32830, multiplierBps: 20000 },
+          nextDownCheckAt: null,
+        },
+      });
+    if (url === `${org}/members/${MEMBER}/level/history?limit=10`)
+      return Response.json({
+        items: [
+          {
+            id: 'chg-2',
+            from: { id: SILVER, name: 'Silver' },
+            to: { id: GOLD, name: 'Gold' },
+            cause: 'SET_BY_OWNER',
+            actorType: 'USER',
+            actorId: 'user-1',
+            reason: 'Loyal customer since the store opened',
+            rule: null,
+            createdAt: '2026-12-05T17:29:00.000Z',
+          },
+          {
+            id: 'chg-1',
+            from: null,
+            to: { id: SILVER, name: 'Silver' },
+            cause: 'MOVED_UP',
+            actorType: 'SYSTEM',
+            actorId: null,
+            reason: null,
+            rule: { rule: 'POINTS_EARNED', total: 8000, target: 5000, countedSince: null },
+            createdAt: '2026-11-18T03:12:00.000Z',
+          },
+        ],
+        nextCursor: null,
+      });
     return Response.json({ message: 'not found' }, { status: 404 });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -612,6 +697,7 @@ describe('read tools on existing console routes (OCT-294)', () => {
           status: 'ACTIVE',
           posId: 'POS-77',
           joinedAt: '2026-10-01T00:00:00.000Z',
+          level: null,
         },
       ],
       nextCursor: 'next-page',
@@ -835,5 +921,226 @@ describe('changes from the dashboard assistant (OCT-422)', () => {
     expect(assistant).toContain('makes it by pressing Confirm');
     expect(assistant).not.toContain('confirm_change');
     expect(await instructions(HOST_WRITE)).toContain('call confirm_change only after they clearly agree');
+  });
+});
+
+describe('membership levels (OCT-425)', () => {
+  const call = async (token: string, name: string, args: Record<string, unknown> = {}) => {
+    const client = await connect(await handler(), token);
+    try {
+      const outcome = await client.callTool({ name, arguments: args });
+      expect(outcome.isError).toBeFalsy();
+      const content = outcome.content as Array<{ type: string; text: string }>;
+      return { text: JSON.stringify(outcome), value: JSON.parse(content[0]!.text) };
+    } finally {
+      await client.close();
+    }
+  };
+
+  it('reads the levels, with their unit, extra points and customers, for both personas', async () => {
+    fakeCore();
+    for (const token of [GOOD, DEVELOPER]) {
+      const { value } = await call(token, 'get_membership');
+      expect(value).toEqual({
+        mode: 'OCTAP',
+        rule: 'POINTS_EARNED',
+        unit: 'points',
+        currency: null,
+        moveDown: 'NEVER',
+        levels: [
+          { levelId: GOLD, name: 'Gold', target: 20000, extraPoints: 1.5, customers: 11 },
+          { levelId: PLATINUM, name: 'Platinum', target: 50000, extraPoints: 2, customers: 9 },
+        ],
+        note: null,
+      });
+    }
+  });
+
+  it("reads a money rule in the organization's own currency, never as VND by default", async () => {
+    fakeCore();
+    const coreFetch = globalThis.fetch;
+    const org = `${CORE}/v1/console/organizations/${ORG}`;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === `${org}/membership`)
+        return Response.json({
+          mode: 'OCTAP',
+          rule: 'MONEY_SPENT',
+          downgrade: 'YEARLY',
+          levels: [{ id: GOLD, name: 'Gold', target: 50000, multiplierBps: 10000, customers: 2 }],
+        });
+      if (url === org)
+        return Response.json({ id: ORG, name: 'Coffee', slug: 'coffee', currency: 'USD', persona: 'BUSINESS_OWNER' });
+      return coreFetch(input, init);
+    });
+    const { value } = await call(GOOD, 'get_membership');
+    expect(value).toMatchObject({ rule: 'MONEY_SPENT', unit: 'money', currency: 'USD', levels: [{ target: 50000 }] });
+  });
+
+  it("lists a level's members with their level, and says how far each is from the next one", async () => {
+    const { calls } = fakeCore();
+    const found = await call(GOOD, 'find_member', { levelId: GOLD });
+    expect(calls.some((c) => c.url.endsWith(`/members?levelId=${GOLD}&limit=20`))).toBe(true);
+    expect(found.value.members[0].level).toEqual({ levelId: GOLD, name: 'Gold', setBy: 'HAND', extraPoints: 1.5 });
+
+    const { value } = await call(GOOD, 'get_member_level', { memberIds: [STRANGER, MEMBER] });
+    expect(value.members).toEqual([
+      {
+        memberId: MEMBER,
+        level: { levelId: GOLD, name: 'Gold', setBy: 'HAND', extraPoints: 1.5 },
+        progress: {
+          rule: 'POINTS_EARNED',
+          unit: 'points',
+          counted: 17170,
+          countedSince: null,
+          nextLevel: { name: 'Platinum', target: 50000, remaining: 32830, extraPoints: 2 },
+          mayMoveDownAt: null,
+        },
+        history: null,
+        error: null,
+      },
+      // One member that can't be read doesn't hide the others; with no next level it comes last.
+      { memberId: STRANGER, level: null, progress: null, history: null, error: 'Not found in this organization' },
+    ]);
+  });
+
+  it("gives one member's level history, with who and why but never a user's id", async () => {
+    fakeCore();
+    const { value, text } = await call(GOOD, 'get_member_level', { memberIds: [MEMBER], includeHistory: true });
+    expect(value.members[0].history).toEqual([
+      {
+        from: 'Silver',
+        to: 'Gold',
+        cause: 'SET_BY_OWNER',
+        by: 'a person',
+        reason: 'Loyal customer since the store opened',
+        counted: null,
+        at: '2026-12-05T17:29:00.000Z',
+      },
+      {
+        from: null,
+        to: 'Silver',
+        cause: 'MOVED_UP',
+        by: 'OctaP',
+        reason: null,
+        counted: 8000,
+        at: '2026-11-18T03:12:00.000Z',
+      },
+    ]);
+    expect(text).not.toContain('user-1');
+  });
+
+  it("keeps the assistant's view of a level's members free of contacts", async () => {
+    fakeCore();
+    const found = await call(ASSISTANT, 'find_member', { levelId: GOLD });
+    expect(found.value.members[0]).toEqual(
+      expect.objectContaining({
+        email: '[hidden]',
+        phoneNumber: '[hidden]',
+        level: expect.objectContaining({ name: 'Gold' }),
+      }),
+    );
+    expect(found.text).not.toMatch(/@example\.test|\+84900000001/);
+  });
+
+  /** The fake Core, with some console reads answered differently for one test. */
+  const overriding = (answers: Record<string, () => Response>) => {
+    fakeCore();
+    const coreFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const answer = answers[url.replace(`${CORE}/v1/console/organizations/${ORG}`, '')];
+      return answer ? answer() : coreFetch(input, init);
+    });
+  };
+  const levels = (mode: string, rule: string | null) => () =>
+    Response.json({
+      mode,
+      rule,
+      downgrade: 'NEVER',
+      levels: [
+        { id: SILVER, name: 'Silver', target: rule === 'MANUAL' ? null : 5, multiplierBps: 10000, customers: 3 },
+      ],
+    });
+
+  it('says when levels are off or set by the merchant, and reads every rule in its unit', async () => {
+    overriding({ '/membership': levels('OFF', null) });
+    expect((await call(GOOD, 'get_membership')).value).toMatchObject({
+      mode: 'OFF',
+      rule: null,
+      unit: null,
+      currency: null,
+      note: expect.stringContaining('Levels are off'),
+    });
+    overriding({ '/membership': levels('OWN_CODE', 'MANUAL') });
+    expect((await call(GOOD, 'get_membership')).value).toMatchObject({
+      unit: null,
+      levels: [{ target: null }],
+      note: expect.stringContaining("The merchant's server sets each level"),
+    });
+    overriding({ '/membership': levels('OCTAP', 'PURCHASE_COUNT') });
+    expect((await call(GOOD, 'get_membership')).value).toMatchObject({ unit: 'purchases', currency: null, note: null });
+  });
+
+  it('reads a member at the highest level, one with no progress, and who set each level', async () => {
+    const level = (source: string) => ({
+      id: PLATINUM,
+      name: 'Platinum',
+      source,
+      reachedAt: null,
+      multiplierBps: 20000,
+    });
+    overriding({
+      [`/members/${MEMBER}/level`]: () =>
+        Response.json({
+          mode: 'OCTAP',
+          level: level('AUTOMATIC'),
+          progress: {
+            rule: 'MONEY_SPENT',
+            total: 900,
+            countedSince: '2026-01-01T00:00:00.000Z',
+            next: null,
+            nextDownCheckAt: '2027-01-01T00:00:00.000Z',
+          },
+        }),
+      [`/members/${STRANGER}/level`]: () =>
+        Response.json({ mode: 'OWN_CODE', level: level('OWN_CODE'), progress: null }),
+    });
+    const { value } = await call(GOOD, 'get_member_level', { memberIds: [MEMBER, STRANGER], includeHistory: true });
+    expect(value.members).toEqual([
+      {
+        memberId: MEMBER,
+        level: { levelId: PLATINUM, name: 'Platinum', setBy: 'RULE', extraPoints: 2 },
+        progress: {
+          rule: 'MONEY_SPENT',
+          unit: 'money',
+          counted: 900,
+          countedSince: '2026-01-01T00:00:00.000Z',
+          nextLevel: null,
+          mayMoveDownAt: '2027-01-01T00:00:00.000Z',
+        },
+        // History is read for a single member only.
+        history: null,
+        error: null,
+      },
+      {
+        memberId: STRANGER,
+        level: { levelId: PLATINUM, name: 'Platinum', setBy: 'YOUR_SERVER', extraPoints: 2 },
+        progress: null,
+        history: null,
+        error: null,
+      },
+    ]);
+  });
+
+  it("fails the call on a Core error that isn't a missing member", async () => {
+    overriding({ [`/members/${MEMBER}/level`]: () => Response.json({ message: 'Core is down' }, { status: 503 }) });
+    const client = await connect(await handler(), GOOD);
+    try {
+      const outcome = await client.callTool({ name: 'get_member_level', arguments: { memberIds: [MEMBER] } });
+      expect(outcome.isError).toBe(true);
+    } finally {
+      await client.close();
+    }
   });
 });

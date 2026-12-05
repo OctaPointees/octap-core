@@ -18,6 +18,7 @@ import { isSandboxDigest, SandboxCreditsService } from '#domain/sandbox/sandbox-
 import { SandboxSupported } from '#infra/auth/sandbox.decorator.js';
 import { LedgerEvidenceService } from '#domain/credits/ledger-evidence.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
+import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import { Scopes } from '#infra/auth/scopes.decorator.js';
 import { Tenant } from '#infra/auth/tenant.decorator.js';
@@ -60,6 +61,7 @@ export class CreditsController {
     if (!body.organizationEndUserId || !body.purchaseAmount || !body.idempotencyKey) {
       throw new BadRequestException('organizationEndUserId, purchaseAmount, and idempotencyKey are required');
     }
+    memberIdOf(body.organizationEndUserId, 'organizationEndUserId');
     if (tenant.environment === 'SANDBOX') return this.sandbox.earn(tenant, body);
     return this.earnService.executeEarn(tenant.organizationId, body);
   }
@@ -79,6 +81,7 @@ export class CreditsController {
     if (!body.organizationEndUserId || !body.pointsAmount || !body.idempotencyKey) {
       throw new BadRequestException('organizationEndUserId, pointsAmount, and idempotencyKey are required');
     }
+    memberIdOf(body.organizationEndUserId, 'organizationEndUserId');
     if (tenant.environment === 'SANDBOX') return this.sandbox.reserve(tenant, body);
     return this.posRedemptionService.reserve(tenant.organizationId, body);
   }
@@ -103,7 +106,7 @@ export class CreditsController {
   @Scopes('write')
   async reverseTransaction(
     @Tenant() tenant: TenantContext,
-    @Param('transactionId') transactionId: string,
+    @Param('transactionId', ParseUUIDPipe) transactionId: string,
     @Body() body: ReverseTransactionBodyDto,
   ): Promise<ReverseTransactionResponse> {
     if (!body.idempotencyKey || !body.reason) {
@@ -149,7 +152,7 @@ export class CreditsController {
   @Scopes('read')
   async getBalance(
     @Tenant() tenant: TenantContext,
-    @Param('memberId') memberId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
     @Query('programId') programId?: string,
   ): Promise<CreditBalanceSnapshot> {
     if (tenant.environment === 'SANDBOX') return this.sandbox.balance(tenant.organizationId, memberId);
@@ -160,7 +163,7 @@ export class CreditsController {
   @Scopes('read')
   async getTransactions(
     @Tenant() tenant: TenantContext,
-    @Param('memberId') memberId: string,
+    @Param('memberId', ParseUUIDPipe) memberId: string,
     @Query('limit') limit?: string,
     @Query('cursor') cursor?: string,
     @Query('from') from?: string,
@@ -170,4 +173,13 @@ export class CreditsController {
       return this.sandbox.listTransactions(tenant.organizationId, memberId, { limit, cursor, from, to });
     return this.creditsService.listTransactions(tenant.organizationId, memberId, { limit, cursor, from, to });
   }
+}
+
+/**
+ * A member id sent in a body, checked before it reaches the database: a value that isn't a UUID is the
+ * caller's mistake (400), never a server error (OCT-425). Route params use `ParseUUIDPipe` the same way.
+ */
+function memberIdOf(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) throw new BadRequestException(`${field} must be a UUID`);
+  return value;
 }

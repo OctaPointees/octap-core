@@ -62,6 +62,9 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'list_member_segment',
   // Checks a voucher plan without creating it (OCT-420): Core opens it to both personas.
   'preview_voucher_plan',
+  // Membership levels (OCT-425): Core opens their reads to both personas.
+  'get_membership',
+  'get_member_level',
 ];
 
 export const OWNER_TOOLS: readonly ToolName[] = [

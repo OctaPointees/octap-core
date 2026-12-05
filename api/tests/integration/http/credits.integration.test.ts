@@ -231,6 +231,29 @@ describe('earn -> chain confirmation -> balance -> reverse', () => {
       .expect(404);
   });
 
+  it('answers 400, never 500, for a member or transaction id that is not a UUID (OCT-425)', async () => {
+    const bad = 'not-a-member';
+    for (const path of [`/v1/credits/members/${bad}/balance`, `/v1/credits/members/${bad}/transactions`]) {
+      const res = await ctx.http().get(path).set(auth).expect(400);
+      expect(res.body.message).toMatch(/uuid/i);
+    }
+    await ctx
+      .http()
+      .post(`/v1/credits/transactions/${bad}/reverse`)
+      .set(auth)
+      .send({ idempotencyKey: 'k', reason: 'r' })
+      .expect(400);
+    for (const [path, body] of [
+      ['/v1/credits/earn', { organizationEndUserId: bad, purchaseAmount: 1000, idempotencyKey: 'earn-bad' }],
+      ['/v1/credits/redeem/reserve', { organizationEndUserId: bad, pointsAmount: 10, idempotencyKey: 'reserve-bad' }],
+    ] as const) {
+      const res = await ctx.http().post(path).set(auth).send(body).expect(400);
+      expect(res.body.message).toBe('organizationEndUserId must be a UUID');
+    }
+    // A well-formed id that isn't this organization's member is still a 404.
+    await ctx.http().get('/v1/credits/members/00000000-0000-4000-8000-000000000000/balance').set(auth).expect(404);
+  });
+
   it('an organization without a provisioned program gets 422 on earn and POS reserve, and nothing is held', async () => {
     const bare = await seedOrganization(ctx.db);
     const { memberId: bareMember } = await seedMember(ctx.db, bare.id);

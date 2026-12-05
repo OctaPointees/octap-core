@@ -160,13 +160,15 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | --- | --- |
 | `get_connection` | Which organization and persona the session is connected as, and when the sign-in expires |
 | `get_organization` | Display and legal name, type, status, and whether vouchers need an Owner's approval |
-| `find_member` | Members by name, email or phone (`query`), POS id (`posId`) or status, paged |
+| `find_member` | Members by name, email or phone (`query`), POS id (`posId`), status or membership level (`levelId`), paged; each with their level |
 | `get_member` | One member's profile and balance, optionally with recent transactions and vouchers held |
 | `list_vouchers` | The reward catalog, filtered by status (e.g. `PENDING_APPROVAL`) or words in the title or code, with supply left |
 | `get_voucher` | One voucher in full, with its latest approval request and rejection reason |
 | `list_voucher_batches`, `get_voucher_batch` | Imported batches with their status counts, and one batch's vouchers |
 | `list_campaigns`, `get_campaign` | Campaigns (time-boxed promotions) with their window, earn boost, whether the boost is live and whether they are over, and one campaign's vouchers |
 | `get_program` | The loyalty program: earn rate, how long points last, and whether the on-chain rules match |
+| `get_membership` | Membership levels (OCT-425): who runs them (off, OctaP by a rule, the merchant's server), the rule and its unit (points, money in the organization's currency and its smallest unit, purchases), how customers move down, and each level's target, extra points and customers now |
+| `get_member_level` | 1 to 20 members' level and how far each is from the next one, closest first; with one member, their latest level changes (from, to, why, by a person, an API key or OctaP, never a user id) |
 | `get_budget` | Points budget left, share used, low-budget warning, lowest shard, recent top-ups |
 | `list_api_keys` | API keys with name, prefix, scopes, status, created and last used |
 | `get_refund_policy`, `get_refund_policy_history` | The current voucher refund policy, and earlier versions |
@@ -244,7 +246,7 @@ an elicitation round trip.
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| Business Developer | `get_connection`, `get_organization`, `find_member`, `get_member`, `get_members`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries` | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `program_summary`, `weekly_report` |
+| Business Developer | `get_connection`, `get_organization`, `find_member`, `get_member`, `get_members`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_membership`, `get_member_level`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries` | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `program_summary`, `weekly_report` |
 | Business Owner | every Developer tool, plus `get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations` | every Developer prompt, plus `review_pending_vouchers`, `check_budget`, `review_console_access`, `win_back_members` |
 
 The map lives in [`src/personas.ts`](https://github.com/OctaPointees/octap-core/blob/dev/ts-sdks/packages/mcp/src/personas.ts). It decides what each persona sees, not what it may read: Core
