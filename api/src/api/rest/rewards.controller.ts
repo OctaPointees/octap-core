@@ -25,6 +25,7 @@ import type {
   UpdateVoucherBodyDto,
   ClaimVoucherBodyDto,
   GrantVoucherBodyDto,
+  ReissueVoucherBodyDto,
   PrepareVoucherUseBodyDto,
   FinalizeVoucherUseBodyDto,
 } from '../dto/rewards.dto.js';
@@ -130,6 +131,23 @@ export class RewardsController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<ClaimVoucherResponse> {
     return this.rewardsService.getClaim(tenant.organizationId, id);
+  }
+
+  /**
+   * Gives a customer a used voucher's benefit back as a new voucher (OCT-263), such as for a booking
+   * cancelled in time. `:id` is the used voucher. The used one stays used.
+   */
+  @Post('claims/:id/reissue')
+  @Scopes('write')
+  async reissueVoucher(
+    @Tenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: ReissueVoucherBodyDto,
+  ): Promise<ClaimVoucherResponse> {
+    if (!body?.idempotencyKey || !body.reason) {
+      throw new BadRequestException('idempotencyKey and reason are required');
+    }
+    return this.rewardsService.reissueVoucher(tenant.organizationId, id, body);
   }
 
   /** Gives a customer a voucher without spending their points. */

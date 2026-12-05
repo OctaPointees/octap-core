@@ -17,6 +17,7 @@ import type {
   FinalizePosRedemptionRequest,
   FinalizePosRedemptionResponse,
   GrantVoucherRequest,
+  ReissueVoucherRequest,
   PrepareVoucherUseRequest,
   PrepareVoucherUseResponse,
   PrepareVoucherUsesRequest,
@@ -609,6 +610,27 @@ export class OctaPointClient {
   ): Promise<ClaimVoucherResponse> {
     return this.request<ClaimVoucherResponse>(
       `/v1/rewards/vouchers/${encodeURIComponent(voucherId)}/grant`,
+      'POST',
+      request,
+      options,
+    );
+  }
+
+  /**
+   * Give a customer a used voucher's benefit back as a new voucher of the same kind (OCT-263), for
+   * example when the booking it paid for was cancelled in time. `voucherOwnershipId` is the used
+   * voucher, which stays used. Once per used voucher; not for one whose points were refunded, and a
+   * reissued voucher can't be refunded or reissued again. Spends no points and takes no stock. Like a
+   * grant, it stays RESERVED until the chain records it; `voucher.granted` reports that, with
+   * `reissuedFromOwnershipId`.
+   */
+  async reissueVoucher(
+    voucherOwnershipId: string,
+    request: ReissueVoucherRequest,
+    options?: RequestOptions,
+  ): Promise<ClaimVoucherResponse> {
+    return this.request<ClaimVoucherResponse>(
+      `/v1/rewards/claims/${encodeURIComponent(voucherOwnershipId)}/reissue`,
       'POST',
       request,
       options,

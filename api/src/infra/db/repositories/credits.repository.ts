@@ -1371,6 +1371,18 @@ export class CreditsRepository {
         // A use the customer may already have signed would land after this refund.
         if (coupon.pendingOperationId)
           throw new VoucherClaimNotReversibleError(coupon.status, 'a use of this voucher is still in progress');
+        // A used voucher given back as a new one (OCT-263) was already compensated. Under the voucher's
+        // lock, which a reissue takes too, so a refund and a reissue of it can't both win.
+        if (coupon.status === 'REDEEMED') {
+          const [reissue] = await tx
+            .select({ serialCode: voucherOwnerships.serialCode })
+            .from(voucherOwnerships)
+            .where(
+              and(eq(voucherOwnerships.reissuedFromOwnershipId, coupon.id), ne(voucherOwnerships.status, 'CANCELLED')),
+            );
+          if (reissue)
+            throw new VoucherClaimNotReversibleError(coupon.status, `it was reissued as ${reissue.serialCode}`);
+        }
         const nowMs = Date.now();
         const decision = params.evaluateRefund(coupon, nowMs);
         if (!decision.allowed) throw new VoucherClaimNotReversibleError(decision.couponStatus, decision.reason);

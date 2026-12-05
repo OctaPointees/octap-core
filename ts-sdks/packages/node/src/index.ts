@@ -74,6 +74,7 @@ export type {
   ClaimVoucherRequest,
   ClaimVoucherResponse,
   GrantVoucherRequest,
+  ReissueVoucherRequest,
   PrepareVoucherUseRequest,
   PrepareVoucherUseResponse,
   FinalizeVoucherUseRequest,

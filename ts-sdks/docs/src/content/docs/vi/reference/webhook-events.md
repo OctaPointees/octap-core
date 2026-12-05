@@ -18,7 +18,7 @@ Mọi event đều có dạng này, và `data` phụ thuộc vào `type`:
 | [`credits.earn.failed`](#creditsearnfailed) | Lệnh earn đã nhận chắc chắn thất bại | Xếp hàng cùng lúc ghi nhận thất bại |
 | [`credits.redemption.confirmed`](#creditsredemptionconfirmed) | Chain xác nhận lệnh tiêu, cho thanh toán hoặc voucher trả phí | Xếp hàng đúng một lần cho mỗi giao dịch |
 | [`credits.reversed`](#creditsreversed) | Lệnh earn hoặc redeem đã xác nhận bị đảo | Xếp hàng cùng lệnh đảo |
-| [`voucher.granted`](#vouchergranted) | Chain ghi nhận voucher được tặng hoặc claim miễn phí | Xếp hàng đúng một lần cho mỗi voucher |
+| [`voucher.granted`](#vouchergranted) | Chain ghi nhận voucher được tặng, claim miễn phí hoặc reissue | Xếp hàng đúng một lần cho mỗi voucher |
 | [`voucher.redeemed`](#voucherredeemed) | Khách hàng đã ký và chain đánh dấu voucher đã dùng | Xếp hàng đúng một lần cho mỗi voucher |
 | [`budget.low`](#budgetlow) | Ngân sách phát hành vượt mức đã dùng 80% hoặc 95% | Kiểm tra vài phút một lần, mỗi lần vượt gửi một event |
 | [`license.usage_threshold`](#licenseusage_threshold) | Số giao dịch trong tháng license chạm 80% hoặc 100% hạn mức của license | Xếp hàng cùng giao dịch, mỗi mốc một lần mỗi tháng license |
@@ -99,6 +99,7 @@ Khách hàng đã giữ voucher. Claim trả phí báo qua `credits.redemption.c
 | `status` | `string` | `AVAILABLE` |
 | `expiresAt` | `string \| null` | Hạn dùng cuối cùng của khách này, tính từ lúc chain phát voucher. `expiresAt` trong response của grant chỉ là tạm. `null` là không hết hạn. |
 | `blockchainDigest` | `string` | |
+| `reissuedFromOwnershipId` | `string` | Chỉ có khi reissue (`reissueVoucher`): voucher đã dùng mà voucher này trả lại. |
 
 ## voucher.redeemed
 

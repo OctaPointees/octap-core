@@ -56,6 +56,16 @@ type Voucher = typeof vouchers.$inferSelect;
 /** Inside the minimum use window the contract refuses to claim or grant, so this refuses first. */
 const expiresTooSoon = (voucher: Pick<Voucher, 'expiresAt'>): boolean =>
   voucher.expiresAt !== null && voucher.expiresAt.getTime() < Date.now() + VOUCHER_MIN_USE_WINDOW_MS;
+/** A claim's key must not be one a points transaction already used. */
+async function usedKeyConflict(tx: DrizzleDb, organizationId: string, idempotencyKey: string) {
+  const usedKey = await tx.query.loyaltyTransactions.findFirst({
+    where: and(
+      eq(loyaltyTransactions.organizationId, organizationId),
+      eq(loyaltyTransactions.idempotencyKey, idempotencyKey),
+    ),
+  });
+  if (usedKey) throw new OperationPayloadConflictError(idempotencyKey);
+}
 type VoucherPatch = Partial<
   Omit<typeof vouchers.$inferInsert, 'id' | 'organizationId' | 'claimedCount' | 'createdAt' | 'updatedAt'>
 >;
@@ -745,13 +755,7 @@ export class RewardsRepository {
       if (!isNew) return this.resumeClaim(tx, organizationId, operation);
 
       const voucher = await this.lockClaimableVoucher(tx, organizationId, voucherId, memberId);
-      const usedKey = await tx.query.loyaltyTransactions.findFirst({
-        where: and(
-          eq(loyaltyTransactions.organizationId, organizationId),
-          eq(loyaltyTransactions.idempotencyKey, idempotencyKey),
-        ),
-      });
-      if (usedKey) throw new OperationPayloadConflictError(idempotencyKey);
+      await usedKeyConflict(tx, organizationId, idempotencyKey);
       // A grant gives the voucher whatever its price; the customer spends nothing.
       const pointsCost = options.grant ? 0 : Number(voucher.pointsCost);
       const ownershipId = randomUUID();
@@ -765,40 +769,133 @@ export class RewardsRepository {
         loyaltyTransactionId,
         pendingOperationId: pointsCost > 0 ? undefined : operation.id,
       });
-
-      const result: ClaimVoucherResponse = {
-        voucherOwnershipId: ownership.id,
-        refundPolicy: ownership.refundPolicySnapshot,
-        voucherId,
-        organizationEndUserId: memberId,
-        serialCode: ownership.serialCode,
-        status: ownership.status,
-        pointsDeducted: 0,
-        pointsCost,
-        transactionId: loyaltyTransactionId ?? null,
-        digest: null,
-        transactionBytes: null,
-        claimedAt: ownership.claimedAt.toISOString(),
-        expiresAt: ownership.expiresAt?.toISOString() ?? null,
-      };
-      await tx
-        .update(operations)
-        .set({
-          commandType: pointsCost > 0 ? VOUCHER_CLAIM_RESERVE_COMMAND_TYPE : VOUCHER_GRANT_COMMAND_TYPE,
-          status: 'PENDING',
-          payload: {
-            voucherId,
-            memberId,
-            organizationEndUserId: memberId,
-            pointsAmount: pointsCost,
-            voucherOwnershipId: ownershipId,
-            result,
-          },
-          updatedAt: new Date(),
-        })
-        .where(eq(operations.id, operation.id));
-      return result;
+      return this.queueClaimCommand(tx, operation.id, ownership, pointsCost);
     });
+  }
+
+  /**
+   * Gives a customer a used voucher's benefit back as a new voucher of the same kind (OCT-263), such as
+   * when the booking it paid for was cancelled in time. The used voucher stays REDEEMED, on-chain too:
+   * the new one is a grant, so it needs no Move change. Once per used voucher, and never for a voucher
+   * that was itself reissued or whose points were refunded: a refund and a reissue of one voucher
+   * serialize on its row lock (catalog, then voucher, as a refund takes them), so only one wins.
+   * Spends no points, takes no unit from stock and is outside `perMemberLimit`: the used voucher
+   * already holds that unit and that slot. Pausing or depleting the catalog doesn't block it.
+   */
+  async reissueVoucher(
+    organizationId: string,
+    usedOwnershipId: string,
+    idempotencyKey: string,
+    reason: string,
+  ): Promise<ClaimVoucherResponse> {
+    return withTenant(this.db, organizationId, async (tx) => {
+      await lockIdempotencyKey(tx, organizationId, idempotencyKey);
+      // RLS keeps another organization's voucher out of sight: it is a 404 like a missing one.
+      const found = await tx.query.voucherOwnerships.findFirst({ where: eq(voucherOwnerships.id, usedOwnershipId) });
+      if (!found) throw notFound('Voucher not found');
+      const previous = await tx.query.operations.findFirst({
+        where: and(eq(operations.tenantId, organizationId), eq(operations.idempotencyKey, idempotencyKey)),
+      });
+      if (
+        previous &&
+        previous.commandType !== VOUCHER_CLAIM_COMMAND_TYPE &&
+        previous.commandType !== VOUCHER_GRANT_COMMAND_TYPE
+      )
+        throw new OperationPayloadConflictError(idempotencyKey);
+      const memberId = found.organizationEndUserId;
+      const { operation, isNew } = await acceptCommand(tx, {
+        tenantId: organizationId,
+        idempotencyKey,
+        commandType: VOUCHER_CLAIM_COMMAND_TYPE,
+        payload: { voucherId: found.voucherId, memberId, grant: true, reissueOf: usedOwnershipId, reason },
+      });
+      if (!isNew) return this.resumeClaim(tx, organizationId, operation);
+
+      const [voucher] = await tx.select().from(vouchers).where(eq(vouchers.id, found.voucherId)).for('update');
+      if (!voucher) throw notFound('Voucher not found');
+      const [used] = await tx
+        .select()
+        .from(voucherOwnerships)
+        .where(eq(voucherOwnerships.id, usedOwnershipId))
+        .for('update');
+      if (used.reissuedFromOwnershipId) throw conflict('A reissued voucher cannot be reissued again');
+      if (used.status !== 'REDEEMED')
+        throw conflict(`Only a used voucher can be reissued (current status: ${used.status})`);
+      const [live] = await tx
+        .select({ serialCode: voucherOwnerships.serialCode })
+        .from(voucherOwnerships)
+        .where(and(eq(voucherOwnerships.reissuedFromOwnershipId, used.id), ne(voucherOwnerships.status, 'CANCELLED')));
+      if (live) throw conflict(`This voucher was already reissued as ${live.serialCode}`);
+      if (used.loyaltyTransactionId) {
+        const paid = await tx.query.loyaltyTransactions.findFirst({
+          where: eq(loyaltyTransactions.id, used.loyaltyTransactionId),
+        });
+        if (paid?.status === 'REVERSED')
+          throw conflict("This voucher's points were refunded, so it cannot be reissued");
+      }
+      await this.requireActiveMember(tx, organizationId, memberId);
+      if (!voucher.suiTermsId) throw invalid('Voucher terms are not published on-chain');
+      if (expiresTooSoon(voucher)) throw invalid('Voucher expires too soon to be issued');
+      await usedKeyConflict(tx, organizationId, idempotencyKey);
+
+      const ownership = await this.issueOwnership(tx, voucher, {
+        memberId,
+        ownershipId: randomUUID(),
+        pendingOperationId: operation.id,
+        reissue: { fromOwnershipId: used.id, reason },
+      });
+      await recordAudit(tx, {
+        organizationId,
+        action: 'voucher.reissued',
+        targetType: 'voucher_ownership',
+        targetId: ownership.id,
+        changes: { reissuedFromOwnershipId: used.id, voucherId: voucher.id },
+      });
+      return this.queueClaimCommand(tx, operation.id, ownership, 0);
+    });
+  }
+
+  /** Answers a new claim, grant or reissue, and hands its chain write to the worker. */
+  private async queueClaimCommand(
+    tx: DrizzleDb,
+    operationId: string,
+    ownership: typeof voucherOwnerships.$inferSelect,
+    pointsCost: number,
+  ): Promise<ClaimVoucherResponse> {
+    const memberId = ownership.organizationEndUserId;
+    const result: ClaimVoucherResponse = {
+      voucherOwnershipId: ownership.id,
+      refundPolicy: ownership.refundPolicySnapshot,
+      voucherId: ownership.voucherId,
+      organizationEndUserId: memberId,
+      serialCode: ownership.serialCode,
+      status: ownership.status,
+      pointsDeducted: 0,
+      pointsCost,
+      transactionId: ownership.loyaltyTransactionId ?? null,
+      digest: null,
+      transactionBytes: null,
+      claimedAt: ownership.claimedAt.toISOString(),
+      expiresAt: ownership.expiresAt?.toISOString() ?? null,
+      reissuedFromOwnershipId: ownership.reissuedFromOwnershipId,
+    };
+    await tx
+      .update(operations)
+      .set({
+        commandType: pointsCost > 0 ? VOUCHER_CLAIM_RESERVE_COMMAND_TYPE : VOUCHER_GRANT_COMMAND_TYPE,
+        status: 'PENDING',
+        payload: {
+          voucherId: ownership.voucherId,
+          memberId,
+          organizationEndUserId: memberId,
+          pointsAmount: pointsCost,
+          voucherOwnershipId: ownership.id,
+          result,
+        },
+        updatedAt: new Date(),
+      })
+      .where(eq(operations.id, operationId));
+    return result;
   }
 
   /** A retry under an accepted key: report the claim's current state instead of claiming again. */
@@ -835,7 +932,8 @@ export class RewardsRepository {
       // Under the voucher's row lock taken above, so two claims by one member count one after the other.
       // No database constraint backs this: any new path that inserts or revives an ownership must go
       // through this method. Cancelled vouchers (failed, abandoned, or refunded while unused) don't
-      // count; used and expired ones do, even when refunded, since refunds keep REDEEMED/EXPIRED.
+      // count; used and expired ones do, even when refunded, since refunds keep REDEEMED/EXPIRED. A
+      // reissue doesn't: the used voucher it replaces holds the slot.
       const [{ held }] = await tx
         .select({ held: count() })
         .from(voucherOwnerships)
@@ -844,6 +942,8 @@ export class RewardsRepository {
             eq(voucherOwnerships.voucherId, voucherId),
             eq(voucherOwnerships.organizationEndUserId, memberId),
             ne(voucherOwnerships.status, 'CANCELLED'),
+            // A reissue replaces a used voucher that is already counted (OCT-263).
+            isNull(voucherOwnerships.reissuedFromOwnershipId),
           ),
         );
       if (held >= voucher.perMemberLimit)
@@ -910,11 +1010,18 @@ export class RewardsRepository {
     return transaction.id;
   }
 
-  /** Issues the coupon (RESERVED until the chain confirms) and takes its unit from the catalog. */
+  /** Issues the coupon (RESERVED until the chain confirms) and takes its unit from the catalog, except for a reissue. */
   private async issueOwnership(
     tx: DrizzleDb,
     voucher: Voucher,
-    params: { memberId: string; ownershipId: string; loyaltyTransactionId?: string; pendingOperationId?: string },
+    params: {
+      memberId: string;
+      ownershipId: string;
+      loyaltyTransactionId?: string;
+      pendingOperationId?: string;
+      /** A reissue (OCT-263) takes no unit: the used voucher it replaces already took one. */
+      reissue?: { fromOwnershipId: string; reason: string };
+    },
   ) {
     // The policy published with the terms, which is what this voucher promised.
     const refundPolicySnapshot = voucher.refundPolicySnapshot ?? { ...DEFAULT_VOUCHER_REFUND_POLICY };
@@ -931,8 +1038,11 @@ export class RewardsRepository {
         loyaltyTransactionId: params.loyaltyTransactionId,
         // Provisional: fixed again when it becomes AVAILABLE, which is when the chain issues it.
         expiresAt: voucherUseDeadline(voucher, new Date()),
+        reissuedFromOwnershipId: params.reissue?.fromOwnershipId,
+        reissueReason: params.reissue?.reason,
       })
       .returning();
+    if (params.reissue) return ownership;
     const claimedCount = voucher.claimedCount + 1;
     await tx
       .update(vouchers)
@@ -977,6 +1087,7 @@ export class RewardsRepository {
       transactionBytes: null,
       claimedAt: o.claimedAt.toISOString(),
       expiresAt: o.expiresAt?.toISOString() ?? null,
+      reissuedFromOwnershipId: o.reissuedFromOwnershipId,
     };
   }
 
@@ -1046,12 +1157,16 @@ export class RewardsRepository {
         status: updated.status,
         expiresAt: updated.expiresAt?.toISOString() ?? null,
         blockchainDigest: params.digest,
+        ...(updated.reissuedFromOwnershipId ? { reissuedFromOwnershipId: updated.reissuedFromOwnershipId } : {}),
       },
     });
     return { key };
   }
 
-  /** A grant definitively failed on-chain: the voucher is cancelled and its unit returns to the catalog. */
+  /**
+   * A grant definitively failed on-chain: the voucher is cancelled and its unit returns to the catalog.
+   * A reissue took no unit, so it returns none; cancelling it lets the used voucher be reissued again.
+   */
   async failVoucherGrant(voucherOwnershipId: string) {
     await withTenantOf(
       this.db,
@@ -1070,7 +1185,7 @@ export class RewardsRepository {
       .set({ status: 'CANCELLED', pendingOperationId: null, updatedAt: new Date() })
       .where(and(eq(voucherOwnerships.id, voucherOwnershipId), eq(voucherOwnerships.status, 'RESERVED')))
       .returning();
-    if (cancelled) await returnVoucherUnit(tx, found.voucherId);
+    if (cancelled && !cancelled.reissuedFromOwnershipId) await returnVoucherUnit(tx, found.voucherId);
   }
 
   /**

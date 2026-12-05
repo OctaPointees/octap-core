@@ -18,7 +18,7 @@ Every event has this shape, and `data` depends on `type`:
 | [`credits.earn.failed`](#creditsearnfailed) | An accepted earn definitely failed | Queued with the failure |
 | [`credits.redemption.confirmed`](#creditsredemptionconfirmed) | The chain confirmed a spend, for checkout or a paid voucher | Exactly one per transaction is queued |
 | [`credits.reversed`](#creditsreversed) | A confirmed earn or redemption was reversed | Queued with the reversal |
-| [`voucher.granted`](#vouchergranted) | The chain recorded a grant or free claim | Exactly one per voucher is queued |
+| [`voucher.granted`](#vouchergranted) | The chain recorded a grant, free claim or reissue | Exactly one per voucher is queued |
 | [`voucher.redeemed`](#voucherredeemed) | The customer signed and the chain marked a voucher used | Exactly one per voucher is queued |
 | [`budget.low`](#budgetlow) | The issuance budget crossed 80% or 95% used | Checked every few minutes, one per crossing |
 | [`license.usage_threshold`](#licenseusage_threshold) | This license month's transactions reached 80% or 100% of the license's limit | Queued with the transaction, once per threshold and license month |
@@ -99,6 +99,7 @@ The customer now holds the voucher. A paid claim reports through `credits.redemp
 | `status` | `string` | `AVAILABLE` |
 | `expiresAt` | `string \| null` | This customer's final use deadline, counted from when the chain issued it. The grant response's `expiresAt` was provisional. `null` never expires. |
 | `blockchainDigest` | `string` | |
+| `reissuedFromOwnershipId` | `string` | Only for a reissue (`reissueVoucher`): the used voucher it gives back. |
 
 ## voucher.redeemed
 

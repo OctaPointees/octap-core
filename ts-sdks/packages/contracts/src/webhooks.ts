@@ -238,8 +238,8 @@ export interface ReversalEventData {
 }
 
 /**
- * `voucher.granted`: the chain recorded a voucher given without spending points, through a grant or
- * a free claim. A paid claim reports through `credits.redemption.confirmed` instead.
+ * `voucher.granted`: the chain recorded a voucher given without spending points, through a grant,
+ * a free claim or a reissue. A paid claim reports through `credits.redemption.confirmed` instead.
  */
 export interface VoucherGrantedEventData {
   voucherOwnershipId: string;
@@ -253,6 +253,8 @@ export interface VoucherGrantedEventData {
    */
   expiresAt: string | null;
   blockchainDigest: string;
+  /** Set when this voucher was reissued for a used one (OCT-263): that voucher's id. */
+  reissuedFromOwnershipId?: string;
 }
 
 /**

@@ -2,6 +2,7 @@ import type {
   CreateVoucherRequest,
   UpdateVoucherRequest,
   GrantVoucherRequest,
+  ReissueVoucherRequest,
   PrepareVoucherUseRequest,
   PrepareVoucherUsesRequest,
   FinalizeVoucherUseRequest,
@@ -17,6 +18,7 @@ export interface ClaimVoucherBodyDto {
 }
 
 export type GrantVoucherBodyDto = GrantVoucherRequest;
+export type ReissueVoucherBodyDto = ReissueVoucherRequest;
 export type PrepareVoucherUseBodyDto = PrepareVoucherUseRequest | PrepareVoucherUsesRequest;
 export type FinalizeVoucherUseBodyDto = FinalizeVoucherUseRequest;
 

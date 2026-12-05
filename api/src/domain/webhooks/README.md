@@ -60,7 +60,7 @@ Events (types in `@octap/contracts`' `WebhookEvent`):
 | `license.payment_needs_attention` | a transfer for one of the organization's orders couldn't pay it (too little, expired, canceled, already paid) | `PaymentTransfersRepository.processNext` |
 | `credits.redemption.confirmed` | the chain confirmed a POS redemption | `CreditsRepository.confirmPosRedemptionOnChain` |
 | `credits.reversed` | a CONFIRMED earn or redemption was reversed in the ledger (not on a replayed key) | `CreditsRepository.recordReversalTransaction` |
-| `voucher.granted` | the chain recorded a grant or free claim | `RewardsRepository.confirmVoucherGrant` |
+| `voucher.granted` | the chain recorded a grant, free claim or reissue (OCT-263, with `reissuedFromOwnershipId`) | `RewardsRepository.confirmVoucherGrant` |
 | `voucher.redeemed` | the chain recorded a customer-signed use | `RewardsRepository.confirmVoucherUse` |
 | `voucher.created` | a voucher is created, alone or by a batch, or an archived code is imported again | `createVoucher`, `createVoucherBatch` |
 | `voucher.submitted` | an activation waits for an Owner (approval required) | `RewardsRepository.queueApproval` |

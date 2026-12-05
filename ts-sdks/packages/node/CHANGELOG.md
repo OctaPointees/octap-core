@@ -12,6 +12,10 @@ Needs `@octap/contracts` 0.3.5 or later.
   Without `membership.levels` in the license, earns get no extra points from a level (never refused),
   and `getMemberLevel` reports each level's `multiplierBps` as 10000, what an earn gets.
 - `license.expiry_notice` webhooks carry `featuresLost` and `nextPlanName`.
+- `reissueVoucher(voucherOwnershipId, { idempotencyKey, reason })` (OCT-263) gives a customer a used
+  voucher's benefit back as a new voucher of the same kind, for example for a booking cancelled in time.
+  Once per used voucher, never with a points refund of it, and with no points, stock or per-member slot.
+  `voucher.granted` reports it with `reissuedFromOwnershipId`. `write` scope.
 
 ## 0.5.1
 

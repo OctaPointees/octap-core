@@ -261,6 +261,29 @@ grantVoucher(voucherId: string, request: GrantVoucherRequest, options?): Promise
 | `organizationEndUserId` | `string` | **Required.** A UUID. |
 | `idempotencyKey` | `string` | **Required.** 1–100 letters, numbers, `:`, `_` or `-`. |
 
+## reissueVoucher
+
+Gives a customer a used voucher's benefit back as a new voucher of the same kind, for example when the booking it paid for was cancelled in time. Whether it was in time is your call: OctaP holds no bookings. The used voucher stays used.
+
+- Once per used voucher. The new voucher can't be reissued again.
+- Not for a voucher whose points were refunded, and a reissued voucher can't be refunded: the customer is compensated once.
+- No points, no stock and no slot of `perMemberLimit`. A paused, depleted or archived voucher can still be reissued.
+- The new voucher's deadline counts from the reissue. When the voucher's `expiresAt` is under 24 hours away it is a `400`.
+
+Like a grant, it answers `RESERVED`, and `voucher.granted` reports it with `reissuedFromOwnershipId`.
+
+`POST /v1/rewards/claims/:id/reissue` · Scope: `write`
+
+```ts
+reissueVoucher(voucherOwnershipId: string, request: ReissueVoucherRequest, options?): Promise<ClaimVoucherResponse>
+```
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `voucherOwnershipId` | `string` | **Required.** The used voucher. |
+| `idempotencyKey` | `string` | **Required.** 1–100 letters, numbers, `:`, `_` or `-`. |
+| `reason` | `string` | **Required.** 1–500 characters, such as your booking reference. No personal data. |
+
 ## prepareVoucherUse
 
 Asks the customer to use a voucher. It returns bytes for their device to sign and marks nothing used. [Guide](/guides/claim-a-paid-voucher/#4-use-the-voucher)

@@ -12211,6 +12211,71 @@
         "description": "**Auth:** merchant API key.\n\n**Required scopes:** `read`."
       }
     },
+    "/v1/rewards/claims/{id}/reissue": {
+      "post": {
+        "operationId": "RewardsController_reissueVoucher",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardsController_reissueVoucher_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Rewards"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "apiKey",
+          "scopes": [
+            "write"
+          ]
+        },
+        "description": "**Auth:** merchant API key.\n\n**Required scopes:** `write`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardsController_reissueVoucher_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/rewards/vouchers/{id}/grant": {
       "post": {
         "operationId": "RewardsController_grantVoucher",
@@ -25272,6 +25337,13 @@
               "null",
               "string"
             ]
+          },
+          "reissuedFromOwnershipId": {
+            "description": "The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim\nor grant.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -25454,6 +25526,13 @@
           },
           "expiresAt": {
             "description": "This customer's own deadline (`voucherUseDeadline`). While RESERVED it is provisional: it is set\nagain from the chain's issue time, so time spent waiting for a signature doesn't count. The\nfinal value arrives on `voucher.granted` or `credits.redemption.confirmed`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reissuedFromOwnershipId": {
+            "description": "The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim\nor grant.",
             "type": [
               "null",
               "string"
@@ -25669,6 +25748,13 @@
               "null",
               "string"
             ]
+          },
+          "reissuedFromOwnershipId": {
+            "description": "The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim\nor grant.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -25711,6 +25797,99 @@
           {
             "$ref": "#/components/schemas/PrepareVoucherUseResponse"
           }
+        ]
+      },
+      "RewardsController_reissueVoucher_Body": {
+        "description": "Gives a customer a used voucher's benefit back as a new voucher of the same kind (OCT-263), for\nexample when the booking it paid for was cancelled in time. The used voucher stays used.",
+        "type": "object",
+        "properties": {
+          "idempotencyKey": {
+            "description": "Persist the same key across retries.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, in 1–500 characters, such as your booking reference. Kept with the new voucher. No personal\ndata.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "idempotencyKey",
+          "reason"
+        ]
+      },
+      "RewardsController_reissueVoucher_Response": {
+        "type": "object",
+        "properties": {
+          "refundPolicy": {
+            "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
+          },
+          "voucherOwnershipId": {
+            "type": "string"
+          },
+          "voucherId": {
+            "type": "string"
+          },
+          "organizationEndUserId": {
+            "type": "string"
+          },
+          "serialCode": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VoucherOwnershipStatus"
+          },
+          "pointsDeducted": {
+            "description": "Zero until the customer-signed debit is confirmed on-chain.",
+            "type": "number"
+          },
+          "pointsCost": {
+            "type": "number"
+          },
+          "transactionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "digest": {
+            "description": "Every claim is RESERVED until the chain confirms it. Only a paid claim has bytes to sign.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "transactionBytes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "claimedAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "This customer's own deadline (`voucherUseDeadline`). While RESERVED it is provisional: it is set\nagain from the chain's issue time, so time spent waiting for a signature doesn't count. The\nfinal value arrives on `voucher.granted` or `credits.redemption.confirmed`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reissuedFromOwnershipId": {
+            "description": "The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim\nor grant.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "claimedAt",
+          "organizationEndUserId",
+          "pointsDeducted",
+          "serialCode",
+          "status",
+          "voucherId",
+          "voucherOwnershipId"
         ]
       },
       "RewardsController_updateVoucher_Body": {
@@ -31178,6 +31357,13 @@
           },
           "expiresAt": {
             "description": "This customer's own deadline (`voucherUseDeadline`). While RESERVED it is provisional: it is set\nagain from the chain's issue time, so time spent waiting for a signature doesn't count. The\nfinal value arrives on `voucher.granted` or `credits.redemption.confirmed`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reissuedFromOwnershipId": {
+            "description": "The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim\nor grant.",
             "type": [
               "null",
               "string"
