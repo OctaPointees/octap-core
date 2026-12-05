@@ -38,7 +38,12 @@ text, tool results, the OpenAI key or the MCP token.
 
 ## Privacy and cost
 
-Member data the tools return (names, emails, phone numbers, balances) is sent to OpenAI as model input. Each turn costs tokens; the rate limit, the tool-call cap and `max_tokens` keep one user from
+Member data the tools return (names, points, balances) is sent to OpenAI as model input. Email
+addresses and phone numbers are not: the MCP server shows them as `[hidden]` to this assistant's tokens
+(client `octap-dashboard-assistant`), so they never reach the model or the follow-up memory in Redis.
+The console still shows them: a member opened from an answer loads from Core directly.
+
+Each turn costs tokens; the rate limit, the tool-call cap and `max_tokens` keep one user from
 running up the bill.
 
 ## Local development

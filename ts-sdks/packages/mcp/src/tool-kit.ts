@@ -137,6 +137,31 @@ export function combineSignal(extra?: Pick<ToolExtra, 'signal' | 'mcpReq'>): Abo
 /** Rewrites a tool's value before it is returned (`CreateServerOptions.project`). */
 export type Projection<Name extends string> = (tool: Name, value: unknown) => unknown;
 
+/** What a contact field reads as once hidden. */
+export const HIDDEN_CONTACT = '[hidden]';
+const CONTACT_FIELDS = new Set(['email', 'phoneNumber']);
+
+/**
+ * A projection that replaces every `email` and `phoneNumber` in a tool's value with `[hidden]`, at
+ * any depth: members, staff and invitations alike. The value keeps its shape, and a missing contact
+ * stays `null`. For hosts that send tool results to a third-party model and never need the contact
+ * itself to answer, such as the dashboard assistant.
+ */
+export function hideContacts<Name extends string>(tool: Name, value: unknown): unknown {
+  void tool;
+  const walk = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(walk);
+    if (!item || typeof item !== 'object') return item;
+    return Object.fromEntries(
+      Object.entries(item).map(([key, field]) => [
+        key,
+        CONTACT_FIELDS.has(key) && typeof field === 'string' ? HIDDEN_CONTACT : walk(field),
+      ]),
+    );
+  };
+  return walk(value);
+}
+
 export interface ReadTool<Args, Value extends Record<string, unknown>> {
   description: string;
   input: z.ZodType<Args>;
