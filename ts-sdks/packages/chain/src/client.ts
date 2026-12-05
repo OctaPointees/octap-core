@@ -69,15 +69,23 @@ export interface EarnParams {
   /** Smallest currency unit of the underlying purchase, not a credit amount. */
   purchaseAmount: number | bigint;
   /**
-   * The boost on the policy's earn rate, in basis points: `10_000` for an ordinary earn, at most
-   * `100_000` (10x, enforced on-chain). Points are `floor(purchase * earnBps * multiplierBps / 10^8)`.
+   * A campaign's boost on the policy's earn rate, in basis points: `10_000` when no campaign
+   * applies, at most `100_000` (10x, enforced on-chain).
    */
-  multiplierBps: number | bigint;
+  campaignMultiplierBps: number | bigint;
   /**
    * The campaign behind a boost, as its UUID's 16 bytes, emitted on `CreditEarned`. Required above
    * 1x and omitted (empty) at 1x: anything else aborts `EInvalidCampaign` on-chain.
    */
   campaignId?: Uint8Array;
+  /**
+   * The customer's membership level's boost, in basis points: `10_000` when none applies, at most
+   * `100_000`. The two boosts' extras are added and capped at 10x (`combinedMultiplierBps`), and
+   * points are `floor(purchase * earnBps * combined / 10^8)`.
+   */
+  levelMultiplierBps: number | bigint;
+  /** The level behind a boost, as its UUID's 16 bytes. Same rule as `campaignId` (`EInvalidLevel`). */
+  levelId?: Uint8Array;
   /** Off-chain command/idempotency key; recorded on-chain so a replay of it aborts. */
   operationKey: Uint8Array;
 }
@@ -375,8 +383,10 @@ export class OctapChainClient {
         operationShard: params.operationShardId,
         budgetShard: params.budgetShardId,
         purchaseAmount: params.purchaseAmount,
-        multiplierBps: params.multiplierBps,
+        campaignMultiplierBps: params.campaignMultiplierBps,
         campaignId: Array.from(params.campaignId ?? []),
+        levelMultiplierBps: params.levelMultiplierBps,
+        levelId: Array.from(params.levelId ?? []),
         operationKey: Array.from(params.operationKey),
       },
     })(tx);

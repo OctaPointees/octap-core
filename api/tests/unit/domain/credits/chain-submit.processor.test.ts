@@ -90,7 +90,8 @@ describe('ChainSubmitProcessor', () => {
       accountId: '0xacc1',
       purchaseAmount: 10000,
       // A command without a multiplier (accepted before campaigns) is an ordinary 1x earn.
-      multiplierBps: 10000,
+      campaignMultiplierBps: 10000,
+      levelMultiplierBps: 10000,
       operationKey: 'idem-chain-1',
     });
     expect(confirmEarnOnChain).toHaveBeenCalledWith({
@@ -1276,10 +1277,41 @@ describe('ChainSubmitProcessor campaign boost (OCT-340)', () => {
     expect(earn).toHaveBeenCalledWith(programConfigFor('org-1'), {
       accountId: '0xexisting',
       purchaseAmount: 10000,
-      multiplierBps: 20000,
+      campaignMultiplierBps: 20000,
       campaignId: 'c0ffee00-0000-4000-8000-000000000001',
+      levelMultiplierBps: 10000,
       operationKey: 'idem-chain-1',
     });
     expect(confirmEarnOnChain).toHaveBeenCalledWith(expect.objectContaining({ confirmedPointsAmount: 2000 }));
+  });
+
+  it("sends a level's boost and id next to the campaign's, for the chain to add them (OCT-411)", async () => {
+    const earn = vi.fn(async () => earned('2500'));
+    await processor(
+      { markSubmitted: async () => {} },
+      { getCreditOwnershipByEndUserId: existingAccount, confirmEarnOnChain: vi.fn(async () => ({ id: 'btx-1' })) },
+      { earn },
+    ).process(
+      buildOperation({
+        payload: {
+          loyaltyTransactionId: 'tx-1',
+          organizationEndUserId: 'user-1',
+          purchaseAmount: 10000,
+          multiplierBps: 20000,
+          campaignId: 'c0ffee00-0000-4000-8000-000000000001',
+          levelMultiplierBps: 15000,
+          levelId: '2b9d4f6a-8c0e-4a1b-9c3d-5e7f9a1b3c5d',
+        },
+      }),
+    );
+    expect(earn).toHaveBeenCalledWith(programConfigFor('org-1'), {
+      accountId: '0xexisting',
+      purchaseAmount: 10000,
+      campaignMultiplierBps: 20000,
+      campaignId: 'c0ffee00-0000-4000-8000-000000000001',
+      levelMultiplierBps: 15000,
+      levelId: '2b9d4f6a-8c0e-4a1b-9c3d-5e7f9a1b3c5d',
+      operationKey: 'idem-chain-1',
+    });
   });
 });

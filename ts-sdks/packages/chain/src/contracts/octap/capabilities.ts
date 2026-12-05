@@ -31,7 +31,7 @@ export interface AdminProgramIdOptions {
     ];
 }
 export function adminProgramId(options: AdminProgramIdOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null
     ] satisfies (string | null)[];
@@ -53,7 +53,7 @@ export interface IssuerProgramIdOptions {
     ];
 }
 export function issuerProgramId(options: IssuerProgramIdOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null
     ] satisfies (string | null)[];

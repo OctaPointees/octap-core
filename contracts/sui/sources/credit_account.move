@@ -51,12 +51,13 @@ const EVoucherNotPaid: u64 = 15;
 const EVoucherStillAvailable: u64 = 16;
 const EInvalidMultiplier: u64 = 17;
 const EInvalidCampaign: u64 = 18;
+const EInvalidLevel: u64 = 19;
 
 /// `multiplier_bps` of an ordinary earn (1x).
 const BASE_MULTIPLIER_BPS: u64 = 10_000;
 /// The most a single earn may be boosted (10x), whoever holds the `IssuerCap`.
 const MAX_MULTIPLIER_BPS: u64 = 100_000;
-/// A campaign id is a UUID's 16 bytes.
+/// A campaign or membership level id is a UUID's 16 bytes.
 const CAMPAIGN_ID_LENGTH: u64 = 16;
 
 const VOUCHER_AVAILABLE: u8 = 0;
@@ -114,11 +115,18 @@ public struct CreditEarned has copy, drop {
     program_id: ID,
     beneficiary: address,
     amount: u64,
-    /// The boost this earn was given: `BASE_MULTIPLIER_BPS` (10_000) for an ordinary one.
+    /// The boost this earn was given in total: `BASE_MULTIPLIER_BPS` (10_000) for an ordinary
+    /// one. The campaign's and the level's extra are added, capped at `MAX_MULTIPLIER_BPS`.
     multiplier_bps: u64,
-    /// The campaign that gave the boost (its UUID's 16 bytes), empty for an ordinary earn, so a
-    /// boosted earn on the ledger names the campaign it is matched against.
+    /// The campaign's own boost, `BASE_MULTIPLIER_BPS` when no campaign applied.
+    campaign_multiplier_bps: u64,
+    /// The campaign that gave a boost (its UUID's 16 bytes), empty when none did, so a boosted
+    /// earn on the ledger names the campaign it is matched against.
     campaign_id: vector<u8>,
+    /// The customer's membership level's own boost, `BASE_MULTIPLIER_BPS` when none applied.
+    level_multiplier_bps: u64,
+    /// The membership level that gave a boost (its UUID's 16 bytes), empty when none did.
+    level_id: vector<u8>,
     bucket_expires_at_ms: u64,
     operation_key: vector<u8>,
 }
@@ -223,16 +231,17 @@ entry fun open_account(issuer: &IssuerCap, program: &ProgramControl, beneficiary
 /// and `policy`'s earn ratio rather than trusted from the caller, which
 /// is what makes the policy an enforced rule instead of a suggestion.
 ///
-/// `multiplier_bps` boosts the policy's rate for this one earn (a
-/// time-boxed campaign off-chain): `10_000` is an ordinary earn, and
-/// anything outside `[10_000, 100_000]` (1x to 10x) aborts
-/// `EInvalidMultiplier`. The amount is still debited from the budget shard,
+/// Two boosts can raise the policy's rate for this one earn: a time-boxed
+/// campaign's (`campaign_multiplier_bps`) and the customer's membership
+/// level's (`level_multiplier_bps`). Each is `10_000` when it doesn't apply,
+/// and anything outside `[10_000, 100_000]` (1x to 10x) aborts
+/// `EInvalidMultiplier`. Their extras are added: 1.5x and 2x give 2.5x. The
+/// total is capped at 10x. The amount is still debited from the budget shard,
 /// so a boost can never mint past the program's issuance budget.
 ///
-/// `campaign_id` names the campaign behind a boost and is emitted on
-/// `CreditEarned`: 16 bytes for a boosted earn, empty for an ordinary one.
-/// A boost without a campaign, or a campaign on a 1x earn, aborts
-/// `EInvalidCampaign`.
+/// Each boost names what gave it, emitted on `CreditEarned`: `campaign_id`
+/// and `level_id` are 16 bytes when their boost is above 1x, and empty at 1x.
+/// Anything else aborts `EInvalidCampaign` or `EInvalidLevel`.
 ///
 /// `operation_shard` and `budget_shard` must be the program's shards that
 /// own `operation_key` (see `operation_shard::shard_index_for`): a replayed
@@ -246,8 +255,10 @@ entry fun earn(
     operation_shard: &mut OperationShard,
     budget_shard: &mut BudgetShard,
     purchase_amount: u64,
-    multiplier_bps: u64,
+    campaign_multiplier_bps: u64,
     campaign_id: vector<u8>,
+    level_multiplier_bps: u64,
+    level_id: vector<u8>,
     operation_key: vector<u8>,
     clock: &Clock,
     ctx: &TxContext,
@@ -256,12 +267,9 @@ entry fun earn(
     assert!(capabilities::issuer_program_id(issuer) == object::id(program), EWrongProgram);
     assert!(account.program_id == object::id(program), EWrongProgram);
     program_control::assert_policy_active(program, policy);
-    assert!(multiplier_bps >= BASE_MULTIPLIER_BPS && multiplier_bps <= MAX_MULTIPLIER_BPS, EInvalidMultiplier);
-    if (multiplier_bps == BASE_MULTIPLIER_BPS) {
-        assert!(campaign_id.is_empty(), EInvalidCampaign);
-    } else {
-        assert!(campaign_id.length() == CAMPAIGN_ID_LENGTH, EInvalidCampaign);
-    };
+    assert_boost(campaign_multiplier_bps, &campaign_id, EInvalidCampaign);
+    assert_boost(level_multiplier_bps, &level_id, EInvalidLevel);
+    let multiplier_bps = combined_multiplier_bps(campaign_multiplier_bps, level_multiplier_bps);
 
     // One floor over the whole product, so a boosted earn is exactly what the policy rate times
     // the multiplier gives, never a rounded-down base amount multiplied afterwards.
@@ -294,10 +302,30 @@ entry fun earn(
         beneficiary: account.beneficiary,
         amount,
         multiplier_bps,
+        campaign_multiplier_bps,
         campaign_id,
+        level_multiplier_bps,
+        level_id,
         bucket_expires_at_ms: expires_at_ms,
         operation_key,
     });
+}
+
+/// A boost is 1x to 10x, and names what gave it (16 bytes) exactly when it is
+/// above 1x. A bad multiplier aborts `EInvalidMultiplier`, a bad id `id_error`.
+fun assert_boost(multiplier_bps: u64, id: &vector<u8>, id_error: u64) {
+    assert!(multiplier_bps >= BASE_MULTIPLIER_BPS && multiplier_bps <= MAX_MULTIPLIER_BPS, EInvalidMultiplier);
+    if (multiplier_bps == BASE_MULTIPLIER_BPS) {
+        assert!(id.is_empty(), id_error);
+    } else {
+        assert!(id.length() == CAMPAIGN_ID_LENGTH, id_error);
+    };
+}
+
+/// Both boosts' extras added to 1x, capped at 10x: 1.5x and 2x give 2.5x.
+public fun combined_multiplier_bps(campaign_multiplier_bps: u64, level_multiplier_bps: u64): u64 {
+    let total = campaign_multiplier_bps + level_multiplier_bps - BASE_MULTIPLIER_BPS;
+    if (total > MAX_MULTIPLIER_BPS) MAX_MULTIPLIER_BPS else total
 }
 
 /// Debits `cost` credits, consuming the nearest-to-expiry bucket(s) first

@@ -14,12 +14,19 @@ Move source.
 
 | Object | Id |
 | --- | --- |
-| Package (`published-at` = `original-id`, v1) | `0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b` |
-| `0x2::package::UpgradeCap` | `0x4357c1b84c9b14c38d3bd96387f965d1a941973f35c28e43830cd149b938df2d` |
-| Publish tx | `4B9aAUUVu1xkacSoCWX7vXPAL4oEasKDXUf4ePzTwVwe` |
+| Package (`published-at` = `original-id`, v1) | `0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d` |
+| `0x2::package::UpgradeCap` | `0x86faa9cc5f192d1bd46732e2a5c53a77ddde8de20169c6006fb733a794edbe12` |
+| Publish tx | `6ntwPYwWCexMQn4nQFY9tAWLpFQaJpXHSPZfmnoiYPCy` |
 | Toolchain | sui 1.79.0-46f18562f1f5 |
 | `UpgradeCap` holder | deploy wallet (alias `octap-admin`) `0xc86cb60e8e32a8eb34ef7db1849ae91b9f0f26d483e716c42316bf9fe8a09b7d` |
 | Issuer address (issuer signer, receives each program's `IssuerCap`) | `0x6109bef2e5420318a0484df8e2e6c4c6f2aec135fc6e33ba8d57197cac7a1f62` |
+
+Fresh publish for OCT-411 (extra points by level): `credit_account::earn` takes
+`campaign_multiplier_bps, campaign_id, level_multiplier_bps, level_id` after `purchase_amount`, and
+`CreditEarned` gained `campaign_multiplier_bps`, `level_multiplier_bps` and `level_id`. Changing an
+entry function's signature and an event's shape is not upgrade-compatible. The previous package
+`0xd4bc461c...` (OCT-340) is abandoned on testnet, not migrated: wipe and reseed each database that
+points at it (see "Testnet data is disposable" below).
 
 Fresh publish for OCT-340 (campaign earn multiplier): `credit_account::earn` takes a `multiplier_bps`
 after `purchase_amount`, bounded to 1x–10x (`EInvalidMultiplier`), and credits

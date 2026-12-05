@@ -11,6 +11,7 @@ import type {
   MembershipRule,
   MembershipSettingsDto,
 } from '@octap/contracts';
+import { MEMBERSHIP_BASE_MULTIPLIER_BPS } from '@octap/contracts';
 import { currentActor, SYSTEM_ACTOR, type AuditActor } from '#observability/request-context.js';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
@@ -23,6 +24,7 @@ import {
   membershipSettings,
 } from '../schema/membership.schema.js';
 import { recordAudit } from './audit.repository.js';
+import { licenseInForce } from './license-enforcement.js';
 import {
   addYears,
   countedForLevelSince,
@@ -51,7 +53,7 @@ interface Settings {
 
 /** A settings replacement, already checked field by field by `MembershipService`. */
 export interface MembershipSettingsValues extends Settings {
-  levels: { id?: string; name: string; target: number | null }[];
+  levels: { id?: string; name: string; target: number | null; multiplierBps: number }[];
   removed: { levelId: string; moveToLevelId?: string | null }[];
 }
 
@@ -89,6 +91,7 @@ export const levelColumns = {
   name: membershipLevels.name,
   source: customerLevels.source,
   reachedAt: customerLevels.reachedAt,
+  multiplierBps: membershipLevels.multiplierBps,
   mode: membershipSettings.mode,
 };
 export const levelJoins = {
@@ -107,10 +110,25 @@ export function toCustomerLevel(row: {
   name: string | null;
   source: CustomerLevel['source'] | null;
   reachedAt: Date | null;
+  multiplierBps: number | null;
   mode: MembershipMode | null;
 }): MembershipCustomerLevel | null {
   if (!row.id || !row.mode || row.mode === 'OFF') return null;
-  return { id: row.id, name: row.name!, source: row.source!, reachedAt: row.reachedAt?.toISOString() ?? null };
+  return {
+    id: row.id,
+    name: row.name!,
+    source: row.source!,
+    reachedAt: row.reachedAt?.toISOString() ?? null,
+    multiplierBps: row.multiplierBps ?? 10_000,
+  };
+}
+
+/** The level behind an earn's extra points (OCT-411), as `EarnService` records it. */
+export interface LevelBoost {
+  levelId: string;
+  name: string;
+  /** Above 10000: a level that gives no extra points is no boost. */
+  multiplierBps: number;
 }
 
 /** What each customer has that counts: CONFIRMED earns, so a reversed one no longer does. */
@@ -123,7 +141,10 @@ async function totalsOf(
 ): Promise<Map<string, number>> {
   if (memberIds.length === 0) return new Map();
   const total = {
-    POINTS_EARNED: sql<string | null>`${sum(loyaltyTransactions.pointsAmount)}`,
+    // A level's extra points (OCT-411) don't count, or a level would help a customer reach the next one.
+    POINTS_EARNED: sql<
+      string | null
+    >`sum(${loyaltyTransactions.pointsAmount} - ${loyaltyTransactions.levelBonusPoints})`,
     MONEY_SPENT: sql<string | null>`${sum(loyaltyTransactions.purchaseAmount)}`,
     PURCHASE_COUNT: sql<string | null>`count(*)`,
   }[rule];
@@ -210,6 +231,7 @@ export class MembershipRepository {
           id: level.id,
           name: level.name,
           target: level.target,
+          multiplierBps: level.multiplierBps,
           customers: customers.get(level.id) ?? 0,
         })),
       };
@@ -236,21 +258,32 @@ export class MembershipRepository {
       for (const removed of values.removed)
         await this.removeLevel(tx, organizationId, current, removed, values, downFrom, now);
 
-      const saved: { id: string; name: string; target: number | null }[] = [];
+      const saved: { id: string; name: string; target: number | null; multiplierBps: number }[] = [];
       for (const [position, level] of values.levels.entries()) {
-        const fields = { name: level.name, target: level.target, position, updatedAt: now };
+        const fields = {
+          name: level.name,
+          target: level.target,
+          multiplierBps: level.multiplierBps,
+          position,
+          updatedAt: now,
+        };
         if (level.id) {
           await tx
             .update(membershipLevels)
             .set(fields)
             .where(and(eq(membershipLevels.organizationId, organizationId), eq(membershipLevels.id, level.id)));
-          saved.push({ id: level.id, name: level.name, target: level.target });
+          saved.push({ id: level.id, name: level.name, target: level.target, multiplierBps: level.multiplierBps });
         } else {
           const [created] = await tx
             .insert(membershipLevels)
             .values({ organizationId, ...fields })
             .returning();
-          saved.push({ id: created.id, name: created.name, target: created.target });
+          saved.push({
+            id: created.id,
+            name: created.name,
+            target: created.target,
+            multiplierBps: created.multiplierBps,
+          });
         }
       }
       await tx
@@ -280,7 +313,7 @@ export class MembershipRepository {
           rule: { from: before.rule, to: values.rule },
           downgrade: { from: before.downgrade, to: values.downgrade },
           levels: {
-            from: current.map(({ id, name, target }) => ({ id, name, target })),
+            from: current.map(({ id, name, target, multiplierBps }) => ({ id, name, target, multiplierBps })),
             to: saved,
           },
         },
@@ -602,10 +635,68 @@ export class MembershipRepository {
     if (!member) throw new MembershipRuleError('NOT_FOUND', 'Member not found in this organization');
   }
 
-  progress(organizationId: string, memberId: string, db: DrizzleDb = this.db): Promise<MembershipProgressDto> {
+  /**
+   * The extra points a customer's level gives an earn accepted now (OCT-411), or null: the feature is
+   * off, the customer has no level, their level gives none, or the license in force doesn't include
+   * `membership.levels`. Runs on the caller's `tx`, inside its tenant context, so the level and the
+   * license read are the ones the earn is accepted with.
+   */
+  async levelBoost(tx: DrizzleDb, organizationId: string, memberId: string): Promise<LevelBoost | null> {
+    const [row] = await tx
+      .select({
+        levelId: membershipLevels.id,
+        name: membershipLevels.name,
+        multiplierBps: membershipLevels.multiplierBps,
+      })
+      .from(customerLevels)
+      .innerJoin(
+        membershipLevels,
+        and(
+          eq(membershipLevels.organizationId, customerLevels.organizationId),
+          eq(membershipLevels.id, customerLevels.levelId),
+        ),
+      )
+      .innerJoin(membershipSettings, eq(membershipSettings.organizationId, customerLevels.organizationId))
+      .where(
+        and(
+          eq(customerLevels.organizationId, organizationId),
+          eq(customerLevels.memberId, memberId),
+          ne(membershipSettings.mode, 'OFF'),
+          gt(membershipLevels.multiplierBps, 10_000),
+        ),
+      );
+    if (!row || !(await levelsLicensed(tx, organizationId))) return null;
+    return row;
+  }
+
+  /** `levelBoost` in a transaction of its own, for a read before the earn's transaction opens. */
+  findLevelBoost(organizationId: string, memberId: string, db: DrizzleDb = this.db): Promise<LevelBoost | null> {
+    return withTenant(db, organizationId, (tx) => this.levelBoost(tx, organizationId, memberId));
+  }
+
+  /**
+   * A customer's level and progress. `asEarned`: report each level's extra points as an earn gets them
+   * now, 1x without `membership.levels` in the license, for the customer-facing reads. The console shows
+   * what is configured.
+   */
+  progress(
+    organizationId: string,
+    memberId: string,
+    db: DrizzleDb = this.db,
+    { asEarned = false }: { asEarned?: boolean } = {},
+  ): Promise<MembershipProgressDto> {
     return withTenant(db, organizationId, async (tx) => {
       await this.requireMember(tx, organizationId, memberId);
-      return this.progressIn(tx, organizationId, memberId);
+      const progress = await this.progressIn(tx, organizationId, memberId);
+      if (!asEarned || (await levelsLicensed(tx, organizationId))) return progress;
+      return {
+        ...progress,
+        level: progress.level && { ...progress.level, multiplierBps: MEMBERSHIP_BASE_MULTIPLIER_BPS },
+        progress: progress.progress && {
+          ...progress.progress,
+          next: progress.progress.next && { ...progress.progress.next, multiplierBps: MEMBERSHIP_BASE_MULTIPLIER_BPS },
+        },
+      };
     });
   }
 
@@ -628,6 +719,7 @@ export class MembershipRepository {
             name: levels[index].name,
             source: row.source,
             reachedAt: row.reachedAt?.toISOString() ?? null,
+            multiplierBps: levels[index].multiplierBps,
           };
     if (settings.mode !== 'OCTAP' || !isCounting(settings.rule)) return { mode: settings.mode, level, progress: null };
     const since = countedSince(settings.downgrade, now);
@@ -640,7 +732,15 @@ export class MembershipRepository {
         rule: settings.rule,
         total,
         countedSince: since?.toISOString() ?? null,
-        next: next ? { id: next.id, name: next.name, target: next.target!, remaining: next.target! - total } : null,
+        next: next
+          ? {
+              id: next.id,
+              name: next.name,
+              target: next.target!,
+              remaining: next.target! - total,
+              multiplierBps: next.multiplierBps,
+            }
+          : null,
         nextDownCheckAt: row?.nextDownCheckAt?.toISOString() ?? null,
       },
     };
@@ -792,4 +892,13 @@ export class MembershipRepository {
       return moved;
     });
   }
+}
+
+/**
+ * Whether the license in force includes `membership.levels`, so a level's extra points apply. No
+ * license: yes, the same as `requireLicenseFeature`.
+ */
+async function levelsLicensed(tx: DrizzleDb, organizationId: string): Promise<boolean> {
+  const license = await licenseInForce(tx, organizationId, new Date());
+  return !license || license.entitlements.features.includes('membership.levels');
 }

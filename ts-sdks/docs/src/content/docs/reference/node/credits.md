@@ -41,6 +41,8 @@ earnPoints(request: EarnPointsRequest, options?): Promise<EarnPointsResponse>
 | `metadata` | `object` | Your data, stored with the transaction. |
 | `campaignId` | `string` | A campaign whose multiplier applies. It must be yours, `ACTIVE`, within its dates and have a multiplier, or the earn is a 422. Omit it for an ordinary earn. |
 
+If the member has a membership level with extra points, OctaP adds them on its own. You send nothing for it. A campaign and a level add together: 2x and 1.5x give 2.5x, and the total never goes above 10x.
+
 | Returned field | Type | Description |
 | --- | --- | --- |
 | `transactionId` | `string` | |
@@ -51,6 +53,8 @@ earnPoints(request: EarnPointsRequest, options?): Promise<EarnPointsResponse>
 | `newBalance` | `number` | Confirmed balance, which excludes this earn while it is pending |
 | `status` | [`LoyaltyTxStatus`](/reference/status-values/) | |
 | `idempotencyKey` | `string` | |
+| `multiplierBps` | `number` | The whole boost: 10000 is 1x (none), 25000 is 2.5x |
+| `level` | `{ id, name, multiplierBps } \| null` | The member's level that gave extra points, or `null` |
 
 ## listCampaigns
 

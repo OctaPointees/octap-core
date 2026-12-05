@@ -125,8 +125,10 @@ describe('SuiClientService', () => {
       service.signEarn(PROGRAM, {
         accountId: '0xacc',
         purchaseAmount: 10_000,
-        multiplierBps: 20_000,
+        campaignMultiplierBps: 20_000,
         campaignId: '7f1c2a4e-0b3d-4c5e-8f6a-1b2c3d4e5f60',
+        levelMultiplierBps: 15_000,
+        levelId: '2b9d4f6a-8c0e-4a1b-9c3d-5e7f9a1b3c5d',
         operationKey: 'idem-1',
       }),
     ).resolves.toBe(signed);
@@ -139,9 +141,11 @@ describe('SuiClientService', () => {
       operationShardId: PROGRAM.operationShardIds[0],
       budgetShardId: PROGRAM.budgetShardIds[0],
       purchaseAmount: 10_000,
-      multiplierBps: 20_000,
-      // The campaign's UUID as the 16 bytes `credit_account::earn` names on `CreditEarned`.
+      campaignMultiplierBps: 20_000,
+      // The campaign's and the level's UUIDs as the 16 bytes `credit_account::earn` names on `CreditEarned`.
       campaignId: Uint8Array.from(Buffer.from('7f1c2a4e0b3d4c5e8f6a1b2c3d4e5f60', 'hex')),
+      levelMultiplierBps: 15_000,
+      levelId: Uint8Array.from(Buffer.from('2b9d4f6a8c0e4a1b9c3d5e7f9a1b3c5d', 'hex')),
       operationKey: new TextEncoder().encode('idem-1'),
     });
     expect(tx.setGasBudget).toHaveBeenCalledWith(50_000_000);

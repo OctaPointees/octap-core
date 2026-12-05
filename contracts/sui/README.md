@@ -20,12 +20,15 @@ its own package, [`../audit`](../audit/README.md), so adding them never forces a
 - **`credit_account`** — one shared `CreditAccount` per beneficiary per program. Balances are a
   vector of expiry buckets, not a single integer: `redeem` always consumes the nearest-to-expiry
   bucket(s) first. `earn` computes the credited amount on-chain from `purchase_amount` and the
-  active policy's `earn_bps` — the caller's claimed amount is never trusted. `earn` also takes a
-  `multiplier_bps` (OCT-340, a campaign's boost; `10_000` for an ordinary earn), bounded on-chain to
-  1x–10x (`EInvalidMultiplier`): the credited amount is `purchase_amount * earn_bps * multiplier_bps /
-  10^8`, floored once, and is still debited from the budget shard, so no boost mints past the
-  program's issuance budget. `CreditEarned` carries the `multiplier_bps` it applied and the `campaign_id` behind it (16 UUID
-  bytes above 1x, empty at 1x; anything else aborts `EInvalidCampaign`). `redeem` requires
+  active policy's `earn_bps` — the caller's claimed amount is never trusted. `earn` also takes two
+  boosts, each bounded on-chain to 1x–10x (`EInvalidMultiplier`) and `10_000` when it doesn't apply: a
+  campaign's (`campaign_multiplier_bps`, OCT-340) and the customer's membership level's
+  (`level_multiplier_bps`, OCT-411). Their extras are added and capped at 10x
+  (`combined_multiplier_bps`: 2x and 1.5x give 2.5x). The credited amount is `purchase_amount * earn_bps
+  * multiplier / 10^8`, floored once, and is still debited from the budget shard, so no boost mints past
+  the program's issuance budget. `CreditEarned` carries the whole `multiplier_bps` it applied, each
+  boost, and the `campaign_id` and `level_id` behind them (16 UUID bytes above 1x, empty at 1x; anything
+  else aborts `EInvalidCampaign` or `EInvalidLevel`). `redeem` requires
   `sender == beneficiary`; there is no entry point that moves credits between accounts or programs.
   `earn` also takes the program's `OperationShard` and `BudgetShard` that own its `operation_key`.
   Each `redeem`'s `reference` must be new to the account (`EDuplicateRedemption`).

@@ -85,6 +85,8 @@ fun earn(scenario: &mut ts::Scenario, ids: &Ids, account_id: ID, key: vector<u8>
         PURCHASE,
         10_000,
         vector[],
+        10_000,
+        vector[],
         key,
         clock,
         ts::ctx(scenario),

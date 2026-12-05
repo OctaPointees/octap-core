@@ -2739,10 +2739,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                       },
                       "remaining": {
                         "type": "number"
+                      },
+                      "multiplierBps": {
+                        "type": "number"
                       }
                     },
                     "required": [
                       "id",
+                      "multiplierBps",
                       "name",
                       "remaining",
                       "target"
@@ -2974,10 +2978,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                       },
                       "remaining": {
                         "type": "number"
+                      },
+                      "multiplierBps": {
+                        "type": "number"
                       }
                     },
                     "required": [
                       "id",
+                      "multiplierBps",
                       "name",
                       "remaining",
                       "target"
@@ -3089,10 +3097,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                       },
                       "remaining": {
                         "type": "number"
+                      },
+                      "multiplierBps": {
+                        "type": "number"
                       }
                     },
                     "required": [
                       "id",
+                      "multiplierBps",
                       "name",
                       "remaining",
                       "target"
@@ -5430,6 +5442,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "idempotencyKey": {
         "type": "string"
+      },
+      "multiplierBps": {
+        "description": "The whole boost this earn got, in basis points: `10000` (1x) for none. A campaign's and the\ncustomer's membership level's extras are added, capped at 10x (`100000`).",
+        "type": "number"
+      },
+      "level": {
+        "description": "The membership level whose extra points boosted this earn (OCT-411); `null` when none did.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LoyaltyTransactionLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -6860,10 +6887,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                       },
                       "remaining": {
                         "type": "number"
+                      },
+                      "multiplierBps": {
+                        "type": "number"
                       }
                     },
                     "required": [
                       "id",
+                      "multiplierBps",
                       "name",
                       "remaining",
                       "target"
@@ -6975,10 +7006,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                       },
                       "remaining": {
                         "type": "number"
+                      },
+                      "multiplierBps": {
+                        "type": "number"
                       }
                     },
                     "required": [
                       "id",
+                      "multiplierBps",
                       "name",
                       "remaining",
                       "target"
@@ -7163,10 +7198,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                       },
                       "remaining": {
                         "type": "number"
+                      },
+                      "multiplierBps": {
+                        "type": "number"
                       }
                     },
                     "required": [
                       "id",
+                      "multiplierBps",
                       "name",
                       "remaining",
                       "target"
@@ -13728,6 +13767,28 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           }
         ]
       },
+      "campaignId": {
+        "description": "On an EARN: the campaign whose boost applied (OCT-340), or `null`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "multiplierBps": {
+        "description": "On an EARN: the whole boost, in basis points; `10000` (1x) for none and for other types.",
+        "type": "number"
+      },
+      "level": {
+        "description": "On an EARN: the membership level whose extra points boosted it (OCT-411), or `null`.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LoyaltyTransactionLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "createdAt": {
         "type": "string"
       },
@@ -13746,6 +13807,27 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status",
       "transactionType",
       "updatedAt"
+    ]
+  },
+  "LoyaltyTransactionLevel": {
+    "description": "The level behind an earn's extra points, as it was when the earn was accepted.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "multiplierBps": {
+        "description": "The level's own boost, in basis points (above `10000`).",
+        "type": "number"
+      }
+    },
+    "required": [
+      "id",
+      "multiplierBps",
+      "name"
     ]
   },
   "ProgramPolicyEvidence": {
@@ -14133,10 +14215,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "multiplierBps": {
+        "description": "The level's extra points: `10000` (1x) for none.",
+        "type": "number"
       }
     },
     "required": [
       "id",
+      "multiplierBps",
       "name",
       "reachedAt",
       "source"
@@ -14287,6 +14374,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null"
         ]
       },
+      "multiplierBps": {
+        "description": "Extra points (OCT-411): the boost on every earn of a customer at this level, in basis points.\n`10000` (1x) gives none, `15000` gives 1.5x, at most `100000` (10x). It applies while the mode is\n`OCTAP` or `OWN_CODE`. With a campaign, the two extras are added: 1.5x and 2x give 2.5x, capped at 10x.",
+        "type": "number"
+      },
       "customers": {
         "description": "Customers who hold it now.",
         "type": "number"
@@ -14295,6 +14386,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "customers",
       "id",
+      "multiplierBps",
       "name",
       "target"
     ]
@@ -14314,6 +14406,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "integer",
           "null"
         ]
+      },
+      "multiplierBps": {
+        "description": "Extra points, 10000–100000; leave out for none (10000, 1x).",
+        "type": "number"
       }
     },
     "required": [
@@ -14343,9 +14439,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "null",
                 "number"
               ]
+            },
+            "multiplierBps": {
+              "type": "number"
             }
           },
           "required": [
+            "multiplierBps",
             "name",
             "target"
           ]

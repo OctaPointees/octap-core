@@ -77,6 +77,8 @@ fun setup(scenario: &mut ts::Scenario, clock: &Clock): Setup {
         PURCHASE,
         10_000,
         vector[],
+        10_000,
+        vector[],
         b"earn",
         clock,
         ts::ctx(scenario),

@@ -191,6 +191,9 @@ function toTransactionDto(
     receiptReference: tx.receiptReference,
     status: tx.status,
     metadata: tx.metadata as Record<string, unknown> | null,
+    campaignId: tx.campaignId,
+    multiplierBps: tx.multiplierBps,
+    level: tx.levelId === null ? null : { id: tx.levelId, name: tx.levelName!, multiplierBps: tx.levelMultiplierBps! },
     createdAt: tx.createdAt.toISOString(),
     updatedAt: tx.updatedAt.toISOString(),
   };

@@ -81,15 +81,25 @@ export const CreditEarned = new MoveStruct({ name: `${$moduleName}::CreditEarned
         beneficiary: bcs.Address,
         amount: bcs.u64(),
         /**
-         * The boost this earn was given: `BASE_MULTIPLIER_BPS` (10_000) for an ordinary
-         * one.
+         * The boost this earn was given in total: `BASE_MULTIPLIER_BPS` (10_000) for an
+         * ordinary one. The campaign's and the level's extra are added, capped at
+         * `MAX_MULTIPLIER_BPS`.
          */
         multiplier_bps: bcs.u64(),
+        /** The campaign's own boost, `BASE_MULTIPLIER_BPS` when no campaign applied. */
+        campaign_multiplier_bps: bcs.u64(),
         /**
-         * The campaign that gave the boost (its UUID's 16 bytes), empty for an ordinary
-         * earn, so a boosted earn on the ledger names the campaign it is matched against.
+         * The campaign that gave a boost (its UUID's 16 bytes), empty when none did, so a
+         * boosted earn on the ledger names the campaign it is matched against.
          */
         campaign_id: bcs.vector(bcs.u8()),
+        /**
+         * The customer's membership level's own boost, `BASE_MULTIPLIER_BPS` when none
+         * applied.
+         */
+        level_multiplier_bps: bcs.u64(),
+        /** The membership level that gave a boost (its UUID's 16 bytes), empty when none did. */
+        level_id: bcs.vector(bcs.u8()),
         bucket_expires_at_ms: bcs.u64(),
         operation_key: bcs.vector(bcs.u8())
     } });
@@ -173,7 +183,7 @@ export interface OpenAccountOptions {
  * anyone spam shared objects.
  */
 export function openAccount(options: OpenAccountOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -195,8 +205,10 @@ export interface EarnArguments {
     operationShard: RawTransactionArgument<string>;
     budgetShard: RawTransactionArgument<string>;
     purchaseAmount: RawTransactionArgument<number | bigint>;
-    multiplierBps: RawTransactionArgument<number | bigint>;
+    campaignMultiplierBps: RawTransactionArgument<number | bigint>;
     campaignId: RawTransactionArgument<Array<number>>;
+    levelMultiplierBps: RawTransactionArgument<number | bigint>;
+    levelId: RawTransactionArgument<Array<number>>;
     operationKey: RawTransactionArgument<Array<number>>;
 }
 export interface EarnOptions {
@@ -209,8 +221,10 @@ export interface EarnOptions {
         operationShard: RawTransactionArgument<string>,
         budgetShard: RawTransactionArgument<string>,
         purchaseAmount: RawTransactionArgument<number | bigint>,
-        multiplierBps: RawTransactionArgument<number | bigint>,
+        campaignMultiplierBps: RawTransactionArgument<number | bigint>,
         campaignId: RawTransactionArgument<Array<number>>,
+        levelMultiplierBps: RawTransactionArgument<number | bigint>,
+        levelId: RawTransactionArgument<Array<number>>,
         operationKey: RawTransactionArgument<Array<number>>
     ];
 }
@@ -220,15 +234,17 @@ export interface EarnOptions {
  * rather than trusted from the caller, which is what makes the policy an enforced
  * rule instead of a suggestion.
  *
- * `multiplier_bps` boosts the policy's rate for this one earn (a time-boxed
- * campaign off-chain): `10_000` is an ordinary earn, and anything outside
- * `[10_000, 100_000]` (1x to 10x) aborts `EInvalidMultiplier`. The amount is still
+ * Two boosts can raise the policy's rate for this one earn: a time-boxed campaign's
+ * (`campaign_multiplier_bps`) and the customer's membership level's
+ * (`level_multiplier_bps`). Each is `10_000` when it doesn't apply, and anything
+ * outside `[10_000, 100_000]` (1x to 10x) aborts `EInvalidMultiplier`. Their extras
+ * are added: 1.5x and 2x give 2.5x. The total is capped at 10x. The amount is still
  * debited from the budget shard, so a boost can never mint past the program's
  * issuance budget.
  *
- * `campaign_id` names the campaign behind a boost and is emitted on
- * `CreditEarned`: 16 bytes for a boosted earn, empty for an ordinary one. A boost
- * without a campaign, or a campaign on a 1x earn, aborts `EInvalidCampaign`.
+ * Each boost names what gave it, emitted on `CreditEarned`: `campaign_id` and
+ * `level_id` are 16 bytes when their boost is above 1x, and empty at 1x. Anything
+ * else aborts `EInvalidCampaign` or `EInvalidLevel`.
  *
  * `operation_shard` and `budget_shard` must be the program's shards that own
  * `operation_key` (see `operation_shard::shard_index_for`): a replayed key aborts
@@ -236,7 +252,7 @@ export interface EarnOptions {
  * budget shard aborts `budget_shard::EBudgetExceeded`.
  */
 export function earn(options: EarnOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -247,14 +263,42 @@ export function earn(options: EarnOptions) {
         'u64',
         'u64',
         'vector<u8>',
+        'u64',
+        'vector<u8>',
         'vector<u8>',
         '0x2::clock::Clock'
     ] satisfies (string | null)[];
-    const parameterNames = ["issuer", "program", "policy", "account", "operationShard", "budgetShard", "purchaseAmount", "multiplierBps", "campaignId", "operationKey"];
+    const parameterNames = ["issuer", "program", "policy", "account", "operationShard", "budgetShard", "purchaseAmount", "campaignMultiplierBps", "campaignId", "levelMultiplierBps", "levelId", "operationKey"];
     return (tx: Transaction) => tx.moveCall({
         package: packageAddress,
         module: 'credit_account',
         function: 'earn',
+        arguments: normalizeMoveArguments(options.arguments, argumentsTypes, parameterNames),
+    });
+}
+export interface CombinedMultiplierBpsArguments {
+    campaignMultiplierBps: RawTransactionArgument<number | bigint>;
+    levelMultiplierBps: RawTransactionArgument<number | bigint>;
+}
+export interface CombinedMultiplierBpsOptions {
+    package?: string;
+    arguments: CombinedMultiplierBpsArguments | [
+        campaignMultiplierBps: RawTransactionArgument<number | bigint>,
+        levelMultiplierBps: RawTransactionArgument<number | bigint>
+    ];
+}
+/** Both boosts' extras added to 1x, capped at 10x: 1.5x and 2x give 2.5x. */
+export function combinedMultiplierBps(options: CombinedMultiplierBpsOptions) {
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
+    const argumentsTypes = [
+        'u64',
+        'u64'
+    ] satisfies (string | null)[];
+    const parameterNames = ["campaignMultiplierBps", "levelMultiplierBps"];
+    return (tx: Transaction) => tx.moveCall({
+        package: packageAddress,
+        module: 'credit_account',
+        function: 'combined_multiplier_bps',
         arguments: normalizeMoveArguments(options.arguments, argumentsTypes, parameterNames),
     });
 }
@@ -280,7 +324,7 @@ export interface RedeemOptions {
  * (`EDuplicateRedemption`): it is what `reverse_redeem` later names.
  */
 export function redeem(options: RedeemOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         'u64',
@@ -315,7 +359,7 @@ export interface ClaimVoucherOptions {
  * `reverse_redeem` work as they do for `redeem`.
  */
 export function claimVoucher(options: ClaimVoucherOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -350,7 +394,7 @@ export interface GrantVoucherOptions {
  * customer signature. Only using it does.
  */
 export function grantVoucher(options: GrantVoucherOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -384,7 +428,7 @@ export interface UseVoucherOptions {
  * path for an organization or admin to use a customer's voucher.
  */
 export function useVoucher(options: UseVoucherOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -418,7 +462,7 @@ export interface CancelVoucherOptions {
  * voucher by returning what it cost: a granted voucher cannot be cancelled.
  */
 export function cancelVoucher(options: CancelVoucherOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -461,7 +505,7 @@ export interface ReverseEarnOptions {
  * key aborts `operation_shard::EAlreadyReversed`.
  */
 export function reverseEarn(options: ReverseEarnOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -498,7 +542,7 @@ export interface ReverseRedeemOptions {
  * `reference`.
  */
 export function reverseRedeem(options: ReverseRedeemOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -526,7 +570,7 @@ export interface SpendableOptions {
  * the PostgreSQL projection without needing a transaction.
  */
 export function spendable(options: SpendableOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         '0x2::clock::Clock'
@@ -555,7 +599,7 @@ export interface VoucherIsUsedOptions {
  * voucher.
  */
 export function voucherIsUsed(options: VoucherIsUsedOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         'vector<u8>'
@@ -584,7 +628,7 @@ export interface VoucherIsCancelledOptions {
  * voucher.
  */
 export function voucherIsCancelled(options: VoucherIsCancelledOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         'vector<u8>'
@@ -607,7 +651,7 @@ export interface BeneficiaryOptions {
     ];
 }
 export function beneficiary(options: BeneficiaryOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null
     ] satisfies (string | null)[];
@@ -629,7 +673,7 @@ export interface ProgramIdOptions {
     ];
 }
 export function programId(options: ProgramIdOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null
     ] satisfies (string | null)[];

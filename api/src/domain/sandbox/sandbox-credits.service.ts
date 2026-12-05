@@ -24,7 +24,8 @@ import {
 import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 import { requireProgramConfig } from '../programs/program-config.js';
 import { pointsForPurchase } from '../credits/earn.service.js';
-import { campaignBoost } from '../credits/campaign-boost.js';
+import { BASE_MULTIPLIER_BPS, campaignBoost, combinedMultiplierBps } from '../credits/campaign-boost.js';
+import { MembershipRepository } from '#infra/db/repositories/membership.repository.js';
 import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import { assertValidReserveRequest } from '../credits/pos-redemption.service.js';
 import { parseTransactionRange } from '../credits/transaction-range.js';
@@ -44,6 +45,8 @@ export const isSandboxDigest = (digest: string) => digest.startsWith('sandbox_')
  * - Points land in `sandbox_credit_balances`, never in `credit_ownerships`.
  * - No `organization_events` are recorded, so no webhook fires and the console stream stays quiet.
  * - The issuance budget is not checked or spent: nothing is issued.
+ * - A level's extra points apply as live (OCT-411), but nothing about the earn is recorded for levels:
+ *   a sandbox earn moves no one's level.
  *
  * Every response carries `isSandbox: true`.
  */
@@ -54,17 +57,26 @@ export class SandboxCreditsService {
     private readonly creditsRepo: CreditsRepository,
     private readonly programsRepo: ProgramsRepository,
     private readonly campaigns: CampaignsRepository,
+    private readonly membership: MembershipRepository,
   ) {}
 
   async earn(tenant: TenantContext, request: EarnPointsRequest): Promise<EarnPointsResponse> {
     await this.assertMember(tenant.organizationId, request.organizationEndUserId);
     const program = await requireProgramConfig(this.programsRepo, tenant.organizationId);
-    // As live: a retry under an accepted key skips the campaign check and reports the original earn,
-    // even once its campaign has closed. Its `campaignId` still has to match, from the payload hash.
+    // As live: a retry under an accepted key skips the campaign and level checks and reports the
+    // original earn, even once its campaign has closed. Its `campaignId` still has to match, from the
+    // payload hash. The customer's level boosts it under the same rules as live (`levelBoost`).
     const replayed = await this.sandbox.findByKey(tenant.organizationId, request.idempotencyKey);
     const boost = replayed ? null : await campaignBoost(this.campaigns, tenant.organizationId, request.campaignId);
+    const level = boost
+      ? await this.membership.findLevelBoost(tenant.organizationId, request.organizationEndUserId)
+      : null;
     const points = boost
-      ? pointsForPurchase(request.purchaseAmount, program.earnBps, boost.multiplierBps)
+      ? pointsForPurchase(
+          request.purchaseAmount,
+          program.earnBps,
+          combinedMultiplierBps(boost.multiplierBps, level?.multiplierBps ?? BASE_MULTIPLIER_BPS),
+        )
       : replayed!.pointsAmount;
     const { transaction, balance } = await this.sandbox
       .earn({

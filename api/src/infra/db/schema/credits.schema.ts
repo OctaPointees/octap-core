@@ -2,8 +2,10 @@ import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   bigint,
+  check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgPolicy,
@@ -116,6 +118,24 @@ export const loyaltyTransactions = pgTable(
     metadata: jsonb('metadata').default({}),
     /** The campaign whose multiplier boosted this EARN (OCT-340); null for an ordinary earn. */
     campaignId: uuid('campaign_id'),
+    /**
+     * The whole boost this EARN was given, as the chain applies it: the campaign's and the level's extras
+     * added to 1x, capped at 10x. 10000 (1x) for every other row.
+     */
+    multiplierBps: integer('multiplier_bps').default(10_000).notNull(),
+    /**
+     * The membership level whose extra points boosted this EARN (OCT-411), as it was when the earn was
+     * accepted; null when none did. No foreign key: the level may be removed later, and the earn keeps it.
+     */
+    levelId: uuid('level_id'),
+    levelName: text('level_name'),
+    /** That level's own boost; null when no level boosted the earn. */
+    levelMultiplierBps: integer('level_multiplier_bps'),
+    /**
+     * The points this earn got only from the customer's level (OCT-411). Membership levels counting
+     * points earned leave them out, so a level never helps a customer reach the next one.
+     */
+    levelBonusPoints: integer('level_bonus_points').default(0).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -128,6 +148,15 @@ export const loyaltyTransactions = pgTable(
       foreignColumns: [campaigns.organizationId, campaigns.id],
     }),
     uniqueIndex('loyalty_tx_org_idempotency_idx').on(t.organizationId, t.idempotencyKey),
+    check('loyalty_tx_multiplier', sql`${t.multiplierBps} between 10000 and 100000`),
+    check(
+      'loyalty_tx_level_boost',
+      sql`(${t.levelId} is null) = (${t.levelMultiplierBps} is null) and (${t.levelId} is null) = (${t.levelName} is null) and (${t.levelMultiplierBps} is null or ${t.levelMultiplierBps} between 10001 and 100000)`,
+    ),
+    check(
+      'loyalty_tx_level_bonus',
+      sql`${t.levelBonusPoints} >= 0 and (${t.levelId} is not null or ${t.levelBonusPoints} = 0)`,
+    ),
     // The organization's history, newest first (OCT-334), and its keyset cursor.
     index('loyalty_tx_org_created_idx').on(t.organizationId, t.createdAt, t.id),
     // One member's history, newest first, and their totals: the member's transaction list, its cursor,
