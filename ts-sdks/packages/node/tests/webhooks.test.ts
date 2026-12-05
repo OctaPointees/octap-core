@@ -17,6 +17,44 @@ describe('verifyWebhookSignature', () => {
   });
 });
 
+describe('verifyWebhookSignature with a timestamp (OCT-429)', () => {
+  const body = '{"id":"evt-1","type":"credits.earned"}';
+  const now = new Date('2026-12-06T10:00:00Z');
+  const t = now.getTime() / 1000;
+  const header = (timestamp: number, ...secrets: string[]) =>
+    [`t=${timestamp}`, ...secrets.map((secret) => `v1=${sign(`${timestamp}.${body}`, secret)}`)].join(',');
+
+  it('accepts a fresh timestamp signed with the secret, over the time and the exact body', () => {
+    expect(verifyWebhookSignature(body, header(t, 'whsec_test'), 'whsec_test', { now })).toBe(true);
+    expect(verifyWebhookSignature(`${body} `, header(t, 'whsec_test'), 'whsec_test', { now })).toBe(false);
+    expect(verifyWebhookSignature(body, header(t, 'whsec_other'), 'whsec_test', { now })).toBe(false);
+    // The time is signed too: changing it breaks the signature.
+    const moved = header(t, 'whsec_test').replace(`t=${t}`, `t=${t - 1}`);
+    expect(verifyWebhookSignature(body, moved, 'whsec_test', { now })).toBe(false);
+  });
+
+  it('refuses a request older (or further ahead) than the tolerance, as a possible replay', () => {
+    expect(verifyWebhookSignature(body, header(t - 300, 'whsec_test'), 'whsec_test', { now })).toBe(true);
+    expect(verifyWebhookSignature(body, header(t - 301, 'whsec_test'), 'whsec_test', { now })).toBe(false);
+    expect(verifyWebhookSignature(body, header(t + 301, 'whsec_test'), 'whsec_test', { now })).toBe(false);
+    expect(
+      verifyWebhookSignature(body, header(t - 3600, 'whsec_test'), 'whsec_test', { now, toleranceSeconds: 7200 }),
+    ).toBe(true);
+  });
+
+  it('accepts any of several signatures, as after a rotation', () => {
+    const both = header(t, 'whsec_old', 'whsec_new');
+    expect(verifyWebhookSignature(body, both, 'whsec_old', { now })).toBe(true);
+    expect(verifyWebhookSignature(body, both, 'whsec_new', { now })).toBe(true);
+    expect(verifyWebhookSignature(body, both, 'whsec_third', { now })).toBe(false);
+  });
+
+  it('refuses a malformed header', () => {
+    for (const bad of [`t=${t}`, `v1=${sign(body, 'whsec_test')}`, `t=abc,v1=${sign(body, 'whsec_test')}`, 't=,v1='])
+      expect(verifyWebhookSignature(body, bad, 'whsec_test', { now })).toBe(false);
+  });
+});
+
 describe('constructWebhookEvent (OCT-209)', () => {
   const body = JSON.stringify({
     id: 'evt-confirm-1',

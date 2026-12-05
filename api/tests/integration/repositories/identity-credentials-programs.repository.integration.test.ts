@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
 import { ApiCredentialsRepository } from '#infra/db/repositories/api-credentials.repository.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
-import { connectTestDb, resetDb, schema, seedOrganization } from '../support/db.js';
+import { connectTestDb, eventsOfType, resetDb, schema, seedOrganization } from '../support/db.js';
 
 const { db, client } = connectTestDb();
 
@@ -43,6 +43,18 @@ describe('IdentityRepository', () => {
     expect(level).toMatchObject({ organizationId: orgId, levelId: null, checkRequestedAt: expect.any(Date) });
     expect((await repo.findEnrollment(orgId, endUser.id))?.id).toBe(enrollment.id);
     expect(await repo.enroll({ organizationId: orgId, endUserId: endUser.id })).toBeUndefined();
+    // Sent once, for the first enrollment only (OCT-429).
+    expect(await eventsOfType(db, 'member.created')).toMatchObject([
+      {
+        organizationId: orgId,
+        payload: {
+          organizationEndUserId: enrollment.id,
+          externalMemberId: null,
+          phoneShared: false,
+          joinedAt: enrollment.joinedAt.toISOString(),
+        },
+      },
+    ]);
 
     const other = await seedOrganization(db);
     expect(await repo.findEnrollment(other.id, endUser.id)).toBeUndefined();

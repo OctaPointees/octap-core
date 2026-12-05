@@ -45,7 +45,7 @@ import { MemberEligibilityError } from './member-eligibility.js';
 import { asOwnRole, withTenant } from '../rls.js';
 import { tenantOf, withTenantOf } from './tenant-lookup.js';
 import { takeLicenseTransaction } from './license-enforcement.js';
-import { expireDueVouchers, type ExpiredVouchers, type ExpiryScope } from './voucher-expiry.js';
+import { expireDueVouchers, noticeExpiringVouchers, type ExpiredVouchers, type ExpiryScope } from './voucher-expiry.js';
 import { outsideRequestContext } from '#observability/request-context.js';
 
 /** Rows of each kind one expiry pass writes in a transaction. */
@@ -260,6 +260,11 @@ export class RewardsRepository {
    */
   async expireDue(limit = VOUCHER_EXPIRY_BATCH_SIZE, now = new Date()): Promise<ExpiredVouchers> {
     return this.db.transaction((tx) => expireDueVouchers(tx, { limit, now }));
+  }
+
+  /** `voucher.member_expiring` for up to `limit` customer vouchers close to their deadline; how many were sent. */
+  async noticeExpiring(limit = VOUCHER_EXPIRY_BATCH_SIZE, now = new Date()): Promise<number> {
+    return this.db.transaction((tx) => noticeExpiringVouchers(tx, { limit, now }));
   }
 
   /**

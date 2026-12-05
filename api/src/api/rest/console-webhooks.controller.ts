@@ -1,9 +1,14 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { ConsoleWebhooksService } from '#domain/webhooks/console-webhooks.service.js';
 import { TestEventThrottledException } from '#domain/webhooks/webhook-endpoints.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
-import type { RegisterWebhookEndpointBodyDto, SendWebhookTestEventBodyDto } from '../dto/webhooks.dto.js';
+import type {
+  RegisterWebhookEndpointBodyDto,
+  ReplayWebhookDeliveriesBodyDto,
+  SendWebhookTestEventBodyDto,
+  UpdateWebhookEndpointBodyDto,
+} from '../dto/webhooks.dto.js';
 import { RequiresFeature } from '#infra/auth/requires-feature.decorator.js';
 import { LicenseFeatureGuard } from './license-feature.guard.js';
 
@@ -34,6 +39,35 @@ export class ConsoleWebhooksController {
     @Body() body: RegisterWebhookEndpointBodyDto,
   ) {
     return this.webhooks.registerEndpoint(req.consoleIdentity.user.id, orgId, body);
+  }
+
+  /** Which events it receives, and its description (OCT-429). Owner only. */
+  @Patch('endpoints/:id')
+  @McpWritable({ type: 'webhook_endpoint', param: 'id' })
+  @Header('Cache-Control', 'no-store')
+  updateEndpoint(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateWebhookEndpointBodyDto,
+  ) {
+    return this.webhooks.updateEndpoint(req.consoleIdentity.user.id, orgId, id, body);
+  }
+
+  /**
+   * Sends again every DEAD_LETTER delivery of this endpoint since `since`, up to 1000 at a time
+   * (`more` says whether to call again). The endpoint must be on (OCT-429).
+   */
+  @Post('endpoints/:id/replay')
+  @McpWritable({ type: 'webhook_endpoint', param: 'id' })
+  @Header('Cache-Control', 'no-store')
+  replayDeliveries(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ReplayWebhookDeliveriesBodyDto,
+  ) {
+    return this.webhooks.replayDeliveries(req.consoleIdentity.user.id, orgId, id, body);
   }
 
   @Post('endpoints/:id/disable')
@@ -97,6 +131,17 @@ export class ConsoleWebhooksController {
   @Header('Cache-Control', 'no-store')
   listDeliveries(@Req() req: ConsoleRequest, @Param('organizationId', ParseUUIDPipe) orgId: string) {
     return this.webhooks.listDeliveries(req.consoleIdentity.user.id, orgId);
+  }
+
+  /** A delivery's HTTP attempts, newest first: status, time taken and the start of the answer (OCT-429). */
+  @Get('deliveries/:id/attempts')
+  @Header('Cache-Control', 'no-store')
+  listAttempts(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.webhooks.listAttempts(req.consoleIdentity.user.id, orgId, id);
   }
 
   /** Re-queues a DEAD_LETTER delivery, same event id. */

@@ -234,6 +234,8 @@ the user to press Confirm on the card, and never mentions a tool it doesn't have
 | `update_organization_display` | Display name or logo (legal details go through the System Admin) | ✅ | — |
 | `enable_webhook_endpoint`, `disable_webhook_endpoint` | Start or stop sending events to an endpoint; registering one or rotating its secret is never offered | ✅ | — |
 | `replay_webhook_delivery` | Send a failed delivery again | ✅ | ✅ |
+| `set_webhook_endpoint_events` | Choose which event types an endpoint receives, or every type | ✅ | — |
+| `replay_webhook_deliveries` | Send again every failed delivery of an endpoint since a time | ✅ | ✅ |
 | `send_test_webhook` | A `webhook.test` event with your message to one endpoint, tried once | ✅ | ✅ |
 | `confirm_change` | Makes a prepared change (the only tool that writes) | ✅ | ✅ |
 

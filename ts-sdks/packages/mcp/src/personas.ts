@@ -108,6 +108,7 @@ export const DEVELOPER_WRITE_TOOLS: readonly ToolName[] = [
   'rename_api_key',
   'revoke_api_key',
   'replay_webhook_delivery',
+  'replay_webhook_deliveries',
   'send_test_webhook',
   'confirm_change',
 ];
@@ -145,7 +146,9 @@ export const OWNER_WRITE_TOOLS: readonly ToolName[] = [
   'update_organization_display',
   'enable_webhook_endpoint',
   'disable_webhook_endpoint',
+  'set_webhook_endpoint_events',
   'replay_webhook_delivery',
+  'replay_webhook_deliveries',
   'send_test_webhook',
   'confirm_change',
 ];

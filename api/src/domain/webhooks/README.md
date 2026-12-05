@@ -5,8 +5,11 @@ Signed event delivery to merchant-registered endpoints.
 - `webhook-endpoints.service.ts`: register/list/enable/disable/rotate-secret. The raw secret is
   only ever returned on register or rotate; it's stored as plaintext in Postgres because the
   server must recompute the HMAC at send time — needs a secrets manager/KMS before production.
-- `webhook-delivery.service.ts`: lists deliveries; `replay()` re-queues a DEAD_LETTER delivery
-  without changing its id or its event's id.
+- `webhook-delivery.service.ts`: lists deliveries and their attempts; `replay()` re-queues a
+  DEAD_LETTER delivery without changing its id or its event's id, and `replayAll()` every one of an
+  ACTIVE endpoint since a time, up to `WEBHOOK_BULK_REPLAY_LIMIT` per call (`webhook.test` never).
+- `webhook-events.service.ts`: `GET /v1/events`, the organization's webhook events by `sequence`, for
+  a receiver catching up. It stays `LATE_COMMIT_WINDOW_MS` behind the clock (see below).
 - `webhook-delivery.worker.ts` / `.processor.ts`: polls due deliveries, signs the exact request
   body with the endpoint's secret, POSTs it, and retries with backoff up to `MAX_DELIVERY_ATTEMPTS`
   before dead-lettering. A `webhook.test` delivery is tried once and dead-letters on its first
@@ -14,16 +17,40 @@ Signed event delivery to merchant-registered endpoints.
 - `webhook-signing.util.ts`: HMAC-SHA256 signing/verification shared by the processor and tests.
   `ts-sdks/packages/node/src/webhooks.ts` has the receiver-side equivalent for merchants.
 
+## Delivery (OCT-429)
+
+- **Body**: `id`, `type`, `data`, plus `occurredAt` (the event's `createdAt`), `sequence`,
+  `organizationId` and `apiVersion` (`WEBHOOK_API_VERSION`).
+- **Signature**: `x-octap-webhook-signature: t=<unix s>,v1=<hex>`, HMAC-SHA256 of `<t>.<body>`;
+  `x-octap-timestamp` repeats `t`. The SDK refuses a `t` more than 300 s off. After a rotation the
+  old secret is kept in `previous_secret` for 24 h and signs a second `v1`. The older
+  `x-octap-signature` (body only, current secret) is still sent so receivers on SDK 0.6 keep working;
+  drop it in a later release. It is a new header, not a new format for the old one, because an old
+  verifier would refuse `t=…` outright.
+- **Retries**: 1, 5, 30, 120, 300, 600, 1440, 1440 minutes: 9 attempts over about 2.7 days.
+- **Attempts**: each HTTP attempt is a `webhook_delivery_attempts` row (status, duration, the first
+  1 KB of the answer, error). `attemptNumber` counts again from 1 after a replay.
+- **Subscriptions**: `webhook_endpoints.event_types`, null for every type. `recordEvent` queues a
+  delivery only for an endpoint that takes the type. Set on register or with `PATCH` (Owner).
+- **Auto-disable**: the first failure sets `failing_since`, any success clears it, and a failure more
+  than 48 h after the previous one (`last_failure_at`) starts it over. A failure 72 h
+  (`WEBHOOK_AUTO_DISABLE_AFTER_HOURS`) after it turns the endpoint DISABLED with
+  `disabled_reason = 'FAILING'`, under the row lock, once: it records the internal
+  `webhook.endpoint.auto_disabled` event (a console notification, never delivered) and an audit row
+  by the system. Enabling clears both. A disabled endpoint's claimed deliveries dead-letter, so they
+  can be replayed in bulk once it is back. Test pings never count.
+
 - `console-webhooks.service.ts`: the console routes, each inside its access check's transaction. An
-  Owner or Business Developer lists endpoints and deliveries, sends a test event and replays a
-  dead-lettered delivery: what building and debugging an integration takes. Only the Owner
-  registers, disables, enables or rotates a secret, since registering chooses where the
+  Owner or Business Developer lists endpoints, deliveries and attempts, sends a test event and replays
+  dead-lettered deliveries, one or in bulk: what building and debugging an integration takes. Only the
+  Owner registers, chooses an endpoint's events, disables, enables or rotates a secret, since registering chooses where the
   organization's events go and returns the signing secret, and the others can break a live
   integration at once (the same line as a live `write` API key).
 
 Persistence is `infra/db/repositories/webhooks.repository.ts`; HTTP is
 `api/rest/console-webhooks.controller.ts` (the Owner manages endpoints) and
-`api/rest/webhooks.controller.ts` (a `read` API key lists endpoints and deliveries; no key changes them).
+`api/rest/webhooks.controller.ts` (a `read` API key lists endpoints, deliveries and `GET /v1/events`;
+no key changes them).
 
 ## The outbox: `organization_events` (OCT-325)
 
@@ -71,6 +98,11 @@ Events (types in `@octap/contracts`' `WebhookEvent`):
 | `voucher.archived` | its batch was archived before it went live | `RewardsRepository.archiveVoucherBatch` |
 | `voucher.expired` | its claim window closed while ACTIVE, PAUSED or DEPLETED; now EXPIRED | `expireDueVouchers` (sweep or read) |
 | `voucher.member_expired` | a customer's voucher reached its own deadline unused; now EXPIRED | `expireDueVouchers` (sweep or read) |
+| `voucher.member_expiring` | a customer's unused voucher is within `VOUCHER_EXPIRING_NOTICE_DAYS` (3) of its deadline; once per voucher (`expiring_notice_at`) (OCT-429) | `noticeExpiringVouchers` (`VoucherExpiryWorker`) |
+| `credits.redemption.failed` | a POS redemption or paid voucher claim will never be confirmed and its hold was released: `REJECTED` by the chain, or `NOT_SIGNED` and abandoned (OCT-429) | `CreditsRepository.failPosRedemptionOnChain`, `releaseAbandonedPosHolds` |
+| `member.created` | a customer enrolled in the organization for the first time (OCT-429) | `IdentityRepository.enroll` |
+| `membership.level.changed` | a customer's level changed: moved by the level worker (with the refund that lowered it), set by the Owner or the business's server, or moved off a removed level; never for a check that keeps it, nor a change of source only (OCT-429) | `MembershipRepository` (`recordChange`, `removeLevel`) |
+| `membership.settings.changed` | an Owner saved the membership settings (OCT-429) | `MembershipRepository.updateSettings` |
 | `webhook.test` | an Owner or Business Developer sent a test ping from the console with their own `message`; delivered to that one endpoint only, tried once, never replayed; one per endpoint every 10 seconds (429 with `Retry-After`) | `EventsRepository.recordTestEvent` |
 
 Voucher lifecycle events carry the voucher as it is right after the change (`VoucherLifecycleEventData`:

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Additive only: nothing that worked before changes. Needs the next `@octap/contracts`.
+
+### Added
+
+- `listEvents({ after, limit })` (OCT-429): the organization's webhook events in order, for a receiver
+  to read what it missed while it was down. `read` scope.
+- `verifyWebhookSignature` and `constructWebhookEvent` read the new `x-octap-webhook-signature` header
+  (`t=…,v1=…`), refuse a timestamp more than 5 minutes off (`VerifyWebhookOptions.toleranceSeconds`),
+  and accept any of its signatures while a secret is being changed. The old `x-octap-signature` value
+  still verifies. Move to the new header: Core stops sending the old one in a later release.
+
 ## 0.6.0
 
 Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.3.5 or later.

@@ -5,7 +5,8 @@ const SWEEP_INTERVAL_MS = Number(process.env.VOUCHER_EXPIRY_SWEEP_INTERVAL_MS ??
 
 /**
  * Marks vouchers `EXPIRED` once their deadline passes, and sends `voucher.expired` /
- * `voucher.member_expired` for each (`expireDueVouchers`). Runs once at start, to catch up on what
+ * `voucher.member_expired` for each (`expireDueVouchers`). Also reminds customers before their own
+ * vouchers expire (`voucher.member_expiring`, `noticeExpiringVouchers`). Runs once at start, to catch up on what
  * expired while no worker ran, then every `VOUCHER_EXPIRY_SWEEP_INTERVAL_MS`: batch after batch
  * until one comes back short, so a burst (many vouchers closing at the same midnight) clears in one
  * sweep. Several workers can run it at once: rows another one holds are skipped. Reads expire their
@@ -32,6 +33,7 @@ export class VoucherExpiryWorker implements OnModuleInit, OnModuleDestroy {
   /** One sweep; returns how many rows it expired. Public for tests; the interval calls it. */
   async sweepOnce(now = new Date()): Promise<{ vouchers: number; memberVouchers: number }> {
     const total = { vouchers: 0, memberVouchers: 0 };
+    let reminders = 0;
     if (this.sweeping) return total;
     this.sweeping = true;
     try {
@@ -41,6 +43,12 @@ export class VoucherExpiryWorker implements OnModuleInit, OnModuleDestroy {
         total.memberVouchers += done.memberVouchers;
         if (done.vouchers < VOUCHER_EXPIRY_BATCH_SIZE && done.memberVouchers < VOUCHER_EXPIRY_BATCH_SIZE) break;
       }
+      for (;;) {
+        const sent = await this.rewards.noticeExpiring(VOUCHER_EXPIRY_BATCH_SIZE, now);
+        reminders += sent;
+        if (sent < VOUCHER_EXPIRY_BATCH_SIZE) break;
+      }
+      if (reminders > 0) this.logger.log(`reminded customers of ${reminders} vouchers about to expire`);
       if (total.vouchers + total.memberVouchers > 0)
         this.logger.log(`expired ${total.vouchers} vouchers and ${total.memberVouchers} customer vouchers`);
     } catch (error: unknown) {

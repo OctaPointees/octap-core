@@ -244,6 +244,20 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     expect(verified.body).toMatchObject({ suiAddress: '0xzklogin' });
   });
 
+  it('shows a sandbox key no live events or deliveries: they carry real member data', async () => {
+    await earn(live).expect(201);
+    await ctx.db.update(schema.organizationEvents).set({ createdAt: new Date(Date.now() - 61_000) });
+    expect((await ctx.http().get('/v1/events').set(live).expect(200)).body.items.length).toBeGreaterThan(0);
+    expect((await ctx.http().get('/v1/webhooks/deliveries').set(live).expect(200)).body.length).toBeGreaterThan(0);
+
+    expect((await ctx.http().get('/v1/events').set(sandbox).expect(200)).body).toEqual({
+      items: [],
+      nextAfter: null,
+      isSandbox: true,
+    });
+    expect((await ctx.http().get('/v1/webhooks/deliveries').set(sandbox).expect(200)).body).toEqual([]);
+  });
+
   it('is refused (403 SANDBOX_NOT_SUPPORTED) on every write route that does not handle sandbox', async () => {
     const reverse = await ctx
       .http()

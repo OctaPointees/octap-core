@@ -6,10 +6,20 @@ description: Every event OctaP delivers, and the data each one carries.
 Every event has this shape, and `data` depends on `type`:
 
 ```ts
-{ id: string; type: WebhookEventType; data: … }
+{
+  id: string;
+  type: WebhookEventType;
+  data: …;
+  occurredAt: string; // ISO 8601, when it happened
+  sequence: number; // its order in your organization: a later event has a higher one
+  organizationId: string;
+  apiVersion: string; // the body's version, now "2026-12-06"
+}
 ```
 
-`id` is stable across retries and replays, and the same for every endpoint, so deduplicate on it.
+`id` is stable across retries and replays, and the same for every endpoint, so deduplicate on it. Deliveries can arrive out of order: compare `sequence` (or `occurredAt`) when order matters, such as two level changes for one customer.
+
+An endpoint receives every type unless the Owner chose some. To read events your receiver missed, see [Catch up after downtime](/guides/receive-webhooks/#catch-up-after-downtime).
 
 | Event | Sent when | Delivery |
 | --- | --- | --- |
@@ -18,6 +28,11 @@ Every event has this shape, and `data` depends on `type`:
 | [`credits.earn.failed`](#creditsearnfailed) | An accepted earn definitely failed | Queued with the failure |
 | [`credits.redemption.confirmed`](#creditsredemptionconfirmed) | The chain confirmed a spend, for checkout or a paid voucher | Exactly one per transaction is queued |
 | [`credits.reversed`](#creditsreversed) | A confirmed earn or redemption was reversed | Queued with the reversal |
+| [`credits.redemption.failed`](#creditsredemptionfailed) | A spend of points will never be confirmed, and its points are back | Queued with the release |
+| [`member.created`](#membercreated) | A customer joined your program for the first time | Queued with the sign-in, once per customer |
+| [`membership.level.changed`](#membershiplevelchanged) | A customer's membership level changed | Queued with the change, once per change |
+| [`membership.settings.changed`](#membershipsettingschanged) | An Owner saved the membership settings | Queued with the save |
+| [`voucher.member_expiring`](#vouchermember_expiring) | A customer's unused voucher expires within 3 days | Checked every minute, once per voucher |
 | [`voucher.granted`](#vouchergranted) | The chain recorded a grant, free claim or reissue | Exactly one per voucher is queued |
 | [`voucher.redeemed`](#voucherredeemed) | The customer signed and the chain marked a voucher used | Exactly one per voucher is queued |
 | [`budget.low`](#budgetlow) | The issuance budget crossed 80% or 95% used | Checked every few minutes, one per crossing |
@@ -135,6 +150,65 @@ A customer's voucher reached its own deadline (`expiresAt`) unused. It is `EXPIR
 | `serialCode` | `string` | |
 | `status` | `string` | `EXPIRED` |
 | `expiresAt` | `string \| null` | The deadline that passed |
+
+## voucher.member_expiring
+
+A reminder: a customer's voucher is unused and expires within 3 days. It arrives once per voucher. If it is still unused at `expiresAt`, `voucher.member_expired` follows.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `voucherOwnershipId` | `string` | |
+| `voucherId` | `string` | |
+| `organizationEndUserId` | `string` | |
+| `serialCode` | `string` | |
+| `expiresAt` | `string` | The deadline coming up |
+
+## credits.redemption.failed
+
+A spend of points, at checkout or for a paid voucher claim, will never be confirmed. Its hold was released, so the points are spendable again, and nothing was debited. A paid claim's voucher goes back to the stock.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `transactionId` | `string` | |
+| `organizationEndUserId` | `string` | |
+| `pointsAmount` | `number` | The points that were held, now back in the balance |
+| `failureCode` | `'REJECTED' \| 'NOT_SIGNED'` | `REJECTED`: the chain refused the customer-signed transaction. `NOT_SIGNED`: the customer never signed it, and its hold ran out. |
+
+## member.created
+
+A customer joined your program for the first time, by signing in to it. Signing in again sends nothing.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `organizationEndUserId` | `string` | |
+| `externalMemberId` | `string \| null` | Your own id for the customer, when there is one |
+| `phoneShared` | `boolean` | Whether the customer agreed to share their phone number with you as they joined |
+| `joinedAt` | `string` | |
+
+## membership.level.changed
+
+A customer's membership level changed. It arrives once per change, never for a check that keeps the customer where they are, and not while levels are off. Use it to congratulate the customer or update your own records.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `organizationEndUserId` | `string` | |
+| `from` | `{ id, name, multiplierBps } \| null` | The level before; `null` for none |
+| `to` | `{ id, name, multiplierBps } \| null` | The level now; `null` for none |
+| `direction` | `'UP' \| 'DOWN'` | By the order of your levels |
+| `cause` | `string` | `MOVED_UP` or `MOVED_DOWN` by OctaP's rules, `SET_BY_OWNER` or `SET_BY_SERVER` when set directly, `LEVEL_REMOVED` when the Owner removed the customer's level |
+| `reversedTransactionId` | `string \| null` | The refunded earn, when a refund lowered the level |
+
+## membership.settings.changed
+
+An Owner saved the membership settings. Customers it moves each get their own `membership.level.changed`: right away for a removed level, and after OctaP checks them again when the rules changed.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `mode` | `'OFF' \| 'OCTAP' \| 'OWN_CODE'` | |
+| `rule` | `string \| null` | |
+| `downgrade` | `string` | |
+| `levels` | `{ id, name, target, multiplierBps }[]` | Lowest first |
+| `removedLevelIds` | `string[]` | The levels this save removed |
 
 ## budget.low
 

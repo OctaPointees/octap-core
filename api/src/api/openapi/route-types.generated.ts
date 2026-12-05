@@ -34,7 +34,7 @@ import type { PlatformTestMessagesController } from '../rest/platform-test-messa
 import type { RewardsController } from '../rest/rewards.controller.js';
 import type { SepayWebhookController } from '../rest/sepay-webhook.controller.js';
 import type { VoucherBatchesController } from '../rest/voucher-batches.controller.js';
-import type { WebhooksController } from '../rest/webhooks.controller.js';
+import type { EventsController, WebhooksController } from '../rest/webhooks.controller.js';
 
 export type ConsoleChangeRequestsController_propose_Response = Awaited<ReturnType<ConsoleChangeRequestsController['propose']>>;
 export type ConsoleChangeRequestsController_propose_Body = Parameters<ConsoleChangeRequestsController['propose']>[2];
@@ -185,12 +185,17 @@ export type ConsoleVoucherBatchesController_resume_Response = Awaited<ReturnType
 export type ConsoleWebhooksController_listEndpoints_Response = Awaited<ReturnType<ConsoleWebhooksController['listEndpoints']>>;
 export type ConsoleWebhooksController_registerEndpoint_Response = Awaited<ReturnType<ConsoleWebhooksController['registerEndpoint']>>;
 export type ConsoleWebhooksController_registerEndpoint_Body = Parameters<ConsoleWebhooksController['registerEndpoint']>[2];
+export type ConsoleWebhooksController_updateEndpoint_Response = Awaited<ReturnType<ConsoleWebhooksController['updateEndpoint']>>;
+export type ConsoleWebhooksController_updateEndpoint_Body = Parameters<ConsoleWebhooksController['updateEndpoint']>[3];
+export type ConsoleWebhooksController_replayDeliveries_Response = Awaited<ReturnType<ConsoleWebhooksController['replayDeliveries']>>;
+export type ConsoleWebhooksController_replayDeliveries_Body = Parameters<ConsoleWebhooksController['replayDeliveries']>[3];
 export type ConsoleWebhooksController_disableEndpoint_Response = Awaited<ReturnType<ConsoleWebhooksController['disableEndpoint']>>;
 export type ConsoleWebhooksController_enableEndpoint_Response = Awaited<ReturnType<ConsoleWebhooksController['enableEndpoint']>>;
 export type ConsoleWebhooksController_rotateSecret_Response = Awaited<ReturnType<ConsoleWebhooksController['rotateSecret']>>;
 export type ConsoleWebhooksController_sendTestEvent_Response = Awaited<ReturnType<ConsoleWebhooksController['sendTestEvent']>>;
 export type ConsoleWebhooksController_sendTestEvent_Body = Parameters<ConsoleWebhooksController['sendTestEvent']>[3];
 export type ConsoleWebhooksController_listDeliveries_Response = Awaited<ReturnType<ConsoleWebhooksController['listDeliveries']>>;
+export type ConsoleWebhooksController_listAttempts_Response = Awaited<ReturnType<ConsoleWebhooksController['listAttempts']>>;
 export type ConsoleWebhooksController_replayDelivery_Response = Awaited<ReturnType<ConsoleWebhooksController['replayDelivery']>>;
 export type CreditsController_earn_Response = Awaited<ReturnType<CreditsController['earn']>>;
 export type CreditsController_earn_Body = Parameters<CreditsController['earn']>[1];
@@ -398,3 +403,5 @@ export type VoucherBatchesController_pause_Response = Awaited<ReturnType<Voucher
 export type VoucherBatchesController_resume_Response = Awaited<ReturnType<VoucherBatchesController['resume']>>;
 export type WebhooksController_listEndpoints_Response = Awaited<ReturnType<WebhooksController['listEndpoints']>>;
 export type WebhooksController_listDeliveries_Response = Awaited<ReturnType<WebhooksController['listDeliveries']>>;
+export type EventsController_list_Response = Awaited<ReturnType<EventsController['list']>>;
+export type EventsController_list_Query = { "after"?: Parameters<EventsController['list']>[1]; "limit"?: Parameters<EventsController['list']>[2] };

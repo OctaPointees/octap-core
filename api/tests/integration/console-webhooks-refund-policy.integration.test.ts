@@ -128,6 +128,38 @@ describe('console webhooks and refund policy, from a Google session', () => {
       201,
       'developer',
     ],
+    [
+      'list a delivery’s attempts',
+      (a) =>
+        ctx
+          .http()
+          .get(hooks(`/deliveries/${deliveryId}/attempts`))
+          .set(as(a)),
+      200,
+      'developer',
+    ],
+    [
+      'replay an endpoint’s failed deliveries',
+      (a) =>
+        ctx
+          .http()
+          .post(hooks(`/endpoints/${endpointId}/replay`))
+          .set(as(a))
+          .send({ since: '2026-01-01T00:00:00Z' }),
+      201,
+      'developer',
+    ],
+    [
+      'choose an endpoint’s events',
+      (a) =>
+        ctx
+          .http()
+          .patch(hooks(`/endpoints/${endpointId}`))
+          .set(as(a))
+          .send({ eventTypes: ['credits.earned'] }),
+      200,
+      'owner',
+    ],
     ['read the refund policy', (a) => ctx.http().get(refunds()).set(as(a)), 200, 'owner'],
     ['read its history', (a) => ctx.http().get(refunds('/history')).set(as(a)), 200, 'owner'],
     ['publish a refund policy', (a) => ctx.http().put(refunds()).set(as(a)).send(policy), 200, 'owner'],

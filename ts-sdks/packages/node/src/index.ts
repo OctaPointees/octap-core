@@ -8,7 +8,7 @@ export {
 
 export { OctaSdkError, OctaApiError, OctaNetworkError, OctaRequestAbortedError } from './errors/index.js';
 
-export { verifyWebhookSignature, constructWebhookEvent } from './webhooks.js';
+export { verifyWebhookSignature, constructWebhookEvent, type VerifyWebhookOptions } from './webhooks.js';
 
 export {
   parseVoucherCsv,

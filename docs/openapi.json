@@ -6810,6 +6810,142 @@
         }
       }
     },
+    "/v1/console/organizations/{organizationId}/webhooks/endpoints/{id}": {
+      "patch": {
+        "operationId": "ConsoleWebhooksController_updateEndpoint",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleWebhooksController_updateEndpoint_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Webhooks"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleWebhooksController_updateEndpoint_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/webhooks/endpoints/{id}/replay": {
+      "post": {
+        "operationId": "ConsoleWebhooksController_replayDeliveries",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleWebhooksController_replayDeliveries_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Webhooks"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleWebhooksController_replayDeliveries_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/webhooks/endpoints/{id}/disable": {
       "post": {
         "operationId": "ConsoleWebhooksController_disableEndpoint",
@@ -7072,6 +7208,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConsoleWebhooksController_listDeliveries_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Webhooks"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/webhooks/deliveries/{id}/attempts": {
+      "get": {
+        "operationId": "ConsoleWebhooksController_listAttempts",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleWebhooksController_listAttempts_Response"
                 }
               }
             }
@@ -13382,6 +13576,69 @@
         "description": "**Auth:** merchant API key.\n\n**Required scopes:** `read`."
       }
     },
+    "/v1/events": {
+      "get": {
+        "operationId": "EventsController_list",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Events"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "apiKey",
+          "scopes": [
+            "read"
+          ]
+        },
+        "description": "**Auth:** merchant API key.\n\n**Required scopes:** `read`."
+      }
+    },
     "/v1/identity/sign-in": {
       "get": {
         "operationId": "IdentityController_page",
@@ -14960,6 +15217,9 @@
     },
     {
       "name": "Customer Verification"
+    },
+    {
+      "name": "Events"
     },
     {
       "name": "Health"
@@ -20414,6 +20674,52 @@
             ],
             "type": "string"
           },
+          "eventTypes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disabledReason": {
+            "anyOf": [
+              {
+                "const": "FAILING",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failingSince": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previousSecretExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -20426,8 +20732,12 @@
         "required": [
           "createdAt",
           "description",
+          "disabledReason",
+          "eventTypes",
+          "failingSince",
           "id",
           "organizationId",
+          "previousSecretExpiresAt",
           "status",
           "updatedAt",
           "url"
@@ -20458,6 +20768,52 @@
             ],
             "type": "string"
           },
+          "eventTypes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disabledReason": {
+            "anyOf": [
+              {
+                "const": "FAILING",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failingSince": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previousSecretExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -20470,12 +20826,68 @@
         "required": [
           "createdAt",
           "description",
+          "disabledReason",
+          "eventTypes",
+          "failingSince",
           "id",
           "organizationId",
+          "previousSecretExpiresAt",
           "status",
           "updatedAt",
           "url"
         ]
+      },
+      "ConsoleWebhooksController_listAttempts_Response": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "deliveryId": {
+              "type": "string"
+            },
+            "attemptNumber": {
+              "type": "number"
+            },
+            "attemptedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "responseStatus": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "durationMs": {
+              "type": "number"
+            },
+            "responseBody": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "error": {
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          "required": [
+            "attemptNumber",
+            "attemptedAt",
+            "deliveryId",
+            "durationMs",
+            "error",
+            "id",
+            "responseBody",
+            "responseStatus"
+          ]
+        }
       },
       "ConsoleWebhooksController_listDeliveries_Response": {
         "type": "array",
@@ -20510,6 +20922,52 @@
               ],
               "type": "string"
             },
+            "eventTypes": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "disabledReason": {
+              "anyOf": [
+                {
+                  "const": "FAILING",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "failingSince": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "previousSecretExpiresAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time"
@@ -20522,8 +20980,12 @@
           "required": [
             "createdAt",
             "description",
+            "disabledReason",
+            "eventTypes",
+            "failingSince",
             "id",
             "organizationId",
+            "previousSecretExpiresAt",
             "status",
             "updatedAt",
             "url"
@@ -20538,6 +21000,20 @@
           },
           "description": {
             "type": "string"
+          },
+          "eventTypes": {
+            "description": "Only these event types (`WEBHOOK_EVENT_TYPES`); leave it out, or send `null`, for every type.",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -20572,6 +21048,52 @@
             ],
             "type": "string"
           },
+          "eventTypes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disabledReason": {
+            "anyOf": [
+              {
+                "const": "FAILING",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failingSince": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previousSecretExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -20584,12 +21106,43 @@
         "required": [
           "createdAt",
           "description",
+          "disabledReason",
+          "eventTypes",
+          "failingSince",
           "id",
           "organizationId",
+          "previousSecretExpiresAt",
           "secret",
           "status",
           "updatedAt",
           "url"
+        ]
+      },
+      "ConsoleWebhooksController_replayDeliveries_Body": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "description": "An ISO 8601 time: DEAD_LETTER deliveries created at or after it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since"
+        ]
+      },
+      "ConsoleWebhooksController_replayDeliveries_Response": {
+        "type": "object",
+        "properties": {
+          "replayed": {
+            "type": "number"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "more",
+          "replayed"
         ]
       },
       "ConsoleWebhooksController_replayDelivery_Response": {
@@ -20623,6 +21176,52 @@
             ],
             "type": "string"
           },
+          "eventTypes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disabledReason": {
+            "anyOf": [
+              {
+                "const": "FAILING",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failingSince": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previousSecretExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -20635,8 +21234,12 @@
         "required": [
           "createdAt",
           "description",
+          "disabledReason",
+          "eventTypes",
+          "failingSince",
           "id",
           "organizationId",
+          "previousSecretExpiresAt",
           "secret",
           "status",
           "updatedAt",
@@ -20682,6 +21285,118 @@
           "eventId",
           "eventType",
           "status"
+        ]
+      },
+      "ConsoleWebhooksController_updateEndpoint_Body": {
+        "type": "object",
+        "properties": {
+          "eventTypes": {
+            "description": "Only these event types (`WEBHOOK_EVENT_TYPES`), or `null` for every type.",
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ConsoleWebhooksController_updateEndpoint_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "DISABLED"
+            ],
+            "type": "string"
+          },
+          "eventTypes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disabledReason": {
+            "anyOf": [
+              {
+                "const": "FAILING",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failingSince": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previousSecretExpiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "createdAt",
+          "description",
+          "disabledReason",
+          "eventTypes",
+          "failingSince",
+          "id",
+          "organizationId",
+          "previousSecretExpiresAt",
+          "status",
+          "updatedAt",
+          "url"
         ]
       },
       "CreditsController_earn_Body": {
@@ -21417,6 +22132,110 @@
           "endUserId",
           "memberId",
           "suiAddress"
+        ]
+      },
+      "EventsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "string"
+          }
+        }
+      },
+      "EventsController_list_Response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "sequence": {
+                      "type": "number"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "data": {},
+                    "occurredAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "id",
+                    "occurredAt",
+                    "sequence",
+                    "type"
+                  ]
+                }
+              },
+              "nextAfter": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "items",
+              "nextAfter"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "sequence": {
+                      "type": "number"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "data": {},
+                    "occurredAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "id",
+                    "occurredAt",
+                    "sequence",
+                    "type"
+                  ]
+                }
+              },
+              "nextAfter": {
+                "type": "null",
+                "default": null
+              },
+              "isSandbox": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "isSandbox",
+              "items",
+              "nextAfter"
+            ]
+          }
         ]
       },
       "EvidenceArchiveStatus": {
@@ -22722,6 +23541,7 @@
           "credits.earn.failed",
           "credits.earned",
           "credits.redemption.confirmed",
+          "credits.redemption.failed",
           "credits.reversed",
           "license.activated",
           "license.expiry_notice",
@@ -22730,6 +23550,9 @@
           "license.renewed",
           "license.upgraded",
           "license.usage_threshold",
+          "member.created",
+          "membership.level.changed",
+          "membership.settings.changed",
           "organization.change_request.decided",
           "platform.announcement",
           "program.earn_rate.changed",
@@ -22742,11 +23565,13 @@
           "voucher.expired",
           "voucher.granted",
           "voucher.member_expired",
+          "voucher.member_expiring",
           "voucher.paused",
           "voucher.publish.failed",
           "voucher.redeemed",
           "voucher.returned",
           "voucher.submitted",
+          "webhook.endpoint.auto_disabled",
           "webhook.test"
         ],
         "type": "string"
@@ -27110,6 +27935,52 @@
               ],
               "type": "string"
             },
+            "eventTypes": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "disabledReason": {
+              "anyOf": [
+                {
+                  "const": "FAILING",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "failingSince": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "previousSecretExpiresAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time"
@@ -27122,8 +27993,12 @@
           "required": [
             "createdAt",
             "description",
+            "disabledReason",
+            "eventTypes",
+            "failingSince",
             "id",
             "organizationId",
+            "previousSecretExpiresAt",
             "status",
             "updatedAt",
             "url"
@@ -27152,6 +28027,14 @@
             "type": "string"
           },
           "payload": {},
+          "eventSequence": {
+            "description": "The event's place in the organization's log, and when it happened.",
+            "type": "number"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "status": {
             "enum": [
               "DEAD_LETTER",
@@ -27193,11 +28076,13 @@
           "createdAt",
           "endpointId",
           "eventId",
+          "eventSequence",
           "eventType",
           "id",
           "lastError",
           "lastResponseStatus",
           "nextAttemptAt",
+          "occurredAt",
           "organizationId",
           "payload",
           "status",

@@ -94,6 +94,13 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   'voucher.archived': { resolves: ['voucherPublishFailed'] },
   'voucher.expired': { console: { audience: 'MEMBER', severity: always('INFO') } },
   'voucher.member_expired': null,
+  'voucher.member_expiring': null,
+  // A customer's own changes: the business's systems act on them, not a person in the console.
+  'membership.level.changed': null,
+  'membership.settings.changed': null,
+  'member.created': null,
+  // The customer sees it at the till or in the claim; a hold that ran out is routine.
+  'credits.redemption.failed': null,
   'budget.low': { console: { audience: 'OWNER', severity: always('WARNING') } },
   'license.usage_threshold': {
     console: { audience: 'OWNER', severity: always('WARNING') },
@@ -148,6 +155,8 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
     resolves: ['paymentUnderpaid'],
   },
   'webhook.test': null,
+  // Events stop reaching the business's systems until someone turns the endpoint back on (OCT-429).
+  'webhook.endpoint.auto_disabled': { console: { audience: 'MEMBER', severity: always('ACTION') } },
   'organization.change_request.decided': {
     console: { audience: 'OWNER', severity: (data) => (data.outcome === 'REJECTED' ? 'WARNING' : 'INFO') },
   },

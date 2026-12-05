@@ -8,7 +8,23 @@ import type { WebhookEventData, WebhookEventType } from './webhooks.js';
  * in-app notifications only. One becomes a webhook by moving it into `WebhookEventType`.
  */
 export type InternalEventType =
-  'organization.change_request.decided' | 'license.limit_refused' | 'platform.announcement';
+  | 'organization.change_request.decided'
+  | 'license.limit_refused'
+  | 'platform.announcement'
+  | 'webhook.endpoint.auto_disabled';
+
+/**
+ * `webhook.endpoint.auto_disabled`: OctaP turned a webhook endpoint off because its deliveries kept
+ * failing for `WEBHOOK_AUTO_DISABLE_AFTER_HOURS` with no success (OCT-429). Turn it back on once the
+ * receiver works; replay what failed meanwhile, and read what it missed with `GET /v1/events`.
+ */
+export interface WebhookEndpointAutoDisabledEventData {
+  endpointId: string;
+  /** The URL's origin only: a webhook path often carries a token. */
+  origin: string;
+  failingSince: string;
+  lastError: string | null;
+}
 
 /**
  * `organization.change_request.decided`: a System Admin approved or rejected one of the organization's
@@ -41,6 +57,7 @@ interface InternalEventDataOf {
   'organization.change_request.decided': ChangeRequestDecidedEventData;
   'license.limit_refused': LicenseLimitRefusedEventData;
   'platform.announcement': PlatformAnnouncementEventData;
+  'webhook.endpoint.auto_disabled': WebhookEndpointAutoDisabledEventData;
 }
 
 /** Every type recorded in an organization's event log: webhook events and internal ones. */
@@ -61,6 +78,8 @@ export type OrganizationEventSubject =
   | { kind: 'voucher'; id: string; batchId: string | null }
   | { kind: 'voucherOwnership'; id: string; voucherId: string; memberId: string }
   | { kind: 'loyaltyTransaction'; id: string; memberId: string }
+  | { kind: 'member'; id: string }
+  | { kind: 'membershipSettings' }
   | { kind: 'issuanceBudget' }
   | { kind: 'license' }
   | { kind: 'program' }

@@ -120,6 +120,50 @@ describe('voucher expiry', () => {
     expect(await eventsOfType(ctx.db, 'voucher.expired')).toHaveLength(3);
   });
 
+  it('reminds once of an unused voucher within 3 days of its deadline (OCT-429)', async () => {
+    const open = await voucher({ expiresAt: ahead(24 * 30) });
+    const soon = await held(open.id, { expiresAt: ahead(24) });
+    const later = await held(open.id, { expiresAt: ahead(24 * 5) }); // not yet
+    await held(open.id, { expiresAt: null }); // never expires
+    await held(open.id, { status: 'RESERVED', expiresAt: ahead(24) }); // being used
+    await held(open.id, { status: 'REDEEMED', expiresAt: ahead(24) }); // used
+    const lapsed = await held(open.id, { expiresAt: ago(1) }); // expires instead
+
+    await sweep();
+    const reminders = await eventsOfType(ctx.db, 'voucher.member_expiring');
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]).toMatchObject({
+      organizationId: orgId,
+      payload: {
+        voucherOwnershipId: soon.id,
+        voucherId: open.id,
+        organizationEndUserId: memberId,
+        serialCode: soon.serialCode,
+        expiresAt: soon.expiresAt!.toISOString(),
+      },
+    });
+    expect(await ownershipStatus(lapsed.id)).toBe('EXPIRED');
+
+    await sweep();
+    expect(await eventsOfType(ctx.db, 'voucher.member_expiring')).toHaveLength(1);
+    // Two days on, the later one is due, and the first is not reminded again.
+    expect(await rewards().noticeExpiring(10, ahead(48))).toBe(1);
+    const again = await eventsOfType(ctx.db, 'voucher.member_expiring');
+    expect(again.map((e) => (e.payload as { voucherOwnershipId: string }).voucherOwnershipId)).toEqual([
+      soon.id,
+      later.id,
+    ]);
+  });
+
+  it('reminds in batches, and two sweeps at once send each reminder once', async () => {
+    const open = await voucher({ expiresAt: ahead(24 * 30) });
+    for (let i = 0; i < 5; i += 1) await held(open.id, { expiresAt: ahead(2) });
+    expect(await rewards().noticeExpiring(2)).toBe(2);
+    const [a, b] = await Promise.all([rewards().noticeExpiring(10), rewards().noticeExpiring(10)]);
+    expect(a + b).toBe(3);
+    expect(await eventsOfType(ctx.db, 'voucher.member_expiring')).toHaveLength(5);
+  });
+
   it('works through every batch in one sweep', async () => {
     const open = await voucher({ expiresAt: ahead(48) });
     for (let i = 0; i < 5; i += 1) await held(open.id, { expiresAt: ago(1) });
