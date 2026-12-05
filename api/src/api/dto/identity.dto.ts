@@ -18,6 +18,8 @@ export interface SignInPhoneBodyDto {
   phoneNumber: string;
   /** The customer agrees to share the number with the business. Must be `true`. */
   consent: boolean;
+  /** The customer's name, 1 to 80 characters, saved once the number is verified. Google's name when left out. */
+  displayName?: string;
 }
 
 /** A returning customer joining a business (OCT-424): share their verified number with it or not. */
