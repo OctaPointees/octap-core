@@ -3,6 +3,7 @@ import type { AssistantStreamEvent } from '@octap/contracts';
 import { ConsoleAssistantController, HEARTBEAT_MS } from '#api/rest/console-assistant.controller.js';
 import type { ConsoleRequest } from '#api/rest/console-access.guard.js';
 import type { AssistantService, AssistantTurnRequest } from '#domain/assistant/assistant.service.js';
+import type { McpConfirmationService } from '#domain/mcp-auth/mcp-confirmation.service.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 
@@ -50,7 +51,10 @@ describe('ConsoleAssistantController (OCT-308)', () => {
         if (!received.aborted) yield { type: 'done', reason: 'complete' };
       },
     };
-    const controller = new ConsoleAssistantController(assistant as unknown as AssistantService);
+    const controller = new ConsoleAssistantController(
+      assistant as unknown as AssistantService,
+      {} as McpConfirmationService,
+    );
     await controller.message(request, ORG, { message: 'Hi' }, res);
     expect(signal?.aborted).toBe(true);
   });
@@ -68,7 +72,10 @@ describe('ConsoleAssistantController (OCT-308)', () => {
         yield { type: 'done', reason: 'complete' };
       },
     };
-    const controller = new ConsoleAssistantController(assistant as unknown as AssistantService);
+    const controller = new ConsoleAssistantController(
+      assistant as unknown as AssistantService,
+      {} as McpConfirmationService,
+    );
     const pending = controller.message(request, ORG, { message: 'Hi' }, res);
 
     await vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2);

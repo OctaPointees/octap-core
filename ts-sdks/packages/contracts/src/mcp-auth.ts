@@ -36,9 +36,11 @@ export interface McpConfirmationInput {
 }
 
 /**
- * A prepared change. The host shows `summary`, and only once the user agrees sends `method path` with
- * exactly `body` and the header `X-Mcp-Confirmation: <confirmationId>`. The id works once, for that
- * request only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns
+ * A prepared change. It is shown with `summary`, and only once the user agrees, `method path` is sent with
+ * exactly `body` and the confirmation header: `X-Mcp-Confirmation: <confirmationId>` from the MCP host that
+ * prepared it, or `X-Assistant-Confirmation: <confirmationId>` from the console, signed in with Google, when
+ * the user pressed Confirm on a change the dashboard assistant prepared (OCT-422). The id works once, for that
+ * request and user only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns
  * the first answer instead of making the change again.
  */
 export interface McpConfirmation {

@@ -56,9 +56,13 @@ function fakeCore(current = voucher(), answer: unknown = voucher()) {
   return { client, writes };
 }
 
-async function connect(client: CoreClientLike, persona: string, canWrite: boolean) {
+async function connect(client: CoreClientLike, persona: string, canWrite: boolean, confirmedBy?: 'tool' | 'user') {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const server = createServer({ client, tools: toolsForPersona(persona, canWrite) });
+  const server = createServer({
+    client,
+    tools: toolsForPersona(persona, canWrite),
+    ...(confirmedBy ? { confirmedBy } : {}),
+  });
   const mcp = new Client({ name: 'test', version: '1.0.0' }, { capabilities: {} });
   await server.connect(serverTransport);
   await mcp.connect(clientTransport);
@@ -126,6 +130,32 @@ describe('MCP write tools (OCT-314)', () => {
       expect.objectContaining({ confirmationId: 'c1', method: 'POST' }),
       expect.anything(),
     );
+  });
+
+  it('tells a model whose user confirms on a card to ask for the button, never to call confirm_change (OCT-422)', async () => {
+    const ask = async (confirmedBy: 'tool' | 'user') => {
+      const mcp = await connect(fakeCore().client, 'BUSINESS_OWNER', true, confirmedBy);
+      const description = (await mcp.listTools()).tools.find((tool) => tool.name === 'create_voucher')?.description;
+      const prepared = await mcp.callTool({
+        name: 'create_voucher',
+        arguments: {
+          code: 'COFFEE',
+          title: 'Free coffee',
+          pointsCost: 100,
+          discountType: 'FREE_ITEM',
+          totalSupply: null,
+        },
+      });
+      return { description, nextStep: (prepared.structuredContent as { nextStep: string }).nextStep };
+    };
+    const user = await ask('user');
+    expect(user.description).toContain('Nothing changes until the user presses Confirm on the card.');
+    expect(user.nextStep).toContain('ask them to press Confirm');
+    expect(`${user.description} ${user.nextStep}`).not.toContain('confirm_change');
+    // Any other MCP host still confirms with the tool, after asking its user.
+    const tool = await ask('tool');
+    expect(tool.description).toContain('Nothing changes until confirm_change.');
+    expect(tool.nextStep).toContain('call confirm_change with this confirmationId');
   });
 
   it('approves the submission the Owner saw, and refuses a voucher not waiting for approval', async () => {

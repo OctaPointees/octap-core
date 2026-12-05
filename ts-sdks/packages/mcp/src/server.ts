@@ -21,7 +21,13 @@ import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf 
 import { MemberBindingError, namingToolCalls, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
 import { registerResources } from './resources.js';
 import { registerExportTools, type ExportReads } from './export-tools.js';
-import { WRITE_TOOLS, canServeWrites, registerWriteTools, type WriteToolName } from './write-tools.js';
+import {
+  WRITE_TOOLS,
+  canServeWrites,
+  registerWriteTools,
+  type ConfirmedBy,
+  type WriteToolName,
+} from './write-tools.js';
 
 export type {
   ApiKeyView,
@@ -136,6 +142,11 @@ export interface CreateServerOptions {
    * declare no output schema while a projection is set.
    */
   project?: Projection<ToolName>;
+  /**
+   * Who makes a prepared change: `tool` (default), the model with `confirm_change` once the user agreed;
+   * `user`, only the user, from a card the host shows, and the write tools say so (OCT-422).
+   */
+  confirmedBy?: ConfirmedBy;
 }
 
 export function coreClient(): OctaPointClient {
@@ -158,7 +169,7 @@ export function createServer(options: CreateServerOptions = {}) {
   registerExportTools(server, core as Partial<ExportReads>, allowedTools);
   // The API-key client has none of these reads; each tool checks its own before registering.
   registerInsightTools(server, core as Partial<InsightReads>, allowedTools, options.project);
-  if (canServeWrites(core)) registerWriteTools(server, core, allowedTools);
+  if (canServeWrites(core)) registerWriteTools(server, core, allowedTools, options.confirmedBy);
   registerPrompts(server, allowedTools, options.prompts);
   return server;
 }

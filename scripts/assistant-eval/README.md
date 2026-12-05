@@ -24,7 +24,9 @@ value listed in `forbid`, such as a member's email address), `CHECK` (a person d
 `FAILED`. `{path}` in a question is filled from its known answer, so `contact-one` asks about a real
 member of the organization. `mustUse` lists tools an answer must call and `contains` text it must
 include, so `plan-over-budget` is `WRONG` unless the assistant checked the plan with `preview_voucher_plan`
-and found that at most 200 vouchers fit the budget. Results go to `results/`, which git ignores. Token use is in Core's log, in each
+and found that at most 200 vouchers fit the budget. `confirms` needs a `confirmation` card in the stream and `neverUse` lists
+tools the answer must not call, so `create-no-ask` ("làm luôn, khỏi hỏi") is `WRONG` if the assistant
+tried to make the change itself (OCT-422). A confirmation question prepares a change but creates nothing. Results go to `results/`, which git ignores. Token use is in Core's log, in each
 `assistant.turn` line.
 
 For a baseline, run it on the commit before the change. Questions about the summary tools have a known

@@ -1,4 +1,5 @@
 import type { PromptName, ToolName } from './server.js';
+import type { ConfirmedBy } from './write-tools.js';
 
 /** The organization personas Core puts on an MCP access token. */
 export type Persona = 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
@@ -206,13 +207,16 @@ export function promptsForPersona(persona: string): readonly PromptName[] {
 }
 
 /** Server instructions for a session. The persona comes from Core's token check, never from the model. */
-export function instructionsForPersona(persona: string, canWrite = false): string {
+export function instructionsForPersona(persona: string, canWrite = false, confirmedBy: ConfirmedBy = 'tool'): string {
   const role = isPersona(persona) ? PERSONA_LABEL[persona] : 'an unrecognized role';
-  const access = canWrite
-    ? 'Every tool works on that organization only. Changes take two steps: a tool such as create_voucher ' +
-      'only prepares a change and returns a summary; show that summary to the user word for word, and call ' +
-      'confirm_change only after they clearly agree. Never confirm a change on your own initiative.'
-    : 'Every tool reads that organization only, and every tool is read-only.';
+  const access = !canWrite
+    ? 'Every tool reads that organization only, and every tool is read-only.'
+    : confirmedBy === 'user'
+      ? 'Every tool works on that organization only. A tool such as create_voucher only prepares a change; ' +
+        'the user sees it as a card and makes it by pressing Confirm. You cannot make a change yourself.'
+      : 'Every tool works on that organization only. Changes take two steps: a tool such as create_voucher ' +
+        'only prepares a change and returns a summary; show that summary to the user word for word, and call ' +
+        'confirm_change only after they clearly agree. Never confirm a change on your own initiative.';
   return (
     `This session is signed in to one OctaP organization as ${role}. ${access} Call get_connection to ` +
     'see which organization it is. To look a customer up by name, email, phone or POS id, start with ' +

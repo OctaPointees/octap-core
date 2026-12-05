@@ -374,8 +374,10 @@ export class McpOAuthService {
   /**
    * A token for the dashboard assistant (OCT-308), issued by Core itself instead of through the
    * browser flow. It is the same record as any MCP token, so introspection, the console guard and the
-   * MCP server treat it the same way: one organization, the user's persona there, read-only (no
-   * `mcp:write`, OCT-314), and rechecked on every use. It lives only for one assistant turn.
+   * MCP server treat it the same way: one organization, the user's persona there, rechecked on every
+   * use. It lives only for one assistant turn. It has `mcp:write` (OCT-422) so the assistant can
+   * prepare a change, but never make one: the console guard refuses its confirmations, and only the
+   * user's own Confirm in the chat, signed in with Google, applies what it prepared.
    */
   async issueAssistantToken(grant: {
     userId: string;
@@ -387,7 +389,7 @@ export class McpOAuthService {
     const stored: AccessTokenRecord = {
       ...grant,
       clientId: ASSISTANT_CLIENT_ID,
-      scopes: [MCP_SCOPE],
+      scopes: [MCP_SCOPE, MCP_WRITE_SCOPE],
       expiresAt: Math.floor(Date.now() / 1000) + ASSISTANT_TOKEN_TTL_SECONDS,
     };
     await this.redis.set(this.key('token', hash(token)), JSON.stringify(stored), 'EX', ASSISTANT_TOKEN_TTL_SECONDS);

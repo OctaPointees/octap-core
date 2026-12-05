@@ -1,3 +1,4 @@
+import type { McpConfirmation } from './mcp-auth.js';
 /**
  * The dashboard assistant (OCT-308): a chat in the console backed by an OpenAI model, which
  * reads the organization through the OctaP MCP server with the signed-in user's persona.
@@ -66,6 +67,14 @@ export type AssistantStreamEvent =
   | { type: 'refusal'; category: string | null }
   /** The turn ended. `reason` says why the answer may be incomplete. */
   | { type: 'done'; reason: AssistantStopReason }
+  /**
+   * The assistant prepared a change (OCT-422). Nothing is made until the user presses Confirm: the
+   * console then sends `confirmation.method` to `confirmation.path` with `confirmation.body` and the
+   * header `X-Assistant-Confirmation: <confirmationId>`, signed in as the user. It works once, before
+   * `expiresAt`. Cancel is `DELETE .../assistant/confirmations/{confirmationId}`. The summary comes from
+   * Core's stored change, not from the model.
+   */
+  | { type: 'confirmation'; confirmation: McpConfirmation }
   /** The turn failed after the stream started. The message is safe to show. */
   | { type: 'error'; message: string };
 
@@ -76,3 +85,12 @@ export type AssistantStreamEvent =
  * - `refused`: see the `refusal` event.
  */
 export type AssistantStopReason = 'complete' | 'tool_limit' | 'length' | 'refused';
+
+/**
+ * `DELETE /v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}` (OCT-422):
+ * the user pressed Cancel, and the change the assistant prepared can't be made any more.
+ */
+export interface AssistantConfirmationCancelled {
+  confirmationId: string;
+  cancelled: true;
+}

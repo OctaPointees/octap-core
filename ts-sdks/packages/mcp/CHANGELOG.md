@@ -11,10 +11,20 @@
 
 ### Changed
 
+- `serve-http` gives the dashboard assistant's tokens no `confirm_change` (OCT-422): it prepares
+  changes, and the user confirms them in the console chat. Its write tools' descriptions, their
+  `nextStep` and the session instructions tell the model to ask for the card's Confirm instead
+  (`CreateServerOptions.confirmedBy: 'user'`); other hosts keep `confirm_change`.
 - `serve-http` shows every `email` and `phoneNumber` as `[hidden]` to the dashboard assistant's tokens
   (client `octap-dashboard-assistant`), which send tool results to a third-party model, and any email
   address inside another string too, such as an audit actor label that falls back to a user's email. `hideContacts`
   is the projection it uses. Other hosts see contacts as before.
+
+### Fixed
+
+- `import_vouchers`, `activate_voucher_batch` and `activate_campaign_vouchers` keep their summary within the
+  1,000 characters Core takes: a long list ends in "and N more". A 100-voucher import was refused before.
+
 
 ## 0.3.0
 

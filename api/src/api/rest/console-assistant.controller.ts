@@ -1,8 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
+  Get,
+  Header,
   HttpCode,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -10,7 +14,9 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { AssistantStreamEvent } from '@octap/contracts';
+import type { AssistantConfirmationCancelled, AssistantStreamEvent, McpConfirmation } from '@octap/contracts';
+import { ASSISTANT_CLIENT_ID } from '#domain/mcp-auth/mcp-oauth.service.js';
+import { McpConfirmationService, type ConfirmationBinding } from '#domain/mcp-auth/mcp-confirmation.service.js';
 import { AssistantService } from '#domain/assistant/assistant.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
@@ -41,7 +47,44 @@ interface StreamResponse {
 @UseGuards(ConsoleAccessGuard)
 @Controller('v1/console/organizations/:organizationId/assistant')
 export class ConsoleAssistantController {
-  constructor(private readonly assistant: AssistantService) {}
+  constructor(
+    private readonly assistant: AssistantService,
+    private readonly confirmations: McpConfirmationService,
+  ) {}
+
+  /**
+   * A change the assistant prepared for this user in this organization and the user hasn't confirmed
+   * or cancelled yet (OCT-422): its summary, when it expires, and the exact request that Confirm sends,
+   * with the `X-Assistant-Confirmation` header. 404 once it is made, cancelled or expired.
+   */
+  @Get('confirmations/:confirmationId')
+  @Header('Cache-Control', 'no-store')
+  async confirmation(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('confirmationId') confirmationId: string,
+  ): Promise<McpConfirmation> {
+    return this.confirmations.get(this.bindingOf(req, organizationId), confirmationId);
+  }
+
+  /** The user pressed Cancel (OCT-422): the prepared change is dropped and can't be made any more. */
+  @Delete('confirmations/:confirmationId')
+  @HttpCode(200)
+  async cancelConfirmation(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('confirmationId') confirmationId: string,
+  ): Promise<AssistantConfirmationCancelled> {
+    if (!(await this.confirmations.cancel(this.bindingOf(req, organizationId), confirmationId)))
+      throw new NotFoundException('No pending change with this id. It was already made, cancelled or expired.');
+    return { confirmationId, cancelled: true };
+  }
+
+  /** Only the user, signed in with Google, sees or cancels what the assistant prepared for them. */
+  private bindingOf(req: ConsoleRequest, organizationId: string): ConfirmationBinding {
+    if (req.mcpToken) throw new ForbiddenException('Sign in to the console to confirm or cancel a change');
+    return { userId: req.consoleIdentity.user.id, organizationId, clientId: ASSISTANT_CLIENT_ID };
+  }
 
   /**
    * Answers one message as a stream (`text/event-stream`) of `AssistantStreamEvent`s. Settings, body,

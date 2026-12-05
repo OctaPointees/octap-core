@@ -899,6 +899,61 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "revoked"
     ]
   },
+  "ConsoleAssistantController_cancelConfirmation_Response": {
+    "description": "`DELETE /v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}` (OCT-422):\nthe user pressed Cancel, and the change the assistant prepared can't be made any more.",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string"
+      },
+      "cancelled": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "cancelled",
+      "confirmationId"
+    ]
+  },
+  "ConsoleAssistantController_confirmation_Response": {
+    "description": "A prepared change. It is shown with `summary`, and only once the user agrees, `method path` is sent with\nexactly `body` and the confirmation header: `X-Mcp-Confirmation: <confirmationId>` from the MCP host that\nprepared it, or `X-Assistant-Confirmation: <confirmationId>` from the console, signed in with Google, when\nthe user pressed Confirm on a change the dashboard assistant prepared (OCT-422). The id works once, for that\nrequest and user only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
+    "type": "object",
+    "properties": {
+      "confirmationId": {
+        "type": "string"
+      },
+      "method": {
+        "enum": [
+          "DELETE",
+          "PATCH",
+          "POST",
+          "PUT"
+        ],
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "body": {
+        "$ref": "#/components/schemas/Record_string_unknown"
+      },
+      "summary": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "body",
+      "confirmationId",
+      "expiresAt",
+      "method",
+      "path",
+      "summary"
+    ]
+  },
   "ConsoleAssistantController_message_Body": {
     "type": "object",
     "properties": {
@@ -2616,7 +2671,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleMcpConfirmationsController_prepare_Response": {
-    "description": "A prepared change. The host shows `summary`, and only once the user agrees sends `method path` with\nexactly `body` and the header `X-Mcp-Confirmation: <confirmationId>`. The id works once, for that\nrequest only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
+    "description": "A prepared change. It is shown with `summary`, and only once the user agrees, `method path` is sent with\nexactly `body` and the confirmation header: `X-Mcp-Confirmation: <confirmationId>` from the MCP host that\nprepared it, or `X-Assistant-Confirmation: <confirmationId>` from the console, signed in with Google, when\nthe user pressed Confirm on a change the dashboard assistant prepared (OCT-422). The id works once, for that\nrequest and user only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
     "type": "object",
     "properties": {
       "confirmationId": {
@@ -2654,7 +2709,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleMcpConfirmationsController_read_Response": {
-    "description": "A prepared change. The host shows `summary`, and only once the user agrees sends `method path` with\nexactly `body` and the header `X-Mcp-Confirmation: <confirmationId>`. The id works once, for that\nrequest only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
+    "description": "A prepared change. It is shown with `summary`, and only once the user agrees, `method path` is sent with\nexactly `body` and the confirmation header: `X-Mcp-Confirmation: <confirmationId>` from the MCP host that\nprepared it, or `X-Assistant-Confirmation: <confirmationId>` from the console, signed in with Google, when\nthe user pressed Confirm on a change the dashboard assistant prepared (OCT-422). The id works once, for that\nrequest and user only, until `expiresAt` (5 minutes). A retry of the same request with the same id returns\nthe first answer instead of making the change again.",
     "type": "object",
     "properties": {
       "confirmationId": {

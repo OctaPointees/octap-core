@@ -3,16 +3,35 @@ import type { Redis } from 'ioredis';
 import type { McpTokenIntrospection } from '@octap/contracts';
 import { McpConfirmationService } from '#domain/mcp-auth/mcp-confirmation.service.js';
 
-/** The three Redis commands the service uses, over a Map. TTLs are not modelled. */
+/** The Redis commands the service uses, over a Map. TTLs are not modelled: a taken change had 300 s left. */
 function setup() {
   const store = new Map<string, string>();
+  const sets = new Map<string, Map<string, number>>();
   const redis = {
-    set: vi.fn(async (key: string, value: string) => (store.set(key, value), 'OK')),
+    set: vi.fn(async (key: string, value: string, ...options: unknown[]) => {
+      if (options.includes('NX') && store.has(key)) return null;
+      store.set(key, value);
+      return 'OK';
+    }),
     get: vi.fn(async (key: string) => store.get(key) ?? null),
-    getdel: vi.fn(async (key: string) => {
-      const value = store.get(key) ?? null;
+    del: vi.fn(async (key: string) => Number(store.delete(key))),
+    exists: vi.fn(async (...keys: string[]) => keys.filter((key) => store.has(key)).length),
+    // The open changes of a binding: a sorted set by expiry, over a Map of Maps.
+    zadd: vi.fn(async (key: string, score: number, member: string) => {
+      sets.set(key, new Map(sets.get(key)).set(member, score));
+      return 1;
+    }),
+    expire: vi.fn(async () => 1),
+    zremrangebyscore: vi.fn(async (key: string, _min: string, max: string) => {
+      for (const [member, score] of sets.get(key) ?? []) if (score <= Number(max)) sets.get(key)?.delete(member);
+      return 0;
+    }),
+    zrange: vi.fn(async (key: string) => [...(sets.get(key)?.keys() ?? [])]),
+    // TAKE_SCRIPT: delete the key only if it still holds the value checked.
+    eval: vi.fn(async (_script: string, _keys: number, key: string, expected: string) => {
+      if (store.get(key) !== expected) return -2;
       store.delete(key);
-      return value;
+      return 300_000;
     }),
   };
   return { service: new McpConfirmationService(redis as unknown as Redis), store };
@@ -73,7 +92,7 @@ describe('McpConfirmationService (OCT-314)', () => {
     const write = { method: 'POST', path: PATH, body: { code: 'A' } };
     const { confirmationId } = await service.prepare(token(), ORG, change);
 
-    expect(await service.consume(token(), write, confirmationId)).toEqual({ kind: 'apply', id: confirmationId });
+    expect(await service.consume(token(), write, confirmationId)).toMatchObject({ kind: 'apply', id: confirmationId });
     // Used, and no answer kept yet: a racing second request is refused.
     await expect(service.consume(token(), write, confirmationId)).rejects.toThrow('already made');
 
@@ -93,13 +112,14 @@ describe('McpConfirmationService (OCT-314)', () => {
     expect(await service.consume(token(), { ...write, body: {} }, 'other')).toEqual({ kind: 'replay', body: null });
   });
 
-  it('burns a confirmation used by another connection or for another request', async () => {
+  it('refuses another connection or another request without using the confirmation up', async () => {
     const { service } = setup();
     const write = { method: 'POST', path: PATH, body: { code: 'A' } };
 
     const stolen = (await service.prepare(token(), ORG, change)).confirmationId;
     await expect(service.consume(token({ userId: 'user-2' }), write, stolen)).rejects.toThrow('another connection');
-    await expect(service.consume(token(), write, stolen)).rejects.toThrow('already made');
+    // Still its owner's to confirm.
+    expect(await service.consume(token(), write, stolen)).toMatchObject({ kind: 'apply' });
 
     for (const altered of [
       { ...write, method: 'PATCH' },
@@ -108,7 +128,56 @@ describe('McpConfirmationService (OCT-314)', () => {
     ]) {
       const id = (await service.prepare(token(), ORG, change)).confirmationId;
       await expect(service.consume(token(), altered, id)).rejects.toThrow('not the change that was confirmed');
-      await expect(service.consume(token(), write, id)).rejects.toThrow('already made');
+      expect(await service.consume(token(), write, id)).toMatchObject({ kind: 'apply' });
     }
+  });
+
+  it('makes a change once when two requests race for it, and puts back a refused one (OCT-422)', async () => {
+    const { service, store } = setup();
+    const write = { method: 'POST', path: PATH, body: { code: 'A' } };
+    const { confirmationId } = await service.prepare(token(), ORG, change);
+    const [first, second] = await Promise.allSettled([
+      service.consume(token(), write, confirmationId),
+      service.consume(token(), write, confirmationId),
+    ]);
+    // Both read it, only one took it: the other gets the usual "already made".
+    expect([first.status, second.status].sort()).toEqual(['fulfilled', 'rejected']);
+    const taken = (first.status === 'fulfilled' ? first.value : (second as PromiseFulfilledResult<never>).value) as {
+      kind: 'apply';
+      taken: { raw: string; ttlMs: number };
+    };
+
+    // The write was refused: back to pending, still bound to its connection and request.
+    await service.restore(confirmationId, taken.taken);
+    await expect(service.consume(token({ userId: 'user-2' }), write, confirmationId)).rejects.toThrow(
+      'another connection',
+    );
+    // Never over a change already pending: the stored record stays as it is.
+    const pending = new Map(store);
+    await service.restore(confirmationId, { ...taken.taken, raw: '{"forged":true}' });
+    expect(store).toEqual(pending);
+    expect(await service.consume(token(), write, confirmationId)).toMatchObject({ kind: 'apply' });
+    // Nor once its time is up.
+    await service.restore(confirmationId, { ...taken.taken, ttlMs: -2 });
+    await expect(service.consume(token(), write, confirmationId)).rejects.toThrow('already made');
+  });
+
+  it('tells whether a user still has a change waiting, through one client in one organization (OCT-422)', async () => {
+    const { service } = setup();
+    const binding = { userId: 'user-1', organizationId: ORG, clientId: 'client-a' };
+    const write = { method: 'POST', path: PATH, body: { code: 'A' } };
+    expect(await service.hasPending(binding)).toBe(false);
+    const { confirmationId } = await service.prepare(token(), ORG, change);
+    expect(await service.hasPending(binding)).toBe(true);
+    for (const other of [{ userId: 'user-2' }, { clientId: 'client-b' }, { organizationId: 'org-b' }])
+      expect(await service.hasPending({ ...binding, ...other })).toBe(false);
+
+    const outcome = await service.consume(token(), write, confirmationId);
+    expect(await service.hasPending(binding)).toBe(false);
+    // A refused write puts it back: waiting again.
+    await service.restore(confirmationId, (outcome as { taken: { raw: string; ttlMs: number } }).taken);
+    expect(await service.hasPending(binding)).toBe(true);
+    await service.cancel(binding, confirmationId);
+    expect(await service.hasPending(binding)).toBe(false);
   });
 });
