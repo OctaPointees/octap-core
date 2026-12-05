@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type {
   CampaignPerformanceList,
   MemberActivitySummary,
@@ -8,17 +8,20 @@ import type {
   ProgramInsights,
   TopMembers,
   VoucherPerformanceList,
+  VoucherPlanPreview,
 } from '@octap/contracts';
 import { MemberInsightsService } from '#domain/analytics/member-insights.service.js';
 import { ProgramAnalyticsService } from '#domain/analytics/program-analytics.service.js';
 import { ProgramInsightsService } from '#domain/analytics/program-insights.service.js';
+import { VoucherPlanService } from '#domain/analytics/voucher-plan.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
-import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
+import { ConsoleAccessGuard, McpReadAction, type ConsoleRequest } from './console-access.guard.js';
 import type {
   MemberSegmentQueryDto,
   ProgramAnalyticsQueryDto,
   TopMembersQueryDto,
   VoucherPerformanceQueryDto,
+  VoucherPlanBodyDto,
 } from '../dto/console.dto.js';
 
 /**
@@ -34,6 +37,7 @@ export class ConsoleAnalyticsController {
     private readonly analytics: ProgramAnalyticsService,
     private readonly insights: ProgramInsightsService,
     private readonly memberInsights: MemberInsightsService,
+    private readonly voucherPlans: VoucherPlanService,
   ) {}
 
   @Get('summary')
@@ -55,6 +59,22 @@ export class ConsoleAnalyticsController {
     @Query() query: VoucherPerformanceQueryDto,
   ): Promise<VoucherPerformanceList> {
     return this.analytics.voucherPerformance(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  /**
+   * Checks a voucher plan without creating anything: whether Core would accept the voucher, the
+   * most it can cost against an optional budget, and estimates from the organization's history
+   * (`VoucherPlanPreview`). It changes nothing, so a read-only MCP connection may ask.
+   */
+  @Post('voucher-plan')
+  @McpReadAction()
+  @Header('Cache-Control', 'no-store')
+  voucherPlan(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: VoucherPlanBodyDto,
+  ): Promise<VoucherPlanPreview> {
+    return this.voucherPlans.preview(req.consoleIdentity.user.id, orgId, body);
   }
 
   /** Each campaign whose dates overlap the window: the earns it boosted and its vouchers' use in it. */

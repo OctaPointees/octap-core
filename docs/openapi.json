@@ -9902,6 +9902,66 @@
         "description": "**Auth:** console user (Google ID token)."
       }
     },
+    "/v1/console/organizations/{organizationId}/analytics/voucher-plan": {
+      "post": {
+        "operationId": "ConsoleAnalyticsController_voucherPlan",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAnalyticsController_voucherPlan_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Analytics"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleAnalyticsController_voucherPlan_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/analytics/campaigns": {
       "get": {
         "operationId": "ConsoleAnalyticsController_campaigns",
@@ -14911,6 +14971,192 @@
           "items",
           "metric",
           "to"
+        ]
+      },
+      "ConsoleAnalyticsController_voucherPlan_Body": {
+        "type": "object",
+        "properties": {
+          "voucher": {
+            "$ref": "#/components/schemas/VoucherPlanVoucher"
+          },
+          "audience": {
+            "description": "Defaults to `all`.",
+            "enum": [
+              "active",
+              "all",
+              "dormant",
+              "lapsing",
+              "never_transacted"
+            ],
+            "type": "string"
+          },
+          "budget": {
+            "description": "The most the organization will give away in discounts, in its currency, as a decimal string\n(\"10000000\"). A plan whose cost cap is above it is not valid.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voucher"
+        ]
+      },
+      "ConsoleAnalyticsController_voucherPlan_Response": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "description": "No errors: Core would create the voucher as planned, and it fits the budget if one was given.",
+            "type": "boolean"
+          },
+          "errors": {
+            "description": "What Core would refuse, or what breaks the budget. Fix each and preview again.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoucherPlanIssue"
+            }
+          },
+          "warnings": {
+            "description": "Accepted, but worth knowing before creating: no cost cap, little history, an approval step.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoucherPlanIssue"
+            }
+          },
+          "cost": {
+            "description": "Money the organization gives away in discounts. Certain, not estimated.",
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string"
+              },
+              "maxCost": {
+                "description": "The most the plan can cost: `discountValue × totalSupply` for a FIXED_AMOUNT voucher with a\nsupply. `null` when nothing caps it (a percentage, a free item, or unlimited supply).",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "budget": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "fitsBudget": {
+                "description": "`null` without a budget or without a cap.",
+                "type": [
+                  "null",
+                  "boolean"
+                ]
+              },
+              "maxSupplyForBudget": {
+                "description": "For a FIXED_AMOUNT voucher and a budget: the most vouchers the budget covers.",
+                "type": [
+                  "null",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "budget",
+              "currency",
+              "fitsBudget",
+              "maxCost",
+              "maxSupplyForBudget"
+            ]
+          },
+          "audience": {
+            "description": "How many members the plan is for, now.",
+            "type": "object",
+            "properties": {
+              "segment": {
+                "$ref": "#/components/schemas/VoucherPlanAudience"
+              },
+              "members": {
+                "type": "number"
+              },
+              "canAffordPointsCost": {
+                "description": "Of those, members whose confirmed balance already covers `pointsCost`.",
+                "type": "number"
+              },
+              "activeDays": {
+                "type": "number"
+              },
+              "dormantDays": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "activeDays",
+              "canAffordPointsCost",
+              "dormantDays",
+              "members",
+              "segment"
+            ]
+          },
+          "history": {
+            "description": "The organization's own vouchers over the last `days` days.",
+            "type": "object",
+            "properties": {
+              "days": {
+                "type": "number"
+              },
+              "claimed": {
+                "type": "number"
+              },
+              "redeemed": {
+                "type": "number"
+              },
+              "redeemRate": {
+                "description": "`redeemed / claimed`, or `null` with fewer than `minClaims` claims to go on.",
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "minClaims": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "claimed",
+              "days",
+              "minClaims",
+              "redeemRate",
+              "redeemed"
+            ]
+          },
+          "estimate": {
+            "description": "Estimates from `history`, never promises. `null` when there is nothing to base them on.",
+            "type": "object",
+            "properties": {
+              "usesIfAllClaimed": {
+                "description": "If every voucher is claimed, how many would be used at the historical rate.",
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "costIfAllClaimed": {
+                "description": "What those uses would cost, for a FIXED_AMOUNT voucher.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "costIfAllClaimed",
+              "usesIfAllClaimed"
+            ]
+          }
+        },
+        "required": [
+          "audience",
+          "cost",
+          "errors",
+          "estimate",
+          "history",
+          "valid",
+          "warnings"
         ]
       },
       "ConsoleAnalyticsController_vouchers_Query": {
@@ -25647,6 +25893,17 @@
         ],
         "type": "string"
       },
+      "VoucherPlanAudience": {
+        "description": "Who the plan is meant for, by each member's last CONFIRMED earn or redemption, as\n`MemberSegments` counts them: `active` within `activeDays`, `lapsing` before that but within\n`dormantDays`, `dormant` earlier, `never_transacted` none. A voucher itself cannot be limited to a\ngroup: any active member can claim it. The audience sizes the estimate and says whom to tell.",
+        "enum": [
+          "active",
+          "all",
+          "dormant",
+          "lapsing",
+          "never_transacted"
+        ],
+        "type": "string"
+      },
       "VoucherPublishStatus": {
         "description": "Whether a voucher's terms are on-chain. Only a PUBLISHED voucher can be ACTIVE.",
         "enum": [
@@ -30719,6 +30976,98 @@
           "voucherId",
           "voucherOwnershipId",
           "voucherTitle"
+        ]
+      },
+      "VoucherPlanIssue": {
+        "description": "One finding about the plan: the field it is about (`null` for the whole plan) and what to do.",
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ]
+      },
+      "VoucherPlanVoucher": {
+        "description": "The voucher the plan would create, in the fields `POST .../vouchers` takes.",
+        "type": "object",
+        "properties": {
+          "code": {
+            "description": "Optional while planning; creating the voucher needs one, unique in the organization.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "pointsCost": {
+            "description": "Points a member pays to claim it; 0 for a free reward.",
+            "type": "number"
+          },
+          "discountType": {
+            "enum": [
+              "FIXED_AMOUNT",
+              "FREE_ITEM",
+              "PERCENTAGE"
+            ],
+            "type": "string"
+          },
+          "discountValue": {
+            "description": "A positive decimal string: the amount off in the organization's currency, or the percentage.",
+            "type": "string"
+          },
+          "totalSupply": {
+            "description": "How many vouchers exist; omitted or `null` is unlimited, which has no cost cap.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "perMemberLimit": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "startsAt": {
+            "description": "ISO 8601 date-time with an offset. When members can start claiming; omitted is now.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresAt": {
+            "description": "ISO 8601 date-time with an offset. When claims close; it must leave at least 24 hours to activate.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validForDays": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "campaignId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "discountType",
+          "pointsCost",
+          "title"
         ]
       },
       "VoucherRefundPolicyDto": {
