@@ -23,7 +23,7 @@ import {
   ConsoleMcpTokenController,
   McpOAuthController,
 } from './mcp-oauth.controller.js';
-import { MembersController } from './members.controller.js';
+import { MembersApiController, MembersController } from './members.controller.js';
 import { ConsoleMembershipController, MembershipController, MyMembershipController } from './membership.controller.js';
 import { ConsoleRewardsController } from './console-rewards.controller.js';
 import { ConsoleVoucherBatchesController } from './console-voucher-batches.controller.js';
@@ -101,6 +101,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleChangeRequestsController,
     PlatformChangeRequestsController,
     MembersController,
+    MembersApiController,
     ConsoleMembershipController,
     MyMembershipController,
     MembershipController,

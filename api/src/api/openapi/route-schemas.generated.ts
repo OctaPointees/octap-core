@@ -7555,6 +7555,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "MembersApiController_profile_Response": {
+    "$ref": "#/components/schemas/MemberProfile"
+  },
   "MembersController_detail_Response": {
     "type": "object",
     "properties": {

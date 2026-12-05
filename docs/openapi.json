@@ -166,56 +166,7 @@
     "/oauth/authorize": {
       "get": {
         "operationId": "McpOAuthController_authorize",
-        "parameters": [
-          {
-            "name": "response_type",
-            "in": "query",
-            "required": false,
-            "schema": {}
-          },
-          {
-            "name": "client_id",
-            "in": "query",
-            "required": false,
-            "schema": {}
-          },
-          {
-            "name": "redirect_uri",
-            "in": "query",
-            "required": false,
-            "schema": {}
-          },
-          {
-            "name": "code_challenge",
-            "in": "query",
-            "required": false,
-            "schema": {}
-          },
-          {
-            "name": "code_challenge_method",
-            "in": "query",
-            "required": false,
-            "schema": {}
-          },
-          {
-            "name": "state",
-            "in": "query",
-            "required": false,
-            "schema": {}
-          },
-          {
-            "name": "scope",
-            "in": "query",
-            "required": false,
-            "schema": {}
-          },
-          {
-            "name": "resource",
-            "in": "query",
-            "required": false,
-            "schema": {}
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "description": "Success.",
@@ -3280,6 +3231,61 @@
           "platformAdminOnly": false
         },
         "description": "**Auth:** console user (Google ID token)."
+      }
+    },
+    "/v1/members/{memberId}": {
+      "get": {
+        "operationId": "MembersApiController_profile",
+        "parameters": [
+          {
+            "name": "memberId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembersApiController_profile_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Members Api"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "apiKey",
+          "scopes": [
+            "read"
+          ]
+        },
+        "description": "**Auth:** merchant API key.\n\n**Required scopes:** `read`."
       }
     },
     "/v1/console/organizations/{organizationId}/membership": {
@@ -7323,7 +7329,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WebhookDeliveryWithEvent"
+                  "$ref": "#/components/schemas/ConsoleWebhooksController_replayDelivery_Response"
                 }
               }
             }
@@ -12136,7 +12142,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VoucherRefundPolicyDto"
+                  "$ref": "#/components/schemas/RewardsController_getRefundPolicy_Response"
                 }
               }
             }
@@ -15237,6 +15243,9 @@
       "name": "Members"
     },
     {
+      "name": "Members Api"
+    },
+    {
       "name": "Membership"
     },
     {
@@ -15331,14 +15340,6 @@
         "enum": [
           "INFO",
           "WARNING"
-        ],
-        "type": "string"
-      },
-      "ApiCredentialEnvironment": {
-        "description": "`LIVE` keys (`octap_live_…`) move real points on-chain. `SANDBOX` keys (`octap_test_…`) earn and\nredeem against a separate sandbox ledger: same validation and response shapes, no chain, no real\nbalance, no webhooks. A sandbox key may only call the routes that support sandbox; any other\nwrite is a 403 with `code: \"SANDBOX_NOT_SUPPORTED\"`.",
-        "enum": [
-          "LIVE",
-          "SANDBOX"
         ],
         "type": "string"
       },
@@ -16139,64 +16140,8 @@
           "name"
         ]
       },
-      "ConsoleApiCredentialsController_issue_Response": {
-        "description": "Returned once, when the key is created: store `rawKey` now, it cannot be read again.",
-        "type": "object",
-        "properties": {
-          "rawKey": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "keyPrefix": {
-            "type": "string"
-          },
-          "scopes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "status": {
-            "type": "string"
-          },
-          "environment": {
-            "$ref": "#/components/schemas/ApiCredentialEnvironment",
-            "description": "`SANDBOX` keys never touch real points or the chain (OCT-297). Fixed at issue."
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "lastUsedAt": {
-            "description": "Approximate: recorded after each authenticated request, not inside it.",
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "createdAt",
-          "environment",
-          "id",
-          "keyPrefix",
-          "lastUsedAt",
-          "name",
-          "rawKey",
-          "scopes",
-          "status"
-        ]
-      },
-      "ConsoleApiCredentialsController_list_Response": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/ConsoleCredential"
-        }
-      },
+      "ConsoleApiCredentialsController_issue_Response": {},
+      "ConsoleApiCredentialsController_list_Response": {},
       "ConsoleApiCredentialsController_rename_Body": {
         "type": "object",
         "properties": {
@@ -16209,22 +16154,8 @@
           "name"
         ]
       },
-      "ConsoleApiCredentialsController_rename_Response": {
-        "$ref": "#/components/schemas/ConsoleCredential",
-        "description": "An organization's API key as the console lists it: never the raw key or its hash."
-      },
-      "ConsoleApiCredentialsController_revoke_Response": {
-        "type": "object",
-        "properties": {
-          "revoked": {
-            "type": "boolean",
-            "const": true
-          }
-        },
-        "required": [
-          "revoked"
-        ]
-      },
+      "ConsoleApiCredentialsController_rename_Response": {},
+      "ConsoleApiCredentialsController_revoke_Response": {},
       "ConsoleAssistantController_cancelConfirmation_Response": {
         "description": "`DELETE /v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}` (OCT-422):\nthe user pressed Cancel, and the change the assistant prepared can't be made any more.",
         "type": "object",
@@ -16735,93 +16666,7 @@
           "requestType"
         ]
       },
-      "ConsoleChangeRequestsController_propose_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "APPROVED",
-              "CANCELLED",
-              "PENDING",
-              "REJECTED"
-            ],
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "organizationId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "requestedById": {
-            "type": "string"
-          },
-          "reviewedById": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "requestType": {
-            "enum": [
-              "BUDGET_TOP_UP",
-              "CREATE_ORGANIZATION",
-              "DEACTIVATE",
-              "PROGRAM_CAP_CHANGE",
-              "PROVISION_PROGRAM",
-              "REINSTATE",
-              "SUSPEND",
-              "TRANSFER_OWNERSHIP",
-              "UPDATE_EARN_RATE",
-              "UPDATE_IDENTITY",
-              "UPDATE_PROFILE"
-            ],
-            "type": "string"
-          },
-          "payload": {},
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "reviewedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "createdAt",
-          "id",
-          "organizationId",
-          "payload",
-          "reason",
-          "requestType",
-          "requestedById",
-          "reviewedAt",
-          "reviewedById",
-          "status",
-          "updatedAt"
-        ]
-      },
+      "ConsoleChangeRequestsController_propose_Response": {},
       "ConsoleEvidenceController_bundle_Response": {
         "description": "The file an Owner downloads and hands to an auditor. The same period always gives the same file.",
         "type": "object",
@@ -17287,194 +17132,8 @@
           "idToken"
         ]
       },
-      "ConsoleIdentityController_login_Response": {
-        "type": "object",
-        "properties": {
-          "user": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "email": {
-                "type": "string"
-              },
-              "fullName": {
-                "type": "string"
-              },
-              "avatarUrl": {
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "systemRole": {
-                "$ref": "#/components/schemas/SystemRole"
-              }
-            },
-            "required": [
-              "avatarUrl",
-              "email",
-              "fullName",
-              "id",
-              "systemRole"
-            ]
-          },
-          "organizations": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "organizationId": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "slug": {
-                  "type": "string"
-                },
-                "persona": {
-                  "$ref": "#/components/schemas/OrganizationPersona"
-                },
-                "organizationType": {
-                  "description": "The registered legal type, or null when the organization has none yet.",
-                  "anyOf": [
-                    {
-                      "enum": [
-                        "COMPANY",
-                        "INDIVIDUAL_HOUSEHOLD"
-                      ],
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "representativeName": {
-                  "description": "The registered legal representative, or null when the organization has none yet.",
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                }
-              },
-              "required": [
-                "name",
-                "organizationId",
-                "organizationType",
-                "persona",
-                "representativeName",
-                "slug"
-              ]
-            }
-          },
-          "expiresAt": {
-            "description": "Expiration of the Google credential; Core does not issue a separate console token.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "expiresAt",
-          "organizations",
-          "user"
-        ]
-      },
-      "ConsoleIdentityController_me_Response": {
-        "type": "object",
-        "properties": {
-          "user": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "email": {
-                "type": "string"
-              },
-              "fullName": {
-                "type": "string"
-              },
-              "avatarUrl": {
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "systemRole": {
-                "$ref": "#/components/schemas/SystemRole"
-              }
-            },
-            "required": [
-              "avatarUrl",
-              "email",
-              "fullName",
-              "id",
-              "systemRole"
-            ]
-          },
-          "organizations": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "organizationId": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "slug": {
-                  "type": "string"
-                },
-                "persona": {
-                  "$ref": "#/components/schemas/OrganizationPersona"
-                },
-                "organizationType": {
-                  "description": "The registered legal type, or null when the organization has none yet.",
-                  "anyOf": [
-                    {
-                      "enum": [
-                        "COMPANY",
-                        "INDIVIDUAL_HOUSEHOLD"
-                      ],
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "representativeName": {
-                  "description": "The registered legal representative, or null when the organization has none yet.",
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                }
-              },
-              "required": [
-                "name",
-                "organizationId",
-                "organizationType",
-                "persona",
-                "representativeName",
-                "slug"
-              ]
-            }
-          },
-          "expiresAt": {
-            "description": "Expiration of the Google credential; Core does not issue a separate console token.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "expiresAt",
-          "organizations",
-          "user"
-        ]
-      },
+      "ConsoleIdentityController_login_Response": {},
+      "ConsoleIdentityController_me_Response": {},
       "ConsoleIssuanceBudgetController_read_Response": {
         "description": "How many more points a program may issue. Points, not money: no payment is involved.",
         "type": "object",
@@ -18973,130 +18632,8 @@
           "suggestions"
         ]
       },
-      "ConsoleOrganizationsController_accept_Response": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "organizationId"
-        ]
-      },
-      "ConsoleOrganizationsController_applications_Response": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "slug": {
-              "type": "string"
-            },
-            "requestedById": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
-            "organizationId": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "status": {
-              "enum": [
-                "APPROVED",
-                "CANCELLED",
-                "PENDING",
-                "REJECTED"
-              ],
-              "type": "string"
-            },
-            "reason": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "applicantEmail": {
-              "type": "string"
-            },
-            "organizationType": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "COMPANY",
-                    "INDIVIDUAL_HOUSEHOLD"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "representativeName": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "legalName": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "taxId": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "nationalIdLast4": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "initialOwnerName": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "initialOwnerEmail": {
-              "type": [
-                "null",
-                "string"
-              ]
-            }
-          },
-          "required": [
-            "applicantEmail",
-            "createdAt",
-            "id",
-            "initialOwnerEmail",
-            "initialOwnerName",
-            "legalName",
-            "name",
-            "nationalIdLast4",
-            "organizationId",
-            "organizationType",
-            "reason",
-            "representativeName",
-            "requestedById",
-            "slug",
-            "status",
-            "taxId"
-          ]
-        }
-      },
+      "ConsoleOrganizationsController_accept_Response": {},
+      "ConsoleOrganizationsController_applications_Response": {},
       "ConsoleOrganizationsController_apply_Body": {
         "type": "object",
         "properties": {
@@ -19129,17 +18666,7 @@
           "slug"
         ]
       },
-      "ConsoleOrganizationsController_apply_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ]
-      },
+      "ConsoleOrganizationsController_apply_Response": {},
       "ConsoleOrganizationsController_changeSlug_Body": {
         "type": "object",
         "properties": {
@@ -19151,64 +18678,8 @@
           "slug"
         ]
       },
-      "ConsoleOrganizationsController_changeSlug_Response": {
-        "type": "object",
-        "properties": {
-          "slug": {
-            "description": "The new, normalized slug.",
-            "type": "string"
-          },
-          "previousSlug": {
-            "description": "The old slug, which redirects to the new one until `redirectUntil`.",
-            "type": "string"
-          },
-          "redirectUntil": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "previousSlug",
-          "redirectUntil",
-          "slug"
-        ]
-      },
-      "ConsoleOrganizationsController_invitations_Response": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "status": {
-              "enum": [
-                "ACCEPTED",
-                "EXPIRED",
-                "PENDING",
-                "REVOKED"
-              ],
-              "type": "string"
-            },
-            "expiresAt": {
-              "type": "string"
-            },
-            "persona": {
-              "type": "string",
-              "const": "BUSINESS_DEVELOPER"
-            },
-            "id": {
-              "type": "string"
-            },
-            "email": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "email",
-            "expiresAt",
-            "id",
-            "persona",
-            "status"
-          ]
-        }
-      },
+      "ConsoleOrganizationsController_changeSlug_Response": {},
+      "ConsoleOrganizationsController_invitations_Response": {},
       "ConsoleOrganizationsController_invite_Body": {
         "type": "object",
         "properties": {
@@ -19225,150 +18696,8 @@
           "email"
         ]
       },
-      "ConsoleOrganizationsController_invite_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "ACCEPTED",
-              "EXPIRED",
-              "PENDING",
-              "REVOKED"
-            ],
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string"
-          },
-          "persona": {
-            "type": "string",
-            "const": "BUSINESS_DEVELOPER"
-          },
-          "token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "expiresAt",
-          "id",
-          "persona",
-          "status",
-          "token"
-        ]
-      },
-      "ConsoleOrganizationsController_organization_Response": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "ARCHIVED",
-              "PENDING_APPROVAL",
-              "SUSPENDED"
-            ],
-            "type": "string"
-          },
-          "persona": {
-            "enum": [
-              "BUSINESS_DEVELOPER",
-              "BUSINESS_OWNER"
-            ],
-            "type": "string"
-          },
-          "program": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgramTerms"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "nationalIdLast4": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "legalName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "taxId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "organizationType": {
-            "anyOf": [
-              {
-                "enum": [
-                  "COMPANY",
-                  "INDIVIDUAL_HOUSEHOLD"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "representativeName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "logoUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "voucherApprovalRequired": {
-            "type": "boolean"
-          },
-          "timeZone": {
-            "type": "string"
-          },
-          "currency": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "currency",
-          "id",
-          "legalName",
-          "logoUrl",
-          "name",
-          "organizationType",
-          "persona",
-          "program",
-          "representativeName",
-          "slug",
-          "status",
-          "taxId",
-          "timeZone",
-          "voucherApprovalRequired"
-        ]
-      },
+      "ConsoleOrganizationsController_invite_Response": {},
+      "ConsoleOrganizationsController_organization_Response": {},
       "ConsoleOrganizationsController_profile_Body": {
         "type": "object",
         "properties": {
@@ -19385,28 +18714,8 @@
           }
         }
       },
-      "ConsoleOrganizationsController_profile_Response": {
-        "type": "object",
-        "properties": {
-          "updated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "updated"
-        ]
-      },
-      "ConsoleOrganizationsController_revoke_Response": {
-        "type": "object",
-        "properties": {
-          "revoked": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "revoked"
-        ]
-      },
+      "ConsoleOrganizationsController_profile_Response": {},
+      "ConsoleOrganizationsController_revoke_Response": {},
       "ConsoleOrganizationsController_setSignInOrigins_Body": {
         "type": "object",
         "properties": {
@@ -19421,22 +18730,7 @@
           "origins"
         ]
       },
-      "ConsoleOrganizationsController_setSignInOrigins_Response": {
-        "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
-        "type": "object",
-        "properties": {
-          "origins": {
-            "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "origins"
-        ]
-      },
+      "ConsoleOrganizationsController_setSignInOrigins_Response": {},
       "ConsoleOrganizationsController_settings_Body": {
         "type": "object",
         "properties": {
@@ -19454,33 +18748,8 @@
           }
         }
       },
-      "ConsoleOrganizationsController_settings_Response": {
-        "type": "object",
-        "properties": {
-          "updated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "updated"
-        ]
-      },
-      "ConsoleOrganizationsController_signInOrigins_Response": {
-        "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
-        "type": "object",
-        "properties": {
-          "origins": {
-            "description": "e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "origins"
-        ]
-      },
+      "ConsoleOrganizationsController_settings_Response": {},
+      "ConsoleOrganizationsController_signInOrigins_Response": {},
       "ConsoleOrganizationsController_staffAccess_Body": {
         "type": "object",
         "properties": {
@@ -19496,47 +18765,8 @@
           "status"
         ]
       },
-      "ConsoleOrganizationsController_staffAccess_Response": {
-        "type": "object",
-        "properties": {
-          "updated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "updated"
-        ]
-      },
-      "ConsoleOrganizationsController_staff_Response": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "persona": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
-            "fullName": {
-              "type": "string"
-            },
-            "email": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "email",
-            "fullName",
-            "id",
-            "persona",
-            "status"
-          ]
-        }
-      },
+      "ConsoleOrganizationsController_staffAccess_Response": {},
+      "ConsoleOrganizationsController_staff_Response": {},
       "ConsoleRefundPolicyController_current_Response": {
         "type": "object",
         "properties": {
@@ -20649,349 +19879,11 @@
           "vouchers"
         ]
       },
-      "ConsoleWebhooksController_disableEndpoint_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "DISABLED"
-            ],
-            "type": "string"
-          },
-          "eventTypes": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "disabledReason": {
-            "anyOf": [
-              {
-                "const": "FAILING",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failingSince": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "previousSecretExpiresAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "createdAt",
-          "description",
-          "disabledReason",
-          "eventTypes",
-          "failingSince",
-          "id",
-          "organizationId",
-          "previousSecretExpiresAt",
-          "status",
-          "updatedAt",
-          "url"
-        ]
-      },
-      "ConsoleWebhooksController_enableEndpoint_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "DISABLED"
-            ],
-            "type": "string"
-          },
-          "eventTypes": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "disabledReason": {
-            "anyOf": [
-              {
-                "const": "FAILING",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failingSince": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "previousSecretExpiresAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "createdAt",
-          "description",
-          "disabledReason",
-          "eventTypes",
-          "failingSince",
-          "id",
-          "organizationId",
-          "previousSecretExpiresAt",
-          "status",
-          "updatedAt",
-          "url"
-        ]
-      },
-      "ConsoleWebhooksController_listAttempts_Response": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "deliveryId": {
-              "type": "string"
-            },
-            "attemptNumber": {
-              "type": "number"
-            },
-            "attemptedAt": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "responseStatus": {
-              "type": [
-                "null",
-                "number"
-              ]
-            },
-            "durationMs": {
-              "type": "number"
-            },
-            "responseBody": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "error": {
-              "type": [
-                "null",
-                "string"
-              ]
-            }
-          },
-          "required": [
-            "attemptNumber",
-            "attemptedAt",
-            "deliveryId",
-            "durationMs",
-            "error",
-            "id",
-            "responseBody",
-            "responseStatus"
-          ]
-        }
-      },
-      "ConsoleWebhooksController_listDeliveries_Response": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/WebhookDeliveryWithEvent"
-        }
-      },
-      "ConsoleWebhooksController_listEndpoints_Response": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "organizationId": {
-              "type": "string"
-            },
-            "url": {
-              "type": "string"
-            },
-            "description": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "status": {
-              "enum": [
-                "ACTIVE",
-                "DISABLED"
-              ],
-              "type": "string"
-            },
-            "eventTypes": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "disabledReason": {
-              "anyOf": [
-                {
-                  "const": "FAILING",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "failingSince": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "previousSecretExpiresAt": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "updatedAt": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          "required": [
-            "createdAt",
-            "description",
-            "disabledReason",
-            "eventTypes",
-            "failingSince",
-            "id",
-            "organizationId",
-            "previousSecretExpiresAt",
-            "status",
-            "updatedAt",
-            "url"
-          ]
-        }
-      },
+      "ConsoleWebhooksController_disableEndpoint_Response": {},
+      "ConsoleWebhooksController_enableEndpoint_Response": {},
+      "ConsoleWebhooksController_listAttempts_Response": {},
+      "ConsoleWebhooksController_listDeliveries_Response": {},
+      "ConsoleWebhooksController_listEndpoints_Response": {},
       "ConsoleWebhooksController_registerEndpoint_Body": {
         "type": "object",
         "properties": {
@@ -21020,104 +19912,7 @@
           "url"
         ]
       },
-      "ConsoleWebhooksController_registerEndpoint_Response": {
-        "type": "object",
-        "properties": {
-          "secret": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "DISABLED"
-            ],
-            "type": "string"
-          },
-          "eventTypes": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "disabledReason": {
-            "anyOf": [
-              {
-                "const": "FAILING",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failingSince": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "previousSecretExpiresAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "createdAt",
-          "description",
-          "disabledReason",
-          "eventTypes",
-          "failingSince",
-          "id",
-          "organizationId",
-          "previousSecretExpiresAt",
-          "secret",
-          "status",
-          "updatedAt",
-          "url"
-        ]
-      },
+      "ConsoleWebhooksController_registerEndpoint_Response": {},
       "ConsoleWebhooksController_replayDeliveries_Body": {
         "type": "object",
         "properties": {
@@ -21130,122 +19925,9 @@
           "since"
         ]
       },
-      "ConsoleWebhooksController_replayDeliveries_Response": {
-        "type": "object",
-        "properties": {
-          "replayed": {
-            "type": "number"
-          },
-          "more": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "more",
-          "replayed"
-        ]
-      },
-      "ConsoleWebhooksController_replayDelivery_Response": {
-        "$ref": "#/components/schemas/WebhookDeliveryWithEvent"
-      },
-      "ConsoleWebhooksController_rotateSecret_Response": {
-        "type": "object",
-        "properties": {
-          "secret": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "DISABLED"
-            ],
-            "type": "string"
-          },
-          "eventTypes": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "disabledReason": {
-            "anyOf": [
-              {
-                "const": "FAILING",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failingSince": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "previousSecretExpiresAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "createdAt",
-          "description",
-          "disabledReason",
-          "eventTypes",
-          "failingSince",
-          "id",
-          "organizationId",
-          "previousSecretExpiresAt",
-          "secret",
-          "status",
-          "updatedAt",
-          "url"
-        ]
-      },
+      "ConsoleWebhooksController_replayDeliveries_Response": {},
+      "ConsoleWebhooksController_replayDelivery_Response": {},
+      "ConsoleWebhooksController_rotateSecret_Response": {},
       "ConsoleWebhooksController_sendTestEvent_Body": {
         "type": "object",
         "properties": {
@@ -21258,35 +19940,7 @@
           "message"
         ]
       },
-      "ConsoleWebhooksController_sendTestEvent_Response": {
-        "type": "object",
-        "properties": {
-          "endpointId": {
-            "type": "string"
-          },
-          "eventType": {
-            "type": "string",
-            "const": "webhook.test"
-          },
-          "status": {
-            "type": "string",
-            "const": "PENDING"
-          },
-          "eventId": {
-            "type": "string"
-          },
-          "deliveryId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "deliveryId",
-          "endpointId",
-          "eventId",
-          "eventType",
-          "status"
-        ]
-      },
+      "ConsoleWebhooksController_sendTestEvent_Response": {},
       "ConsoleWebhooksController_updateEndpoint_Body": {
         "type": "object",
         "properties": {
@@ -21305,100 +19959,7 @@
           }
         }
       },
-      "ConsoleWebhooksController_updateEndpoint_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "DISABLED"
-            ],
-            "type": "string"
-          },
-          "eventTypes": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "disabledReason": {
-            "anyOf": [
-              {
-                "const": "FAILING",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "failingSince": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "previousSecretExpiresAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "createdAt",
-          "description",
-          "disabledReason",
-          "eventTypes",
-          "failingSince",
-          "id",
-          "organizationId",
-          "previousSecretExpiresAt",
-          "status",
-          "updatedAt",
-          "url"
-        ]
-      },
+      "ConsoleWebhooksController_updateEndpoint_Response": {},
       "CreditsController_earn_Body": {
         "type": "object",
         "properties": {
@@ -22145,99 +20706,7 @@
           }
         }
       },
-      "EventsController_list_Response": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "sequence": {
-                      "type": "number"
-                    },
-                    "type": {
-                      "type": "string"
-                    },
-                    "data": {},
-                    "occurredAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "data",
-                    "id",
-                    "occurredAt",
-                    "sequence",
-                    "type"
-                  ]
-                }
-              },
-              "nextAfter": {
-                "type": [
-                  "null",
-                  "number"
-                ]
-              }
-            },
-            "required": [
-              "items",
-              "nextAfter"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "sequence": {
-                      "type": "number"
-                    },
-                    "type": {
-                      "type": "string"
-                    },
-                    "data": {},
-                    "occurredAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "data",
-                    "id",
-                    "occurredAt",
-                    "sequence",
-                    "type"
-                  ]
-                }
-              },
-              "nextAfter": {
-                "type": "null",
-                "default": null
-              },
-              "isSandbox": {
-                "type": "boolean",
-                "const": true
-              }
-            },
-            "required": [
-              "isSandbox",
-              "items",
-              "nextAfter"
-            ]
-          }
-        ]
-      },
+      "EventsController_list_Response": {},
       "EvidenceArchiveStatus": {
         "description": "The encrypted copy on Walrus. `DISABLED` when this deployment keeps no copy, `SKIPPED` for an empty period.",
         "enum": [
@@ -22316,34 +20785,7 @@
         ],
         "type": "string"
       },
-      "HealthController_check_Response": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/HealthStatus"
-          },
-          "checkedAt": {
-            "type": "string"
-          },
-          "checks": {
-            "$ref": "#/components/schemas/HealthChecks"
-          }
-        },
-        "required": [
-          "checkedAt",
-          "checks",
-          "status"
-        ]
-      },
-      "HealthStatus": {
-        "description": "`down`: the database or Redis is unreachable, so this process cannot serve requests (every\nauthenticated route needs both) — `/health` answers 503. `degraded`: only the Sui RPC is\nunreachable; reads and accepted commands still work and chain work queues up — still 200, so a\nload balancer does not pull every instance over a flaky public RPC.",
-        "enum": [
-          "degraded",
-          "down",
-          "ok"
-        ],
-        "type": "string"
-      },
+      "HealthController_check_Response": {},
       "IdentityController_complete_Body": {
         "type": "object",
         "properties": {
@@ -22583,19 +21025,7 @@
         ],
         "type": "string"
       },
-      "McpOAuthController_authorize_Query": {
-        "type": "object",
-        "properties": {
-          "response_type": {},
-          "client_id": {},
-          "redirect_uri": {},
-          "code_challenge": {},
-          "code_challenge_method": {},
-          "state": {},
-          "scope": {},
-          "resource": {}
-        }
-      },
+      "McpOAuthController_authorize_Query": {},
       "McpOAuthController_authorize_Response": {
         "type": "string"
       },
@@ -22613,120 +21043,8 @@
           }
         }
       },
-      "McpOAuthController_google_Response": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "redirectTo": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "redirectTo"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "organizations": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "organizationId": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "persona": {
-                      "$ref": "#/components/schemas/OrganizationPersona"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "organizationId",
-                    "persona"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "organizations"
-            ]
-          }
-        ]
-      },
-      "McpOAuthController_metadata_Response": {
-        "type": "object",
-        "properties": {
-          "issuer": {
-            "type": "string"
-          },
-          "authorization_endpoint": {
-            "type": "string"
-          },
-          "token_endpoint": {
-            "type": "string"
-          },
-          "registration_endpoint": {
-            "type": "string"
-          },
-          "revocation_endpoint": {
-            "type": "string"
-          },
-          "response_types_supported": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "grant_types_supported": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "code_challenge_methods_supported": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "token_endpoint_auth_methods_supported": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "revocation_endpoint_auth_methods_supported": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "scopes_supported": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "authorization_endpoint",
-          "code_challenge_methods_supported",
-          "grant_types_supported",
-          "issuer",
-          "registration_endpoint",
-          "response_types_supported",
-          "revocation_endpoint",
-          "revocation_endpoint_auth_methods_supported",
-          "scopes_supported",
-          "token_endpoint",
-          "token_endpoint_auth_methods_supported"
-        ]
-      },
+      "McpOAuthController_google_Response": {},
+      "McpOAuthController_metadata_Response": {},
       "McpOAuthController_organization_Body": {
         "type": "object",
         "properties": {
@@ -22738,131 +21056,19 @@
           }
         }
       },
-      "McpOAuthController_organization_Response": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "redirectTo": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "redirectTo"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "organizations": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "organizationId": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "persona": {
-                      "$ref": "#/components/schemas/OrganizationPersona"
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "organizationId",
-                    "persona"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "organizations"
-            ]
-          }
-        ]
-      },
+      "McpOAuthController_organization_Response": {},
       "McpOAuthController_register_Body": {
         "$ref": "#/components/schemas/Record_string_unknown"
       },
-      "McpOAuthController_register_Response": {
-        "type": "object",
-        "properties": {
-          "client_id": {
-            "type": "string"
-          },
-          "client_id_issued_at": {
-            "type": "number"
-          },
-          "client_name": {
-            "type": "string"
-          },
-          "redirect_uris": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "grant_types": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "response_types": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "token_endpoint_auth_method": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "client_id",
-          "client_id_issued_at",
-          "client_name",
-          "grant_types",
-          "redirect_uris",
-          "response_types",
-          "token_endpoint_auth_method"
-        ]
-      },
+      "McpOAuthController_register_Response": {},
       "McpOAuthController_revoke_Body": {
         "$ref": "#/components/schemas/Record_string_unknown"
       },
-      "McpOAuthController_revoke_Response": {
-        "type": "object",
-        "properties": {}
-      },
+      "McpOAuthController_revoke_Response": {},
       "McpOAuthController_token_Body": {
         "$ref": "#/components/schemas/Record_string_unknown"
       },
-      "McpOAuthController_token_Response": {
-        "type": "object",
-        "properties": {
-          "access_token": {
-            "type": "string"
-          },
-          "token_type": {
-            "type": "string"
-          },
-          "expires_in": {
-            "type": "number"
-          },
-          "scope": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "expires_in",
-          "scope",
-          "token_type"
-        ]
-      },
+      "McpOAuthController_token_Response": {},
       "McpToolCallOutcome": {
         "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
         "enum": [
@@ -22881,12 +21087,9 @@
         ],
         "type": "string"
       },
-      "MembersController_detail_Response": {
+      "MembersApiController_profile_Response": {
         "type": "object",
         "properties": {
-          "balance": {
-            "$ref": "#/components/schemas/CreditBalanceSnapshot"
-          },
           "id": {
             "type": "string"
           },
@@ -22906,12 +21109,14 @@
             ]
           },
           "phoneNumber": {
+            "description": "The full number, `+84…`. The console shows only its last 4 digits.",
             "type": [
               "null",
               "string"
             ]
           },
           "phoneVerifiedAt": {
+            "description": "When the customer verified `phoneNumber` with a code (OCT-280); null without one.",
             "type": [
               "null",
               "string"
@@ -22931,6 +21136,7 @@
             "type": "string"
           },
           "level": {
+            "description": "`null`: no level, or the organization's levels are off.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/MembershipCustomerLevel"
@@ -22942,7 +21148,6 @@
           }
         },
         "required": [
-          "balance",
           "displayName",
           "email",
           "endUserId",
@@ -22956,6 +21161,7 @@
           "status"
         ]
       },
+      "MembersController_detail_Response": {},
       "MembersController_list_Query": {
         "type": "object",
         "properties": {
@@ -22984,27 +21190,7 @@
           }
         }
       },
-      "MembersController_list_Response": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MemberProfile"
-            }
-          },
-          "nextCursor": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor"
-        ]
-      },
+      "MembersController_list_Response": {},
       "MembersController_patch_Body": {
         "type": "object",
         "properties": {
@@ -23026,17 +21212,7 @@
           }
         }
       },
-      "MembersController_patch_Response": {
-        "type": "object",
-        "properties": {
-          "updated": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "updated"
-        ]
-      },
+      "MembersController_patch_Response": {},
       "MembersController_transactions_Query": {
         "type": "object",
         "properties": {
@@ -23800,17 +21976,7 @@
           "reason"
         ]
       },
-      "PlatformChangeRequestsController_approve_Response": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "organizationId"
-        ]
-      },
+      "PlatformChangeRequestsController_approve_Response": {},
       "PlatformChangeRequestsController_list_Query": {
         "type": "object",
         "properties": {
@@ -23837,154 +22003,7 @@
           }
         }
       },
-      "PlatformChangeRequestsController_list_Response": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "allOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "organizationName": {
-                      "type": [
-                        "null",
-                        "string"
-                      ]
-                    },
-                    "requesterEmail": {
-                      "type": "string"
-                    },
-                    "reviewerEmail": {
-                      "type": [
-                        "null",
-                        "string"
-                      ]
-                    },
-                    "id": {
-                      "type": "string"
-                    },
-                    "organizationId": {
-                      "type": [
-                        "null",
-                        "string"
-                      ]
-                    },
-                    "requestedById": {
-                      "type": "string"
-                    },
-                    "reviewedById": {
-                      "type": [
-                        "null",
-                        "string"
-                      ]
-                    },
-                    "requestType": {
-                      "enum": [
-                        "BUDGET_TOP_UP",
-                        "CREATE_ORGANIZATION",
-                        "DEACTIVATE",
-                        "PROGRAM_CAP_CHANGE",
-                        "PROVISION_PROGRAM",
-                        "REINSTATE",
-                        "SUSPEND",
-                        "TRANSFER_OWNERSHIP",
-                        "UPDATE_EARN_RATE",
-                        "UPDATE_IDENTITY",
-                        "UPDATE_PROFILE"
-                      ],
-                      "type": "string"
-                    },
-                    "status": {
-                      "enum": [
-                        "APPROVED",
-                        "CANCELLED",
-                        "PENDING",
-                        "REJECTED"
-                      ],
-                      "type": "string"
-                    },
-                    "payload": {},
-                    "reason": {
-                      "type": [
-                        "null",
-                        "string"
-                      ]
-                    },
-                    "reviewedAt": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "updatedAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  },
-                  "required": [
-                    "createdAt",
-                    "id",
-                    "organizationId",
-                    "organizationName",
-                    "payload",
-                    "reason",
-                    "requestType",
-                    "requestedById",
-                    "requesterEmail",
-                    "reviewedAt",
-                    "reviewedById",
-                    "reviewerEmail",
-                    "status",
-                    "updatedAt"
-                  ]
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "initialOwnerName": {
-                      "type": [
-                        "null",
-                        "string"
-                      ]
-                    },
-                    "initialOwnerEmail": {
-                      "type": [
-                        "null",
-                        "string"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "initialOwnerEmail",
-                    "initialOwnerName"
-                  ]
-                }
-              ]
-            }
-          },
-          "nextCursor": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor"
-        ]
-      },
+      "PlatformChangeRequestsController_list_Response": {},
       "PlatformChangeRequestsController_propose_Body": {
         "type": "object",
         "properties": {
@@ -24039,93 +22058,7 @@
           "requestType"
         ]
       },
-      "PlatformChangeRequestsController_propose_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "APPROVED",
-              "CANCELLED",
-              "PENDING",
-              "REJECTED"
-            ],
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "organizationId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "requestedById": {
-            "type": "string"
-          },
-          "reviewedById": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "requestType": {
-            "enum": [
-              "BUDGET_TOP_UP",
-              "CREATE_ORGANIZATION",
-              "DEACTIVATE",
-              "PROGRAM_CAP_CHANGE",
-              "PROVISION_PROGRAM",
-              "REINSTATE",
-              "SUSPEND",
-              "TRANSFER_OWNERSHIP",
-              "UPDATE_EARN_RATE",
-              "UPDATE_IDENTITY",
-              "UPDATE_PROFILE"
-            ],
-            "type": "string"
-          },
-          "payload": {},
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "reviewedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "createdAt",
-          "id",
-          "organizationId",
-          "payload",
-          "reason",
-          "requestType",
-          "requestedById",
-          "reviewedAt",
-          "reviewedById",
-          "status",
-          "updatedAt"
-        ]
-      },
+      "PlatformChangeRequestsController_propose_Response": {},
       "PlatformChangeRequestsController_reject_Body": {
         "type": "object",
         "properties": {
@@ -24138,48 +22071,8 @@
           "reason"
         ]
       },
-      "PlatformChangeRequestsController_reject_Response": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "organizationId"
-        ]
-      },
-      "PlatformHealthController_report_Response": {
-        "type": "object",
-        "properties": {
-          "workerLag": {
-            "description": "Null when the database is down: every lag figure is read from it.",
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WorkerLag"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
-            "$ref": "#/components/schemas/HealthStatus"
-          },
-          "checkedAt": {
-            "type": "string"
-          },
-          "checks": {
-            "$ref": "#/components/schemas/HealthChecks"
-          }
-        },
-        "required": [
-          "checkedAt",
-          "checks",
-          "status",
-          "workerLag"
-        ]
-      },
+      "PlatformChangeRequestsController_reject_Response": {},
+      "PlatformHealthController_report_Response": {},
       "PlatformIssuanceBudgetController_read_Response": {
         "description": "How many more points a program may issue. Points, not money: no payment is involved.",
         "type": "object",
@@ -25462,17 +23355,7 @@
           "systemUserId"
         ]
       },
-      "PlatformOrganizationOwnersController_bootstrap_Response": {
-        "type": "object",
-        "properties": {
-          "created": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "created"
-        ]
-      },
+      "PlatformOrganizationOwnersController_bootstrap_Response": {},
       "PlatformOrganizationRequestsController_approve_Body": {
         "type": "object",
         "properties": {
@@ -25485,130 +23368,8 @@
           "reason"
         ]
       },
-      "PlatformOrganizationRequestsController_approve_Response": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "organizationId"
-        ]
-      },
-      "PlatformOrganizationRequestsController_list_Response": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "slug": {
-              "type": "string"
-            },
-            "requestedById": {
-              "type": "string"
-            },
-            "id": {
-              "type": "string"
-            },
-            "organizationId": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "status": {
-              "enum": [
-                "APPROVED",
-                "CANCELLED",
-                "PENDING",
-                "REJECTED"
-              ],
-              "type": "string"
-            },
-            "reason": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "applicantEmail": {
-              "type": "string"
-            },
-            "organizationType": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "COMPANY",
-                    "INDIVIDUAL_HOUSEHOLD"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "representativeName": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "legalName": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "taxId": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "nationalIdLast4": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "initialOwnerName": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "initialOwnerEmail": {
-              "type": [
-                "null",
-                "string"
-              ]
-            }
-          },
-          "required": [
-            "applicantEmail",
-            "createdAt",
-            "id",
-            "initialOwnerEmail",
-            "initialOwnerName",
-            "legalName",
-            "name",
-            "nationalIdLast4",
-            "organizationId",
-            "organizationType",
-            "reason",
-            "representativeName",
-            "requestedById",
-            "slug",
-            "status",
-            "taxId"
-          ]
-        }
-      },
+      "PlatformOrganizationRequestsController_approve_Response": {},
+      "PlatformOrganizationRequestsController_list_Response": {},
       "PlatformOrganizationRequestsController_reject_Body": {
         "type": "object",
         "properties": {
@@ -25621,17 +23382,7 @@
           "reason"
         ]
       },
-      "PlatformOrganizationRequestsController_reject_Response": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "organizationId"
-        ]
-      },
+      "PlatformOrganizationRequestsController_reject_Response": {},
       "PlatformOrganizationsController_create_Body": {
         "type": "object",
         "properties": {
@@ -25669,151 +23420,8 @@
           "slug"
         ]
       },
-      "PlatformOrganizationsController_create_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ]
-      },
-      "PlatformOrganizationsController_detail_Response": {
-        "type": "object",
-        "properties": {
-          "provisioning": {
-            "type": "object",
-            "properties": {
-              "tenantId": {
-                "type": "string"
-              },
-              "operationId": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "errorMessage": {
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "updatedAt": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "errorMessage",
-              "operationId",
-              "status",
-              "tenantId",
-              "updatedAt"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "slug": {
-            "type": "string"
-          },
-          "organizationType": {
-            "anyOf": [
-              {
-                "enum": [
-                  "COMPANY",
-                  "INDIVIDUAL_HOUSEHOLD"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "representativeName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "legalName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "taxId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "logoUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "ARCHIVED",
-              "PENDING_APPROVAL",
-              "SUSPENDED"
-            ],
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "programControlId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "programStatus": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "program": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgramTerms"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "createdAt",
-          "id",
-          "legalName",
-          "logoUrl",
-          "name",
-          "organizationType",
-          "program",
-          "programControlId",
-          "programStatus",
-          "provisioning",
-          "representativeName",
-          "slug",
-          "status",
-          "taxId"
-        ]
-      },
+      "PlatformOrganizationsController_create_Response": {},
+      "PlatformOrganizationsController_detail_Response": {},
       "PlatformOrganizationsController_list_Query": {
         "type": "object",
         "properties": {
@@ -25840,165 +23448,7 @@
           }
         }
       },
-      "PlatformOrganizationsController_list_Response": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "provisioning": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "tenantId": {
-                          "type": "string"
-                        },
-                        "operationId": {
-                          "type": "string"
-                        },
-                        "status": {
-                          "type": "string"
-                        },
-                        "errorMessage": {
-                          "type": [
-                            "null",
-                            "string"
-                          ]
-                        },
-                        "updatedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        }
-                      },
-                      "required": [
-                        "errorMessage",
-                        "operationId",
-                        "status",
-                        "tenantId",
-                        "updatedAt"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "id": {
-                  "type": "string"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "slug": {
-                  "type": "string"
-                },
-                "organizationType": {
-                  "anyOf": [
-                    {
-                      "enum": [
-                        "COMPANY",
-                        "INDIVIDUAL_HOUSEHOLD"
-                      ],
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "representativeName": {
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                },
-                "legalName": {
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                },
-                "taxId": {
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                },
-                "logoUrl": {
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                },
-                "status": {
-                  "enum": [
-                    "ACTIVE",
-                    "ARCHIVED",
-                    "PENDING_APPROVAL",
-                    "SUSPENDED"
-                  ],
-                  "type": "string"
-                },
-                "createdAt": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "programControlId": {
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                },
-                "programStatus": {
-                  "type": [
-                    "null",
-                    "string"
-                  ]
-                },
-                "program": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ProgramTerms"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "createdAt",
-                "id",
-                "legalName",
-                "logoUrl",
-                "name",
-                "organizationType",
-                "program",
-                "programControlId",
-                "programStatus",
-                "provisioning",
-                "representativeName",
-                "slug",
-                "status",
-                "taxId"
-              ]
-            }
-          },
-          "nextCursor": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor"
-        ]
-      },
+      "PlatformOrganizationsController_list_Response": {},
       "PlatformOrganizationsController_owners_Query": {
         "type": "object",
         "properties": {
@@ -26007,28 +23457,7 @@
           }
         }
       },
-      "PlatformOrganizationsController_owners_Response": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "email": {
-              "type": "string"
-            },
-            "fullName": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "email",
-            "fullName",
-            "id"
-          ]
-        }
-      },
+      "PlatformOrganizationsController_owners_Response": {},
       "PlatformPaymentTransfersController_get_Response": {
         "description": "One transfer with SePay's payload as sent and every System Admin action on it.",
         "type": "object",
@@ -27131,15 +24560,8 @@
           }
         }
       },
-      "RewardsController_getRefundPolicyHistory_Response": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/VoucherRefundPolicyDto"
-        }
-      },
-      "RewardsController_getRefundPolicy_Response": {
-        "$ref": "#/components/schemas/VoucherRefundPolicyDto"
-      },
+      "RewardsController_getRefundPolicyHistory_Response": {},
+      "RewardsController_getRefundPolicy_Response": {},
       "RewardsController_getVoucherOwnershipLedger_Response": {
         "description": "The ledger behind one member's voucher. The chain keeps it inside the member's `CreditAccount`,\nunder the voucher's `VoucherTerms`. Each step is null when it never happened or never reaches the\nchain (a used voucher can't be refunded unused, a free voucher has no points to give back).",
         "type": "object",
@@ -27561,13 +24983,6 @@
           "success"
         ]
       },
-      "SystemRole": {
-        "enum": [
-          "SYSTEM_ADMIN",
-          "SYSTEM_USER"
-        ],
-        "type": "string"
-      },
       "TestMessageStatus": {
         "description": "Where a test message's code stands: `WAITING` (can still be used), `USED`, `EXPIRED`, `REPLACED`\n(a newer code was sent to the same destination) or `LOCKED` (too many wrong tries).",
         "enum": [
@@ -27902,374 +25317,8 @@
         ],
         "type": "string"
       },
-      "WebhooksController_listDeliveries_Response": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/WebhookDeliveryWithEvent"
-        }
-      },
-      "WebhooksController_listEndpoints_Response": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "organizationId": {
-              "type": "string"
-            },
-            "url": {
-              "type": "string"
-            },
-            "description": {
-              "type": [
-                "null",
-                "string"
-              ]
-            },
-            "status": {
-              "enum": [
-                "ACTIVE",
-                "DISABLED"
-              ],
-              "type": "string"
-            },
-            "eventTypes": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "disabledReason": {
-              "anyOf": [
-                {
-                  "const": "FAILING",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "failingSince": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "previousSecretExpiresAt": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "createdAt": {
-              "type": "string",
-              "format": "date-time"
-            },
-            "updatedAt": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          "required": [
-            "createdAt",
-            "description",
-            "disabledReason",
-            "eventTypes",
-            "failingSince",
-            "id",
-            "organizationId",
-            "previousSecretExpiresAt",
-            "status",
-            "updatedAt",
-            "url"
-          ]
-        }
-      },
-      "WebhookDeliveryWithEvent": {
-        "description": "A delivery with the event it carries, the shape every delivery read returns.",
-        "type": "object",
-        "properties": {
-          "id": {
-            "description": "This delivery, to replay it.",
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "endpointId": {
-            "type": "string"
-          },
-          "eventId": {
-            "description": "The event delivered: the body's `id` and `x-octap-event-id`, the same for every endpoint.",
-            "type": "string"
-          },
-          "eventType": {
-            "type": "string"
-          },
-          "payload": {},
-          "eventSequence": {
-            "description": "The event's place in the organization's log, and when it happened.",
-            "type": "number"
-          },
-          "occurredAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "status": {
-            "enum": [
-              "DEAD_LETTER",
-              "DELIVERED",
-              "PENDING"
-            ],
-            "type": "string"
-          },
-          "attemptCount": {
-            "type": "number"
-          },
-          "nextAttemptAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "lastResponseStatus": {
-            "type": [
-              "null",
-              "number"
-            ]
-          },
-          "lastError": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "attemptCount",
-          "createdAt",
-          "endpointId",
-          "eventId",
-          "eventSequence",
-          "eventType",
-          "id",
-          "lastError",
-          "lastResponseStatus",
-          "nextAttemptAt",
-          "occurredAt",
-          "organizationId",
-          "payload",
-          "status",
-          "updatedAt"
-        ]
-      },
-      "DependencyCheck": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "enum": [
-              "down",
-              "up"
-            ],
-            "type": "string"
-          },
-          "latencyMs": {
-            "type": "number"
-          },
-          "error": {
-            "description": "Why it is down. Only in the platform report: the public one does not describe internals.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "latencyMs",
-          "status"
-        ]
-      },
-      "HealthChecks": {
-        "description": "Spelled out rather than a `Record<…>`: the OpenAPI schema generator names a `Record` after its source path.",
-        "type": "object",
-        "properties": {
-          "database": {
-            "$ref": "#/components/schemas/DependencyCheck"
-          },
-          "redis": {
-            "$ref": "#/components/schemas/DependencyCheck"
-          },
-          "sui": {
-            "$ref": "#/components/schemas/DependencyCheck"
-          }
-        },
-        "required": [
-          "database",
-          "redis",
-          "sui"
-        ]
-      },
-      "IndexerLag": {
-        "type": "object",
-        "properties": {
-          "streamName": {
-            "type": "string"
-          },
-          "lastCheckpoint": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "caughtUpCheckpoint": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "chainCheckpoint": {
-            "description": "The chain's latest checkpoint from this same report's Sui probe; null when the probe failed.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "checkpointsBehind": {
-            "description": "How far the stream's furthest-known position trails the chain; null when either side is unknown.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "sinceUpdateSeconds": {
-            "description": "Since the indexer last wrote this stream's cursor row (a page or a caught-up poll).",
-            "type": "number"
-          }
-        },
-        "required": [
-          "caughtUpCheckpoint",
-          "chainCheckpoint",
-          "checkpointsBehind",
-          "lastCheckpoint",
-          "sinceUpdateSeconds",
-          "streamName"
-        ]
-      },
-      "OperationLag": {
-        "type": "object",
-        "properties": {
-          "commandType": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "count": {
-            "type": "number"
-          },
-          "oldestAgeSeconds": {
-            "type": "number"
-          },
-          "awaitingCustomer": {
-            "description": "PENDING and waiting on the customer's signature, not on a worker: left out of `oldestWorkerOwedAgeSeconds`.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "awaitingCustomer",
-          "commandType",
-          "count",
-          "oldestAgeSeconds",
-          "status"
-        ]
-      },
-      "WorkerLag": {
-        "type": "object",
-        "properties": {
-          "operations": {
-            "type": "object",
-            "properties": {
-              "oldestWorkerOwedAgeSeconds": {
-                "description": "Age of the oldest PENDING, PROCESSING or UNKNOWN command a worker owes something to (every\ngroup without `awaitingCustomer`) — the figure to alert on. Null when there is none.",
-                "type": [
-                  "null",
-                  "number"
-                ]
-              },
-              "byCommandType": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/OperationLag"
-                }
-              }
-            },
-            "required": [
-              "byCommandType",
-              "oldestWorkerOwedAgeSeconds"
-            ]
-          },
-          "webhookDeliveries": {
-            "type": "object",
-            "properties": {
-              "pending": {
-                "type": "number"
-              },
-              "due": {
-                "type": "number"
-              },
-              "oldestDueAgeSeconds": {
-                "type": [
-                  "null",
-                  "number"
-                ]
-              },
-              "deadLettered": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "deadLettered",
-              "due",
-              "oldestDueAgeSeconds",
-              "pending"
-            ]
-          },
-          "indexer": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/IndexerLag"
-            }
-          }
-        },
-        "required": [
-          "indexer",
-          "operations",
-          "webhookDeliveries"
-        ]
-      },
+      "WebhooksController_listDeliveries_Response": {},
+      "WebhooksController_listEndpoints_Response": {},
       "CampaignPerformanceRow": {
         "description": "`GET /v1/console/organizations/{organizationId}/analytics/campaigns`: what each campaign running\nduring the window did in it.",
         "type": "object",
@@ -28788,54 +25837,6 @@
           "startsAt",
           "status",
           "updatedAt"
-        ]
-      },
-      "ConsoleCredential": {
-        "description": "An organization's API key as the console lists it: never the raw key or its hash.",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "keyPrefix": {
-            "type": "string"
-          },
-          "scopes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "status": {
-            "type": "string"
-          },
-          "environment": {
-            "$ref": "#/components/schemas/ApiCredentialEnvironment",
-            "description": "`SANDBOX` keys never touch real points or the chain (OCT-297). Fixed at issue."
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "lastUsedAt": {
-            "description": "Approximate: recorded after each authenticated request, not inside it.",
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "createdAt",
-          "environment",
-          "id",
-          "keyPrefix",
-          "lastUsedAt",
-          "name",
-          "scopes",
-          "status"
         ]
       },
       "EvidenceAuditFact": {
@@ -30274,68 +27275,6 @@
           "transactionsMonthly"
         ]
       },
-      "CreditBalanceSnapshot": {
-        "type": "object",
-        "properties": {
-          "isSandbox": {
-            "description": "Present, and true, only on what a sandbox key made or reads (OCT-297).",
-            "const": true,
-            "type": "boolean"
-          },
-          "organizationEndUserId": {
-            "type": "string"
-          },
-          "confirmedBalance": {
-            "type": "number"
-          },
-          "pendingEarn": {
-            "type": "number"
-          },
-          "pendingRedemption": {
-            "type": "number"
-          },
-          "lifetimeEarned": {
-            "type": "number"
-          },
-          "lifetimeRedeemed": {
-            "type": "number"
-          },
-          "asOfCheckpoint": {
-            "description": "Last Sui checkpoint the indexer has projected; null until the indexer has seen any event.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "observedAt": {
-            "description": "When this snapshot was read (ISO 8601).",
-            "type": "string"
-          },
-          "stale": {
-            "description": "True while `pendingEarn`/`pendingRedemption` is nonzero: part of this balance can still change.",
-            "type": "boolean"
-          },
-          "creditAccountId": {
-            "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it.",
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "asOfCheckpoint",
-          "confirmedBalance",
-          "creditAccountId",
-          "lifetimeEarned",
-          "lifetimeRedeemed",
-          "observedAt",
-          "organizationEndUserId",
-          "pendingEarn",
-          "pendingRedemption",
-          "stale"
-        ]
-      },
       "IssuanceBudgetShard": {
         "type": "object",
         "properties": {
@@ -30841,80 +27780,6 @@
           "redeemed",
           "status",
           "transactions"
-        ]
-      },
-      "MemberProfile": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "endUserId": {
-            "type": "string"
-          },
-          "displayName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "email": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "phoneNumber": {
-            "description": "The full number, `+84…`. The console shows only its last 4 digits.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "phoneVerifiedAt": {
-            "description": "When the customer verified `phoneNumber` with a code (OCT-280); null without one.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "status": {
-            "type": "string"
-          },
-          "externalMemberId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "metadata": {},
-          "joinedAt": {
-            "type": "string"
-          },
-          "level": {
-            "description": "`null`: no level, or the organization's levels are off.",
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MembershipCustomerLevel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "displayName",
-          "email",
-          "endUserId",
-          "externalMemberId",
-          "id",
-          "joinedAt",
-          "level",
-          "metadata",
-          "phoneNumber",
-          "phoneVerifiedAt",
-          "status"
         ]
       },
       "MembershipCustomerLevel": {
@@ -31625,43 +28490,6 @@
           "purpose",
           "status",
           "usedAt"
-        ]
-      },
-      "ProgramTerms": {
-        "description": "An organization's loyalty program terms, as approved through `PROVISION_PROGRAM` and later\n`UPDATE_EARN_RATE` and `PROGRAM_CAP_CHANGE` requests. `status` is `PROVISIONING` while the chain calls run, then `ACTIVE`.",
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string"
-          },
-          "earnBps": {
-            "description": "Points per 10,000 units of purchase.",
-            "type": "number"
-          },
-          "expiryDays": {
-            "description": "How long earned points last. Set once, at provisioning; never changes.",
-            "type": "number"
-          },
-          "initialBudget": {
-            "description": "The issuance budget set at provisioning, before any top-up (see the budget read for the live figure).",
-            "type": "number"
-          },
-          "budgetCap": {
-            "description": "The most the program may ever be funded with, top-ups included. Top-ups up to it apply without\nreview; raising or lowering it is a `PROGRAM_CAP_CHANGE` request a System Admin decides.",
-            "type": "number"
-          },
-          "policyVersion": {
-            "description": "1 at provisioning; each applied earn-rate change adds one.",
-            "type": "number"
-          }
-        },
-        "required": [
-          "budgetCap",
-          "earnBps",
-          "expiryDays",
-          "initialBudget",
-          "policyVersion",
-          "status"
         ]
       },
       "PlatformOrganizationAnalytics": {

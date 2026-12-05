@@ -29,6 +29,7 @@ import type {
   ListVoucherRefundPolicyHistoryRequest,
   VoucherRefundPolicyDto,
   VerifyCustomerResponse,
+  MemberProfile,
   ReservePosRedemptionRequest,
   ReservePosRedemptionResponse,
   ReverseTransactionRequest,
@@ -294,6 +295,15 @@ export class OctaPointClient {
   /** The organization's membership levels, lowest first. None while the feature is off. */
   async getMembership(options?: RequestOptions): Promise<MembershipSettingsDto> {
     return this.request<MembershipSettingsDto>('/v1/membership', 'GET', undefined, options);
+  }
+
+  /**
+   * A member's profile: name, email, status and level, plus the phone number only when the customer
+   * shared it with your business. For your server only, for example to email a customer when a
+   * `membership.level.changed` webhook says they moved up. `read` scope.
+   */
+  async getMemberProfile(memberId: string, options?: RequestOptions): Promise<MemberProfile> {
+    return this.request<MemberProfile>(`/v1/members/${encodeURIComponent(memberId)}`, 'GET', undefined, options);
   }
 
   /** A member's level and how far the next one is. */
