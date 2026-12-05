@@ -4,6 +4,8 @@ import type { Redis } from 'ioredis';
 import type { AssistantStreamEvent, ConsoleIdentity } from '@octap/contracts';
 import {
   AssistantService,
+  UNPREPARED_NUDGE,
+  asksToConfirm,
   MAX_CONVERSATION_CHARS,
   MAX_HISTORY_TURNS,
   MAX_MESSAGE_CHARS,
@@ -27,7 +29,11 @@ const identity = (persona: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER' = 'BUSINESS_O
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
-function setup(script: AssistantRunEvent[] | Error = [{ type: 'end', reason: 'complete', usage }]) {
+function setup(
+  script: AssistantRunEvent[] | Error = [{ type: 'end', reason: 'complete', usage }],
+  /** Answers for later model calls of the same turn, such as the sensor's retry (OCT-422). */
+  later: AssistantRunEvent[][] = [],
+) {
   let count = 0;
   const redis = {
     incr: vi.fn(async () => ++count),
@@ -42,7 +48,7 @@ function setup(script: AssistantRunEvent[] | Error = [{ type: 'end', reason: 'co
     async *run(request: AssistantRunRequest) {
       runs.push(request);
       if (script instanceof Error) throw script;
-      yield* script;
+      yield* runs.length > 1 && later[runs.length - 2] ? later[runs.length - 2] : script;
     },
   };
   const PREPARED = {
@@ -393,5 +399,87 @@ describe('AssistantService (OCT-308)', () => {
       { userId: 'user-1', organizationId: ORG, clientId: 'octap-dashboard-assistant' },
       'conf-1',
     );
+  });
+
+  it('reads an invitation to press Confirm, not a mention of one already pressed (OCT-422)', () => {
+    for (const text of [
+      'Bấm Confirm trên thẻ để tạo voucher này.',
+      'Please press **Confirm** to create it.',
+      'Bạn hãy nhấn nút "Confirm" nhé.',
+    ])
+      expect(asksToConfirm(text)).toBe(true);
+    for (const text of [
+      'Bạn đã bấm Confirm, voucher đang chờ lên chain.',
+      'You pressed Confirm a minute ago.',
+      'Nothing to confirm here.',
+    ])
+      expect(asksToConfirm(text)).toBe(false);
+  });
+
+  it('has the model prepare the change when its answer invites a Confirm with no card behind it (OCT-422)', async () => {
+    const { service, runs, PREPARED } = setup(
+      [
+        { type: 'text', text: 'Mình đã chuẩn bị voucher. Bấm Confirm trên thẻ để tạo.' },
+        { type: 'end', reason: 'complete', usage },
+      ],
+      [
+        [
+          { type: 'tool_call', id: 'w1', name: 'create_voucher' },
+          { type: 'tool_output', id: 'w1', name: 'create_voucher', input: '{}', output: '{"confirmationId":"conf-1"}' },
+          { type: 'tool_result', toolUseId: 'w1', isError: false },
+          { type: 'text', text: 'Thẻ đã sẵn sàng.' },
+          { type: 'end', reason: 'complete', usage },
+        ],
+      ],
+    );
+    const events = await collect(
+      service.stream(
+        await service.prepare(identity(), ORG, { message: 'Tạo voucher 20k, số lượng 20' }),
+        new AbortController().signal,
+      ),
+    );
+    expect(runs).toHaveLength(2);
+    expect(runs[1].messages.at(-1)).toEqual({ role: 'user', text: UNPREPARED_NUDGE });
+    expect(runs[1].messages.at(-2)).toEqual({
+      role: 'assistant',
+      text: 'Mình đã chuẩn bị voucher. Bấm Confirm trên thẻ để tạo.',
+    });
+    expect(events.filter((event) => event.type === 'confirmation')).toEqual([
+      { type: 'confirmation', confirmation: PREPARED },
+    ]);
+    expect(events.filter((event) => event.type === 'done')).toEqual([{ type: 'done', reason: 'complete' }]);
+    expect(events.map((event) => (event.type === 'text' ? event.text : '')).join('')).toContain(
+      'tạo.\n\nThẻ đã sẵn sàng.',
+    );
+  });
+
+  it('asks the model once, and not at all when the card is there or nothing invites a Confirm (OCT-422)', async () => {
+    const claim: AssistantRunEvent[] = [
+      { type: 'text', text: 'Bấm Confirm trên thẻ.' },
+      { type: 'end', reason: 'complete', usage },
+    ];
+    const ask = async (script: AssistantRunEvent[], later: AssistantRunEvent[][] = []) => {
+      const { service, runs } = setup(script, later);
+      await collect(
+        service.stream(await service.prepare(identity(), ORG, { message: 'Make it' }), new AbortController().signal),
+      );
+      return runs.length;
+    };
+    // Still no card after the reminder: no third call.
+    expect(await ask(claim, [claim])).toBe(2);
+    // A real card: nothing to fix.
+    expect(
+      await ask([
+        { type: 'tool_output', id: 'w1', name: 'create_voucher', input: '{}', output: '{"confirmationId":"conf-1"}' },
+        ...claim,
+      ]),
+    ).toBe(1);
+    // A plain answer.
+    expect(
+      await ask([
+        { type: 'text', text: 'Top members: Lan.' },
+        { type: 'end', reason: 'complete', usage },
+      ]),
+    ).toBe(1);
   });
 });

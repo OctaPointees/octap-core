@@ -79,6 +79,10 @@ The chat shows it as a card:
   that request, for the user it was prepared for); the route's own membership and persona checks run as
   for any console change, and the audit log names the user. A second click gets the first answer back.
 - **Cancel**: `DELETE /v1/console/organizations/:organizationId/assistant/confirmations/:confirmationId`.
+- **A check on the answer**: a model can say "press Confirm" without having prepared anything, which
+  leaves the user with no card. When an answer invites a Confirm (`asksToConfirm`) and the turn streamed
+  no `confirmation`, Core tells the model so once (`UNPREPARED_NUDGE`) and lets it prepare the change, or
+  correct itself, in the same turn; the turn log counts these (`unpreparedClaims`).
 - `GET` on the same path shows a pending change; both are for the user's Google sign-in only. After 5
   minutes the change is gone (404, and Confirm answers 409): the user asks again.
 

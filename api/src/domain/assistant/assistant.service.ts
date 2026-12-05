@@ -13,6 +13,7 @@ import type { Redis } from 'ioredis';
 import type {
   AssistantMessageBody,
   AssistantPageName,
+  AssistantStopReason,
   AssistantStreamEvent,
   AssistantTurn,
   ConsoleIdentity,
@@ -140,55 +141,86 @@ export class AssistantService {
     const failedIds = new Set<string>();
     let outcome = 'aborted';
     let usage: AssistantUsage | undefined;
+    let unpreparedClaims = 0;
     try {
       // The client went away while the turn was being prepared: don't start a paid model call.
       if (signal.aborted) return;
-      for await (const event of this.openai.run({
-        system: turn.system,
-        messages: turn.messages,
-        // Naming the chat needs a console that takes the title out, the one that sends a chat id.
-        isFirst: turn.messages.length === 1 && turn.memory !== null,
-        ...(turn.page ? { page: turn.page } : {}),
-        ...(turn.memory?.results.length ? { earlierResults: describeResults(turn.memory.results) } : {}),
-        mcp: { url: turn.mcpUrl, token: turn.token },
-        maxToolCalls: MAX_TOOL_CALLS_PER_TURN,
-        signal,
-      })) {
-        switch (event.type) {
-          case 'text':
-            yield { type: 'text', text: event.text };
-            break;
-          case 'tool_call':
-            tools.set(event.id, event.name);
-            yield { type: 'tool', name: event.name, id: event.id };
-            break;
-          case 'tool_result': {
-            const name = tools.get(event.toolUseId) ?? 'unknown';
-            if (event.isError) {
-              failedTools.push(name);
-              failedIds.add(event.toolUseId);
+      // What this turn's answer said, and how many changes it really prepared: the sensor below
+      // compares them (OCT-422).
+      let answer = '';
+      let cards = 0;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const messages: AssistantTurn[] =
+          attempt === 0
+            ? turn.messages
+            : [...turn.messages, { role: 'assistant', text: answer }, { role: 'user', text: UNPREPARED_NUDGE }];
+        let ended: AssistantStopReason | undefined;
+        let separated = attempt === 0;
+        for await (const event of this.openai.run({
+          system: turn.system,
+          messages,
+          // Naming the chat needs a console that takes the title out, the one that sends a chat id.
+          isFirst: attempt === 0 && turn.messages.length === 1 && turn.memory !== null,
+          ...(turn.page ? { page: turn.page } : {}),
+          ...(turn.memory?.results.length ? { earlierResults: describeResults(turn.memory.results) } : {}),
+          mcp: { url: turn.mcpUrl, token: turn.token },
+          maxToolCalls: MAX_TOOL_CALLS_PER_TURN,
+          signal,
+        })) {
+          switch (event.type) {
+            case 'text':
+              // The correction follows the first answer as a new paragraph.
+              if (!separated) {
+                separated = true;
+                yield { type: 'text', text: '\n\n' };
+              }
+              answer += event.text;
+              yield { type: 'text', text: event.text };
+              break;
+            case 'tool_call':
+              tools.set(event.id, event.name);
+              yield { type: 'tool', name: event.name, id: event.id };
+              break;
+            case 'tool_result': {
+              const name = tools.get(event.toolUseId) ?? 'unknown';
+              if (event.isError) {
+                failedTools.push(name);
+                failedIds.add(event.toolUseId);
+              }
+              yield { type: event.isError ? 'tool_error' : 'tool_done', name, id: event.toolUseId };
+              break;
             }
-            yield { type: event.isError ? 'tool_error' : 'tool_done', name, id: event.toolUseId };
-            break;
+            case 'tool_output': {
+              outputs.set(event.id, { tool: event.name, input: event.input, output: event.output, at: Date.now() });
+              // A write tool only prepares a change (OCT-422): show it to the user to confirm, taken from
+              // Core's stored change for this user, organization and assistant, never from the model.
+              const prepared = await this.preparedChange(turn, event.output);
+              if (prepared) {
+                cards += 1;
+                yield { type: 'confirmation', confirmation: prepared };
+              }
+              break;
+            }
+            case 'refusal':
+              yield { type: 'refusal', category: event.category };
+              break;
+            case 'end':
+              ended = event.reason;
+              usage = addUsage(usage, event.usage);
+              break;
           }
-          case 'tool_output': {
-            outputs.set(event.id, { tool: event.name, input: event.input, output: event.output, at: Date.now() });
-            // A write tool only prepares a change (OCT-422): show it to the user to confirm, taken from
-            // Core's stored change for this user, organization and assistant, never from the model.
-            const prepared = await this.preparedChange(turn, event.output);
-            if (prepared) yield { type: 'confirmation', confirmation: prepared };
-            break;
-          }
-          case 'refusal':
-            yield { type: 'refusal', category: event.category };
-            break;
-          case 'end':
-            outcome = event.reason;
-            usage = event.usage;
-            yield { type: 'done', reason: event.reason };
-            break;
         }
+        if (ended === undefined) break;
+        outcome = ended;
+        // Sensor (OCT-422): the answer asks the user to press Confirm but prepared nothing, so there is no
+        // card. Tell the model once, and let it prepare the change (or correct itself) in the same turn.
+        if (attempt === 0 && ended === 'complete' && cards === 0 && asksToConfirm(answer) && !signal.aborted) {
+          unpreparedClaims += 1;
+          continue;
+        }
+        break;
       }
+      yield { type: 'done', reason: outcome as AssistantStopReason };
     } catch (error) {
       if (signal.aborted) return;
       outcome = 'error';
@@ -212,6 +244,7 @@ export class AssistantService {
           persona: turn.persona,
           tools: [...tools.values()],
           failedTools,
+          unpreparedClaims,
           usage,
           outcome,
           durationMs: Date.now() - started,
@@ -239,6 +272,34 @@ export class AssistantService {
     const base = process.env.OCTAP_MCP_PUBLIC_URL?.trim();
     return base ? new URL('/mcp', base).toString() : null;
   }
+}
+
+/** What Core tells the model when its answer invites a Confirm that no prepared change backs (OCT-422). */
+export const UNPREPARED_NUDGE =
+  '[OctaP] Your answer asks the user to press Confirm, but no tool prepared a change in this answer, so there ' +
+  'is no card. If the user asked for a change, call the tool that prepares it now, then say in one sentence ' +
+  'what the card does. If not, say in one sentence that nothing was prepared. Do not repeat your answer.';
+
+/**
+ * Whether an answer invites the user to press Confirm now ("bấm Confirm trên thẻ", "press Confirm"), not
+ * one that tells what they already did ("bạn đã bấm Confirm", "you pressed Confirm").
+ */
+export function asksToConfirm(text: string): boolean {
+  return /(?<!(?:đã|vừa|already|you)\s)(?<![\p{L}])(?:press|click|tap|hit|bấm|nhấn|ấn)\s+(?:nút\s+)?(?:\*\*|["“'`])?confirm\b/iu.test(
+    text,
+  );
+}
+
+function addUsage(total: AssistantUsage | undefined, next: AssistantUsage | undefined): AssistantUsage | undefined {
+  if (!next) return total;
+  if (!total) return next;
+  return {
+    inputTokens: total.inputTokens + next.inputTokens,
+    outputTokens: total.outputTokens + next.outputTokens,
+    cacheReadTokens: total.cacheReadTokens + next.cacheReadTokens,
+    modelCalls: total.modelCalls + next.modelCalls,
+    ...(total.partial || next.partial ? { partial: true } : {}),
+  };
 }
 
 function openAiConfigured(): boolean {
