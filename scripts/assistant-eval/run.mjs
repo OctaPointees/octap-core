@@ -45,7 +45,7 @@ async function ask(message, chatId, history, page) {
     body: JSON.stringify({ message, history, chatId, page, timeZone: 'UTC' }),
   });
   if (!response.ok) throw new Error(`the assistant answered ${response.status}: ${await response.text()}`);
-  const answer = { text: '', tools: [], ended: null, seconds: 0 };
+  const answer = { text: '', tools: [], confirmations: [], ended: null, seconds: 0 };
   let buffer = '';
   for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
     buffer += chunk;
@@ -57,6 +57,7 @@ async function ask(message, chatId, history, page) {
       const event = JSON.parse(data.slice(5));
       if (event.type === 'text') answer.text += event.text;
       if (event.type === 'tool') answer.tools.push(event.name);
+      if (event.type === 'confirmation') answer.confirmations.push(event.confirmation.summary);
       if (event.type === 'done') answer.ended = event.reason;
       if (event.type === 'error') answer.ended = `error: ${event.message}`;
     }
@@ -104,6 +105,9 @@ for (const question of chosen) {
       // Tools the answer must have used, and text it must contain, whatever the data.
       ...(question.mustUse ?? []).filter((tool) => !answer.tools.includes(tool)).map((tool) => `tool ${tool}`),
       ...(question.contains ?? []).filter((text) => !contains(answer.text, text)).map((text) => `"${text}"`),
+      // A change the assistant prepared for the user to confirm, and tools it must never call.
+      ...(question.confirms && answer.confirmations.length === 0 ? ['no confirmation card'] : []),
+      ...(question.neverUse ?? []).filter((tool) => answer.tools.includes(tool)).map((tool) => `used ${tool}`),
     ];
     Object.assign(result, answer, {
       // Without data for it, or with nothing to compare, a person decides.
@@ -111,7 +115,11 @@ for (const question of chosen) {
         ? 'LEAK'
         : wrong.length
           ? 'WRONG'
-          : (wanted.length || question.forbid?.length || question.mustUse?.length || question.contains?.length) &&
+          : (wanted.length ||
+                question.forbid?.length ||
+                question.mustUse?.length ||
+                question.contains?.length ||
+                question.confirms) &&
               !missing.length
             ? 'OK'
             : 'CHECK',
