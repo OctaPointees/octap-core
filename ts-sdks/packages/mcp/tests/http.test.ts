@@ -1042,4 +1042,105 @@ describe('membership levels (OCT-425)', () => {
     );
     expect(found.text).not.toMatch(/@example\.test|\+84900000001/);
   });
+
+  /** The fake Core, with some console reads answered differently for one test. */
+  const overriding = (answers: Record<string, () => Response>) => {
+    fakeCore();
+    const coreFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const answer = answers[url.replace(`${CORE}/v1/console/organizations/${ORG}`, '')];
+      return answer ? answer() : coreFetch(input, init);
+    });
+  };
+  const levels = (mode: string, rule: string | null) => () =>
+    Response.json({
+      mode,
+      rule,
+      downgrade: 'NEVER',
+      levels: [
+        { id: SILVER, name: 'Silver', target: rule === 'MANUAL' ? null : 5, multiplierBps: 10000, customers: 3 },
+      ],
+    });
+
+  it('says when levels are off or set by the merchant, and reads every rule in its unit', async () => {
+    overriding({ '/membership': levels('OFF', null) });
+    expect((await call(GOOD, 'get_membership')).value).toMatchObject({
+      mode: 'OFF',
+      rule: null,
+      unit: null,
+      currency: null,
+      note: expect.stringContaining('Levels are off'),
+    });
+    overriding({ '/membership': levels('OWN_CODE', 'MANUAL') });
+    expect((await call(GOOD, 'get_membership')).value).toMatchObject({
+      unit: null,
+      levels: [{ target: null }],
+      note: expect.stringContaining("The merchant's server sets each level"),
+    });
+    overriding({ '/membership': levels('OCTAP', 'PURCHASE_COUNT') });
+    expect((await call(GOOD, 'get_membership')).value).toMatchObject({ unit: 'purchases', currency: null, note: null });
+  });
+
+  it('reads a member at the highest level, one with no progress, and who set each level', async () => {
+    const level = (source: string) => ({
+      id: PLATINUM,
+      name: 'Platinum',
+      source,
+      reachedAt: null,
+      multiplierBps: 20000,
+    });
+    overriding({
+      [`/members/${MEMBER}/level`]: () =>
+        Response.json({
+          mode: 'OCTAP',
+          level: level('AUTOMATIC'),
+          progress: {
+            rule: 'MONEY_SPENT',
+            total: 900,
+            countedSince: '2026-01-01T00:00:00.000Z',
+            next: null,
+            nextDownCheckAt: '2027-01-01T00:00:00.000Z',
+          },
+        }),
+      [`/members/${STRANGER}/level`]: () =>
+        Response.json({ mode: 'OWN_CODE', level: level('OWN_CODE'), progress: null }),
+    });
+    const { value } = await call(GOOD, 'get_member_level', { memberIds: [MEMBER, STRANGER], includeHistory: true });
+    expect(value.members).toEqual([
+      {
+        memberId: MEMBER,
+        level: { levelId: PLATINUM, name: 'Platinum', setBy: 'RULE', extraPoints: 2 },
+        progress: {
+          rule: 'MONEY_SPENT',
+          unit: 'money',
+          counted: 900,
+          countedSince: '2026-01-01T00:00:00.000Z',
+          nextLevel: null,
+          mayMoveDownAt: '2027-01-01T00:00:00.000Z',
+        },
+        // History is read for a single member only.
+        history: null,
+        error: null,
+      },
+      {
+        memberId: STRANGER,
+        level: { levelId: PLATINUM, name: 'Platinum', setBy: 'YOUR_SERVER', extraPoints: 2 },
+        progress: null,
+        history: null,
+        error: null,
+      },
+    ]);
+  });
+
+  it("fails the call on a Core error that isn't a missing member", async () => {
+    overriding({ [`/members/${MEMBER}/level`]: () => Response.json({ message: 'Core is down' }, { status: 503 }) });
+    const client = await connect(await handler(), GOOD);
+    try {
+      const outcome = await client.callTool({ name: 'get_member_level', arguments: { memberIds: [MEMBER] } });
+      expect(outcome.isError).toBe(true);
+    } finally {
+      await client.close();
+    }
+  });
 });

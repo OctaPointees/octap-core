@@ -75,6 +75,10 @@ describe('CreditsController', () => {
     // A member id that isn't a UUID is the caller's mistake, never a database error (OCT-425).
     await bad(c.earn(tenant, { ...earnBody, organizationEndUserId: 'user-1' }), /organizationEndUserId must be a UUID/);
     await bad(c.reservePosRedemption(tenant, { ...body, organizationEndUserId: 'user-1' }), /must be a UUID/);
+    await bad(
+      c.earn(tenant, { ...earnBody, organizationEndUserId: 42 } as unknown as typeof earnBody),
+      /organizationEndUserId must be a UUID/,
+    );
   });
 
   it('finalize needs a digest and signature and is not tenant-scoped', async () => {
