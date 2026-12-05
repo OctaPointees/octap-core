@@ -27,6 +27,8 @@ describe('validateEnv', () => {
         'license payments (SEPAY_BANK_ACCOUNT)',
         'license payments (SEPAY_BANK_CODE)',
         'license payments (SEPAY_WEBHOOK_SECRET)',
+        'one-time codes (OTP_DELIVERY)',
+        'one-time codes (OTP_CODE_KEY)',
       ],
     });
   });
@@ -126,8 +128,22 @@ describe('validateEnv', () => {
         SEPAY_BANK_ACCOUNT: '0123456789',
         SEPAY_BANK_CODE: 'MBBank',
         SEPAY_WEBHOOK_SECRET: 'whsec',
+        OTP_CODE_KEY: KEY_32,
       }),
-    ).toEqual({ errors: [], disabledFeatures: [] });
+      // On mainnet there is no delivery for codes yet: mock is refused there.
+    ).toEqual({ errors: [], disabledFeatures: ['one-time codes (OTP_DELIVERY)'] });
+  });
+
+  it('refuses mock delivery of one-time codes on mainnet, where codes would be readable', () => {
+    const otp = { ...DB, OTP_DELIVERY: 'mock', OTP_CODE_KEY: KEY_32 };
+    expect(validateEnv('api', { ...otp, SUI_NETWORK: 'testnet' }).errors).toEqual([]);
+    expect(validateEnv('api', otp).errors).toEqual([]);
+    expect(validateEnv('api', { ...otp, SUI_NETWORK: 'mainnet' }).errors).toEqual([
+      'OTP_DELIVERY=mock is refused on mainnet: codes would be readable on the test-message page',
+    ]);
+    expect(validateEnv('api', { ...otp, OTP_DELIVERY: 'sms' }).errors).toEqual([
+      'OTP_DELIVERY must be one of mock, got "sms"',
+    ]);
   });
 
   it('checks a variable only for the process that reads it', () => {
@@ -223,6 +239,8 @@ describe('assertValidEnv', () => {
       'license payments (SEPAY_BANK_ACCOUNT)',
       'license payments (SEPAY_BANK_CODE)',
       'license payments (SEPAY_WEBHOOK_SECRET)',
+      'one-time codes (OTP_DELIVERY)',
+      'one-time codes (OTP_CODE_KEY)',
     ]);
   });
 });

@@ -124,6 +124,10 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'SEPAY_BANK_CODE', kind: text, readBy: API, optionalFeature: 'license payments' },
   // Signs SePay's webhook (HMAC-SHA256); set on my.sepay.vn when creating the webhook
   { name: 'SEPAY_WEBHOOK_SECRET', kind: text, readBy: API, optionalFeature: 'license payments' },
+  // One-time codes (OCT-423): how they are delivered (`mock` keeps them as test messages, refused on
+  // mainnet) and the key their hashes are made with
+  { name: 'OTP_DELIVERY', kind: { type: 'enum', values: ['mock'] }, readBy: API, optionalFeature: 'one-time codes' },
+  { name: 'OTP_CODE_KEY', kind: { type: 'base64Key32' }, readBy: API, optionalFeature: 'one-time codes' },
   // Worker tuning
   { name: 'CHAIN_SUBMIT_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_BATCH_SIZE', kind: positive, readBy: WORKER },
@@ -137,6 +141,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'EVENT_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'REQUEST_LOG_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'MCP_TOOL_CALL_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'ONE_TIME_CODE_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'VOUCHER_EXPIRY_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CAMPAIGN_CLOSE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'MEMBERSHIP_LEVEL_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
@@ -280,6 +285,10 @@ export function validateEnv(process: ProcessKind, env: NodeJS.ProcessEnv): EnvVa
   // Without it postgres.provider.ts falls back to a local database, which a deployed process
   // must never silently use.
   if (!env.DATABASE_URL) errors.push('DATABASE_URL is required');
+
+  // Mock delivery shows every code to System Admins: never where real customers sign up.
+  if (process === 'api' && env.OTP_DELIVERY === 'mock' && env.SUI_NETWORK === 'mainnet')
+    errors.push('OTP_DELIVERY=mock is refused on mainnet: codes would be readable on the test-message page');
 
   if (process === 'worker') {
     const network = env.SUI_NETWORK ?? 'testnet';

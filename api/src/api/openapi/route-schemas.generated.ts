@@ -7500,6 +7500,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "OneTimeCodeChannel": {
+    "description": "One-time codes (OCT-423): a 6-digit code sent to a phone number by SMS or to an email address,\nvalid 5 minutes and usable once. Core keeps only a hash of the code. Until a real provider is set\nup, delivery is mocked: each message is kept as a test message, which a System Admin reads on dev\nand staging (`GET /v1/platform/test-messages`). Mock delivery is refused on mainnet.",
+    "enum": [
+      "EMAIL",
+      "SMS"
+    ],
+    "type": "string"
+  },
+  "OneTimeCodePurpose": {
+    "description": "What a code is for. `TEST` is a code a System Admin sends from the test-message page.",
+    "enum": [
+      "PHONE_VERIFY",
+      "TEST"
+    ],
+    "type": "string"
+  },
   "OrganizationEventType": {
     "description": "Every type recorded in an organization's event log: webhook events and internal ones.",
     "enum": [
@@ -10623,6 +10639,143 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "transferType"
     ]
   },
+  "PlatformTestMessagesController_list_Query": {
+    "type": "object",
+    "properties": {
+      "channel": {
+        "description": "One-time codes (OCT-423): a 6-digit code sent to a phone number by SMS or to an email address,\nvalid 5 minutes and usable once. Core keeps only a hash of the code. Until a real provider is set\nup, delivery is mocked: each message is kept as a test message, which a System Admin reads on dev\nand staging (`GET /v1/platform/test-messages`). Mock delivery is refused on mainnet.",
+        "enum": [
+          "EMAIL",
+          "SMS"
+        ],
+        "type": "string"
+      },
+      "destination": {
+        "description": "Exact match, after the same normalization as when sending (`0912…` finds `+84912…`).",
+        "type": "string"
+      },
+      "limit": {
+        "description": "1–100, default 50.",
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      }
+    }
+  },
+  "PlatformTestMessagesController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TestMessage"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "PlatformTestMessagesController_send_Body": {
+    "type": "object",
+    "properties": {
+      "channel": {
+        "$ref": "#/components/schemas/OneTimeCodeChannel"
+      },
+      "destination": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "channel",
+      "destination"
+    ]
+  },
+  "PlatformTestMessagesController_send_Response": {
+    "description": "A `TEST` code sent: read it on the test-message page.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "channel": {
+        "$ref": "#/components/schemas/OneTimeCodeChannel"
+      },
+      "destination": {
+        "description": "As codes are kept under: `+84…`, or the email lowercased.",
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "resendAfter": {
+        "description": "When another code can be sent to this destination.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "channel",
+      "destination",
+      "expiresAt",
+      "id",
+      "resendAfter"
+    ]
+  },
+  "PlatformTestMessagesController_status_Response": {
+    "description": "Whether codes are mock-delivered here, so the test-message page has anything to show.",
+    "type": "object",
+    "properties": {
+      "delivery": {
+        "enum": [
+          "mock",
+          "off"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "delivery"
+    ]
+  },
+  "PlatformTestMessagesController_verify_Body": {
+    "type": "object",
+    "properties": {
+      "channel": {
+        "$ref": "#/components/schemas/OneTimeCodeChannel"
+      },
+      "destination": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "channel",
+      "code",
+      "destination"
+    ]
+  },
+  "PlatformTestMessagesController_verify_Response": {
+    "type": "object",
+    "properties": {
+      "valid": {
+        "description": "Right, and now used. Wrong, expired, replaced or locked all read `false`, never which.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "valid"
+    ]
+  },
   "ProgramSignalCode": {
     "description": "What Core noticed, for an assistant to explain. Each comes with the numbers behind it.",
     "enum": [
@@ -11391,6 +11544,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "enum": [
       "SYSTEM_ADMIN",
       "SYSTEM_USER"
+    ],
+    "type": "string"
+  },
+  "TestMessageStatus": {
+    "description": "Where a test message's code stands: `WAITING` (can still be used), `USED`, `EXPIRED`, `REPLACED`\n(a newer code was sent to the same destination) or `LOCKED` (too many wrong tries).",
+    "enum": [
+      "EXPIRED",
+      "LOCKED",
+      "REPLACED",
+      "USED",
+      "WAITING"
     ],
     "type": "string"
   },
@@ -15219,6 +15383,64 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items",
       "organizationId",
       "organizationName"
+    ]
+  },
+  "TestMessage": {
+    "description": "One message mock delivery kept instead of sending it.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "channel": {
+        "$ref": "#/components/schemas/OneTimeCodeChannel"
+      },
+      "destination": {
+        "description": "The phone number (`+84…`) or email address it was for.",
+        "type": "string"
+      },
+      "purpose": {
+        "$ref": "#/components/schemas/OneTimeCodePurpose"
+      },
+      "body": {
+        "description": "The text a real SMS or email would carry.",
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/TestMessageStatus"
+      },
+      "attempts": {
+        "description": "Wrong tries so far.",
+        "type": "number"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "usedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "attempts",
+      "body",
+      "channel",
+      "code",
+      "createdAt",
+      "destination",
+      "expiresAt",
+      "id",
+      "purpose",
+      "status",
+      "usedAt"
     ]
   },
   "ProgramTerms": {
