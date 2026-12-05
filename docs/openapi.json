@@ -11880,7 +11880,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardsController_getVoucherTermsLedger_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -12280,7 +12287,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardsController_getVoucherOwnershipLedger_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -25045,6 +25059,109 @@
       },
       "RewardsController_getRefundPolicy_Response": {
         "$ref": "#/components/schemas/VoucherRefundPolicyDto"
+      },
+      "RewardsController_getVoucherOwnershipLedger_Response": {
+        "description": "The ledger behind one member's voucher. The chain keeps it inside the member's `CreditAccount`,\nunder the voucher's `VoucherTerms`. Each step is null when it never happened or never reaches the\nchain (a used voucher can't be refunded unused, a free voucher has no points to give back).",
+        "type": "object",
+        "properties": {
+          "voucherOwnershipId": {
+            "type": "string"
+          },
+          "voucherId": {
+            "type": "string"
+          },
+          "organizationEndUserId": {
+            "type": "string"
+          },
+          "creditAccountId": {
+            "description": "The member's `CreditAccount`; null before the account exists.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "termsObjectId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issued": {
+            "description": "Claimed with points, or granted for free.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used": {
+            "description": "The latest use.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refunded": {
+            "description": "The refund of a voucher claimed with points.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "creditAccountId",
+          "issued",
+          "organizationEndUserId",
+          "refunded",
+          "termsObjectId",
+          "used",
+          "voucherId",
+          "voucherOwnershipId"
+        ]
+      },
+      "RewardsController_getVoucherTermsLedger_Response": {
+        "description": "The ledger behind a voucher's terms: frozen on the chain when the voucher goes live.",
+        "type": "object",
+        "properties": {
+          "voucherId": {
+            "type": "string"
+          },
+          "termsObjectId": {
+            "description": "The `VoucherTerms` object holding the frozen terms; null until a publish succeeds.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "published": {
+            "description": "The latest attempt to publish the terms; null for a voucher that was never taken live.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "published",
+          "termsObjectId",
+          "voucherId"
+        ]
       },
       "RewardsController_getVoucher_Response": {
         "$ref": "#/components/schemas/VoucherDto"
