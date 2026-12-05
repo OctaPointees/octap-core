@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { UnauthorizedException } from '@nestjs/common';
+import { McpConfirmationService } from '#domain/mcp-auth/mcp-confirmation.service.js';
 import { McpOAuthService } from '#domain/mcp-auth/mcp-oauth.service.js';
 import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedOrganization } from './support/db.js';
@@ -107,7 +108,14 @@ describe('the user confirms a change the dashboard assistant prepared (OCT-422)'
     ).body;
     expect(shown).toMatchObject({ confirmationId, method: 'POST', path: vouchers(), body: VOUCHER });
 
+    // Waiting for this user, through the assistant, in this organization: what the answer check reads.
+    const waiting = () =>
+      ctx.app
+        .get(McpConfirmationService)
+        .hasPending({ userId: ids.owner, organizationId: orgId, clientId: 'octap-dashboard-assistant' });
+    expect(await waiting()).toBe(true);
     const made = (await confirm('owner', confirmationId).expect(201)).body;
+    expect(await waiting()).toBe(false);
     const again = (await confirm('owner', confirmationId).expect(201)).body;
     expect(again.id).toBe(made.id);
     expect(await created()).toHaveLength(1);

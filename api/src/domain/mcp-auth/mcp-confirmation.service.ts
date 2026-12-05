@@ -128,6 +128,10 @@ export class McpConfirmationService {
       expiresAt: Math.floor(Date.now() / 1000) + CONFIRMATION_TTL_SECONDS,
     };
     await this.redis.set(this.key('pending', id), JSON.stringify(record), 'EX', CONFIRMATION_TTL_SECONDS);
+    // Which changes this binding has open, by their hashed key, so `hasPending` can tell (OCT-422).
+    const open = this.openKey(record);
+    await this.redis.zadd(open, record.expiresAt * 1000, hash(id));
+    await this.redis.expire(open, CONFIRMATION_TTL_SECONDS);
     return view(id, record);
   }
 
@@ -203,8 +207,25 @@ export class McpConfirmationService {
     return (await this.redis.del(key)) === 1;
   }
 
+  /**
+   * Whether this user still has a change waiting in this organization through this client: made, cancelled
+   * and expired ones don't count. The assistant's answer check uses it, so a card from an earlier message
+   * is not prepared again (OCT-422).
+   */
+  async hasPending(binding: ConfirmationBinding): Promise<boolean> {
+    const open = this.openKey(binding);
+    await this.redis.zremrangebyscore(open, '-inf', String(Date.now()));
+    const hashes = await this.redis.zrange(open, '0', '-1');
+    if (hashes.length === 0) return false;
+    return (await this.redis.exists(...hashes.map((hashed) => `mcp-confirm:pending:${hashed}`))) > 0;
+  }
+
   private key(kind: 'pending' | 'result', id: string) {
     return `mcp-confirm:${kind}:${hash(id)}`;
+  }
+
+  private openKey({ userId, organizationId, clientId }: ConfirmationBinding) {
+    return `mcp-confirm:open:${hash(`${userId}\n${organizationId}\n${clientId}`)}`;
   }
 }
 
