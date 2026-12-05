@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- Extra points by level (OCT-411): `multiplierBps` on membership levels, templates, level inputs and a
+  customer's level and next level, with `MEMBERSHIP_BASE_MULTIPLIER_BPS` and
+  `MEMBERSHIP_MAX_MULTIPLIER_BPS`. `EarnPointsResponse`, `LoyaltyTransactionDto` and `credits.earned`
+  gain the whole `multiplierBps` and the `level` behind the extra points (`LoyaltyTransactionLevel`).
+
 ## 0.3.4
 
 Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.
