@@ -103,6 +103,7 @@ export type ConsoleIdentityController_login_Body = Parameters<ConsoleIdentityCon
 export type ConsoleIdentityController_me_Response = Awaited<ReturnType<ConsoleIdentityController['me']>>;
 export type ConsoleLedgerController_transactions_Response = Awaited<ReturnType<ConsoleLedgerController['transactions']>>;
 export type ConsoleLedgerController_transactions_Query = Parameters<ConsoleLedgerController['transactions']>[2];
+export type ConsoleLedgerController_transaction_Response = Awaited<ReturnType<ConsoleLedgerController['transaction']>>;
 export type ConsoleLedgerController_program_Response = Awaited<ReturnType<ConsoleLedgerController['program']>>;
 export type ConsoleLedgerController_reconciliation_Response = Awaited<ReturnType<ConsoleLedgerController['reconciliation']>>;
 export type ConsoleLedgerController_voucherTerms_Response = Awaited<ReturnType<ConsoleLedgerController['voucherTerms']>>;

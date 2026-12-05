@@ -1555,6 +1555,16 @@ export class CreditsRepository {
     );
   }
 
+  /** One of the organization's transactions, with what its ledger record is read from; null if not its. */
+  async findTransactionWithLedger(organizationId: string, transactionId: string) {
+    return withTenant(this.db, organizationId, async (tx) => {
+      const [row] = await transactionsWithLedger(tx).where(
+        and(eq(loyaltyTransactions.organizationId, organizationId), eq(loyaltyTransactions.id, transactionId)),
+      );
+      return row ?? null;
+    });
+  }
+
   /**
    * True while a durable command that changes this member's balance is still on its way to the
    * chain (PENDING, PROCESSING or UNKNOWN): an earn, a POS or paid voucher hold, a reversal mirror,
@@ -1604,28 +1614,7 @@ export class CreditsRepository {
           .where(and(owner, eq(loyaltyTransactions.id, cursor)));
         if (!anchor) return null;
       }
-      const rows = await tx
-        .select({
-          row: loyaltyTransactions,
-          digest: blockchainTransactions.digest,
-          confirmedAt: blockchainTransactions.confirmedAt,
-          reversalMirror: {
-            status: operations.status,
-            suiTxDigest: operations.suiTxDigest,
-            updatedAt: operations.updatedAt,
-          },
-        })
-        .from(loyaltyTransactions)
-        .leftJoin(blockchainTransactions, eq(blockchainTransactions.id, loyaltyTransactions.blockchainTransactionId))
-        // A reversal's chain mirror, found by its key (unique per tenant); no other row has one.
-        .leftJoin(
-          operations,
-          and(
-            eq(loyaltyTransactions.transactionType, 'REVERSAL'),
-            eq(operations.tenantId, loyaltyTransactions.organizationId),
-            eq(operations.idempotencyKey, sql`${REVERSAL_MIRROR_KEY_PREFIX} || ${loyaltyTransactions.id}::text`),
-          ),
-        )
+      const rows = await transactionsWithLedger(tx)
         .where(
           and(
             scope,
@@ -1641,6 +1630,34 @@ export class CreditsRepository {
       return { rows, nextCursor: more ? rows.at(-1)!.row.id : null };
     });
   }
+}
+
+/**
+ * Transactions with what their ledger record is read from (OCT-328): the chain transaction that
+ * confirmed them, and a reversal's chain mirror, found by its key (unique per tenant).
+ */
+function transactionsWithLedger(tx: DrizzleDb) {
+  return tx
+    .select({
+      row: loyaltyTransactions,
+      digest: blockchainTransactions.digest,
+      confirmedAt: blockchainTransactions.confirmedAt,
+      reversalMirror: {
+        status: operations.status,
+        suiTxDigest: operations.suiTxDigest,
+        updatedAt: operations.updatedAt,
+      },
+    })
+    .from(loyaltyTransactions)
+    .leftJoin(blockchainTransactions, eq(blockchainTransactions.id, loyaltyTransactions.blockchainTransactionId))
+    .leftJoin(
+      operations,
+      and(
+        eq(loyaltyTransactions.transactionType, 'REVERSAL'),
+        eq(operations.tenantId, loyaltyTransactions.organizationId),
+        eq(operations.idempotencyKey, sql`${REVERSAL_MIRROR_KEY_PREFIX} || ${loyaltyTransactions.id}::text`),
+      ),
+    );
 }
 
 /** A time window on `created_at`: `from` included, `to` excluded. */

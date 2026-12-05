@@ -3980,6 +3980,64 @@
         "description": "**Auth:** console user (Google ID token)."
       }
     },
+    "/v1/console/organizations/{organizationId}/transactions/{transactionId}": {
+      "get": {
+        "operationId": "ConsoleLedgerController_transaction",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "transactionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoyaltyTransactionDto"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Ledger"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token)."
+      }
+    },
     "/v1/console/organizations/{organizationId}/program": {
       "get": {
         "operationId": "ConsoleLedgerController_program",
@@ -16259,6 +16317,9 @@
           "recordedBalance",
           "status"
         ]
+      },
+      "ConsoleLedgerController_transaction_Response": {
+        "$ref": "#/components/schemas/LoyaltyTransactionDto"
       },
       "ConsoleLedgerController_transactions_Query": {
         "description": "`GET /v1/credits/transactions` and the console's organization history. See `OrganizationTransactionQuery`.",

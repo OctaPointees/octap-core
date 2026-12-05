@@ -354,6 +354,14 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
         digest: 'MirrorD',
         confirmedAt: AT.toISOString(),
       });
+      // One transaction on its own, as an evidence view opened from a link reads it.
+      expect((await console_('developer', `/transactions/${reversal.id}`).expect(200)).body).toMatchObject({
+        id: reversal.id,
+        transactionType: 'REVERSAL',
+        ledger: { status: 'CONFIRMED', digest: 'MirrorD' },
+      });
+      await console_('owner', `/transactions/${randomUUID()}`).expect(404);
+      await console_('stranger', `/transactions/${reversal.id}`).expect(403);
     });
 
     it("shows a voucher's terms with the publish that froze them, to members only", async () => {

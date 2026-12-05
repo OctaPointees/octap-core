@@ -133,6 +133,13 @@ export class CreditsService {
     return { items: page.rows.map(toPageItem), nextCursor: page.nextCursor };
   }
 
+  /** One of the organization's transactions, with its ledger record (OCT-328). */
+  async getOrganizationTransaction(organizationId: string, transactionId: string): Promise<LoyaltyTransactionDto> {
+    const found = await this.creditsRepo.findTransactionWithLedger(organizationId, transactionId);
+    if (!found) throw new NotFoundException(`Transaction ${transactionId} was not found for this organization`);
+    return toPageItem(found);
+  }
+
   private async assertMemberBelongsToOrganization(organizationId: string, organizationEndUserId: string) {
     const memberOrgId = await this.creditsRepo.findMemberOrganizationId(organizationEndUserId);
     if (memberOrgId !== organizationId) {

@@ -4,6 +4,7 @@ import type {
   BalanceReconciliation,
   BalanceReconciliationStatus,
   LedgerRecord,
+  LoyaltyTransactionDto,
   LoyaltyTransactionPage,
   ProgramEvidence,
   VoucherOwnershipEvidence,
@@ -188,6 +189,15 @@ export class LedgerEvidenceService {
   ): Promise<LoyaltyTransactionPage> {
     await this.member(userId, organizationId);
     return this.credits.listOrganizationTransactions(organizationId, query);
+  }
+
+  async organizationTransactionAsMember(
+    userId: string,
+    organizationId: string,
+    transactionId: string,
+  ): Promise<LoyaltyTransactionDto> {
+    await this.member(userId, organizationId);
+    return this.credits.getOrganizationTransaction(organizationId, transactionId);
   }
 
   async reconcileAsMember(userId: string, organizationId: string, memberId: string): Promise<BalanceReconciliation> {

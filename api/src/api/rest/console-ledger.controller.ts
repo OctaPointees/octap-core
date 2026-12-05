@@ -1,6 +1,7 @@
 import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req, UseGuards } from '@nestjs/common';
 import type {
   BalanceReconciliation,
+  LoyaltyTransactionDto,
   LoyaltyTransactionPage,
   ProgramEvidence,
   VoucherOwnershipEvidence,
@@ -30,6 +31,16 @@ export class ConsoleLedgerController {
     @Query() query: OrganizationTransactionQueryDto,
   ): Promise<LoyaltyTransactionPage> {
     return this.evidence.organizationTransactionsAsMember(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  @Get('transactions/:transactionId')
+  @Header('Cache-Control', 'no-store')
+  transaction(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('transactionId', ParseUUIDPipe) transactionId: string,
+  ): Promise<LoyaltyTransactionDto> {
+    return this.evidence.organizationTransactionAsMember(req.consoleIdentity.user.id, orgId, transactionId);
   }
 
   @Get('program')

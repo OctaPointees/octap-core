@@ -2072,6 +2072,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "ConsoleLedgerController_transaction_Response": {
+    "$ref": "#/components/schemas/LoyaltyTransactionDto"
+  },
   "ConsoleLedgerController_transactions_Query": {
     "description": "`GET /v1/credits/transactions` and the console's organization history. See `OrganizationTransactionQuery`.",
     "type": "object",
