@@ -130,11 +130,29 @@ describe('the user confirms a change the dashboard assistant prepared (OCT-422)'
     await ctx.http().get(confirmationPath(first.confirmationId)).set('Authorization', 'Bearer other').expect(404);
     await ctx.http().delete(confirmationPath(first.confirmationId)).set('Authorization', 'Bearer other').expect(404);
     await confirm('other', first.confirmationId).expect(403);
-    // An altered request is refused and burns the confirmation.
+    // An altered request is refused, and changes nothing.
     const second = await prepare(token, vouchers(), VOUCHER);
     await confirm('owner', second.confirmationId, { ...VOUCHER, pointsCost: 1 }).expect(403);
-    await confirm('owner', second.confirmationId).expect(409);
     expect(await created()).toEqual([]);
+    // Neither refusal used the change up: its user can still confirm it, as prepared.
+    expect((await confirm('owner', second.confirmationId).expect(201)).body.pointsCost).toBe(VOUCHER.pointsCost);
+  });
+
+  it('keeps a change pending when making it is refused, and tells the real reason again', async () => {
+    const token = await assistantToken('owner', 'BUSINESS_OWNER');
+    const first = await prepare(token, vouchers(), VOUCHER);
+    const twin = await prepare(token, vouchers(), VOUCHER);
+    await confirm('owner', first.confirmationId).expect(201);
+    // The code is taken now: the route refuses, and the second press says so again instead of "already made".
+    const refused = (await confirm('owner', twin.confirmationId)).body;
+    const again = (await confirm('owner', twin.confirmationId)).body;
+    expect(refused.statusCode).toBe(409);
+    expect(refused.message).not.toMatch(/already made/);
+    expect(again).toEqual(refused);
+    expect(await created()).toHaveLength(1);
+    // Still pending, so the user can cancel it.
+    await ctx.http().get(confirmationPath(twin.confirmationId)).set('Authorization', 'Bearer owner').expect(200);
+    await ctx.http().delete(confirmationPath(twin.confirmationId)).set('Authorization', 'Bearer owner').expect(200);
   });
 
   it('drops a cancelled change: Confirm afterwards changes nothing', async () => {
@@ -154,7 +172,9 @@ describe('the user confirms a change the dashboard assistant prepared (OCT-422)'
     const body = { approvalRequestId: '00000000-0000-4000-8000-000000000000' };
     const token = await assistantToken('developer', 'BUSINESS_DEVELOPER');
     const decision = await prepare(token, approve, body);
-    await confirm('developer', decision.confirmationId, body, approve).expect(403);
+    const refused = (await confirm('developer', decision.confirmationId, body, approve).expect(403)).body;
+    // Refused by the route, not used up: a second press gives the same reason.
+    expect((await confirm('developer', decision.confirmationId, body, approve).expect(403)).body).toEqual(refused);
   });
 
   it('refuses a confirmation on a route the assistant cannot change, and the routes to an MCP token', async () => {

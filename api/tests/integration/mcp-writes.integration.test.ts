@@ -168,7 +168,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     );
     await prepare(token, ownerOf, { method: 'GET', path: vouchers(ownerOf), summary: 'x' }).expect(400);
 
-    // An altered request burns the confirmation: it changes nothing, and the original can't follow.
+    // An altered request is refused and changes nothing; the change stays pending as prepared (OCT-422).
     const altered = (
       await prepare(token, ownerOf, {
         method: 'POST',
@@ -178,7 +178,11 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
       }).expect(201)
     ).body.confirmationId as string;
     await apply(token, 'post', vouchers(ownerOf), { ...reward, pointsCost: 1 }, altered).expect(403);
-    await apply(token, 'post', vouchers(ownerOf), reward, altered).expect(409);
+    await ctx
+      .http()
+      .get(`/v1/console/organizations/${ownerOf}/mcp/confirmations/${altered}`)
+      .set(mcpHeaders(token))
+      .expect(200);
 
     const prepared = await prepare(token, ownerOf, {
       method: 'POST',

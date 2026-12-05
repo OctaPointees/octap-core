@@ -34,7 +34,23 @@ export interface McpWriteRequest {
 }
 
 /** What the guard decided: apply the change once, or answer a retry with the first result. */
-export type McpConfirmationOutcome = { kind: 'apply'; id: string } | { kind: 'replay'; body: unknown };
+/** A pending change the guard took to make, kept so it can go back if making it is refused. */
+export interface TakenConfirmation {
+  raw: string;
+  /** Milliseconds it had left. */
+  ttlMs: number;
+}
+
+export type McpConfirmationOutcome =
+  { kind: 'apply'; id: string; taken: TakenConfirmation } | { kind: 'replay'; body: unknown };
+
+/**
+ * Deletes the pending change only if it is still the one the caller checked, and returns the time it
+ * had left; -2 when another request took it first. One step, so two clicks at once make it once.
+ */
+const TAKE_SCRIPT =
+  "if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -2 end " +
+  "local ttl = redis.call('PTTL', KEYS[1]) redis.call('DEL', KEYS[1]) return ttl";
 
 /** Who a confirmation belongs to: one user, in one organization, through one MCP client. */
 export interface ConfirmationBinding {
@@ -129,19 +145,38 @@ export class McpConfirmationService {
    * two requests race), or recognizes a retry of a change already made.
    */
   async consume(token: ConfirmationBinding, request: McpWriteRequest, id: string): Promise<McpConfirmationOutcome> {
-    const raw = await this.redis.getdel(this.key('pending', id));
-    if (!raw) {
-      const done = await this.redis.get(this.key('result', id));
-      const result = done ? (JSON.parse(done) as ResultRecord) : null;
-      if (result && sameBinding(result, token) && sameRequest(result, request))
-        return { kind: 'replay', body: result.result };
-      throw new ConflictException('This change was already made, or its confirmation expired. Prepare it again.');
-    }
+    const key = this.key('pending', id);
+    const raw = await this.redis.get(key);
+    if (!raw) return this.replay(token, request, id);
+    // Checked first and used up last: a request refused here leaves the change pending for its owner.
     const record = JSON.parse(raw) as PendingRecord;
     if (!sameBinding(record, token)) throw new ForbiddenException('This confirmation belongs to another connection.');
     if (!sameRequest(record, request))
       throw new ForbiddenException('This request is not the change that was confirmed. Prepare it again.');
-    return { kind: 'apply', id };
+    const ttlMs = Number(await this.redis.eval(TAKE_SCRIPT, 1, key, raw));
+    if (ttlMs === -2) return this.replay(token, request, id);
+    return { kind: 'apply', id, taken: { raw, ttlMs } };
+  }
+
+  /**
+   * Puts back a change whose write was refused (a 4xx: nothing was made), with the time it had left, so
+   * the user can press Confirm again once the reason is fixed, or cancel it. Never over a newer one.
+   */
+  async restore(id: string, taken: TakenConfirmation) {
+    if (taken.ttlMs > 0) await this.redis.set(this.key('pending', id), taken.raw, 'PX', taken.ttlMs, 'NX');
+  }
+
+  /** A confirmation no longer pending: the first answer for a retry of the same request, or a 409. */
+  private async replay(
+    token: ConfirmationBinding,
+    request: McpWriteRequest,
+    id: string,
+  ): Promise<McpConfirmationOutcome> {
+    const done = await this.redis.get(this.key('result', id));
+    const result = done ? (JSON.parse(done) as ResultRecord) : null;
+    if (result && sameBinding(result, token) && sameRequest(result, request))
+      return { kind: 'replay', body: result.result };
+    throw new ConflictException('This change was already made, or its confirmation expired. Prepare it again.');
   }
 
   /** Keeps a made change's answer, so a retry with the same confirmation gets it back. */
