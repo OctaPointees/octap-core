@@ -1,0 +1,28 @@
+# One-time codes (OCT-423)
+
+A 6-digit code sent to a phone number by SMS or to an email address, for a purpose (`TEST`,
+`PHONE_VERIFY`). One set of calls issues and checks codes for both channels; the purpose that uses
+them (OCT-280's phone step) doesn't care which.
+
+- `one-time-codes.service.ts`: `issue()` and `verify()`.
+  - A code works 5 minutes, once, and takes 5 wrong tries. A newer code for the same channel,
+    destination and purpose replaces the older one.
+  - Only an HMAC of the code is stored (`OTP_CODE_KEY`), bound to its channel, destination and
+    purpose, so a code never works for another destination.
+  - Limits, in Redis: one code per destination and purpose every 60 seconds, 5 per destination an
+    hour, 20 per IP and 10 per requester an hour. When Redis can't count, no code is sent (503).
+  - `verify()` answers only `true` or `false`: wrong, expired, used, replaced and locked look the same.
+- `destination.ts`: destinations as codes are kept under. Email lowercased; phone in E.164, a
+  Vietnamese `0912 345 678` read as `+84912345678`.
+- `test-messages.service.ts`, behind `GET`/`POST /v1/platform/test-messages` (System Admins only):
+  the messages mock delivery kept, with their codes and state, and a `TEST` code to send and check.
+- `one-time-code-retention.worker.ts` (worker): deletes codes, and their test messages, a day after
+  they were sent.
+
+## Delivery
+
+`OTP_DELIVERY=mock` is the only delivery so far: nothing is sent, and each message is kept in
+`test_messages` with its plain code, for System Admins to read on dev and staging (the internal-otp
+site in `octap-web`). Without `OTP_DELIVERY` and `OTP_CODE_KEY`, issuing and checking codes answer
+503 and the test-message routes 404. Boot refuses `mock` on mainnet. A real provider (SpeedSMS for
+SMS, an email provider) is a new delivery behind the same `issue()`.
