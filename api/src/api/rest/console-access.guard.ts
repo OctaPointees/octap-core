@@ -3,6 +3,7 @@ import {
   applyDecorators,
   CanActivate,
   ExecutionContext,
+  BadRequestException,
   HttpException,
   Injectable,
   SetMetadata,
@@ -14,11 +15,18 @@ import { Reflector } from '@nestjs/core';
 import type { ConsoleIdentity, McpTokenIntrospection } from '@octap/contracts';
 import { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
 import {
+  ASSISTANT_CONFIRMATION_HEADER,
   MCP_CONFIRMATION_HEADER,
   McpConfirmationService,
+  type ConfirmationBinding,
   type McpConfirmationOutcome,
 } from '#domain/mcp-auth/mcp-confirmation.service.js';
-import { MCP_TOKEN_PREFIX, MCP_WRITE_SCOPE, McpOAuthService } from '#domain/mcp-auth/mcp-oauth.service.js';
+import {
+  ASSISTANT_CLIENT_ID,
+  MCP_TOKEN_PREFIX,
+  MCP_WRITE_SCOPE,
+  McpOAuthService,
+} from '#domain/mcp-auth/mcp-oauth.service.js';
 import { McpToolCallsService, type McpToolCallRef } from '#domain/mcp-auth/mcp-tool-calls.service.js';
 import { McpConfirmationInterceptor } from './mcp-confirmation.interceptor.js';
 
@@ -34,8 +42,12 @@ export interface ConsoleRequest {
   mcpToken?: McpTokenIntrospection;
   /** The MCP tool call the request serves (OCT-296), for `McpToolCallInterceptor` to record. */
   mcpCall?: McpToolCallRef;
-  /** Set on a confirmed MCP write (OCT-314), for `McpConfirmationInterceptor`. */
+  /**
+   * Set on a confirmed write (OCT-314): an MCP host's, or the user's own Confirm on a change the
+   * dashboard assistant prepared (OCT-422). For `McpConfirmationInterceptor`, with whose it is.
+   */
   mcpConfirmation?: McpConfirmationOutcome;
+  confirmationBinding?: ConfirmationBinding;
   /** When the guard saw the request (ms), for the trail's `duration_ms`. */
   mcpStartedAt?: number;
   /** Set on a confirmed MCP write: what it changes and the confirmation it used, for the trail (OCT-296). */
@@ -136,6 +148,7 @@ export class ConsoleAccessGuard implements CanActivate {
       if (writable) {
         try {
           request.mcpConfirmation = await this.consumeConfirmation(request, token);
+          request.confirmationBinding = token;
           request.mcpWrite = {
             target: this.reflector.getAllAndOverride<McpWriteTarget>(MCP_WRITE_TARGET_KEY, [
               context.getHandler(),
@@ -159,7 +172,34 @@ export class ConsoleAccessGuard implements CanActivate {
     setRequestActor({ type: 'USER', id: request.consoleIdentity.user.id });
     if (platformAdminOnly && request.consoleIdentity.user.systemRole !== 'SYSTEM_ADMIN')
       throw new ForbiddenException('System Admin access is required');
+    const assistantConfirmation = request.headers[ASSISTANT_CONFIRMATION_HEADER];
+    if (assistantConfirmation !== undefined)
+      await this.consumeAssistantConfirmation(request, assistantConfirmation, flag(MCP_WRITABLE_KEY));
     return true;
+  }
+
+  /**
+   * The user pressed Confirm on a change the dashboard assistant prepared (OCT-422): their own console
+   * request, signed in with Google, carries the confirmation. It works once, for exactly the change
+   * prepared for this user and organization by the assistant; the route's own membership and persona
+   * checks still run, and the audit log names the user, as for any console change.
+   */
+  private async consumeAssistantConfirmation(request: ConsoleRequest, id: string | string[], writable: boolean) {
+    if (typeof id !== 'string' || !id) throw new BadRequestException('X-Assistant-Confirmation must be one id');
+    const organizationId = request.params?.organizationId;
+    if (!writable || organizationId === undefined)
+      throw new BadRequestException('This route makes no change the assistant can prepare');
+    const binding: ConfirmationBinding = {
+      userId: request.consoleIdentity.user.id,
+      organizationId,
+      clientId: ASSISTANT_CLIENT_ID,
+    };
+    request.mcpConfirmation = await this.confirmations.consume(
+      binding,
+      { method: request.method ?? '', path: request.path ?? '', body: request.body },
+      id,
+    );
+    request.confirmationBinding = binding;
   }
 
   /**
@@ -197,6 +237,10 @@ export class ConsoleAccessGuard implements CanActivate {
 
   /** The user's confirmation of exactly this change (OCT-314); refused without one. */
   private async consumeConfirmation(request: ConsoleRequest, token: McpTokenIntrospection) {
+    // The dashboard assistant prepares changes but never makes one: the user confirms it in the chat
+    // with their own sign-in (OCT-422), so the model can't, whatever it is told.
+    if (token.clientId === ASSISTANT_CLIENT_ID)
+      throw new ForbiddenException('The assistant cannot make a change: the user confirms it in the chat.');
     const confirmationId = request.headers[MCP_CONFIRMATION_HEADER];
     if (typeof confirmationId !== 'string' || !confirmationId)
       throw new ForbiddenException('An MCP change must be confirmed by the user first: prepare it, then confirm it.');

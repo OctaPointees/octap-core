@@ -13,6 +13,11 @@ import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 
 /** The header an MCP host's write carries: the confirmation it applies. */
 export const MCP_CONFIRMATION_HEADER = 'x-mcp-confirmation';
+/**
+ * The header a console write carries when the user pressed Confirm on a change the dashboard assistant
+ * prepared (OCT-422): the same confirmation, applied with the user's own Google sign-in.
+ */
+export const ASSISTANT_CONFIRMATION_HEADER = 'x-assistant-confirmation';
 /** How long a prepared change waits for the user to confirm it. */
 export const CONFIRMATION_TTL_SECONDS = 300;
 /** How long a retry with the same confirmation gets the first answer back. */
@@ -31,11 +36,13 @@ export interface McpWriteRequest {
 /** What the guard decided: apply the change once, or answer a retry with the first result. */
 export type McpConfirmationOutcome = { kind: 'apply'; id: string } | { kind: 'replay'; body: unknown };
 
-interface Binding {
+/** Who a confirmation belongs to: one user, in one organization, through one MCP client. */
+export interface ConfirmationBinding {
   userId: string;
   organizationId: string;
   clientId: string;
 }
+type Binding = ConfirmationBinding;
 
 interface PendingRecord extends Binding {
   method: string;
@@ -109,7 +116,7 @@ export class McpConfirmationService {
   }
 
   /** A pending change of this connection, for the host to show before applying it. */
-  async get(token: McpTokenIntrospection, id: string): Promise<McpConfirmation> {
+  async get(token: ConfirmationBinding, id: string): Promise<McpConfirmation> {
     const raw = await this.redis.get(this.key('pending', id));
     const record = raw ? (JSON.parse(raw) as PendingRecord) : null;
     if (!record || !sameBinding(record, token))
@@ -121,7 +128,7 @@ export class McpConfirmationService {
    * Called by the console guard before an MCP write runs. Consumes the confirmation (once, even when
    * two requests race), or recognizes a retry of a change already made.
    */
-  async consume(token: McpTokenIntrospection, request: McpWriteRequest, id: string): Promise<McpConfirmationOutcome> {
+  async consume(token: ConfirmationBinding, request: McpWriteRequest, id: string): Promise<McpConfirmationOutcome> {
     const raw = await this.redis.getdel(this.key('pending', id));
     if (!raw) {
       const done = await this.redis.get(this.key('result', id));
@@ -138,7 +145,7 @@ export class McpConfirmationService {
   }
 
   /** Keeps a made change's answer, so a retry with the same confirmation gets it back. */
-  async storeResult(token: McpTokenIntrospection, request: McpWriteRequest, id: string, result: unknown) {
+  async storeResult(token: ConfirmationBinding, request: McpWriteRequest, id: string, result: unknown) {
     const record: ResultRecord = {
       ...binding(token),
       method: request.method.toUpperCase(),
@@ -149,16 +156,28 @@ export class McpConfirmationService {
     await this.redis.set(this.key('result', id), JSON.stringify(record), 'EX', RESULT_TTL_SECONDS);
   }
 
+  /**
+   * Drops a pending change of this binding without making it: the user pressed Cancel (OCT-422).
+   * Returns whether there was one.
+   */
+  async cancel(binding: ConfirmationBinding, id: string): Promise<boolean> {
+    const key = this.key('pending', id);
+    const raw = await this.redis.get(key);
+    const record = raw ? (JSON.parse(raw) as PendingRecord) : null;
+    if (!record || !sameBinding(record, binding)) return false;
+    return (await this.redis.del(key)) === 1;
+  }
+
   private key(kind: 'pending' | 'result', id: string) {
     return `mcp-confirm:${kind}:${hash(id)}`;
   }
 }
 
-function binding(token: McpTokenIntrospection): Binding {
+function binding(token: ConfirmationBinding): Binding {
   return { userId: token.userId, organizationId: token.organizationId, clientId: token.clientId };
 }
 
-function sameBinding(record: Binding, token: McpTokenIntrospection) {
+function sameBinding(record: Binding, token: ConfirmationBinding) {
   return (
     record.userId === token.userId &&
     record.organizationId === token.organizationId &&

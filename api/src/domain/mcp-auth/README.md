@@ -45,6 +45,10 @@ still run. `GET /v1/console/mcp/token` tells the MCP server what a token is boun
   and MCP client, for 5 minutes, and returns an id and the summary to show. The write then carries
   `X-Mcp-Confirmation: <id>`. The guard consumes it once (`GETDEL`) and checks it matches the request;
   an altered request burns it.
+- **The dashboard assistant (OCT-422)** prepares changes with its own token like any host, but never
+  makes one: the guard refuses `X-Mcp-Confirmation` from its token. The user confirms in the chat: their
+  console request, signed in with Google, carries `X-Assistant-Confirmation: <id>`, which the guard
+  uses up the same way, bound to the user, the organization and the assistant.
 - **Idempotency.** The id is the idempotency key: `McpConfirmationInterceptor` keeps the answer for
   10 minutes, and a retry of the same request with the same id gets it back without running again.
 - **Audit.** The guard sets the user as the actor, so the change is in the audit log (OCT-333) like
