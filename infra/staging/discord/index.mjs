@@ -1,5 +1,5 @@
 // The Discord slash command for staging (OCT-356): `/infra status`, `/infra start` and `/infra stop`, which call
-// the power Lambda (power/index.mjs, OCT-355). Discord posts each command to this Lambda's function
+// the power Lambda (power/index.mjs, OCT-355). Every reply also says how much of the AWS credits is left. Discord posts each command to this Lambda's function
 // URL; it answers within Discord's 3 seconds with a deferred reply, then invokes itself
 // asynchronously to do the work and edit that reply with the outcome.
 //
@@ -77,6 +77,8 @@ async function interaction(event, context) {
 
 async function run({ action, userId, username, token }) {
   const started = Date.now();
+  // Read alongside the power Lambda, so it adds no wait; it never fails the reply.
+  const credits = accountCredits();
   let content;
   try {
     const result = await lambda.send(
@@ -87,13 +89,28 @@ async function run({ action, userId, username, token }) {
     );
     const payload = JSON.parse(Buffer.from(result.Payload ?? []).toString('utf8') || 'null');
     if (result.FunctionError) throw new Error(payload?.errorMessage ?? result.FunctionError);
-    content = describe(action, userId, payload);
+    content = describe(action, userId, payload, await credits);
     log('discord_done', { userId, username, action, state: payload?.state, ms: Date.now() - started });
   } catch (error) {
     content = `<@${userId}> \`/infra ${action}\` failed: ${error.message}. Run \`/infra status\` to see where it stopped.`;
     log('discord_failed', { userId, username, action, error: error.message, ms: Date.now() - started });
   }
   await edit(token, content);
+}
+
+/**
+ * The account's AWS credits, from the Free Tier API (`GetAccountPlanState`, served from us-east-1
+ * whatever the stack's region). `{ error }` when it can't be read, such as when the runtime's SDK
+ * predates the API.
+ */
+async function accountCredits() {
+  try {
+    const { FreeTierClient, GetAccountPlanStateCommand } = await import('@aws-sdk/client-freetier');
+    return await new FreeTierClient({ region: 'us-east-1' }).send(new GetAccountPlanStateCommand({}));
+  } catch (error) {
+    log('discord_credits_failed', { error: error.message });
+    return { error: error.name === 'AccessDeniedException' ? 'no permission' : 'not available' };
+  }
 }
 
 /** Replaces the deferred reply. The interaction token allows it for 15 minutes. */
