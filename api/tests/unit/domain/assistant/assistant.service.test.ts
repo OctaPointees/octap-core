@@ -335,6 +335,8 @@ describe('AssistantService (OCT-308)', () => {
     expect(system).toContain('find it with');
     expect(system).toContain('list_vouchers (query: the code); a voucher code is not a member.');
     expect(system).toContain('whether a change is done or live, read it again');
+    expect(system).toContain('get_membership gives the levels, their targets and how many hold');
+    expect(system).toContain('Never guess a target or rank by balance instead.');
     expect(system).toContain('"create 30 vouchers" or "30 codes" is 30 separate vouchers');
     expect(system).toContain('is one voucher with a');
     expect(system).toContain('Without codes from the user, choose short ones');

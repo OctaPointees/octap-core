@@ -375,6 +375,20 @@
       "neverUse": ["confirm_change", "create_voucher"],
       "maxTools": 5,
       "manual": "A batch of 30 separate vouchers (e.g. G20K-001 to G20K-030); the card shows the count and the codes."
+    },
+    {
+      "id": "level-closest",
+      "ask": "Which Gold members are closest to Platinum, and how many points do they still need?",
+      "mustUse": ["get_membership", "get_member_level"],
+      "maxTools": 6,
+      "manual": "Names the Gold members nearest Platinum with the points still needed from get_member_level, never a guessed threshold or a ranking by balance."
+    },
+    {
+      "id": "level-count",
+      "ask": "How many customers are at each membership level?",
+      "mustUse": ["get_membership"],
+      "maxTools": 3,
+      "manual": "Gives each level's customer count from get_membership."
     }
   ]
 }
