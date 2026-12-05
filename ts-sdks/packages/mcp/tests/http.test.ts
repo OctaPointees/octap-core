@@ -820,4 +820,20 @@ describe('changes from the dashboard assistant (OCT-422)', () => {
     // Another MCP host confirms after asking its user, as before.
     expect(await tools(HOST_WRITE)).toContain('confirm_change');
   });
+
+  it("tells the assistant's model that the user confirms on a card, not with confirm_change", async () => {
+    fakeCore();
+    const instructions = async (token: string) => {
+      const client = await connect(await handler(), token);
+      try {
+        return client.getInstructions() ?? '';
+      } finally {
+        await client.close();
+      }
+    };
+    const assistant = await instructions(ASSISTANT_WRITE);
+    expect(assistant).toContain('makes it by pressing Confirm');
+    expect(assistant).not.toContain('confirm_change');
+    expect(await instructions(HOST_WRITE)).toContain('call confirm_change only after they clearly agree');
+  });
 });

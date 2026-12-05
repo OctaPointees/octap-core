@@ -235,9 +235,26 @@ const APPLIED = z.object({
     .describe("Each voucher's result when the change was to a batch: created, conflict, error, activated, failed…"),
 });
 
-const NEXT_STEP =
-  'Nothing has changed yet. Show the summary to the user and ask them to confirm. Only if they clearly ' +
-  'agree, call confirm_change with this confirmationId. If they decline or want changes, do not call it.';
+/**
+ * Who makes a prepared change: the model, with `confirm_change`, once the user agreed (an MCP client),
+ * or only the user, by pressing Confirm on the card the host shows (the dashboard assistant, OCT-422).
+ */
+export type ConfirmedBy = 'tool' | 'user';
+
+const NEXT_STEP: Record<ConfirmedBy, string> = {
+  tool:
+    'Nothing has changed yet. Show the summary to the user and ask them to confirm. Only if they clearly ' +
+    'agree, call confirm_change with this confirmationId. If they decline or want changes, do not call it.',
+  user:
+    'Nothing has changed yet. The user sees this change as a card with Confirm and Cancel: tell them in one ' +
+    'sentence what it does and ask them to press Confirm. You cannot make the change yourself, even if they ' +
+    'agree in words; if they want something different, prepare the change again.',
+};
+
+const UNTIL: Record<ConfirmedBy, string> = {
+  tool: 'Nothing changes until confirm_change.',
+  user: 'Nothing changes until the user presses Confirm on the card.',
+};
 
 /**
  * The write tools (OCT-314). Every change takes two calls: the tool named for it prepares the change
@@ -249,6 +266,7 @@ export function registerWriteTools(
   server: McpServer,
   core: ConsoleWrites & Partial<ConsoleReads>,
   allowed: ReadonlySet<string>,
+  confirmedBy: ConfirmedBy = 'tool',
 ) {
   const prepare = <Args>(
     name: WriteToolName,
@@ -262,7 +280,7 @@ export function registerWriteTools(
     server.registerTool(
       name,
       {
-        description: `${description} This only prepares the change: it returns a summary to show the user and a confirmationId. Nothing changes until confirm_change.`,
+        description: `${description} This only prepares the change: it returns a summary to show the user and a confirmationId. ${UNTIL[confirmedBy]}`,
         inputSchema: input,
         outputSchema: PREPARED,
         annotations: PREPARE,
@@ -277,7 +295,7 @@ export function registerWriteTools(
               confirmationId: change.confirmationId,
               summary: change.summary,
               expiresAt: change.expiresAt,
-              nextStep: NEXT_STEP,
+              nextStep: NEXT_STEP[confirmedBy],
             },
             true,
           );

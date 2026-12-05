@@ -154,7 +154,8 @@ export async function createHttpHandler(options: HttpServerOptions) {
         : {}),
       tools: narrowed ? personaTools.filter((tool) => narrowed.includes(tool)) : personaTools,
       prompts: narrowedPrompts ? personaPrompts.filter((prompt) => narrowedPrompts.includes(prompt)) : personaPrompts,
-      instructions: instructionsForPersona(extra.persona, extra.canWrite === true),
+      instructions: instructionsForPersona(extra.persona, extra.canWrite === true, assistant ? 'user' : 'tool'),
+      ...(assistant ? { confirmedBy: 'user' as const } : {}),
       client: consoleCoreClient(options.apiUrl, authInfo.token, extra.organizationId),
     });
   });
