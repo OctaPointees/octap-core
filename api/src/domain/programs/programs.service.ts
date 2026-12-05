@@ -2,7 +2,7 @@ import { Injectable, ConflictException, Logger, NotFoundException } from '@nestj
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import {
   ProgramAdminClient,
-  type BudgetShardTopUp,
+  type BudgetTopUpResult,
   type ProvisionedProgram,
 } from '#infra/clients/sui/program-admin.client.js';
 
@@ -151,7 +151,7 @@ export class ProgramsService {
    * provisioning-time figure; the chain's `BudgetShard.remaining` is the live one. Runs only for a
    * `BUDGET_TOP_UP` change request that fit within the program's `budgetCap` (`BudgetTopUpProcessor`).
    */
-  async topUpBudget(params: { organizationId: string; amount: number }): Promise<BudgetShardTopUp[]> {
+  async topUpBudget(params: { organizationId: string; amount: number }): Promise<BudgetTopUpResult> {
     const program = await this.repo.findByOrganization(params.organizationId);
     if (program?.status !== 'ACTIVE' || !program.adminCapId || !program.budgetShardIds?.length) {
       throw new NotFoundException(`Organization ${params.organizationId} has no active program with budget shards`);

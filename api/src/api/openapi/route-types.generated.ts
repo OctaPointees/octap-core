@@ -9,7 +9,7 @@ import type { ConsoleCampaignsController } from '../rest/console-campaigns.contr
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
 import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
-import type { ConsoleLedgerController } from '../rest/console-ledger.controller.js';
+import type { ConsoleLedgerController, PlatformLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
 import type { ConsoleOrganizationsController, PlatformOrganizationOwnersController, PlatformOrganizationRequestsController } from '../rest/console-organizations.controller.js';
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
@@ -105,6 +105,9 @@ export type ConsoleLedgerController_transactions_Response = Awaited<ReturnType<C
 export type ConsoleLedgerController_transactions_Query = Parameters<ConsoleLedgerController['transactions']>[2];
 export type ConsoleLedgerController_program_Response = Awaited<ReturnType<ConsoleLedgerController['program']>>;
 export type ConsoleLedgerController_reconciliation_Response = Awaited<ReturnType<ConsoleLedgerController['reconciliation']>>;
+export type ConsoleLedgerController_voucherTerms_Response = Awaited<ReturnType<ConsoleLedgerController['voucherTerms']>>;
+export type ConsoleLedgerController_voucherOwnership_Response = Awaited<ReturnType<ConsoleLedgerController['voucherOwnership']>>;
+export type PlatformLedgerController_program_Response = Awaited<ReturnType<PlatformLedgerController['program']>>;
 export type ConsoleMcpToolCallsController_list_Response = Awaited<ReturnType<ConsoleMcpToolCallsController['list']>>;
 export type ConsoleMcpToolCallsController_list_Query = Parameters<ConsoleMcpToolCallsController['list']>[2];
 export type ConsoleOrganizationsController_apply_Response = Awaited<ReturnType<ConsoleOrganizationsController['apply']>>;

@@ -2137,6 +2137,109 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "ConsoleLedgerController_voucherOwnership_Response": {
+    "description": "The ledger behind one member's voucher. The chain keeps it inside the member's `CreditAccount`,\nunder the voucher's `VoucherTerms`. Each step is null when it never happened or never reaches the\nchain (a used voucher can't be refunded unused, a free voucher has no points to give back).",
+    "type": "object",
+    "properties": {
+      "voucherOwnershipId": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "creditAccountId": {
+        "description": "The member's `CreditAccount`; null before the account exists.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "termsObjectId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "issued": {
+        "description": "Claimed with points, or granted for free.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "used": {
+        "description": "The latest use.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "refunded": {
+        "description": "The refund of a voucher claimed with points.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "creditAccountId",
+      "issued",
+      "organizationEndUserId",
+      "refunded",
+      "termsObjectId",
+      "used",
+      "voucherId",
+      "voucherOwnershipId"
+    ]
+  },
+  "ConsoleLedgerController_voucherTerms_Response": {
+    "description": "The ledger behind a voucher's terms: frozen on the chain when the voucher goes live.",
+    "type": "object",
+    "properties": {
+      "voucherId": {
+        "type": "string"
+      },
+      "termsObjectId": {
+        "description": "The `VoucherTerms` object holding the frozen terms; null until a publish succeeds.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "published": {
+        "description": "The latest attempt to publish the terms; null for a voucher that was never taken live.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "published",
+      "termsObjectId",
+      "voucherId"
+    ]
+  },
   "ConsoleLicenseController_read_Response": {
     "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
     "type": "object",
@@ -6090,6 +6193,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "IdentityController_page_Response": {
     "type": "string"
   },
+  "LedgerRecordStatus": {
+    "description": "- `PENDING`: queued, sent, or being checked; the chain has not confirmed it yet.\n- `CONFIRMED`: the chain executed it. Only this state proves anything.\n- `FAILED`: it never took effect on the chain.",
+    "enum": [
+      "CONFIRMED",
+      "FAILED",
+      "PENDING"
+    ],
+    "type": "string"
+  },
   "LicenseController_read_Response": {
     "description": "`GET …/license`: the organization's current license and usage; `null` when it has none.",
     "type": "object",
@@ -7805,6 +7917,58 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "shards",
       "topUpHeadroom",
       "warningThreshold"
+    ]
+  },
+  "PlatformLedgerController_program_Response": {
+    "description": "`GET /v1/credits/program` and `GET /v1/console/organizations/{organizationId}/program`: the\nloyalty program and the on-chain policy behind it. `policyStatus` is `MATCH` when the chain's\nrules are the ones OctaP applies, `MISMATCH` otherwise, `UNAVAILABLE` when the chain could not be\nread (then `policy` is null).",
+    "type": "object",
+    "properties": {
+      "programId": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "programControlId": {
+        "type": "string"
+      },
+      "earnBps": {
+        "type": "number"
+      },
+      "expiryMs": {
+        "type": "number"
+      },
+      "provisionedAt": {
+        "type": "string"
+      },
+      "policyStatus": {
+        "enum": [
+          "MATCH",
+          "MISMATCH",
+          "UNAVAILABLE"
+        ],
+        "type": "string"
+      },
+      "policy": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ProgramPolicyEvidence"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "earnBps",
+      "expiryMs",
+      "policy",
+      "policyStatus",
+      "programControlId",
+      "programId",
+      "provisionedAt",
+      "status"
     ]
   },
   "PlatformLicensePlansController_create_Body": {
@@ -12538,6 +12702,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "proofPoints"
     ]
   },
+  "LedgerRecord": {
+    "description": "One write to the chain.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "$ref": "#/components/schemas/LedgerRecordStatus"
+      },
+      "digest": {
+        "description": "The Sui transaction digest. Set once a transaction was built for it, so a `PENDING` or `FAILED`\nwrite may carry one too; a `CONFIRMED` write recorded before digests were kept may not.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "confirmedAt": {
+        "description": "When OctaP saw the chain confirm it; null unless `CONFIRMED`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "confirmedAt",
+      "digest",
+      "status"
+    ]
+  },
   "LicenseDto": {
     "type": "object",
     "properties": {
@@ -13393,6 +13585,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "PENDING or PROCESSING until the chain answers; UNKNOWN needs an operator and is never retried.",
         "type": "string"
       },
+      "ledger": {
+        "$ref": "#/components/schemas/LedgerRecord",
+        "description": "Its write to the chain."
+      },
       "createdAt": {
         "type": "string"
       }
@@ -13400,6 +13596,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "amount",
       "createdAt",
+      "ledger",
       "operationId",
       "status"
     ]
@@ -13481,6 +13678,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status": {
         "$ref": "#/components/schemas/LoyaltyTxStatus"
       },
+      "ledger": {
+        "description": "Where its write to the chain stands, decided by OctaP rather than read off `status`: a reversal\nis CONFIRMED here before its mirror reaches the chain. Null when nothing goes to the chain for\nit (an expiry, which the chain applies by its own clock; a reversal of something never on the\nchain; anything from a sandbox key).",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "metadata": {
         "anyOf": [
           {
@@ -13502,6 +13710,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "createdAt",
       "id",
       "idempotencyKey",
+      "ledger",
       "organizationEndUserId",
       "organizationId",
       "pointsAmount",

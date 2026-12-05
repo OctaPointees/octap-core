@@ -14,7 +14,7 @@ import {
   setOwnership,
 } from '../support/db.js';
 
-const ACTORS = ['owner', 'developer', 'stranger'] as const;
+const ACTORS = ['owner', 'developer', 'stranger', 'admin'] as const;
 type Actor = (typeof ACTORS)[number];
 
 describe('on-chain evidence: org history, account ids, policy and balance reconciliation (OCT-334)', () => {
@@ -79,6 +79,10 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
       { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
       { organizationId: orgId, systemUserId: ids.stranger, role: 'STAFF' },
     ]);
+    await ctx.db
+      .update(schema.systemUsers)
+      .set({ systemRole: 'SYSTEM_ADMIN' })
+      .where(eq(schema.systemUsers.id, ids.admin));
   });
 
   it('lists the organization’s history newest first, with digest and confirmation time, filterable and paged', async () => {
@@ -284,5 +288,187 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
     });
     expect((await console_('developer', '/program').expect(200)).body.programControlId).toBe(program.programControlId);
     await console_('stranger', '/program').expect(403);
+  });
+
+  it('shows the program evidence to the System Admin too, and to no one outside', async () => {
+    const platform = (path: string, actor: Actor) =>
+      ctx.http().get(`/v1/platform/organizations/${path}/program`).set(as(actor));
+    const program = (await platform(orgId, 'admin').expect(200)).body;
+    expect(program).toMatchObject({ policyStatus: 'MATCH', policy: { publishedDigest: 'POLICY-DIGEST' } });
+    await platform(orgId, 'owner').expect(403);
+    await platform(randomUUID(), 'admin').expect(404);
+  });
+
+  describe('ledger records (OCT-328)', () => {
+    const AT = new Date('2026-12-01T10:00:00Z');
+    const command = (values: Partial<typeof schema.operations.$inferInsert>) =>
+      ctx.db.insert(schema.operations).values({
+        tenantId: orgId,
+        idempotencyKey: `key-${randomUUID()}`,
+        commandType: 'VOUCHER_TERMS_PUBLISH',
+        status: 'PENDING',
+        updatedAt: AT,
+        ...values,
+      });
+    const voucher = async (organizationId = orgId) =>
+      (
+        await ctx.db
+          .insert(schema.vouchers)
+          .values({ organizationId, code: `V-${randomUUID()}`, title: 'Free coffee', pointsCost: 50 })
+          .returning()
+      )[0];
+
+    it("reports a reversal's ledger by its chain mirror, not by its own CONFIRMED status", async () => {
+      const earn = await confirmedEarn(alice, 100, new Date('2026-11-01T00:00:00Z'));
+      const reversal = await insertLoyaltyTransaction(ctx.db, {
+        organizationId: orgId,
+        organizationEndUserId: alice,
+        transactionType: 'REVERSAL',
+        pointsAmount: 100,
+        idempotencyKey: `reverse-${randomUUID()}`,
+        status: 'CONFIRMED',
+        reversesTransactionId: earn.id,
+        createdAt: new Date('2026-11-02T00:00:00Z'),
+      });
+      await command({
+        idempotencyKey: `reversal:${reversal.id}`,
+        commandType: 'CREDIT_REVERSAL_CHAIN_SUBMIT',
+        status: 'PROCESSING',
+      });
+      const ledgerOf = async () =>
+        Object.fromEntries(
+          (await console_('owner', '/transactions').expect(200)).body.items.map(
+            (item: { id: string; ledger: unknown }) => [item.id, item.ledger],
+          ),
+        );
+      expect(await ledgerOf()).toEqual({
+        [reversal.id]: { status: 'PENDING', digest: null, confirmedAt: null },
+        [earn.id]: { status: 'CONFIRMED', digest: expect.stringMatching(/^D-/), confirmedAt: expect.any(String) },
+      });
+      await ctx.db
+        .update(schema.operations)
+        .set({ status: 'SUBMITTED', suiTxDigest: 'MirrorD', updatedAt: AT })
+        .where(eq(schema.operations.idempotencyKey, `reversal:${reversal.id}`));
+      expect((await ledgerOf())[reversal.id]).toEqual({
+        status: 'CONFIRMED',
+        digest: 'MirrorD',
+        confirmedAt: AT.toISOString(),
+      });
+    });
+
+    it("shows a voucher's terms with the publish that froze them, to members only", async () => {
+      const live = await voucher();
+      await ctx.db
+        .update(schema.vouchers)
+        .set({ suiTermsId: '0xterms', publishStatus: 'PUBLISHED' })
+        .where(eq(schema.vouchers.id, live.id));
+      // A failed attempt first, then the one that landed: the latest counts.
+      await command({ status: 'FAILED', payload: { voucherId: live.id }, createdAt: new Date('2026-11-30T00:00:00Z') });
+      await command({ status: 'SUBMITTED', suiTxDigest: 'PubD', payload: { voucherId: live.id } });
+      expect((await console_('developer', `/vouchers/${live.id}/ledger`).expect(200)).body).toEqual({
+        voucherId: live.id,
+        termsObjectId: '0xterms',
+        published: { status: 'CONFIRMED', digest: 'PubD', confirmedAt: AT.toISOString() },
+      });
+
+      const draft = await voucher();
+      expect((await console_('owner', `/vouchers/${draft.id}/ledger`).expect(200)).body.published).toBeNull();
+      const other = await voucher((await seedOrganization(ctx.db)).id);
+      await console_('owner', `/vouchers/${other.id}/ledger`).expect(404);
+      await console_('stranger', `/vouchers/${live.id}/ledger`).expect(403);
+    });
+
+    it("shows a member's paid voucher by its redemption, and its refund once the mirror lands", async () => {
+      await setOwnership(ctx.db, alice, { suiCreditAccountId: '0xalice', confirmedBalance: 0 });
+      const coffee = await voucher();
+      await ctx.db.update(schema.vouchers).set({ suiTermsId: '0xterms' }).where(eq(schema.vouchers.id, coffee.id));
+      const [chainTx] = await ctx.db
+        .insert(schema.blockchainTransactions)
+        .values({ digest: 'ClaimD', sender: '0xalice', status: 'CONFIRMED', confirmedAt: AT })
+        .returning();
+      const claim = await insertLoyaltyTransaction(ctx.db, {
+        organizationId: orgId,
+        organizationEndUserId: alice,
+        transactionType: 'REDEEM',
+        pointsAmount: 50,
+        idempotencyKey: `claim-${randomUUID()}`,
+        status: 'REVERSED',
+        blockchainTransactionId: chainTx.id,
+      });
+      const [owned] = await ctx.db
+        .insert(schema.voucherOwnerships)
+        .values({
+          voucherId: coffee.id,
+          organizationEndUserId: alice,
+          loyaltyTransactionId: claim.id,
+          serialCode: `S-${randomUUID()}`,
+          status: 'CANCELLED',
+        })
+        .returning();
+      const refund = await insertLoyaltyTransaction(ctx.db, {
+        organizationId: orgId,
+        organizationEndUserId: alice,
+        transactionType: 'REVERSAL',
+        pointsAmount: 50,
+        idempotencyKey: `refund-${randomUUID()}`,
+        status: 'CONFIRMED',
+        reversesTransactionId: claim.id,
+      });
+      await command({
+        idempotencyKey: `reversal:${refund.id}`,
+        commandType: 'CREDIT_REVERSAL_CHAIN_SUBMIT',
+        status: 'FAILED',
+      });
+
+      const path = `/members/${alice}/vouchers/${owned.id}/ledger`;
+      expect((await console_('owner', path).expect(200)).body).toEqual({
+        voucherOwnershipId: owned.id,
+        voucherId: coffee.id,
+        organizationEndUserId: alice,
+        creditAccountId: '0xalice',
+        termsObjectId: '0xterms',
+        issued: { status: 'CONFIRMED', digest: 'ClaimD', confirmedAt: AT.toISOString() },
+        used: null,
+        refunded: { status: 'FAILED', digest: null, confirmedAt: null },
+      });
+      // Not Bob's voucher.
+      await console_('owner', `/members/${bob}/vouchers/${owned.id}/ledger`).expect(404);
+      await console_('stranger', path).expect(403);
+    });
+
+    it("shows a member's free voucher by its grant, and its latest use", async () => {
+      const gift = await voucher();
+      const [owned] = await ctx.db
+        .insert(schema.voucherOwnerships)
+        .values({ voucherId: gift.id, organizationEndUserId: bob, serialCode: `S-${randomUUID()}`, status: 'REDEEMED' })
+        .returning();
+      await command({
+        commandType: 'VOUCHER_GRANT',
+        status: 'SUBMITTED',
+        suiTxDigest: 'GrantD',
+        payload: { voucherOwnershipId: owned.id },
+      });
+      await command({
+        commandType: 'VOUCHER_USE_RESERVE',
+        status: 'FAILED',
+        payload: { voucherOwnershipId: owned.id },
+        createdAt: new Date('2026-11-30T00:00:00Z'),
+      });
+      await command({
+        commandType: 'VOUCHER_USE_RESERVE',
+        status: 'SUBMITTED',
+        suiTxDigest: 'UseD',
+        payload: { voucherOwnershipId: owned.id },
+      });
+      expect(
+        (await console_('developer', `/members/${bob}/vouchers/${owned.id}/ledger`).expect(200)).body,
+      ).toMatchObject({
+        creditAccountId: null,
+        termsObjectId: null,
+        issued: { status: 'CONFIRMED', digest: 'GrantD' },
+        used: { status: 'CONFIRMED', digest: 'UseD' },
+        refunded: null,
+      });
+    });
   });
 });

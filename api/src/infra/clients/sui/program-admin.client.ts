@@ -28,6 +28,12 @@ export interface BudgetShardTopUp {
   remaining: number;
 }
 
+/** One top-up transaction: its digest, and what each shard holds after it. */
+export interface BudgetTopUpResult {
+  digest: string;
+  shards: BudgetShardTopUp[];
+}
+
 /**
  * Splits `amount` across `shardCount` shards the way `budget_shard::create_shards` splits a
  * program's initial budget: evenly, remainder to shard 0. A zero share is left out, since
@@ -225,7 +231,7 @@ export class ProgramAdminClient {
     adminCapId: string;
     budgetShardIds: string[];
     amount: number;
-  }): Promise<BudgetShardTopUp[]> {
+  }): Promise<BudgetTopUpResult> {
     if (!Number.isSafeInteger(params.amount) || params.amount < 1) {
       throw new Error(`amount must be a positive integer, got ${params.amount}`);
     }
@@ -245,11 +251,11 @@ export class ProgramAdminClient {
     if (result.status !== 'success') {
       throw new Error(result.errorMessage ?? 'budget_shard::top_up failed on-chain');
     }
-    const topUps = result.events
+    const shards = result.events
       .filter((e) => e.type.endsWith('::BudgetToppedUp'))
       .map((e) => e.parsedJson as { shard_id: string; amount: string; remaining: string })
       .map((e) => ({ budgetShardId: e.shard_id, amount: Number(e.amount), remaining: Number(e.remaining) }));
-    this.logger.log(`topped up ${topUps.length} budget shard(s) by ${params.amount} credits in total`);
-    return topUps;
+    this.logger.log(`topped up ${shards.length} budget shard(s) by ${params.amount} credits in total`);
+    return { digest: result.digest, shards };
   }
 }

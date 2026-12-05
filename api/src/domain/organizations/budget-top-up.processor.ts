@@ -19,8 +19,8 @@ export class BudgetTopUpProcessor {
   async process(operation: Operation) {
     const { amount } = operation.payload as { amount: number };
     try {
-      await this.programs.topUpBudget({ organizationId: operation.tenantId, amount });
-      await this.organizations.settle(operation, 'SUBMITTED');
+      const { digest } = await this.programs.topUpBudget({ organizationId: operation.tenantId, amount });
+      await this.organizations.settle(operation, 'SUBMITTED', null, digest);
     } catch (error) {
       this.logger.error(`Budget top-up ${operation.id} failed`, error instanceof Error ? error.stack : String(error));
       if (error instanceof NotFoundException) {

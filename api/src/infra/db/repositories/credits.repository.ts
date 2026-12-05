@@ -361,6 +361,11 @@ export function requireReceiptReference(transaction: { id: string; receiptRefere
   return transaction.receiptReference;
 }
 
+const REVERSAL_MIRROR_KEY_PREFIX = 'reversal:';
+/** The idempotency key of a reversal's on-chain mirror command (OCT-50). */
+export const reversalMirrorKey = (reversalTransactionId: string) =>
+  `${REVERSAL_MIRROR_KEY_PREFIX}${reversalTransactionId}`;
+
 /** Every command whose hold settles through a customer-signed `credit_account::redeem`. */
 export const CUSTOMER_REDEEM_COMMAND_TYPES = [POS_RESERVE_COMMAND_TYPE, VOUCHER_CLAIM_RESERVE_COMMAND_TYPE];
 
@@ -1430,7 +1435,7 @@ export class CreditsRepository {
       if (params.original.blockchainTransactionId) {
         await acceptCommand(tx, {
           tenantId: params.organizationId,
-          idempotencyKey: `reversal:${reversal.id}`,
+          idempotencyKey: reversalMirrorKey(reversal.id),
           commandType: 'CREDIT_REVERSAL_CHAIN_SUBMIT',
           payload: {
             reversalTransactionId: reversal.id,
@@ -1604,9 +1609,23 @@ export class CreditsRepository {
           row: loyaltyTransactions,
           digest: blockchainTransactions.digest,
           confirmedAt: blockchainTransactions.confirmedAt,
+          reversalMirror: {
+            status: operations.status,
+            suiTxDigest: operations.suiTxDigest,
+            updatedAt: operations.updatedAt,
+          },
         })
         .from(loyaltyTransactions)
         .leftJoin(blockchainTransactions, eq(blockchainTransactions.id, loyaltyTransactions.blockchainTransactionId))
+        // A reversal's chain mirror, found by its key (unique per tenant); no other row has one.
+        .leftJoin(
+          operations,
+          and(
+            eq(loyaltyTransactions.transactionType, 'REVERSAL'),
+            eq(operations.tenantId, loyaltyTransactions.organizationId),
+            eq(operations.idempotencyKey, sql`${REVERSAL_MIRROR_KEY_PREFIX} || ${loyaltyTransactions.id}::text`),
+          ),
+        )
         .where(
           and(
             scope,

@@ -6,6 +6,10 @@ import type { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transac
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import type { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
+import type {
+  LedgerRecordsRepository,
+  VoucherOwnershipLedgerRow,
+} from '#infra/db/repositories/ledger-records.repository.js';
 import type { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { stub } from '../../../helpers/stub.js';
 import { fakeRedis } from '../../../helpers/redis.js';
@@ -21,6 +25,7 @@ function setup(
     program?: Record<string, unknown> | undefined;
     policy?: () => Promise<unknown>;
     denied?: boolean;
+    ledgerRecords?: Partial<LedgerRecordsRepository>;
   } = {},
 ) {
   const creditAccountSpendable = vi.fn(options.spendable ?? (async () => 500n));
@@ -73,6 +78,7 @@ function setup(
     stub<SuiTransactionBuilderClient>({ creditAccountSpendable, policyVersionDetails }),
     access,
     stub<CreditsService>({}),
+    stub<LedgerRecordsRepository>(options.ledgerRecords ?? {}),
   );
   return { service, creditAccountSpendable, policyVersionDetails };
 }
@@ -174,5 +180,101 @@ describe('LedgerEvidenceService: program evidence', () => {
 
   it('404s an organization without a provisioned program', async () => {
     await expect(setup({ program: undefined }).service.program(ORG)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('LedgerEvidenceService: vouchers', () => {
+  const AT = new Date('2026-12-01T10:00:00Z');
+  const ownershipRow = (row: Partial<VoucherOwnershipLedgerRow>): VoucherOwnershipLedgerRow => ({
+    voucherOwnershipId: 'own-1',
+    voucherId: 'v-1',
+    organizationEndUserId: MEMBER,
+    suiTermsId: '0xterms',
+    creditAccountId: '0xaccount',
+    claim: null,
+    grant: null,
+    use: null,
+    refund: null,
+    ...row,
+  });
+
+  it("reports a voucher's terms with the publish that froze them", async () => {
+    const { service } = setup({
+      ledgerRecords: {
+        voucherTerms: async () => ({
+          voucherId: 'v-1',
+          suiTermsId: '0xterms',
+          publish: { status: 'SUBMITTED', suiTxDigest: 'PubD', updatedAt: AT },
+        }),
+      },
+    });
+    expect(await service.voucherTerms(ORG, 'v-1')).toEqual({
+      voucherId: 'v-1',
+      termsObjectId: '0xterms',
+      published: { status: 'CONFIRMED', digest: 'PubD', confirmedAt: AT.toISOString() },
+    });
+  });
+
+  it("reports a draft voucher as never published, and another organization's as not found", async () => {
+    const draft = setup({
+      ledgerRecords: { voucherTerms: async () => ({ voucherId: 'v-1', suiTermsId: null, publish: null }) },
+    });
+    expect(await draft.service.voucherTerms(ORG, 'v-1')).toEqual({
+      voucherId: 'v-1',
+      termsObjectId: null,
+      published: null,
+    });
+    const foreign = setup({ ledgerRecords: { voucherTerms: async () => null } });
+    await expect(foreign.service.voucherTerms(ORG, 'v-1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('reports a paid claim by its redemption, and a refund only once its mirror landed', async () => {
+    const { service } = setup({
+      ledgerRecords: {
+        voucherOwnership: async () =>
+          ownershipRow({
+            claim: { transactionType: 'REDEEM', status: 'REVERSED', digest: 'ClaimD', confirmedAt: AT },
+            // OctaP confirms a refund at once; the chain mirror is still on its way.
+            refund: {
+              transactionType: 'REVERSAL',
+              status: 'CONFIRMED',
+              digest: null,
+              confirmedAt: null,
+              mirror: { status: 'PROCESSING', suiTxDigest: 'RefD', updatedAt: AT },
+            },
+          }),
+      },
+    });
+    expect(await service.voucherOwnership(ORG, MEMBER, 'own-1')).toMatchObject({
+      creditAccountId: '0xaccount',
+      termsObjectId: '0xterms',
+      issued: { status: 'CONFIRMED', digest: 'ClaimD', confirmedAt: AT.toISOString() },
+      used: null,
+      refunded: { status: 'PENDING', digest: 'RefD', confirmedAt: null },
+    });
+  });
+
+  it('reports a free grant by its command, and a failed use as failed', async () => {
+    const { service } = setup({
+      ledgerRecords: {
+        voucherOwnership: async () =>
+          ownershipRow({
+            grant: { status: 'SUBMITTED', suiTxDigest: 'GrantD', updatedAt: AT },
+            use: { status: 'FAILED', suiTxDigest: null, updatedAt: AT },
+          }),
+      },
+    });
+    expect(await service.voucherOwnership(ORG, MEMBER, 'own-1')).toMatchObject({
+      issued: { status: 'CONFIRMED', digest: 'GrantD' },
+      used: { status: 'FAILED', digest: null, confirmedAt: null },
+      refunded: null,
+    });
+  });
+
+  it("refuses a voucher that isn't this member's, and a console user without access", async () => {
+    const missing = setup({ ledgerRecords: { voucherOwnership: async () => null } });
+    await expect(missing.service.voucherOwnership(ORG, MEMBER, 'own-1')).rejects.toBeInstanceOf(NotFoundException);
+    const denied = setup({ denied: true, ledgerRecords: { voucherTerms: async () => null } });
+    await expect(denied.service.voucherTermsAsMember('user-1', ORG, 'v-1')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

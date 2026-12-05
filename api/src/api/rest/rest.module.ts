@@ -42,7 +42,7 @@ import {
 } from './organizations.controller.js';
 import { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from './issuance-budget.controller.js';
 import { HealthController, PlatformHealthController } from './health.controller.js';
-import { ConsoleLedgerController } from './console-ledger.controller.js';
+import { ConsoleLedgerController, PlatformLedgerController } from './console-ledger.controller.js';
 import { ConsoleAuditLogController } from './console-audit-log.controller.js';
 import { ConsoleEvidenceController } from './console-evidence.controller.js';
 import { ConsoleAssistantController } from './console-assistant.controller.js';
@@ -104,6 +104,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     MyMembershipController,
     MembershipController,
     ConsoleLedgerController,
+    PlatformLedgerController,
     ConsoleAuditLogController,
     ConsoleMcpToolCallsController,
     ConsoleEvidenceController,

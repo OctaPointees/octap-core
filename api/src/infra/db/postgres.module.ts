@@ -33,6 +33,7 @@ import { AnnouncementsRepository } from './repositories/announcements.repository
 import { LicenseOrdersRepository } from './repositories/license-orders.repository.js';
 import { PaymentTransfersRepository } from './repositories/payment-transfers.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
+import { LedgerRecordsRepository } from './repositories/ledger-records.repository.js';
 import { ProgramAnalyticsRepository } from './repositories/program-analytics.repository.js';
 import { ExportsRepository } from './repositories/exports.repository.js';
 import { ExportJobsRepository } from './repositories/export-jobs.repository.js';
@@ -68,6 +69,7 @@ const repositories = [
   AuditRepository,
   McpToolCallsRepository,
   EvidenceRepository,
+  LedgerRecordsRepository,
   ProgramAnalyticsRepository,
   ExportsRepository,
   ExportJobsRepository,

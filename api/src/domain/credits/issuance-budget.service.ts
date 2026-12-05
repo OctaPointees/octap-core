@@ -10,6 +10,7 @@ import { OperationsRepository } from '#infra/db/repositories/operations.reposito
 import { ORGANIZATION_BUDGET_TOP_UP_COMMAND } from '#infra/db/repositories/organizations.repository.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import type { ResolvedProgramConfig } from '../programs/program-config.js';
+import { ledgerRecordOfCommand } from './ledger-record.js';
 
 const RECENT_TOP_UPS = 20;
 const WARNING_THRESHOLDS: BudgetWarningThreshold[] = [95, 80];
@@ -63,6 +64,7 @@ export class IssuanceBudgetService {
         operationId: operation.id,
         amount: (operation.payload as { amount: number }).amount,
         status: operation.status,
+        ledger: ledgerRecordOfCommand(operation),
         createdAt: operation.createdAt.toISOString(),
       })),
       observedAt: new Date().toISOString(),

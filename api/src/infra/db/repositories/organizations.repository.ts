@@ -179,11 +179,17 @@ export class OrganizationsRepository {
    * a PROCESSING or UNKNOWN command (an operator may settle one by hand); UNKNOWN only a PROCESSING
    * one. A command already settled is left alone and sends nothing.
    */
-  async settle(operation: Operation, outcome: AdminCommandOutcome, errorMessage: string | null = null) {
+  /** `suiTxDigest`: the transaction that applied it, kept as the ledger evidence of the change (OCT-328). */
+  async settle(
+    operation: Operation,
+    outcome: AdminCommandOutcome,
+    errorMessage: string | null = null,
+    suiTxDigest?: string,
+  ) {
     return this.db.transaction(async (tx) => {
       const [settled] = await tx
         .update(operations)
-        .set({ status: outcome, errorMessage, updatedAt: new Date() })
+        .set({ status: outcome, errorMessage, ...(suiTxDigest ? { suiTxDigest } : {}), updatedAt: new Date() })
         .where(
           and(
             eq(operations.id, operation.id),

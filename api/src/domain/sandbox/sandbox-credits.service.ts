@@ -209,6 +209,8 @@ function toTransactionDto(tx: SandboxTransaction): LoyaltyTransactionDto {
     createdByMembershipId: null,
     blockchainTransactionId: null,
     blockchainDigest: tx.status === 'CONFIRMED' ? tx.digest : null,
+    // A sandbox digest is synthetic: nothing reached the chain.
+    ledger: null,
     transactionType: tx.transactionType,
     pointsAmount: tx.pointsAmount,
     purchaseAmount: tx.purchaseAmount,
