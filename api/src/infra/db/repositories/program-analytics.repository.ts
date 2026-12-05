@@ -1,13 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { aliasedTable, and, asc, count, desc, eq, gte, inArray, lt, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { loyaltyTransactions } from '../schema/credits.schema.js';
+import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
 import { organizationEndUsers } from '../schema/members.schema.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { organizationChangeRequests } from '../schema/auth.schema.js';
 import { campaigns } from '../schema/campaigns.schema.js';
-import { withTenant } from '../rls.js';
+import { asOwnRole, withTenant } from '../rls.js';
 
 export interface AnalyticsRange {
   from: Date;
@@ -84,6 +84,21 @@ export interface MemberActivity {
   lastActivityAt: Date | null;
   vouchersHeld: number;
   vouchersUsed: number;
+}
+
+/** A segment's size and how many of its members could pay a given points cost now. */
+export interface AudienceCount {
+  members: number;
+  canAfford: number;
+}
+
+/** `SegmentCounts`' segments (and every member), each with `AudienceCount`. */
+export interface AudienceCounts {
+  all: AudienceCount;
+  active: AudienceCount;
+  lapsing: AudienceCount;
+  dormant: AudienceCount;
+  neverTransacted: AudienceCount;
 }
 
 /** Members by their last CONFIRMED earn or redemption. */
@@ -400,6 +415,114 @@ export class ProgramAnalyticsRepository {
         .where(eq(organizationEndUsers.organizationId, organizationId));
       return row;
     });
+  }
+
+  /**
+   * `segmentCounts`' segments, each with how many of its members hold a confirmed balance of at
+   * least `pointsCost`: who could claim a voucher at that price today.
+   */
+  async audienceCounts(
+    tx: DrizzleDb,
+    organizationId: string,
+    activeSince: Date,
+    dormantBefore: Date,
+    pointsCost: number,
+  ): Promise<AudienceCounts> {
+    return scoped(tx, organizationId, async (db) => {
+      const last = db
+        .select({
+          memberId: loyaltyTransactions.organizationEndUserId,
+          at: sql<Date>`max(${loyaltyTransactions.createdAt})`.as('last_at'),
+        })
+        .from(loyaltyTransactions)
+        .where(
+          and(
+            eq(loyaltyTransactions.organizationId, organizationId),
+            eq(loyaltyTransactions.status, 'CONFIRMED'),
+            inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM']),
+          ),
+        )
+        .groupBy(loyaltyTransactions.organizationEndUserId)
+        .as('last');
+      const since = sql`${activeSince.toISOString()}::timestamptz`;
+      const before = sql`${dormantBefore.toISOString()}::timestamptz`;
+      const segments: Record<keyof AudienceCounts, SQL> = {
+        all: sql`true`,
+        active: sql`${last.at} >= ${since}`,
+        lapsing: sql`${last.at} < ${since} and ${last.at} >= ${before}`,
+        dormant: sql`${last.at} < ${before}`,
+        neverTransacted: sql`${last.at} is null`,
+      };
+      const affords = sql`coalesce(${creditOwnerships.confirmedBalance}, 0) >= ${pointsCost}`;
+      const columns = Object.fromEntries(
+        Object.entries(segments).flatMap(([name, where]) => [
+          [`${name}Members`, sql<number>`(count(*) filter (where ${where}))::int`],
+          [`${name}CanAfford`, sql<number>`(count(*) filter (where ${where} and ${affords}))::int`],
+        ]),
+      );
+      const [row] = (await db
+        .select(columns)
+        .from(organizationEndUsers)
+        .leftJoin(last, eq(last.memberId, organizationEndUsers.id))
+        .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, organizationEndUsers.id))
+        .where(
+          and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.status, 'ACTIVE')),
+        )) as Array<Record<string, number>>;
+      const pick = (name: keyof AudienceCounts) => ({
+        members: row[`${name}Members`] ?? 0,
+        canAfford: row[`${name}CanAfford`] ?? 0,
+      });
+      return {
+        all: pick('all'),
+        active: pick('active'),
+        lapsing: pick('lapsing'),
+        dormant: pick('dormant'),
+        neverTransacted: pick('neverTransacted'),
+      };
+    });
+  }
+
+  /**
+   * Vouchers claimed in `[from, to)` and how many of those same vouchers have been used, whenever.
+   * Unlike `voucherTotals`, which counts uses by when they happened, both figures are one cohort, so
+   * `redeemed` can never exceed `claimed`.
+   */
+  async claimedCohort(
+    tx: DrizzleDb,
+    organizationId: string,
+    range: AnalyticsRange,
+  ): Promise<{ claimed: number; redeemed: number }> {
+    return scoped(tx, organizationId, async (db) => {
+      const [row] = await db
+        .select({
+          claimed: sql<number>`count(*)::int`,
+          redeemed: sql<number>`(count(*) filter (where ${voucherOwnerships.status} = 'REDEEMED'))::int`,
+        })
+        .from(voucherOwnerships)
+        .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+        .where(
+          and(
+            eq(vouchers.organizationId, organizationId),
+            gte(voucherOwnerships.claimedAt, range.from),
+            lt(voucherOwnerships.claimedAt, range.to),
+          ),
+        );
+      return { claimed: row?.claimed ?? 0, redeemed: row?.redeemed ?? 0 };
+    });
+  }
+
+  /** The organization's currency and whether a Business Developer's voucher waits for an Owner. */
+  async voucherPlanSettings(
+    tx: DrizzleDb,
+    organizationId: string,
+  ): Promise<{ currency: string; approvalRequired: boolean }> {
+    const [row] = await asOwnRole(tx, (own) =>
+      own
+        .select({ currency: organizations.currency, approvalRequired: organizations.voucherApprovalRequired })
+        .from(organizations)
+        .where(eq(organizations.id, organizationId)),
+    );
+    return { currency: row?.currency ?? 'VND', approvalRequired: row?.approvalRequired ?? false };
   }
 
   /** Claimed, unused vouchers whose deadline falls in `[from, until)`: about to be lost. */

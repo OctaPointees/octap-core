@@ -186,6 +186,7 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `export_csv` | A download link for a CSV file (transactions, vouchers, program report; members and the audit log for Owners), valid once for 5 minutes. The file goes to the user, never into the conversation. A file over 100,000 rows is made in the background instead: the answer has a `jobId` |
 | `get_export` | A background export's status, and once it is ready, a one-time Core download link for 5 minutes (never a storage URL). The file is kept for a day |
 | `top_members`, `list_member_segment` | Members with the most points or transactions; members who never redeemed, inactive ones and new ones |
+| `preview_voucher_plan` | Checks a voucher plan without creating anything: every rule Core would refuse it for, the most it can cost against an optional budget (a hard cap only for a fixed amount with a supply), how many members of a group can already pay its points, and how many vouchers get used, from the organization's history |
 | `get_audit_log`, `list_mcp_tool_calls` | Owner only: who did what, and what AI assistants did (tool, outcome, what a confirmed change changed) |
 
 ### Write tools (`serve-http`, only when the user allows changes)

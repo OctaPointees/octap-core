@@ -1,4 +1,5 @@
 import type {
+  VoucherPlanPreviewRequest,
   ChangeOrganizationSlugInput,
   OrganizationSlugCheckQuery,
   AnnouncementListQuery,
@@ -95,6 +96,7 @@ export type ExportLinkBodyDto = Wire<ExportLinkInput>;
 export type TopMembersQueryDto = Wire<TopMembersQuery>;
 export type MemberSegmentQueryDto = Wire<MemberSegmentQuery>;
 export type VoucherPerformanceQueryDto = Wire<VoucherPerformanceQuery>;
+export type VoucherPlanBodyDto = Wire<VoucherPlanPreviewRequest>;
 export type PlatformOrganizationAnalyticsQueryDto = Wire<PlatformOrganizationAnalyticsQuery>;
 export type PlatformRequestLogFiltersQueryDto = Wire<PlatformRequestLogFilters>;
 export type PlatformRequestLogListQueryDto = Wire<PlatformRequestLogListQuery>;

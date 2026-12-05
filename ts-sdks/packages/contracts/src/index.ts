@@ -23,6 +23,7 @@ export * from './ledger.js';
 export * from './analytics.js';
 export * from './exports.js';
 export * from './member-insights.js';
+export * from './voucher-plans.js';
 export * from './platform-observability.js';
 export * from './notifications.js';
 export * from './announcements.js';

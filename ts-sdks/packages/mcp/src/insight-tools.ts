@@ -273,6 +273,57 @@ export interface InsightReads {
     search: McpToolCallSearch,
     options?: RequestOptions,
   ): Promise<{ items: McpToolCallView[]; nextCursor: string | null }>;
+  previewVoucherPlan(plan: VoucherPlanRequest, options?: RequestOptions): Promise<VoucherPlanView>;
+}
+
+/** A voucher plan to check (`VoucherPlanPreviewRequest` in Core). */
+export interface VoucherPlanRequest {
+  voucher: {
+    code?: string;
+    title: string;
+    description?: string;
+    pointsCost: number;
+    discountType: 'PERCENTAGE' | 'FIXED_AMOUNT' | 'FREE_ITEM';
+    discountValue?: string;
+    totalSupply?: number | null;
+    perMemberLimit?: number | null;
+    startsAt?: string | null;
+    expiresAt?: string | null;
+    validForDays?: number | null;
+    campaignId?: string;
+  };
+  audience?: 'all' | 'active' | 'lapsing' | 'dormant' | 'never_transacted';
+  budget?: string;
+}
+
+/** Core's answer to a voucher plan (`VoucherPlanPreview`). */
+export interface VoucherPlanView {
+  valid: boolean;
+  errors: Array<{ field: string | null; message: string }>;
+  warnings: Array<{ field: string | null; message: string }>;
+  cost: {
+    currency: string;
+    maxCost: string | null;
+    budget: string | null;
+    fitsBudget: boolean | null;
+    maxSupplyForBudget: number | null;
+  };
+  audience: {
+    segment: string;
+    members: number;
+    canAffordPointsCost: number;
+    activeDays: number;
+    dormantDays: number;
+  };
+  history: {
+    days: number;
+    claimed: number;
+    redeemed: number;
+    redeemRate: number | null;
+    minClaims: number;
+    note: string;
+  };
+  estimate: { usesIfAllClaimed: number | null; costIfAllClaimed: string | null };
 }
 
 export type InsightToolName =
@@ -290,7 +341,8 @@ export type InsightToolName =
   | 'get_member_segments'
   | 'get_member_summary'
   | 'get_audit_log'
-  | 'list_mcp_tool_calls';
+  | 'list_mcp_tool_calls'
+  | 'preview_voucher_plan';
 
 /** The read each insight tool needs from the client. */
 export const INSIGHT_READ: Record<InsightToolName, keyof InsightReads> = {
@@ -309,6 +361,7 @@ export const INSIGHT_READ: Record<InsightToolName, keyof InsightReads> = {
   get_member_summary: 'getMemberActivity',
   get_audit_log: 'getAuditLog',
   list_mcp_tool_calls: 'listMcpToolCalls',
+  preview_voucher_plan: 'previewVoucherPlan',
 };
 
 export const INSIGHT_TOOLS = Object.keys(INSIGHT_READ) as InsightToolName[];
@@ -876,6 +929,106 @@ export function registerInsightTools<Name extends string>(
         run: async (args, signal) => {
           const value = await performance(definedOnly(args), { signal });
           return { from: value.from, to: value.to, vouchers: value.items.map(voucherRowOf) };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('preview_voucher_plan')) {
+    const preview = call('previewVoucherPlan');
+    const ISSUE = z.object({ field: z.string().nullable(), message: z.string() });
+    const MONEY = z
+      .string()
+      .regex(/^\d{1,13}(\.\d{1,2})?$/)
+      .describe("An amount in the organization's currency as a decimal string, e.g. 50000");
+    registerRead(
+      server,
+      'preview_voucher_plan',
+      {
+        description:
+          'Check a voucher plan before anyone creates it. Core answers whether it would accept the voucher ' +
+          '(every rule it breaks, in `errors`), the most it can cost in discounts (`cost.maxCost`: a hard cap, ' +
+          'only for FIXED_AMOUNT with a totalSupply) against an optional `budget`, how many members are in the ' +
+          'target group and can already pay the points price, and estimates from the organization history ' +
+          '(how many vouchers get used). Creates nothing. Plan with it: draft, preview, fix every error, preview ' +
+          'again, then present the plan. Say which figures are certain (the cap) and which are estimates. A ' +
+          'voucher cannot be limited to a group: any active member can claim it; the group says whom to tell.',
+        input: z
+          .object({
+            voucher: z
+              .object({
+                code: z.string().optional().describe('Optional while planning; creating needs a unique code'),
+                title: z.string(),
+                description: z.string().optional(),
+                pointsCost: z.number().int().min(0).describe('Points a member pays to claim it; 0 for free'),
+                discountType: z.enum(['PERCENTAGE', 'FIXED_AMOUNT', 'FREE_ITEM']),
+                discountValue: z
+                  .string()
+                  .optional()
+                  .describe('Amount off in the organization currency, or the percentage, as a decimal string'),
+                totalSupply: z
+                  .number()
+                  .int()
+                  .min(1)
+                  .nullable()
+                  .optional()
+                  .describe('How many exist; omit for unlimited'),
+                perMemberLimit: z.number().int().min(1).nullable().optional(),
+                startsAt: DATE.nullable().optional().describe('When claims open; defaults to now'),
+                expiresAt: DATE.nullable().optional().describe('When claims close; at least 24 hours after it opens'),
+                validForDays: z.number().int().min(1).max(3650).nullable().optional(),
+                campaignId: z.string().uuid().optional().describe('From list_campaigns'),
+              })
+              .strict(),
+            audience: z
+              .enum(['all', 'active', 'lapsing', 'dormant', 'never_transacted'])
+              .default('all')
+              .describe(
+                'Who the plan is for, by last activity: active (30 days), lapsing (30-90 days), dormant (over 90), never_transacted',
+              ),
+            budget: MONEY.optional().describe('The most to give away in discounts, e.g. 10000000'),
+          })
+          .strict(),
+        output: z.object({
+          valid: z.boolean(),
+          errors: z.array(ISSUE),
+          warnings: z.array(ISSUE),
+          cost: z.object({
+            currency: z.string(),
+            maxCost: z.string().nullable(),
+            budget: z.string().nullable(),
+            fitsBudget: z.boolean().nullable(),
+            maxSupplyForBudget: z.number().nullable(),
+          }),
+          audience: z.object({
+            segment: z.string(),
+            members: z.number(),
+            canAffordPointsCost: z.number(),
+            activeDays: z.number(),
+            dormantDays: z.number(),
+          }),
+          history: z.object({
+            days: z.number(),
+            claimed: z.number(),
+            redeemed: z.number(),
+            redeemRate: z.number().nullable(),
+            minClaims: z.number(),
+            note: z.string(),
+          }),
+          estimate: z.object({ usesIfAllClaimed: z.number().nullable(), costIfAllClaimed: z.string().nullable() }),
+        }),
+        run: async (args, signal) => {
+          const value = await preview(args as VoucherPlanRequest, { signal });
+          return {
+            valid: value.valid,
+            errors: value.errors,
+            warnings: value.warnings,
+            cost: value.cost,
+            audience: value.audience,
+            history: value.history,
+            estimate: value.estimate,
+          };
         },
       },
       project,

@@ -137,6 +137,35 @@ export function combineSignal(extra?: Pick<ToolExtra, 'signal' | 'mcpReq'>): Abo
 /** Rewrites a tool's value before it is returned (`CreateServerOptions.project`). */
 export type Projection<Name extends string> = (tool: Name, value: unknown) => unknown;
 
+/** What a contact field reads as once hidden. */
+export const HIDDEN_CONTACT = '[hidden]';
+const CONTACT_FIELDS = new Set(['email', 'phoneNumber']);
+/** Something shaped like an email address, wherever it sits in a string. */
+const EMAIL = /[^\s@"'<>()[\],;:]+@[^\s@"'<>()[\],;:]+\.[^\s@"'<>()[\],;:]+/g;
+
+/**
+ * A projection that replaces every `email` and `phoneNumber` in a tool's value with `[hidden]`, at
+ * any depth: members, staff and invitations alike, and any email address inside another string, such
+ * as an audit entry's actor label, which falls back to a user's email when they have no name. The
+ * value keeps its shape, and a missing contact stays `null`. For hosts that send tool results to a
+ * third-party model and never need the contact itself to answer, such as the dashboard assistant.
+ */
+export function hideContacts<Name extends string>(tool: Name, value: unknown): unknown {
+  void tool;
+  const walk = (item: unknown): unknown => {
+    if (typeof item === 'string') return item.replace(EMAIL, HIDDEN_CONTACT);
+    if (Array.isArray(item)) return item.map(walk);
+    if (!item || typeof item !== 'object') return item;
+    return Object.fromEntries(
+      Object.entries(item).map(([key, field]) => [
+        key,
+        CONTACT_FIELDS.has(key) && typeof field === 'string' ? HIDDEN_CONTACT : walk(field),
+      ]),
+    );
+  };
+  return walk(value);
+}
+
 export interface ReadTool<Args, Value extends Record<string, unknown>> {
   description: string;
   input: z.ZodType<Args>;

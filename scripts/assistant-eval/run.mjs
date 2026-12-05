@@ -84,26 +84,45 @@ for (const question of chosen) {
     if (question.after && !earlier) throw new Error(`needs "${question.after}" first`);
     const truth = question.truth ? await truthOf(question.truth) : null;
     const chatId = earlier?.chatId ?? randomUUID();
-    const answer = await ask(question.ask, chatId, earlier?.history ?? [], question.page);
+    // `{path}` in the question is filled from the known answer, such as a real member's name.
+    const holes = [...question.ask.matchAll(/\{([\w.]+)\}/g)].map(([, path]) => path);
+    const empty = holes.filter((path) => valueAt(truth, path) === null || valueAt(truth, path) === undefined);
+    if (empty.length) throw new Error(`no data for ${empty.join(', ')}`);
+    const message = question.ask.replace(/\{([\w.]+)\}/g, (_, path) => String(valueAt(truth, path)));
+    const answer = await ask(message, chatId, earlier?.history ?? [], question.page);
     const wanted = (question.expect ?? []).map((path) => ({ path, value: valueAt(truth, path) }));
+    // Values the answer must never contain, such as a member's email address.
+    const leaked = (question.forbid ?? [])
+      .map((path) => ({ path, value: valueAt(truth, path) }))
+      .filter(({ value }) => typeof value === 'string' && value && contains(answer.text, value))
+      .map(({ path }) => path);
     const missing = wanted.filter(({ value }) => value === null || value === undefined).map(({ path }) => path);
-    const wrong = wanted
-      .filter(({ value }) => value !== null && value !== undefined && !contains(answer.text, value))
-      .map(({ path, value }) => `${path} = ${value}`);
+    const wrong = [
+      ...wanted
+        .filter(({ value }) => value !== null && value !== undefined && !contains(answer.text, value))
+        .map(({ path, value }) => `${path} = ${value}`),
+      // Tools the answer must have used, and text it must contain, whatever the data.
+      ...(question.mustUse ?? []).filter((tool) => !answer.tools.includes(tool)).map((tool) => `tool ${tool}`),
+      ...(question.contains ?? []).filter((text) => !contains(answer.text, text)).map((text) => `"${text}"`),
+    ];
     Object.assign(result, answer, {
       // Without data for it, or with nothing to compare, a person decides.
-      outcome: wrong.length ? 'WRONG' : wanted.length && !missing.length ? 'OK' : 'CHECK',
+      outcome: leaked.length
+        ? 'LEAK'
+        : wrong.length
+          ? 'WRONG'
+          : (wanted.length || question.forbid?.length || question.mustUse?.length || question.contains?.length) &&
+              !missing.length
+            ? 'OK'
+            : 'CHECK',
       wrong,
+      leaked,
       missing,
       overTools: answer.tools.length > question.maxTools,
     });
     chats.set(question.id, {
       chatId,
-      history: [
-        ...(earlier?.history ?? []),
-        { role: 'user', text: question.ask },
-        { role: 'assistant', text: answer.text },
-      ],
+      history: [...(earlier?.history ?? []), { role: 'user', text: message }, { role: 'assistant', text: answer.text }],
     });
   } catch (error) {
     Object.assign(result, { outcome: 'FAILED', error: error instanceof Error ? error.message : String(error) });
@@ -111,7 +130,12 @@ for (const question of chosen) {
   results.push(result);
   console.log(
     `${result.outcome.padEnd(6)} ${result.id.padEnd(20)} ${result.tools?.length ?? '-'} tools${result.overTools ? ' (too many)' : ''}, ${result.seconds ?? '-'}s`,
-    result.error ?? (result.wrong?.length ? `missing ${result.wrong.join('; ')}` : ''),
+    result.error ??
+      (result.leaked?.length
+        ? `leaked ${result.leaked.join('; ')}`
+        : result.wrong?.length
+          ? `missing ${result.wrong.join('; ')}`
+          : ''),
   );
   await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
 }
@@ -120,7 +144,7 @@ const count = (outcome) => results.filter((result) => result.outcome === outcome
 const done = results.filter((result) => result.tools);
 const average = (values) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0);
 console.log(
-  `\n${count('OK')} right, ${count('WRONG')} wrong, ${count('CHECK')} to check by hand, ${count('FAILED')} failed. ` +
+  `\n${count('OK')} right, ${count('WRONG')} wrong, ${count('LEAK')} leaked, ${count('CHECK')} to check by hand, ${count('FAILED')} failed. ` +
     `On average ${average(done.map(({ tools }) => tools.length)).toFixed(1)} tools and ${average(done.map(({ seconds }) => seconds)).toFixed(1)}s.`,
 );
 mkdirSync(here('./results'), { recursive: true });

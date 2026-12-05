@@ -16,6 +16,7 @@ import {
 import { consoleCoreClient, introspectToken } from './console-client.js';
 import { instructionsForPersona, promptsForPersona, toolsForPersona } from './personas.js';
 import { createServer, type CreateServerOptions } from './server.js';
+import { hideContacts } from './tool-kit.js';
 
 export const MCP_PATH = '/mcp';
 const TOKEN_CHECK_TIMEOUT_MS = 10_000;
@@ -27,6 +28,11 @@ export const TOKEN_CHECK_CACHE_MS = 30_000;
 const TOKEN_CHECK_CACHE_MAX = 10_000;
 /** The scope a host asks for to make changes (OCT-314). Without it, every tool is read-only. */
 export const MCP_WRITE_SCOPE = 'mcp:write';
+/**
+ * The OAuth client id of the tokens Core issues to its dashboard assistant (`ASSISTANT_CLIENT_ID` in
+ * Core's mcp-auth). That assistant sends tool results to OpenAI, so its tools never return a contact.
+ */
+export const DASHBOARD_ASSISTANT_CLIENT_ID = 'octap-dashboard-assistant';
 
 export interface HttpServerOptions {
   /** Core's base URL, which is also the OAuth authorization server. */
@@ -135,8 +141,12 @@ export async function createHttpHandler(options: HttpServerOptions) {
     const personaPrompts = promptsForPersona(extra.persona);
     const narrowed = options.server?.tools;
     const narrowedPrompts = options.server?.prompts;
+    const project = options.server?.project;
     return createServer({
       ...options.server,
+      ...(authInfo.clientId === DASHBOARD_ASSISTANT_CLIENT_ID
+        ? { project: project ? (tool, value) => hideContacts(tool, project(tool, value)) : hideContacts }
+        : {}),
       tools: narrowed ? personaTools.filter((tool) => narrowed.includes(tool)) : personaTools,
       prompts: narrowedPrompts ? personaPrompts.filter((prompt) => narrowedPrompts.includes(prompt)) : personaPrompts,
       instructions: instructionsForPersona(extra.persona, extra.canWrite === true),

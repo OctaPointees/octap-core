@@ -217,6 +217,8 @@ export function consoleCoreClient(
     listMcpToolCalls: async (search, options) =>
       get(withQuery(`${organization}/mcp-tool-calls`, { ...search }), options),
     createExportLink: async (request, options) => send('POST', `${organization}/exports`, request, {}, options),
+    previewVoucherPlan: async (plan, options) =>
+      send('POST', `${organization}/analytics/voucher-plan`, plan, {}, options),
     startExportJob: async (request, options) => send('POST', `${organization}/export-jobs`, request, {}, options),
     getExportJob: async (jobId, options) => get(`${organization}/export-jobs/${encodeURIComponent(jobId)}`, options),
     createExportJobLink: async (jobId, options) =>

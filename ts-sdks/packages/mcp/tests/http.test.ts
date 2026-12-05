@@ -12,6 +12,8 @@ const MEMBER = '22222222-2222-4222-8222-222222222222';
 const GOOD = 'octap_mcp_good';
 const DEVELOPER = 'octap_mcp_developer';
 const OTHER_AUDIENCE = 'octap_mcp_other_audience';
+/** A token Core issued to its dashboard assistant (OCT-308). */
+const ASSISTANT = 'octap_mcp_assistant';
 
 const oauthMetadata = {
   issuer: CORE,
@@ -22,9 +24,9 @@ const oauthMetadata = {
   code_challenge_methods_supported: ['S256'],
 };
 
-const introspection = (resource: string, persona = 'BUSINESS_OWNER') => ({
+const introspection = (resource: string, persona = 'BUSINESS_OWNER', clientId = 'mcpc_client') => ({
   active: true,
-  clientId: 'mcpc_client',
+  clientId,
   scopes: ['mcp'],
   userId: 'user-1',
   organizationId: ORG,
@@ -66,6 +68,7 @@ const DEVELOPER_TOOLS = [
   'list_vouchers',
   'list_webhook_deliveries',
   'list_webhook_endpoints',
+  'preview_voucher_plan',
   'search_request_logs',
   'top_members',
 ];
@@ -120,12 +123,14 @@ function fakeCore() {
     const authorization = headers.get('authorization');
     calls.push({ url, authorization, tool: headers.get('x-octap-mcp-tool'), callId: headers.get('x-octap-mcp-call') });
     const persona =
-      authorization === `Bearer ${GOOD}`
+      authorization === `Bearer ${GOOD}` || authorization === `Bearer ${ASSISTANT}`
         ? 'BUSINESS_OWNER'
         : authorization === `Bearer ${DEVELOPER}`
           ? 'BUSINESS_DEVELOPER'
           : null;
     if (url === `${CORE}/v1/console/mcp/token`) {
+      if (authorization === `Bearer ${ASSISTANT}`)
+        return Response.json(introspection(`${PUBLIC}/mcp`, persona!, 'octap-dashboard-assistant'));
       if (persona) return Response.json(introspection(`${PUBLIC}/mcp`, persona));
       if (authorization === `Bearer ${OTHER_AUDIENCE}`) return Response.json(introspection('http://elsewhere/mcp'));
       return Response.json({ message: 'invalid' }, { status: 401 });
@@ -740,5 +745,46 @@ describe('read tools on existing console routes (OCT-294)', () => {
     }
     await client.close();
     await server.close();
+  });
+});
+
+describe('contacts for the dashboard assistant', () => {
+  const call = async (token: string, name: string, args: Record<string, unknown> = {}) => {
+    const client = await connect(await handler(), token);
+    try {
+      const outcome = await client.callTool({ name, arguments: args });
+      expect(outcome.isError).toBeFalsy();
+      const content = outcome.content as Array<{ type: string; text: string }>;
+      return { text: JSON.stringify(outcome), value: JSON.parse(content[0]!.text) };
+    } finally {
+      await client.close();
+    }
+  };
+
+  it('hides every member, staff and invitation email and phone number from its tool results', async () => {
+    fakeCore();
+    const found = await call(ASSISTANT, 'find_member', { query: 'Lan' });
+    expect(found.value.members[0]).toEqual(
+      expect.objectContaining({ displayName: 'Lan Nguyen', email: '[hidden]', phoneNumber: null, posId: 'POS-77' }),
+    );
+
+    const member = await call(ASSISTANT, 'get_member', { memberId: MEMBER });
+    expect(member.value.member).toEqual(expect.objectContaining({ email: '[hidden]', phoneNumber: '[hidden]' }));
+    expect(member.value.balance.confirmedBalance).toBe(42);
+
+    const staff = await call(ASSISTANT, 'list_staff');
+    const invitations = await call(ASSISTANT, 'list_invitations');
+    for (const text of [found.text, member.text, staff.text, invitations.text]) {
+      expect(text).not.toMatch(/@example\.test/);
+      expect(text).not.toContain('+84900000001');
+    }
+  });
+
+  it('leaves contacts as they are for any other host', async () => {
+    fakeCore();
+    const member = await call(GOOD, 'get_member', { memberId: MEMBER });
+    expect(member.value.member).toEqual(
+      expect.objectContaining({ email: 'lan@example.test', phoneNumber: '+84900000001' }),
+    );
   });
 });
