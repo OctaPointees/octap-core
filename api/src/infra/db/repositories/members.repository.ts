@@ -21,6 +21,7 @@ const fields = {
   displayName: endUsers.displayName,
   email: endUsers.email,
   phoneNumber: endUsers.phoneNumber,
+  phoneVerifiedAt: endUsers.phoneVerifiedAt,
   status: organizationEndUsers.status,
   externalMemberId: organizationEndUsers.externalMemberId,
   metadata: organizationEndUsers.metadata,
@@ -32,8 +33,9 @@ const fields = {
   levelMultiplierBps: levelColumns.multiplierBps,
   levelMode: levelColumns.mode,
 };
-type Row = Omit<MemberProfile, 'joinedAt' | 'level'> & {
+type Row = Omit<MemberProfile, 'joinedAt' | 'phoneVerifiedAt' | 'level'> & {
   joinedAt: Date;
+  phoneVerifiedAt: Date | null;
   levelId: string | null;
   levelName: string | null;
   levelSource: MembershipLevelSource | null;
@@ -53,6 +55,7 @@ function toProfile({
   return {
     ...row,
     joinedAt: row.joinedAt.toISOString(),
+    phoneVerifiedAt: row.phoneVerifiedAt?.toISOString() ?? null,
     level: toCustomerLevel({
       id: levelId,
       name: levelName,

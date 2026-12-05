@@ -10,13 +10,21 @@ import {
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
-import type { CustomerSignInResult, VerifyCustomerResponse, ZkLoginProofInputs } from '@octap/contracts';
+import type {
+  CustomerSignInPhoneRequired,
+  CustomerSignInResult,
+  SentPhoneCode,
+  VerifyCustomerResponse,
+  ZkLoginProofInputs,
+} from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { EnrollmentRefusedError, IdentityRepository } from '#infra/db/repositories/identity.repository.js';
 import { EnokiClient, EnokiTokenRejectedError } from '#infra/clients/enoki/enoki.client.js';
-import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
+import { GoogleIdentityClient, type VerifiedGoogleCustomer } from '#infra/clients/google/google-identity.client.js';
+import { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
 import { readCustomerToken, signCustomerToken } from './customer-token.js';
 import { canonicalOrigin } from './sign-in-origins.js';
+import { customerPhoneNumber, phoneTaken, phoneTarget, requireConsent, wrongCode } from './customer-phone.js';
 
 const organizationNotActive = () => new ConflictException('This organization is not accepting members');
 const customerNotActive = () => new ForbiddenException('This customer account is not active');
@@ -24,6 +32,7 @@ const originNotAllowed = () =>
   new ForbiddenException(
     'This website is not allowed to sign customers in to this organization. Its Owner or Developer adds it under sign-in origins in the console.',
   );
+const signInExpired = () => new NotFoundException('This sign-in expired. Close this window and sign in again.');
 const invalidToken = () => new UnauthorizedException('The sign-in token is invalid or has expired; sign in again');
 
 /** How long a started sign-in waits for Google, and the longest a customer token lasts. */
@@ -41,6 +50,23 @@ interface PendingSignIn {
   randomness: string;
   maxEpoch: number;
   estimatedExpiration: number;
+}
+
+/**
+ * A new customer past Google, waiting to verify a phone number (OCT-280). Nothing is enrolled yet. The
+ * proof is kept rather than Google's token: it is useless without the merchant page's ephemeral key.
+ */
+interface PendingPhone {
+  organizationId: string;
+  origin: string;
+  endUserId: string;
+  suiAddress: string;
+  proof: ZkLoginProofInputs;
+  maxEpoch: number;
+  estimatedExpiration: number;
+  /** The number the last code went to, and when the customer agreed to share it. */
+  phoneNumber?: string;
+  consentAt?: string;
 }
 
 /** What the hosted sign-in page shows and carries. */
@@ -72,6 +98,7 @@ export class IdentityService {
     private readonly repo: IdentityRepository,
     private readonly enoki: EnokiClient,
     private readonly google: GoogleIdentityClient,
+    private readonly codes: OneTimeCodesService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
@@ -127,56 +154,106 @@ export class IdentityService {
    * `POST /v1/identity/sign-in/complete`: the page posts Google's credential. It must carry the nonce
    * of this request, which commits to the merchant page's ephemeral key, so a Google token minted for
    * anything else is refused. A request is used once.
+   *
+   * A new customer (no number, no membership anywhere) gets `phoneRequired` instead (OCT-280): sign-in
+   * finishes on the same page with `sendSignInPhoneCode` and `verifySignInPhone`. An existing
+   * customer is never asked.
    */
-  async completeSignIn(requestId: unknown, credential: unknown): Promise<CustomerSignInResult> {
+  async completeSignIn(
+    requestId: unknown,
+    credential: unknown,
+  ): Promise<CustomerSignInResult | CustomerSignInPhoneRequired> {
     const raw = typeof requestId === 'string' && requestId ? await this.redis.getdel(this.key(requestId)) : null;
-    if (!raw) throw new NotFoundException('This sign-in expired. Close this window and sign in again.');
+    if (!raw) throw signInExpired();
     const pending = JSON.parse(raw) as PendingSignIn;
     if (typeof credential !== 'string') throw new UnauthorizedException('A Google sign-in is required');
-    const key = this.signingKey();
+    this.signingKey();
 
     const google = await this.google.verifyCustomer(credential);
     if (google.nonce !== pending.nonce)
       throw new UnauthorizedException('This Google sign-in was not made for this request. Sign in again.');
     // Checked again: the list may have changed while the customer was choosing an account.
-    const organization = await this.repo.findSignInOrganization(pending.organizationId);
-    if (!organization) throw new NotFoundException(`Organization ${pending.organizationId} was not found`);
-    if (organization.status !== 'ACTIVE') throw organizationNotActive();
-    if (!organization.signInOrigins.includes(pending.origin)) throw originNotAllowed();
+    await this.requireSignInOrganization(pending.organizationId, pending.origin);
 
-    const { endUser, suiAddress } = await this.findOrCreateEndUser(credential);
+    const { endUser, suiAddress } = await this.findOrCreateEndUser(credential, google);
+    const proofFor = () =>
+      this.refusingBadTokens(() =>
+        this.enoki.createZkLoginProof({
+          jwt: credential,
+          ephemeralPublicKey: pending.ephemeralPublicKey,
+          randomness: pending.randomness,
+          maxEpoch: pending.maxEpoch,
+        }),
+      );
+
+    if (!endUser.phoneNumber && !(await this.repo.hasMembership(endUser.id))) {
+      if (endUser.status !== 'ACTIVE') throw customerNotActive();
+      const waiting: PendingPhone = {
+        organizationId: pending.organizationId,
+        origin: pending.origin,
+        endUserId: endUser.id,
+        suiAddress,
+        // Enoki types its arrays as iterables; in JSON they are the plain arrays the contract names.
+        proof: (await proofFor()) as unknown as ZkLoginProofInputs,
+        maxEpoch: pending.maxEpoch,
+        estimatedExpiration: pending.estimatedExpiration,
+      };
+      await this.savePhoneStep(requestId as string, waiting, SIGN_IN_REQUEST_TTL_SECONDS);
+      return { phoneRequired: true };
+    }
+
     const memberId = await this.enroll(pending.organizationId, endUser);
-    const proof = await this.refusingBadTokens(() =>
-      this.enoki.createZkLoginProof({
-        jwt: credential,
-        ephemeralPublicKey: pending.ephemeralPublicKey,
-        randomness: pending.randomness,
-        maxEpoch: pending.maxEpoch,
-      }),
-    );
+    const proof = (await proofFor()) as unknown as ZkLoginProofInputs;
+    return this.signedIn({ ...pending, endUserId: endUser.id, suiAddress, proof }, memberId);
+  }
 
-    const now = Math.floor(Date.now() / 1000);
-    // Never outlives the signing session: past `maxEpoch` the customer must sign in again anyway.
-    const exp = Math.min(now + CUSTOMER_TOKEN_TTL_SECONDS, Math.floor(pending.estimatedExpiration / 1000));
-    if (exp <= now) throw new ServiceUnavailableException('Sign-in could not be completed. Try again.');
-    const customerToken = signCustomerToken(key, {
-      aud: pending.organizationId,
-      sub: endUser.id,
-      mid: memberId,
-      adr: suiAddress,
-      iat: now,
-      exp,
-    });
+  /**
+   * `POST /v1/identity/sign-in/phone` (OCT-280): sends a code to the number a new customer typed,
+   * once they agree to share it. Another number later replaces it; a number another customer has is
+   * refused before any code is sent.
+   */
+  async sendSignInPhoneCode(
+    requestId: unknown,
+    body: { phoneNumber?: unknown; consent?: unknown },
+    ip?: string,
+  ): Promise<SentPhoneCode> {
+    const { pending, ttl } = await this.phoneStep(requestId);
+    const phoneNumber = customerPhoneNumber(body.phoneNumber);
+    requireConsent(body.consent);
+    if (await this.repo.phoneTakenByOther(pending.endUserId, phoneNumber)) throw phoneTaken();
+    const now = new Date();
+    const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: pending.endUserId, ip }, now);
+    await this.savePhoneStep(requestId as string, { ...pending, phoneNumber, consentAt: now.toISOString() }, ttl);
     return {
-      customerToken,
-      user: { endUserId: endUser.id, memberId, suiAddress },
-      // Enoki types its arrays as iterables; on the wire they are the plain JSON arrays the contract names.
-      signer: {
-        proof: proof as unknown as ZkLoginProofInputs,
-        maxEpoch: pending.maxEpoch,
-        expiresAt: pending.estimatedExpiration,
-      },
+      phoneNumber,
+      expiresAt: issued.expiresAt.toISOString(),
+      resendAfter: issued.resendAfter.toISOString(),
     };
+  }
+
+  /**
+   * `POST /v1/identity/sign-in/phone/verify`: the code sent to the number. Right: the number is the
+   * customer's, verified, and sign-in finishes as `completeSignIn` would have, joining the business.
+   */
+  async verifySignInPhone(requestId: unknown, code: unknown): Promise<CustomerSignInResult> {
+    const { pending } = await this.phoneStep(requestId);
+    if (!pending.phoneNumber || !pending.consentAt)
+      throw new BadRequestException('Ask for a code for your phone number first.');
+    await this.requireSignInOrganization(pending.organizationId, pending.origin);
+    if (!(await this.codes.verify(phoneTarget(pending.phoneNumber), code))) throw wrongCode();
+    const set = await this.repo.setVerifiedPhone(pending.endUserId, pending.phoneNumber, {
+      verifiedAt: new Date(),
+      consentAt: new Date(pending.consentAt),
+    });
+    // The step stays: the customer can try another number.
+    if (set === 'TAKEN') throw phoneTaken();
+    // Once only, even if two tabs got here.
+    if (!(await this.redis.getdel(this.phoneKey(requestId as string)))) throw signInExpired();
+
+    const endUser = await this.repo.findEndUserById(pending.endUserId);
+    if (!endUser) throw signInExpired();
+    const memberId = await this.enroll(pending.organizationId, endUser);
+    return this.signedIn(pending, memberId);
   }
 
   /**
@@ -198,6 +275,53 @@ export class IdentityService {
       memberId: enrollment?.id ?? null,
       active: endUser?.status === 'ACTIVE' && enrollment?.status === 'ACTIVE',
     };
+  }
+
+  /** The end of every sign-in: the customer token for this organization, and the proof. */
+  private signedIn(
+    session: Pick<
+      PendingPhone,
+      'organizationId' | 'endUserId' | 'suiAddress' | 'proof' | 'maxEpoch' | 'estimatedExpiration'
+    >,
+    memberId: string,
+  ): CustomerSignInResult {
+    const now = Math.floor(Date.now() / 1000);
+    // Never outlives the signing session: past `maxEpoch` the customer must sign in again anyway.
+    const exp = Math.min(now + CUSTOMER_TOKEN_TTL_SECONDS, Math.floor(session.estimatedExpiration / 1000));
+    if (exp <= now) throw new ServiceUnavailableException('Sign-in could not be completed. Try again.');
+    const customerToken = signCustomerToken(this.signingKey(), {
+      aud: session.organizationId,
+      sub: session.endUserId,
+      mid: memberId,
+      adr: session.suiAddress,
+      iat: now,
+      exp,
+    });
+    return {
+      customerToken,
+      user: { endUserId: session.endUserId, memberId, suiAddress: session.suiAddress },
+      signer: { proof: session.proof, maxEpoch: session.maxEpoch, expiresAt: session.estimatedExpiration },
+    };
+  }
+
+  private async requireSignInOrganization(organizationId: string, origin: string) {
+    const organization = await this.repo.findSignInOrganization(organizationId);
+    if (!organization) throw new NotFoundException(`Organization ${organizationId} was not found`);
+    if (organization.status !== 'ACTIVE') throw organizationNotActive();
+    if (!organization.signInOrigins.includes(origin)) throw originNotAllowed();
+  }
+
+  private async phoneStep(requestId: unknown): Promise<{ pending: PendingPhone; ttl: number }> {
+    if (typeof requestId !== 'string' || !requestId) throw signInExpired();
+    const key = this.phoneKey(requestId);
+    const [raw, ttl] = await Promise.all([this.redis.get(key), this.redis.ttl(key)]);
+    if (!raw || ttl <= 0) throw signInExpired();
+    return { pending: JSON.parse(raw) as PendingPhone, ttl };
+  }
+
+  /** Within the 10 minutes the sign-in started with: a code asked for later doesn't extend them. */
+  private async savePhoneStep(requestId: string, pending: PendingPhone, ttl: number) {
+    await this.redis.set(this.phoneKey(requestId), JSON.stringify(pending), 'EX', ttl);
   }
 
   /**
@@ -222,15 +346,28 @@ export class IdentityService {
     return winner!.id;
   }
 
-  /** Enoki validates the token and derives the address; this binds it to a global end user. */
-  private async findOrCreateEndUser(idToken: string) {
+  /**
+   * Enoki validates the token and derives the address; this binds it to a global end user, and keeps
+   * Google's email, name and picture on them when they changed (OCT-280).
+   */
+  private async findOrCreateEndUser(idToken: string, google: VerifiedGoogleCustomer) {
     const { address: suiAddress } = await this.refusingBadTokens(() => this.enoki.resolveZkLoginAddress(idToken));
-    const existing = await this.repo.findEndUserBySuiAddress(suiAddress);
-    if (existing) return { endUser: existing, suiAddress };
-    const created = await this.repo.createEndUser({ suiAddress });
-    if (created) return { endUser: created, suiAddress };
-    const winner = await this.repo.findEndUserBySuiAddress(suiAddress);
-    return { endUser: winner!, suiAddress };
+    const endUser =
+      (await this.repo.findEndUserBySuiAddress(suiAddress)) ??
+      (await this.repo.createEndUser({ suiAddress })) ??
+      (await this.repo.findEndUserBySuiAddress(suiAddress))!;
+    const profile = { email: google.email, displayName: google.fullName, avatarUrl: google.avatarUrl };
+    const changed =
+      (profile.email !== null && profile.email !== endUser.email) ||
+      (profile.displayName !== null && profile.displayName !== endUser.displayName) ||
+      profile.avatarUrl !== endUser.avatarUrl;
+    if (!changed) return { endUser, suiAddress };
+    const updated = await this.repo.updateGoogleProfile(endUser.id, {
+      email: profile.email ?? endUser.email,
+      displayName: profile.displayName ?? endUser.displayName,
+      avatarUrl: profile.avatarUrl,
+    });
+    return { endUser: updated ?? endUser, suiAddress };
   }
 
   private async refusingBadTokens<T>(call: () => Promise<T>): Promise<T> {
@@ -246,6 +383,10 @@ export class IdentityService {
 
   private key(requestId: string) {
     return `customer-sign-in:${hash(requestId)}`;
+  }
+
+  private phoneKey(requestId: string) {
+    return `customer-sign-in:phone:${hash(requestId)}`;
   }
 
   private googleClientId() {

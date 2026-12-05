@@ -18,6 +18,15 @@ const STYLE = `
   .muted { opacity: 0.75; font-size: 14px; }
   #google { display: flex; justify-content: center; min-height: 44px; }
   [role=alert] { color: #c62828; }
+  form { display: grid; gap: 10px; text-align: left; margin: 0 0 16px; }
+  form[hidden] { display: none; }
+  label { display: grid; gap: 4px; font-size: 14px; }
+  label.consent { display: flex; gap: 8px; align-items: flex-start; }
+  input[type=tel], input[inputmode=numeric] { font: inherit; padding: 10px 12px; border: 1px solid #8888; border-radius: 8px; background: Field; color: FieldText; }
+  input[inputmode=numeric] { letter-spacing: 0.3em; font-size: 20px; text-align: center; }
+  button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #8888; background: ButtonFace; color: ButtonText; cursor: pointer; }
+  button[type=submit] { background: #1a73e8; color: white; border-color: #1a73e8; }
+  button:disabled { opacity: 0.6; cursor: default; }
 `;
 
 const shell = (body: string, script = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -45,6 +54,19 @@ export function renderSignInPage(view: SignInPageView) {
 <p>Sign in to collect and use your points at <strong>${escapeHtml(new URL(view.origin).host)}</strong>.
 Signing in the first time joins its loyalty program.</p>
 <div id="google"></div>
+<form id="phone" hidden novalidate>
+  <p>One more step: your phone number. ${escapeHtml(view.organizationName)} uses it to recognize you, and it's verified with a code by SMS.</p>
+  <label>Phone number<input id="phone-number" type="tel" autocomplete="tel" placeholder="0912 345 678" required></label>
+  <label class="consent"><input id="consent" type="checkbox" required><span>I agree to share my phone number with ${escapeHtml(view.organizationName)}.</span></label>
+  <button type="submit">Send code</button>
+</form>
+<form id="code" hidden novalidate>
+  <p id="code-sent"></p>
+  <label>Code<input id="code-value" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required></label>
+  <button type="submit">Verify</button>
+  <button id="resend" type="button" disabled>Send a new code</button>
+  <button id="change" type="button">Use another number</button>
+</form>
 <p id="error" role="alert"></p>
 <p class="muted">Secured by OctaP. The store never sees your Google sign-in.</p>`,
     `<script id="config" type="application/json">${scriptJson({
@@ -65,21 +87,101 @@ Signing in the first time joins its loyalty program.</p>
     error.textContent = 'Open this page from the store\\'s sign-in button.';
     return;
   }
-  const complete = async (credential) => {
-    error.textContent = '';
-    const response = await fetch('/v1/identity/sign-in/complete', {
+  const $ = (id) => document.getElementById(id);
+  const post = async (path, body) => {
+    const response = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: config.requestId, credential }),
+      body: JSON.stringify({ requestId: config.requestId, ...body }),
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const message = data.message || 'Sign-in failed. Close this window and try again.';
-      reply({ error: { status: response.status, message } });
-      throw new Error(message);
-    }
+    return { response, data: await response.json().catch(() => ({})) };
+  };
+  // A failure that ends this sign-in goes back to the store; one the customer can fix stays here.
+  const fail = (response, data) => {
+    const message = data.message || 'Sign-in failed. Close this window and try again.';
+    reply({ error: { status: response.status, message } });
+    throw new Error(message);
+  };
+  const finish = (data) => {
     reply({ result: data });
     window.close();
+  };
+  const busy = (form, value) => form.querySelectorAll('button, input').forEach((el) => { el.disabled = value; });
+  let resendTimer;
+  const countdown = (resendAfter) => {
+    clearInterval(resendTimer);
+    const resend = $('resend');
+    resend.dataset.after = resendAfter;
+    const tick = () => {
+      const left = Math.ceil((Date.parse(resendAfter) - Date.now()) / 1000);
+      resend.disabled = left > 0;
+      resend.textContent = left > 0 ? 'Send a new code in ' + left + 's' : 'Send a new code';
+      if (left <= 0) clearInterval(resendTimer);
+    };
+    tick();
+    resendTimer = setInterval(tick, 1000);
+  };
+  const sendCode = async () => {
+    error.textContent = '';
+    const form = $('phone');
+    busy(form, true);
+    try {
+      const { response, data } = await post('/v1/identity/sign-in/phone', {
+        phoneNumber: $('phone-number').value,
+        consent: $('consent').checked,
+      });
+      if (response.status === 404) fail(response, data);
+      if (!response.ok) { error.textContent = data.message || 'The code could not be sent. Try again.'; return; }
+      form.hidden = true;
+      $('code').hidden = false;
+      $('code-sent').textContent = 'Enter the 6-digit code sent to ' + data.phoneNumber + '.';
+      $('code-value').value = '';
+      $('code-value').focus();
+      countdown(data.resendAfter);
+    } finally {
+      busy(form, false);
+    }
+  };
+  $('phone').addEventListener('submit', (event) => {
+    event.preventDefault();
+    sendCode().catch((cause) => { error.textContent = cause.message; });
+  });
+  $('resend').addEventListener('click', () => {
+    $('code').hidden = true;
+    $('phone').hidden = false;
+    sendCode().catch((cause) => { error.textContent = cause.message; });
+  });
+  $('change').addEventListener('click', () => {
+    error.textContent = '';
+    $('code').hidden = true;
+    $('phone').hidden = false;
+    $('phone-number').focus();
+  });
+  $('code').addEventListener('submit', (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    const form = $('code');
+    busy(form, true);
+    post('/v1/identity/sign-in/phone/verify', { code: $('code-value').value.trim() })
+      .then(({ response, data }) => {
+        if (response.ok) return finish(data);
+        if (response.status === 404 || response.status === 403) fail(response, data);
+        error.textContent = data.message || 'The code could not be checked. Try again.';
+      })
+      .catch((cause) => { error.textContent = cause.message; })
+      .finally(() => { busy(form, false); if ($('resend').dataset.after) countdown($('resend').dataset.after); });
+  });
+  const complete = async (credential) => {
+    error.textContent = '';
+    const { response, data } = await post('/v1/identity/sign-in/complete', { credential });
+    if (!response.ok) fail(response, data);
+    if (data.phoneRequired) {
+      $('google').hidden = true;
+      $('phone').hidden = false;
+      $('phone-number').focus();
+      return;
+    }
+    finish(data);
   };
   const start = () => {
     if (!window.google?.accounts?.id) { setTimeout(start, 100); return; }

@@ -6,6 +6,7 @@ import {
   Header,
   HttpCode,
   HttpException,
+  Ip,
   ParseUUIDPipe,
   Post,
   Query,
@@ -13,8 +14,22 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { IdentityService } from '#domain/identity/identity.service.js';
-import type { CompleteSignInBodyDto, VerifyCustomerBodyDto } from '../dto/identity.dto.js';
-import type { CustomerSignInResult, VerifyCustomerResponse } from '@octap/contracts';
+import { CustomerPhoneService } from '#domain/identity/customer-phone.service.js';
+import type {
+  CompleteSignInBodyDto,
+  CustomerPhoneConfirmBodyDto,
+  CustomerPhoneSendBodyDto,
+  SignInPhoneBodyDto,
+  SignInPhoneVerifyBodyDto,
+  VerifyCustomerBodyDto,
+} from '../dto/identity.dto.js';
+import type {
+  CustomerPhone,
+  CustomerSignInPhoneRequired,
+  CustomerSignInResult,
+  SentPhoneCode,
+  VerifyCustomerResponse,
+} from '@octap/contracts';
 import { Public } from '#infra/auth/public.decorator.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import { SandboxSupported } from '#infra/auth/sandbox.decorator.js';
@@ -64,8 +79,52 @@ export class IdentityController {
   @Post('complete')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  complete(@Body() body: CompleteSignInBodyDto): Promise<CustomerSignInResult> {
+  complete(@Body() body: CompleteSignInBodyDto): Promise<CustomerSignInResult | CustomerSignInPhoneRequired> {
     return this.identity.completeSignIn(body?.requestId, body?.credential);
+  }
+
+  /** A new customer's phone step (OCT-280): a code to the number they typed. */
+  @Post('phone')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  sendPhoneCode(@Body() body: SignInPhoneBodyDto, @Ip() ip: string): Promise<SentPhoneCode> {
+    return this.identity.sendSignInPhoneCode(body?.requestId, body ?? {}, ip);
+  }
+
+  /** The code: the number is verified, and sign-in finishes. */
+  @Post('phone/verify')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  verifyPhone(@Body() body: SignInPhoneVerifyBodyDto): Promise<CustomerSignInResult> {
+    return this.identity.verifySignInPhone(body?.requestId, body?.code);
+  }
+}
+
+/**
+ * A signed-in customer's phone number (OCT-280), called by `@octap/browser-sdk` from the merchant's
+ * page with the customer token Core signed at sign-in, in the body. `@Public()`: no merchant API
+ * credential; limited per client IP.
+ */
+@Public()
+@UseGuards(PublicRateLimitGuard)
+@Controller('v1/identity/phone')
+export class CustomerPhoneController {
+  constructor(private readonly phone: CustomerPhoneService) {}
+
+  /** A code to the new number. */
+  @Post('send')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  send(@Body() body: CustomerPhoneSendBodyDto, @Ip() ip: string): Promise<SentPhoneCode> {
+    return this.phone.send(body ?? {}, ip);
+  }
+
+  /** The code: the new number replaces the old one. */
+  @Post('confirm')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  confirm(@Body() body: CustomerPhoneConfirmBodyDto): Promise<CustomerPhone> {
+    return this.phone.confirm(body ?? {});
   }
 }
 

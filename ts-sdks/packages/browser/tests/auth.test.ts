@@ -780,6 +780,60 @@ describe('signAndFinalize', () => {
   });
 });
 
+describe('phone number', () => {
+  let browser: ReturnType<typeof installBrowser>;
+
+  beforeEach(() => {
+    browser = installBrowser();
+    installSessionStorage();
+  });
+
+  it('sends a code and confirms the number as the signed-in customer', async () => {
+    const core = fakeCore({
+      '/v1/identity/phone/send': () =>
+        Response.json({ phoneNumber: '+84912345678', expiresAt: 'later', resendAfter: 'soon' }),
+      '/v1/identity/phone/confirm': () =>
+        Response.json({ phoneNumber: '+84912345678', phoneVerifiedAt: '2026-12-05T00:00:00.000Z' }),
+    });
+    const auth = authWith(core);
+    await signIn(auth, browser);
+    const token = await auth.getIdToken();
+
+    await expect(auth.sendPhoneCode({ phoneNumber: '0912 345 678', consent: true })).resolves.toMatchObject({
+      phoneNumber: '+84912345678',
+    });
+    await expect(auth.confirmPhone({ phoneNumber: '0912 345 678', code: '123456' })).resolves.toMatchObject({
+      phoneVerifiedAt: '2026-12-05T00:00:00.000Z',
+    });
+    expect(core.calls.slice(-2)).toEqual([
+      {
+        path: '/v1/identity/phone/send',
+        body: { phoneNumber: '0912 345 678', consent: true, customerToken: token },
+      },
+      {
+        path: '/v1/identity/phone/confirm',
+        body: { phoneNumber: '0912 345 678', code: '123456', customerToken: token },
+      },
+    ]);
+  });
+
+  it("passes Core's refusal on, and needs a signed-in customer", async () => {
+    const core = fakeCore({
+      '/v1/identity/phone/send': () =>
+        Response.json({ message: 'This phone number belongs to another account.' }, { status: 409 }),
+    });
+    const auth = authWith(core);
+    await expect(errorFrom(auth.sendPhoneCode({ phoneNumber: '0912 345 678', consent: true }))).resolves.toMatchObject({
+      code: 'not-signed-in',
+    });
+    await signIn(auth, browser);
+    await expect(errorFrom(auth.sendPhoneCode({ phoneNumber: '0912 345 678', consent: true }))).resolves.toMatchObject({
+      code: 'api-error',
+      status: 409,
+    });
+  });
+});
+
 describe('signAndFinalizeVoucherUse', () => {
   let browser: ReturnType<typeof installBrowser>;
 
