@@ -16,7 +16,8 @@ No change needed on your page: the new methods are additions. Needs a Core with 
 
 - A new customer now verifies a phone number on OctaP's sign-in page, with a code by SMS, before
   `signIn()` resolves. Nothing to change on your page: the popup still has 10 minutes. Customers who
-  already have a number, or a membership at any business, aren't asked.
+  already have a number, or a membership at any business, aren't asked. A customer with a verified
+  number who joins your business for the first time is asked once whether to share it with you (OCT-424).
 
 ## 0.2.1
 

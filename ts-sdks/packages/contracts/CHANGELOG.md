@@ -27,6 +27,9 @@ Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up
 - Phone number at sign-in (OCT-280): `CustomerSignInPhoneRequired`, `SendSignInPhoneCodeRequest`,
   `VerifySignInPhoneRequest`, `SendCustomerPhoneCodeRequest`, `ConfirmCustomerPhoneRequest`,
   `SentPhoneCode` and `CustomerPhone`. `MemberProfile` gains `phoneVerifiedAt`.
+- Phone consent per business (OCT-424): `CustomerSignInPhoneShare` (`{ phoneShareRequired, phoneNumberEnding }`)
+  and `ShareSignInPhoneRequest`. `MemberProfile.phoneNumber` and `phoneVerifiedAt` are null unless the customer
+  shared their number with that business.
 
 ## 0.3.4
 

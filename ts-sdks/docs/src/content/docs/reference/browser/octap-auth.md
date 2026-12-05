@@ -55,7 +55,7 @@ auth.signIn(options?: { signal?: AbortSignal }): Promise<OctapUser>
 
 Your page's origin must be in your organization's sign-in origins, set in the console. OctaP refuses to send a sign-in to any other page, and `signIn` then fails with `api-error` and status 403. If your site sends `Cross-Origin-Opener-Policy: same-origin`, use `same-origin-allow-popups` instead, or the window can't report back.
 
-A new customer, with no phone number and no membership at any business, also verifies a phone number in that window, with a code by SMS, before `signIn` resolves. The window has 10 minutes in all.
+A new customer, with no phone number and no membership at any business, also verifies a phone number in that window, with a code by SMS, before `signIn` resolves. A customer who already verified a number and joins your business for the first time is asked once, in the same window, whether to share it with you; either answer signs them in. Without their consent, your console shows no number for them. The window has 10 minutes in all.
 
 ## renderSignInButton
 
@@ -112,7 +112,7 @@ auth.signTransaction(transactionBytes: string): Promise<string>
 
 ## sendPhoneCode
 
-Sends a code by SMS to a number the signed-in customer wants to add, or change theirs to. `consent` must be `true`: the customer agreed, on your page, to share the number with you.
+Sends a code by SMS to a number the signed-in customer wants to add, or change theirs to. `consent` must be `true`: the customer agreed, on your page, to share the number with you. That consent is for your business only; other businesses the customer shared their old number with see the new one, and the rest see none.
 
 ```ts
 auth.sendPhoneCode(input: { phoneNumber: string; consent: boolean }, options?: RequestOptions): Promise<SentPhoneCode>

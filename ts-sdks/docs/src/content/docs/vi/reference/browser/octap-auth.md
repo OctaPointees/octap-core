@@ -55,7 +55,7 @@ auth.signIn(options?: { signal?: AbortSignal }): Promise<OctapUser>
 
 Origin của trang phải nằm trong sign-in origins của tổ chức, được đặt trong console. OctaP từ chối gửi kết quả đăng nhập cho trang khác, và khi đó `signIn` lỗi `api-error` với status 403. Nếu website gửi `Cross-Origin-Opener-Policy: same-origin`, hãy dùng `same-origin-allow-popups`, nếu không cửa sổ đăng nhập không báo kết quả về được.
 
-Khách hàng mới, chưa có số điện thoại và chưa là thành viên ở doanh nghiệp nào, còn phải xác minh số điện thoại trong cửa sổ đó, bằng mã gửi qua SMS, trước khi `signIn` trả về. Cửa sổ có tổng cộng 10 phút.
+Khách hàng mới, chưa có số điện thoại và chưa là thành viên ở doanh nghiệp nào, còn phải xác minh số điện thoại trong cửa sổ đó, bằng mã gửi qua SMS, trước khi `signIn` trả về. Khách đã xác minh số và lần đầu tham gia doanh nghiệp của bạn sẽ được hỏi một lần, trong cùng cửa sổ, có chia sẻ số với bạn không; trả lời thế nào cũng đăng nhập được. Không có đồng ý của khách thì console của bạn không hiện số của họ. Cửa sổ có tổng cộng 10 phút.
 
 ## renderSignInButton
 
@@ -112,7 +112,7 @@ auth.signTransaction(transactionBytes: string): Promise<string>
 
 ## sendPhoneCode
 
-Gửi mã qua SMS tới số mà khách hàng đang đăng nhập muốn thêm, hoặc muốn đổi sang. `consent` phải là `true`: khách đã đồng ý, trên trang của bạn, chia sẻ số này với bạn.
+Gửi mã qua SMS tới số mà khách hàng đang đăng nhập muốn thêm, hoặc muốn đổi sang. `consent` phải là `true`: khách đã đồng ý, trên trang của bạn, chia sẻ số này với bạn. Đồng ý này chỉ dành cho doanh nghiệp của bạn; các doanh nghiệp khách đã chia sẻ số cũ sẽ thấy số mới, còn những doanh nghiệp khác thì không thấy số nào.
 
 ```ts
 auth.sendPhoneCode(input: { phoneNumber: string; consent: boolean }, options?: RequestOptions): Promise<SentPhoneCode>
