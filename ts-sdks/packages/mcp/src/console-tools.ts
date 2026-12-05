@@ -69,6 +69,16 @@ export interface OrganizationView {
   currency?: string | null;
 }
 
+/** A customer's membership level as Core reads it (OCT-408): `MembershipCustomerLevel`. */
+export interface CustomerLevelView {
+  id: string;
+  name: string;
+  /** AUTOMATIC (by the rule), MANUAL (set by the Owner) or OWN_CODE (sent by the merchant's server). */
+  source: string;
+  reachedAt?: string | null;
+  multiplierBps: number;
+}
+
 /** A member as the console's member directory lists it (`MemberProfile`). */
 export interface MemberProfileView {
   id: string;
@@ -78,6 +88,44 @@ export interface MemberProfileView {
   status?: string | null;
   externalMemberId?: string | null;
   joinedAt?: string | null;
+  /** `null`: no level, or the organization's levels are off. */
+  level?: CustomerLevelView | null;
+}
+
+/** The organization's membership levels (`MembershipSettingsDto`, OCT-408/411). */
+export interface MembershipView {
+  mode: string;
+  rule: string | null;
+  downgrade: string;
+  levels: { id: string; name: string; target: number | null; multiplierBps: number; customers: number }[];
+}
+
+/** One customer's level and how far they are from the next one (`MembershipProgressDto`). */
+export interface MemberLevelView {
+  mode: string;
+  level: CustomerLevelView | null;
+  progress: {
+    rule: string;
+    total: number;
+    countedSince: string | null;
+    next: { id: string; name: string; target: number; remaining: number; multiplierBps: number } | null;
+    nextDownCheckAt: string | null;
+  } | null;
+}
+
+/** A customer's level changes, newest first (`MembershipHistoryPage`). */
+export interface LevelHistoryView {
+  items: {
+    id: string;
+    from: { id: string; name: string } | null;
+    to: { id: string; name: string } | null;
+    cause: string;
+    actorType: string;
+    reason: string | null;
+    rule: { rule: string; total: number; target: number | null; reversedTransactionId?: string } | null;
+    createdAt: string;
+  }[];
+  nextCursor: string | null;
 }
 
 export interface MemberPageView {
@@ -168,6 +216,8 @@ export interface MemberSearch {
   q?: string;
   externalMemberId?: string;
   status?: 'ACTIVE' | 'BLOCKED';
+  /** Only customers with this membership level. */
+  levelId?: string;
   limit?: number;
   cursor?: string;
 }
@@ -196,6 +246,9 @@ export interface ConsoleReads {
   consoleCampaigns(includeArchived: boolean, options?: RequestOptions): Promise<CampaignView[]>;
   consoleCampaign(campaignId: string, options?: RequestOptions): Promise<CampaignDetailView>;
   consoleProgram(options?: RequestOptions): Promise<ProgramView>;
+  consoleMembership(options?: RequestOptions): Promise<MembershipView>;
+  consoleMemberLevel(memberId: string, options?: RequestOptions): Promise<MemberLevelView>;
+  consoleMemberLevelHistory(memberId: string, limit: number, options?: RequestOptions): Promise<LevelHistoryView>;
 }
 
 /** The member reads `get_member` uses besides `getMember`, which every Core client has. */
@@ -228,7 +281,9 @@ export type ConsoleToolName =
   | 'list_invitations'
   | 'list_campaigns'
   | 'get_campaign'
-  | 'get_program';
+  | 'get_program'
+  | 'get_membership'
+  | 'get_member_level';
 
 /** The read each console tool needs from the client. */
 export const CONSOLE_READ: Record<ConsoleToolName, keyof ConsoleReads> = {
@@ -252,6 +307,8 @@ export const CONSOLE_READ: Record<ConsoleToolName, keyof ConsoleReads> = {
   list_campaigns: 'consoleCampaigns',
   get_campaign: 'consoleCampaign',
   get_program: 'consoleProgram',
+  get_membership: 'consoleMembership',
+  get_member_level: 'consoleMemberLevel',
 };
 
 export const CONSOLE_TOOLS = Object.keys(CONSOLE_READ) as ConsoleToolName[];
@@ -271,7 +328,45 @@ const MEMBER_PROFILE = z.object({
   status: nullableString.describe('ACTIVE or BLOCKED'),
   posId: nullableString.describe("The member's id in the merchant's own system (POS or CRM)"),
   joinedAt: nullableString,
+  level: z
+    .object({
+      levelId: z.string(),
+      name: z.string(),
+      setBy: z
+        .enum(['RULE', 'HAND', 'YOUR_SERVER'])
+        .describe("RULE: OctaP moved them by the rule; HAND: the Owner set it; YOUR_SERVER: the merchant's server"),
+      extraPoints: z.number().describe('Multiplier on every earn at this level: 1 is none, 1.5 gives 1.5x'),
+    })
+    .nullable()
+    .describe("The member's membership level; null when they have none or the organization's levels are off"),
 });
+
+const SET_BY: Record<string, 'RULE' | 'HAND' | 'YOUR_SERVER'> = {
+  AUTOMATIC: 'RULE',
+  MANUAL: 'HAND',
+  OWN_CODE: 'YOUR_SERVER',
+};
+
+function levelOf(level: CustomerLevelView | null | undefined): z.infer<typeof MEMBER_PROFILE>['level'] {
+  if (!level) return null;
+  return {
+    levelId: level.id,
+    name: level.name,
+    setBy: SET_BY[level.source] ?? 'RULE',
+    extraPoints: level.multiplierBps / 10_000,
+  };
+}
+
+/** What a counting rule counts, for the model to read targets and progress in. */
+function unitOf(rule: string | null): 'points' | 'money' | 'purchases' | null {
+  return rule === 'POINTS_EARNED'
+    ? 'points'
+    : rule === 'MONEY_SPENT'
+      ? 'money'
+      : rule === 'PURCHASE_COUNT'
+        ? 'purchases'
+        : null;
+}
 
 function profileOf(member: MemberProfileView): z.infer<typeof MEMBER_PROFILE> {
   return {
@@ -282,6 +377,7 @@ function profileOf(member: MemberProfileView): z.infer<typeof MEMBER_PROFILE> {
     status: orNull(member.status),
     posId: orNull(member.externalMemberId),
     joinedAt: orNull(member.joinedAt),
+    level: levelOf(member.level),
   };
 }
 
@@ -535,7 +631,8 @@ export function registerConsoleTools<Name extends string>(
       {
         description:
           "Find members of the organization by name, email or phone number (query), by the merchant's own " +
-          'member id (posId), or by status. Returns their member ids for the other member tools, a page at ' +
+          'member id (posId), by status, or by membership level (levelId, from get_membership). Each member ' +
+          'comes with their level. Returns their member ids for the other member tools, a page at ' +
           'a time: pass nextCursor back as cursor for the next page. When several members match, show the user ' +
           'their names and masked contact details and ask which one: never read every match.',
         input: z
@@ -543,6 +640,10 @@ export function registerConsoleTools<Name extends string>(
             query: z.string().trim().min(1).max(100).optional().describe('Part of a name, email or phone number'),
             posId: z.string().trim().min(1).max(100).optional().describe("The member's id in the POS or CRM"),
             status: z.enum(['ACTIVE', 'BLOCKED']).optional(),
+            levelId: z
+              .uuid()
+              .optional()
+              .describe('Only members at this membership level (a levelId from get_membership)'),
             limit: z.number().int().min(1).max(50).default(20).describe('Members per page (1-50, default 20)'),
             cursor: z.string().min(1).max(500).optional().describe('nextCursor of the previous page'),
           })
@@ -558,6 +659,7 @@ export function registerConsoleTools<Name extends string>(
               ...(args.query ? { q: args.query } : {}),
               ...(args.posId ? { externalMemberId: args.posId } : {}),
               ...(args.status ? { status: args.status } : {}),
+              ...(args.levelId ? { levelId: args.levelId } : {}),
               limit: args.limit ?? 20,
               ...(args.cursor ? { cursor: args.cursor } : {}),
             },
@@ -863,6 +965,215 @@ export function registerConsoleTools<Name extends string>(
             policyVersion: orNull(program.policy?.version),
             policyPublishedAt: orNull(program.policy?.publishedAt),
           };
+        },
+      },
+      projection,
+    );
+  }
+  if (has('get_membership')) {
+    const consoleMembership = call('consoleMembership');
+    const getOrganization = typeof core.getOrganization === 'function' ? call('getOrganization') : null;
+    registerRead(
+      server,
+      'get_membership',
+      {
+        description:
+          "Read the organization's membership levels (such as Silver, Gold, Platinum): who runs them, the rule " +
+          'customers move up by and its unit, how they move down, and each level with its target, extra points ' +
+          'and how many customers hold it now. Use it for any question about levels; then find_member with a ' +
+          "levelId lists a level's members and get_member_level says how far they are from the next one.",
+        input: EMPTY_INPUT,
+        output: z.object({
+          mode: z
+            .enum(['OFF', 'OCTAP', 'OWN_CODE'])
+            .describe(
+              "OFF: no levels; OCTAP: OctaP moves customers by the rule; OWN_CODE: the merchant's server sets them",
+            ),
+          rule: nullableString.describe(
+            'POINTS_EARNED, MONEY_SPENT, PURCHASE_COUNT or MANUAL (by hand); null until picked',
+          ),
+          unit: nullableString.describe(
+            'What targets and progress count: points, money (in currency, see below) or purchases; null by hand',
+          ),
+          currency: nullableString.describe(
+            "For a money rule, the organization's currency (ISO 4217): targets and progress are in its smallest " +
+              'unit, e.g. VND in đồng or USD in cents (50000 is 500 USD); null for other rules',
+          ),
+          moveDown: z
+            .string()
+            .describe('NEVER, or YEARLY: every 12 months a customer who earned less moves down one level'),
+          levels: z
+            .array(
+              z.object({
+                levelId: z.string(),
+                name: z.string(),
+                target: nullableNumber.describe('What a customer must reach, in unit; null by hand'),
+                extraPoints: z
+                  .number()
+                  .describe('Multiplier on every earn: 1 is none; added to a campaign boost, at most 10x'),
+                customers: z.number().describe('Customers who hold it now'),
+              }),
+            )
+            .describe('Lowest first'),
+          note: nullableString,
+        }),
+        run: async (_args, signal) => {
+          const membership = await consoleMembership({ signal });
+          // Money is counted in the organization's own currency, which an Owner may set to any ISO 4217 code.
+          const currency =
+            membership.rule === 'MONEY_SPENT' && getOrganization
+              ? orNull((await getOrganization({ signal })).currency)
+              : null;
+          return {
+            mode: membership.mode as 'OFF' | 'OCTAP' | 'OWN_CODE',
+            rule: orNull(membership.rule),
+            unit: unitOf(membership.rule),
+            currency,
+            moveDown: membership.downgrade,
+            levels: membership.levels.map((level) => ({
+              levelId: level.id,
+              name: level.name,
+              target: orNull(level.target),
+              extraPoints: level.multiplierBps / 10_000,
+              customers: level.customers,
+            })),
+            note:
+              membership.mode === 'OFF'
+                ? 'Levels are off: customers have no level now. The levels are kept for when they are turned on.'
+                : membership.mode === 'OWN_CODE'
+                  ? "The merchant's server sets each level: OctaP has no rule or progress for them."
+                  : null,
+          };
+        },
+      },
+      projection,
+    );
+  }
+
+  if (has('get_member_level')) {
+    const consoleMemberLevel = call('consoleMemberLevel');
+    const getHistory = typeof core.consoleMemberLevelHistory === 'function' ? call('consoleMemberLevelHistory') : null;
+    const ACTOR: Record<string, string> = { USER: 'a person', CREDENTIAL: 'an API key', SYSTEM: 'OctaP' };
+    registerRead(
+      server,
+      'get_member_level',
+      {
+        description:
+          "Read up to 20 members' membership level and how far each is from the next level (for example, who " +
+          'is closest to Platinum), closest to their next level first, and for a single member their level ' +
+          'history if asked. Member ids come from ' +
+          'find_member; get_membership gives the levels and their targets.',
+        input: z
+          .object({
+            memberIds: z.array(z.uuid()).min(1).max(20).describe('1 to 20 member ids from find_member'),
+            includeHistory: z
+              .boolean()
+              .default(false)
+              .describe('With one member id: also their latest level changes (from, to, why, who, when)'),
+          })
+          .strict(),
+        output: z.object({
+          members: z.array(
+            z.object({
+              memberId: z.string(),
+              level: MEMBER_PROFILE.shape.level,
+              progress: z
+                .object({
+                  rule: z.string(),
+                  unit: nullableString.describe(
+                    "points, money (the organization's currency from get_membership, smallest unit) or purchases",
+                  ),
+                  counted: z.number().describe('What counts so far, in unit'),
+                  countedSince: nullableString.describe('Only activity from this moment counts; null for all of it'),
+                  nextLevel: z
+                    .object({ name: z.string(), target: z.number(), remaining: z.number(), extraPoints: z.number() })
+                    .nullable()
+                    .describe('The next level up and how much is still needed; null at the highest level'),
+                  mayMoveDownAt: nullableString,
+                })
+                .nullable()
+                .describe('null unless OctaP runs the levels by a rule that counts something'),
+              history: z
+                .array(
+                  z.object({
+                    from: nullableString,
+                    to: nullableString,
+                    cause: z.string(),
+                    by: z.string(),
+                    reason: nullableString,
+                    counted: nullableNumber,
+                    at: z.string(),
+                  }),
+                )
+                .nullable(),
+              error: nullableString.describe('Set when this member could not be read, e.g. not found'),
+            }),
+          ),
+        }),
+        run: async (args, signal) => {
+          const withHistory = args.includeHistory === true && args.memberIds.length === 1 && getHistory !== null;
+          const members = await Promise.all(
+            args.memberIds.map(async (memberId) => {
+              try {
+                const [read, history] = await Promise.all([
+                  consoleMemberLevel(memberId, { signal }),
+                  withHistory ? getHistory!(memberId, 10, { signal }) : Promise.resolve(null),
+                ]);
+                const progress = read.progress;
+                return {
+                  memberId,
+                  level: levelOf(read.level),
+                  progress: progress
+                    ? {
+                        rule: progress.rule,
+                        unit: unitOf(progress.rule),
+                        counted: progress.total,
+                        countedSince: orNull(progress.countedSince),
+                        nextLevel: progress.next
+                          ? {
+                              name: progress.next.name,
+                              target: progress.next.target,
+                              remaining: progress.next.remaining,
+                              extraPoints: progress.next.multiplierBps / 10_000,
+                            }
+                          : null,
+                        mayMoveDownAt: orNull(progress.nextDownCheckAt),
+                      }
+                    : null,
+                  history: history
+                    ? history.items.map((change) => ({
+                        from: change.from?.name ?? null,
+                        to: change.to?.name ?? null,
+                        cause: change.cause,
+                        by: ACTOR[change.actorType] ?? change.actorType,
+                        reason: orNull(change.reason),
+                        counted: change.rule ? change.rule.total : null,
+                        at: change.createdAt,
+                      }))
+                    : null,
+                  error: null,
+                };
+              } catch (error) {
+                // One member that can't be read doesn't hide the others.
+                if (!isOctaApiError(error) || error.statusCode !== 404) throw error;
+                return {
+                  memberId,
+                  level: null,
+                  progress: null,
+                  history: null,
+                  error: 'Not found in this organization',
+                };
+              }
+            }),
+          );
+          // Closest to their next level first, so "who is closest" is the top of the list rather than a sort the
+          // model does itself; members with no next level (or not found) keep their order at the end.
+          const remaining = (member: (typeof members)[number]) => member.progress?.nextLevel?.remaining ?? Infinity;
+          const sorted = members
+            .map((member, index) => ({ member, index }))
+            .sort((a, b) => remaining(a.member) - remaining(b.member) || a.index - b.index)
+            .map(({ member }) => member);
+          return { members: sorted };
         },
       },
       projection,
