@@ -141,6 +141,29 @@ describe('a voucher plan, checked before anything is created (OCT-420)', () => {
     expect(await ctx.db.select().from(schema.vouchers)).toHaveLength(before.length);
   });
 
+  it('counts the uses of the vouchers claimed in the window only, so the estimate stays under the cap', async () => {
+    // A big run four months ago, used in the last days: 30 uses that belong to no claim in the window.
+    const [old] = await ctx.db
+      .insert(schema.vouchers)
+      .values({ organizationId: orgId, code: 'SPRING', title: 'Spring sale' })
+      .returning();
+    const [member] = await ctx.db.select().from(schema.organizationEndUsers).limit(1);
+    await ctx.db.insert(schema.voucherOwnerships).values(
+      Array.from({ length: 30 }, () => ({
+        voucherId: old.id,
+        organizationEndUserId: member.id,
+        serialCode: randomUUID(),
+        claimedAt: daysAgo(120),
+        status: 'REDEEMED' as const,
+        redeemedAt: daysAgo(5),
+      })),
+    );
+    const answer = (await preview('owner', PLAN).expect(201)).body;
+    expect(answer.history).toMatchObject({ claimed: 12, redeemed: 6, redeemRate: 0.5 });
+    expect(answer.history.note).toMatch(/claimed in the window/);
+    expect(Number(answer.estimate.costIfAllClaimed)).toBeLessThanOrEqual(Number(answer.cost.maxCost));
+  });
+
   it('counts each group, and who in it can already pay the points', async () => {
     const audience = async (segment: string) =>
       (await preview('owner', { ...PLAN, audience: segment }).expect(201)).body.audience;
@@ -213,6 +236,8 @@ describe('a voucher plan, checked before anything is created (OCT-420)', () => {
     await preview('owner', { ...PLAN, extra: true }).expect(400);
     await preview('owner', { audience: 'all' }).expect(400);
     await preview('stranger', PLAN).expect(403);
+    // Access comes first: someone outside the organization learns nothing about the body.
+    await preview('stranger', { ...PLAN, audience: 'vip' }).expect(403);
   });
 
   it("is open to the dashboard assistant's read-only MCP token, and changes nothing", async () => {

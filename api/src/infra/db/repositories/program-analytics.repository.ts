@@ -482,6 +482,35 @@ export class ProgramAnalyticsRepository {
     });
   }
 
+  /**
+   * Vouchers claimed in `[from, to)` and how many of those same vouchers have been used, whenever.
+   * Unlike `voucherTotals`, which counts uses by when they happened, both figures are one cohort, so
+   * `redeemed` can never exceed `claimed`.
+   */
+  async claimedCohort(
+    tx: DrizzleDb,
+    organizationId: string,
+    range: AnalyticsRange,
+  ): Promise<{ claimed: number; redeemed: number }> {
+    return scoped(tx, organizationId, async (db) => {
+      const [row] = await db
+        .select({
+          claimed: sql<number>`count(*)::int`,
+          redeemed: sql<number>`(count(*) filter (where ${voucherOwnerships.status} = 'REDEEMED'))::int`,
+        })
+        .from(voucherOwnerships)
+        .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+        .where(
+          and(
+            eq(vouchers.organizationId, organizationId),
+            gte(voucherOwnerships.claimedAt, range.from),
+            lt(voucherOwnerships.claimedAt, range.to),
+          ),
+        );
+      return { claimed: row?.claimed ?? 0, redeemed: row?.redeemed ?? 0 };
+    });
+  }
+
   /** The organization's currency and whether a Business Developer's voucher waits for an Owner. */
   async voucherPlanSettings(
     tx: DrizzleDb,

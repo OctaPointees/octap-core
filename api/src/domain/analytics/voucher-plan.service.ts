@@ -22,6 +22,9 @@ import { ACTIVE_DAYS, DORMANT_DAYS, ProgramAnalyticsService } from './program-an
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How far back the redemption rate looks. */
 export const PLAN_HISTORY_DAYS = 90;
+/** What `history` counts, said with every preview. */
+export const HISTORY_NOTE =
+  'Vouchers claimed in the window and how many of those were used. Recent claims may not be used yet, so the rate reads a little low.';
 /** Fewer claims than this in the window give no rate: too little to estimate from. */
 export const PLAN_MIN_CLAIMS = 10;
 const AUDIENCES: readonly VoucherPlanAudience[] = ['all', 'active', 'lapsing', 'dormant', 'never_transacted'];
@@ -53,6 +56,10 @@ export class VoucherPlanService {
   ) {}
 
   async preview(userId: string, organizationId: string, body: unknown, now = new Date()): Promise<VoucherPlanPreview> {
+    // Access first, as on every console route: someone outside the organization learns nothing about the body.
+    const settings = await this.analytics.withMemberAccess(userId, organizationId, (tx) =>
+      this.repository.voucherPlanSettings(tx, organizationId),
+    );
     const { voucher, audience, budget } = parseRequest(body);
     const errors: VoucherPlanIssue[] = [];
     const warnings: VoucherPlanIssue[] = [];
@@ -80,11 +87,10 @@ export class VoucherPlanService {
     const activeSince = new Date(now.getTime() - ACTIVE_DAYS * DAY_MS);
     const dormantBefore = new Date(now.getTime() - DORMANT_DAYS * DAY_MS);
     const historyFrom = new Date(now.getTime() - PLAN_HISTORY_DAYS * DAY_MS);
-    const { settings, counts, totals, existing, campaign } = await this.analytics.withMemberAccess(
+    const { counts, totals, existing, campaign } = await this.analytics.withMemberAccess(
       userId,
       organizationId,
       async (tx) => ({
-        settings: await this.repository.voucherPlanSettings(tx, organizationId),
         counts: await this.repository.audienceCounts(
           tx,
           organizationId,
@@ -92,7 +98,7 @@ export class VoucherPlanService {
           dormantBefore,
           voucher.pointsCost,
         ),
-        totals: await this.repository.voucherTotals(tx, organizationId, { from: historyFrom, to: now }),
+        totals: await this.repository.claimedCohort(tx, organizationId, { from: historyFrom, to: now }),
         existing: voucher.code ? await this.rewards.findVoucherByCode(organizationId, voucher.code, tx) : undefined,
         campaign: voucher.campaignId ? await this.campaigns.find(organizationId, voucher.campaignId, tx) : undefined,
       }),
@@ -181,6 +187,7 @@ export class VoucherPlanService {
         redeemed: totals.redeemed,
         redeemRate,
         minClaims: PLAN_MIN_CLAIMS,
+        note: HISTORY_NOTE,
       },
       estimate: { usesIfAllClaimed, costIfAllClaimed },
     };

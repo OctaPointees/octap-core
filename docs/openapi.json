@@ -15093,7 +15093,7 @@
             ]
           },
           "history": {
-            "description": "The organization's own vouchers over the last `days` days.",
+            "description": "The organization's own vouchers claimed in the last `days` days, and how many of those were used.",
             "type": "object",
             "properties": {
               "days": {
@@ -15103,6 +15103,7 @@
                 "type": "number"
               },
               "redeemed": {
+                "description": "Of the vouchers claimed in the window, how many were used: never more than `claimed`.",
                 "type": "number"
               },
               "redeemRate": {
@@ -15114,12 +15115,17 @@
               },
               "minClaims": {
                 "type": "number"
+              },
+              "note": {
+                "description": "What these figures count, and that recent claims make the rate read a little low.",
+                "type": "string"
               }
             },
             "required": [
               "claimed",
               "days",
               "minClaims",
+              "note",
               "redeemRate",
               "redeemed"
             ]

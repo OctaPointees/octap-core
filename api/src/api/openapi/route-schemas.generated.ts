@@ -669,7 +669,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "history": {
-        "description": "The organization's own vouchers over the last `days` days.",
+        "description": "The organization's own vouchers claimed in the last `days` days, and how many of those were used.",
         "type": "object",
         "properties": {
           "days": {
@@ -679,6 +679,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "type": "number"
           },
           "redeemed": {
+            "description": "Of the vouchers claimed in the window, how many were used: never more than `claimed`.",
             "type": "number"
           },
           "redeemRate": {
@@ -690,12 +691,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           },
           "minClaims": {
             "type": "number"
+          },
+          "note": {
+            "description": "What these figures count, and that recent claims make the rate read a little low.",
+            "type": "string"
           }
         },
         "required": [
           "claimed",
           "days",
           "minClaims",
+          "note",
           "redeemRate",
           "redeemed"
         ]

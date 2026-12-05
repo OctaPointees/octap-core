@@ -83,14 +83,17 @@ export interface VoucherPlanPreview {
     activeDays: number;
     dormantDays: number;
   };
-  /** The organization's own vouchers over the last `days` days. */
+  /** The organization's own vouchers claimed in the last `days` days, and how many of those were used. */
   history: {
     days: number;
     claimed: number;
+    /** Of the vouchers claimed in the window, how many were used: never more than `claimed`. */
     redeemed: number;
     /** `redeemed / claimed`, or `null` with fewer than `minClaims` claims to go on. */
     redeemRate: number | null;
     minClaims: number;
+    /** What these figures count, and that recent claims make the rate read a little low. */
+    note: string;
   };
   /** Estimates from `history`, never promises. `null` when there is nothing to base them on. */
   estimate: {

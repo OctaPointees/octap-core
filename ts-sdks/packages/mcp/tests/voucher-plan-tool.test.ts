@@ -12,7 +12,14 @@ const PREVIEW: VoucherPlanView = {
   warnings: [],
   cost: { currency: 'VND', maxCost: '15000000', budget: '10000000', fitsBudget: false, maxSupplyForBudget: 200 },
   audience: { segment: 'lapsing', members: 120, canAffordPointsCost: 45, activeDays: 30, dormantDays: 90 },
-  history: { days: 90, claimed: 80, redeemed: 52, redeemRate: 0.65, minClaims: 10 },
+  history: {
+    days: 90,
+    claimed: 80,
+    redeemed: 52,
+    redeemRate: 0.65,
+    minClaims: 10,
+    note: 'Vouchers claimed in the window',
+  },
   estimate: { usesIfAllClaimed: 195, costIfAllClaimed: '9750000' },
 };
 

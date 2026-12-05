@@ -315,7 +315,14 @@ export interface VoucherPlanView {
     activeDays: number;
     dormantDays: number;
   };
-  history: { days: number; claimed: number; redeemed: number; redeemRate: number | null; minClaims: number };
+  history: {
+    days: number;
+    claimed: number;
+    redeemed: number;
+    redeemRate: number | null;
+    minClaims: number;
+    note: string;
+  };
   estimate: { usesIfAllClaimed: number | null; costIfAllClaimed: string | null };
 }
 
@@ -1007,6 +1014,7 @@ export function registerInsightTools<Name extends string>(
             redeemed: z.number(),
             redeemRate: z.number().nullable(),
             minClaims: z.number(),
+            note: z.string(),
           }),
           estimate: z.object({ usesIfAllClaimed: z.number().nullable(), costIfAllClaimed: z.string().nullable() }),
         }),
