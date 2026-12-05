@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
-Needs `@octap/contracts` 0.3.5 or later.
+Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.3.5 or later.
 
 ### Added
 

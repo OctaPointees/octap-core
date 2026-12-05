@@ -42,6 +42,8 @@ Lệnh earn đang trên đường lên chain. Hãy chờ `credits.earn.confirmed
 | `estimatedPoints` | `number` | Số ước tính, không phải số được cộng |
 | `newBalance` | `number` | Số dư đã xác nhận, chưa gồm lệnh earn này |
 | `campaignId` | `string` | Chỉ có khi một campaign đã nhân điểm cho lệnh earn |
+| `multiplierBps` | `number` | Tổng hệ số nhân, theo basis point: `10000` (1x) khi không có. Phần thêm của campaign và của hạng thành viên được cộng lại, tối đa 10x |
+| `level` | `{ id, name, multiplierBps }` | Chỉ có khi hạng thành viên đã cho thêm điểm |
 
 ## credits.earn.confirmed
 
@@ -168,7 +170,7 @@ License của tổ chức bạn vừa tới một mốc sắp hết hạn. Hãy 
 | `GRACE` | Đã qua `endsAt` | Mọi thứ, thêm 7 ngày |
 | `EXPIRED` | Đã qua `graceEndsAt` | Mọi thứ trừ giao dịch mới: earn, đổi điểm tại POS và nhận voucher trả phí trả 402 `LICENSE_EXPIRED`. Xác nhận giao dịch, hoàn điểm, số dư và voucher khách đang có vẫn chạy |
 
-Mỗi mốc gửi một lần. License đã được gia hạn thì không gửi gì thêm. Nếu nhiều mốc trôi qua mà không ai kiểm tra, chỉ mốc hiện tại được gửi. Gia hạn được tính tiếp từ `endsAt`, nên gia hạn sớm không mất ngày nào.
+Mỗi mốc gửi một lần. License đã được gia hạn thì không gửi gì thêm, trừ khi license kế tiếp thiếu một số tính năng của nó: khi đó các mốc nhắc 30, 7 và 1 ngày vẫn được gửi, kèm `featuresLost`, nhưng không bao giờ có `GRACE` hay `EXPIRED`, vì license kế tiếp bắt đầu đúng hạn. Nếu nhiều mốc trôi qua mà không ai kiểm tra, chỉ mốc hiện tại được gửi. Gia hạn được tính tiếp từ `endsAt`, nên gia hạn sớm không mất ngày nào.
 
 | Field | Kiểu | Mô tả |
 | --- | --- | --- |
@@ -179,6 +181,8 @@ Mỗi mốc gửi một lần. License đã được gia hạn thì không gửi
 | `endsAt` | `string` | |
 | `graceEndsAt` | `string` | Lúc giao dịch mới bị dừng |
 | `daysLeft` | `number` | Số ngày tròn tới `endsAt`, bằng 0 khi đã qua |
+| `featuresLost` | `string[]` | Các tính năng của license này mà license kế tiếp không có: chúng dừng khi license kế tiếp bắt đầu. `[]` khi chưa có license kế tiếp |
+| `nextPlanName` | `string | null` | Gói của license kế tiếp, hoặc `null` khi chưa có |
 
 ## Thay đổi chương trình và ngân sách
 

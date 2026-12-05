@@ -42,6 +42,8 @@ An earn is on its way to the chain. Wait for `credits.earn.confirmed` before tre
 | `estimatedPoints` | `number` | An estimate, not the credited amount |
 | `newBalance` | `number` | Confirmed balance, which doesn't include this earn yet |
 | `campaignId` | `string` | Only when a campaign boosted the earn |
+| `multiplierBps` | `number` | The whole boost, in basis points: `10000` (1x) for none. A campaign's and the member's level's extras add up, capped at 10x |
+| `level` | `{ id, name, multiplierBps }` | Only when the member's level gave extra points |
 
 ## credits.earn.confirmed
 
@@ -167,7 +169,7 @@ Your organization's license reached a step of its end. Renew it before `graceEnd
 | `GRACE` | `endsAt` has passed | Everything, for 7 more days |
 | `EXPIRED` | `graceEndsAt` has passed | Everything except new transactions: earns, POS redemptions and paid voucher claims answer 402 `LICENSE_EXPIRED`. Confirmations, reversals, balances and vouchers customers already hold keep working |
 
-Each step is sent once. A license that was already renewed sends nothing more. If several steps passed while nothing was checked, only the current one is sent. Renewing extends from `endsAt`, so renewing early loses no day.
+Each step is sent once. A license that was already renewed sends nothing more, unless the next license lacks some of its features: then the 30, 7 and 1 days reminders still come, with `featuresLost`, but never `GRACE` or `EXPIRED`, since the next license starts on time. If several steps passed while nothing was checked, only the current one is sent. Renewing extends from `endsAt`, so renewing early loses no day.
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -178,6 +180,8 @@ Each step is sent once. A license that was already renewed sends nothing more. I
 | `endsAt` | `string` | |
 | `graceEndsAt` | `string` | When new transactions stop |
 | `daysLeft` | `number` | Whole days until `endsAt`, 0 once it has passed |
+| `featuresLost` | `string[]` | The features of this license that the next one lacks: they stop when it starts. `[]` without a next license |
+| `nextPlanName` | `string | null` | The plan of the license that follows this one, or `null` when none does yet |
 
 ## Program and budget changes
 

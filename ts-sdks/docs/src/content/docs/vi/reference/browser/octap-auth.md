@@ -55,6 +55,8 @@ auth.signIn(options?: { signal?: AbortSignal }): Promise<OctapUser>
 
 Origin của trang phải nằm trong sign-in origins của tổ chức, được đặt trong console. OctaP từ chối gửi kết quả đăng nhập cho trang khác, và khi đó `signIn` lỗi `api-error` với status 403. Nếu website gửi `Cross-Origin-Opener-Policy: same-origin`, hãy dùng `same-origin-allow-popups`, nếu không cửa sổ đăng nhập không báo kết quả về được.
 
+Khách hàng mới, chưa có số điện thoại và chưa là thành viên ở doanh nghiệp nào, còn phải xác minh số điện thoại trong cửa sổ đó, bằng mã gửi qua SMS, trước khi `signIn` trả về. Cửa sổ có tổng cộng 10 phút.
+
 ## renderSignInButton
 
 Hiển thị một nút gọi `signIn()`. Nút không hiển thị khi khách đang đăng nhập, và xuất hiện lại khi họ đăng xuất hoặc phiên hết hạn.
@@ -107,6 +109,26 @@ Trả về chữ ký zkLogin trên transaction bytes dạng base64, và không g
 ```ts
 auth.signTransaction(transactionBytes: string): Promise<string>
 ```
+
+## sendPhoneCode
+
+Gửi mã qua SMS tới số mà khách hàng đang đăng nhập muốn thêm, hoặc muốn đổi sang. `consent` phải là `true`: khách đã đồng ý, trên trang của bạn, chia sẻ số này với bạn.
+
+```ts
+auth.sendPhoneCode(input: { phoneNumber: string; consent: boolean }, options?: RequestOptions): Promise<SentPhoneCode>
+```
+
+Hiện chỉ nhận số di động Việt Nam, ví dụ `0912 345 678`. Trả về `phoneNumber` theo dạng OctaP lưu (`+84…`), `expiresAt` và `resendAfter`. Lỗi `api-error` với status 409 khi số đã thuộc khách khác, và 429 khi chưa được gửi mã mới.
+
+## confirmPhone
+
+Xác nhận số bằng mã mà `sendPhoneCode` đã gửi. Số mới thay cho số cũ của khách.
+
+```ts
+auth.confirmPhone(input: { phoneNumber: string; code: string }, options?: RequestOptions): Promise<CustomerPhone>
+```
+
+Trả về `phoneNumber` và `phoneVerifiedAt`. Lỗi `api-error` với status 400 khi mã sai hoặc đã hết hạn.
 
 ## signOut
 

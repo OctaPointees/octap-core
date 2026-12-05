@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+No change needed on your page: the new methods are additions. Needs a Core with OCT-280.
+
+### Added
+
+- Phone number (OCT-280): `sendPhoneCode({ phoneNumber, consent })` texts a code to a number the
+  signed-in customer wants to add or change to, and `confirmPhone({ phoneNumber, code })` confirms it.
+  The new number replaces the old one. Vietnamese mobile numbers only for now, kept as `+84…`. A number
+  another customer has fails with status 409, a wrong or expired code with 400, and another code asked
+  for too soon with 429. `SentPhoneCode` and `CustomerPhone` are exported.
+
+### Changed
+
+- A new customer now verifies a phone number on OctaP's sign-in page, with a code by SMS, before
+  `signIn()` resolves. Nothing to change on your page: the popup still has 10 minutes. Customers who
+  already have a number, or a membership at any business, aren't asked.
+
 ## 0.2.1
 
 Additive only: types for a use of several vouchers; nothing that worked before changes.
