@@ -52,13 +52,14 @@ describe('CreditsController', () => {
       stub<LedgerEvidenceService>(),
     );
   }
-  const body = { organizationEndUserId: 'user-1', pointsAmount: 10, idempotencyKey: 'k', ...POS_BENEFIT };
+  const MEMBER = '11111111-1111-4111-8111-111111111111';
+  const body = { organizationEndUserId: MEMBER, pointsAmount: 10, idempotencyKey: 'k', ...POS_BENEFIT };
 
   it('earn and reserve validate their separate amount contracts', async () => {
     const executeEarn = ok({ transactionId: 'e' });
     const reserve = ok({ transactionId: 'p' });
     const c = controller({ earn: { executeEarn }, pos: { reserve } });
-    const earnBody = { organizationEndUserId: 'user-1', purchaseAmount: 100000, idempotencyKey: 'k' };
+    const earnBody = { organizationEndUserId: MEMBER, purchaseAmount: 100000, idempotencyKey: 'k' };
     expect(await c.earn(tenant, earnBody)).toEqual({ transactionId: 'e' });
     expect(executeEarn).toHaveBeenCalledWith('org-1', earnBody);
     expect(await c.reservePosRedemption(tenant, body)).toEqual({ transactionId: 'p' });
@@ -71,6 +72,9 @@ describe('CreditsController', () => {
         /are required/,
       );
     }
+    // A member id that isn't a UUID is the caller's mistake, never a database error (OCT-425).
+    await bad(c.earn(tenant, { ...earnBody, organizationEndUserId: 'user-1' }), /organizationEndUserId must be a UUID/);
+    await bad(c.reservePosRedemption(tenant, { ...body, organizationEndUserId: 'user-1' }), /must be a UUID/);
   });
 
   it('finalize needs a digest and signature and is not tenant-scoped', async () => {
