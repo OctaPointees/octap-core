@@ -11,6 +11,7 @@ import {
   BadRequestException,
   UseGuards,
 } from '@nestjs/common';
+import { LedgerEvidenceService } from '#domain/credits/ledger-evidence.service.js';
 import { RefundPolicyService } from '#domain/rewards/refund-policy.service.js';
 import { RewardsService } from '#domain/rewards/rewards.service.js';
 import { VoucherUseService } from '#domain/rewards/voucher-use.service.js';
@@ -33,6 +34,8 @@ import type {
   RedeemVoucherResponse,
   VoucherOwnershipDto,
   PrepareVoucherUseResponse,
+  VoucherTermsEvidence,
+  VoucherOwnershipEvidence,
 } from '@octap/contracts';
 
 @Controller('v1/rewards')
@@ -41,6 +44,7 @@ export class RewardsController {
     private readonly rewardsService: RewardsService,
     private readonly voucherUseService: VoucherUseService,
     private readonly refundPolicy: RefundPolicyService,
+    private readonly evidence: LedgerEvidenceService,
   ) {}
 
   /** Read-only with an API key; the Owner publishes from the console (`ConsoleRefundPolicyController`). */
@@ -79,6 +83,16 @@ export class RewardsController {
   @Scopes('read')
   async getVoucher(@Tenant() tenant: TenantContext, @Param('id', new ParseUUIDPipe()) id: string): Promise<VoucherDto> {
     return this.rewardsService.getVoucher(tenant.organizationId, id);
+  }
+
+  /** The ledger behind a voucher's terms: the publish that froze them, and the Sui object holding them. */
+  @Get('vouchers/:id/ledger')
+  @Scopes('read')
+  async getVoucherTermsLedger(
+    @Tenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<VoucherTermsEvidence> {
+    return this.evidence.voucherTerms(tenant.organizationId, id);
   }
 
   @Patch('vouchers/:id')
@@ -164,5 +178,16 @@ export class RewardsController {
     @Param('memberId', new ParseUUIDPipe()) memberId: string,
   ): Promise<VoucherOwnershipDto[]> {
     return this.rewardsService.listMemberVouchers(tenant.organizationId, memberId);
+  }
+
+  /** The ledger behind one member's voucher: how it was issued, its latest use, and any refund. */
+  @Get('members/:memberId/vouchers/:voucherOwnershipId/ledger')
+  @Scopes('read')
+  async getVoucherOwnershipLedger(
+    @Tenant() tenant: TenantContext,
+    @Param('memberId', new ParseUUIDPipe()) memberId: string,
+    @Param('voucherOwnershipId', new ParseUUIDPipe()) voucherOwnershipId: string,
+  ): Promise<VoucherOwnershipEvidence> {
+    return this.evidence.voucherOwnership(tenant.organizationId, memberId, voucherOwnershipId);
   }
 }

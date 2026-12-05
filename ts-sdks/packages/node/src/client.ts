@@ -42,6 +42,8 @@ import type {
   MembershipProgressDto,
   MembershipSettingsDto,
   SetMembershipLevelInput,
+  VoucherTermsEvidence,
+  VoucherOwnershipEvidence,
 } from '@octap/contracts';
 import type { Transport } from './transports/transport.js';
 import { OctaApiError, OctaSdkError, OctaNetworkError, OctaRequestAbortedError } from './errors/index.js';
@@ -324,6 +326,41 @@ export class OctaPointClient {
   async getBalanceReconciliation(memberId: string, options?: RequestOptions): Promise<BalanceReconciliation> {
     return this.request<BalanceReconciliation>(
       `/v1/credits/members/${encodeURIComponent(memberId)}/reconciliation`,
+      'GET',
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * The public record behind a voucher's terms: `published` is the Sui transaction that froze them
+   * when the voucher went live (`status` `PENDING`, `CONFIRMED` or `FAILED`, with its `digest` and
+   * `confirmedAt`), and `termsObjectId` the Sui object that holds them. `published` is `null` for a
+   * voucher that never went live. Link `digest` or `termsObjectId` to a Sui explorer to show a
+   * customer the terms nobody can change.
+   */
+  async getVoucherTermsLedger(voucherId: string, options?: RequestOptions): Promise<VoucherTermsEvidence> {
+    return this.request<VoucherTermsEvidence>(
+      `/v1/rewards/vouchers/${encodeURIComponent(voucherId)}/ledger`,
+      'GET',
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * The public record behind one member's voucher: `issued` (the paid claim or the free grant),
+   * `used` (its latest use) and `refunded` (the refund of a paid claim), each `null` until it
+   * happens, plus the member's `creditAccountId` and the voucher's `termsObjectId` on Sui. A record
+   * is `CONFIRMED` only once Sui accepted it, so a customer can check every step themselves.
+   */
+  async getVoucherOwnershipLedger(
+    memberId: string,
+    voucherOwnershipId: string,
+    options?: RequestOptions,
+  ): Promise<VoucherOwnershipEvidence> {
+    return this.request<VoucherOwnershipEvidence>(
+      `/v1/rewards/members/${encodeURIComponent(memberId)}/vouchers/${encodeURIComponent(voucherOwnershipId)}/ledger`,
       'GET',
       undefined,
       options,

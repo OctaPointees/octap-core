@@ -364,7 +364,7 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
       await console_('stranger', `/transactions/${reversal.id}`).expect(403);
     });
 
-    it("shows a voucher's terms with the publish that froze them, to members only", async () => {
+    it("shows a voucher's terms with the publish that froze them, to members and the organization's API keys", async () => {
       const live = await voucher();
       await ctx.db
         .update(schema.vouchers)
@@ -384,6 +384,12 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
       const other = await voucher((await seedOrganization(ctx.db)).id);
       await console_('owner', `/vouchers/${other.id}/ledger`).expect(404);
       await console_('stranger', `/vouchers/${live.id}/ledger`).expect(403);
+
+      // A merchant's own app reads the same evidence with an API key, and only for its own vouchers.
+      const viaKey = (await ctx.http().get(`/v1/rewards/vouchers/${live.id}/ledger`).set(key).expect(200)).body;
+      expect(viaKey).toEqual((await console_('owner', `/vouchers/${live.id}/ledger`).expect(200)).body);
+      await ctx.http().get(`/v1/rewards/vouchers/${other.id}/ledger`).set(key).expect(404);
+      await ctx.http().get(`/v1/rewards/vouchers/${live.id}/ledger`).expect(401);
     });
 
     it("shows a member's paid voucher by its redemption, and its refund once the mirror lands", async () => {
@@ -442,6 +448,11 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
       // Not Bob's voucher.
       await console_('owner', `/members/${bob}/vouchers/${owned.id}/ledger`).expect(404);
       await console_('stranger', path).expect(403);
+
+      // The same evidence with the organization's API key.
+      const viaKey = (await ctx.http().get(`/v1/rewards${path}`).set(key).expect(200)).body;
+      expect(viaKey).toEqual((await console_('owner', path).expect(200)).body);
+      await ctx.http().get(`/v1/rewards/members/${bob}/vouchers/${owned.id}/ledger`).set(key).expect(404);
     });
 
     it("shows a member's free voucher by its grant, and its latest use", async () => {
