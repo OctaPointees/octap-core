@@ -46,6 +46,14 @@ The console still shows them: a member opened from an answer loads from Core dir
 Each turn costs tokens; the rate limit, the tool-call cap and `max_tokens` keep one user from
 running up the bill.
 
+## Planning a voucher
+
+Asked for a promotion ("lapsed members back in December, 10 million VND"), the prompt has the model
+draft a voucher and check it with `preview_voucher_plan` (`POST .../analytics/voucher-plan`, read-only)
+before showing it: Core lists every rule the draft breaks and the most it can cost against the budget,
+and estimates its use from the organization's history. The answer keeps the cap apart from the
+estimates, and the user creates the voucher in the console: the assistant cannot.
+
 ## Local development
 
 The MCP server must be reachable from the internet, because the provider's servers call it: run
