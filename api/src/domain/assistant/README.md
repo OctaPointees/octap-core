@@ -82,7 +82,11 @@ The chat shows it as a card:
 - **A check on the answer**: a model can say "press Confirm" without having prepared anything, which
   leaves the user with no card. When an answer invites a Confirm (`asksToConfirm`) and the turn streamed
   no `confirmation`, Core tells the model so once (`UNPREPARED_NUDGE`) and lets it prepare the change, or
-  correct itself, in the same turn; the turn log counts these (`unpreparedClaims`).
+  correct itself, in the same turn; the turn log counts these (`unpreparedClaims`). It doesn't when the
+  user still has a change waiting from an earlier message (`McpConfirmationService.hasPending`, or when
+  that can't be read), so a card is never prepared twice; nor when a tool prepared a change whose card
+  Core couldn't read back: that is logged, and the answer ends with `UNSHOWN_NOTE`. The second attempt
+  gets what is left of the turn's 12 tool calls and what the first one read.
 - `GET` on the same path shows a pending change; both are for the user's Google sign-in only. After 5
   minutes the change is gone (404, and Confirm answers 409): the user asks again.
 

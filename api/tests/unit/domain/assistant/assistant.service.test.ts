@@ -5,6 +5,7 @@ import type { AssistantStreamEvent, ConsoleIdentity } from '@octap/contracts';
 import {
   AssistantService,
   UNPREPARED_NUDGE,
+  UNSHOWN_NOTE,
   asksToConfirm,
   MAX_CONVERSATION_CHARS,
   MAX_HISTORY_TURNS,
@@ -61,10 +62,13 @@ function setup(
   };
   const confirmations = {
     get: vi.fn(async (binding: { userId: string; organizationId: string; clientId: string }, id: string) => {
+      if (id === 'conf-lost') throw new Error('Redis is not answering');
       if (id !== 'conf-1' || binding.clientId !== 'octap-dashboard-assistant' || binding.organizationId !== ORG)
-        throw new Error('no pending change');
+        throw new NotFoundException('No pending change with this id.');
       return PREPARED;
     }),
+    /** Whether a card from an earlier message is still waiting: none unless a test says so. */
+    hasPending: vi.fn(async () => false),
   };
   const service = new AssistantService(
     redis as unknown as Redis,
@@ -406,11 +410,17 @@ describe('AssistantService (OCT-308)', () => {
       'Bấm Confirm trên thẻ để tạo voucher này.',
       'Please press **Confirm** to create it.',
       'Bạn hãy nhấn nút "Confirm" nhé.',
+      'Press the Confirm button on the card.',
+      'Click the **Confirm** button.',
+      'Bấm vào Confirm để tạo.',
+      'When you press Confirm, the voucher is created.',
     ])
       expect(asksToConfirm(text)).toBe(true);
     for (const text of [
       'Bạn đã bấm Confirm, voucher đang chờ lên chain.',
       'You pressed Confirm a minute ago.',
+      'Did you press Confirm?',
+      'After you clicked Confirm it was created.',
       'Nothing to confirm here.',
     ])
       expect(asksToConfirm(text)).toBe(false);
@@ -481,5 +491,91 @@ describe('AssistantService (OCT-308)', () => {
         { type: 'end', reason: 'complete', usage },
       ]),
     ).toBe(1);
+  });
+
+  it("doesn't prepare again a change whose card is from an earlier message (OCT-422)", async () => {
+    const { service, runs, confirmations } = setup([
+      { type: 'text', text: 'Bấm Confirm trên thẻ NOEL-TEST ở trên.' },
+      { type: 'end', reason: 'complete', usage },
+    ]);
+    confirmations.hasPending.mockResolvedValueOnce(true);
+    const events = await collect(
+      service.stream(await service.prepare(identity(), ORG, { message: 'Giờ làm gì?' }), new AbortController().signal),
+    );
+    expect(runs).toHaveLength(1);
+    expect(confirmations.hasPending).toHaveBeenCalledWith({
+      userId: expect.any(String),
+      organizationId: ORG,
+      clientId: 'octap-dashboard-assistant',
+    });
+    expect(events.at(-1)).toEqual({ type: 'done', reason: 'complete' });
+    // Unsure whether one is waiting: no second attempt either.
+    confirmations.hasPending.mockRejectedValueOnce(new Error('Redis is not answering'));
+    await collect(
+      service.stream(await service.prepare(identity(), ORG, { message: 'Giờ làm gì?' }), new AbortController().signal),
+    );
+    expect(runs).toHaveLength(2);
+  });
+
+  it("says so when a change was prepared but its card can't be read, and doesn't prepare it again (OCT-422)", async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service, runs } = setup([
+      { type: 'tool_output', id: 'w1', name: 'create_voucher', input: '{}', output: '{"confirmationId":"conf-lost"}' },
+      { type: 'text', text: 'Bấm Confirm trên thẻ.' },
+      { type: 'end', reason: 'complete', usage },
+    ]);
+    const events = await collect(
+      service.stream(await service.prepare(identity(), ORG, { message: 'Tạo voucher' }), new AbortController().signal),
+    );
+    expect(runs).toHaveLength(1);
+    expect(events.some((event) => event.type === 'confirmation')).toBe(false);
+    expect(events.filter((event) => event.type === 'text').at(-1)).toEqual({
+      type: 'text',
+      text: `\n\n${UNSHOWN_NOTE}`,
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('a prepared change has no card: Redis is not answering'));
+  });
+
+  it('gives the second attempt what is left of the tool budget and what the first one read (OCT-422)', async () => {
+    const reads = (count: number): AssistantRunEvent[] =>
+      Array.from({ length: count }, (_, index) => [
+        { type: 'tool_call' as const, id: `r${index}`, name: 'list_vouchers' },
+        {
+          type: 'tool_output' as const,
+          id: `r${index}`,
+          name: 'list_vouchers',
+          input: '{}',
+          output: `{"read":${index}}`,
+        },
+        { type: 'tool_result' as const, toolUseId: `r${index}`, isError: false },
+      ]).flat();
+    const claim: AssistantRunEvent[] = [
+      { type: 'text', text: 'Bấm Confirm trên thẻ.' },
+      { type: 'end', reason: 'complete', usage },
+    ];
+    const { service, runs } = setup([...reads(3), ...claim], [claim]);
+    await collect(
+      service.stream(await service.prepare(identity(), ORG, { message: 'Tạo voucher' }), new AbortController().signal),
+    );
+    expect(runs.map((run) => run.maxToolCalls)).toEqual([MAX_TOOL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN - 3]);
+    expect(runs[1].earlierResults).toContain('{\\"read\\":2}');
+
+    // The first attempt used the whole budget: no second one.
+    const spent = setup([...reads(MAX_TOOL_CALLS_PER_TURN), ...claim], [claim]);
+    await collect(
+      spent.service.stream(
+        await spent.service.prepare(identity(), ORG, { message: 'Tạo voucher' }),
+        new AbortController().signal,
+      ),
+    );
+    expect(spent.runs).toHaveLength(1);
+  });
+
+  it('sends done only when a model call ended, never with a made-up reason (OCT-422)', async () => {
+    const { service } = setup([{ type: 'text', text: 'Half an answer' }]);
+    const events = await collect(
+      service.stream(await service.prepare(identity(), ORG, { message: 'Hi' }), new AbortController().signal),
+    );
+    expect(events.some((event) => event.type === 'done')).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -142,6 +143,7 @@ export class AssistantService {
     let outcome = 'aborted';
     let usage: AssistantUsage | undefined;
     let unpreparedClaims = 0;
+    let stop: AssistantStopReason | undefined;
     try {
       // The client went away while the turn was being prepared: don't start a paid model call.
       if (signal.aborted) return;
@@ -149,7 +151,15 @@ export class AssistantService {
       // compares them (OCT-422).
       let answer = '';
       let cards = 0;
+      // Changes a tool prepared whose card Core could not read back: never prepared again, and told.
+      let unshown = 0;
       for (let attempt = 0; attempt < 2; attempt++) {
+        // The second attempt shares the turn's tool budget, and gets what the first one read.
+        const budget = MAX_TOOL_CALLS_PER_TURN - tools.size;
+        const earlier = [
+          ...(turn.memory?.results ?? []),
+          ...[...outputs].filter(([id]) => !failedIds.has(id)).map(([, result]) => result),
+        ];
         const messages: AssistantTurn[] =
           attempt === 0
             ? turn.messages
@@ -162,9 +172,9 @@ export class AssistantService {
           // Naming the chat needs a console that takes the title out, the one that sends a chat id.
           isFirst: attempt === 0 && turn.messages.length === 1 && turn.memory !== null,
           ...(turn.page ? { page: turn.page } : {}),
-          ...(turn.memory?.results.length ? { earlierResults: describeResults(turn.memory.results) } : {}),
+          ...(earlier.length ? { earlierResults: describeResults(earlier) } : {}),
           mcp: { url: turn.mcpUrl, token: turn.token },
-          maxToolCalls: MAX_TOOL_CALLS_PER_TURN,
+          maxToolCalls: budget,
           signal,
         })) {
           switch (event.type) {
@@ -195,7 +205,10 @@ export class AssistantService {
               // A write tool only prepares a change (OCT-422): show it to the user to confirm, taken from
               // Core's stored change for this user, organization and assistant, never from the model.
               const prepared = await this.preparedChange(turn, event.output);
-              if (prepared) {
+              if (prepared === 'unshown') {
+                cards += 1;
+                unshown += 1;
+              } else if (prepared) {
                 cards += 1;
                 yield { type: 'confirmation', confirmation: prepared };
               }
@@ -212,15 +225,27 @@ export class AssistantService {
         }
         if (ended === undefined) break;
         outcome = ended;
-        // Sensor (OCT-422): the answer asks the user to press Confirm but prepared nothing, so there is no
-        // card. Tell the model once, and let it prepare the change (or correct itself) in the same turn.
-        if (attempt === 0 && ended === 'complete' && cards === 0 && asksToConfirm(answer) && !signal.aborted) {
+        stop = ended;
+        // Sensor (OCT-422): the answer asks the user to press Confirm but no change is waiting for them, in
+        // this answer or an earlier one, so there is no card. Tell the model once, and let it prepare the
+        // change (or correct itself) in the same turn, within what is left of the tool budget.
+        if (
+          attempt === 0 &&
+          ended === 'complete' &&
+          cards === 0 &&
+          asksToConfirm(answer) &&
+          MAX_TOOL_CALLS_PER_TURN - tools.size > 0 &&
+          !signal.aborted &&
+          !(await this.hasPendingChange(turn))
+        ) {
           unpreparedClaims += 1;
           continue;
         }
         break;
       }
-      yield { type: 'done', reason: outcome as AssistantStopReason };
+      if (unshown > 0) yield { type: 'text', text: `\n\n${UNSHOWN_NOTE}` };
+      // Only a model call that ended says how: a stream cut short leaves no reason to send.
+      if (stop) yield { type: 'done', reason: stop };
     } catch (error) {
       if (signal.aborted) return;
       outcome = 'error';
@@ -254,7 +279,14 @@ export class AssistantService {
   }
 
   /** The change a tool's output says it prepared, if Core holds one for this turn's user and organization. */
-  private async preparedChange(turn: AssistantTurnRequest, output: string): Promise<McpConfirmation | null> {
+  /**
+   * The change a tool output prepared, as Core stored it for this user: `null` when it prepared none (or
+   * none for them), `'unshown'` when it did but Core couldn't read it back, which is logged.
+   */
+  private async preparedChange(
+    turn: AssistantTurnRequest,
+    output: string,
+  ): Promise<McpConfirmation | 'unshown' | null> {
     let id: unknown;
     try {
       id = (JSON.parse(output) as { confirmationId?: unknown } | null)?.confirmationId;
@@ -262,9 +294,24 @@ export class AssistantService {
       return null;
     }
     if (typeof id !== 'string' || !id) return null;
-    return this.confirmations
-      .get({ userId: turn.userId, organizationId: turn.organizationId, clientId: ASSISTANT_CLIENT_ID }, id)
-      .catch(() => null);
+    try {
+      return await this.confirmations.get(this.binding(turn), id);
+    } catch (error) {
+      if (error instanceof NotFoundException) return null;
+      this.logger.warn(
+        `assistant ${turn.requestId}: a prepared change has no card: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+      return 'unshown';
+    }
+  }
+
+  /** Whether the user has a change from the assistant still waiting; when unsure, that they do. */
+  private hasPendingChange(turn: AssistantTurnRequest): Promise<boolean> {
+    return this.confirmations.hasPending(this.binding(turn)).catch(() => true);
+  }
+
+  private binding(turn: AssistantTurnRequest) {
+    return { userId: turn.userId, organizationId: turn.organizationId, clientId: ASSISTANT_CLIENT_ID };
   }
 
   /** The MCP server's `/mcp` URL: the token's resource, which the MCP server checks as its audience. */
@@ -285,10 +332,20 @@ export const UNPREPARED_NUDGE =
  * one that tells what they already did ("bạn đã bấm Confirm", "you pressed Confirm").
  */
 export function asksToConfirm(text: string): boolean {
-  return /(?<!(?:đã|vừa|already|you)\s)(?<![\p{L}])(?:press|click|tap|hit|bấm|nhấn|ấn)\s+(?:nút\s+)?(?:\*\*|["“'`])?confirm\b/iu.test(
-    text,
-  );
+  return CONFIRM_INVITATION.test(text);
 }
+
+/**
+ * "press Confirm", "click the **Confirm** button", "bấm vào nút Confirm", "When you press Confirm": a verb
+ * in its present form, then up to a few small words and some markup, then Confirm. A Confirm already
+ * pressed ("you pressed", "bạn đã bấm", "did you click") isn't one.
+ */
+const CONFIRM_INVITATION =
+  /(?<!(?:đã|vừa|already|did you|have you|you've)\s+)(?<![\p{L}])(?:press|click|tap|hit|select|bấm|nhấn|ấn|chọn)(?:\s+(?:on|the|vào|nút|lên|button))*\s+(?:\*\*|__|["“'`[])*confirm\b/iu;
+
+/** Said after an answer when a change was prepared but its card couldn't be shown (OCT-422). */
+export const UNSHOWN_NOTE =
+  "OctaP prepared a change but couldn't show its card. Nothing was made: ask again to see it.";
 
 function addUsage(total: AssistantUsage | undefined, next: AssistantUsage | undefined): AssistantUsage | undefined {
   if (!next) return total;
