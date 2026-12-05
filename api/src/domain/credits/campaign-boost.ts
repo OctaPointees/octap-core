@@ -4,6 +4,17 @@ import type { CampaignsRepository } from '#infra/db/repositories/campaigns.repos
 
 /** `multiplier_bps` of an ordinary earn (1x), as `credit_account::earn` takes it. */
 export const BASE_MULTIPLIER_BPS = 10_000;
+/** The most one earn may be boosted (10x), whatever boosts it. */
+export const MAX_MULTIPLIER_BPS = 100_000;
+
+/**
+ * The whole boost of an earn a campaign and a membership level both boost (OCT-411): their extras are
+ * added to 1x, and the total is capped at 10x. 1.5x and 2x give 2.5x. Matches
+ * `credit_account::combined_multiplier_bps` on-chain, so Core's estimate is the chain's amount.
+ */
+export function combinedMultiplierBps(campaignMultiplierBps: number, levelMultiplierBps: number): number {
+  return Math.min(MAX_MULTIPLIER_BPS, campaignMultiplierBps + levelMultiplierBps - BASE_MULTIPLIER_BPS);
+}
 
 export interface CampaignBoost {
   campaignId: string | null;

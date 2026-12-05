@@ -357,9 +357,11 @@ export type LicenseExpiryStage = 'DAYS_30' | 'DAYS_7' | 'DAYS_1' | 'GRACE' | 'EX
 export const LICENSE_EXPIRY_STAGES: readonly LicenseExpiryStage[] = ['DAYS_30', 'DAYS_7', 'DAYS_1', 'GRACE', 'EXPIRED'];
 
 /**
- * `license.expiry_notice`: the organization's license reached a step of its end. Sent once per step,
- * and only for the latest license, so a license already renewed sends nothing more. When several
- * steps passed unseen (no worker ran), only the current one is sent.
+ * `license.expiry_notice`: the organization's license reached a step of its end. Sent once per step.
+ * A license already renewed sends nothing more, unless the next license lacks some of its features:
+ * then it still sends the 30, 7 and 1 days reminders, with `featuresLost`, but never `GRACE` or
+ * `EXPIRED`, since the next license starts on time. When several steps passed unseen (no worker ran),
+ * only the current one is sent.
  */
 export interface LicenseExpiryNoticeEventData {
   licenseId: string;
@@ -370,6 +372,10 @@ export interface LicenseExpiryNoticeEventData {
   graceEndsAt: string;
   /** Whole days until `endsAt`, 0 once it has passed. */
   daysLeft: number;
+  /** The features of this license that the next one lacks: they stop when it starts. `[]` without a next one. */
+  featuresLost: LicenseFeature[];
+  /** The plan of the license that follows this one, or `null` when none does yet. */
+  nextPlanName: string | null;
 }
 
 /**

@@ -30,10 +30,14 @@ interface EarnChainSubmitPayload {
   loyaltyTransactionId: string;
   organizationEndUserId: string;
   purchaseAmount: number;
-  /** A campaign's boost (OCT-340); absent on commands accepted before campaigns, which are 1x. */
+  /** A campaign's own boost (OCT-340); absent on commands accepted before campaigns, which are 1x. */
   multiplierBps?: number;
   /** The campaign behind the boost (OCT-340), named on-chain on `CreditEarned`; absent at 1x. */
   campaignId?: string;
+  /** The customer's level's own boost (OCT-411); absent when no level boosted the earn. */
+  levelMultiplierBps?: number;
+  /** The level behind it, named on-chain on `CreditEarned`; absent with it. */
+  levelId?: string;
 }
 
 export interface ReversalChainSubmitPayload {
@@ -362,14 +366,16 @@ export class ChainSubmitProcessor {
     payload: EarnChainSubmitPayload,
   ): Promise<ChainCallResult> {
     // Signed but not sent yet: a failure up to here is definitive, nothing reached the chain.
+    const campaignMultiplierBps = payload.multiplierBps ?? BASE_MULTIPLIER_BPS;
+    const levelMultiplierBps = payload.levelMultiplierBps ?? BASE_MULTIPLIER_BPS;
     const signed = await this.suiClient.signEarn(program, {
       accountId,
       purchaseAmount: payload.purchaseAmount,
-      multiplierBps: payload.multiplierBps ?? BASE_MULTIPLIER_BPS,
-      // Only with a boost: the chain refuses a campaign on a 1x earn.
-      ...(payload.campaignId && (payload.multiplierBps ?? BASE_MULTIPLIER_BPS) > BASE_MULTIPLIER_BPS
-        ? { campaignId: payload.campaignId }
-        : {}),
+      campaignMultiplierBps,
+      // Each id only with its boost: the chain refuses one on a 1x boost.
+      ...(payload.campaignId && campaignMultiplierBps > BASE_MULTIPLIER_BPS ? { campaignId: payload.campaignId } : {}),
+      levelMultiplierBps,
+      ...(payload.levelId && levelMultiplierBps > BASE_MULTIPLIER_BPS ? { levelId: payload.levelId } : {}),
       operationKey: operation.idempotencyKey,
     });
     // Persisted before sending, so whatever happens to `execute` below, `ChainOutcomeReconciler`

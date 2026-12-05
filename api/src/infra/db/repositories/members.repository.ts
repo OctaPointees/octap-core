@@ -29,6 +29,7 @@ const fields = {
   levelName: levelColumns.name,
   levelSource: levelColumns.source,
   levelReachedAt: levelColumns.reachedAt,
+  levelMultiplierBps: levelColumns.multiplierBps,
   levelMode: levelColumns.mode,
 };
 type Row = Omit<MemberProfile, 'joinedAt' | 'level'> & {
@@ -37,9 +38,18 @@ type Row = Omit<MemberProfile, 'joinedAt' | 'level'> & {
   levelName: string | null;
   levelSource: MembershipLevelSource | null;
   levelReachedAt: Date | null;
+  levelMultiplierBps: number | null;
   levelMode: MembershipMode | null;
 };
-function toProfile({ levelId, levelName, levelSource, levelReachedAt, levelMode, ...row }: Row): MemberProfile {
+function toProfile({
+  levelId,
+  levelName,
+  levelSource,
+  levelReachedAt,
+  levelMultiplierBps,
+  levelMode,
+  ...row
+}: Row): MemberProfile {
   return {
     ...row,
     joinedAt: row.joinedAt.toISOString(),
@@ -48,6 +58,7 @@ function toProfile({ levelId, levelName, levelSource, levelReachedAt, levelMode,
       name: levelName,
       source: levelSource,
       reachedAt: levelReachedAt,
+      multiplierBps: levelMultiplierBps,
       mode: levelMode,
     }),
   };

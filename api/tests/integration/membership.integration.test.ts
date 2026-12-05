@@ -7,6 +7,7 @@ import { createTestApp } from './support/app.js';
 import { customerToken } from './support/customer.js';
 import {
   insertLoyaltyTransaction,
+  setOwnership,
   resetDb,
   schema,
   seedCredential,
@@ -21,6 +22,7 @@ import { MembershipRepository, requestLevelCheck } from '#infra/db/repositories/
 import { ExportsRepository } from '#infra/db/repositories/exports.repository.js';
 import { MembershipLevelWorker } from '#domain/membership/membership-level.worker.js';
 import { withTenant } from '#infra/db/rls.js';
+import { POS_BENEFIT } from '../helpers/fixtures.js';
 
 const ACTORS = ['owner', 'developer', 'outsider'] as const;
 type Actor = (typeof ACTORS)[number];
@@ -80,11 +82,24 @@ describe('membership levels', () => {
       mode,
       rule,
       downgrade,
-      levels: levels.map(({ id, name, target }: { id: string; name: string; target: number | null }) => ({
-        id,
-        name,
-        target,
-      })),
+      levels: levels.map(
+        ({
+          id,
+          name,
+          target,
+          multiplierBps,
+        }: {
+          id: string;
+          name: string;
+          target: number | null;
+          multiplierBps: number;
+        }) => ({
+          id,
+          name,
+          target,
+          multiplierBps,
+        }),
+      ),
       ...extra,
     };
   };
@@ -817,6 +832,410 @@ describe('membership levels', () => {
       await ctx.db.delete(schema.licenses).where(eq(schema.licenses.organizationId, orgId));
       await seedLicense(ctx.db, orgId, plans.GROWTH);
       await setByOwner(levels.Gold).expect(200);
+    });
+  });
+
+  describe('extra points by level (OCT-411)', () => {
+    const manual = (silver: number, gold: number): Partial<MembershipSettingsInput> => ({
+      rule: 'MANUAL',
+      levels: [
+        { name: 'Silver', target: null, multiplierBps: silver },
+        { name: 'Gold', target: null, multiplierBps: gold },
+      ],
+    });
+    const earnApi = (body: Record<string, unknown>) =>
+      ctx
+        .http()
+        .post('/v1/credits/earn')
+        .set(key)
+        .send({ organizationEndUserId: memberId, purchaseAmount: 100_000, ...body });
+    const txRow = async (id: string) =>
+      (await ctx.db.select().from(schema.loyaltyTransactions).where(eq(schema.loyaltyTransactions.id, id)))[0];
+    const command = async (idempotencyKey: string) =>
+      (await ctx.db.select().from(schema.operations).where(eq(schema.operations.idempotencyKey, idempotencyKey)))[0];
+
+    it('lets the Owner set extra points per level, 1x to 10x, and shows them', async () => {
+      const levels = await turnOn(manual(12_000, 15_000));
+      expect((await read()).levels).toMatchObject([
+        { name: 'Silver', multiplierBps: 12_000 },
+        { name: 'Gold', multiplierBps: 15_000 },
+      ]);
+      await put(points({ levels: [{ name: 'Silver', target: 100, multiplierBps: 9_999 }] })).expect(400);
+      await put(points({ levels: [{ name: 'Silver', target: 100, multiplierBps: 100_001 }] })).expect(400);
+      await put(points({ levels: [{ name: 'Silver', target: 100, multiplierBps: 1.5 }] })).expect(400);
+      // Left out, a level gives none.
+      const kept = await same();
+      kept.levels = kept.levels.map(({ id, name, target }) => ({ id, name, target }));
+      expect((await put(kept).expect(200)).body.levels.map((l: { multiplierBps: number }) => l.multiplierBps)).toEqual([
+        10_000, 10_000,
+      ]);
+      await setByOwner(levels.Gold).expect(200);
+      expect((await progress()).level).toMatchObject({ name: 'Gold', multiplierBps: 10_000 });
+      const templates = (await ctx.http().get(`${base()}/membership/templates`).set(as('owner')).expect(200)).body;
+      for (const template of templates) for (const level of template.levels) expect(level.multiplierBps).toBe(10_000);
+    });
+
+    it("boosts an earn by the customer's level, and records it for the chain and on the transaction", async () => {
+      const levels = await turnOn(manual(12_000, 15_000));
+      await setByOwner(levels.Gold).expect(200);
+      const res = (await earnApi({ idempotencyKey: 'gold-1' }).expect(201)).body;
+      // 100000 at the seeded 100 bps is 1000; at Gold's 1.5x, 1500.
+      expect(res).toMatchObject({
+        estimatedPoints: 1500,
+        multiplierBps: 15_000,
+        level: { id: levels.Gold, name: 'Gold', multiplierBps: 15_000 },
+      });
+      expect(await txRow(res.transactionId)).toMatchObject({
+        pointsAmount: 1500,
+        multiplierBps: 15_000,
+        levelId: levels.Gold,
+        levelName: 'Gold',
+        levelMultiplierBps: 15_000,
+        campaignId: null,
+      });
+      expect((await command('gold-1')).payload).toMatchObject({
+        multiplierBps: 10_000,
+        levelMultiplierBps: 15_000,
+        levelId: levels.Gold,
+      });
+      const [event] = await ctx.db
+        .select()
+        .from(schema.organizationEvents)
+        .where(
+          and(
+            eq(schema.organizationEvents.organizationId, orgId),
+            eq(schema.organizationEvents.type, 'credits.earned'),
+          ),
+        );
+      expect(event.payload).toMatchObject({
+        estimatedPoints: 1500,
+        multiplierBps: 15_000,
+        level: { id: levels.Gold, name: 'Gold', multiplierBps: 15_000 },
+      });
+      const history = (await ctx.http().get(`/v1/credits/members/${memberId}/transactions`).set(key).expect(200)).body;
+      expect(history.items[0]).toMatchObject({
+        multiplierBps: 15_000,
+        level: { id: levels.Gold, name: 'Gold', multiplierBps: 15_000 },
+      });
+    });
+
+    it("adds a campaign's extra to the level's: 2x and 1.5x give 2.5x, capped at 10x", async () => {
+      const levels = await turnOn(manual(12_000, 15_000));
+      await setByOwner(levels.Gold).expect(200);
+      const campaign = async (multiplierBps: number) =>
+        (
+          await ctx.db
+            .insert(schema.campaigns)
+            .values({
+              organizationId: orgId,
+              name: `x${multiplierBps}`,
+              status: 'ACTIVE',
+              startsAt: ago(1),
+              endsAt: ahead(1),
+              multiplierBps,
+            })
+            .returning()
+        )[0].id;
+      const both = (await earnApi({ idempotencyKey: 'both', campaignId: await campaign(20_000) }).expect(201)).body;
+      expect(both).toMatchObject({ estimatedPoints: 2500, multiplierBps: 25_000 });
+      expect((await command('both')).payload).toMatchObject({ multiplierBps: 20_000, levelMultiplierBps: 15_000 });
+      const capped = (await earnApi({ idempotencyKey: 'capped', campaignId: await campaign(100_000) }).expect(201))
+        .body;
+      expect(capped).toMatchObject({ estimatedPoints: 10_000, multiplierBps: 100_000 });
+    });
+
+    it('gives nothing extra while off, at a level without extra points, or without a level', async () => {
+      const levels = await turnOn(manual(10_000, 15_000));
+      expect((await earnApi({ idempotencyKey: 'none' }).expect(201)).body).toMatchObject({
+        estimatedPoints: 1000,
+        multiplierBps: 10_000,
+        level: null,
+      });
+      await setByOwner(levels.Silver).expect(200);
+      expect((await earnApi({ idempotencyKey: 'silver' }).expect(201)).body.estimatedPoints).toBe(1000);
+      await setByOwner(levels.Gold).expect(200);
+      await put(await same({ mode: 'OFF' })).expect(200);
+      const off = (await earnApi({ idempotencyKey: 'off' }).expect(201)).body;
+      expect(off).toMatchObject({ estimatedPoints: 1000, level: null });
+      expect((await command('off')).payload).not.toHaveProperty('levelId');
+      // Own-code mode: the business's server sets the level, and its extra points apply.
+      await put(await same({ mode: 'OWN_CODE' })).expect(200);
+      expect((await earnApi({ idempotencyKey: 'own' }).expect(201)).body.estimatedPoints).toBe(1500);
+    });
+
+    it('gives a retry the points it was accepted with, after the level changed', async () => {
+      const levels = await turnOn(manual(12_000, 15_000));
+      await setByOwner(levels.Gold).expect(200);
+      expect((await earnApi({ idempotencyKey: 'retry' }).expect(201)).body.estimatedPoints).toBe(1500);
+      await setByOwner(levels.Silver).expect(200);
+      expect((await earnApi({ idempotencyKey: 'retry' }).expect(201)).body).toMatchObject({
+        estimatedPoints: 1500,
+        level: { name: 'Gold' },
+      });
+      expect((await earnApi({ idempotencyKey: 'after' }).expect(201)).body.estimatedPoints).toBe(1200);
+    });
+
+    it('refuses an earn the budget cannot cover once the extra points are counted', async () => {
+      const levels = await turnOn(manual(12_000, 100_000));
+      await setByOwner(levels.Gold).expect(200);
+      // The seeded budget is 1,000,000 points. 20,000,000 at 1% is 200,000, which fits; at 10x it is 2,000,000.
+      await earnApi({ purchaseAmount: 20_000_000, idempotencyKey: 'too-much' }).expect(422);
+      expect(await command('too-much')).toBeUndefined();
+    });
+
+    it('takes back every point of a boosted earn when it is reversed', async () => {
+      const levels = await turnOn(manual(12_000, 15_000));
+      await setByOwner(levels.Gold).expect(200);
+      const accepted = (await earnApi({ idempotencyKey: 'boosted' }).expect(201)).body;
+      await ctx.app.get(CreditsRepository).confirmEarnOnChain({
+        loyaltyTransactionId: accepted.transactionId,
+        organizationEndUserId: memberId,
+        confirmedPointsAmount: 1500,
+        digest: randomUUID(),
+        sender: '0xsender',
+        bucketExpiresAtMs: Date.now() + 100 * DAY,
+      });
+      const reversed = (
+        await ctx
+          .http()
+          .post(`/v1/credits/transactions/${accepted.transactionId}/reverse`)
+          .set(key)
+          .send({ idempotencyKey: 'reverse-boosted', reason: 'refund' })
+          .expect(201)
+      ).body;
+      expect(reversed).toMatchObject({ pointsAmount: 1500, newBalance: 0 });
+    });
+
+    it("doesn't count a level's extra points toward the next level, but records them on the earn", async () => {
+      // Silver 1,000 points at 2x, Gold 1,500. Silver is set by hand, then handed back to the rules.
+      const levels = await turnOn({
+        levels: [
+          { name: 'Silver', target: 1000, multiplierBps: 20_000 },
+          { name: 'Gold', target: 1500, multiplierBps: 10_000 },
+        ],
+      });
+      await setByOwner(levels.Silver).expect(200);
+      await ctx.http().delete(`${base()}/members/${memberId}/level/manual`).set(as('owner')).expect(200);
+      await worker.pollOnce();
+      // 100,000 at the seeded 1% is 1,000 points; at Silver's 2x, 2,000. Only 1,000 count for Gold.
+      const accepted = (await earnApi({ idempotencyKey: 'silver-earn' }).expect(201)).body;
+      expect(accepted.estimatedPoints).toBe(2000);
+      expect(await txRow(accepted.transactionId)).toMatchObject({ pointsAmount: 2000, levelBonusPoints: 1000 });
+      await ctx.app.get(CreditsRepository).confirmEarnOnChain({
+        loyaltyTransactionId: accepted.transactionId,
+        organizationEndUserId: memberId,
+        confirmedPointsAmount: 2000,
+        digest: randomUUID(),
+        sender: '0xsender',
+        bucketExpiresAtMs: Date.now() + 100 * DAY,
+      });
+      await worker.pollOnce();
+      expect(await levelName()).toBe('Silver');
+      expect((await progress()).progress).toMatchObject({ total: 1000, next: { name: 'Gold', remaining: 500 } });
+    });
+
+    it("counts a campaign's extra points, which aren't the level's", async () => {
+      const levels = await turnOn(manual(15_000, 10_000));
+      await setByOwner(levels.Silver).expect(200);
+      const [campaign] = await ctx.db
+        .insert(schema.campaigns)
+        .values({
+          organizationId: orgId,
+          name: 'x2',
+          status: 'ACTIVE',
+          startsAt: ago(1),
+          endsAt: ahead(1),
+          multiplierBps: 20_000,
+        })
+        .returning();
+      // 2x and 1.5x give 2.5x: 2,500 points, of which 500 are the level's.
+      const res = (await earnApi({ idempotencyKey: 'both', campaignId: campaign.id }).expect(201)).body;
+      expect(await txRow(res.transactionId)).toMatchObject({ pointsAmount: 2500, levelBonusPoints: 500 });
+    });
+
+    it('gives no extra points without membership.levels in the license, and never refuses the earn', async () => {
+      const levels = await turnOn(manual(12_000, 15_000));
+      await setByOwner(levels.Gold).expect(200);
+      const plans = await seedLicensePlans(ctx.db);
+      await seedLicense(ctx.db, orgId, plans.STARTER);
+      const res = (await earnApi({ idempotencyKey: 'starter' }).expect(201)).body;
+      expect(res).toMatchObject({ estimatedPoints: 1000, multiplierBps: 10_000, level: null });
+      expect(await txRow(res.transactionId)).toMatchObject({
+        levelId: null,
+        levelBonusPoints: 0,
+        multiplierBps: 10_000,
+      });
+      expect((await command('starter')).payload).not.toHaveProperty('levelId');
+      // The customer-facing reads say 1x, what an earn gets; the console shows what is configured.
+      expect((await progress()).level).toMatchObject({ name: 'Gold', multiplierBps: 10_000 });
+      const mine = (
+        await ctx
+          .http()
+          .post('/v1/membership/me')
+          .send({
+            organizationId: orgId,
+            idToken: customerToken(orgId, { endUserId: member.endUser.id, memberId }),
+          })
+          .expect(200)
+      ).body;
+      expect(mine.level).toMatchObject({ name: 'Gold', multiplierBps: 10_000 });
+      const configured = (await ctx.http().get(`${base()}/members/${memberId}/level`).set(as('owner')).expect(200))
+        .body;
+      expect(configured.level).toMatchObject({ name: 'Gold', multiplierBps: 15_000 });
+      expect((await read()).levels.map((l: { multiplierBps: number }) => l.multiplierBps)).toEqual([12_000, 15_000]);
+
+      // Back on Growth, the extra points apply again.
+      await ctx.db.delete(schema.licenses).where(eq(schema.licenses.organizationId, orgId));
+      await seedLicense(ctx.db, orgId, plans.GROWTH);
+      expect((await earnApi({ idempotencyKey: 'growth' }).expect(201)).body.estimatedPoints).toBe(1500);
+      expect((await progress()).level.multiplierBps).toBe(15_000);
+    });
+
+    it('refuses an earn whose license changed between the level read and its transaction (409)', async () => {
+      const levels = await turnOn(manual(12_000, 15_000));
+      await setByOwner(levels.Gold).expect(200);
+      const plans = await seedLicensePlans(ctx.db);
+      const credits = ctx.app.get(CreditsRepository);
+      const record = credits.recordEarnTransaction.bind(credits);
+      credits.recordEarnTransaction = async (params) => {
+        await seedLicense(ctx.db, orgId, plans.STARTER);
+        return record(params);
+      };
+      try {
+        await earnApi({ idempotencyKey: 'raced' }).expect(409);
+      } finally {
+        credits.recordEarnTransaction = record;
+      }
+      expect((await earnApi({ idempotencyKey: 'raced' }).expect(201)).body.estimatedPoints).toBe(1000);
+    });
+
+    it('keeps every flow a merchant runs working once the license loses the feature', async () => {
+      const plans = await seedLicensePlans(ctx.db);
+      await seedLicense(ctx.db, orgId, plans.GROWTH);
+      const levels = await turnOn({
+        levels: [
+          { name: 'Silver', target: 100, multiplierBps: 15_000 },
+          { name: 'Gold', target: 5000, multiplierBps: 20_000 },
+        ],
+      });
+      await earned(200);
+      await worker.pollOnce();
+      expect(await levelName()).toBe('Silver');
+      // Renewed onto Starter.
+      await ctx.db.delete(schema.licenses).where(eq(schema.licenses.organizationId, orgId));
+      await seedLicense(ctx.db, orgId, plans.STARTER);
+
+      // Earn, at the campaign's rate only.
+      const [campaign] = await ctx.db
+        .insert(schema.campaigns)
+        .values({
+          organizationId: orgId,
+          name: 'x2',
+          status: 'ACTIVE',
+          startsAt: ago(1),
+          endsAt: ahead(1),
+          multiplierBps: 20_000,
+        })
+        .returning();
+      const accepted = (await earnApi({ idempotencyKey: 'lost', campaignId: campaign.id }).expect(201)).body;
+      expect(accepted).toMatchObject({ estimatedPoints: 2000, multiplierBps: 20_000, level: null });
+      await ctx.app.get(CreditsRepository).confirmEarnOnChain({
+        loyaltyTransactionId: accepted.transactionId,
+        organizationEndUserId: memberId,
+        confirmedPointsAmount: 2000,
+        digest: randomUUID(),
+        sender: '0xsender',
+        bucketExpiresAtMs: Date.now() + 100 * DAY,
+      });
+      // Reversal. It takes back every point, the campaign's too.
+      await ctx
+        .http()
+        .post(`/v1/credits/transactions/${accepted.transactionId}/reverse`)
+        .set(key)
+        .send({ idempotencyKey: 'reverse-lost', reason: 'refund' })
+        .expect(201);
+      // POS reserve and finalize, on a new earn, once the chain opened the customer's account.
+      const plain = (await earnApi({ idempotencyKey: 'plain' }).expect(201)).body;
+      expect(plain).toMatchObject({ estimatedPoints: 1000, level: null });
+      await ctx.app.get(CreditsRepository).confirmEarnOnChain({
+        loyaltyTransactionId: plain.transactionId,
+        organizationEndUserId: memberId,
+        confirmedPointsAmount: 1000,
+        digest: randomUUID(),
+        sender: '0xsender',
+        bucketExpiresAtMs: Date.now() + 100 * DAY,
+      });
+      await setOwnership(ctx.db, memberId, { suiCreditAccountId: '0xacc' });
+      const held = (
+        await ctx
+          .http()
+          .post('/v1/credits/redeem/reserve')
+          .set(key)
+          .send({ organizationEndUserId: memberId, pointsAmount: 100, idempotencyKey: 'pos', ...POS_BENEFIT })
+          .expect(201)
+      ).body;
+      expect(held.status).toBe('PENDING');
+      await ctx.http().post('/v1/credits/redeem/finalize').send({ digest: held.digest, signature: 'sig' }).expect(201);
+      // Reads.
+      await ctx.http().get('/v1/membership').set(key).expect(200);
+      expect((await progress()).level).toMatchObject({ name: 'Silver', multiplierBps: 10_000 });
+      await ctx
+        .http()
+        .post('/v1/membership/me')
+        .send({ organizationId: orgId, idToken: customerToken(orgId, { endUserId: member.endUser.id, memberId }) })
+        .expect(200);
+      // Automatic moves.
+      await earned(6000);
+      await worker.pollOnce();
+      expect((await progress()).level).toMatchObject({ id: levels.Gold, multiplierBps: 10_000 });
+      // Only the gated writes are refused.
+      await setByServer(levels.Silver).expect(402);
+    });
+
+    it('boosts a sandbox earn by the level, like live, under the same license rule', async () => {
+      const levels = await turnOn(manual(12_000, 15_000));
+      await setByOwner(levels.Gold).expect(200);
+      const sandbox = {
+        Authorization: `Bearer ${(await seedCredential(ctx.db, orgId, { environment: 'SANDBOX' })).rawKey}`,
+      };
+      const earnSandbox = (idempotencyKey: string) =>
+        ctx
+          .http()
+          .post('/v1/credits/earn')
+          .set(sandbox)
+          .send({ organizationEndUserId: memberId, purchaseAmount: 100_000, idempotencyKey });
+      expect((await earnSandbox('sandbox-gold').expect(201)).body).toMatchObject({
+        pointsEarned: 1500,
+        isSandbox: true,
+      });
+      // A replay reports the first earn.
+      await setByOwner(levels.Silver).expect(200);
+      expect((await earnSandbox('sandbox-gold').expect(201)).body.pointsEarned).toBe(1500);
+      expect((await earnSandbox('sandbox-silver').expect(201)).body.pointsEarned).toBe(1200);
+      const plans = await seedLicensePlans(ctx.db);
+      await seedLicense(ctx.db, orgId, plans.GROWTH);
+      await ctx.db
+        .update(schema.licenses)
+        .set({ entitlements: { ...plans.GROWTH.entitlements, features: ['sandbox'] } })
+        .where(eq(schema.licenses.organizationId, orgId));
+      expect((await earnSandbox('sandbox-lost').expect(201)).body.pointsEarned).toBe(1000);
+      // The real ledger is untouched, so no level moves.
+      expect(await ctx.db.select().from(schema.loyaltyTransactions)).toHaveLength(0);
+    });
+
+    it("shows a customer's extra points and the next level's", async () => {
+      await turnOn({
+        levels: [
+          { name: 'Silver', target: 100, multiplierBps: 12_000 },
+          { name: 'Gold', target: 500, multiplierBps: 15_000 },
+        ],
+      });
+      await earned(200);
+      await worker.pollOnce();
+      expect(await progress()).toMatchObject({
+        level: { name: 'Silver', multiplierBps: 12_000 },
+        progress: { next: { name: 'Gold', remaining: 300, multiplierBps: 15_000 } },
+      });
     });
   });
 

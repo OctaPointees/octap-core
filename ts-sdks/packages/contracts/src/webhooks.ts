@@ -103,6 +103,13 @@ export interface CreditsEarnedEventData {
   newBalance: number;
   /** The campaign whose multiplier boosted it (OCT-340); absent for an ordinary earn. */
   campaignId?: string;
+  /**
+   * The whole boost, in basis points: `10000` (1x) for none. A campaign's and the customer's level's
+   * extras are added, capped at 10x.
+   */
+  multiplierBps: number;
+  /** The membership level whose extra points boosted it (OCT-411); absent when none did. */
+  level?: { id: string; name: string; multiplierBps: number };
 }
 
 /**

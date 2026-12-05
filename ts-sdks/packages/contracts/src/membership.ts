@@ -15,6 +15,10 @@ export type MembershipChangeCause =
 export const MEMBERSHIP_MAX_LEVELS = 20;
 export const MEMBERSHIP_MAX_LEVEL_NAME_LENGTH = 60;
 export const MEMBERSHIP_MAX_REASON_LENGTH = 500;
+/** A level's `multiplierBps` when it gives no extra points (1x). */
+export const MEMBERSHIP_BASE_MULTIPLIER_BPS = 10_000;
+/** The most a level's `multiplierBps` may be (10x). A level's and a campaign's boosts together are also capped at 10x. */
+export const MEMBERSHIP_MAX_MULTIPLIER_BPS = 100_000;
 
 export interface MembershipLevelDto {
   id: string;
@@ -25,6 +29,12 @@ export interface MembershipLevelDto {
    * @TJS-type ["integer", "null"]
    */
   target: number | null;
+  /**
+   * Extra points (OCT-411): the boost on every earn of a customer at this level, in basis points.
+   * `10000` (1x) gives none, `15000` gives 1.5x, at most `100000` (10x). It applies while the mode is
+   * `OCTAP` or `OWN_CODE`. With a campaign, the two extras are added: 1.5x and 2x give 2.5x, capped at 10x.
+   */
+  multiplierBps: number;
   /** Customers who hold it now. */
   customers: number;
 }
@@ -42,7 +52,7 @@ export interface MembershipSettingsDto {
 export interface MembershipTemplateDto {
   rule: MembershipRule;
   downgrade: MembershipDowngrade;
-  levels: { name: string; target: number | null }[];
+  levels: { name: string; target: number | null; multiplierBps: number }[];
 }
 
 export interface MembershipLevelInput {
@@ -51,6 +61,8 @@ export interface MembershipLevelInput {
   name: string;
   /** @TJS-type ["integer", "null"] */
   target?: number | null;
+  /** Extra points, 10000–100000; leave out for none (10000, 1x). */
+  multiplierBps?: number;
 }
 
 /** The whole settings, replaced at once. The order of `levels` is their order, lowest first. */
@@ -83,6 +95,8 @@ export interface MembershipCustomerLevel {
   name: string;
   source: MembershipLevelSource;
   reachedAt: string | null;
+  /** The level's extra points: `10000` (1x) for none. */
+  multiplierBps: number;
 }
 
 export interface MembershipProgressDto {
@@ -97,7 +111,7 @@ export interface MembershipProgressDto {
     /** Only purchases from this moment on count; `null` for all of them. */
     countedSince: string | null;
     /** The next level up, or `null` at the highest. */
-    next: { id: string; name: string; target: number; remaining: number } | null;
+    next: { id: string; name: string; target: number; remaining: number; multiplierBps: number } | null;
     /** When this customer may move down, or `null` if never. */
     nextDownCheckAt: string | null;
   } | null;

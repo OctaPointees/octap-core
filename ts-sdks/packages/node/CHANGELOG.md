@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Needs `@octap/contracts` 0.3.5 or later.
+
+### Added
+
+- Extra points by level (OCT-411): each level has a `multiplierBps`. `earnPoints` returns the whole
+  `multiplierBps` and the `level` that gave extra points, and transactions show them too. Nothing to send:
+  OctaP adds a member's level on its own.
+  Without `membership.levels` in the license, earns get no extra points from a level (never refused),
+  and `getMemberLevel` reports each level's `multiplierBps` as 10000, what an earn gets.
+- `license.expiry_notice` webhooks carry `featuresLost` and `nextPlanName`.
+
 ## 0.5.1
 
 Types only: the requests sent are unchanged. Needs `@octap/contracts` 0.3.4 or later.

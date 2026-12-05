@@ -41,6 +41,16 @@ import {
 /** A second reference to `licenses`, for "a later license of the same organization". */
 const later = alias(licenses, 'later');
 
+/** `later` is a license of the same organization, no upgrade replaced, starting after `licenses`' row. */
+const laterThan = and(
+  eq(later.organizationId, licenses.organizationId),
+  isNull(later.replacedByLicenseId),
+  or(
+    gt(later.startsAt, licenses.startsAt),
+    and(eq(later.startsAt, licenses.startsAt), gt(later.createdAt, licenses.createdAt)),
+  ),
+);
+
 export type LicensePlan = typeof licensePlans.$inferSelect;
 export type License = typeof licenses.$inferSelect;
 /** What a license is granted from: a plan, or the copy of one an order kept. */
@@ -220,7 +230,9 @@ export class LicensesRepository {
    * of its end, records `license.expiry_notice` for the step it has reached (see
    * `licenseExpiryStage`), if that step is past the one already sent. The step moves forward with a
    * conditional update in the same transaction as the event, so a step is sent once, even with
-   * several workers. A license that was renewed (a later one exists) sends nothing more, and when
+   * several workers. A license that was renewed (a later one exists) sends nothing more when the next
+   * license includes all its features. When it lacks some, the reminders before `endsAt` still go out,
+   * naming them (`featuresLost`), but no `GRACE` or `EXPIRED`: the next license starts on time. When
    * steps passed unseen only the current one is sent. Returns how many notices were recorded.
    */
   async recordExpiryNotices(now = new Date(), pageSize = 200): Promise<number> {
@@ -238,21 +250,9 @@ export class LicensesRepository {
             lte(licenses.endsAt, horizon),
             notReplaced,
             or(isNull(licenses.expiryNoticeStage), ne(licenses.expiryNoticeStage, 'EXPIRED')),
-            notExists(
-              this.db
-                .select({ id: later.id })
-                .from(later)
-                .where(
-                  and(
-                    eq(later.organizationId, licenses.organizationId),
-                    isNull(later.replacedByLicenseId),
-                    or(
-                      gt(later.startsAt, licenses.startsAt),
-                      and(eq(later.startsAt, licenses.startsAt), gt(later.createdAt, licenses.createdAt)),
-                    ),
-                  ),
-                ),
-            ),
+            // A renewed license is looked at only until its end, for the reminders: whether its next
+            // one drops a feature is checked below.
+            or(notExists(this.db.select({ id: later.id }).from(later).where(laterThan)), gt(licenses.endsAt, now)),
             after
               ? or(gt(licenses.endsAt, after.endsAt), and(eq(licenses.endsAt, after.endsAt), gt(licenses.id, after.id)))
               : undefined,
@@ -263,6 +263,18 @@ export class LicensesRepository {
       for (const { license } of page) {
         const stage = licenseExpiryStage(license.startsAt, license.endsAt, now);
         if (!stage) continue;
+        // Compared in SQL with the stored row: its timestamps are finer than a JavaScript Date.
+        const [next] = await this.db
+          .select({ planName: later.planName, entitlements: later.entitlements })
+          .from(later)
+          .innerJoin(licenses, eq(licenses.id, license.id))
+          .where(laterThan)
+          .orderBy(asc(later.startsAt), asc(later.createdAt))
+          .limit(1);
+        const featuresLost = next
+          ? license.entitlements.features.filter((feature) => !next.entitlements.features.includes(feature))
+          : [];
+        if (next && (featuresLost.length === 0 || stage === 'GRACE' || stage === 'EXPIRED')) continue;
         const recorded = await this.db.transaction(async (tx) => {
           // Enum order is the step order, so `<` means "an earlier step".
           const [moved] = await tx
@@ -284,6 +296,8 @@ export class LicensesRepository {
             endsAt: license.endsAt.toISOString(),
             graceEndsAt: graceEndsAt(license.endsAt).toISOString(),
             daysLeft: daysLeft(license.endsAt, now),
+            featuresLost,
+            nextPlanName: next?.planName ?? null,
           };
           await recordEvent(tx, { organizationId: license.organizationId, type: 'license.expiry_notice', payload });
           return true;

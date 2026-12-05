@@ -89,7 +89,7 @@ caller is known to belong to the organization (an outsider still gets its 403):
 | `mcp` | issuing an MCP code, and each use of an MCP token |
 | `voucher.approval` | turning the setting on (turning it off always works) |
 | `sandbox` | every request with a sandbox key |
-| `membership.levels` | saving the level settings, and setting or handing back a customer's level (console and API key). Reads and automatic moves go on |
+| `membership.levels` | saving the level settings, and setting or handing back a customer's level (console and API key). Reads and automatic moves go on. Earns get no extra points from a level, and are never refused for it |
 
 What already exists keeps working (endpoints, batches, pending approvals); only new uses are refused.
 
@@ -117,7 +117,10 @@ each organization's **latest** license at the step it has reached, worked out by
 `licenses.expiry_notice_stage` keeps the last step sent and only moves forward, with a conditional
 update in the event's transaction (the enum's order is the step order). So a step is sent once even
 with several workers. When steps passed unseen, only the current one is sent. A license that has a
-later one (it was renewed) sends nothing more. Archived organizations are skipped. The pass reads
+later one (it was renewed) sends nothing more, unless the next license (the earliest later one no
+upgrade replaced) lacks some of its features. Then the `DAYS_30`, `DAYS_7` and `DAYS_1` reminders
+still go out, with `featuresLost` and `nextPlanName`, so the Owner hears before the day the features
+stop. `GRACE` and `EXPIRED` never do: the next license starts on time. Archived organizations are skipped. The pass reads
 across organizations: an RLS exception, like the outbox trim.
 
 **Renewal.** `LicensesRepository.renew` (`renewLicenseIn` in a caller's transaction) grants `months`

@@ -42,15 +42,44 @@ export function allowed(userId, roles, { userIds = '', roleId = '' } = {}) {
 
 const STATE_ICON = { running: '🟢', stopped: '⚫', starting: '🟡', stopping: '🟡', 'half up': '🟠' };
 
-/** The reply once the power Lambda has answered: who ran what, and where staging is now. */
-export function describe(action, userId, status) {
+/**
+ * The reply once the power Lambda has answered: who ran what, where staging is now, and the AWS
+ * credits left (`credits`, from `GetAccountPlanState`; left out when not given).
+ */
+export function describe(action, userId, status, credits) {
   const lines = [
     `<@${userId}> ran \`/infra ${action}\`: staging is **${status.state}** ${STATE_ICON[status.state] ?? ''}`.trim(),
     `Database ${status.database}, /health ${status.health ?? 'no answer'}, image \`${status.imageTag ?? 'unknown'}\``,
     `Services: ${status.services.map((s) => `${s.name} ${s.running}/${s.normal}`).join(', ')}`,
   ];
+  if (credits !== undefined) lines.push(describeCredits(credits));
   if (status.cancelled) lines.push('Someone ran `/infra stop` meanwhile, so this start was cancelled.');
   if (action === 'stop' && status.state !== 'stopped')
     lines.push('The database takes a few minutes to stop: run `/infra status` to check.');
   return lines.join('\n');
+}
+
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/**
+ * The AWS account's credits, from the Free Tier API's `GetAccountPlanState`: what is left of the free
+ * plan's credits and when the plan ends. `{ error }` when it couldn't be read, which never fails the reply.
+ */
+export function describeCredits(plan) {
+  if (!plan || plan.error) return `AWS credits: couldn't read them${plan?.error ? ` (${plan.error})` : ''}`;
+  if (plan.accountPlanType !== 'FREE') return 'AWS credits: none, the account is on the paid plan';
+  const left = plan.accountPlanRemainingCredits;
+  const amount =
+    left?.amount === undefined
+      ? 'unknown'
+      : left.unit === 'USD' || !left.unit
+        ? usd.format(left.amount)
+        : `${left.amount} ${left.unit}`;
+  const ends = plan.accountPlanExpirationDate
+    ? `, the free plan ends ${day.format(new Date(plan.accountPlanExpirationDate))}`
+    : '';
+  const status =
+    plan.accountPlanStatus && plan.accountPlanStatus !== 'ACTIVE' ? ` (${plan.accountPlanStatus.toLowerCase()})` : '';
+  return `AWS credits: **${amount}** left${ends}${status}`;
 }

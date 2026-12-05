@@ -26,7 +26,10 @@ describe('license expiry (OCT-329, part 3)', () => {
   const bearer = (actor: string) => ({ Authorization: `Bearer ${actor}` });
   const repo = () => ctx.app.get(LicensesRepository, { strict: false });
   const notices = async () =>
-    (await eventsOfType(ctx.db, 'license.expiry_notice')).map((event) => event.payload as { stage: string });
+    (await eventsOfType(ctx.db, 'license.expiry_notice')).map(
+      (event) =>
+        event.payload as { stage: string; licenseId: string; featuresLost: string[]; nextPlanName: string | null },
+    );
 
   beforeAll(async () => {
     ctx = await createTestApp(undefined, {
@@ -106,6 +109,40 @@ describe('license expiry (OCT-329, part 3)', () => {
       await seedLicense(ctx.db, orgId, plans.GROWTH, { startsAt: old.endsAt, endsAt: addMonths(old.endsAt, 3) });
       expect(await repo().recordExpiryNotices(now)).toBe(0);
       expect(await repo().recordExpiryNotices(days(now, 10))).toBe(0);
+    });
+
+    it('warns before a renewal onto a plan without a feature, naming it, and never in grace', async () => {
+      const now = new Date();
+      const old = await seedLicense(ctx.db, orgId, plans.GROWTH, { startsAt: days(now, -85), endsAt: days(now, 5) });
+      const next = await seedLicense(ctx.db, orgId, plans.STARTER, {
+        startsAt: old.endsAt,
+        endsAt: addMonths(old.endsAt, 3),
+      });
+      const lost = plans.GROWTH.entitlements.features.filter(
+        (feature) => !plans.STARTER.entitlements.features.includes(feature),
+      );
+      expect(lost).toContain('membership.levels');
+      expect(await repo().recordExpiryNotices(now)).toBe(1);
+      expect(await notices()).toEqual([
+        expect.objectContaining({
+          licenseId: old.id,
+          stage: 'DAYS_7',
+          featuresLost: lost,
+          nextPlanName: next.planName,
+        }),
+      ]);
+      expect(await repo().recordExpiryNotices(days(now, 4.5))).toBe(1);
+      // Its end passes: no GRACE, the next license is in force.
+      expect(await repo().recordExpiryNotices(days(now, 6))).toBe(0);
+      expect(await repo().recordExpiryNotices(days(now, 20))).toBe(0);
+      expect((await notices()).map((notice) => notice.stage)).toEqual(['DAYS_7', 'DAYS_1']);
+    });
+
+    it('names no lost feature, and no next plan, when there is no next license', async () => {
+      const now = new Date();
+      await seedLicense(ctx.db, orgId, plans.GROWTH, { startsAt: days(now, -85), endsAt: days(now, 5) });
+      expect(await repo().recordExpiryNotices(now)).toBe(1);
+      expect(await notices()).toEqual([expect.objectContaining({ featuresLost: [], nextPlanName: null })]);
     });
 
     it('records a step once when two passes run at once', async () => {

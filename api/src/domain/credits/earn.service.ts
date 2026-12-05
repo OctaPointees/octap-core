@@ -12,8 +12,9 @@ import { requireProgramConfig } from '../programs/program-config.js';
 import type { EarnPointsRequest, EarnPointsResponse } from '@octap/contracts';
 import { IssuanceBudgetService } from './issuance-budget.service.js';
 import { mapMemberEligibilityError } from './member-eligibility-error.js';
-import { BASE_MULTIPLIER_BPS, campaignBoost } from './campaign-boost.js';
+import { BASE_MULTIPLIER_BPS, campaignBoost, combinedMultiplierBps } from './campaign-boost.js';
 import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
+import { MembershipRepository, type LevelBoost } from '#infra/db/repositories/membership.repository.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 
 type LoyaltyTransaction = Awaited<ReturnType<CreditsRepository['recordEarnTransaction']>>['transaction'];
@@ -29,8 +30,16 @@ function toEarnResponse(transaction: LoyaltyTransaction, newBalance: number): Ea
     newBalance,
     status: transaction.status,
     idempotencyKey: transaction.idempotencyKey,
+    multiplierBps: transaction.multiplierBps,
+    level:
+      transaction.levelId === null
+        ? null
+        : { id: transaction.levelId, name: transaction.levelName!, multiplierBps: transaction.levelMultiplierBps! },
   };
 }
+
+const sameLevel = (a: LevelBoost | null, b: LevelBoost | null) =>
+  a?.levelId === b?.levelId && a?.multiplierBps === b?.multiplierBps;
 
 /**
  * `floor(purchaseAmount * earnBps * multiplierBps / 10^8)` with integer arithmetic, one floor over the
@@ -64,6 +73,7 @@ export class EarnService {
     private readonly programsRepo: ProgramsRepository,
     private readonly issuanceBudget: IssuanceBudgetService,
     private readonly campaigns: CampaignsRepository,
+    private readonly membership: MembershipRepository,
   ) {}
 
   async executeEarn(organizationId: string, request: EarnPointsRequest): Promise<EarnPointsResponse> {
@@ -80,9 +90,19 @@ export class EarnService {
     // earn. A different `campaignId` under the same key is still a conflict, from the payload hash.
     const accepted = await this.creditsRepo.findTransactionByIdempotency(organizationId, request.idempotencyKey);
     const boost = accepted ? null : await campaignBoost(this.campaigns, organizationId, request.campaignId);
-    const estimatedPoints = boost
-      ? await this.estimatePoints(organizationId, request.purchaseAmount, request.idempotencyKey, boost.multiplierBps)
-      : accepted!.pointsAmount;
+    // The customer's level's extra points (OCT-411), at the moment the earn is accepted. A retry skips it
+    // with the other gates, so it gets the same points even after the level changed.
+    const level = accepted ? null : await this.membership.findLevelBoost(organizationId, request.organizationEndUserId);
+    const multiplierBps = boost
+      ? combinedMultiplierBps(boost.multiplierBps, level?.multiplierBps ?? BASE_MULTIPLIER_BPS)
+      : BASE_MULTIPLIER_BPS;
+    const campaignMultiplierBps = boost?.multiplierBps ?? BASE_MULTIPLIER_BPS;
+    const { estimatedPoints, levelBonusPoints } = boost
+      ? await this.estimatePoints(organizationId, request.purchaseAmount, request.idempotencyKey, {
+          multiplierBps,
+          campaignMultiplierBps,
+        })
+      : { estimatedPoints: accepted!.pointsAmount, levelBonusPoints: 0 };
 
     const { transaction, newBalance } = await this.creditsRepo
       .recordEarnTransaction({
@@ -95,20 +115,23 @@ export class EarnService {
         metadata: request.metadata,
         // The request's own value, so a replay that changed it conflicts; the boost is new work's.
         campaignId: typeof request.campaignId === 'string' ? request.campaignId : undefined,
-        multiplierBps: boost?.multiplierBps ?? BASE_MULTIPLIER_BPS,
-        // The check above ran outside the earn's transaction: an Owner could pause or end the campaign
-        // in between. Checking again under a share lock closes that window. A campaign's multiplier
-        // never changes, so its status and dates are all that can have moved.
-        ...(boost?.campaignId
-          ? {
-              campaignGate: (tx: DrizzleDb) =>
-                campaignBoost(
-                  { find: (org, id) => this.campaigns.findLocked(tx, org, id) },
-                  organizationId,
-                  boost.campaignId,
-                ),
-            }
-          : {}),
+        campaignMultiplierBps,
+        multiplierBps,
+        ...(level ? { level, levelBonusPoints } : {}),
+        // The checks above ran outside the earn's transaction: an Owner could pause or end the campaign,
+        // or change the customer's level, in between. Checking again inside closes that window. A
+        // campaign's multiplier never changes, so its status and dates are all that can have moved; a
+        // level that changed refuses the earn (409), and a retry gets the new level.
+        gate: async (tx: DrizzleDb) => {
+          if (boost?.campaignId)
+            await campaignBoost(
+              { find: (org, id) => this.campaigns.findLocked(tx, org, id) },
+              organizationId,
+              boost.campaignId,
+            );
+          if (!sameLevel(level, await this.membership.levelBoost(tx, organizationId, request.organizationEndUserId)))
+            throw new ConflictException("The customer's membership level changed while earning; try again");
+        },
       })
       .catch((error: unknown) => {
         if (error instanceof OperationPayloadConflictError) throw new ConflictException(error.message);
@@ -118,18 +141,26 @@ export class EarnService {
     return toEarnResponse(transaction, newBalance);
   }
 
-  /** Rejects before reserving anything: the chain-submit worker would otherwise fail the earn after it was accepted. */
+  /**
+   * The points, and how many of them only the level gave: the total less what the campaign alone
+   * would give. Rejects before reserving anything: the chain-submit worker would otherwise fail the
+   * earn after it was accepted.
+   */
   private async estimatePoints(
     organizationId: string,
     purchaseAmount: number,
     idempotencyKey: string,
-    multiplierBps: number,
-  ): Promise<number> {
+    { multiplierBps, campaignMultiplierBps }: { multiplierBps: number; campaignMultiplierBps: number },
+  ): Promise<{ estimatedPoints: number; levelBonusPoints: number }> {
     const program = await requireProgramConfig(this.programsRepo, organizationId);
     const estimatedPoints = pointsForPurchase(purchaseAmount, program.earnBps, multiplierBps);
     if (!(await this.issuanceBudget.canCover(program, idempotencyKey, estimatedPoints))) {
       throw new UnprocessableEntityException('The issuance budget cannot cover this earn; request a top-up');
     }
-    return estimatedPoints;
+    // Not `pointsForPurchase`: without the level, a small purchase may round to 0 points, which is fine here.
+    const withoutLevel = Number(
+      (BigInt(purchaseAmount) * BigInt(program.earnBps) * BigInt(campaignMultiplierBps)) / 100_000_000n,
+    );
+    return { estimatedPoints, levelBonusPoints: estimatedPoints - withoutLevel };
   }
 }
