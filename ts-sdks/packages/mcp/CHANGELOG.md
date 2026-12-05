@@ -2,7 +2,7 @@
 
 ## 0.4.0
 
-Needs `@octap/sdk` 0.6.0 or later. Local (stdio) setups need no change.
+Needs `@octap/sdk` 0.7.0 or later. Local (stdio) setups need no change.
 
 ### Added
 

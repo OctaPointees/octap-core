@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 Additive only: no type was removed or narrowed.
 
 ### Added
 
+- A new customer's name at sign-up (OCT-428): `CustomerSignInPhoneRequired` gains `displayName` (the
+  name on the customer, from Google, or `null`) and `SendSignInPhoneCodeRequest` gains an optional
+  `displayName` (1 to 80 characters).
 - New webhook events (OCT-429): `member.created`, `membership.level.changed`,
   `membership.settings.changed`, `credits.redemption.failed` and `voucher.member_expiring`, with
   `MemberCreatedEventData`, `MembershipLevelChangedEventData`, `MembershipLevelRef`,

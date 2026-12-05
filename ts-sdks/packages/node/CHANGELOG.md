@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
-Additive only: nothing that worked before changes. Needs the next `@octap/contracts`.
+Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.4.0 or later.
 
 ### Added
 
