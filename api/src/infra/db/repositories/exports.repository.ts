@@ -128,6 +128,7 @@ export class ExportsRepository {
         displayName: endUsers.displayName,
         email: endUsers.email,
         phoneNumber: endUsers.phoneNumber,
+        phoneVerifiedAt: endUsers.phoneVerifiedAt,
         status: organizationEndUsers.status,
         levelName: levelColumns.name,
         levelMode: levelColumns.mode,

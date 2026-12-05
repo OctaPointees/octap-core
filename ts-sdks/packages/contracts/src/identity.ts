@@ -23,6 +23,61 @@ export interface CustomerSignInResult {
   signer: { proof: ZkLoginProofInputs; maxEpoch: number; expiresAt: number };
 }
 
+/**
+ * `POST /v1/identity/sign-in/complete` for a new customer (OCT-280): Google is done, but sign-in
+ * finishes only once they verify a phone number on the same page. Nothing is enrolled or returned
+ * until then.
+ */
+export interface CustomerSignInPhoneRequired {
+  phoneRequired: true;
+}
+
+/** `POST /v1/identity/sign-in/phone`: the number the code goes to, and the customer's consent. */
+export interface SendSignInPhoneCodeRequest {
+  requestId: string;
+  /** A Vietnamese mobile number: `0912 345 678` or `+84 912 345 678`. */
+  phoneNumber: string;
+  /** The customer agrees to share the number with the business. Must be `true`. */
+  consent: boolean;
+}
+
+/** A phone code was sent: to this number, kept as `+84…`. */
+export interface SentPhoneCode {
+  phoneNumber: string;
+  expiresAt: string;
+  /** When another code can be asked for. */
+  resendAfter: string;
+}
+
+/** `POST /v1/identity/sign-in/phone/verify`: the code sent by the last `…/sign-in/phone`. */
+export interface VerifySignInPhoneRequest {
+  requestId: string;
+  code: string;
+}
+
+/**
+ * `POST /v1/identity/phone/send` (OCT-280): a signed-in customer adds or changes their number, with
+ * the customer token from `@octap/browser-sdk`'s sign-in.
+ */
+export interface SendCustomerPhoneCodeRequest {
+  customerToken: string;
+  phoneNumber: string;
+  consent: boolean;
+}
+
+/** `POST /v1/identity/phone/confirm`: the number and the code sent to it. */
+export interface ConfirmCustomerPhoneRequest {
+  customerToken: string;
+  phoneNumber: string;
+  code: string;
+}
+
+/** The customer's verified number, after `…/phone/confirm`. */
+export interface CustomerPhone {
+  phoneNumber: string;
+  phoneVerifiedAt: string;
+}
+
 export interface CompleteCustomerSignInRequest {
   requestId: string;
   /** Google's credential, posted by Core's own sign-in page. */

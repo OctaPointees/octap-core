@@ -54,6 +54,20 @@ const response = await fetch('/api/claim', {
 });
 ```
 
+## Phone number
+
+A new customer verifies a phone number on OctaP's sign-in page, with a code by SMS, before sign-in
+finishes. Customers who joined before that aren't asked. A signed-in customer adds a number, or
+changes theirs, from your page:
+
+```ts
+await auth.sendPhoneCode({ phoneNumber: '0912 345 678', consent: true }); // the customer agreed to share it
+await auth.confirmPhone({ phoneNumber: '0912 345 678', code: '123456' });
+```
+
+The new number replaces the old one. Vietnamese mobile numbers only for now, kept as `+84…`. A
+number another customer has fails with status 409; a wrong or expired code with 400.
+
 ## Claim a paid voucher
 
 Your backend calls `claimVoucher` and returns the result. The customer's device then signs it:

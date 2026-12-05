@@ -8,6 +8,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
+import type { CustomerSignInResult } from '@octap/contracts';
+import type { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
 import { IdentityService } from '#domain/identity/identity.service.js';
 import { readCustomerToken, signCustomerToken } from '#domain/identity/customer-token.js';
 import { EnrollmentRefusedError, type IdentityRepository } from '#infra/db/repositories/identity.repository.js';
@@ -59,7 +61,16 @@ function enoki(overrides: Record<string, unknown> = {}) {
 }
 
 const google = (nonce: string | undefined = NONCE) =>
-  stub<GoogleIdentityClient>({ verifyCustomer: vi.fn(async () => ({ subject: 'sub', nonce, expiresAt: 0 })) });
+  stub<GoogleIdentityClient>({
+    verifyCustomer: vi.fn(async () => ({
+      subject: 'sub',
+      nonce,
+      expiresAt: 0,
+      email: null,
+      fullName: null,
+      avatarUrl: null,
+    })),
+  });
 
 interface Options {
   enoki?: ReturnType<typeof enoki>;
@@ -72,6 +83,7 @@ function service(repo: Repo, options: Options = {}) {
     stub<IdentityRepository>(repo),
     (options.enoki ?? enoki()) as unknown as EnokiClient,
     options.google ?? google(),
+    stub<OneTimeCodesService>({}),
     (options.redis ?? fakeRedis()).client,
   );
 }
@@ -173,8 +185,20 @@ describe('IdentityService.startSignIn', () => {
   });
 });
 
+/** An existing customer's sign-in finishes at once; the phone step is in the integration spec. */
+const completeAs = (identity: IdentityService, requestId: unknown, credential: unknown) =>
+  identity.completeSignIn(requestId, credential) as Promise<CustomerSignInResult>;
+
 describe('IdentityService.completeSignIn', () => {
-  const customer = { id: 'end-user-1', status: 'ACTIVE', suiAddress: '0xabc' };
+  const customer = {
+    id: 'end-user-1',
+    status: 'ACTIVE',
+    suiAddress: '0xabc',
+    phoneNumber: '+84912345678',
+    email: null,
+    displayName: null,
+    avatarUrl: null,
+  };
   const enrolled: Repo = {
     ...activeOrg(),
     findEndUserBySuiAddress: async () => customer,
@@ -191,7 +215,7 @@ describe('IdentityService.completeSignIn', () => {
     const chain = enoki();
     const { identity, requestId } = await started(enrolled, { enoki: chain });
 
-    const result = await identity.completeSignIn(requestId, 'google-jwt');
+    const result = await completeAs(identity, requestId, 'google-jwt');
 
     expect(chain.createZkLoginProof).toHaveBeenCalledWith({
       jwt: 'google-jwt',
@@ -220,23 +244,23 @@ describe('IdentityService.completeSignIn', () => {
     });
     const { identity, requestId } = await started(enrolled, { enoki: chain });
 
-    const { customerToken } = await identity.completeSignIn(requestId, 'google-jwt');
+    const { customerToken } = await completeAs(identity, requestId, 'google-jwt');
 
     expect(readCustomerToken(KEY, customerToken)!.exp).toBe(Math.floor(expiresAt / 1000));
   });
 
   it('works once per request', async () => {
     const { identity, requestId } = await started(enrolled);
-    await identity.completeSignIn(requestId, 'google-jwt');
-    await expect(identity.completeSignIn(requestId, 'google-jwt')).rejects.toBeInstanceOf(NotFoundException);
-    await expect(identity.completeSignIn(undefined, 'google-jwt')).rejects.toBeInstanceOf(NotFoundException);
+    await completeAs(identity, requestId, 'google-jwt');
+    await expect(completeAs(identity, requestId, 'google-jwt')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(completeAs(identity, undefined, 'google-jwt')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('refuses a Google sign-in made for another request, before touching Enoki', async () => {
     const chain = enoki();
     const { identity, requestId } = await started(enrolled, { enoki: chain, google: google('other-nonce') });
 
-    await expect(identity.completeSignIn(requestId, 'google-jwt')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(completeAs(identity, requestId, 'google-jwt')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(chain.resolveZkLoginAddress).not.toHaveBeenCalled();
   });
 
@@ -248,7 +272,7 @@ describe('IdentityService.completeSignIn', () => {
     });
     origins = [];
 
-    await expect(identity.completeSignIn(requestId, 'google-jwt')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(completeAs(identity, requestId, 'google-jwt')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('creates the end user and enrolls them on a first sign-in', async () => {
@@ -262,7 +286,7 @@ describe('IdentityService.completeSignIn', () => {
       enroll,
     });
 
-    const result = await identity.completeSignIn(requestId, 'google-jwt');
+    const result = await completeAs(identity, requestId, 'google-jwt');
 
     expect(createEndUser).toHaveBeenCalledWith({ suiAddress: '0xabc' });
     expect(enroll).toHaveBeenCalledWith({ organizationId: ORG, endUserId: 'end-user-1' });
@@ -286,7 +310,7 @@ describe('IdentityService.completeSignIn', () => {
       enroll: async () => undefined,
     });
 
-    expect((await identity.completeSignIn(requestId, 'jwt')).user.memberId).toBe('member-winner');
+    expect((await completeAs(identity, requestId, 'jwt')).user.memberId).toBe('member-winner');
   });
 
   it('refuses a blocked customer', async () => {
@@ -294,7 +318,7 @@ describe('IdentityService.completeSignIn', () => {
       ...enrolled,
       findEndUserBySuiAddress: async () => ({ ...customer, status: 'BLOCKED' }),
     });
-    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it.each([
@@ -308,12 +332,12 @@ describe('IdentityService.completeSignIn', () => {
         throw new EnrollmentRefusedError(reason);
       },
     });
-    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(expected);
+    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(expected);
   });
 
   it('refuses a request without a Google sign-in', async () => {
     const { identity, requestId } = await started(enrolled);
-    await expect(identity.completeSignIn(requestId, undefined)).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(completeAs(identity, requestId, undefined)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it.each([
@@ -326,7 +350,7 @@ describe('IdentityService.completeSignIn', () => {
       findSignInOrganization: async () =>
         calls++ === 0 ? { name: 'Shop', logoUrl: null, status: 'ACTIVE', signInOrigins: [SHOP] } : later,
     });
-    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(expected);
+    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(expected);
   });
 
   it('refuses to issue a token when the signing session already ended', async () => {
@@ -340,7 +364,7 @@ describe('IdentityService.completeSignIn', () => {
       })),
     });
     const { identity, requestId } = await started(enrolled, { enoki: chain });
-    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it('lets an unexpected enrollment failure through', async () => {
@@ -352,7 +376,7 @@ describe('IdentityService.completeSignIn', () => {
         throw failure;
       },
     });
-    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBe(failure);
+    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBe(failure);
   });
 
   it('turns a token Enoki rejects into a 401 and writes nothing', async () => {
@@ -365,7 +389,7 @@ describe('IdentityService.completeSignIn', () => {
       { ...activeOrg(), createEndUser: () => expect.fail('should not create') },
       { enoki: chain },
     );
-    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('lets another Enoki failure stay a 5xx', async () => {
@@ -376,7 +400,7 @@ describe('IdentityService.completeSignIn', () => {
       }),
     });
     const { identity, requestId } = await started(enrolled, { enoki: chain });
-    await expect(identity.completeSignIn(requestId, 'jwt')).rejects.toBe(failure);
+    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBe(failure);
   });
 });
 

@@ -11,16 +11,27 @@ export interface VerifiedGoogleIdentity {
   nonce?: string;
 }
 
+/** A customer at Core's sign-in page: who Google says they are (OCT-280 keeps it on the customer). */
+export interface VerifiedGoogleCustomer {
+  subject: string;
+  expiresAt: number;
+  /** Only an address Google verified. */
+  email: string | null;
+  fullName: string | null;
+  avatarUrl: string | null;
+  nonce?: string;
+}
+
 /** Google library owns signature/JWKS caching, rotation, issuer, audience and expiry checks. */
 @Injectable()
 export class GoogleIdentityClient {
   private readonly client = new OAuth2Client();
 
   /**
-   * A customer's token from Core's hosted sign-in page (OCT-394), for OctaP's customer client. Only
-   * the subject and nonce matter here: Enoki derives the address from the token itself.
+   * A customer's token from Core's hosted sign-in page (OCT-394), for OctaP's customer client. Enoki
+   * derives the address from the token itself; the profile is kept on the customer (OCT-280).
    */
-  async verifyCustomer(idToken: string): Promise<{ subject: string; nonce?: string; expiresAt: number }> {
+  async verifyCustomer(idToken: string): Promise<VerifiedGoogleCustomer> {
     const audience = process.env.CUSTOMER_GOOGLE_CLIENT_ID?.trim();
     if (!audience) throw new ServiceUnavailableException('Customer sign-in is not configured');
     if (typeof idToken !== 'string' || !idToken || idToken.length > 16384) {
@@ -40,6 +51,10 @@ export class GoogleIdentityClient {
       return {
         subject: claims.sub,
         expiresAt: claims.exp,
+        // Only an address Google verified; a name and picture only as Google gives them.
+        email: claims.email && claims.email_verified === true ? claims.email.toLowerCase() : null,
+        fullName: claims.name?.trim() || null,
+        avatarUrl: claims.picture ?? null,
         ...(typeof claims.nonce === 'string' ? { nonce: claims.nonce } : {}),
       };
     } catch (error) {

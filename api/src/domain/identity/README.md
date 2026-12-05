@@ -22,6 +22,18 @@ sponsored on-chain transaction boundary redemption will sign.
   merchant is never signed in at another, and re-reads the customer and membership for `active`.
   Every merchant shares one Google client on purpose: the zkLogin address is derived from `aud`, so
   per-merchant clients would give one customer a different address at each merchant.
+- **Phone number (OCT-280).** `completeSignIn()` binds the end user and keeps Google's email, name and
+  picture on them (an email another customer has is left out). A customer with no number and no
+  membership anywhere is new: instead of enrolling, it builds the proof, keeps it in Redis under the
+  same request for what is left of the 10 minutes, and answers `{ phoneRequired: true }`. The page
+  then asks for a Vietnamese mobile number and the customer's consent to share it (`sendSignInPhoneCode`,
+  a `PHONE_VERIFY` code from `domain/otp`) and the code (`verifySignInPhone`): only a right code sets
+  the number, `phone_verified_at` and `phone_consent_at`, enrolls and returns the result, once. A
+  number another customer has is refused (409) before a code is sent and again when set. Customers
+  who joined before this have a membership, so they are never asked. `customer-phone.service.ts`
+  lets a signed-in customer add or change their number later with their customer token
+  (`POST /v1/identity/phone/send`, `…/confirm`, called by `@octap/browser-sdk`); the new number
+  replaces, and so frees, the old one. Rules and messages shared by both are in `customer-phone.ts`.
 - `sign-in-origins.ts`: what an allowed origin is (https, or http on localhost for development,
   nothing but scheme, host and port), managed by the Owner or a Business Developer through
   `GET`/`PUT /v1/console/organizations/:id/sign-in-origins`, audited as

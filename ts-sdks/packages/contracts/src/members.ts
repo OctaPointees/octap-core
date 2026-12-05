@@ -26,7 +26,10 @@ export interface MemberProfile {
   endUserId: string;
   displayName: string | null;
   email: string | null;
+  /** The full number, `+84…`. The console shows only its last 4 digits. */
   phoneNumber: string | null;
+  /** When the customer verified `phoneNumber` with a code (OCT-280); null without one. */
+  phoneVerifiedAt: string | null;
   status: string;
   externalMemberId: string | null;
   metadata: unknown;
