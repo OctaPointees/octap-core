@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.5
 
-Additive only: no type was removed or narrowed.
+Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.
 
 ### Added
 
@@ -20,6 +20,16 @@ Additive only: no type was removed or narrowed.
 - Reissuing a used voucher (OCT-263): `ReissueVoucherRequest` and `VOUCHER_REISSUE_MAX_REASON_LENGTH`.
   `ClaimVoucherResponse` and `VoucherOwnershipDto` gain `reissuedFromOwnershipId` (`null` unless the
   voucher was reissued for a used one), and `VoucherGrantedEventData` gains it when set.
+- One-time codes (OCT-423): `OneTimeCodeChannel`, `OneTimeCodePurpose`, their limits
+  (`ONE_TIME_CODE_TTL_MS`, `ONE_TIME_CODE_MAX_ATTEMPTS`, `ONE_TIME_CODE_RESEND_MS`,
+  `ONE_TIME_CODES_PER_HOUR`) and the System Admin test-message types (`TestMessage`, `TestMessagePage`,
+  `SendTestCodeRequest`, `VerifyTestCodeRequest` and their answers).
+- Phone number at sign-in (OCT-280): `CustomerSignInPhoneRequired`, `SendSignInPhoneCodeRequest`,
+  `VerifySignInPhoneRequest`, `SendCustomerPhoneCodeRequest`, `ConfirmCustomerPhoneRequest`,
+  `SentPhoneCode` and `CustomerPhone`. `MemberProfile` gains `phoneVerifiedAt`.
+- Phone consent per business (OCT-424): `CustomerSignInPhoneShare` (`{ phoneShareRequired, phoneNumberEnding }`)
+  and `ShareSignInPhoneRequest`. `MemberProfile.phoneNumber` and `phoneVerifiedAt` are null unless the customer
+  shared their number with that business.
 
 ## 0.3.4
 

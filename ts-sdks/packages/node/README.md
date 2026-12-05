@@ -67,6 +67,7 @@ signature, which only your page can make.
 | `POST .../voucher-batches/:id/activate`, `/pause`, `/resume`, `/archive` | `activateVoucherBatch`, `pauseVoucherBatch`, `resumeVoucherBatch`, `archiveVoucherBatch` |
 | `POST .../vouchers/:id/claim`, `GET .../claims/:id` | `claimVoucher`, `getVoucherClaim` |
 | `POST .../vouchers/:id/grant` | `grantVoucher` |
+| `POST .../claims/:id/reissue` | `reissueVoucher(voucherOwnershipId, { idempotencyKey, reason })` |
 | `POST .../vouchers/use`, `/use/finalize` | `prepareVoucherUse`, `finalizeVoucherUse` |
 | `GET .../members/:id/vouchers` | `listMemberVouchers` |
 | `GET .../vouchers/:id/ledger` | `getVoucherTermsLedger` |
