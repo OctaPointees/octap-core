@@ -205,7 +205,13 @@ resource "aws_ecs_task_definition" "api" {
       # It also needs OPENAI_API_KEY in api_feature_secrets.
       var.openai_model == "" ? [] : [
         { name = "OPENAI_MODEL", value = var.openai_model },
-    ])
+      ],
+      # One-time codes (OCT-423): staging has no SMS or email provider, so codes are mock-delivered,
+      # kept as test messages the team reads on the internal-otp site. On once OTP_CODE_KEY is in
+      # api_feature_secrets; until then, codes answer 503. Testnet only: Core refuses mock on mainnet.
+      contains(var.api_feature_secrets, "OTP_CODE_KEY") ? [
+        { name = "OTP_DELIVERY", value = "mock" },
+    ] : [])
     # A task can't start while a secret it names has no value, so only the ones already set are
     # named here: DATABASE_URL always, the others once filled in (var.api_feature_secrets).
     secrets = [

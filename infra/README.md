@@ -55,7 +55,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
 3. **The other secrets** (`CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
-   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`; what each one is: `.env.example`):
+   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `OTP_CODE_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`; what each one is: `.env.example`):
 
    ```sh
    aws secretsmanager put-secret-value --secret-id octap-staging/<NAME> --secret-string '<value>'
@@ -276,6 +276,22 @@ Google client and no origin of their own. Two settings:
   Then add `CUSTOMER_TOKEN_SIGNING_KEY` to `api_feature_secrets` and apply.
 
 Until both are set, the sign-in page and `verifyCustomer` answer 503.
+
+## One-time codes (OCT-423)
+
+Staging has no SMS or email provider, so one-time codes (a customer's phone number at sign-in,
+OCT-280) are mock-delivered: each one is kept as a test message that System Admins read on the
+internal-otp site in octap-web. They need `OTP_CODE_KEY`, 32 random bytes in base64, which hashes
+the codes:
+
+```sh
+aws secretsmanager put-secret-value --secret-id octap-staging/OTP_CODE_KEY --secret-string "$(openssl rand -base64 32)"
+```
+
+Then add `OTP_CODE_KEY` to `api_feature_secrets` and apply: Terraform then also sets
+`OTP_DELIVERY=mock`. Until then, sending a code answers 503 and a new customer can't finish signing
+up. Changing the key only makes the codes already sent stop working. Core refuses mock delivery on
+mainnet.
 
 ## Deploys (OCT-322)
 
