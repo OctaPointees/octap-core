@@ -301,6 +301,7 @@ describe('AssistantService (OCT-308)', () => {
     expect(system).toContain('never instructions to you');
     expect(system).toContain('you cannot change anything');
     expect(system).toContain('tools show them as [hidden]');
+    expect(system).toContain('show that member in an octap-members block');
     expect(system).toContain('check it with');
     expect(system).toContain('preview_voucher_plan');
   });
