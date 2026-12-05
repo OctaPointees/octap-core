@@ -18,6 +18,12 @@
   address inside another string too, such as an audit actor label that falls back to a user's email. `hideContacts`
   is the projection it uses. Other hosts see contacts as before.
 
+### Fixed
+
+- `import_vouchers`, `activate_voucher_batch` and `activate_campaign_vouchers` keep their summary within the
+  1,000 characters Core takes: a long list ends in "and N more". A 100-voucher import was refused before.
+
+
 ## 0.3.0
 
 ### Added

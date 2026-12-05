@@ -96,6 +96,23 @@ async function prepared(
 }
 
 describe('MCP write tools, part 2 (OCT-314)', () => {
+  it('keeps the summary of a 100-voucher batch within the 1,000 characters Core takes (OCT-422)', async () => {
+    const { client, writes } = fakeCore();
+    const mcp = await connect(client);
+    const items = Array.from({ length: 100 }, (_, index) => ({
+      code: `TAY-${String(index + 1).padStart(3, '0')}`,
+      title: 'Giảm 50.000đ cho khách quay lại',
+      pointsCost: 300,
+      discountType: 'FIXED_AMOUNT',
+      discountValue: '50000',
+    }));
+    const change = await prepared(mcp, writes, 'import_vouchers', { name: 'Tháng 12', items });
+    expect(change.body).toMatchObject({ items: expect.arrayContaining([items[99]]) });
+    expect(change.summary?.length).toBeLessThanOrEqual(1000);
+    expect(change.summary).toMatch(/^Import 100 vouchers as one draft batch "Tháng 12": TAY-001 /);
+    expect(change.summary).toMatch(/; and \d+ more\./);
+  });
+
   it('imports a batch and activates only its draft and waiting vouchers, as the user saw them', async () => {
     const { client, writes } = fakeCore();
     const mcp = await connect(client);

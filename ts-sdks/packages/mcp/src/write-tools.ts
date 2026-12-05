@@ -476,7 +476,11 @@ export function registerWriteTools(
       }),
       summary:
         `Import ${count(args.items.length, 'voucher')} as one draft batch${args.name ? ` "${args.name}"` : ''}: ` +
-        args.items.map((item) => `${item.code} "${item.title}" (${item.pointsCost} points)`).join('; ') +
+        shortList(
+          args.items.map((item) => `${item.code} "${item.title}" (${item.pointsCost} points)`),
+          500,
+          '; ',
+        ) +
         '. A code that already exists is reported and left as it is.' +
         (await joinable(args.campaignId, signal)).replace(' It joins', ' The new vouchers join'),
     }),
@@ -502,7 +506,7 @@ export function registerWriteTools(
         body: { seen: pending.map((voucher) => ({ voucherId: voucher.id, updatedAt: voucher.updatedAt })) },
         summary:
           `Activate batch ${batchLabel(batch)}: ${count(pending.length, 'voucher')} (` +
-          pending.map((voucher) => voucher.code).join(', ') +
+          shortList(pending.map((voucher) => voucher.code)) +
           "). For an Owner, their terms are published on-chain and can't change afterwards, and members can claim them.",
       };
     },
@@ -673,7 +677,7 @@ export function registerWriteTools(
         body: { seen: pending.map((voucher) => ({ voucherId: voucher.id, updatedAt: voucher.updatedAt })) },
         summary:
           `Activate the vouchers of campaign ${campaignLabel(campaign)}: ${count(pending.length, 'voucher')} (` +
-          pending.map((voucher) => voucher.code).join(', ') +
+          shortList(pending.map((voucher) => voucher.code)) +
           "). For an Owner, their terms are published on-chain and can't change afterwards, and members can claim them.",
       };
     },
@@ -1095,6 +1099,23 @@ function outcomesOf(answer: unknown): Array<{ code: string | null; result: strin
 }
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/**
+ * A list for a change's summary that stays short: as many entries as fit in `room` characters, then
+ * "and N more". Core takes a summary of at most 1,000 characters, and a batch has up to 100 vouchers.
+ */
+export function shortList(entries: readonly string[], room = 400, separator = ', '): string {
+  const shown: string[] = [];
+  let length = 0;
+  for (const entry of entries) {
+    const added = (shown.length ? separator.length : 0) + entry.length;
+    if (shown.length > 0 && length + added > room) break;
+    shown.push(entry);
+    length += added;
+  }
+  const more = entries.length - shown.length;
+  return shown.join(separator) + (more > 0 ? `${separator}and ${more} more` : '');
+}
 
 const REFUND_FIELDS = {
   allowUnused: 'refund unused vouchers',
