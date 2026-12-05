@@ -1,6 +1,19 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { MembersService } from '#domain/members/members.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
+import { SANDBOX_NOT_SUPPORTED } from '#infra/auth/sandbox.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
 import { Scopes } from '#infra/auth/scopes.decorator.js';
 import { Tenant } from '#infra/auth/tenant.decorator.js';
@@ -77,6 +90,15 @@ export class MembersApiController {
   @Scopes('read')
   @Header('Cache-Control', 'no-store')
   profile(@Tenant() tenant: TenantContext, @Param('memberId', ParseUUIDPipe) memberId: string): Promise<MemberProfile> {
+    // A profile is live contact data (email, consented phone): a sandbox key never reads it (OCT-297).
+    if (tenant.environment === 'SANDBOX') {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        code: SANDBOX_NOT_SUPPORTED,
+        message: 'Member profiles are not available to sandbox keys; use a live key',
+      });
+    }
     return this.members.profile(tenant.organizationId, memberId);
   }
 }
