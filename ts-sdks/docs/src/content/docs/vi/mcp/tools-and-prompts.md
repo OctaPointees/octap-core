@@ -100,6 +100,7 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `get_program_analytics` | Developer, Owner | Điểm phát, tiêu và đảo; thành viên hoạt động/đã đăng ký; voucher được nhận, dùng và hết hạn; xu hướng theo ngày |
 | `top_members` | Developer, Owner | Thành viên có nhiều điểm được phát hoặc đã tiêu, nhiều giao dịch, hoặc số dư cao nhất |
 | `list_member_segment` | Developer, Owner | Thành viên có điểm nhưng chưa từng tiêu, không hoạt động, và mới tham gia, kèm tổng số |
+| `preview_voucher_plan` | Developer, Owner | Kiểm tra một kế hoạch voucher mà không tạo gì: mọi quy tắc Core sẽ từ chối, chi phí tối đa so với ngân sách (nếu có), số thành viên trong một nhóm đã đủ điểm để đổi, và số voucher thường được dùng, theo lịch sử của tổ chức |
 | `search_request_logs`, `get_request_log` | Developer, Owner | Các lời gọi API theo thời gian, trạng thái hoặc route, và một lời gọi theo request id |
 | `get_api_errors` | Developer, Owner | Các lời gọi lỗi, nhóm theo route, mã trạng thái và lỗi |
 | `get_api_usage` | Developer, Owner | Số request, tỉ lệ lỗi và độ trễ theo nhóm, route và API key |

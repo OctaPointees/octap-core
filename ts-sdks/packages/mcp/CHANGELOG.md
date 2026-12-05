@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Needs `@octap/sdk` 0.6.0 or later. Local (stdio) setups need no change.
 
 ### Added
 
@@ -29,7 +31,6 @@
 
 - `import_vouchers`, `activate_voucher_batch` and `activate_campaign_vouchers` keep their summary within the
   1,000 characters Core takes: a long list ends in "and N more". A 100-voucher import was refused before.
-
 
 ## 0.3.0
 

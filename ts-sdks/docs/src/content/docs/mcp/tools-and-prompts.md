@@ -100,6 +100,7 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `get_program_analytics` | Developer, Owner | Points earned, redeemed and reversed; active vs enrolled members; voucher claims, redemptions and expiries; daily trend |
 | `top_members` | Developer, Owner | Members with the most points earned or redeemed, transactions, or balance |
 | `list_member_segment` | Developer, Owner | Members who hold points and never redeemed, inactive members, and new members, with a total |
+| `preview_voucher_plan` | Developer, Owner | Checks a voucher plan without creating anything: every rule Core would refuse it for, the most it can cost against an optional budget, how many members of a group can already pay its points, and how many vouchers get used, from the organization's history |
 | `search_request_logs`, `get_request_log` | Developer, Owner | API calls by time, status or route, and one call by its request id |
 | `get_api_errors` | Developer, Owner | Failing calls grouped by route, status and error |
 | `get_api_usage` | Developer, Owner | Requests, error rate and latency per category, route and API key |
