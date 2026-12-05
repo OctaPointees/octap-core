@@ -266,7 +266,7 @@ and vendor clients.
 | --- | --- | --- |
 | Identity: system-user (dashboard login) sessions | domain/identity | Separate from the Google zkLogin flow implemented above; merchant/admin dashboard login, not the end-user customer identity |
 | Authorization hardening: mTLS | api/src/infra/auth | Basic API-key/scope/tenant guard is implemented; see Known gaps above |
-| Wildcard subdomain hosting | domain/organizations / Web hosting | Path-based /orgs/:slug fallback and safe Core slug resolution implemented; DNS/host routing remains deployment work |
+| Wildcard subdomain hosting | domain/organizations / Web hosting | The console uses /organizations/:slug from the user's memberships; Core's slug resolver exists behind ORG_SLUG_ENTRY_ENABLED; DNS/host routing remains deployment work |
 | Members: enrollment, identity binding | domain/members | Schema exists in members.schema.ts |
 | Policies: standalone versioning and preview API | domain/policies | Publish/activate exist today only as steps inside `domain/programs`' provisioning flow, not their own CRUD/preview surface |
 | Analytics: derived analytics export | domain/analytics; infra/clients/clickhouse; api/db/clickhouse | Analytics-only store |
@@ -312,4 +312,4 @@ Add each remaining module with its tests under `contracts/sui/tests`.
 | Webhook signature verification | node |
 | Deadlines and retries | node |
 
-Organization slug entry is implemented behind ORG_SLUG_ENTRY_ENABLED (default false) and is not operational yet; it does not configure wildcard DNS.
+Core's public slug resolver is behind ORG_SLUG_ENTRY_ENABLED (default false) and no client calls it yet; the business console finds an organization by its slug among the signed-in user's memberships. It does not configure wildcard DNS.
