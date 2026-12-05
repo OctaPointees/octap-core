@@ -407,7 +407,7 @@ minutes later.
 Every reply also says how much of the account's AWS credits is left and when the free plan ends,
 such as "AWS credits: **$142.38** left, the free plan ends 3 Jun 2027". It comes from the Free Tier
 API (`freetier:GetAccountPlanState`, in us-east-1), read alongside the power Lambda. When it can't be
-read, the line says so and the rest of the reply is unchanged.
+read within 3 seconds, the line says so and the rest of the reply is unchanged.
 
 The `octap-staging-discord` Lambda (`staging/discord.tf`, `staging/discord/`) is the endpoint
 Discord calls, through a public function URL:

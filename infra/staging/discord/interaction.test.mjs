@@ -76,6 +76,7 @@ test('says how much of the AWS credits is left, and when the free plan ends', ()
   assert.match(describeCredits({ ...plan, accountPlanStatus: 'EXPIRED' }), /\(expired\)$/);
   assert.equal(describeCredits({ accountPlanType: 'PAID' }), 'AWS credits: none, the account is on the paid plan');
   assert.equal(describeCredits({ error: 'no permission' }), "AWS credits: couldn't read them (no permission)");
+  assert.equal(describeCredits({ error: 'timed out' }), "AWS credits: couldn't read them (timed out)");
   const status = { state: 'running', database: 'available', health: 200, imageTag: 'abc', services: [] };
   assert.match(describe('status', '1', status, plan), /AWS credits: \*\*\$142\.38\*\* left/);
   assert.doesNotMatch(describe('status', '1', status), /AWS credits/);

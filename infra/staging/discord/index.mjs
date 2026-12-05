@@ -1,7 +1,8 @@
 // The Discord slash command for staging (OCT-356): `/infra status`, `/infra start` and `/infra stop`, which call
-// the power Lambda (power/index.mjs, OCT-355). Every reply also says how much of the AWS credits is left. Discord posts each command to this Lambda's function
-// URL; it answers within Discord's 3 seconds with a deferred reply, then invokes itself
-// asynchronously to do the work and edit that reply with the outcome.
+// the power Lambda (power/index.mjs, OCT-355). Every reply also says how much of the AWS credits is
+// left (OCT-421). Discord posts each command to this Lambda's function URL; it answers within
+// Discord's 3 seconds with a deferred reply, then invokes itself asynchronously to do the work and
+// edit that reply with the outcome.
 //
 // It holds no secret. Every request must carry Discord's Ed25519 signature, checked with the
 // application's public key (public by design). The reply is edited through the interaction's own
@@ -98,15 +99,35 @@ async function run({ action, userId, username, token }) {
   await edit(token, content);
 }
 
+// A slow us-east-1 must not hold back the reply, `/infra stop`'s included.
+const CREDITS_TIMEOUT_MS = 3000;
+
 /**
  * The account's AWS credits, from the Free Tier API (`GetAccountPlanState`, served from us-east-1
- * whatever the stack's region). `{ error }` when it can't be read, such as when the runtime's SDK
- * predates the API.
+ * whatever the stack's region). `{ error }` when it can't be read within CREDITS_TIMEOUT_MS, such as
+ * when the runtime's SDK predates the API.
  */
 async function accountCredits() {
+  let timer;
+  const timedOut = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ error: 'timed out' }), CREDITS_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([readCredits(), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readCredits() {
   try {
     const { FreeTierClient, GetAccountPlanStateCommand } = await import('@aws-sdk/client-freetier');
-    return await new FreeTierClient({ region: 'us-east-1' }).send(new GetAccountPlanStateCommand({}));
+    const client = new FreeTierClient({
+      region: 'us-east-1',
+      maxAttempts: 1,
+      requestHandler: { requestTimeout: CREDITS_TIMEOUT_MS },
+    });
+    return await client.send(new GetAccountPlanStateCommand({}));
   } catch (error) {
     log('discord_credits_failed', { error: error.message });
     return { error: error.name === 'AccessDeniedException' ? 'no permission' : 'not available' };
