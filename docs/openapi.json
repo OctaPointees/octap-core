@@ -22146,30 +22146,96 @@
         }
       },
       "EventsController_list_Response": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OrganizationWebhookEventDto"
-            }
-          },
-          "nextAfter": {
-            "description": "Pass as `after` for the next page; `null` once you have every event recorded so far.",
-            "type": [
-              "null",
-              "number"
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "sequence": {
+                      "type": "number"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "data": {},
+                    "occurredAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "id",
+                    "occurredAt",
+                    "sequence",
+                    "type"
+                  ]
+                }
+              },
+              "nextAfter": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "items",
+              "nextAfter"
             ]
           },
-          "isSandbox": {
-            "description": "Set on a sandbox key's page, which is always empty: events are live data (OCT-297).",
-            "const": true,
-            "type": "boolean"
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "sequence": {
+                      "type": "number"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "data": {},
+                    "occurredAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "id",
+                    "occurredAt",
+                    "sequence",
+                    "type"
+                  ]
+                }
+              },
+              "nextAfter": {
+                "type": "null",
+                "default": null
+              },
+              "isSandbox": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "isSandbox",
+              "items",
+              "nextAfter"
+            ]
           }
-        },
-        "required": [
-          "items",
-          "nextAfter"
         ]
       },
       "EvidenceArchiveStatus": {
@@ -27836,47 +27902,6 @@
         ],
         "type": "string"
       },
-      "WebhookEventType": {
-        "description": "Every event OctaP delivers; sent as `x-octap-event-type` and as the body's `type`.",
-        "enum": [
-          "budget.low",
-          "budget.top_up.failed",
-          "budget.topped_up",
-          "credits.earn.confirmed",
-          "credits.earn.failed",
-          "credits.earned",
-          "credits.redemption.confirmed",
-          "credits.redemption.failed",
-          "credits.reversed",
-          "license.activated",
-          "license.expiry_notice",
-          "license.payment_needs_attention",
-          "license.renewed",
-          "license.upgraded",
-          "license.usage_threshold",
-          "member.created",
-          "membership.level.changed",
-          "membership.settings.changed",
-          "program.earn_rate.changed",
-          "program.earn_rate.failed",
-          "program.provision.failed",
-          "program.provisioned",
-          "voucher.activated",
-          "voucher.archived",
-          "voucher.created",
-          "voucher.expired",
-          "voucher.granted",
-          "voucher.member_expired",
-          "voucher.member_expiring",
-          "voucher.paused",
-          "voucher.publish.failed",
-          "voucher.redeemed",
-          "voucher.returned",
-          "voucher.submitted",
-          "webhook.test"
-        ],
-        "type": "string"
-      },
       "WebhooksController_listDeliveries_Response": {
         "type": "array",
         "items": {
@@ -33410,32 +33435,6 @@
           "refundWindowDays",
           "restockUnused",
           "version"
-        ]
-      },
-      "OrganizationWebhookEventDto": {
-        "description": "One event as `GET /v1/events` lists it: the same `id`, `type` and `data` its webhook carries.",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "sequence": {
-            "type": "number"
-          },
-          "type": {
-            "$ref": "#/components/schemas/WebhookEventType"
-          },
-          "data": {},
-          "occurredAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "data",
-          "id",
-          "occurredAt",
-          "sequence",
-          "type"
         ]
       },
       "ErrorResponse": {
