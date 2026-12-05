@@ -9,7 +9,7 @@ export interface OctapPackageConfig {
 }
 
 export const TESTNET_OCTAP_PACKAGE_CONFIG: OctapPackageConfig = {
-  packageId: '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b',
+  packageId: '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d',
 };
 
 /** Not deployed yet; see contracts/sui/DEPLOYMENTS.md. */

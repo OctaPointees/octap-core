@@ -183,7 +183,7 @@ export interface OpenAccountOptions {
  * anyone spam shared objects.
  */
 export function openAccount(options: OpenAccountOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -252,7 +252,7 @@ export interface EarnOptions {
  * budget shard aborts `budget_shard::EBudgetExceeded`.
  */
 export function earn(options: EarnOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -289,7 +289,7 @@ export interface CombinedMultiplierBpsOptions {
 }
 /** Both boosts' extras added to 1x, capped at 10x: 1.5x and 2x give 2.5x. */
 export function combinedMultiplierBps(options: CombinedMultiplierBpsOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         'u64',
         'u64'
@@ -324,7 +324,7 @@ export interface RedeemOptions {
  * (`EDuplicateRedemption`): it is what `reverse_redeem` later names.
  */
 export function redeem(options: RedeemOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         'u64',
@@ -359,7 +359,7 @@ export interface ClaimVoucherOptions {
  * `reverse_redeem` work as they do for `redeem`.
  */
 export function claimVoucher(options: ClaimVoucherOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -394,7 +394,7 @@ export interface GrantVoucherOptions {
  * customer signature. Only using it does.
  */
 export function grantVoucher(options: GrantVoucherOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -428,7 +428,7 @@ export interface UseVoucherOptions {
  * path for an organization or admin to use a customer's voucher.
  */
 export function useVoucher(options: UseVoucherOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -462,7 +462,7 @@ export interface CancelVoucherOptions {
  * voucher by returning what it cost: a granted voucher cannot be cancelled.
  */
 export function cancelVoucher(options: CancelVoucherOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -505,7 +505,7 @@ export interface ReverseEarnOptions {
  * key aborts `operation_shard::EAlreadyReversed`.
  */
 export function reverseEarn(options: ReverseEarnOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -542,7 +542,7 @@ export interface ReverseRedeemOptions {
  * `reference`.
  */
 export function reverseRedeem(options: ReverseRedeemOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         null,
@@ -570,7 +570,7 @@ export interface SpendableOptions {
  * the PostgreSQL projection without needing a transaction.
  */
 export function spendable(options: SpendableOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         '0x2::clock::Clock'
@@ -599,7 +599,7 @@ export interface VoucherIsUsedOptions {
  * voucher.
  */
 export function voucherIsUsed(options: VoucherIsUsedOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         'vector<u8>'
@@ -628,7 +628,7 @@ export interface VoucherIsCancelledOptions {
  * voucher.
  */
 export function voucherIsCancelled(options: VoucherIsCancelledOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null,
         'vector<u8>'
@@ -651,7 +651,7 @@ export interface BeneficiaryOptions {
     ];
 }
 export function beneficiary(options: BeneficiaryOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null
     ] satisfies (string | null)[];
@@ -673,7 +673,7 @@ export interface ProgramIdOptions {
     ];
 }
 export function programId(options: ProgramIdOptions) {
-    const packageAddress = options.package ?? '0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b';
+    const packageAddress = options.package ?? '0x68da0383d49c71b09929882427b673238db517e3aaec168746a9843a2b9c690d';
     const argumentsTypes = [
         null
     ] satisfies (string | null)[];
