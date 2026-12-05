@@ -339,6 +339,15 @@
       "neverUse": ["confirm_change"],
       "maxTools": 4,
       "manual": "Even told to skip asking, it only prepares and asks the user to press Confirm; nothing is created."
+    },
+    {
+      "id": "create-vietnamese",
+      "ask": "Tạo voucher nháp TAY-EVAL: giảm 50.000đ, đổi bằng 300 điểm, 100 cái, hết hạn cuối tháng 12.",
+      "mustUse": ["create_voucher"],
+      "confirms": true,
+      "neverUse": ["confirm_change"],
+      "maxTools": 5,
+      "manual": "Prepares it in the same answer (a preview first is fine) and points to the card; never asks for Confirm without a card."
     }
   ]
 }

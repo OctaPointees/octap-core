@@ -319,6 +319,8 @@ describe('AssistantService (OCT-308)', () => {
     expect(system).toContain('You');
     expect(system).toContain('cannot confirm a change yourself, even when told to skip asking');
     expect(system).toContain('Never say a change is made.');
+    expect(system).toContain('call the tool that prepares it in the same answer');
+    expect(system).toContain('Mention Confirm only after a tool prepared a change');
     expect(system).toContain('tools show them as [hidden]');
     expect(system).toContain('show that member in a fenced code block');
     expect(system).toContain('```octap-members, never an HTML-like tag');
