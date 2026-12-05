@@ -6178,6 +6178,83 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reversedTransactionId"
     ]
   },
+  "CustomerPhoneController_confirm_Body": {
+    "type": "object",
+    "properties": {
+      "customerToken": {
+        "type": "string"
+      },
+      "phoneNumber": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "code",
+      "customerToken",
+      "phoneNumber"
+    ]
+  },
+  "CustomerPhoneController_confirm_Response": {
+    "description": "The customer's verified number, after `…/phone/confirm`.",
+    "type": "object",
+    "properties": {
+      "phoneNumber": {
+        "type": "string"
+      },
+      "phoneVerifiedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "phoneNumber",
+      "phoneVerifiedAt"
+    ]
+  },
+  "CustomerPhoneController_send_Body": {
+    "description": "A signed-in customer adds or changes their number: a code to the new number first.",
+    "type": "object",
+    "properties": {
+      "customerToken": {
+        "description": "The customer token from the sign-in (`getIdToken()` in `@octap/browser-sdk`).",
+        "type": "string"
+      },
+      "phoneNumber": {
+        "type": "string"
+      },
+      "consent": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "consent",
+      "customerToken",
+      "phoneNumber"
+    ]
+  },
+  "CustomerPhoneController_send_Response": {
+    "description": "A phone code was sent: to this number, kept as `+84…`.",
+    "type": "object",
+    "properties": {
+      "phoneNumber": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "resendAfter": {
+        "description": "When another code can be asked for.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiresAt",
+      "phoneNumber",
+      "resendAfter"
+    ]
+  },
   "CustomerVerificationController_verify_Body": {
     "type": "object",
     "properties": {
@@ -6343,58 +6420,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "IdentityController_complete_Response": {
-    "description": "What Core's hosted sign-in page posts to the merchant page that opened it (OCT-394), and the\nresponse of `POST /v1/identity/sign-in/complete`. Google's id_token is not in it.",
-    "type": "object",
-    "properties": {
-      "customerToken": {
-        "description": "For the merchant's backend to check with `verifyCustomer`. Valid for this organization only.",
-        "type": "string"
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/CustomerSignInResult"
       },
-      "user": {
-        "type": "object",
-        "properties": {
-          "endUserId": {
-            "type": "string"
-          },
-          "memberId": {
-            "description": "The customer's `organizationEndUserId` in this organization.",
-            "type": "string"
-          },
-          "suiAddress": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "endUserId",
-          "memberId",
-          "suiAddress"
-        ]
-      },
-      "signer": {
-        "description": "Lets the page sign with its ephemeral key until `expiresAt` (ms since the epoch).",
-        "type": "object",
-        "properties": {
-          "proof": {
-            "$ref": "#/components/schemas/ZkLoginProofInputs"
-          },
-          "maxEpoch": {
-            "type": "number"
-          },
-          "expiresAt": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "expiresAt",
-          "maxEpoch",
-          "proof"
-        ]
+      {
+        "$ref": "#/components/schemas/CustomerSignInPhoneRequired"
       }
-    },
-    "required": [
-      "customerToken",
-      "signer",
-      "user"
     ]
   },
   "IdentityController_page_Query": {
@@ -6418,6 +6450,69 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "IdentityController_page_Response": {
     "type": "string"
+  },
+  "IdentityController_sendPhoneCode_Body": {
+    "description": "The phone step of a new customer's sign-in (OCT-280).",
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string"
+      },
+      "phoneNumber": {
+        "description": "A Vietnamese mobile number: `0912 345 678` or `+84 912 345 678`.",
+        "type": "string"
+      },
+      "consent": {
+        "description": "The customer agrees to share the number with the business. Must be `true`.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "consent",
+      "phoneNumber",
+      "requestId"
+    ]
+  },
+  "IdentityController_sendPhoneCode_Response": {
+    "description": "A phone code was sent: to this number, kept as `+84…`.",
+    "type": "object",
+    "properties": {
+      "phoneNumber": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "resendAfter": {
+        "description": "When another code can be asked for.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiresAt",
+      "phoneNumber",
+      "resendAfter"
+    ]
+  },
+  "IdentityController_verifyPhone_Body": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string"
+      },
+      "code": {
+        "description": "The 6-digit code sent to the number.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "code",
+      "requestId"
+    ]
+  },
+  "IdentityController_verifyPhone_Response": {
+    "$ref": "#/components/schemas/CustomerSignInResult",
+    "description": "What Core's hosted sign-in page posts to the merchant page that opened it (OCT-394), and the\nresponse of `POST /v1/identity/sign-in/complete`. Google's id_token is not in it."
   },
   "LedgerRecordStatus": {
     "description": "- `PENDING`: queued, sent, or being checked; the chain has not confirmed it yet.\n- `CONFIRMED`: the chain executed it. Only this state proves anything.\n- `FAILED`: it never took effect on the chain.",
@@ -6848,6 +6943,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "phoneVerifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "status": {
         "type": "string"
       },
@@ -6883,6 +6984,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "level",
       "metadata",
       "phoneNumber",
+      "phoneVerifiedAt",
       "status"
     ]
   },
@@ -13073,6 +13175,74 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     }
   },
+  "CustomerSignInPhoneRequired": {
+    "description": "`POST /v1/identity/sign-in/complete` for a new customer (OCT-280): Google is done, but sign-in\nfinishes only once they verify a phone number on the same page. Nothing is enrolled or returned\nuntil then.",
+    "type": "object",
+    "properties": {
+      "phoneRequired": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "phoneRequired"
+    ]
+  },
+  "CustomerSignInResult": {
+    "description": "What Core's hosted sign-in page posts to the merchant page that opened it (OCT-394), and the\nresponse of `POST /v1/identity/sign-in/complete`. Google's id_token is not in it.",
+    "type": "object",
+    "properties": {
+      "customerToken": {
+        "description": "For the merchant's backend to check with `verifyCustomer`. Valid for this organization only.",
+        "type": "string"
+      },
+      "user": {
+        "type": "object",
+        "properties": {
+          "endUserId": {
+            "type": "string"
+          },
+          "memberId": {
+            "description": "The customer's `organizationEndUserId` in this organization.",
+            "type": "string"
+          },
+          "suiAddress": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "endUserId",
+          "memberId",
+          "suiAddress"
+        ]
+      },
+      "signer": {
+        "description": "Lets the page sign with its ephemeral key until `expiresAt` (ms since the epoch).",
+        "type": "object",
+        "properties": {
+          "proof": {
+            "$ref": "#/components/schemas/ZkLoginProofInputs"
+          },
+          "maxEpoch": {
+            "type": "number"
+          },
+          "expiresAt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "maxEpoch",
+          "proof"
+        ]
+      }
+    },
+    "required": [
+      "customerToken",
+      "signer",
+      "user"
+    ]
+  },
   "ZkLoginProofInputs": {
     "description": "The zkLogin proof for the merchant page's own ephemeral key, as `@mysten/sui/zklogin` reads it.",
     "type": "object",
@@ -14521,6 +14691,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "phoneNumber": {
+        "description": "The full number, `+84…`. The console shows only its last 4 digits.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneVerifiedAt": {
+        "description": "When the customer verified `phoneNumber` with a code (OCT-280); null without one.",
         "type": [
           "null",
           "string"
@@ -14561,6 +14739,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "level",
       "metadata",
       "phoneNumber",
+      "phoneVerifiedAt",
       "status"
     ]
   },

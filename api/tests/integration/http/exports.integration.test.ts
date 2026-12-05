@@ -140,7 +140,8 @@ describe('CSV exports for the console and the assistant', () => {
     expect(rows).toHaveLength(2);
     const row = rows.find((cells) => cells[0] === alice)!;
     expect(row.slice(2, 5)).toEqual(['Alice Tran', 'alice@example.test', "'+84900000001"]);
-    expect(row[8]).toBe('120');
+    expect(row[5]).toBe('');
+    expect(row[9]).toBe('120');
     await download('owner', 'members.csv', { from: new Date().toISOString() }).expect(400);
   });
 

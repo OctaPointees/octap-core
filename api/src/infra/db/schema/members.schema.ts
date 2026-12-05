@@ -15,6 +15,10 @@ export const endUsers = pgTable(
     suiAddress: text('sui_address').unique(),
     email: text('email').unique(),
     phoneNumber: text('phone_number').unique(),
+    /** When the customer proved `phone_number` with a code (OCT-280). Null while there is none. */
+    phoneVerifiedAt: timestamp('phone_verified_at', { withTimezone: true }),
+    /** When the customer agreed to share `phone_number` with the businesses they join. */
+    phoneConsentAt: timestamp('phone_consent_at', { withTimezone: true }),
     displayName: text('display_name'),
     avatarUrl: text('avatar_url'),
     status: endUserStatusEnum('status').default('ACTIVE').notNull(),
