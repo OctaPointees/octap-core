@@ -61,13 +61,18 @@ they do not claim a live Testnet run or change a shared database.
 ## Tenant resolution
 
 Public GET `/v1/organizations/resolve/:slug` returns only active organization
-ID/name/slug. Pending/suspended/archived tenants return 404. Business Web uses
-`/orgs/:slug` as the ticket's path-based fallback; sign-in preserves that destination,
-then requires an explicit current membership before entering the dashboard. Resolving
-a slug does not grant any role, and protected Core routes still verify tenant access.
-No Host/X-Forwarded-Host tenant trust or wildcard DNS provisioning is introduced.
+ID/name/slug (with `redirectTo` for a slug renamed away from, see below). Pending/suspended/archived
+tenants return 404. Resolving a slug grants no role, and protected Core routes still verify tenant
+access. No Host/X-Forwarded-Host tenant trust or wildcard DNS provisioning is introduced.
 
-Slug entry is implemented but not operational by default. ORG_SLUG_ENTRY_ENABLED must explicitly equal true to expose the public resolver; otherwise it returns 404. Coordinate with Web's VITE_ENABLE_ORG_SLUG_ENTRY. No DNS configuration is performed.
+The business console does not call it. Its pages live under `/organizations/:slug`, and it finds the
+organization by matching the slug against the signed-in user's memberships (`GET /v1/console/me`), so
+a slug never reveals an organization the user doesn't belong to. Signing in keeps the page that was
+asked for. A slug the user has no membership under, an old one included, opens the organization list.
+
+The resolver is off by default: `ORG_SLUG_ENTRY_ENABLED` must explicitly equal `true`, otherwise it
+returns 404. It is there for a future host that serves an organization at its own address before
+anyone signs in. No DNS configuration is performed.
 
 ## Slugs (OCT-367)
 
