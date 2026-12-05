@@ -68,6 +68,7 @@ const DEVELOPER_TOOLS = [
   'list_vouchers',
   'list_webhook_deliveries',
   'list_webhook_endpoints',
+  'preview_voucher_plan',
   'search_request_logs',
   'top_members',
 ];

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- `preview_voucher_plan` (OCT-420): Core checks a voucher plan without creating it, with the most it can
+  cost against an optional budget, the members of a group who can pay its points, and estimates from the
+  organization's history. Read-only, for Owners and Business Developers; needs a Core with
+  `POST .../analytics/voucher-plan`.
+
 ### Changed
 
 - `serve-http` shows every `email` and `phoneNumber` as `[hidden]` to the dashboard assistant's tokens
