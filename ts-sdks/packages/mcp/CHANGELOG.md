@@ -9,7 +9,7 @@
   organization's history. Read-only, for Owners and Business Developers; needs a Core with
   `POST .../analytics/voucher-plan`.
 - `get_membership` and `get_member_level` (OCT-425): the organization's membership levels (mode, rule and
-  its unit, how customers move down, each level's target, extra points and customers), and 1 to 20 members'
+  its unit, with the organization's currency for a money rule, how customers move down, each level's target, extra points and customers), and 1 to 20 members'
   levels with how far each is from the next one, plus one member's level history. Read-only, for Owners and
   Business Developers, through the console client only. `find_member` takes a `levelId` and every member
   result (`find_member`, `get_member`, `get_members`) carries the member's level.

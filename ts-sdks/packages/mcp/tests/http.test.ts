@@ -945,6 +945,7 @@ describe('membership levels (OCT-425)', () => {
         mode: 'OCTAP',
         rule: 'POINTS_EARNED',
         unit: 'points',
+        currency: null,
         moveDown: 'NEVER',
         levels: [
           { levelId: GOLD, name: 'Gold', target: 20000, extraPoints: 1.5, customers: 11 },
@@ -953,6 +954,27 @@ describe('membership levels (OCT-425)', () => {
         note: null,
       });
     }
+  });
+
+  it("reads a money rule in the organization's own currency, never as VND by default", async () => {
+    fakeCore();
+    const coreFetch = globalThis.fetch;
+    const org = `${CORE}/v1/console/organizations/${ORG}`;
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url === `${org}/membership`)
+        return Response.json({
+          mode: 'OCTAP',
+          rule: 'MONEY_SPENT',
+          downgrade: 'YEARLY',
+          levels: [{ id: GOLD, name: 'Gold', target: 50000, multiplierBps: 10000, customers: 2 }],
+        });
+      if (url === org)
+        return Response.json({ id: ORG, name: 'Coffee', slug: 'coffee', currency: 'USD', persona: 'BUSINESS_OWNER' });
+      return coreFetch(input, init);
+    });
+    const { value } = await call(GOOD, 'get_membership');
+    expect(value).toMatchObject({ rule: 'MONEY_SPENT', unit: 'money', currency: 'USD', levels: [{ target: 50000 }] });
   });
 
   it("lists a level's members with their level, and says how far each is from the next one", async () => {

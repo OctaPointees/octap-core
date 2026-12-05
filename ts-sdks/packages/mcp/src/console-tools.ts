@@ -358,11 +358,11 @@ function levelOf(level: CustomerLevelView | null | undefined): z.infer<typeof ME
 }
 
 /** What a counting rule counts, for the model to read targets and progress in. */
-function unitOf(rule: string | null): 'points' | 'VND' | 'purchases' | null {
+function unitOf(rule: string | null): 'points' | 'money' | 'purchases' | null {
   return rule === 'POINTS_EARNED'
     ? 'points'
     : rule === 'MONEY_SPENT'
-      ? 'VND'
+      ? 'money'
       : rule === 'PURCHASE_COUNT'
         ? 'purchases'
         : null;
@@ -972,6 +972,7 @@ export function registerConsoleTools<Name extends string>(
   }
   if (has('get_membership')) {
     const consoleMembership = call('consoleMembership');
+    const getOrganization = typeof core.getOrganization === 'function' ? call('getOrganization') : null;
     registerRead(
       server,
       'get_membership',
@@ -991,7 +992,13 @@ export function registerConsoleTools<Name extends string>(
           rule: nullableString.describe(
             'POINTS_EARNED, MONEY_SPENT, PURCHASE_COUNT or MANUAL (by hand); null until picked',
           ),
-          unit: nullableString.describe('What targets and progress count: points, VND or purchases; null by hand'),
+          unit: nullableString.describe(
+            'What targets and progress count: points, money (in currency, see below) or purchases; null by hand',
+          ),
+          currency: nullableString.describe(
+            "For a money rule, the organization's currency (ISO 4217): targets and progress are in its smallest " +
+              'unit, e.g. VND in đồng or USD in cents (50000 is 500 USD); null for other rules',
+          ),
           moveDown: z
             .string()
             .describe('NEVER, or YEARLY: every 12 months a customer who earned less moves down one level'),
@@ -1012,10 +1019,16 @@ export function registerConsoleTools<Name extends string>(
         }),
         run: async (_args, signal) => {
           const membership = await consoleMembership({ signal });
+          // Money is counted in the organization's own currency, which an Owner may set to any ISO 4217 code.
+          const currency =
+            membership.rule === 'MONEY_SPENT' && getOrganization
+              ? orNull((await getOrganization({ signal })).currency)
+              : null;
           return {
             mode: membership.mode as 'OFF' | 'OCTAP' | 'OWN_CODE',
             rule: orNull(membership.rule),
             unit: unitOf(membership.rule),
+            currency,
             moveDown: membership.downgrade,
             levels: membership.levels.map((level) => ({
               levelId: level.id,
@@ -1067,7 +1080,9 @@ export function registerConsoleTools<Name extends string>(
               progress: z
                 .object({
                   rule: z.string(),
-                  unit: nullableString,
+                  unit: nullableString.describe(
+                    "points, money (the organization's currency from get_membership, smallest unit) or purchases",
+                  ),
                   counted: z.number().describe('What counts so far, in unit'),
                   countedSince: nullableString.describe('Only activity from this moment counts; null for all of it'),
                   nextLevel: z
