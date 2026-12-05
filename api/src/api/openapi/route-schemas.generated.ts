@@ -10684,7 +10684,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
-  "PlatformTestMessagesController_send_Body": {
+  "PlatformTestMessagesController_sendTestCode_Body": {
     "type": "object",
     "properties": {
       "channel": {
@@ -10699,7 +10699,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "destination"
     ]
   },
-  "PlatformTestMessagesController_send_Response": {
+  "PlatformTestMessagesController_sendTestCode_Response": {
     "description": "A `TEST` code sent: read it on the test-message page.",
     "type": "object",
     "properties": {
@@ -10729,7 +10729,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "resendAfter"
     ]
   },
-  "PlatformTestMessagesController_status_Response": {
+  "PlatformTestMessagesController_testMessagesStatus_Response": {
     "description": "Whether codes are mock-delivered here, so the test-message page has anything to show.",
     "type": "object",
     "properties": {
@@ -10745,7 +10745,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "delivery"
     ]
   },
-  "PlatformTestMessagesController_verify_Body": {
+  "PlatformTestMessagesController_verifyTestCode_Body": {
     "type": "object",
     "properties": {
       "channel": {
@@ -10764,7 +10764,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "destination"
     ]
   },
-  "PlatformTestMessagesController_verify_Response": {
+  "PlatformTestMessagesController_verifyTestCode_Response": {
     "type": "object",
     "properties": {
       "valid": {

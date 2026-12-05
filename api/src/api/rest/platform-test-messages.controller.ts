@@ -20,7 +20,7 @@ export class PlatformTestMessagesController {
   /** Whether codes are mock-delivered here, so the page knows whether to show anything. */
   @Get('status')
   @Header('Cache-Control', 'no-store')
-  status(): TestMessagesStatus {
+  testMessagesStatus(): TestMessagesStatus {
     return this.testMessages.status();
   }
 
@@ -34,7 +34,7 @@ export class PlatformTestMessagesController {
   /** Sends a `TEST` code to a phone number or an email address, under the usual limits. */
   @Post()
   @Header('Cache-Control', 'no-store')
-  send(@Req() req: ConsoleRequest, @Ip() ip: string, @Body() body: SendTestCodeBodyDto): Promise<SentTestCode> {
+  sendTestCode(@Req() req: ConsoleRequest, @Ip() ip: string, @Body() body: SendTestCodeBodyDto): Promise<SentTestCode> {
     return this.testMessages.send(body, req.consoleIdentity.user.id, ip);
   }
 
@@ -42,7 +42,7 @@ export class PlatformTestMessagesController {
   @Post('verify')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  verify(@Body() body: VerifyTestCodeBodyDto): Promise<VerifyTestCodeResult> {
+  verifyTestCode(@Body() body: VerifyTestCodeBodyDto): Promise<VerifyTestCodeResult> {
     return this.testMessages.verify(body);
   }
 }

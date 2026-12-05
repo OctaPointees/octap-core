@@ -9292,7 +9292,7 @@
     },
     "/v1/platform/test-messages/status": {
       "get": {
-        "operationId": "PlatformTestMessagesController_status",
+        "operationId": "PlatformTestMessagesController_testMessagesStatus",
         "parameters": [],
         "responses": {
           "200": {
@@ -9300,7 +9300,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlatformTestMessagesController_status_Response"
+                  "$ref": "#/components/schemas/PlatformTestMessagesController_testMessagesStatus_Response"
                 }
               }
             }
@@ -9412,7 +9412,7 @@
         "description": "**Auth:** console user (Google ID token), System Admin only."
       },
       "post": {
-        "operationId": "PlatformTestMessagesController_send",
+        "operationId": "PlatformTestMessagesController_sendTestCode",
         "parameters": [],
         "responses": {
           "201": {
@@ -9420,7 +9420,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlatformTestMessagesController_send_Response"
+                  "$ref": "#/components/schemas/PlatformTestMessagesController_sendTestCode_Response"
                 }
               }
             }
@@ -9454,7 +9454,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlatformTestMessagesController_send_Body"
+                "$ref": "#/components/schemas/PlatformTestMessagesController_sendTestCode_Body"
               }
             }
           }
@@ -9463,7 +9463,7 @@
     },
     "/v1/platform/test-messages/verify": {
       "post": {
-        "operationId": "PlatformTestMessagesController_verify",
+        "operationId": "PlatformTestMessagesController_verifyTestCode",
         "parameters": [],
         "responses": {
           "200": {
@@ -9471,7 +9471,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlatformTestMessagesController_verify_Response"
+                  "$ref": "#/components/schemas/PlatformTestMessagesController_verifyTestCode_Response"
                 }
               }
             }
@@ -9505,7 +9505,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlatformTestMessagesController_verify_Body"
+                "$ref": "#/components/schemas/PlatformTestMessagesController_verifyTestCode_Body"
               }
             }
           }
@@ -25512,7 +25512,7 @@
           "nextCursor"
         ]
       },
-      "PlatformTestMessagesController_send_Body": {
+      "PlatformTestMessagesController_sendTestCode_Body": {
         "type": "object",
         "properties": {
           "channel": {
@@ -25527,7 +25527,7 @@
           "destination"
         ]
       },
-      "PlatformTestMessagesController_send_Response": {
+      "PlatformTestMessagesController_sendTestCode_Response": {
         "description": "A `TEST` code sent: read it on the test-message page.",
         "type": "object",
         "properties": {
@@ -25557,7 +25557,7 @@
           "resendAfter"
         ]
       },
-      "PlatformTestMessagesController_status_Response": {
+      "PlatformTestMessagesController_testMessagesStatus_Response": {
         "description": "Whether codes are mock-delivered here, so the test-message page has anything to show.",
         "type": "object",
         "properties": {
@@ -25573,7 +25573,7 @@
           "delivery"
         ]
       },
-      "PlatformTestMessagesController_verify_Body": {
+      "PlatformTestMessagesController_verifyTestCode_Body": {
         "type": "object",
         "properties": {
           "channel": {
@@ -25592,7 +25592,7 @@
           "destination"
         ]
       },
-      "PlatformTestMessagesController_verify_Response": {
+      "PlatformTestMessagesController_verifyTestCode_Response": {
         "type": "object",
         "properties": {
           "valid": {
