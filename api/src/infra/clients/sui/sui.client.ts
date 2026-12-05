@@ -88,9 +88,14 @@ export class SuiClientService {
     params: {
       accountId: string;
       purchaseAmount: number;
-      multiplierBps: number;
-      /** The boosting campaign's UUID; absent for a 1x earn. */
+      /** The campaign's boost; 10000 (1x) when no campaign applies. */
+      campaignMultiplierBps: number;
+      /** The boosting campaign's UUID; absent at 1x. */
       campaignId?: string;
+      /** The customer's membership level's boost (OCT-411); 10000 (1x) when none applies. */
+      levelMultiplierBps: number;
+      /** The boosting level's UUID; absent at 1x. */
+      levelId?: string;
       operationKey: string;
     },
   ): Promise<SignedChainTransaction> {
@@ -104,13 +109,15 @@ export class SuiClientService {
       operationShardId,
       budgetShardId,
       purchaseAmount: params.purchaseAmount,
-      multiplierBps: params.multiplierBps,
+      campaignMultiplierBps: params.campaignMultiplierBps,
       ...(params.campaignId ? { campaignId: uuidBytes(params.campaignId) } : {}),
+      levelMultiplierBps: params.levelMultiplierBps,
+      ...(params.levelId ? { levelId: uuidBytes(params.levelId) } : {}),
       operationKey,
     });
     tx.setGasBudget(50_000_000);
     this.logger.log(
-      `earn ${params.purchaseAmount} purchase units at ${params.multiplierBps} bps -> account ${params.accountId} in program ${program.programControlId}`,
+      `earn ${params.purchaseAmount} purchase units at ${params.campaignMultiplierBps}/${params.levelMultiplierBps} bps (campaign/level) -> account ${params.accountId} in program ${program.programControlId}`,
     );
     return this.client.sign(tx, await this.issuerSigner());
   }

@@ -12,6 +12,14 @@ Move source.
 
 ## testnet
 
+> **Pending republish for OCT-411 (extra points by level).** `credit_account::earn` now takes
+> `campaign_multiplier_bps, campaign_id, level_multiplier_bps, level_id` after `purchase_amount`, and
+> `CreditEarned` gained `campaign_multiplier_bps`, `level_multiplier_bps` and `level_id`. Changing an
+> entry function's signature and an event's shape is not upgrade-compatible, so the package must be
+> published fresh, and every database that points at testnet wiped and reseeded. The ids below are still
+> the OCT-340 package's, which the source on this branch no longer matches. Publish, update this table,
+> `Published.toml` and `TESTNET_OCTAP_PACKAGE_CONFIG`, then remove this note, before the PR merges.
+
 | Object | Id |
 | --- | --- |
 | Package (`published-at` = `original-id`, v1) | `0xd4bc461c880a35e156255a508bacb3a767f50eeb2260c734fff9a5893765af3b` |

@@ -173,6 +173,9 @@ describe('CreditsService.listTransactions', () => {
       status: 'CONFIRMED',
       ledger: { status: 'CONFIRMED', digest: 'DIGEST-1', confirmedAt: '2026-10-01T00:00:05.000Z' },
       metadata: { a: 1 },
+      campaignId: null,
+      multiplierBps: 10_000,
+      level: null,
       createdAt: '2026-10-01T00:00:00.000Z',
       updatedAt: '2026-10-01T00:00:00.000Z',
     });

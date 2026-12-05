@@ -29,6 +29,9 @@ Needs `@octap/contracts` 0.3.2 or later.
   Needs `@octap/contracts` with the membership types.
   `setMemberLevel` is refused with 402 when the license doesn't include `membership.levels`, and with
   409 in own-code mode when the Owner set the member's level by hand.
+- Extra points by level (OCT-411): each level has a `multiplierBps`. `earnPoints` returns the whole
+  `multiplierBps` and the `level` that gave extra points, and transactions show them too. Nothing to send:
+  OctaP adds a member's level on its own.
 
 ## 0.4.0
 

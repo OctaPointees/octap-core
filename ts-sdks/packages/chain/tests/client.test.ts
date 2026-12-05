@@ -54,12 +54,13 @@ describe('OctapChainClient transaction builders', () => {
           operationShardId: ID(5),
           budgetShardId: ID(6),
           purchaseAmount: 10_000,
-          multiplierBps: 10_000,
+          campaignMultiplierBps: 10_000,
+          levelMultiplierBps: 10_000,
           operationKey: new TextEncoder().encode('k'),
         }),
       ),
     ).toEqual([`${PKG}::credit_account::earn`]);
-    // A boosted earn names its campaign: 16 bytes, passed through as the pure argument.
+    // A boosted earn names its campaign and its level: 16 bytes each, passed through as pure arguments.
     const boosted = c.buildEarnTransaction({
       issuerCapId: ID(1),
       programId: ID(2),
@@ -68,8 +69,10 @@ describe('OctapChainClient transaction builders', () => {
       operationShardId: ID(5),
       budgetShardId: ID(6),
       purchaseAmount: 10_000,
-      multiplierBps: 20_000,
+      campaignMultiplierBps: 20_000,
       campaignId: new Uint8Array(16).fill(7),
+      levelMultiplierBps: 15_000,
+      levelId: new Uint8Array(16).fill(9),
       operationKey: new TextEncoder().encode('k'),
     });
     expect(moveCalls(boosted)).toEqual([`${PKG}::credit_account::earn`]);

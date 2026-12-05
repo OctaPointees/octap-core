@@ -78,6 +78,8 @@ export const membershipLevels = pgTable(
     position: integer('position').notNull(),
     /** In the rule's own unit (points, money, purchases); null while the rule is MANUAL or unset. */
     target: bigint('target', { mode: 'number' }),
+    /** Extra points (OCT-411): the boost on every earn of a customer at this level. 10000 (1x) gives none. */
+    multiplierBps: integer('multiplier_bps').default(10_000).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -85,6 +87,7 @@ export const membershipLevels = pgTable(
     // Target of the (organization_id, level_id) key: a customer's level is their own organization's.
     uniqueIndex('membership_levels_org_id_idx').on(t.organizationId, t.id),
     check('membership_levels_target', sql`${t.target} is null or ${t.target} >= 0`),
+    check('membership_levels_multiplier', sql`${t.multiplierBps} between 10000 and 100000`),
     pgPolicy('tenant_manage_membership_levels', {
       for: 'all',
       to: authenticatedRole,

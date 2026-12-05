@@ -6,8 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  MEMBERSHIP_BASE_MULTIPLIER_BPS,
   MEMBERSHIP_MAX_LEVEL_NAME_LENGTH,
   MEMBERSHIP_MAX_LEVELS,
+  MEMBERSHIP_MAX_MULTIPLIER_BPS,
   MEMBERSHIP_MAX_REASON_LENGTH,
   type MembershipDowngrade,
   type MembershipHistoryPage,
@@ -201,7 +203,7 @@ export function parseSettings(body: unknown): MembershipSettingsValues {
   if (!Array.isArray(input.levels) || input.levels.length > MEMBERSHIP_MAX_LEVELS)
     throw new BadRequestException(`levels must be a list of at most ${MEMBERSHIP_MAX_LEVELS}`);
   const levels = input.levels.map((item) => {
-    const level = objectOf(item, ['id', 'name', 'target']);
+    const level = objectOf(item, ['id', 'name', 'target', 'multiplierBps']);
     const name = typeof level.name === 'string' ? level.name.trim() : '';
     if (!name || name.length > MEMBERSHIP_MAX_LEVEL_NAME_LENGTH)
       throw new BadRequestException(
@@ -210,10 +212,20 @@ export function parseSettings(body: unknown): MembershipSettingsValues {
     const target = level.target ?? null;
     if (target !== null && (!Number.isSafeInteger(target) || (target as number) < 0))
       throw new BadRequestException(`The target of ${name} must be a whole number, 0 or more`);
+    const multiplierBps = level.multiplierBps ?? MEMBERSHIP_BASE_MULTIPLIER_BPS;
+    if (
+      !Number.isInteger(multiplierBps) ||
+      (multiplierBps as number) < MEMBERSHIP_BASE_MULTIPLIER_BPS ||
+      (multiplierBps as number) > MEMBERSHIP_MAX_MULTIPLIER_BPS
+    )
+      throw new BadRequestException(
+        `The extra points of ${name} must be ${MEMBERSHIP_BASE_MULTIPLIER_BPS}–${MEMBERSHIP_MAX_MULTIPLIER_BPS} (1x–10x)`,
+      );
     return {
       ...(level.id === undefined ? {} : { id: idOf(level.id, 'A level id') }),
       name,
       target: target as number | null,
+      multiplierBps: multiplierBps as number,
     };
   });
   if (new Set(levels.map((level) => level.name.toLowerCase())).size !== levels.length)

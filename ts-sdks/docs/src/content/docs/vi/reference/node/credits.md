@@ -41,6 +41,8 @@ earnPoints(request: EarnPointsRequest, options?): Promise<EarnPointsResponse>
 | `metadata` | `object` | Dữ liệu của bạn, lưu cùng giao dịch. |
 | `campaignId` | `string` | Campaign có hệ số nhân áp dụng. Campaign phải thuộc tổ chức của bạn, đang `ACTIVE`, trong thời hạn và có hệ số nhân, nếu không lệnh earn trả 422. Bỏ trống cho lệnh earn thường. |
 
+Nếu thành viên có hạng thành viên được cộng thêm điểm, OctaP tự cộng. Bạn không cần gửi gì thêm. Campaign và hạng cộng dồn với nhau: 2x và 1.5x thành 2.5x, và tổng không bao giờ quá 10x.
+
 | Field trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `transactionId` | `string` | |
@@ -51,6 +53,8 @@ earnPoints(request: EarnPointsRequest, options?): Promise<EarnPointsResponse>
 | `newBalance` | `number` | Số dư đã xác nhận, chưa gồm lệnh earn đang chờ này |
 | `status` | [`LoyaltyTxStatus`](/vi/reference/status-values/) | |
 | `idempotencyKey` | `string` | |
+| `multiplierBps` | `number` | Tổng hệ số nhân: 10000 là 1x (không cộng), 25000 là 2.5x |
+| `level` | `{ id, name, multiplierBps } \| null` | Hạng của thành viên đã cộng thêm điểm, hoặc `null` |
 
 ## listCampaigns
 

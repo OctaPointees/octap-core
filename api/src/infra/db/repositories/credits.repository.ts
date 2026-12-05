@@ -603,13 +603,19 @@ export class CreditsRepository {
     metadata?: Record<string, unknown>;
     /** The campaign the request named (OCT-340); validated by the caller for new work. */
     campaignId?: string;
-    /** The boost the chain applies (`credit_account::earn`); omitted is an ordinary earn (10000, 1x). */
+    /** The campaign's own boost, sent to the chain; omitted is none (10000, 1x). */
+    campaignMultiplierBps?: number;
+    /** The whole boost: the campaign's and the level's extras added, capped at 10x. Omitted is 1x. */
     multiplierBps?: number;
+    /** The customer's level whose extra points boost this earn (OCT-411); omitted when none does. */
+    level?: { levelId: string; name: string; multiplierBps: number };
+    /** Of `estimatedPoints`, those only the level gave (OCT-411). */
+    levelBonusPoints?: number;
     /**
      * Runs inside the transaction before new work is written (never on a replay); a throw rolls the
-     * earn back. The boosted earn re-checks its campaign here under a share lock.
+     * earn back. The earn re-checks its campaign (under a share lock) and the customer's level here.
      */
-    campaignGate?: (tx: DrizzleDb) => Promise<unknown>;
+    gate?: (tx: DrizzleDb) => Promise<unknown>;
   }) {
     return this.db.transaction(async (outer) => {
       await lockIdempotencyKey(outer, params.organizationId, params.idempotencyKey);
@@ -622,10 +628,13 @@ export class CreditsRepository {
           loyaltyTransactionId,
           organizationEndUserId: params.organizationEndUserId,
           purchaseAmount: params.purchaseAmount,
-          // Fixed at acceptance: the campaign may close before the worker submits.
-          multiplierBps: params.multiplierBps ?? 10_000,
+          // Fixed at acceptance: the campaign may close, or the level change, before the worker submits.
+          // `multiplierBps` is the campaign's own boost (its name from before levels); the chain adds the
+          // level's to it.
+          multiplierBps: params.campaignMultiplierBps ?? 10_000,
           // Named on-chain with the boost, so the ledger ties a boosted earn to its campaign.
           ...(params.campaignId !== undefined ? { campaignId: params.campaignId } : {}),
+          ...(params.level ? { levelId: params.level.levelId, levelMultiplierBps: params.level.multiplierBps } : {}),
         },
         intent: {
           organizationEndUserId: params.organizationEndUserId,
@@ -657,7 +666,7 @@ export class CreditsRepository {
       }
 
       return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
-        await params.campaignGate?.(tx);
+        await params.gate?.(tx);
         let ownership = await tx.query.creditOwnerships.findFirst({
           where: eq(creditOwnerships.organizationEndUserId, params.organizationEndUserId),
         });
@@ -696,6 +705,11 @@ export class CreditsRepository {
             status: 'PENDING',
             metadata: params.metadata ?? {},
             campaignId: params.campaignId ?? null,
+            multiplierBps: params.multiplierBps ?? 10_000,
+            levelId: params.level?.levelId ?? null,
+            levelName: params.level?.name ?? null,
+            levelMultiplierBps: params.level?.multiplierBps ?? null,
+            levelBonusPoints: params.level ? (params.levelBonusPoints ?? 0) : 0,
           })
           .returning();
 
@@ -719,6 +733,16 @@ export class CreditsRepository {
             estimatedPoints: params.estimatedPoints,
             newBalance,
             ...(params.campaignId ? { campaignId: params.campaignId } : {}),
+            multiplierBps: params.multiplierBps ?? 10_000,
+            ...(params.level
+              ? {
+                  level: {
+                    id: params.level.levelId,
+                    name: params.level.name,
+                    multiplierBps: params.level.multiplierBps,
+                  },
+                }
+              : {}),
           },
         });
         return { transaction, newBalance, isNew: true };
@@ -884,6 +908,8 @@ export class CreditsRepository {
           .set({
             status: 'CONFIRMED',
             pointsAmount: params.confirmedPointsAmount,
+            // The chain credits what Core estimated; if it ever credits less, the level's share can't be more.
+            levelBonusPoints: sql`least(${loyaltyTransactions.levelBonusPoints}, ${params.confirmedPointsAmount})`,
             blockchainTransactionId: blockchainTx.id,
             updatedAt: new Date(),
           })

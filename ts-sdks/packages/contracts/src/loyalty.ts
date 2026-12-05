@@ -43,6 +43,21 @@ export interface EarnPointsResponse {
   newBalance: number;
   status: LoyaltyTxStatus;
   idempotencyKey: string;
+  /**
+   * The whole boost this earn got, in basis points: `10000` (1x) for none. A campaign's and the
+   * customer's membership level's extras are added, capped at 10x (`100000`).
+   */
+  multiplierBps?: number;
+  /** The membership level whose extra points boosted this earn (OCT-411); `null` when none did. */
+  level?: LoyaltyTransactionLevel | null;
+}
+
+/** The level behind an earn's extra points, as it was when the earn was accepted. */
+export interface LoyaltyTransactionLevel {
+  id: string;
+  name: string;
+  /** The level's own boost, in basis points (above `10000`). */
+  multiplierBps: number;
 }
 
 /**
@@ -158,6 +173,12 @@ export interface LoyaltyTransactionDto {
    */
   ledger: LedgerRecord | null;
   metadata?: Record<string, unknown> | null;
+  /** On an EARN: the campaign whose boost applied (OCT-340), or `null`. */
+  campaignId?: string | null;
+  /** On an EARN: the whole boost, in basis points; `10000` (1x) for none and for other types. */
+  multiplierBps?: number;
+  /** On an EARN: the membership level whose extra points boosted it (OCT-411), or `null`. */
+  level?: LoyaltyTransactionLevel | null;
   createdAt: string;
   updatedAt: string;
 }

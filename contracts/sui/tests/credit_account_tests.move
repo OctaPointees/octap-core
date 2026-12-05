@@ -78,7 +78,7 @@ fun earn_then_redeem_happy_path() {
     let clock = clock::create_for_testing(ts::ctx(&mut scenario));
 
     // 10_000-unit purchase at 100 bps (1%) earns 100 credits.
-    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
+    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
     assert!(credit_account::spendable(&account, &clock) == 100, 0);
 
     ts::return_shared(budget);
@@ -111,7 +111,7 @@ fun redeem_rejects_non_beneficiary() {
     let mut op_shard = ts::take_shared<OperationShard>(&scenario);
     let mut budget = ts::take_shared<BudgetShard>(&scenario);
     let clock = clock::create_for_testing(ts::ctx(&mut scenario));
-    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
+    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
     ts::return_shared(budget);
     ts::return_shared(op_shard);
     ts::return_shared(account);
@@ -142,7 +142,7 @@ fun redeem_rejects_overspend() {
     let mut op_shard = ts::take_shared<OperationShard>(&scenario);
     let mut budget = ts::take_shared<BudgetShard>(&scenario);
     let clock = clock::create_for_testing(ts::ctx(&mut scenario));
-    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
+    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
     ts::return_shared(budget);
     ts::return_shared(op_shard);
     ts::return_shared(account);
@@ -173,7 +173,7 @@ fun expired_buckets_are_not_spendable() {
     let mut budget = ts::take_shared<BudgetShard>(&scenario);
     let mut clock = clock::create_for_testing(ts::ctx(&mut scenario));
 
-    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
+    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
     assert!(credit_account::spendable(&account, &clock) == 100, 0);
 
     // Past the 1-day expiry window: the bucket must no longer count.
@@ -267,6 +267,8 @@ fun earn_rejects_issuer_cap_scoped_to_a_different_program() {
         10_000,
         10_000,
         vector[],
+        10_000,
+        vector[],
         b"op-1",
         &clock,
         ts::ctx(&mut scenario),
@@ -313,6 +315,8 @@ fun earn_rejects_account_opened_in_a_previous_program() {
         &mut op_shard_b,
         &mut budget_b,
         10_000,
+        10_000,
+        vector[],
         10_000,
         vector[],
         b"op-1",
@@ -368,6 +372,8 @@ fun account_reopened_in_the_current_program_earns() {
         10_000,
         10_000,
         vector[],
+        10_000,
+        vector[],
         b"op-1",
         &clock,
         ts::ctx(&mut scenario),
@@ -411,7 +417,7 @@ fun earn_rejects_paused_program() {
     let mut op_shard = ts::take_shared<OperationShard>(&scenario);
     let mut budget = ts::take_shared<BudgetShard>(&scenario);
     let clock = clock::create_for_testing(ts::ctx(&mut scenario));
-    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
+    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, 10_000, 10_000, vector[], 10_000, vector[], b"op-1", &clock, ts::ctx(&mut scenario));
     ts::return_shared(budget);
     ts::return_shared(op_shard);
     ts::return_shared(account);
@@ -449,6 +455,8 @@ fun earn_with_shards(
         &mut op_shard,
         &mut budget,
         purchase_amount,
+        10_000,
+        vector[],
         10_000,
         vector[],
         operation_key,
@@ -635,6 +643,18 @@ fun earn_boosted(scenario: &mut ts::Scenario, purchase_amount: u64, multiplier_b
 }
 
 fun earn_for(scenario: &mut ts::Scenario, purchase_amount: u64, multiplier_bps: u64, campaign_id: vector<u8>): u64 {
+    earn_with(scenario, purchase_amount, multiplier_bps, campaign_id, 10_000, vector[])
+}
+
+/// Earns with both boosts set, returning the account's spendable balance.
+fun earn_with(
+    scenario: &mut ts::Scenario,
+    purchase_amount: u64,
+    campaign_multiplier_bps: u64,
+    campaign_id: vector<u8>,
+    level_multiplier_bps: u64,
+    level_id: vector<u8>,
+): u64 {
     ts::next_tx(scenario, ISSUER);
     let program = ts::take_shared<ProgramControl>(scenario);
     let policy = ts::take_immutable<PolicyVersion>(scenario);
@@ -643,7 +663,7 @@ fun earn_for(scenario: &mut ts::Scenario, purchase_amount: u64, multiplier_bps: 
     let mut op_shard = ts::take_shared<OperationShard>(scenario);
     let mut budget = ts::take_shared<BudgetShard>(scenario);
     let clock = clock::create_for_testing(ts::ctx(scenario));
-    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, purchase_amount, multiplier_bps, campaign_id, b"op-boost", &clock, ts::ctx(scenario));
+    credit_account::earn(&issuer_cap, &program, &policy, &mut account, &mut op_shard, &mut budget, purchase_amount, campaign_multiplier_bps, campaign_id, level_multiplier_bps, level_id, b"op-boost", &clock, ts::ctx(scenario));
     let spendable = credit_account::spendable(&account, &clock);
     clock::destroy_for_testing(clock);
     ts::return_shared(budget);
@@ -718,5 +738,74 @@ fun boosted_earn_still_cannot_overdraw_the_budget() {
     setup_with_shards(&mut scenario, 150, 1);
     // 1x would earn 100, within budget; 2x earns 200, past it.
     earn_boosted(&mut scenario, 10_000, 20_000);
+    ts::end(scenario);
+}
+
+/// A membership level's 16-byte id, as the API sends it when the customer's level gives a boost.
+const LEVEL: vector<u8> = x"2b9d4f6a8c0e4a1b9c3d5e7f9a1b3c5d";
+
+#[test]
+fun level_boost_alone_raises_the_policy_rate() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    // 10_000 * 1% * 1.5x = 150.
+    assert!(earn_with(&mut scenario, 10_000, 10_000, vector[], 15_000, LEVEL) == 150, 0);
+    ts::end(scenario);
+}
+
+#[test]
+fun level_and_campaign_boosts_add_their_extras() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    // 1.5x and 2x give 2.5x, not 3x: 10_000 * 1% * 2.5x = 250.
+    assert!(earn_with(&mut scenario, 10_000, 20_000, CAMPAIGN, 15_000, LEVEL) == 250, 0);
+    ts::end(scenario);
+}
+
+#[test]
+fun combined_boost_is_capped_at_10x() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    // 8x and 5x would give 12x; the cap keeps it at 10x: 10_000 * 1% * 10x = 1_000.
+    assert!(earn_with(&mut scenario, 10_000, 80_000, CAMPAIGN, 50_000, LEVEL) == 1_000, 0);
+    ts::end(scenario);
+}
+
+#[test]
+fun combined_multiplier_adds_extras_and_caps() {
+    assert!(credit_account::combined_multiplier_bps(10_000, 10_000) == 10_000, 0);
+    assert!(credit_account::combined_multiplier_bps(20_000, 15_000) == 25_000, 1);
+    assert!(credit_account::combined_multiplier_bps(100_000, 100_000) == 100_000, 2);
+}
+
+#[test, expected_failure(abort_code = 17, location = octap::credit_account)] // EInvalidMultiplier
+fun level_boost_rejects_more_than_10x() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    earn_with(&mut scenario, 10_000, 10_000, vector[], 100_001, LEVEL);
+    ts::end(scenario);
+}
+
+#[test, expected_failure(abort_code = 19, location = octap::credit_account)] // EInvalidLevel
+fun level_boost_requires_a_level() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    earn_with(&mut scenario, 10_000, 10_000, vector[], 15_000, vector[]);
+    ts::end(scenario);
+}
+
+#[test, expected_failure(abort_code = 19, location = octap::credit_account)] // EInvalidLevel
+fun level_boost_rejects_a_level_id_that_is_not_16_bytes() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    earn_with(&mut scenario, 10_000, 10_000, vector[], 15_000, b"gold");
+    ts::end(scenario);
+}
+
+#[test, expected_failure(abort_code = 19, location = octap::credit_account)] // EInvalidLevel
+fun ordinary_earn_names_no_level() {
+    let mut scenario = ts::begin(ADMIN);
+    setup(&mut scenario);
+    earn_with(&mut scenario, 10_000, 10_000, vector[], 10_000, LEVEL);
     ts::end(scenario);
 }

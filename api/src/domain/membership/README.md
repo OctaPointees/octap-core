@@ -44,3 +44,25 @@ Every change is a `membership_level_changes` row: who, when, why, and the rule w
 puts every customer through the worker's own rule (`indexAfterCheck`), so it matches what saving does.
 
 Settings changes and levels set by hand are also in the audit log. Automatic moves are only in the history.
+
+## Extra points (OCT-411)
+
+Each level has a `multiplierBps`: 10000 (1x) gives nothing extra, 15000 gives 1.5x, at most 100000 (10x).
+Templates start every level at 1x, because extra points use up the issuance budget faster.
+
+- **When it applies.** On every earn of a customer who holds the level, while the mode is `OCTAP` or `OWN_CODE`.
+  Nothing changes while the mode is `OFF`.
+- **With a campaign.** The two extras are added to 1x and the total is capped at 10x: 2x and 1.5x give 2.5x.
+- **Which level counts.** The one the customer holds when the earn is accepted (`EarnService`). The earn
+  checks it again inside its transaction, and a level that changed in between is a 409. A retry under the
+  same key gets the points it was accepted with, even after the level changed.
+- **Budget.** The extra points are in the estimate the issuance budget check sees.
+- **Not counted toward the next level.** Each earn keeps the points only its level gave
+  (`level_bonus_points`). The `POINTS_EARNED` rule counts points without them, or a level would help a
+  customer reach the next one. A campaign's extra points still count.
+- **On chain.** The earn command carries the campaign's and the level's boosts and ids. `credit_account::earn`
+  adds them the same way (`combined_multiplier_bps`) and names both on `CreditEarned`, so Core's points
+  equal the chain's.
+- **On the transaction.** `loyalty_transactions` keeps the whole `multiplier_bps` and the level's id, name
+  and own boost as they were, so a renamed or removed level doesn't change past earns.
+- **Not in the sandbox.** Sandbox earns get no extra points.

@@ -4,12 +4,14 @@ import type { CreditsRepository } from '#infra/db/repositories/credits.repositor
 import { OperationPayloadConflictError } from '#infra/db/repositories/operations.repository.js';
 import type { IssuanceBudgetService } from '#domain/credits/issuance-budget.service.js';
 import type { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
+import type { LevelBoost, MembershipRepository } from '#infra/db/repositories/membership.repository.js';
 import { stub } from '../../../helpers/stub.js';
 import { PROGRAMS_REPO, buildLoyaltyTransaction, programsRepoFor } from '../../../helpers/fixtures.js';
 
 const request = { organizationEndUserId: 'user-1', purchaseAmount: 100000, idempotencyKey: 'idem-1' };
 const budget = stub<IssuanceBudgetService>({ canCover: async () => true });
 const NO_CAMPAIGNS = stub<CampaignsRepository>({ find: async () => undefined });
+const NO_LEVEL = stub<MembershipRepository>({ findLevelBoost: async () => null, levelBoost: async () => null });
 function setup(existing?: ReturnType<typeof buildLoyaltyTransaction>) {
   const recordEarnTransaction = vi.fn(
     async (params: { purchaseAmount: number; estimatedPoints: number; idempotencyKey: string }) => ({
@@ -33,7 +35,7 @@ function setup(existing?: ReturnType<typeof buildLoyaltyTransaction>) {
     recordEarnTransaction,
   });
   return {
-    service: new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS),
+    service: new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS, NO_LEVEL),
     repo,
     recordEarnTransaction,
   };
@@ -50,6 +52,8 @@ describe('EarnService', () => {
       newBalance: 150,
       status: 'PENDING',
       idempotencyKey: 'idem-1',
+      multiplierBps: 10_000,
+      level: null,
     });
     expect(recordEarnTransaction).toHaveBeenCalledWith({
       ...request,
@@ -58,7 +62,9 @@ describe('EarnService', () => {
       receiptReference: undefined,
       metadata: undefined,
       campaignId: undefined,
+      campaignMultiplierBps: 10_000,
       multiplierBps: 10_000,
+      gate: expect.any(Function),
     });
   });
   it('rounds down using integer arithmetic', async () => {
@@ -76,13 +82,13 @@ describe('EarnService', () => {
   });
   it('lets a retry through even when the program no longer accepts new earns', async () => {
     const { repo } = setup(buildLoyaltyTransaction({ purchaseAmount: 100000, pointsAmount: 900 }));
-    const service = new EarnService(repo, programsRepoFor({}), budget, NO_CAMPAIGNS);
+    const service = new EarnService(repo, programsRepoFor({}), budget, NO_CAMPAIGNS, NO_LEVEL);
     await expect(service.executeEarn('org-1', request)).resolves.toMatchObject({ pointsEarned: 900 });
   });
   it('maps a changed request under a used key to 409', async () => {
     const { repo, recordEarnTransaction } = setup();
     recordEarnTransaction.mockRejectedValueOnce(new OperationPayloadConflictError('idem-1'));
-    const service = new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS);
+    const service = new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS, NO_LEVEL);
     await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 409 });
   });
   it('rejects an earn the budget cannot cover, before reserving anything', async () => {
@@ -92,6 +98,7 @@ describe('EarnService', () => {
       PROGRAMS_REPO,
       stub<IssuanceBudgetService>({ canCover: async () => false }),
       NO_CAMPAIGNS,
+      NO_LEVEL,
     );
     await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 422 });
     expect(recordEarnTransaction).not.toHaveBeenCalled();
@@ -115,7 +122,7 @@ describe('EarnService', () => {
     const { repo } = setup();
     repo.findMemberOrganizationId = async () => 'org-2';
     await expect(
-      new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS).executeEarn('org-1', request),
+      new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS, NO_LEVEL).executeEarn('org-1', request),
     ).rejects.toMatchObject({
       status: 404,
     });
@@ -123,7 +130,7 @@ describe('EarnService', () => {
   it('rejects an unprovisioned program before reserving points', async () => {
     const { repo, recordEarnTransaction } = setup();
     await expect(
-      new EarnService(repo, programsRepoFor({}), budget, NO_CAMPAIGNS).executeEarn('org-1', request),
+      new EarnService(repo, programsRepoFor({}), budget, NO_CAMPAIGNS, NO_LEVEL).executeEarn('org-1', request),
     ).rejects.toMatchObject({ status: 422 });
     expect(recordEarnTransaction).not.toHaveBeenCalled();
   });
@@ -143,13 +150,9 @@ describe('EarnService campaigns (OCT-340)', () => {
   });
   const withCampaign = (row: unknown, locked: unknown = row) => {
     const recordEarnTransaction = vi.fn(
-      async (params: {
-        estimatedPoints: number;
-        idempotencyKey: string;
-        campaignGate?: (tx: never) => Promise<unknown>;
-      }) => {
+      async (params: { estimatedPoints: number; idempotencyKey: string; gate?: (tx: never) => Promise<unknown> }) => {
         // As the repository does, inside the earn's transaction.
-        await params.campaignGate?.('tx' as never);
+        await params.gate?.('tx' as never);
         return {
           transaction: buildLoyaltyTransaction({
             id: 'tx-1',
@@ -171,7 +174,7 @@ describe('EarnService campaigns (OCT-340)', () => {
       recordEarnTransaction,
     });
     return {
-      service: new EarnService(repo, PROGRAMS_REPO, budget, stub<CampaignsRepository>({ find, findLocked })),
+      service: new EarnService(repo, PROGRAMS_REPO, budget, stub<CampaignsRepository>({ find, findLocked }), NO_LEVEL),
       recordEarnTransaction,
       find,
       findLocked,
@@ -229,6 +232,140 @@ describe('EarnService campaigns (OCT-340)', () => {
     await expect(service.executeEarn('org-1', { ...request, campaignId: 'weekend' })).rejects.toMatchObject({
       status: 400,
     });
+  });
+});
+
+describe('EarnService membership level extra points (OCT-411)', () => {
+  const CAMPAIGN_ID = '7f1c2a4e-0b3d-4c5e-8f6a-1b2c3d4e5f60';
+  const GOLD: LevelBoost = { levelId: '2b9d4f6a-8c0e-4a1b-9c3d-5e7f9a1b3c5d', name: 'Gold', multiplierBps: 15_000 };
+  const NOW = Date.now();
+  const campaignRow = (multiplierBps: number) => ({
+    id: CAMPAIGN_ID,
+    organizationId: 'org-1',
+    status: 'ACTIVE',
+    startsAt: new Date(NOW - 60_000),
+    endsAt: new Date(NOW + 60_000),
+    multiplierBps,
+  });
+  function withLevel(
+    level: LevelBoost | null,
+    options: { inside?: LevelBoost | null; campaign?: number; canCover?: () => Promise<boolean> } = {},
+  ) {
+    const recordEarnTransaction = vi.fn(
+      async (params: { estimatedPoints: number; idempotencyKey: string; gate?: (tx: never) => Promise<unknown> }) => {
+        await params.gate?.('tx' as never);
+        return {
+          transaction: buildLoyaltyTransaction({
+            id: 'tx-1',
+            pointsAmount: params.estimatedPoints,
+            status: 'PENDING',
+            idempotencyKey: params.idempotencyKey,
+          }),
+          newBalance: 0,
+          isNew: true,
+        };
+      },
+    );
+    const findLevelBoost = vi.fn(async () => level);
+    const levelBoost = vi.fn(async () => (options.inside === undefined ? level : options.inside));
+    const canCover = vi.fn(options.canCover ?? (async () => true));
+    const row = options.campaign ? campaignRow(options.campaign) : undefined;
+    const repo = stub<CreditsRepository>({
+      findMemberOrganizationId: async () => 'org-1',
+      findTransactionByIdempotency: async () => undefined,
+      recordEarnTransaction,
+    });
+    const service = new EarnService(
+      repo,
+      PROGRAMS_REPO,
+      stub<IssuanceBudgetService>({ canCover }),
+      stub<CampaignsRepository>({ find: async () => row, findLocked: async () => row }),
+      stub<MembershipRepository>({ findLevelBoost, levelBoost }),
+    );
+    return { service, recordEarnTransaction, findLevelBoost, levelBoost, canCover };
+  }
+
+  it("boosts an earn by the customer's level and records the level", async () => {
+    const { service, recordEarnTransaction, findLevelBoost } = withLevel(GOLD);
+    // 100000 at 100 bps is 1000; at Gold's 1.5x, 1500.
+    expect((await service.executeEarn('org-1', request)).estimatedPoints).toBe(1500);
+    expect(findLevelBoost).toHaveBeenCalledWith('org-1', 'user-1');
+    expect(recordEarnTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        campaignMultiplierBps: 10_000,
+        multiplierBps: 15_000,
+        level: GOLD,
+        estimatedPoints: 1500,
+        // Of 1500, the 500 above the base 1000 came only from the level: they won't count toward the next one.
+        levelBonusPoints: 500,
+      }),
+    );
+  });
+
+  it("adds the level's extra to a campaign's: 1.5x and 2x give 2.5x", async () => {
+    const { service, recordEarnTransaction } = withLevel(GOLD, { campaign: 20_000 });
+    expect((await service.executeEarn('org-1', { ...request, campaignId: CAMPAIGN_ID })).estimatedPoints).toBe(2500);
+    expect(recordEarnTransaction).toHaveBeenCalledWith(
+      // 2500 in all; the campaign alone gives 2000, so the level's share is 500.
+      expect.objectContaining({
+        campaignMultiplierBps: 20_000,
+        multiplierBps: 25_000,
+        level: GOLD,
+        levelBonusPoints: 500,
+      }),
+    );
+  });
+
+  it('caps the two boosts together at 10x', async () => {
+    const { service } = withLevel({ ...GOLD, multiplierBps: 50_000 }, { campaign: 80_000 });
+    expect((await service.executeEarn('org-1', { ...request, campaignId: CAMPAIGN_ID })).estimatedPoints).toBe(10_000);
+  });
+
+  it('checks the budget against the boosted points', async () => {
+    const { service, canCover, recordEarnTransaction } = withLevel(GOLD, { canCover: async () => false });
+    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 422 });
+    expect(canCover).toHaveBeenCalledWith(expect.anything(), 'idem-1', 1500);
+    expect(recordEarnTransaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses an earn whose level changed while it was accepted (409), so a retry gets the new level', async () => {
+    const { service, levelBoost } = withLevel(GOLD, { inside: { ...GOLD, multiplierBps: 20_000 } });
+    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/level changed/),
+    });
+    expect(levelBoost).toHaveBeenCalledWith('tx', 'org-1', 'user-1');
+  });
+
+  it('gives a retry the points it was accepted with, without reading the level again', async () => {
+    const accepted = buildLoyaltyTransaction({
+      purchaseAmount: 100000,
+      pointsAmount: 1500,
+      idempotencyKey: 'idem-1',
+      multiplierBps: 15_000,
+      levelId: GOLD.levelId,
+      levelName: 'Gold',
+      levelMultiplierBps: 15_000,
+    });
+    const findLevelBoost = vi.fn(async () => ({ ...GOLD, multiplierBps: 30_000 }));
+    const repo = stub<CreditsRepository>({
+      findMemberOrganizationId: async () => 'org-1',
+      findTransactionByIdempotency: async () => accepted,
+      recordEarnTransaction: async () => ({ transaction: accepted, newBalance: 1500, isNew: false }),
+    });
+    const service = new EarnService(
+      repo,
+      PROGRAMS_REPO,
+      budget,
+      NO_CAMPAIGNS,
+      stub<MembershipRepository>({ findLevelBoost, levelBoost: findLevelBoost }),
+    );
+    expect(await service.executeEarn('org-1', request)).toMatchObject({
+      pointsEarned: 1500,
+      multiplierBps: 15_000,
+      level: { id: GOLD.levelId, name: 'Gold', multiplierBps: 15_000 },
+    });
+    expect(findLevelBoost).not.toHaveBeenCalled();
   });
 });
 
