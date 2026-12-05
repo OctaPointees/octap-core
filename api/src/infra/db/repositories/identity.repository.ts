@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
@@ -12,6 +12,19 @@ export class EnrollmentRefusedError extends Error {
     super(reason);
     this.name = 'EnrollmentRefusedError';
   }
+}
+
+/** The profile Google gives at sign-in (OCT-280). */
+export interface GoogleProfile {
+  email: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+}
+
+/** Postgres's unique violation, as postgres.js reports it, possibly wrapped by drizzle. */
+function isUniqueViolation(err: unknown): boolean {
+  const code = (value: unknown) => (value as { code?: unknown } | null)?.code;
+  return code(err) === '23505' || code((err as { cause?: unknown } | null)?.cause) === '23505';
 }
 
 @Injectable()
@@ -30,6 +43,79 @@ export class IdentityRepository {
       .onConflictDoNothing({ target: endUsers.suiAddress })
       .returning();
     return created;
+  }
+
+  /**
+   * Keeps Google's email, name and picture on the customer, when they changed. An email another
+   * customer already has is left out (it should not happen: one Google account gives one address),
+   * so a sign-in never fails over it. Then nothing is written unless `otherChanged` (the name or
+   * picture changed): `undefined`, the customer as they were.
+   */
+  async updateGoogleProfile(endUserId: string, profile: GoogleProfile, { otherChanged = true } = {}) {
+    const update = async (values: Partial<GoogleProfile>) => {
+      const [row] = await this.db
+        .update(endUsers)
+        .set({ ...values, updatedAt: new Date() })
+        .where(eq(endUsers.id, endUserId))
+        .returning();
+      return row;
+    };
+    const { email, ...rest } = profile;
+    if (email) {
+      const [taken] = await this.db
+        .select({ id: endUsers.id })
+        .from(endUsers)
+        .where(and(eq(endUsers.email, email), ne(endUsers.id, endUserId)));
+      if (!taken) {
+        try {
+          return await update({ email, ...rest });
+        } catch (err: unknown) {
+          if (!isUniqueViolation(err)) throw err;
+        }
+      }
+    }
+    return otherChanged ? update(rest) : undefined;
+  }
+
+  /** Whether the customer belongs to any business yet: one who does is an existing customer. */
+  async hasMembership(endUserId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: organizationEndUsers.id })
+      .from(organizationEndUsers)
+      .where(eq(organizationEndUsers.endUserId, endUserId))
+      .limit(1);
+    return Boolean(row);
+  }
+
+  /** Whether another customer has this number (OCT-280: one number per customer). */
+  async phoneTakenByOther(endUserId: string, phoneNumber: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: endUsers.id })
+      .from(endUsers)
+      .where(and(eq(endUsers.phoneNumber, phoneNumber), ne(endUsers.id, endUserId)));
+    return Boolean(row);
+  }
+
+  /**
+   * Sets the customer's verified number, replacing (and so releasing) any number they had. `TAKEN`
+   * when another customer has it, also when they got it a moment earlier.
+   */
+  async setVerifiedPhone(
+    endUserId: string,
+    phoneNumber: string,
+    at: { verifiedAt: Date; consentAt: Date },
+  ): Promise<'SET' | 'TAKEN'> {
+    if (await this.phoneTakenByOther(endUserId, phoneNumber)) return 'TAKEN';
+    try {
+      await this.db
+        .update(endUsers)
+        .set({ phoneNumber, phoneVerifiedAt: at.verifiedAt, phoneConsentAt: at.consentAt, updatedAt: at.verifiedAt })
+        .where(eq(endUsers.id, endUserId));
+      return 'SET';
+    } catch (err: unknown) {
+      if (isUniqueViolation(err)) return 'TAKEN';
+      throw err;
+    }
   }
 
   async findEndUserById(endUserId: string) {

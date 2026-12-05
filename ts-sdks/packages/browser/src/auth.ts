@@ -82,6 +82,20 @@ export interface FinalizedClaim {
   blockchainDigest: string;
 }
 
+/** A code was sent by SMS to `phoneNumber`, as OctaP keeps it (`+84…`). */
+export interface SentPhoneCode {
+  phoneNumber: string;
+  expiresAt: string;
+  /** When `sendPhoneCode` can send another code to this number. */
+  resendAfter: string;
+}
+
+/** The customer's verified number, after `confirmPhone`. */
+export interface CustomerPhone {
+  phoneNumber: string;
+  phoneVerifiedAt: string;
+}
+
 export type AuthStateListener = (user: OctapUser | null) => void;
 
 const DEFAULT_TIMEOUT_MS = 35_000;
@@ -292,6 +306,32 @@ export class OctapAuth {
             err instanceof OctapAuthError ? { status: err.status, body: err.body } : {},
           );
     }
+  }
+
+  /**
+   * Sends a code by SMS to a phone number the signed-in customer wants to add, or change theirs to.
+   * `consent` must be `true`: the customer agreed, on your page, to share the number with you.
+   * Vietnamese mobile numbers only for now, such as `0912 345 678`. Fails with `api-error` and
+   * status 409 for a number another customer has, 429 while another code can't be sent yet.
+   */
+  async sendPhoneCode(
+    input: { phoneNumber: string; consent: boolean },
+    options: RequestOptions = {},
+  ): Promise<SentPhoneCode> {
+    const customerToken = await this.getIdToken();
+    return this.api.post<SentPhoneCode>('/v1/identity/phone/send', { ...input, customerToken }, options);
+  }
+
+  /**
+   * Confirms the number with the code `sendPhoneCode` sent. It replaces the customer's old number,
+   * which is then free. Fails with `api-error` and status 400 for a wrong or expired code.
+   */
+  async confirmPhone(
+    input: { phoneNumber: string; code: string },
+    options: RequestOptions = {},
+  ): Promise<CustomerPhone> {
+    const customerToken = await this.getIdToken();
+    return this.api.post<CustomerPhone>('/v1/identity/phone/confirm', { ...input, customerToken }, options);
   }
 
   /** Ends the session on this page. */

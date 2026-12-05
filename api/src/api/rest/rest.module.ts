@@ -9,7 +9,7 @@ import { ObservabilityModule } from '#observability/observability.module.js';
 import { CreditsController } from './credits.controller.js';
 import { RewardsController } from './rewards.controller.js';
 import { WebhooksController } from './webhooks.controller.js';
-import { CustomerVerificationController, IdentityController } from './identity.controller.js';
+import { CustomerPhoneController, CustomerVerificationController, IdentityController } from './identity.controller.js';
 import { ConsoleIdentityController } from './console-identity.controller.js';
 import {
   ConsoleOrganizationsController,
@@ -134,6 +134,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     WebhooksController,
     IdentityController,
     CustomerVerificationController,
+    CustomerPhoneController,
     ConsoleIdentityController,
     ConsoleOrganizationsController,
     PlatformOrganizationRequestsController,

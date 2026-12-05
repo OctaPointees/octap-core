@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { Redis } from 'ioredis';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
+import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { UnauthorizedException } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PUBLIC_RATE_LIMIT_MAX_REQUESTS } from '#infra/auth/public-rate-limit.guard.js';
@@ -30,9 +32,22 @@ const google = {
   // The fake Enoki issues the nonce `nonce`; a credential named `wrong-nonce` was minted for another request.
   verifyCustomer: vi.fn(async (credential: string) => {
     if (credential === 'not-google') throw new UnauthorizedException('Google identity could not be verified');
-    return { subject: 'sub', nonce: credential === 'wrong-nonce' ? 'other' : 'nonce', expiresAt: 0 };
+    return {
+      subject: 'sub',
+      nonce: credential === 'wrong-nonce' ? 'other' : 'nonce',
+      expiresAt: 0,
+      email: 'Shopper@Example.com'.toLowerCase(),
+      fullName: googleName,
+      avatarUrl: null,
+    };
   }),
 };
+/** The name Google gives the customer; a test changes it to see Core keep up. */
+let googleName = 'Sam Shopper';
+
+const OTP_KEY = Buffer.alloc(32, 9).toString('base64');
+const saved = { delivery: process.env.OTP_DELIVERY, key: process.env.OTP_CODE_KEY };
+const PHONE = '+84912345678';
 
 let ctx: Awaited<ReturnType<typeof createTestApp>>;
 let orgId: string;
@@ -42,11 +57,25 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  process.env.OTP_DELIVERY = 'mock';
+  process.env.OTP_CODE_KEY = OTP_KEY;
+  googleName = 'Sam Shopper';
   await resetDb(ctx.db);
+  // Code limits live in Redis, which `resetDb` leaves alone. Ready once the app has answered.
+  const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+  if (redis.status !== 'ready') await new Promise((ready) => redis.once('ready', ready));
+  const keys = await redis.keys('otp:*');
+  if (keys.length) await redis.del(...keys);
   orgId = (await seedOrganization(ctx.db, { name: 'Bean <Shop>', signInOrigins: [SHOP] })).id;
 });
 
 afterAll(async () => {
+  for (const [name, value] of [
+    ['OTP_DELIVERY', saved.delivery],
+    ['OTP_CODE_KEY', saved.key],
+  ] as const)
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
   await ctx.close();
 });
 
@@ -68,12 +97,51 @@ async function start(query: Record<string, string> = {}) {
 const complete = (requestId: string, credential = 'google-jwt') =>
   ctx.http().post('/v1/identity/sign-in/complete').send({ requestId, credential });
 
-async function signIn(query: Record<string, string> = {}, credential = 'google-jwt') {
-  return (await complete(await start(query), credential).expect(200)).body as {
-    customerToken: string;
-    user: { endUserId: string; memberId: string; suiAddress: string };
-    signer: { maxEpoch: number; expiresAt: number };
-  };
+type SignedIn = {
+  customerToken: string;
+  user: { endUserId: string; memberId: string; suiAddress: string };
+  signer: { maxEpoch: number; expiresAt: number };
+};
+
+const sendPhone = (requestId: string, phoneNumber: string = PHONE, consent: unknown = true) =>
+  ctx.http().post('/v1/identity/sign-in/phone').send({ requestId, phoneNumber, consent });
+const verifyPhone = (requestId: string, code: string) =>
+  ctx.http().post('/v1/identity/sign-in/phone/verify').send({ requestId, code });
+
+/** The resend wait is Redis's; dropping it stands in for 60 seconds passing. */
+async function waitResend() {
+  const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+  const keys = await redis.keys('otp:cooldown:*');
+  if (keys.length) await redis.del(...keys);
+}
+
+/** The code mock delivery kept for the last message to this number. */
+async function lastCode(phoneNumber = PHONE) {
+  const [row] = await ctx.db
+    .select({ code: schema.testMessages.code })
+    .from(schema.testMessages)
+    .innerJoin(schema.oneTimeCodes, eq(schema.oneTimeCodes.id, schema.testMessages.oneTimeCodeId))
+    .where(eq(schema.oneTimeCodes.destination, phoneNumber))
+    .orderBy(desc(schema.testMessages.createdAt))
+    .limit(1);
+  return row?.code;
+}
+
+/** Signs in as the popup would, through the phone step when Core asks for it. */
+async function signIn(query: Record<string, string> = {}, credential = 'google-jwt', phoneNumber = PHONE) {
+  const requestId = await start(query);
+  const { body } = await complete(requestId, credential).expect(200);
+  if (!body.phoneRequired) return body as SignedIn;
+  const sent = await sendPhone(requestId, phoneNumber).expect(200);
+  return (await verifyPhone(requestId, (await lastCode(sent.body.phoneNumber))!).expect(200)).body as SignedIn;
+}
+
+/** A customer from before OCT-280: already a member somewhere, with no number. */
+async function existingCustomer(suiAddress = '0xzklogin') {
+  const [endUser] = await ctx.db.insert(endUsers).values({ suiAddress }).returning();
+  const elsewhere = await seedOrganization(ctx.db);
+  await ctx.db.insert(organizationEndUsers).values({ organizationId: elsewhere.id, endUserId: endUser.id });
+  return endUser;
 }
 
 describe("Core's hosted sign-in page", () => {
@@ -127,12 +195,14 @@ describe('POST /v1/identity/sign-in/complete', () => {
     const first = await signIn();
     expect((await signIn()).user.memberId).toBe(first.user.memberId);
 
-    await resetDb(ctx.db);
+    // The same customer joining another business, three times at once.
     orgId = (await seedOrganization(ctx.db, { signInOrigins: [SHOP] })).id;
     const requests = await Promise.all([1, 2, 3].map(() => start()));
     const results = await Promise.all(requests.map((id) => complete(id).expect(200)));
     expect(new Set(results.map((res) => res.body.user.memberId)).size).toBe(1);
-    expect(await ctx.db.select().from(organizationEndUsers)).toHaveLength(1);
+    expect(
+      await ctx.db.select().from(organizationEndUsers).where(eq(organizationEndUsers.organizationId, orgId)),
+    ).toHaveLength(1);
   });
 
   it('works once per request, and refuses a Google sign-in made for another request', async () => {
@@ -174,6 +244,8 @@ describe('POST /v1/identity/sign-in/complete', () => {
 
     /** Starts a sign-in and returns once it is paused inside Enoki. */
     async function completePausedInEnoki() {
+      // An existing customer: they join at once, with no phone step.
+      await existingCustomer(resolved.address);
       const requestId = await start();
       let release: (value: Resolved) => void = () => {};
       const resolve = ctx.adapters.enoki.resolveZkLoginAddress;
@@ -229,6 +301,201 @@ describe('POST /v1/identity/sign-in/complete', () => {
       '/v1/identity/zklogin/proof',
     ])
       await ctx.http().post(path).send({ idToken: 'google-jwt' }).expect(404);
+  });
+});
+
+describe('the phone step of a new customer (OCT-280)', () => {
+  const memberships = () => ctx.db.select().from(organizationEndUsers);
+  const customer = async () => (await ctx.db.select().from(endUsers))[0];
+
+  it('finishes sign-in only once the number is verified, and joins the business then', async () => {
+    const requestId = await start();
+    const first = await complete(requestId).expect(200);
+    expect(first.body).toEqual({ phoneRequired: true });
+    expect(await memberships()).toEqual([]);
+    // Google's profile is kept on the customer already.
+    expect(await customer()).toMatchObject({
+      email: 'shopper@example.com',
+      displayName: 'Sam Shopper',
+      phoneNumber: null,
+    });
+
+    await verifyPhone(requestId, '123456').expect(400);
+    const sent = await sendPhone(requestId, '0912 345 678').expect(200);
+    expect(sent.body).toEqual({ phoneNumber: PHONE, expiresAt: expect.any(String), resendAfter: expect.any(String) });
+    const code = (await lastCode())!;
+    const wrong = code === '000000' ? '111111' : '000000';
+    expect((await verifyPhone(requestId, wrong).expect(400)).body.message).toMatch(/wrong or has expired/);
+    expect(await memberships()).toEqual([]);
+
+    const done = await verifyPhone(requestId, code).expect(200);
+    expect(done.body).toMatchObject({
+      customerToken: expect.any(String),
+      user: { suiAddress: '0xzklogin' },
+      signer: { maxEpoch: 3 },
+    });
+    expect(JSON.stringify(done.body)).not.toContain('google-jwt');
+    const [member] = await memberships();
+    expect(member).toMatchObject({ id: done.body.user.memberId, organizationId: orgId });
+    expect(await customer()).toMatchObject({
+      phoneNumber: PHONE,
+      phoneVerifiedAt: expect.any(Date),
+      phoneConsentAt: expect.any(Date),
+    });
+
+    // Used once; the next sign-in isn't asked again.
+    await verifyPhone(requestId, code).expect(404);
+    const again = await complete(await start()).expect(200);
+    expect(again.body.user.memberId).toBe(member.id);
+  });
+
+  it('needs consent and a Vietnamese mobile number before sending a code', async () => {
+    const requestId = await start();
+    await complete(requestId).expect(200);
+
+    expect((await sendPhone(requestId, PHONE, false).expect(400)).body.message).toMatch(/Agree to share/);
+    for (const number of ['12345', '+14155550100', '0212 345 678', '']) await sendPhone(requestId, number).expect(400);
+    expect(await ctx.db.select().from(schema.testMessages)).toEqual([]);
+    await sendPhone('made-up').expect(404);
+  });
+
+  it("refuses another customer's number only after its right code, so the page tells no one whose it is", async () => {
+    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: PHONE, phoneVerifiedAt: new Date() });
+    const requestId = await start();
+    await complete(requestId).expect(200);
+
+    // Sent like any number: a wrong code reads the same as for a free one.
+    await sendPhone(requestId, '0912345678').expect(200);
+    const code = (await lastCode())!;
+    await verifyPhone(requestId, code === '000000' ? '111111' : '000000').expect(400);
+    await waitResend();
+    await sendPhone(requestId, '0912345678').expect(200);
+    expect((await verifyPhone(requestId, (await lastCode())!).expect(409)).body.message).toMatch(/another account/);
+    // The step stays: another number works.
+    await waitResend();
+    await sendPhone(requestId, '0987 654 321').expect(200);
+    await verifyPhone(requestId, (await lastCode('+84987654321'))!).expect(200);
+  });
+
+  it('tells a new customer at once, in plain words, when codes are off here', async () => {
+    delete process.env.OTP_DELIVERY;
+    try {
+      const refused = await complete(await start()).expect(503);
+      expect(refused.body.message).toBe("New accounts can't be created here right now. Please try again later.");
+      expect(await ctx.db.select().from(schema.organizationEndUsers)).toEqual([]);
+    } finally {
+      process.env.OTP_DELIVERY = 'mock';
+    }
+  });
+
+  it('gives the phone step only what is left of the 10 minutes', async () => {
+    const requestId = await start();
+    const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+    const requestKey = `customer-sign-in:${createHash('sha256').update(requestId).digest('hex')}`;
+    const pending = JSON.parse((await redis.get(requestKey))!);
+    await redis.set(requestKey, JSON.stringify({ ...pending, expiresAt: Date.now() + 120_000 }), 'EX', 120);
+    await complete(requestId).expect(200);
+    const ttl = await redis.ttl(`customer-sign-in:phone:${createHash('sha256').update(requestId).digest('hex')}`);
+    expect(ttl).toBeGreaterThan(100);
+    expect(ttl).toBeLessThanOrEqual(120);
+  });
+
+  it('waits 60 seconds between codes, and the newest code is the one that works', async () => {
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    await sendPhone(requestId).expect(200);
+    const first = (await lastCode())!;
+    await sendPhone(requestId).expect(429);
+
+    const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+    await redis.del(...(await redis.keys('otp:cooldown:*')));
+    await sendPhone(requestId).expect(200);
+    const second = (await lastCode())!;
+    if (first !== second) await verifyPhone(requestId, first).expect(400);
+    await verifyPhone(requestId, second).expect(200);
+  });
+
+  it('ends with the sign-in: 10 minutes, then the customer starts again', async () => {
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+    await redis.del(...(await redis.keys('customer-sign-in:phone:*')));
+    await sendPhone(requestId).expect(404);
+    expect(await memberships()).toEqual([]);
+  });
+
+  it('does not ask an existing customer, who can add a number later', async () => {
+    await existingCustomer();
+    const result = (await complete(await start()).expect(200)).body;
+    expect(result.customerToken).toEqual(expect.any(String));
+    expect(await customer()).toMatchObject({ phoneNumber: null, email: 'shopper@example.com' });
+  });
+
+  it("keeps Google's name up to date", async () => {
+    await signIn();
+    googleName = 'Samantha Shopper';
+    await signIn();
+    expect(await customer()).toMatchObject({ displayName: 'Samantha Shopper' });
+  });
+
+  it('never stores an email another customer already has', async () => {
+    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', email: 'shopper@example.com' });
+    await signIn();
+    const mine = await ctx.db.select().from(endUsers).where(eq(endUsers.suiAddress, '0xzklogin'));
+    expect(mine[0]).toMatchObject({ email: null, displayName: 'Sam Shopper' });
+    // Nothing else changed: the next sign-in writes nothing.
+    await signIn();
+    const again = await ctx.db.select().from(endUsers).where(eq(endUsers.suiAddress, '0xzklogin'));
+    expect(again[0].updatedAt).toEqual(mine[0].updatedAt);
+  });
+});
+
+describe('a signed-in customer changes their number (OCT-280)', () => {
+  const send = (body: object) => ctx.http().post('/v1/identity/phone/send').send(body);
+  const confirm = (body: object) => ctx.http().post('/v1/identity/phone/confirm').send(body);
+  const NEW = '+84987654321';
+
+  it('verifies the new number, which replaces the old one and frees it', async () => {
+    const { customerToken } = await signIn();
+    await send({ customerToken, phoneNumber: '0987 654 321', consent: true }).expect(200);
+    const code = (await lastCode(NEW))!;
+    await confirm({ customerToken, phoneNumber: '0987.654.321', code: code === '000000' ? '111111' : '000000' }).expect(
+      400,
+    );
+    const done = await confirm({ customerToken, phoneNumber: '0987 654 321', code }).expect(200);
+    expect(done.body).toEqual({ phoneNumber: NEW, phoneVerifiedAt: expect.any(String) });
+
+    const [me] = await ctx.db.select().from(endUsers);
+    expect(me.phoneNumber).toBe(NEW);
+    // The old number is free: another customer can take it.
+    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: PHONE });
+  });
+
+  it('refuses a number another customer has, the number they already have, and a bad sign-in', async () => {
+    const { customerToken } = await signIn();
+    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: NEW });
+
+    // A code goes out like for any number; the number is refused only after the right code.
+    await send({ customerToken, phoneNumber: NEW, consent: true }).expect(200);
+    expect(
+      (await confirm({ customerToken, phoneNumber: NEW, code: (await lastCode(NEW))! }).expect(409)).body.message,
+    ).toMatch(/another account/);
+    await send({ customerToken, phoneNumber: PHONE, consent: true }).expect(400);
+    await send({ customerToken, phoneNumber: '0911 111 111', consent: false }).expect(400);
+    await send({ customerToken: `${customerToken}x`, phoneNumber: '0911 111 111', consent: true }).expect(401);
+    await send({ phoneNumber: '0911 111 111', consent: true }).expect(401);
+    await confirm({ customerToken: 'nope', phoneNumber: NEW, code: '123456' }).expect(401);
+
+    await ctx.db.update(endUsers).set({ status: 'BLOCKED' }).where(eq(endUsers.suiAddress, '0xzklogin'));
+    await send({ customerToken, phoneNumber: '0911 111 111', consent: true }).expect(403);
+  });
+
+  it('refuses the code once the number was taken in the meantime', async () => {
+    const { customerToken } = await signIn();
+    await send({ customerToken, phoneNumber: NEW, consent: true }).expect(200);
+    const code = (await lastCode(NEW))!;
+    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: NEW });
+    await confirm({ customerToken, phoneNumber: NEW, code }).expect(409);
   });
 });
 

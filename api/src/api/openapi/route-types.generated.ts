@@ -20,7 +20,7 @@ import type { ConsoleWebhooksController } from '../rest/console-webhooks.control
 import type { CreditsController } from '../rest/credits.controller.js';
 import type { ConsoleExportJobsController } from '../rest/export-jobs.controller.js';
 import type { HealthController, PlatformHealthController } from '../rest/health.controller.js';
-import type { CustomerVerificationController, IdentityController } from '../rest/identity.controller.js';
+import type { CustomerPhoneController, CustomerVerificationController, IdentityController } from '../rest/identity.controller.js';
 import type { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from '../rest/issuance-budget.controller.js';
 import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicensePlansController, PlatformLicensesController, PlatformOrganizationLicenseController } from '../rest/licenses.controller.js';
 import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController, ConsoleMcpTokenController, McpOAuthController } from '../rest/mcp-oauth.controller.js';
@@ -220,6 +220,14 @@ export type IdentityController_page_Response = Awaited<ReturnType<IdentityContro
 export type IdentityController_page_Query = { "organizationId": Parameters<IdentityController['page']>[0]; "origin": Parameters<IdentityController['page']>[1]; "ephemeralPublicKey": Parameters<IdentityController['page']>[2] };
 export type IdentityController_complete_Response = Awaited<ReturnType<IdentityController['complete']>>;
 export type IdentityController_complete_Body = Parameters<IdentityController['complete']>[0];
+export type IdentityController_sendPhoneCode_Response = Awaited<ReturnType<IdentityController['sendPhoneCode']>>;
+export type IdentityController_sendPhoneCode_Body = Parameters<IdentityController['sendPhoneCode']>[0];
+export type IdentityController_verifyPhone_Response = Awaited<ReturnType<IdentityController['verifyPhone']>>;
+export type IdentityController_verifyPhone_Body = Parameters<IdentityController['verifyPhone']>[0];
+export type CustomerPhoneController_send_Response = Awaited<ReturnType<CustomerPhoneController['send']>>;
+export type CustomerPhoneController_send_Body = Parameters<CustomerPhoneController['send']>[0];
+export type CustomerPhoneController_confirm_Response = Awaited<ReturnType<CustomerPhoneController['confirm']>>;
+export type CustomerPhoneController_confirm_Body = Parameters<CustomerPhoneController['confirm']>[0];
 export type CustomerVerificationController_verify_Response = Awaited<ReturnType<CustomerVerificationController['verify']>>;
 export type CustomerVerificationController_verify_Body = Parameters<CustomerVerificationController['verify']>[1];
 export type ConsoleIssuanceBudgetController_read_Response = Awaited<ReturnType<ConsoleIssuanceBudgetController['read']>>;
