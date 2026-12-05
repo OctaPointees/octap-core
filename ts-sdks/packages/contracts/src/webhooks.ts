@@ -106,6 +106,8 @@ export interface OrganizationWebhookEventPage {
   items: OrganizationWebhookEventDto[];
   /** Pass as `after` for the next page; `null` once you have every event recorded so far. */
   nextAfter: number | null;
+  /** Set on a sandbox key's page, which is always empty: events are live data (OCT-297). */
+  isSandbox?: true;
 }
 
 /** The version of the delivered body's shape, sent as its `apiVersion`. */

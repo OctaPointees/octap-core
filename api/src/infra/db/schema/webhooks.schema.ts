@@ -38,6 +38,8 @@ export const webhookEndpoints = pgTable(
     disabledReason: text('disabled_reason'),
     /** The first failed attempt since its last success; null while deliveries succeed. */
     failingSince: timestamp('failing_since', { withTimezone: true }),
+    /** The last failed attempt; a failure long after it starts `failingSince` over. */
+    lastFailureAt: timestamp('last_failure_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

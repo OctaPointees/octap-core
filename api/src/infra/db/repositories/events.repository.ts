@@ -168,11 +168,9 @@ export class OrganizationEventsRepository {
 
   /**
    * `GET /v1/events` (OCT-429): the organization's webhook events after `afterSequence`, oldest first, so
-   * a receiver can read what it missed. Internal events and test pings are left out.
-   */
-  /**
-   * Webhook events after `afterSequence`, recorded at or before `recordedBefore`: a reader that keeps
-   * a margin behind the clock doesn't page past an event that commits late with a lower sequence.
+   * a receiver can read what it missed. Internal events and test pings are left out. Only events
+   * recorded at or before `recordedBefore`: a reader that keeps a margin behind the clock doesn't page
+   * past an event that commits late with a lower sequence.
    */
   async listWebhookEvents(
     organizationId: string,

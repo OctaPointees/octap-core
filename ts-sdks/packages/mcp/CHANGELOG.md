@@ -4,6 +4,10 @@
 
 ### Added
 
+- `set_webhook_endpoint_events` and `replay_webhook_deliveries` (OCT-429): choose the event types an
+  endpoint receives (Owner), and queue again its failed deliveries since a time, up to 1,000 (Owner or
+  Business Developer). Confirmed like other changes; needs a Core with `PATCH` and
+  `POST .../webhooks/endpoints/:id/replay`.
 - `preview_voucher_plan` (OCT-420): Core checks a voucher plan without creating it, with the most it can
   cost against an optional budget, the members of a group who can pay its points, and estimates from the
   organization's history. Read-only, for Owners and Business Developers; needs a Core with

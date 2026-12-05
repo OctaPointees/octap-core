@@ -275,7 +275,9 @@ describe('delivery controls (OCT-429)', () => {
     expect((await endpointRow()).failingSince).toBeNull();
 
     const again = new Date(start.getTime() + HOUR);
-    await repo.recordEndpointFailure(endpointId, 'HTTP 500', again);
+    // Failing all along: retries come at most 24 hours apart.
+    for (const hours of [0, 24, 48])
+      await repo.recordEndpointFailure(endpointId, 'HTTP 500', new Date(again.getTime() + hours * HOUR));
     expect(await repo.recordEndpointFailure(endpointId, 'HTTP 502', new Date(again.getTime() + 71 * HOUR))).toBe(false);
     expect(await repo.recordEndpointFailure(endpointId, 'HTTP 503', new Date(again.getTime() + 72 * HOUR))).toBe(true);
     expect(await endpointRow()).toMatchObject({ status: 'DISABLED', disabledReason: 'FAILING', failingSince: again });
@@ -299,6 +301,16 @@ describe('delivery controls (OCT-429)', () => {
     // A person turning it back on clears the reason and the failures.
     await repo.setEndpointStatus(orgId, endpointId, 'ACTIVE');
     expect(await endpointRow()).toMatchObject({ status: 'ACTIVE', disabledReason: null, failingSince: null });
+  });
+
+  it('starts the failing time over after 48 hours without a failure, so one old failure cannot turn it off', async () => {
+    const start = new Date('2026-12-01T00:00:00Z');
+    await repo.recordEndpointFailure(endpointId, 'HTTP 500', start);
+    await repo.recordEndpointFailure(endpointId, 'HTTP 500', new Date(start.getTime() + 24 * HOUR));
+    // Fixed, then nothing to send for days: the next failure is a new start, not 4 days of failing.
+    const later = new Date(start.getTime() + 96 * HOUR);
+    expect(await repo.recordEndpointFailure(endpointId, 'HTTP 502', later)).toBe(false);
+    expect(await endpointRow()).toMatchObject({ status: 'ACTIVE', failingSince: later, lastFailureAt: later });
   });
 
   it('keeps every attempt of a delivery, newest first, for its organization only', async () => {

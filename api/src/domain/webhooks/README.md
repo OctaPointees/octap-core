@@ -32,7 +32,8 @@ Signed event delivery to merchant-registered endpoints.
   1 KB of the answer, error). `attemptNumber` counts again from 1 after a replay.
 - **Subscriptions**: `webhook_endpoints.event_types`, null for every type. `recordEvent` queues a
   delivery only for an endpoint that takes the type. Set on register or with `PATCH` (Owner).
-- **Auto-disable**: the first failure sets `failing_since`, any success clears it. A failure 72 h
+- **Auto-disable**: the first failure sets `failing_since`, any success clears it, and a failure more
+  than 48 h after the previous one (`last_failure_at`) starts it over. A failure 72 h
   (`WEBHOOK_AUTO_DISABLE_AFTER_HOURS`) after it turns the endpoint DISABLED with
   `disabled_reason = 'FAILING'`, under the row lock, once: it records the internal
   `webhook.endpoint.auto_disabled` event (a console notification, never delivered) and an audit row

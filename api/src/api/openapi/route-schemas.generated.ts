@@ -6820,46 +6820,96 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     }
   },
   "EventsController_list_Response": {
-    "type": "object",
-    "properties": {
-      "items": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "sequence": {
-              "type": "number"
-            },
-            "type": {
-              "type": "string"
-            },
-            "data": {},
-            "occurredAt": {
-              "type": "string"
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "sequence": {
+                  "type": "number"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "data": {},
+                "occurredAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data",
+                "id",
+                "occurredAt",
+                "sequence",
+                "type"
+              ]
             }
           },
-          "required": [
-            "data",
-            "id",
-            "occurredAt",
-            "sequence",
-            "type"
-          ]
-        }
+          "nextAfter": {
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextAfter"
+        ]
       },
-      "nextAfter": {
-        "type": [
-          "null",
-          "number"
+      {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "sequence": {
+                  "type": "number"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "data": {},
+                "occurredAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data",
+                "id",
+                "occurredAt",
+                "sequence",
+                "type"
+              ]
+            }
+          },
+          "nextAfter": {
+            "type": "null",
+            "default": null
+          },
+          "isSandbox": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "isSandbox",
+          "items",
+          "nextAfter"
         ]
       }
-    },
-    "required": [
-      "items",
-      "nextAfter"
     ]
   },
   "EvidenceArchiveStatus": {

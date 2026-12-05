@@ -11,6 +11,11 @@ import { recordInternalEvent } from './events.repository.js';
 import { inTenantOf, tenantOf } from './tenant-lookup.js';
 
 const HOUR_MS = 3600_000;
+/**
+ * A failure this long after the previous one starts `failingSince` over. Twice the longest retry
+ * gap (24 h), so an endpoint that keeps failing is never reset between its retries.
+ */
+const FAILURE_RESET_HOURS = 48;
 
 /** One HTTP attempt, as the delivery processor saw it. */
 export interface DeliveryAttempt {
@@ -388,11 +393,19 @@ export class WebhooksRepository {
         .where(eq(webhookEndpoints.id, endpointId))
         .for('update');
       if (!endpoint || endpoint.status !== 'ACTIVE') return false;
-      const failingSince = endpoint.failingSince ?? now;
+      // A failure long after the last one starts over: the endpoint may have been fixed with nothing
+      // sent since, and an old `failingSince` would otherwise turn it off on its first new failure.
+      const lastFailure = endpoint.lastFailureAt ?? endpoint.failingSince;
+      const stale = !lastFailure || now.getTime() - lastFailure.getTime() > FAILURE_RESET_HOURS * HOUR_MS;
+      const failingSince = endpoint.failingSince && !stale ? endpoint.failingSince : now;
       const off = now.getTime() - failingSince.getTime() >= WEBHOOK_AUTO_DISABLE_AFTER_HOURS * HOUR_MS;
       await tx
         .update(webhookEndpoints)
-        .set(off ? { failingSince, status: 'DISABLED', disabledReason: 'FAILING', updatedAt: now } : { failingSince })
+        .set(
+          off
+            ? { failingSince, lastFailureAt: now, status: 'DISABLED', disabledReason: 'FAILING', updatedAt: now }
+            : { failingSince, lastFailureAt: now },
+        )
         .where(eq(webhookEndpoints.id, endpointId));
       if (off) {
         await recordInternalEvent(tx, {
