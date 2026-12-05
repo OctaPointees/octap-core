@@ -29,6 +29,21 @@ describe('customer sign-in page', () => {
     });
   });
 
+  it('keeps the phone step that follows Google (OCT-280, OCT-424)', () => {
+    const html = renderSignInPage(view);
+    for (const id of ['phone', 'share', 'code']) expect(html).toContain(`<form id="${id}"`);
+    // A new customer confirms the name Google gave, above the number.
+    expect(html.indexOf('id="display-name"')).toBeGreaterThan(-1);
+    expect(html.indexOf('id="display-name"')).toBeLessThan(html.indexOf('id="phone-number"'));
+    expect(html).toContain('I agree to share the above information with Shop &#60;b&#62;.');
+    for (const path of [
+      '/v1/identity/sign-in/phone',
+      '/v1/identity/sign-in/phone/verify',
+      '/v1/identity/sign-in/phone/share',
+    ])
+      expect(html).toContain(`'${path}'`);
+  });
+
   it("shows the organization's logo when it has one", () => {
     const html = renderSignInPage({ ...view, organizationLogoUrl: 'https://cdn.example/logo.png?a=1&b="2"' });
     expect(html).toContain('<img src="https://cdn.example/logo.png?a=1&#38;b=&#34;2&#34;"');

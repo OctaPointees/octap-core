@@ -6523,6 +6523,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "consent": {
         "description": "The customer agrees to share the number with the business. Must be `true`.",
         "type": "boolean"
+      },
+      "displayName": {
+        "description": "The customer's name, 1 to 80 characters, saved once the number is verified. Google's name when left out.",
+        "type": "string"
       }
     },
     "required": [
@@ -13375,9 +13379,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "phoneRequired": {
         "type": "boolean",
         "const": true
+      },
+      "displayName": {
+        "description": "The name on the customer, from Google, that the page offers to keep or change.",
+        "type": [
+          "null",
+          "string"
+        ]
       }
     },
     "required": [
+      "displayName",
       "phoneRequired"
     ]
   },
