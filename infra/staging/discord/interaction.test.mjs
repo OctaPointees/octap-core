@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { test } from 'node:test';
-import { allowed, describe, signedByDiscord } from './interaction.mjs';
+import { allowed, describe, describeCredits, signedByDiscord } from './interaction.mjs';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 // The raw 32 bytes, as Discord shows the key: the last 32 bytes of the SPKI DER.
@@ -63,4 +63,21 @@ test('says a start was cancelled by a stop', () => {
   const status = { state: 'stopping', database: 'stopping', health: null, imageTag: 'abc', services: [] };
   assert.match(describe('start', '1', { ...status, cancelled: true }), /this start was cancelled/);
   assert.doesNotMatch(describe('start', '1', status), /cancelled/);
+});
+
+test('says how much of the AWS credits is left, and when the free plan ends', () => {
+  const plan = {
+    accountPlanType: 'FREE',
+    accountPlanStatus: 'ACTIVE',
+    accountPlanRemainingCredits: { amount: 142.375, unit: 'USD' },
+    accountPlanExpirationDate: new Date('2027-06-03T00:00:00Z'),
+  };
+  assert.equal(describeCredits(plan), 'AWS credits: **$142.38** left, the free plan ends 3 Jun 2027');
+  assert.match(describeCredits({ ...plan, accountPlanStatus: 'EXPIRED' }), /\(expired\)$/);
+  assert.equal(describeCredits({ accountPlanType: 'PAID' }), 'AWS credits: none, the account is on the paid plan');
+  assert.equal(describeCredits({ error: 'no permission' }), "AWS credits: couldn't read them (no permission)");
+  assert.equal(describeCredits({ error: 'timed out' }), "AWS credits: couldn't read them (timed out)");
+  const status = { state: 'running', database: 'available', health: 200, imageTag: 'abc', services: [] };
+  assert.match(describe('status', '1', status, plan), /AWS credits: \*\*\$142\.38\*\* left/);
+  assert.doesNotMatch(describe('status', '1', status), /AWS credits/);
 });

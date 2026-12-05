@@ -47,6 +47,13 @@ data "aws_iam_policy_document" "discord" {
     resources = [local.discord_function_arn]
   }
 
+  # The AWS credits left, shown in every reply. The Free Tier API has no resource-level permissions.
+  statement {
+    sid       = "Credits"
+    actions   = ["freetier:GetAccountPlanState"]
+    resources = ["*"]
+  }
+
   statement {
     sid       = "Logs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
