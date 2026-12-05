@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -165,6 +165,39 @@ describe('one-time codes and test messages', () => {
     expect(refused.body.message).toMatch(/last hour/);
     // Another destination still gets one.
     await send({ channel: 'SMS', destination: '+84987654321' }).expect(201);
+  });
+
+  it('sends an IP 20 codes an hour, and a refused IP spends nothing of the destination', async () => {
+    await send(phone).expect(201);
+    const [ipKey] = await redis.keys('otp:hour:ip:*');
+    expect(ipKey).toBeDefined();
+    await redis.set(ipKey, '20');
+    await waitResend();
+    const other = { channel: 'SMS', destination: '+84987654321' };
+    expect((await send(other).expect(429)).body.message).toMatch(/last hour/);
+    // The number refused for the IP got no resend wait and no count: it gets a code at once.
+    expect(await redis.keys('otp:cooldown:*')).toEqual([]);
+    expect(await redis.get('otp:hour:destination:SMS:+84987654321')).toBeNull();
+    await redis.del(ipKey);
+    await send(other).expect(201);
+  });
+
+  it('sends a requester 10 codes an hour, across destinations, and spends nothing of the destination', async () => {
+    for (let i = 0; i < 10; i += 1) await send({ channel: 'EMAIL', destination: `user${i}@example.com` }).expect(201);
+    expect((await send(phone).expect(429)).body.message).toMatch(/last hour/);
+    expect(await redis.get('otp:hour:destination:SMS:+84912345678')).toBeNull();
+    expect(await redis.keys('otp:cooldown:SMS:*')).toEqual([]);
+  });
+
+  it('sends no code when Redis cannot count', async () => {
+    const incr = vi.spyOn(redis, 'incr').mockRejectedValueOnce(new Error('connection lost'));
+    try {
+      expect((await send(phone).expect(503)).body.message).toMatch(/cannot be sent right now/);
+    } finally {
+      incr.mockRestore();
+    }
+    expect(await ctx.db.select().from(schema.oneTimeCodes)).toHaveLength(0);
+    await send(phone).expect(201);
   });
 
   it('locks a code after 5 wrong tries, even for the right one', async () => {

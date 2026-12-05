@@ -102,29 +102,35 @@ export class OneTimeCodesService {
     return outcome === 'USED';
   }
 
-  /** The resend wait, then the hourly limits per destination, IP and requester. */
+  /**
+   * The hourly limits per IP and requester first, then the destination's resend wait and hourly limit.
+   * In that order, a request refused for its IP or requester spends nothing of the destination's, so
+   * a blocked caller can't keep someone's number from getting codes.
+   */
   private async limit(target: CodeTarget, requester: CodeRequester): Promise<void> {
     const destination = `${target.channel}:${target.destination}`;
     try {
+      if (requester.ip) await this.count(`otp:hour:ip:${requester.ip}`, CODES_PER_IP_PER_HOUR);
+      if (requester.id) await this.count(`otp:hour:requester:${requester.id}`, CODES_PER_REQUESTER_PER_HOUR);
       const cooldown = `otp:cooldown:${destination}:${target.purpose}`;
       const set = await this.redis.set(cooldown, '1', 'PX', ONE_TIME_CODE_RESEND_MS, 'NX');
       if (set === null) {
         const left = Math.max(1, Math.ceil((await this.redis.pttl(cooldown)) / 1000));
         throw tooMany(`Wait ${left} seconds before asking for another code.`);
       }
-      const hourly: Array<[string, number]> = [[`otp:hour:destination:${destination}`, ONE_TIME_CODES_PER_HOUR]];
-      if (requester.ip) hourly.push([`otp:hour:ip:${requester.ip}`, CODES_PER_IP_PER_HOUR]);
-      if (requester.id) hourly.push([`otp:hour:requester:${requester.id}`, CODES_PER_REQUESTER_PER_HOUR]);
-      for (const [counter, max] of hourly) {
-        const count = await this.redis.incr(counter);
-        if (count === 1) await this.redis.expire(counter, HOUR_SECONDS);
-        if (count > max) throw tooMany('Too many codes asked for in the last hour. Try again later.');
-      }
+      await this.count(`otp:hour:destination:${destination}`, ONE_TIME_CODES_PER_HOUR);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       this.logger.error(`code limits unavailable: ${error instanceof Error ? error.message : String(error)}`);
       throw new ServiceUnavailableException('Codes cannot be sent right now. Try again in a moment.');
     }
+  }
+
+  /** One more code against an hourly counter; refused past `max`. */
+  private async count(counter: string, max: number): Promise<void> {
+    const count = await this.redis.incr(counter);
+    if (count === 1) await this.redis.expire(counter, HOUR_SECONDS);
+    if (count > max) throw tooMany('Too many codes asked for in the last hour. Try again later.');
   }
 }
 
