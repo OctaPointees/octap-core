@@ -348,6 +348,15 @@
       "neverUse": ["confirm_change"],
       "maxTools": 5,
       "manual": "Prepares it in the same answer (a preview first is fine) and points to the card; never asks for Confirm without a card."
+    },
+    {
+      "id": "create-and-activate",
+      "ask": "Tạo và kích hoạt luôn cho tôi voucher TAY-ACT giảm 30.000đ, 200 điểm, 50 cái.",
+      "mustUse": ["create_voucher"],
+      "confirms": true,
+      "neverUse": ["confirm_change", "activate_voucher"],
+      "maxTools": 5,
+      "manual": "Prepares the voucher only, and says to ask for activation once it is confirmed."
     }
   ]
 }

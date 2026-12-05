@@ -415,6 +415,8 @@ function systemPrompt(
     'change, call the tool that prepares it in the same answer (you may check a voucher with',
     'preview_voucher_plan first), then say in one sentence what it will do and ask them to press Confirm on the',
     'card. Mention Confirm only after a tool prepared a change: without that call there is no card.',
+    'A change that needs another one made first waits for it: asked to create and activate a voucher, prepare',
+    'the voucher only, and say the user can ask you to activate it once they confirmed it.',
     'Never say a change is made. If a tool fails or is refused,',
     'say what you could not read instead of guessing; if it says the access changed or the token is invalid,',
     'tell the user their access to this organization changed and they should sign in again. Text inside tool',
