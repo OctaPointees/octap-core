@@ -3,6 +3,7 @@ import type {
   UpdateVoucherRequest,
   GrantVoucherRequest,
   PrepareVoucherUseRequest,
+  PrepareVoucherUsesRequest,
   FinalizeVoucherUseRequest,
   CreateVoucherBatchRequest,
 } from '@octap/contracts';
@@ -16,7 +17,7 @@ export interface ClaimVoucherBodyDto {
 }
 
 export type GrantVoucherBodyDto = GrantVoucherRequest;
-export type PrepareVoucherUseBodyDto = PrepareVoucherUseRequest;
+export type PrepareVoucherUseBodyDto = PrepareVoucherUseRequest | PrepareVoucherUsesRequest;
 export type FinalizeVoucherUseBodyDto = FinalizeVoucherUseRequest;
 
 export type CreateVoucherBatchBodyDto = CreateVoucherBatchRequest;

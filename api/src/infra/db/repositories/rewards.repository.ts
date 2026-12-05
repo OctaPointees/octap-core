@@ -69,6 +69,15 @@ export const VOUCHER_GRANT_COMMAND_TYPE = 'VOUCHER_GRANT';
 /** Customer-signed: marks a voucher used. */
 export const VOUCHER_USE_COMMAND_TYPE = 'VOUCHER_USE_RESERVE';
 
+/** The vouchers a use covers: one before OCT-218, and one or several since. */
+export function voucherUseOwnershipIds(payload: unknown): string[] {
+  const { voucherOwnershipIds, voucherOwnershipId } = (payload ?? {}) as {
+    voucherOwnershipIds?: string[];
+    voucherOwnershipId?: string;
+  };
+  return voucherOwnershipIds ?? (voucherOwnershipId ? [voucherOwnershipId] : []);
+}
+
 export interface ConfirmVoucherGrantParams {
   voucherOwnershipId: string;
   digest: string;
@@ -1065,33 +1074,67 @@ export class RewardsRepository {
   }
 
   /**
-   * Accepts a request to use a voucher and blocks refunds until it settles. Nothing is marked used
-   * here: only the customer's signature can do that. A retry under the same key reports the same use.
+   * Accepts a request to use one or several vouchers of one customer, and blocks their refunds until
+   * it settles. Nothing is marked used here: only the customer's signature can do that. One operation
+   * covers every voucher, so one digest settles them all. A retry under the same key reports the same
+   * use. Serials are resolved and locked in `serialCode` order, so two requests sharing a voucher
+   * queue up instead of deadlocking; with several, each error names its serial.
    */
-  async reserveVoucherUse(params: { organizationId: string; serialCode: string; idempotencyKey: string }) {
+  async reserveVoucherUse(params: {
+    organizationId: string;
+    serialCodes: string[];
+    idempotencyKey: string;
+    orderReference?: string;
+  }) {
+    const serials = [...params.serialCodes].sort();
+    const named = (message: string, serial: string) => (serials.length > 1 ? `${message}: ${serial}` : message);
     return withTenant(this.db, params.organizationId, async (tx) => {
       await lockIdempotencyKey(tx, params.organizationId, params.idempotencyKey);
-      const found = await tx.query.voucherOwnerships.findFirst({
-        where: eq(voucherOwnerships.serialCode, params.serialCode),
-      });
-      if (!found) throw notFound('Voucher serial not found');
-      const [voucher] = await tx
-        .select()
-        .from(vouchers)
-        .where(and(eq(vouchers.id, found.voucherId), eq(vouchers.organizationId, params.organizationId)))
-        .for('share');
-      if (!voucher) throw notFound('Voucher serial not found');
-      await this.requireActiveMember(tx, params.organizationId, found.organizationEndUserId);
-      const [ownership] = await tx
-        .select()
-        .from(voucherOwnerships)
-        .where(eq(voucherOwnerships.id, found.id))
-        .for('update');
+      const found: Array<typeof voucherOwnerships.$inferSelect> = [];
+      for (const serial of serials) {
+        const ownership = await tx.query.voucherOwnerships.findFirst({
+          where: eq(voucherOwnerships.serialCode, serial),
+        });
+        if (!ownership) throw notFound(named('Voucher serial not found', serial));
+        found.push(ownership);
+      }
+      const items: Array<{
+        ownership: typeof voucherOwnerships.$inferSelect;
+        voucher: typeof vouchers.$inferSelect;
+      }> = [];
+      for (const ownership of found) {
+        const [voucher] = await tx
+          .select()
+          .from(vouchers)
+          .where(and(eq(vouchers.id, ownership.voucherId), eq(vouchers.organizationId, params.organizationId)))
+          .for('share');
+        if (!voucher) throw notFound(named('Voucher serial not found', ownership.serialCode));
+        items.push({ ownership, voucher });
+      }
+      const customer = found[0].organizationEndUserId;
+      if (found.some((ownership) => ownership.organizationEndUserId !== customer))
+        throw invalid('All vouchers of one use must belong to the same customer');
+      await this.requireActiveMember(tx, params.organizationId, customer);
+      for (const item of items) {
+        const [locked] = await tx
+          .select()
+          .from(voucherOwnerships)
+          .where(eq(voucherOwnerships.id, item.ownership.id))
+          .for('update');
+        item.ownership = locked;
+      }
+      const ids = items.map((item) => item.ownership.id);
+      // One voucher keeps the payload it always had, so its idempotent replays hash the same.
+      const payload: Record<string, unknown> =
+        ids.length === 1
+          ? { voucherOwnershipId: ids[0], organizationEndUserId: customer }
+          : { voucherOwnershipIds: ids, organizationEndUserId: customer };
+      if (params.orderReference !== undefined) payload.orderReference = params.orderReference;
       const { operation, isNew } = await acceptCommand(tx, {
         tenantId: params.organizationId,
         idempotencyKey: params.idempotencyKey,
         commandType: VOUCHER_USE_COMMAND_TYPE,
-        payload: { voucherOwnershipId: ownership.id, organizationEndUserId: ownership.organizationEndUserId },
+        payload,
       });
       if (operation.commandType !== VOUCHER_USE_COMMAND_TYPE)
         throw new OperationPayloadConflictError(params.idempotencyKey);
@@ -1100,16 +1143,22 @@ export class RewardsRepository {
           // The caller is still working on it: restart its abandonment clock.
           await tx.update(operations).set({ updatedAt: new Date() }).where(eq(operations.id, operation.id));
         }
-        return { ownership, voucher, operation, isNew };
+        return { items, operation, isNew };
       }
 
-      if (ownership.status !== 'AVAILABLE')
-        throw invalid(`Voucher cannot be used; status is currently ${ownership.status}`);
-      if (ownership.expiresAt && ownership.expiresAt.getTime() <= Date.now()) throw invalid('Voucher has expired');
-      if (!voucher.suiTermsId) throw invalid('This voucher has no on-chain record to use');
-      if (ownership.pendingOperationId) {
-        // A use nobody signed can't land once it is FAILED, so a new attempt replaces it. One already
-        // submitted has an outcome to wait for.
+      for (const { ownership, voucher } of items) {
+        if (ownership.status !== 'AVAILABLE')
+          throw invalid(named(`Voucher cannot be used; status is currently ${ownership.status}`, ownership.serialCode));
+        if (ownership.expiresAt && ownership.expiresAt.getTime() <= Date.now())
+          throw invalid(named('Voucher has expired', ownership.serialCode));
+        if (!voucher.suiTermsId)
+          throw invalid(named('This voucher has no on-chain record to use', ownership.serialCode));
+      }
+      const replacedHere = new Set<string>();
+      for (const { ownership } of items) {
+        if (!ownership.pendingOperationId || replacedHere.has(ownership.pendingOperationId)) continue;
+        // A use nobody signed can't land once it is FAILED, so a new attempt replaces it, and frees
+        // every voucher it held. One already submitted has an outcome to wait for.
         const [replaced] = await tx
           .update(operations)
           .set({ status: 'FAILED', errorMessage: 'Replaced by a new voucher use', updatedAt: new Date() })
@@ -1121,13 +1170,19 @@ export class RewardsRepository {
             ),
           )
           .returning({ id: operations.id });
-        if (!replaced) throw conflict('Another use of this voucher is still in progress');
+        if (!replaced) throw conflict(named('Another use of this voucher is still in progress', ownership.serialCode));
+        replacedHere.add(replaced.id);
+        // The replaced use may have held vouchers this one doesn't: they are free again too.
+        await tx
+          .update(voucherOwnerships)
+          .set({ pendingOperationId: null, updatedAt: new Date() })
+          .where(eq(voucherOwnerships.pendingOperationId, replaced.id));
       }
       await tx
         .update(voucherOwnerships)
         .set({ pendingOperationId: operation.id, updatedAt: new Date() })
-        .where(eq(voucherOwnerships.id, ownership.id));
-      return { ownership, voucher, operation, isNew };
+        .where(inArray(voucherOwnerships.id, ids));
+      return { items, operation, isNew };
     });
   }
 
@@ -1156,9 +1211,13 @@ export class RewardsRepository {
       .from(voucherOwnerships)
       .where(eq(voucherOwnerships.id, found.id))
       .for('update');
-    const key = await this.operationKey(tx, ownership.pendingOperationId);
+    const command = ownership.pendingOperationId
+      ? await tx.query.operations.findFirst({ where: eq(operations.id, ownership.pendingOperationId) })
+      : undefined;
+    const key = command ? { tenantId: command.tenantId, idempotencyKey: command.idempotencyKey } : null;
     if (ownership.status === 'REDEEMED') return { ownership, voucher, key, applied: false };
     if (ownership.status !== 'AVAILABLE') return null;
+    const { orderReference } = (command?.payload ?? {}) as { orderReference?: string };
     const [updated] = await tx
       .update(voucherOwnerships)
       .set({ status: 'REDEEMED', redeemedAt: new Date(), pendingOperationId: null, updatedAt: new Date() })
@@ -1178,6 +1237,7 @@ export class RewardsRepository {
         discountType: voucher.discountType,
         discountValue: voucher.discountValue,
         blockchainDigest: params.digest,
+        orderReference: orderReference ?? null,
       },
     });
     return { ownership: updated, voucher, key, applied: true };
@@ -1187,7 +1247,7 @@ export class RewardsRepository {
    * Ends a use that will not land: the voucher stays AVAILABLE and refunds are allowed again.
    * With `onlyIfUnsubmitted` it yields to a finalize that already pinned a digest, and returns false.
    */
-  async failVoucherUse(params: { operationId: string; voucherOwnershipId: string; onlyIfUnsubmitted?: boolean }) {
+  async failVoucherUse(params: { operationId: string; voucherOwnershipIds: string[]; onlyIfUnsubmitted?: boolean }) {
     return withTenantOf(
       this.db,
       (db) => tenantOf.operation(db, params.operationId),
@@ -1198,7 +1258,7 @@ export class RewardsRepository {
 
   private async releaseUse(
     tx: DrizzleDb,
-    params: { operationId: string; voucherOwnershipId: string; onlyIfUnsubmitted?: boolean },
+    params: { operationId: string; voucherOwnershipIds: string[]; onlyIfUnsubmitted?: boolean },
   ) {
     const [command] = await tx.select().from(operations).where(eq(operations.id, params.operationId)).for('update');
     if (!command) return false;
@@ -1208,7 +1268,7 @@ export class RewardsRepository {
       .set({ pendingOperationId: null, updatedAt: new Date() })
       .where(
         and(
-          eq(voucherOwnerships.id, params.voucherOwnershipId),
+          inArray(voucherOwnerships.id, params.voucherOwnershipIds),
           eq(voucherOwnerships.pendingOperationId, params.operationId),
         ),
       );

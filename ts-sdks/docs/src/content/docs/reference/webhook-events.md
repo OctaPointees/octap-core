@@ -115,7 +115,10 @@ Deliver the benefit on this event. No points move here. A paid claim already sen
 | `voucherTitle` | `string` | |
 | `discountType` | `string \| null` | |
 | `discountValue` | `string \| null` | |
-| `blockchainDigest` | `string` | The customer-signed transaction |
+| `blockchainDigest` | `string` | The customer-signed transaction. Every voucher used with one signature shares it |
+| `orderReference` | `string \| null` | The `orderReference` sent with `prepareVoucherUse`, or null |
+
+Several vouchers used with one signature send one event each, with the same `blockchainDigest` and `orderReference`. Wait for every voucher of the order before you deliver its benefit.
 
 ## voucher.member_expired
 

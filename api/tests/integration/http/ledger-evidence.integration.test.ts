@@ -489,5 +489,33 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
         refunded: null,
       });
     });
+
+    it('shows each voucher of a use of several as used, with the one shared digest (OCT-218)', async () => {
+      const gift = await voucher();
+      const owned = await ctx.db
+        .insert(schema.voucherOwnerships)
+        .values(
+          ['A', 'B', 'C'].map((suffix) => ({
+            voucherId: gift.id,
+            organizationEndUserId: bob,
+            serialCode: `S-${suffix}-${randomUUID()}`,
+            status: 'REDEEMED' as const,
+          })),
+        )
+        .returning();
+      const [first, second, alone] = owned;
+      await command({
+        commandType: 'VOUCHER_USE_RESERVE',
+        status: 'SUBMITTED',
+        suiTxDigest: 'PairD',
+        payload: { voucherOwnershipIds: [first.id, second.id], organizationEndUserId: bob },
+      });
+      const usedOf = async (id: string) =>
+        (await console_('owner', `/members/${bob}/vouchers/${id}/ledger`).expect(200)).body.used;
+      expect(await usedOf(first.id)).toEqual({ status: 'CONFIRMED', digest: 'PairD', confirmedAt: AT.toISOString() });
+      expect(await usedOf(second.id)).toEqual({ status: 'CONFIRMED', digest: 'PairD', confirmedAt: AT.toISOString() });
+      // A voucher outside that use is not matched by it.
+      expect(await usedOf(alone.id)).toBeNull();
+    });
   });
 });

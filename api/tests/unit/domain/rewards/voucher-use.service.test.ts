@@ -23,12 +23,28 @@ const ownership = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const prepared = (overrides: Record<string, unknown> = {}) => ({
-  ownership: ownership(),
-  voucher: buildVoucher(),
+const prepared = ({
+  ownership: owned = ownership(),
+  voucher = buildVoucher(),
+  ...overrides
+}: Record<string, unknown> = {}) => ({
+  items: [{ ownership: owned, voucher }],
   operation: { id: 'op-1', status: 'PENDING', suiTxDigest: null },
   isNew: true,
   ...overrides,
+});
+
+/** Two vouchers of one customer, as the repository returns them: in `serialCode` order. */
+const preparedPair = () => ({
+  items: [
+    { ownership: ownership(), voucher: buildVoucher() },
+    {
+      ownership: ownership({ id: 'own-2', voucherId: 'v-2', serialCode: 'COFFEE-2' }),
+      voucher: buildVoucher({ id: 'v-2', title: 'Free cake', suiTermsId: '0xterms-2' }),
+    },
+  ],
+  operation: { id: 'op-1', status: 'PENDING', suiTxDigest: null },
+  isNew: true,
 });
 
 function fixture({
@@ -84,13 +100,66 @@ describe('VoucherUseService.prepare', () => {
       digest: 'DIGEST',
       transactionBytes: 'BYTES',
       voucherTitle: '10% Off',
+      vouchers: [{ voucherOwnershipId: 'own-1', serialCode: 'COFFEE-1', voucherTitle: '10% Off' }],
+      orderReference: null,
     });
     expect(preview).toHaveBeenCalledWith({
       beneficiaryAddress: '0xmember',
       accountId: '0xaccount',
-      termsId: '0xterms',
-      reference: new TextEncoder().encode('voucher-claim-own-1'),
+      uses: [{ termsId: '0xterms', reference: new TextEncoder().encode('voucher-claim-own-1') }],
     });
+  });
+
+  it('uses several vouchers with one signature: one transaction, one call each', async () => {
+    const reserveVoucherUse = vi.fn(async () => preparedPair());
+    const { service, preview } = fixture({ rewards: { reserveVoucherUse } });
+    const result = await service.prepare('org-1', {
+      serialCodes: ['COFFEE-2', 'COFFEE-1'],
+      idempotencyKey: 'use-1',
+      orderReference: 'ORDER-42',
+    });
+    expect(reserveVoucherUse).toHaveBeenCalledWith({
+      organizationId: 'org-1',
+      serialCodes: ['COFFEE-2', 'COFFEE-1'],
+      idempotencyKey: 'use-1',
+      orderReference: 'ORDER-42',
+    });
+    expect(result).toEqual({
+      vouchers: [
+        expect.objectContaining({ voucherOwnershipId: 'own-1', serialCode: 'COFFEE-1' }),
+        expect.objectContaining({ voucherOwnershipId: 'own-2', serialCode: 'COFFEE-2', voucherTitle: 'Free cake' }),
+      ],
+      digest: 'DIGEST',
+      transactionBytes: 'BYTES',
+      orderReference: 'ORDER-42',
+    });
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(preview).toHaveBeenCalledWith({
+      beneficiaryAddress: '0xmember',
+      accountId: '0xaccount',
+      uses: [
+        { termsId: '0xterms', reference: new TextEncoder().encode('voucher-claim-own-1') },
+        { termsId: '0xterms-2', reference: new TextEncoder().encode('voucher-claim-own-2') },
+      ],
+    });
+  });
+
+  it.each([
+    ['both fields', { serialCode: 'COFFEE-1', serialCodes: ['COFFEE-2'] }, /not both/],
+    ['an empty list', { serialCodes: [] }, /serialCodes/],
+    ['more than five', { serialCodes: ['A', 'B', 'C', 'D', 'E', 'F'] }, /serialCodes/],
+    ['a repeated serial', { serialCodes: ['A', 'A'] }, /repeat/],
+    ['an invalid serial', { serialCodes: ['A', 'not valid!'] }, /serialCodes/],
+    ['a long order reference', { serialCode: 'A', orderReference: 'x'.repeat(101) }, /orderReference/],
+    ['an empty order reference', { serialCode: 'A', orderReference: '' }, /orderReference/],
+    ['a control character', { serialCode: 'A', orderReference: 'A\nB' }, /orderReference/],
+  ])('refuses %s before touching anything', async (_, body, message) => {
+    const reserveVoucherUse = vi.fn();
+    const { service } = fixture({ rewards: { reserveVoucherUse } });
+    await expect(
+      service.prepare('org-1', { idempotencyKey: 'use-1', ...body } as unknown as typeof request),
+    ).rejects.toThrow(message);
+    expect(reserveVoucherUse).not.toHaveBeenCalled();
   });
 
   it('validates the serial and key before touching anything', async () => {
@@ -276,9 +345,49 @@ describe('VoucherUseService.finalize', () => {
       },
     });
     await expect(service.finalize(signed)).rejects.toThrow(/EVoucherNotAvailable/);
-    expect(failVoucherUse).toHaveBeenCalledWith({ operationId: 'op-1', voucherOwnershipId: 'own-1' });
+    expect(failVoucherUse).toHaveBeenCalledWith({ operationId: 'op-1', voucherOwnershipIds: ['own-1'] });
     expect(settleFromChain).toHaveBeenCalledWith('op-1', 'FAILED', 'EVoucherNotAvailable');
     expect(confirmVoucherUse).not.toHaveBeenCalled();
+  });
+
+  it('marks every voucher of a use from its one digest, and answers with the list', async () => {
+    const confirmVoucherUse = vi.fn(async ({ voucherOwnershipId }: { voucherOwnershipId: string }) => ({
+      ownership: ownership({
+        id: voucherOwnershipId,
+        serialCode: voucherOwnershipId === 'own-1' ? 'COFFEE-1' : 'COFFEE-2',
+        status: 'REDEEMED',
+        redeemedAt: new Date('2026-11-05T00:00:00Z'),
+      }),
+      voucher: buildVoucher(),
+      key: null,
+      applied: true,
+    }));
+    const context = fixture({ rewards: { reserveVoucherUse: async () => preparedPair(), confirmVoucherUse } });
+    await context.service.prepare('org-1', {
+      serialCodes: ['COFFEE-1', 'COFFEE-2'],
+      idempotencyKey: 'use-1',
+      orderReference: 'ORDER-42',
+    });
+    expect(await context.service.finalize(signed)).toEqual({
+      vouchers: [
+        expect.objectContaining({ voucherOwnershipId: 'own-1', status: 'REDEEMED', blockchainDigest: 'DIGEST' }),
+        expect.objectContaining({ voucherOwnershipId: 'own-2', status: 'REDEEMED', blockchainDigest: 'DIGEST' }),
+      ],
+      blockchainDigest: 'DIGEST',
+      orderReference: 'ORDER-42',
+    });
+    expect(confirmVoucherUse).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failure verdict on several vouchers frees all of them', async () => {
+    const failVoucherUse = vi.fn(async () => true);
+    const context = fixture({
+      rewards: { reserveVoucherUse: async () => preparedPair(), failVoucherUse },
+      builder: { waitForTransaction: async () => ({ digest: 'DIGEST', status: 'failure', errorMessage: 'EExpired' }) },
+    });
+    await context.service.prepare('org-1', { serialCodes: ['COFFEE-1', 'COFFEE-2'], idempotencyKey: 'use-1' });
+    await expect(context.service.finalize(signed)).rejects.toThrow(/EExpired/);
+    expect(failVoucherUse).toHaveBeenCalledWith({ operationId: 'op-1', voucherOwnershipIds: ['own-1', 'own-2'] });
   });
 
   it('reports a use the chain recorded on a voucher that was already taken back', async () => {

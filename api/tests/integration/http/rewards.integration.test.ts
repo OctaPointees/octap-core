@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_VOUCHER_REFUND_POLICY, type VoucherRefundPolicy } from '@octap/contracts';
 import type { Response } from 'supertest';
 import { RefundPolicyService } from '#domain/rewards/refund-policy.service.js';
@@ -520,6 +520,136 @@ describe('rewards over HTTP', () => {
       (o) => o.commandType === 'CREDIT_REVERSAL_CHAIN_SUBMIT',
     );
     expect(reversal?.payload).toMatchObject({ voucherAction: 'CANCEL' });
+  });
+});
+
+describe('several vouchers with one signature over HTTP (OCT-218)', () => {
+  let issuedCount = 0;
+  /** Each sponsored transaction gets its own digest, as on the chain. */
+  beforeEach(() => {
+    let sponsored = 0;
+    ctx.adapters.enoki.createSponsoredTransaction.mockImplementation(async () => ({
+      bytes: 'sponsored-bytes',
+      digest: `SPONSORED-${++sponsored}`,
+    }));
+  });
+  afterEach(() => {
+    ctx.adapters.enoki.createSponsoredTransaction.mockImplementation(async () => ({
+      bytes: 'sponsored-bytes',
+      digest: 'SPONSORED-DIGEST',
+    }));
+  });
+  /** A voucher the customer owns and can use. */
+  const issue = async () => {
+    const voucher = await createVoucher({
+      code: `order-${++issuedCount}`,
+      title: `Order ${issuedCount}`,
+      discountType: 'FREE_ITEM',
+      pointsCost: 10,
+    }).expect(201);
+    const { body: claim } = await ctx
+      .http()
+      .post(`/v1/rewards/vouchers/${voucher.body.id}/claim`)
+      .set(auth)
+      .send({ organizationEndUserId: memberId, idempotencyKey: `order-claim-${issuedCount}` })
+      .expect(201);
+    await ctx
+      .http()
+      .post('/v1/credits/redeem/finalize')
+      .send({ digest: claim.digest, signature: 'customer-signature' })
+      .expect(201);
+    return claim as { voucherOwnershipId: string; serialCode: string };
+  };
+  const statusOf = async (claim: { voucherOwnershipId: string }) =>
+    (await ctx.http().get(`/v1/rewards/claims/${claim.voucherOwnershipId}`).set(auth).expect(200)).body.status;
+
+  it('uses three vouchers with one signature and announces each with the shared digest and order', async () => {
+    const claims = [await issue(), await issue(), await issue()];
+    await ctx.db
+      .insert(schema.webhookEndpoints)
+      .values({ organizationId: orgId, url: 'https://example.com/hook', secret: 'test-secret' });
+    const build = ctx.adapters.suiBuilder.buildUseVoucherTransactionKind;
+    build.mockClear();
+    const prepared = await ctx
+      .http()
+      .post('/v1/rewards/vouchers/use')
+      .set(auth)
+      .send({ serialCodes: claims.map((c) => c.serialCode), idempotencyKey: 'order-1', orderReference: 'ORDER-1' })
+      .expect(201);
+    expect(prepared.body).toEqual({
+      vouchers: [...claims]
+        .sort((a, b) => a.serialCode.localeCompare(b.serialCode))
+        .map((c) => expect.objectContaining({ voucherOwnershipId: c.voucherOwnershipId, status: 'AVAILABLE' })),
+      digest: expect.any(String),
+      transactionBytes: expect.any(String),
+      orderReference: 'ORDER-1',
+    });
+    expect(build).toHaveBeenCalledTimes(1);
+    expect((build.mock.calls[0] as unknown as [{ uses: unknown[] }])[0].uses).toHaveLength(3);
+
+    const redeemed = await ctx
+      .http()
+      .post('/v1/rewards/vouchers/use/finalize')
+      .send({ digest: prepared.body.digest, signature: 'customer-signature' })
+      .expect(201);
+    expect(redeemed.body).toMatchObject({ blockchainDigest: prepared.body.digest, orderReference: 'ORDER-1' });
+    expect(redeemed.body.vouchers).toHaveLength(3);
+    for (const claim of claims) expect(await statusOf(claim)).toBe('REDEEMED');
+
+    const events = (await ctx.db.select().from(schema.organizationEvents)).filter((e) => e.type === 'voucher.redeemed');
+    expect(events).toHaveLength(3);
+    for (const event of events)
+      expect(event.payload).toMatchObject({ blockchainDigest: prepared.body.digest, orderReference: 'ORDER-1' });
+  });
+
+  it('a transaction that fails on-chain leaves all of them available', async () => {
+    const claims = [await issue(), await issue(), await issue()];
+    const prepared = await ctx
+      .http()
+      .post('/v1/rewards/vouchers/use')
+      .set(auth)
+      .send({ serialCodes: claims.map((c) => c.serialCode), idempotencyKey: 'order-2' })
+      .expect(201);
+    ctx.adapters.suiBuilder.waitForTransaction.mockResolvedValueOnce({
+      digest: prepared.body.digest,
+      status: 'failure',
+      errorMessage: 'EVoucherExpired',
+      events: [],
+    } as never);
+    await ctx
+      .http()
+      .post('/v1/rewards/vouchers/use/finalize')
+      .send({ digest: prepared.body.digest, signature: 'customer-signature' })
+      .expect(400);
+    for (const claim of claims) expect(await statusOf(claim)).toBe('AVAILABLE');
+    // Free again: a new use of the same vouchers can be prepared at once.
+    await ctx
+      .http()
+      .post('/v1/rewards/vouchers/use')
+      .set(auth)
+      .send({ serialCodes: claims.map((c) => c.serialCode), idempotencyKey: 'order-2-again' })
+      .expect(201);
+  });
+
+  it('refuses the whole set when one voucher was already used, naming it', async () => {
+    const [fresh, spent] = [await issue(), await issue()];
+    await useVoucher(spent.serialCode).then((r) => expect(r.status).toBe(201));
+    const refused = await ctx
+      .http()
+      .post('/v1/rewards/vouchers/use')
+      .set(auth)
+      .send({ serialCodes: [fresh.serialCode, spent.serialCode], idempotencyKey: 'order-3' })
+      .expect(400);
+    expect(refused.body.message).toContain(spent.serialCode);
+    expect(
+      (
+        await ctx
+          .http()
+          .post('/v1/rewards/vouchers/use')
+          .set(auth)
+          .send({ serialCode: 'X', serialCodes: ['Y'], idempotencyKey: 'k' })
+      ).status,
+    ).toBe(400);
   });
 });
 

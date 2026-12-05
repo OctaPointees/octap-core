@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { blockchainTransactions, creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
@@ -115,7 +115,7 @@ export class LedgerRecordsRepository {
         grant: paid
           ? null
           : await latestCommand(tx, organizationId, VOUCHER_GRANT_COMMAND_TYPE, 'voucherOwnershipId', ownership.id),
-        use: await latestCommand(tx, organizationId, VOUCHER_USE_COMMAND_TYPE, 'voucherOwnershipId', ownership.id),
+        use: await latestVoucherUse(tx, organizationId, ownership.id),
         refund: paid ? await refundOf(tx, organizationId, paid) : null,
       };
     });
@@ -137,6 +137,33 @@ async function latestCommand(
         eq(operations.tenantId, organizationId),
         eq(operations.commandType, commandType),
         sql`${operations.payload} ->> ${payloadKey} = ${subjectId}`,
+      ),
+    )
+    .orderBy(desc(operations.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * The latest use of a voucher. A use of one voucher stores `voucherOwnershipId`; a use of several in
+ * one transaction (OCT-218) stores them all in `voucherOwnershipIds`, so either shape matches.
+ */
+async function latestVoucherUse(
+  tx: DrizzleDb,
+  organizationId: string,
+  voucherOwnershipId: string,
+): Promise<CommandProgressRow | null> {
+  const [row] = await tx
+    .select(progress)
+    .from(operations)
+    .where(
+      and(
+        eq(operations.tenantId, organizationId),
+        eq(operations.commandType, VOUCHER_USE_COMMAND_TYPE),
+        or(
+          sql`${operations.payload} ->> 'voucherOwnershipId' = ${voucherOwnershipId}`,
+          sql`${operations.payload} -> 'voucherOwnershipIds' @> jsonb_build_array(${voucherOwnershipId}::text)`,
+        ),
       ),
     )
     .orderBy(desc(operations.createdAt))

@@ -14,6 +14,7 @@ import {
   VOUCHER_GRANT_COMMAND_TYPE,
   VOUCHER_PUBLISH_COMMAND_TYPE,
   VOUCHER_USE_COMMAND_TYPE,
+  voucherUseOwnershipIds,
 } from '#infra/db/repositories/rewards.repository.js';
 import type { operations } from '#infra/db/schema/operations.schema.js';
 import { SuiClientService } from '#infra/clients/sui/sui.client.js';
@@ -243,11 +244,13 @@ export class ChainOutcomeReconciler {
     return 'confirmed';
   }
 
+  /** One transaction used every voucher of the use, so each of them is confirmed from its one digest. */
   private async confirmVoucherUse(operation: Operation, outcome: SubmittedChainTransaction): Promise<ReconcileOutcome> {
-    const { voucherOwnershipId } = operation.payload as unknown as { voucherOwnershipId: string };
-    const confirmed = await this.rewardsRepo.confirmVoucherUse({ voucherOwnershipId, digest: outcome.digest });
-    if (!confirmed) {
-      this.logger.error(`${outcome.digest} used voucher ${voucherOwnershipId}, which is no longer available here`);
+    for (const voucherOwnershipId of voucherUseOwnershipIds(operation.payload)) {
+      const confirmed = await this.rewardsRepo.confirmVoucherUse({ voucherOwnershipId, digest: outcome.digest });
+      if (!confirmed) {
+        this.logger.error(`${outcome.digest} used voucher ${voucherOwnershipId}, which is no longer available here`);
+      }
     }
     await this.operationsRepo.settleFromChain(operation.id, 'SUBMITTED');
     return 'confirmed';
@@ -306,10 +309,9 @@ export class ChainOutcomeReconciler {
       const { voucherOwnershipId } = operation.payload as unknown as { voucherOwnershipId: string };
       await this.rewardsRepo.failVoucherGrant(voucherOwnershipId);
     } else if (operation.commandType === VOUCHER_USE_COMMAND_TYPE) {
-      const { voucherOwnershipId } = operation.payload as unknown as { voucherOwnershipId: string };
       const released = await this.rewardsRepo.failVoucherUse({
         operationId: operation.id,
-        voucherOwnershipId,
+        voucherOwnershipIds: voucherUseOwnershipIds(operation.payload),
         onlyIfUnsubmitted: !operation.suiTxDigest,
       });
       if (!released) return 'waiting';

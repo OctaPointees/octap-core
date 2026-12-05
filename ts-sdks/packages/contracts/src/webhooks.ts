@@ -6,7 +6,7 @@ import type {
 } from './licensing.js';
 import type { BudgetWarningThreshold } from './loyalty.js';
 import type {
-  RedeemVoucherResponse,
+  RedeemedVoucher,
   VoucherActorRef,
   VoucherOwnershipStatus,
   VoucherPublishStatus,
@@ -266,8 +266,14 @@ export interface VoucherMemberExpiredEventData {
  * `voucher.redeemed`: the customer signed and the chain marked their voucher used. Deliver the benefit
  * on this event. No points move here; a paid claim already sent `credits.redemption.confirmed`.
  */
-export interface VoucherRedeemedEventData extends RedeemVoucherResponse {
+/**
+ * One per voucher, also when several were used with one signature: those share `blockchainDigest`
+ * and `orderReference`, so wait for each voucher of the order before delivering its benefit.
+ */
+export interface VoucherRedeemedEventData extends RedeemedVoucher {
   organizationEndUserId: string;
+  /** The `orderReference` sent when preparing the use; null without one, or when no prepared use is behind it. */
+  orderReference: string | null;
 }
 
 /**

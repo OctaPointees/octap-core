@@ -146,7 +146,9 @@ Only the customer can mark a voucher used:
 
 Exactly one AVAILABLE -> REDEEMED transition queues the webhook, whichever of finalize, the reconciler or the indexer gets there first. The indexer also applies a use with no command behind it: the customer signed it and the chain recorded it.
 
-A new key replaces an unsigned use, so a customer who declined can be asked again. Otherwise the reconciler ends it after 30 minutes. Either way the voucher stays AVAILABLE. A failed Enoki execute keeps its digest, so that voucher waits for the reconciler until the transaction's expiration epoch passes. A voucher's serial is a lookup key: knowing it does not let anyone use the voucher.
+`serialCodes` (1–5) uses several of one customer's vouchers on one order with one signature (OCT-218). One `VOUCHER_USE_RESERVE` command covers all of them (`voucherOwnershipIds` in its payload, `voucherOwnershipId` for one, as before), and one transaction holds one `use_voucher` call per voucher, so the chain marks all of them used or none. Serials are resolved and locked in `serialCode` order, so two requests sharing a voucher queue up instead of deadlocking. If any voucher can't be used, or they belong to different customers, nothing is accepted and the error names the serial. Finalize, the reconciler and the indexer confirm each voucher from the one digest, and each queues its own `voucher.redeemed`, carrying the shared digest and the request's `orderReference`. `orderReference` is the merchant's, stays off-chain, and takes part in the idempotency check. How vouchers combine and the discount stay with the merchant.
+
+A new key replaces an unsigned use, and frees every voucher it held, so a customer who declined can be asked again. Otherwise the reconciler ends it after 30 minutes. Either way the voucher stays AVAILABLE. A failed Enoki execute keeps its digest, so that voucher waits for the reconciler until the transaction's expiration epoch passes. A voucher's serial is a lookup key: knowing it does not let anyone use the voucher.
 
 ## Paid claim details
 

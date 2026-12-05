@@ -125,6 +125,12 @@ export interface UseVoucherParams {
   reference: Uint8Array;
 }
 
+/** Several vouchers of one account, used in one transaction: all of them or none. */
+export interface UseVouchersParams {
+  accountId: string;
+  uses: Array<{ termsId: string; reference: Uint8Array }>;
+}
+
 export interface CancelVoucherParams {
   issuerCapId: string;
   accountId: string;
@@ -436,15 +442,25 @@ export class OctapChainClient {
   }
 
   buildUseVoucherTransaction(params: UseVoucherParams): Transaction {
+    return this.buildUseVouchersTransaction({
+      accountId: params.accountId,
+      uses: [{ termsId: params.termsId, reference: params.reference }],
+    });
+  }
+
+  /** One `use_voucher` call per voucher in one transaction, so the chain marks all of them used or none. */
+  buildUseVouchersTransaction(params: UseVouchersParams): Transaction {
     const tx = new Transaction();
-    creditAccount.useVoucher({
-      package: this.packageId,
-      arguments: {
-        account: params.accountId,
-        terms: params.termsId,
-        reference: Array.from(params.reference),
-      },
-    })(tx);
+    for (const use of params.uses) {
+      creditAccount.useVoucher({
+        package: this.packageId,
+        arguments: {
+          account: params.accountId,
+          terms: use.termsId,
+          reference: Array.from(use.reference),
+        },
+      })(tx);
+    }
     return tx;
   }
 

@@ -66,13 +66,12 @@ export class SuiTransactionBuilderClient {
     return tx.build({ client: this.client.rpc, onlyTransactionKind: true });
   }
 
-  /** Builds `credit_account::use_voucher`'s transaction kind. */
+  /** Builds one `credit_account::use_voucher` call per voucher, all in one transaction kind. */
   async buildUseVoucherTransactionKind(params: {
     accountId: string;
-    termsId: string;
-    reference: Uint8Array;
+    uses: Array<{ termsId: string; reference: Uint8Array }>;
   }): Promise<Uint8Array> {
-    const tx = this.client.buildUseVoucherTransaction(params);
+    const tx = this.client.buildUseVouchersTransaction(params);
     return tx.build({ client: this.client.rpc, onlyTransactionKind: true });
   }
 

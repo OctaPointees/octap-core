@@ -115,7 +115,10 @@ Hãy giao quyền lợi khi nhận sự kiện này. Không có điểm nào tha
 | `voucherTitle` | `string` | |
 | `discountType` | `string \| null` | |
 | `discountValue` | `string \| null` | |
-| `blockchainDigest` | `string` | Giao dịch do khách hàng ký |
+| `blockchainDigest` | `string` | Giao dịch do khách hàng ký. Mọi voucher dùng với cùng một chữ ký có chung giá trị này |
+| `orderReference` | `string \| null` | `orderReference` đã gửi cùng `prepareVoucherUse`, hoặc null |
+
+Nhiều voucher dùng với một chữ ký sẽ gửi mỗi voucher một event, có chung `blockchainDigest` và `orderReference`. Hãy chờ đủ mọi voucher của đơn hàng rồi mới trao ưu đãi.
 
 ## voucher.member_expired
 
