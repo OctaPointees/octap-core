@@ -215,6 +215,11 @@ export interface ClaimVoucherResponse {
    * final value arrives on `voucher.granted` or `credits.redemption.confirmed`.
    */
   expiresAt?: string | null;
+  /**
+   * The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim
+   * or grant.
+   */
+  reissuedFromOwnershipId?: string | null;
 }
 
 /** Gives a customer a voucher without spending their points. */
@@ -222,6 +227,23 @@ export interface GrantVoucherRequest {
   organizationEndUserId: string;
   /** Persist the same key across retries. */
   idempotencyKey: string;
+}
+
+/** The longest `reason` a reissue takes, after trimming. */
+export const VOUCHER_REISSUE_MAX_REASON_LENGTH = 500;
+
+/**
+ * Gives a customer a used voucher's benefit back as a new voucher of the same kind (OCT-263), for
+ * example when the booking it paid for was cancelled in time. The used voucher stays used.
+ */
+export interface ReissueVoucherRequest {
+  /** Persist the same key across retries. */
+  idempotencyKey: string;
+  /**
+   * Why, in 1–500 characters, such as your booking reference. Kept with the new voucher. No personal
+   * data.
+   */
+  reason: string;
 }
 
 /** Asks the customer to use a voucher. Only their signature marks it used. */
@@ -320,6 +342,11 @@ export interface VoucherOwnershipDto {
    * final value arrives on `voucher.granted` or `credits.redemption.confirmed`.
    */
   expiresAt?: string | null;
+  /**
+   * The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim
+   * or grant.
+   */
+  reissuedFromOwnershipId?: string | null;
   voucher?: VoucherDto;
 }
 

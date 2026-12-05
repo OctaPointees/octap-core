@@ -229,11 +229,32 @@ export const voucherOwnerships = pgTable(
      * it becomes AVAILABLE, the point the chain records its `issued_at_ms`.
      */
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    /**
+     * The used voucher this one was reissued for (OCT-263), for example a booking cancelled in time.
+     * A reissue is a grant of the same voucher: it spends no points, takes no unit from stock and
+     * doesn't count toward `perMemberLimit`, since the used voucher it replaces already does.
+     */
+    reissuedFromOwnershipId: uuid('reissued_from_ownership_id'),
+    /** The business's reason for the reissue, such as its booking reference. Set with the column above. */
+    reissueReason: text('reissue_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex('voucher_ownership_serial_idx').on(t.serialCode),
+    foreignKey({
+      name: 'voucher_ownerships_reissued_from_fk',
+      columns: [t.reissuedFromOwnershipId],
+      foreignColumns: [t.id],
+    }).onDelete('cascade'),
+    // A used voucher is reissued at most once. A reissue the chain refused is CANCELLED and frees it.
+    uniqueIndex('voucher_ownership_reissued_from_idx')
+      .on(t.reissuedFromOwnershipId)
+      .where(sql`${t.reissuedFromOwnershipId} is not null and ${t.status} <> 'CANCELLED'`),
+    check(
+      'voucher_ownership_reissue_reason',
+      sql`(${t.reissuedFromOwnershipId} is null) = (${t.reissueReason} is null)`,
+    ),
     // Serves the per-member count; the limit itself is `vouchers.per_member_limit`.
     index('voucher_ownership_voucher_member_count_idx').on(t.voucherId, t.organizationEndUserId),
     // The expiry sweep's scan: unused customer vouchers by deadline.

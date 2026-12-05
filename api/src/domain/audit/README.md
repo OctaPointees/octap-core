@@ -25,6 +25,8 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
   - `webhook_delivery.replayed`
   - `member.blocked` / `unblocked` (only from BLOCKED) / `updated`
   - `voucher.updated` (field names only; a status change is its own `voucher.*` event)
+  - `voucher.reissued` (target: the new voucher; `changes`: the used voucher and the catalog entry,
+    never the reason, OCT-263)
   - `staff.suspended` / `restored`
   - `invitation.created` / `revoked` (also each pending invitation a suspension revokes) / `accepted`
   - `organization.profile_updated` / `settings_updated` / `owner_assigned` (a System Admin's

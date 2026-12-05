@@ -1,0 +1,5 @@
+ALTER TABLE "voucher_ownerships" ADD COLUMN "reissued_from_ownership_id" uuid;--> statement-breakpoint
+ALTER TABLE "voucher_ownerships" ADD COLUMN "reissue_reason" text;--> statement-breakpoint
+ALTER TABLE "voucher_ownerships" ADD CONSTRAINT "voucher_ownerships_reissued_from_fk" FOREIGN KEY ("reissued_from_ownership_id") REFERENCES "public"."voucher_ownerships"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "voucher_ownership_reissued_from_idx" ON "voucher_ownerships" USING btree ("reissued_from_ownership_id") WHERE "voucher_ownerships"."reissued_from_ownership_id" is not null and "voucher_ownerships"."status" <> 'CANCELLED';--> statement-breakpoint
+ALTER TABLE "voucher_ownerships" ADD CONSTRAINT "voucher_ownership_reissue_reason" CHECK (("voucher_ownerships"."reissued_from_ownership_id" is null) = ("voucher_ownerships"."reissue_reason" is null));

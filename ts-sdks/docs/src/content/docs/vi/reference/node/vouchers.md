@@ -261,6 +261,29 @@ grantVoucher(voucherId: string, request: GrantVoucherRequest, options?): Promise
 | `organizationEndUserId` | `string` | **Bắt buộc.** Một UUID. |
 | `idempotencyKey` | `string` | **Bắt buộc.** 1–100 chữ cái, chữ số, `:`, `_` hoặc `-`. |
 
+## reissueVoucher
+
+Trả lại cho khách quyền lợi của một voucher đã dùng, dưới dạng một voucher mới cùng loại, ví dụ khi lịch hẹn mà voucher đó đã trả được huỷ kịp. Huỷ có kịp hay không là do bạn quyết định: OctaP không lưu lịch hẹn. Voucher đã dùng vẫn giữ trạng thái đã dùng.
+
+- Mỗi voucher đã dùng chỉ reissue được một lần. Voucher mới không reissue tiếp được.
+- Không reissue voucher đã được hoàn điểm, và voucher đã reissue thì không hoàn điểm được: khách chỉ được bồi thường một lần.
+- Không tốn điểm, không trừ kho, không chiếm suất của `perMemberLimit`. Voucher đang tạm dừng, đã hết kho hoặc đã lưu trữ vẫn reissue được.
+- Hạn dùng của voucher mới tính từ lúc reissue. Nếu `expiresAt` của voucher còn dưới 24 giờ thì trả `400`.
+
+Giống như grant, response là `RESERVED`, và `voucher.granted` báo khi chain ghi nhận, kèm `reissuedFromOwnershipId`.
+
+`POST /v1/rewards/claims/:id/reissue` · Scope: `write`
+
+```ts
+reissueVoucher(voucherOwnershipId: string, request: ReissueVoucherRequest, options?): Promise<ClaimVoucherResponse>
+```
+
+| Tham số | Kiểu | Mô tả |
+| --- | --- | --- |
+| `voucherOwnershipId` | `string` | **Bắt buộc.** Voucher đã dùng. |
+| `idempotencyKey` | `string` | **Bắt buộc.** 1–100 chữ cái, chữ số, `:`, `_` hoặc `-`. |
+| `reason` | `string` | **Bắt buộc.** 1–500 ký tự, ví dụ mã lịch hẹn của bạn. Không chứa dữ liệu cá nhân. |
+
 ## prepareVoucherUse
 
 Yêu cầu khách hàng dùng voucher. Trả về bytes để thiết bị của họ ký, và chưa đánh dấu gì là đã dùng. [Hướng dẫn](/vi/guides/claim-a-paid-voucher/)

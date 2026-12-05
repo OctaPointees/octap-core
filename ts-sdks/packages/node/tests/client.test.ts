@@ -178,6 +178,13 @@ describe('OctaPointClient', () => {
     await client.grantVoucher('v-10', { organizationEndUserId: 'user-1', idempotencyKey: 'grant-1' });
     expect(last()).toMatchObject({ url: 'https://api.octap.network/v1/rewards/vouchers/v-10/grant', method: 'POST' });
 
+    await client.reissueVoucher('o-7', { idempotencyKey: 'reissue-1', reason: 'Booking B-42 cancelled' });
+    expect(last()).toMatchObject({
+      url: 'https://api.octap.network/v1/rewards/claims/o-7/reissue',
+      method: 'POST',
+      body: { idempotencyKey: 'reissue-1', reason: 'Booking B-42 cancelled' },
+    });
+
     await client.prepareVoucherUse({ serialCode: 'DISCOUNT-ABC123', idempotencyKey: 'use-1' });
     expect(last()).toMatchObject({ url: 'https://api.octap.network/v1/rewards/vouchers/use', method: 'POST' });
 

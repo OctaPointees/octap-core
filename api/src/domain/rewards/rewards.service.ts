@@ -24,6 +24,8 @@ import {
   type ClaimVoucherRequest,
   type ClaimVoucherResponse,
   type GrantVoucherRequest,
+  type ReissueVoucherRequest,
+  VOUCHER_REISSUE_MAX_REASON_LENGTH,
   type VoucherApprovalDto,
   type VoucherOwnershipDto,
 } from '@octap/contracts';
@@ -265,6 +267,37 @@ export class RewardsService {
     return this.reserveClaim(organizationId, voucherId, req.organizationEndUserId, req.idempotencyKey, { grant: true });
   }
 
+  /**
+   * Gives a customer a used voucher's benefit back as a new voucher of the same kind (OCT-263), for
+   * example when the booking it paid for was cancelled in time. Whether it was in time is the
+   * business's call: OctaP holds no bookings. The worker records the new voucher on-chain as a grant.
+   */
+  async reissueVoucher(
+    organizationId: string,
+    usedOwnershipId: string,
+    req: ReissueVoucherRequest,
+  ): Promise<ClaimVoucherResponse> {
+    if (typeof req.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(req.idempotencyKey)) {
+      throw new BadRequestException(
+        'idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens',
+      );
+    }
+    const reason = typeof req.reason === 'string' ? req.reason.trim() : '';
+    if (!reason || reason.length > VOUCHER_REISSUE_MAX_REASON_LENGTH) {
+      throw new BadRequestException(`reason must be 1-${VOUCHER_REISSUE_MAX_REASON_LENGTH} characters`);
+    }
+    const used = await this.getClaim(organizationId, usedOwnershipId);
+    if (!(await this.creditsRepo.findOperationForClaim(organizationId, req.idempotencyKey))) {
+      await this.requireChainMember(organizationId, used.organizationEndUserId);
+    }
+    try {
+      return await this.rewardsRepo.reissueVoucher(organizationId, usedOwnershipId, req.idempotencyKey, reason);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException('This voucher was already reissued');
+      throw toHttpError(error);
+    }
+  }
+
   async updateVoucher(
     organizationId: string,
     voucherId: string,
@@ -335,6 +368,7 @@ export class RewardsService {
         claimedAt: o.claimedAt.toISOString(),
         redeemedAt: o.redeemedAt?.toISOString() ?? null,
         expiresAt: o.expiresAt?.toISOString() ?? null,
+        reissuedFromOwnershipId: o.reissuedFromOwnershipId,
         voucher: this.mapVoucherDto(o.voucher),
       }));
   }

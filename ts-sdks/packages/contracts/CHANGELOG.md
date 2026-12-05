@@ -17,6 +17,9 @@ Additive only: no type was removed or narrowed.
   change the dashboard assistant prepared, for the user to confirm or cancel. A consumer that switches
   on `type` should ignore types it doesn't know.
 - `VoucherPlanPreviewRequest`, `VoucherPlanPreview` and their parts (OCT-420).
+- Reissuing a used voucher (OCT-263): `ReissueVoucherRequest` and `VOUCHER_REISSUE_MAX_REASON_LENGTH`.
+  `ClaimVoucherResponse` and `VoucherOwnershipDto` gain `reissuedFromOwnershipId` (`null` unless the
+  voucher was reissued for a used one), and `VoucherGrantedEventData` gains it when set.
 
 ## 0.3.4
 
