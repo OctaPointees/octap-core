@@ -6481,6 +6481,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       {
         "$ref": "#/components/schemas/CustomerSignInPhoneRequired"
+      },
+      {
+        "$ref": "#/components/schemas/CustomerSignInPhoneShare"
       }
     ]
   },
@@ -6548,6 +6551,27 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "phoneNumber",
       "resendAfter"
     ]
+  },
+  "IdentityController_sharePhone_Body": {
+    "description": "A returning customer joining a business (OCT-424): share their verified number with it or not.",
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string"
+      },
+      "share": {
+        "description": "`true` to share the number with this business; `false` joins it without the number.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "requestId",
+      "share"
+    ]
+  },
+  "IdentityController_sharePhone_Response": {
+    "$ref": "#/components/schemas/CustomerSignInResult",
+    "description": "What Core's hosted sign-in page posts to the merchant page that opened it (OCT-394), and the\nresponse of `POST /v1/identity/sign-in/complete`. Google's id_token is not in it."
   },
   "IdentityController_verifyPhone_Body": {
     "type": "object",
@@ -13355,6 +13379,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "phoneRequired"
+    ]
+  },
+  "CustomerSignInPhoneShare": {
+    "description": "`POST /v1/identity/sign-in/complete` for a customer who has a verified number and joins this business\nfor the first time (OCT-424): the page asks once whether to share the number with it, with no new\ncode, then posts `…/sign-in/phone/share`. Nothing is enrolled or returned until then.",
+    "type": "object",
+    "properties": {
+      "phoneShareRequired": {
+        "type": "boolean",
+        "const": true
+      },
+      "phoneNumberEnding": {
+        "description": "The last 4 digits of the customer's number, so they know which one they share.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "phoneNumberEnding",
+      "phoneShareRequired"
     ]
   },
   "CustomerSignInResult": {

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, ilike, ne, or } from 'drizzle-orm';
+import { and, asc, eq, gt, ilike, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type {
   MemberDirectoryQuery,
   MemberProfile,
@@ -15,13 +15,29 @@ import { recordAudit } from './audit.repository.js';
 import { canonicalJson } from './operations.repository.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 
+/**
+ * A member's phone number and when it was verified, as one business may read them: only when the
+ * customer agreed to share the number with that business (OCT-424), otherwise null. Select it with
+ * `organization_end_users` joined to `end_users`, as here and in the members CSV.
+ */
+export const sharedPhone = {
+  phoneNumber: sql<
+    string | null
+  >`case when ${organizationEndUsers.phoneConsentAt} is not null then ${endUsers.phoneNumber} end`.mapWith(
+    endUsers.phoneNumber,
+  ),
+  phoneVerifiedAt:
+    sql<Date | null>`case when ${organizationEndUsers.phoneConsentAt} is not null then ${endUsers.phoneVerifiedAt} end`.mapWith(
+      endUsers.phoneVerifiedAt,
+    ),
+};
+
 const fields = {
   id: organizationEndUsers.id,
   endUserId: organizationEndUsers.endUserId,
   displayName: endUsers.displayName,
   email: endUsers.email,
-  phoneNumber: endUsers.phoneNumber,
-  phoneVerifiedAt: endUsers.phoneVerifiedAt,
+  ...sharedPhone,
   status: organizationEndUsers.status,
   externalMemberId: organizationEndUsers.externalMemberId,
   metadata: organizationEndUsers.metadata,
@@ -92,7 +108,8 @@ export class MembersRepository {
               ? or(
                   ilike(endUsers.displayName, pattern),
                   ilike(endUsers.email, pattern),
-                  ilike(endUsers.phoneNumber, pattern),
+                  // Only a number the customer shared with this business finds them (OCT-424).
+                  and(isNotNull(organizationEndUsers.phoneConsentAt), ilike(endUsers.phoneNumber, pattern)),
                   ilike(organizationEndUsers.externalMemberId, pattern),
                 )
               : undefined,

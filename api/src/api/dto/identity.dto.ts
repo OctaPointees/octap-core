@@ -20,6 +20,13 @@ export interface SignInPhoneBodyDto {
   consent: boolean;
 }
 
+/** A returning customer joining a business (OCT-424): share their verified number with it or not. */
+export interface SignInPhoneShareBodyDto {
+  requestId: string;
+  /** `true` to share the number with this business; `false` joins it without the number. */
+  share: boolean;
+}
+
 export interface SignInPhoneVerifyBodyDto {
   requestId: string;
   /** The 6-digit code sent to the number. */

@@ -38,6 +38,16 @@ sponsored on-chain transaction boundary redemption will sign.
   lets a signed-in customer add or change their number later with their customer token
   (`POST /v1/identity/phone/send`, `…/confirm`, called by `@octap/browser-sdk`); the new number
   replaces, and so frees, the old one. Rules and messages shared by both are in `customer-phone.ts`.
+- **Phone consent per business (OCT-424).** A customer shares their number with each business
+  separately: `organization_end_users.phone_consent_at`. The console member directory, its search
+  and the members CSV show `phoneNumber` and `phoneVerifiedAt` only with that business's consent
+  (`sharedPhone` in `members.repository.ts`), otherwise null. Sign-up gives consent to the business
+  signed up at. A customer with a verified number who joins another business is asked once on the
+  sign-in page: `completeSignIn()` answers `{ phoneShareRequired, phoneNumberEnding }` and
+  `shareSignInPhone()` (`POST /v1/identity/sign-in/phone/share`, no code) enrolls them with consent or
+  without. Adding or changing a number later gives consent to the business whose customer token was
+  used; a business that had it keeps it, for the new number too. `end_users.phone_consent_at` keeps
+  only the first consent.
 - `sign-in-origins.ts`: what an allowed origin is (https, or http on localhost for development,
   nothing but scheme, host and port), managed by the Owner or a Business Developer through
   `GET`/`PUT /v1/console/organizations/:id/sign-in-origins`, audited as

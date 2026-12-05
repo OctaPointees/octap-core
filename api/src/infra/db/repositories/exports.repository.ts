@@ -3,6 +3,7 @@ import { and, asc, count, eq, gt, gte, inArray, like, lt, sql, type SQL } from '
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { loyaltyTransactions } from '../schema/credits.schema.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { sharedPhone } from './members.repository.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
@@ -127,8 +128,7 @@ export class ExportsRepository {
         posId: organizationEndUsers.externalMemberId,
         displayName: endUsers.displayName,
         email: endUsers.email,
-        phoneNumber: endUsers.phoneNumber,
-        phoneVerifiedAt: endUsers.phoneVerifiedAt,
+        ...sharedPhone,
         status: organizationEndUsers.status,
         levelName: levelColumns.name,
         levelMode: levelColumns.mode,

@@ -60,6 +60,11 @@ Signing in the first time joins its loyalty program.</p>
   <label class="consent"><input id="consent" type="checkbox" required><span>I agree to share my phone number with ${escapeHtml(view.organizationName)}.</span></label>
   <button type="submit">Send code</button>
 </form>
+<form id="share" hidden novalidate>
+  <p>One more step: your phone number <strong id="share-ending"></strong> is verified with OctaP. You choose whether ${escapeHtml(view.organizationName)} gets it.</p>
+  <label class="consent"><input id="share-consent" type="checkbox"><span>I agree to share my phone number with ${escapeHtml(view.organizationName)}.</span></label>
+  <button type="submit">Continue</button>
+</form>
 <form id="code" hidden novalidate>
   <p id="code-sent"></p>
   <label>Code<input id="code-value" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required></label>
@@ -171,6 +176,16 @@ Signing in the first time joins its loyalty program.</p>
       .catch((cause) => { error.textContent = cause.message; })
       .finally(() => { busy(form, false); if ($('resend').dataset.after) countdown($('resend').dataset.after); });
   });
+  $('share').addEventListener('submit', (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    const form = $('share');
+    busy(form, true);
+    post('/v1/identity/sign-in/phone/share', { share: $('share-consent').checked })
+      .then(({ response, data }) => (response.ok ? finish(data) : fail(response, data)))
+      .catch((cause) => { error.textContent = cause.message; })
+      .finally(() => { busy(form, false); });
+  });
   const complete = async (credential) => {
     error.textContent = '';
     const { response, data } = await post('/v1/identity/sign-in/complete', { credential });
@@ -179,6 +194,12 @@ Signing in the first time joins its loyalty program.</p>
       $('google').hidden = true;
       $('phone').hidden = false;
       $('phone-number').focus();
+      return;
+    }
+    if (data.phoneShareRequired) {
+      $('google').hidden = true;
+      $('share-ending').textContent = 'ending in ' + data.phoneNumberEnding;
+      $('share').hidden = false;
       return;
     }
     finish(data);

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
@@ -22,6 +22,22 @@ export interface GoogleProfile {
 }
 
 /** Postgres's unique violation, as postgres.js reports it, possibly wrapped by drizzle. */
+type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
+
+/** Records a business's consent to the customer's number; the first consent stays (OCT-424). */
+async function shareWith(db: DrizzleDb | Tx, organizationId: string, endUserId: string, at: Date) {
+  await db
+    .update(organizationEndUsers)
+    .set({ phoneConsentAt: at, updatedAt: at })
+    .where(
+      and(
+        eq(organizationEndUsers.organizationId, organizationId),
+        eq(organizationEndUsers.endUserId, endUserId),
+        isNull(organizationEndUsers.phoneConsentAt),
+      ),
+    );
+}
+
 function isUniqueViolation(err: unknown): boolean {
   const code = (value: unknown) => (value as { code?: unknown } | null)?.code;
   return code(err) === '23505' || code((err as { cause?: unknown } | null)?.cause) === '23505';
@@ -98,19 +114,30 @@ export class IdentityRepository {
 
   /**
    * Sets the customer's verified number, replacing (and so releasing) any number they had. `TAKEN`
-   * when another customer has it, also when they got it a moment earlier.
+   * when another customer has it, also when they got it a moment earlier. `consentFor`: the business
+   * the customer agreed to share it with, when they are already its member (OCT-424); a business that
+   * had their consent before keeps it, for the new number too.
    */
   async setVerifiedPhone(
     endUserId: string,
     phoneNumber: string,
     at: { verifiedAt: Date; consentAt: Date },
+    consentFor?: string,
   ): Promise<'SET' | 'TAKEN'> {
     if (await this.phoneTakenByOther(endUserId, phoneNumber)) return 'TAKEN';
     try {
-      await this.db
-        .update(endUsers)
-        .set({ phoneNumber, phoneVerifiedAt: at.verifiedAt, phoneConsentAt: at.consentAt, updatedAt: at.verifiedAt })
-        .where(eq(endUsers.id, endUserId));
+      await this.db.transaction(async (tx) => {
+        await tx
+          .update(endUsers)
+          .set({
+            phoneNumber,
+            phoneVerifiedAt: at.verifiedAt,
+            phoneConsentAt: sql`coalesce(${endUsers.phoneConsentAt}, ${at.consentAt.toISOString()}::timestamptz)`,
+            updatedAt: at.verifiedAt,
+          })
+          .where(eq(endUsers.id, endUserId));
+        if (consentFor) await shareWith(tx, consentFor, endUserId, at.consentAt);
+      });
       return 'SET';
     } catch (err: unknown) {
       if (isUniqueViolation(err)) return 'TAKEN';
@@ -158,7 +185,13 @@ export class IdentityRepository {
    * The share locks serialize against a suspension or block: whichever commits first, the other sees
    * it, so a membership can never be created after one of them has committed.
    */
-  async enroll(params: { organizationId: string; endUserId: string }) {
+  /** The customer agrees to share their number with a business they are already a member of (OCT-424). */
+  async sharePhone(organizationId: string, endUserId: string, at: Date): Promise<void> {
+    await shareWith(this.db, organizationId, endUserId, at);
+  }
+
+  /** `phoneConsentAt`: the customer shares their number with this business as they join it (OCT-424). */
+  async enroll(params: { organizationId: string; endUserId: string; phoneConsentAt?: Date }) {
     return this.db.transaction(async (tx) => {
       const [organization] = await tx
         .select({ status: organizations.status })

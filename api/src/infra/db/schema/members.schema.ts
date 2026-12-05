@@ -17,7 +17,10 @@ export const endUsers = pgTable(
     phoneNumber: text('phone_number').unique(),
     /** When the customer proved `phone_number` with a code (OCT-280). Null while there is none. */
     phoneVerifiedAt: timestamp('phone_verified_at', { withTimezone: true }),
-    /** When the customer agreed to share `phone_number` with the businesses they join. */
+    /**
+     * When the customer first agreed to share a number (OCT-280). What each business may see is its own
+     * `organization_end_users.phone_consent_at` (OCT-424).
+     */
     phoneConsentAt: timestamp('phone_consent_at', { withTimezone: true }),
     displayName: text('display_name'),
     avatarUrl: text('avatar_url'),
@@ -56,6 +59,11 @@ export const organizationEndUsers = pgTable(
     tier: text('tier'),
     status: text('status').default('ACTIVE').notNull(),
     metadata: jsonb('metadata').default({}),
+    /**
+     * When the customer agreed to share their phone number with this business (OCT-424). Null: the
+     * business sees no number for them, and can't find them by it.
+     */
+    phoneConsentAt: timestamp('phone_consent_at', { withTimezone: true }),
     joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

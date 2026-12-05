@@ -32,6 +32,24 @@ export interface CustomerSignInPhoneRequired {
   phoneRequired: true;
 }
 
+/**
+ * `POST /v1/identity/sign-in/complete` for a customer who has a verified number and joins this business
+ * for the first time (OCT-424): the page asks once whether to share the number with it, with no new
+ * code, then posts `…/sign-in/phone/share`. Nothing is enrolled or returned until then.
+ */
+export interface CustomerSignInPhoneShare {
+  phoneShareRequired: true;
+  /** The last 4 digits of the customer's number, so they know which one they share. */
+  phoneNumberEnding: string;
+}
+
+/** `POST /v1/identity/sign-in/phone/share`: whether the customer shares their number with this business. */
+export interface ShareSignInPhoneRequest {
+  requestId: string;
+  /** `true` to share it; `false` joins the business without it. */
+  share: boolean;
+}
+
 /** `POST /v1/identity/sign-in/phone`: the number the code goes to, and the customer's consent. */
 export interface SendSignInPhoneCodeRequest {
   requestId: string;

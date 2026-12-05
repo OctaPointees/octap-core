@@ -44,19 +44,32 @@ export class CustomerPhoneService {
     };
   }
 
-  /** The customer agreed to share the number when they asked for the code; it's kept from now. */
+  /**
+   * The customer agreed to share the number when they asked for the code: with the business whose
+   * customer token they used (OCT-424). A business they shared their number with before keeps
+   * seeing it, now the new one; any other business doesn't.
+   */
   async confirm(body: { customerToken?: unknown; phoneNumber?: unknown; code?: unknown }): Promise<CustomerPhone> {
-    const endUser = await this.customer(body.customerToken);
+    const { endUser, organizationId } = await this.customerAndBusiness(body.customerToken);
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     if (!(await this.codes.verify(phoneTarget(phoneNumber), body.code))) throw wrongCode();
     const now = new Date();
-    if ((await this.repo.setVerifiedPhone(endUser.id, phoneNumber, { verifiedAt: now, consentAt: now })) === 'TAKEN')
-      throw phoneTaken();
+    const set = await this.repo.setVerifiedPhone(
+      endUser.id,
+      phoneNumber,
+      { verifiedAt: now, consentAt: now },
+      organizationId,
+    );
+    if (set === 'TAKEN') throw phoneTaken();
     return { phoneNumber, phoneVerifiedAt: now.toISOString() };
   }
 
-  /** The customer token Core signed at sign-in, for an active customer. */
   private async customer(token: unknown) {
+    return (await this.customerAndBusiness(token)).endUser;
+  }
+
+  /** The customer token Core signed at sign-in, for an active customer, and the business it is for. */
+  private async customerAndBusiness(token: unknown) {
     const signingKey = process.env.CUSTOMER_TOKEN_SIGNING_KEY?.trim();
     if (!signingKey) throw new ServiceUnavailableException('Customer sign-in is not configured');
     const key = Buffer.from(signingKey, 'base64');
@@ -65,6 +78,6 @@ export class CustomerPhoneService {
     const endUser = await this.repo.findEndUserById(claims.sub);
     if (!endUser) throw new UnauthorizedException('Sign in again: the sign-in is missing, invalid or expired.');
     if (endUser.status !== 'ACTIVE') throw new ForbiddenException('This customer account is not active');
-    return endUser;
+    return { endUser, organizationId: claims.aud };
   }
 }
