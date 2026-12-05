@@ -1366,4 +1366,135 @@ describe('membership levels', () => {
       }
     });
   });
+
+  describe('webhook events (OCT-429)', () => {
+    const events = async (type: string) =>
+      (
+        await ctx.db
+          .select()
+          .from(schema.organizationEvents)
+          .where(and(eq(schema.organizationEvents.organizationId, orgId), eq(schema.organizationEvents.type, type)))
+          .orderBy(schema.organizationEvents.sequence)
+      ).map((row) => row.payload as Record<string, unknown>);
+    const audits = async (action: string) =>
+      ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(and(eq(schema.auditLog.organizationId, orgId), eq(schema.auditLog.action, action)));
+
+    it('sends the saved settings once, audited by the settings row only', async () => {
+      const level = await turnOn();
+      const [sent, ...more] = await events('membership.settings.changed');
+      expect(more).toEqual([]);
+      expect(sent).toEqual({
+        mode: 'OCTAP',
+        rule: 'POINTS_EARNED',
+        downgrade: 'NEVER',
+        levels: [
+          { id: level.Silver, name: 'Silver', target: 100, multiplierBps: 10_000 },
+          { id: level.Gold, name: 'Gold', target: 500, multiplierBps: 10_000 },
+        ],
+        removedLevelIds: [],
+      });
+      expect(await audits('membership.settings_updated')).toHaveLength(1);
+      expect(await audits('membership.settings.changed')).toEqual([]);
+    });
+
+    it('sends a move up once, and nothing for a check that keeps the level', async () => {
+      const level = await turnOn({
+        levels: [
+          { name: 'Silver', target: 100 },
+          { name: 'Gold', target: 500, multiplierBps: 15_000 },
+        ],
+      });
+      await earned(600);
+      expect(await worker.pollOnce()).toBe(1);
+      await earned(10);
+      expect(await worker.pollOnce()).toBe(0);
+      expect(await events('membership.level.changed')).toEqual([
+        {
+          organizationEndUserId: memberId,
+          from: null,
+          to: { id: level.Gold, name: 'Gold', multiplierBps: 15_000 },
+          direction: 'UP',
+          cause: 'MOVED_UP',
+          reversedTransactionId: null,
+        },
+      ]);
+    });
+
+    it('names the refund that lowered the level', async () => {
+      const level = await turnOn();
+      const accepted = (
+        await ctx
+          .http()
+          .post('/v1/credits/earn')
+          .set(key)
+          .send({ organizationEndUserId: memberId, purchaseAmount: 60_000, idempotencyKey: 'big' })
+          .expect(201)
+      ).body;
+      await ctx.app.get(CreditsRepository).confirmEarnOnChain({
+        loyaltyTransactionId: accepted.transactionId,
+        organizationEndUserId: memberId,
+        confirmedPointsAmount: 600,
+        digest: randomUUID(),
+        sender: '0xsender',
+        bucketExpiresAtMs: Date.now() + 100 * DAY,
+      });
+      await worker.pollOnce();
+      await ctx
+        .http()
+        .post(`/v1/credits/transactions/${accepted.transactionId}/reverse`)
+        .set(key)
+        .send({ idempotencyKey: 'refund-big', reason: 'refund' })
+        .expect(201);
+      await worker.pollOnce();
+      expect((await events('membership.level.changed')).at(-1)).toEqual({
+        organizationEndUserId: memberId,
+        from: { id: level.Gold, name: 'Gold', multiplierBps: 10_000 },
+        to: null,
+        direction: 'DOWN',
+        cause: 'MOVED_DOWN',
+        reversedTransactionId: accepted.transactionId,
+      });
+    });
+
+    it('sends a level set by hand, and nothing when only who set it changes', async () => {
+      const level = await turnOn({ rule: 'MANUAL', levels: [{ name: 'Silver' }, { name: 'Gold' }] });
+      await setByOwner(level.Gold).expect(200);
+      await setByOwner(level.Gold).expect(200);
+      await setByOwner(level.Silver).expect(200);
+      await ctx.http().delete(`${base()}/members/${memberId}/level/manual`).set(as('owner')).expect(200);
+      expect(
+        (await events('membership.level.changed')).map((e) => [e.cause, e.direction, (e.to as { name: string }).name]),
+      ).toEqual([
+        ['SET_BY_OWNER', 'UP', 'Gold'],
+        ['SET_BY_OWNER', 'DOWN', 'Silver'],
+      ]);
+      // The change's own audit row (`member.level_set`), not a second one for the event.
+      expect(await audits('member.level_set')).toHaveLength(2);
+      expect(await audits('membership.level.changed')).toEqual([]);
+    });
+
+    it("moves a removed level's customers with one event each, under the level's new name", async () => {
+      const level = await turnOn({ rule: 'MANUAL', levels: [{ name: 'Silver' }, { name: 'Gold' }] });
+      const second = (await seedMember(ctx.db, orgId)).memberId;
+      await setByOwner(level.Gold).expect(200);
+      await setByOwner(level.Gold, second).expect(200);
+      await put(
+        await same({
+          levels: [{ id: level.Silver, name: 'Silver Plus', target: null, multiplierBps: 12_000 }],
+          removed: [{ levelId: level.Gold, moveToLevelId: level.Silver }],
+        }),
+      ).expect(200);
+      const removed = (await events('membership.level.changed')).filter((e) => e.cause === 'LEVEL_REMOVED');
+      expect(removed.map((e) => e.organizationEndUserId).sort()).toEqual([memberId, second].sort());
+      expect(removed[0]).toMatchObject({
+        from: { id: level.Gold, name: 'Gold' },
+        to: { id: level.Silver, name: 'Silver Plus', multiplierBps: 12_000 },
+        direction: 'DOWN',
+      });
+      expect((await events('membership.settings.changed')).at(-1)).toMatchObject({ removedLevelIds: [level.Gold] });
+    });
+  });
 });

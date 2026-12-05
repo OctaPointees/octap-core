@@ -208,3 +208,171 @@ describe('recordEvent (OCT-325 outbox)', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('delivery controls (OCT-429)', () => {
+  const HOUR = 3600_000;
+  const record = (type: 'budget.low' | 'budget.topped_up') =>
+    withTenant(db, orgId, (tx) =>
+      type === 'budget.low'
+        ? recordEvent(tx, { organizationId: orgId, type, payload: { threshold: 80, remaining: 20, capacity: 100 } })
+        : recordEvent(tx, { organizationId: orgId, type, payload: { changeRequestId: null, amount: 10 } }),
+    );
+  const endpointRow = async (id = endpointId) =>
+    (await db.select().from(schema.webhookEndpoints).where(eq(schema.webhookEndpoints.id, id)))[0];
+
+  it('queues an event only for endpoints subscribed to its type, or to every type', async () => {
+    const lowOnly = await repo.createEndpoint({
+      organizationId: orgId,
+      url: 'https://merchant.example/low',
+      secret: 'whsec_2',
+      eventTypes: ['budget.low'],
+    });
+    await record('budget.low');
+    await record('budget.topped_up');
+    const rows = await deliveriesWithEvents(db);
+    expect(rows.filter((r) => r.endpointId === lowOnly.id).map((r) => r.eventType)).toEqual(['budget.low']);
+    expect(
+      rows
+        .filter((r) => r.endpointId === endpointId)
+        .map((r) => r.eventType)
+        .sort(),
+    ).toEqual(['budget.low', 'budget.topped_up']);
+
+    // Back to every type; the change is audited once, with what changed.
+    await repo.updateEndpoint(orgId, lowOnly.id, { eventTypes: null });
+    await repo.updateEndpoint(orgId, lowOnly.id, { eventTypes: null });
+    await record('budget.topped_up');
+    expect((await deliveriesWithEvents(db)).filter((r) => r.endpointId === lowOnly.id)).toHaveLength(2);
+    const audits = await db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'webhook_endpoint.updated'));
+    expect(audits).toHaveLength(1);
+    expect(audits[0].changes).toEqual({ eventTypes: { from: ['budget.low'], to: null } });
+    expect(
+      await repo.updateEndpoint((await seedOrganization(db)).id, lowOnly.id, { eventTypes: null }),
+    ).toBeUndefined();
+  });
+
+  it('keeps the secret before a rotation for 24 hours', async () => {
+    const before = Date.now();
+    const rotated = await repo.rotateEndpointSecret(orgId, endpointId, 'whsec_2');
+    expect(rotated).toMatchObject({ secret: 'whsec_2', previousSecret: 'whsec_1' });
+    const grace = rotated.previousSecretExpiresAt!.getTime() - before;
+    expect(grace).toBeGreaterThanOrEqual(24 * HOUR - 1000);
+    expect(grace).toBeLessThanOrEqual(24 * HOUR + 5000);
+    // A second rotation keeps only the one just replaced.
+    expect(await repo.rotateEndpointSecret(orgId, endpointId, 'whsec_3')).toMatchObject({ previousSecret: 'whsec_2' });
+  });
+
+  it('turns an endpoint off once its deliveries have failed for 72 hours with no success, and says so once', async () => {
+    const start = new Date('2026-12-01T00:00:00Z');
+    expect(await repo.recordEndpointFailure(endpointId, 'HTTP 500', start)).toBe(false);
+    expect(await endpointRow()).toMatchObject({ status: 'ACTIVE', failingSince: start });
+    // A success starts it afresh.
+    const delivery = await enqueue();
+    await repo.markDelivered(delivery.id, 200);
+    expect((await endpointRow()).failingSince).toBeNull();
+
+    const again = new Date(start.getTime() + HOUR);
+    await repo.recordEndpointFailure(endpointId, 'HTTP 500', again);
+    expect(await repo.recordEndpointFailure(endpointId, 'HTTP 502', new Date(again.getTime() + 71 * HOUR))).toBe(false);
+    expect(await repo.recordEndpointFailure(endpointId, 'HTTP 503', new Date(again.getTime() + 72 * HOUR))).toBe(true);
+    expect(await endpointRow()).toMatchObject({ status: 'DISABLED', disabledReason: 'FAILING', failingSince: again });
+    expect(await repo.recordEndpointFailure(endpointId, 'HTTP 503', new Date(again.getTime() + 73 * HOUR))).toBe(false);
+
+    const notices = await db
+      .select()
+      .from(schema.organizationEvents)
+      .where(eq(schema.organizationEvents.type, 'webhook.endpoint.auto_disabled'));
+    expect(notices.map((n) => n.payload)).toEqual([
+      { endpointId, origin: 'https://merchant.example', failingSince: again.toISOString(), lastError: 'HTTP 503' },
+    ]);
+    // An internal event: never queued for an endpoint.
+    expect((await deliveriesWithEvents(db)).some((r) => r.eventType === 'webhook.endpoint.auto_disabled')).toBe(false);
+    const [audit] = await db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'webhook_endpoint.auto_disabled'));
+    expect(audit).toMatchObject({ actorType: 'SYSTEM', targetId: endpointId });
+
+    // A person turning it back on clears the reason and the failures.
+    await repo.setEndpointStatus(orgId, endpointId, 'ACTIVE');
+    expect(await endpointRow()).toMatchObject({ status: 'ACTIVE', disabledReason: null, failingSince: null });
+  });
+
+  it('keeps every attempt of a delivery, newest first, for its organization only', async () => {
+    const delivery = await enqueue();
+    const at = (minutes: number) => new Date(Date.UTC(2026, 11, 6, 10, minutes));
+    await repo.recordAttempt(delivery.id, {
+      attemptNumber: 1,
+      attemptedAt: at(0),
+      responseStatus: null,
+      durationMs: 10_000,
+      responseBody: null,
+      error: 'timeout',
+    });
+    await repo.recordAttempt(delivery.id, {
+      attemptNumber: 2,
+      attemptedAt: at(1),
+      responseStatus: 500,
+      durationMs: 12,
+      responseBody: 'boom',
+      error: 'HTTP 500',
+    });
+    expect((await repo.listAttempts(orgId, delivery.id))!.map((a) => [a.attemptNumber, a.error])).toEqual([
+      [2, 'HTTP 500'],
+      [1, 'timeout'],
+    ]);
+    expect(await repo.listAttempts((await seedOrganization(db)).id, delivery.id)).toBeUndefined();
+  });
+
+  it("replays an endpoint's dead letters since a time, oldest first, test pings left out, up to a limit", async () => {
+    const old = await seedDelivery(db, {
+      organizationId: orgId,
+      endpointId,
+      type: 'budget.low',
+      status: 'DEAD_LETTER',
+      attemptCount: 9,
+      createdAt: new Date('2026-11-01T00:00:00Z'),
+    });
+    const recent = [];
+    for (let i = 0; i < 3; i += 1)
+      recent.push(
+        await seedDelivery(db, {
+          organizationId: orgId,
+          endpointId,
+          type: 'budget.low',
+          status: 'DEAD_LETTER',
+          attemptCount: 9,
+          createdAt: new Date(Date.UTC(2026, 11, 5, i)),
+        }),
+      );
+    const ping = await seedDelivery(db, {
+      organizationId: orgId,
+      endpointId,
+      type: 'webhook.test',
+      status: 'DEAD_LETTER',
+      createdAt: new Date('2026-12-05T05:00:00Z'),
+    });
+    const delivered = await seedDelivery(db, {
+      organizationId: orgId,
+      endpointId,
+      type: 'budget.low',
+      status: 'DELIVERED',
+      createdAt: new Date('2026-12-05T06:00:00Z'),
+    });
+
+    const since = new Date('2026-12-05T00:00:00Z');
+    expect(await repo.replayDeadLetters(orgId, endpointId, since, 2)).toEqual({ replayed: 2, more: true });
+    expect(await repo.replayDeadLetters(orgId, endpointId, since, 2)).toEqual({ replayed: 1, more: false });
+    for (const row of recent) expect(await deliveryRow(row.id)).toMatchObject({ status: 'PENDING', attemptCount: 0 });
+    expect((await deliveryRow(old.id)).status).toBe('DEAD_LETTER');
+    expect((await deliveryRow(ping.id)).status).toBe('DEAD_LETTER');
+    expect((await deliveryRow(delivered.id)).status).toBe('DELIVERED');
+    expect(await repo.replayDeadLetters((await seedOrganization(db)).id, endpointId, since, 10)).toEqual({
+      replayed: 0,
+      more: false,
+    });
+  });
+});

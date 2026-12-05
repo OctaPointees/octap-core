@@ -1,11 +1,26 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { WEBHOOK_AUTO_DISABLE_AFTER_HOURS, WEBHOOK_SECRET_GRACE_HOURS, type WebhookEventType } from '@octap/contracts';
+import { SYSTEM_ACTOR } from '#observability/request-context.js';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationEvents } from '../schema/events.schema.js';
-import { webhookEndpoints, webhookDeliveries } from '../schema/webhooks.schema.js';
+import { webhookDeliveryAttempts, webhookEndpoints, webhookDeliveries } from '../schema/webhooks.schema.js';
 import { withTenant } from '../rls.js';
 import { recordAudit } from './audit.repository.js';
+import { recordInternalEvent } from './events.repository.js';
 import { inTenantOf, tenantOf } from './tenant-lookup.js';
+
+const HOUR_MS = 3600_000;
+
+/** One HTTP attempt, as the delivery processor saw it. */
+export interface DeliveryAttempt {
+  attemptNumber: number;
+  attemptedAt: Date;
+  responseStatus: number | null;
+  durationMs: number;
+  responseBody: string | null;
+  error: string | null;
+}
 
 /**
  * How long a claimed delivery stays invisible to other pollers. Comfortably above the delivery
@@ -23,6 +38,9 @@ export interface WebhookDeliveryWithEvent {
   eventId: string;
   eventType: string;
   payload: unknown;
+  /** The event's place in the organization's log, and when it happened. */
+  eventSequence: number;
+  occurredAt: Date;
   status: 'PENDING' | 'DELIVERED' | 'DEAD_LETTER';
   attemptCount: number;
   nextAttemptAt: Date;
@@ -33,13 +51,23 @@ export interface WebhookDeliveryWithEvent {
 }
 
 /** What the deliveries' reads join: the event's type and payload. */
-const WITH_EVENT = { event: { columns: { type: true, payload: true } } } as const;
+const WITH_EVENT = {
+  event: { columns: { type: true, payload: true, sequence: true, createdAt: true } },
+} as const;
 
 function flatten(
-  row: typeof webhookDeliveries.$inferSelect & { event: { type: string; payload: unknown } },
+  row: typeof webhookDeliveries.$inferSelect & {
+    event: { type: string; payload: unknown; sequence: number; createdAt: Date };
+  },
 ): WebhookDeliveryWithEvent {
   const { event, ...delivery } = row;
-  return { ...delivery, eventType: event.type, payload: event.payload };
+  return {
+    ...delivery,
+    eventType: event.type,
+    payload: event.payload,
+    eventSequence: Number(event.sequence),
+    occurredAt: event.createdAt,
+  };
 }
 
 /** Reads delivery `id` with its event, under the caller's tenant context. */
@@ -75,7 +103,13 @@ export class WebhooksRepository {
   // --- Endpoints -----------------------------------------------------------
 
   async createEndpoint(
-    params: { organizationId: string; url: string; secret: string; description?: string },
+    params: {
+      organizationId: string;
+      url: string;
+      secret: string;
+      description?: string;
+      eventTypes?: WebhookEventType[] | null;
+    },
     db: DrizzleDb = this.db,
   ) {
     return withTenant(db, params.organizationId, async (tx) => {
@@ -86,9 +120,47 @@ export class WebhooksRepository {
         targetType: 'webhook_endpoint',
         targetId: created.id,
         // Only the origin: a webhook path often carries a token, and this row can never be purged.
-        changes: { origin: new URL(created.url).origin },
+        changes: {
+          origin: new URL(created.url).origin,
+          ...(created.eventTypes ? { eventTypes: created.eventTypes } : {}),
+        },
       });
       return created;
+    });
+  }
+
+  /** Changes which events it receives and its description (OCT-429). Undefined: not found. */
+  async updateEndpoint(
+    organizationId: string,
+    endpointId: string,
+    changes: { eventTypes?: WebhookEventType[] | null; description?: string | null },
+    db: DrizzleDb = this.db,
+  ) {
+    return withTenant(db, organizationId, async (tx) => {
+      const [before] = await tx
+        .select()
+        .from(webhookEndpoints)
+        .where(and(eq(webhookEndpoints.id, endpointId), eq(webhookEndpoints.organizationId, organizationId)))
+        .for('update');
+      if (!before) return undefined;
+      const [updated] = await tx
+        .update(webhookEndpoints)
+        .set({ ...changes, updatedAt: new Date() })
+        .where(eq(webhookEndpoints.id, endpointId))
+        .returning();
+      const changed: Record<string, unknown> = {};
+      if (changes.eventTypes !== undefined && JSON.stringify(before.eventTypes) !== JSON.stringify(updated.eventTypes))
+        changed.eventTypes = { from: before.eventTypes, to: updated.eventTypes };
+      if (changes.description !== undefined && before.description !== updated.description) changed.description = true;
+      if (Object.keys(changed).length > 0)
+        await recordAudit(tx, {
+          organizationId,
+          action: 'webhook_endpoint.updated',
+          targetType: 'webhook_endpoint',
+          targetId: endpointId,
+          changes: changed,
+        });
+      return updated;
     });
   }
 
@@ -150,9 +222,10 @@ export class WebhooksRepository {
         .from(webhookEndpoints)
         .where(eq(webhookEndpoints.id, endpointId))
         .for('update');
+      // A person's choice either way: turning it on starts its failures afresh.
       const [updated] = await tx
         .update(webhookEndpoints)
-        .set({ status, updatedAt: new Date() })
+        .set({ status, disabledReason: null, failingSince: null, updatedAt: new Date() })
         .where(eq(webhookEndpoints.id, endpointId))
         .returning();
       if (before && before.status !== status)
@@ -166,11 +239,22 @@ export class WebhooksRepository {
     });
   }
 
+  /**
+   * The new secret signs from now on. The one it replaces keeps signing next to it for
+   * `WEBHOOK_SECRET_GRACE_HOURS` (OCT-429), so deliveries already on their way still verify while the
+   * receiver switches; a second rotation inside that window drops the oldest.
+   */
   async rotateEndpointSecret(organizationId: string, endpointId: string, secret: string, db: DrizzleDb = this.db) {
     return withTenant(db, organizationId, async (tx) => {
+      const now = new Date();
       const [updated] = await tx
         .update(webhookEndpoints)
-        .set({ secret, updatedAt: new Date() })
+        .set({
+          secret,
+          previousSecret: sql`${webhookEndpoints.secret}`,
+          previousSecretExpiresAt: new Date(now.getTime() + WEBHOOK_SECRET_GRACE_HOURS * HOUR_MS),
+          updatedAt: now,
+        })
         .where(eq(webhookEndpoints.id, endpointId))
         .returning();
       await recordAudit(tx, {
@@ -261,12 +345,141 @@ export class WebhooksRepository {
   }
 
   async markDelivered(id: string, responseStatus: number) {
-    await this.ofDelivery(id, (tx) =>
-      tx
+    await this.ofDelivery(id, async (tx) => {
+      const [delivery] = await tx
         .update(webhookDeliveries)
         .set({ status: 'DELIVERED', lastResponseStatus: responseStatus, lastError: null, updatedAt: new Date() })
-        .where(eq(webhookDeliveries.id, id)),
-    );
+        .where(eq(webhookDeliveries.id, id))
+        .returning({ endpointId: webhookDeliveries.endpointId });
+      // The receiver answers again: its failures start afresh.
+      if (delivery)
+        await tx
+          .update(webhookEndpoints)
+          .set({ failingSince: null })
+          .where(and(eq(webhookEndpoints.id, delivery.endpointId), sql`${webhookEndpoints.failingSince} is not null`));
+    });
+  }
+
+  /** Keeps one HTTP attempt of delivery `id` (OCT-429). */
+  async recordAttempt(id: string, attempt: DeliveryAttempt) {
+    await this.ofDelivery(id, async (tx) => {
+      const [delivery] = await tx
+        .select({ organizationId: webhookDeliveries.organizationId })
+        .from(webhookDeliveries)
+        .where(eq(webhookDeliveries.id, id));
+      if (delivery)
+        await tx
+          .insert(webhookDeliveryAttempts)
+          .values({ organizationId: delivery.organizationId, deliveryId: id, ...attempt });
+    });
+  }
+
+  /**
+   * Counts a failed attempt against its endpoint (OCT-429): remembers when its failures began, and
+   * turns it off once they have gone on for `WEBHOOK_AUTO_DISABLE_AFTER_HOURS` with no success in
+   * between, telling its Owner and Business Developers. Returns whether it turned it off. Under the
+   * endpoint's row lock, so two failing deliveries turn it off once.
+   */
+  async recordEndpointFailure(endpointId: string, lastError: string, now = new Date()): Promise<boolean> {
+    return this.ofEndpoint(endpointId, async (tx) => {
+      const [endpoint] = await tx
+        .select()
+        .from(webhookEndpoints)
+        .where(eq(webhookEndpoints.id, endpointId))
+        .for('update');
+      if (!endpoint || endpoint.status !== 'ACTIVE') return false;
+      const failingSince = endpoint.failingSince ?? now;
+      const off = now.getTime() - failingSince.getTime() >= WEBHOOK_AUTO_DISABLE_AFTER_HOURS * HOUR_MS;
+      await tx
+        .update(webhookEndpoints)
+        .set(off ? { failingSince, status: 'DISABLED', disabledReason: 'FAILING', updatedAt: now } : { failingSince })
+        .where(eq(webhookEndpoints.id, endpointId));
+      if (off) {
+        await recordInternalEvent(tx, {
+          organizationId: endpoint.organizationId,
+          type: 'webhook.endpoint.auto_disabled',
+          payload: {
+            endpointId,
+            origin: new URL(endpoint.url).origin,
+            failingSince: failingSince.toISOString(),
+            lastError,
+          },
+        });
+        await recordAudit(tx, {
+          organizationId: endpoint.organizationId,
+          action: 'webhook_endpoint.auto_disabled',
+          targetType: 'webhook_endpoint',
+          targetId: endpointId,
+          changes: { failingSince: failingSince.toISOString() },
+          actor: SYSTEM_ACTOR,
+        });
+      }
+      return off;
+    });
+  }
+
+  /** The attempts of one of the organization's deliveries, newest first; undefined for another's. */
+  async listAttempts(organizationId: string, deliveryId: string, db: DrizzleDb = this.db) {
+    return withTenant(db, organizationId, async (tx) => {
+      const [delivery] = await tx
+        .select({ id: webhookDeliveries.id })
+        .from(webhookDeliveries)
+        .where(and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.organizationId, organizationId)));
+      if (!delivery) return undefined;
+      return tx
+        .select()
+        .from(webhookDeliveryAttempts)
+        .where(eq(webhookDeliveryAttempts.deliveryId, deliveryId))
+        .orderBy(desc(webhookDeliveryAttempts.attemptedAt), desc(webhookDeliveryAttempts.attemptNumber));
+    });
+  }
+
+  /**
+   * Queues again up to `limit` of an endpoint's DEAD_LETTER deliveries created since `since`, oldest
+   * first, test pings left out (OCT-429). Returns how many, and whether more were left.
+   */
+  async replayDeadLetters(
+    organizationId: string,
+    endpointId: string,
+    since: Date,
+    limit: number,
+    db: DrizzleDb = this.db,
+  ): Promise<{ replayed: number; more: boolean }> {
+    return withTenant(db, organizationId, async (tx) => {
+      const due = await tx
+        .select({ id: webhookDeliveries.id })
+        .from(webhookDeliveries)
+        .innerJoin(organizationEvents, eq(organizationEvents.id, webhookDeliveries.eventId))
+        .where(
+          and(
+            eq(webhookDeliveries.organizationId, organizationId),
+            eq(webhookDeliveries.endpointId, endpointId),
+            eq(webhookDeliveries.status, 'DEAD_LETTER'),
+            gte(webhookDeliveries.createdAt, since),
+            ne(organizationEvents.type, 'webhook.test'),
+          ),
+        )
+        .orderBy(asc(webhookDeliveries.createdAt))
+        .limit(limit + 1)
+        .for('update', { of: webhookDeliveries });
+      const more = due.length > limit;
+      const ids = due.slice(0, limit).map((row) => row.id);
+      if (ids.length > 0) {
+        const now = new Date();
+        await tx
+          .update(webhookDeliveries)
+          .set({ status: 'PENDING', attemptCount: 0, nextAttemptAt: now, lastError: null, updatedAt: now })
+          .where(and(inArray(webhookDeliveries.id, ids), eq(webhookDeliveries.status, 'DEAD_LETTER')));
+        await recordAudit(tx, {
+          organizationId,
+          action: 'webhook_delivery.bulk_replayed',
+          targetType: 'webhook_endpoint',
+          targetId: endpointId,
+          changes: { since: since.toISOString(), count: ids.length },
+        });
+      }
+      return { replayed: ids.length, more };
+    });
   }
 
   async scheduleRetry(id: string, nextAttemptAt: Date, responseStatus: number | null, error: string) {

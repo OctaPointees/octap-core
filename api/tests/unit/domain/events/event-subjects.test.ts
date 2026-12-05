@@ -50,7 +50,21 @@ describe('toStreamEvent', () => {
       { voucherOwnershipId: 'o', voucherId: 'v', organizationEndUserId: 'm' },
       { kind: 'voucherOwnership', id: 'o', voucherId: 'v', memberId: 'm' },
     ],
-    ...['credits.earned', 'credits.earn.confirmed', 'credits.earn.failed', 'credits.redemption.confirmed'].map(
+    [
+      'voucher.member_expiring',
+      { voucherOwnershipId: 'o', voucherId: 'v', organizationEndUserId: 'm' },
+      { kind: 'voucherOwnership', id: 'o', voucherId: 'v', memberId: 'm' },
+    ],
+    ['membership.level.changed', { organizationEndUserId: 'm' }, { kind: 'member', id: 'm' }],
+    ['member.created', { organizationEndUserId: 'm' }, { kind: 'member', id: 'm' }],
+    ['membership.settings.changed', { mode: 'OCTAP' }, { kind: 'membershipSettings' }],
+    ...[
+      'credits.earned',
+      'credits.earn.confirmed',
+      'credits.earn.failed',
+      'credits.redemption.confirmed',
+      'credits.redemption.failed',
+    ].map(
       (type) =>
         [
           type,

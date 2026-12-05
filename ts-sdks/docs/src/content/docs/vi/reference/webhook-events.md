@@ -6,10 +6,20 @@ description: Mọi event mà OctaP gửi, và dữ liệu đi kèm từng event.
 Mọi event đều có dạng này, và `data` phụ thuộc vào `type`:
 
 ```ts
-{ id: string; type: WebhookEventType; data: … }
+{
+  id: string;
+  type: WebhookEventType;
+  data: …;
+  occurredAt: string; // ISO 8601, thời điểm xảy ra
+  sequence: number; // thứ tự trong tổ chức của bạn: event sau có số lớn hơn
+  organizationId: string;
+  apiVersion: string; // phiên bản của body, hiện là "2026-12-06"
+}
 ```
 
-`id` không đổi qua các lần retry và replay, và giống nhau ở mọi endpoint, nên hãy khử trùng lặp theo nó.
+`id` không đổi qua các lần retry và replay, và giống nhau ở mọi endpoint, nên hãy khử trùng lặp theo nó. Delivery có thể đến không theo thứ tự: hãy so `sequence` (hoặc `occurredAt`) khi thứ tự quan trọng, ví dụ hai lần đổi hạng của cùng một khách.
+
+Endpoint nhận mọi loại event trừ khi Owner đã chọn một số loại. Để đọc event receiver đã bỏ lỡ, xem [Bắt kịp sau khi receiver ngừng chạy](/vi/guides/receive-webhooks/#bắt-kịp-sau-khi-receiver-ngừng-chạy).
 
 | Event | Gửi khi | Cách gửi |
 | --- | --- | --- |
@@ -18,6 +28,11 @@ Mọi event đều có dạng này, và `data` phụ thuộc vào `type`:
 | [`credits.earn.failed`](#creditsearnfailed) | Lệnh earn đã nhận chắc chắn thất bại | Xếp hàng cùng lúc ghi nhận thất bại |
 | [`credits.redemption.confirmed`](#creditsredemptionconfirmed) | Chain xác nhận lệnh tiêu, cho thanh toán hoặc voucher trả phí | Xếp hàng đúng một lần cho mỗi giao dịch |
 | [`credits.reversed`](#creditsreversed) | Lệnh earn hoặc redeem đã xác nhận bị đảo | Xếp hàng cùng lệnh đảo |
+| [`credits.redemption.failed`](#creditsredemptionfailed) | Lệnh tiêu điểm sẽ không bao giờ được xác nhận, và điểm đã được trả lại | Xếp hàng cùng lúc nhả giữ |
+| [`member.created`](#membercreated) | Một khách tham gia chương trình của bạn lần đầu | Xếp hàng cùng lần đăng nhập, mỗi khách một lần |
+| [`membership.level.changed`](#membershiplevelchanged) | Hạng thành viên của một khách thay đổi | Xếp hàng cùng thay đổi, mỗi thay đổi một lần |
+| [`membership.settings.changed`](#membershipsettingschanged) | Owner lưu cài đặt hạng thành viên | Xếp hàng cùng lần lưu |
+| [`voucher.member_expiring`](#vouchermember_expiring) | Voucher chưa dùng của một khách sẽ hết hạn trong 3 ngày | Kiểm tra mỗi phút, mỗi voucher một lần |
 | [`voucher.granted`](#vouchergranted) | Chain ghi nhận voucher được tặng, claim miễn phí hoặc reissue | Xếp hàng đúng một lần cho mỗi voucher |
 | [`voucher.redeemed`](#voucherredeemed) | Khách hàng đã ký và chain đánh dấu voucher đã dùng | Xếp hàng đúng một lần cho mỗi voucher |
 | [`budget.low`](#budgetlow) | Ngân sách phát hành vượt mức đã dùng 80% hoặc 95% | Kiểm tra vài phút một lần, mỗi lần vượt gửi một event |
@@ -135,6 +150,65 @@ Voucher của một khách đã tới hạn dùng của riêng nó (`expiresAt`)
 | `serialCode` | `string` | |
 | `status` | `string` | `EXPIRED` |
 | `expiresAt` | `string \| null` | Hạn đã qua |
+
+## voucher.member_expiring
+
+Lời nhắc: voucher của một khách chưa dùng và sẽ hết hạn trong 3 ngày. Event này đến một lần cho mỗi voucher. Nếu tới `expiresAt` vẫn chưa dùng, `voucher.member_expired` sẽ đến sau.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `voucherOwnershipId` | `string` | |
+| `voucherId` | `string` | |
+| `organizationEndUserId` | `string` | |
+| `serialCode` | `string` | |
+| `expiresAt` | `string` | Hạn sắp tới |
+
+## credits.redemption.failed
+
+Một lệnh tiêu điểm, khi thanh toán hoặc khi claim voucher trả phí, sẽ không bao giờ được xác nhận. Điểm giữ đã được nhả, nên khách tiêu lại được, và không có điểm nào bị trừ. Voucher của lần claim trả phí được trả về kho.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `transactionId` | `string` | |
+| `organizationEndUserId` | `string` | |
+| `pointsAmount` | `number` | Số điểm đã giữ, nay trở lại số dư |
+| `failureCode` | `'REJECTED' \| 'NOT_SIGNED'` | `REJECTED`: chain từ chối giao dịch khách đã ký. `NOT_SIGNED`: khách không ký, và thời gian giữ đã hết. |
+
+## member.created
+
+Một khách tham gia chương trình của bạn lần đầu, bằng cách đăng nhập. Đăng nhập lại không gửi gì.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `organizationEndUserId` | `string` | |
+| `externalMemberId` | `string \| null` | Mã khách hàng của riêng bạn, nếu có |
+| `phoneShared` | `boolean` | Khách có đồng ý chia sẻ số điện thoại với bạn khi tham gia không |
+| `joinedAt` | `string` | |
+
+## membership.level.changed
+
+Hạng thành viên của một khách thay đổi. Event này đến một lần cho mỗi thay đổi, không bao giờ gửi khi lần kiểm tra giữ nguyên hạng, và không gửi khi hạng đang tắt. Dùng nó để chúc mừng khách hoặc cập nhật hệ thống của bạn.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `organizationEndUserId` | `string` | |
+| `from` | `{ id, name, multiplierBps } \| null` | Hạng trước đó; `null` nếu không có |
+| `to` | `{ id, name, multiplierBps } \| null` | Hạng hiện tại; `null` nếu không có |
+| `direction` | `'UP' \| 'DOWN'` | Theo thứ tự các hạng của bạn |
+| `cause` | `string` | `MOVED_UP` hoặc `MOVED_DOWN` theo quy tắc của OctaP, `SET_BY_OWNER` hoặc `SET_BY_SERVER` khi được đặt trực tiếp, `LEVEL_REMOVED` khi Owner xoá hạng của khách |
+| `reversedTransactionId` | `string \| null` | Lệnh earn bị hoàn, khi việc hoàn tiền làm hạng giảm |
+
+## membership.settings.changed
+
+Owner lưu cài đặt hạng thành viên. Mỗi khách bị chuyển hạng sẽ nhận `membership.level.changed` riêng: ngay lập tức nếu hạng bị xoá, và sau khi OctaP kiểm tra lại nếu quy tắc thay đổi.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `mode` | `'OFF' \| 'OCTAP' \| 'OWN_CODE'` | |
+| `rule` | `string \| null` | |
+| `downgrade` | `string` | |
+| `levels` | `{ id, name, target, multiplierBps }[]` | Thấp nhất trước |
+| `removedLevelIds` | `string[]` | Các hạng bị xoá trong lần lưu này |
 
 ## budget.low
 

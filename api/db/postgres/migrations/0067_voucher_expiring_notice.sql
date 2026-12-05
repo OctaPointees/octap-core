@@ -1,0 +1,1 @@
+ALTER TABLE "voucher_ownerships" ADD COLUMN "expiring_notice_at" timestamp with time zone;

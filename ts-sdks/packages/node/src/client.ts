@@ -35,6 +35,7 @@ import type {
   ReverseTransactionResponse,
   WebhookEndpointDto,
   WebhookDeliveryDto,
+  OrganizationWebhookEventPage,
   VoucherBatchActionResponse,
   CreateVoucherBatchResponse,
   ListVoucherBatchesRequest,
@@ -694,6 +695,18 @@ export class OctaPointClient {
   /** Recent deliveries, newest first. The Owner replays a dead-lettered one from the console. */
   async listWebhookDeliveries(options?: RequestOptions): Promise<WebhookDeliveryDto[]> {
     return this.request('/v1/webhooks/deliveries', 'GET', undefined, options);
+  }
+
+  /**
+   * The organization's webhook events in order, with the `data` their deliveries carry: what your
+   * receiver missed while it was down. Pass the last `sequence` you handled as `after`, then each
+   * page's `nextAfter` until it is `null`. An event shows a minute after it happens and is kept 30 days. `read` scope.
+   */
+  async listEvents(
+    params: { after?: number; limit?: number } = {},
+    options?: RequestOptions,
+  ): Promise<OrganizationWebhookEventPage> {
+    return this.request('/v1/events', 'GET', undefined, options, { after: params.after, limit: params.limit });
   }
 }
 

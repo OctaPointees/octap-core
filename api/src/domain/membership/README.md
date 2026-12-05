@@ -71,3 +71,13 @@ Templates start every level at 1x, because extra points use up the issuance budg
   and own boost as they were, so a renamed or removed level doesn't change past earns.
 - **In the sandbox.** A sandbox earn gets the same extra points as live, so a merchant's test sees live's
   points. It moves no one's level, and keeps no level on the sandbox transaction.
+
+## Webhooks (OCT-429)
+
+- `membership.level.changed`: once per real change of a customer's level, in the transaction that makes
+  it (`recordChange`, and `removeLevel` for each holder of a removed level). Never for a check that
+  keeps the level, a manual choice handed back, or a change of who set it, and not while the levels
+  are off. A move down by a refund names the reversed earn (`reversedTransactionId`).
+- `membership.settings.changed`: every save of the settings.
+- Both are recorded with `audit: 'own'`: the settings save and a level set directly already write
+  their own audit rows (`membership.settings_updated`, `member.level_set`).

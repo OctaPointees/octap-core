@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, lt, max, notExists } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, lte, max, notExists, or, sql } from 'drizzle-orm';
+import { WEBHOOK_EVENT_TYPES } from '@octap/contracts';
 import type { InternalEventType, OrganizationEventData, WebhookEventData, WebhookEventType } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationEvents } from '../schema/events.schema.js';
@@ -23,10 +24,11 @@ export async function recordEvent<T extends WebhookEventType>(
   params: { organizationId: string; type: T; payload: WebhookEventData<T> },
   options: {
     /**
-     * Audit it even with no request actor (as SYSTEM): for a worker settling a change someone
+     * `always`: audit it even with no request actor (as SYSTEM), for a worker settling a change someone
      * requested and OctaP approved, whose result belongs in the organization's trail (OCT-352).
+     * `own`: the caller writes its own audit row for the change (membership does), so the event adds none.
      */
-    audit?: 'always';
+    audit?: 'always' | 'own';
   } = {},
 ): Promise<OrganizationEvent> {
   const [event] = await tx
@@ -36,7 +38,14 @@ export async function recordEvent<T extends WebhookEventType>(
   const endpoints = await tx
     .select({ id: webhookEndpoints.id })
     .from(webhookEndpoints)
-    .where(and(eq(webhookEndpoints.organizationId, params.organizationId), eq(webhookEndpoints.status, 'ACTIVE')));
+    .where(
+      and(
+        eq(webhookEndpoints.organizationId, params.organizationId),
+        eq(webhookEndpoints.status, 'ACTIVE'),
+        // Subscribed to every type (null), or to this one (OCT-429).
+        or(isNull(webhookEndpoints.eventTypes), sql`${params.type} = any(${webhookEndpoints.eventTypes})`),
+      ),
+    );
   if (endpoints.length > 0) {
     await tx.insert(webhookDeliveries).values(
       endpoints.map((endpoint) => ({
@@ -49,7 +58,7 @@ export async function recordEvent<T extends WebhookEventType>(
   // A change someone made (an API key or a console user, not a worker or the chain) is also
   // audited, durably, in the same transaction (OCT-333). The event itself is trimmed after 30 days.
   // So is the result of an approved change request, which the caller asks for with `audit`.
-  if (hasRequestActor() || options.audit === 'always') {
+  if (options.audit !== 'own' && (hasRequestActor() || options.audit === 'always')) {
     const target = auditTargetOfEvent(params.type, params.payload as unknown as Record<string, unknown>);
     await recordAudit(tx, {
       organizationId: params.organizationId,
@@ -151,6 +160,38 @@ export class OrganizationEventsRepository {
         .from(organizationEvents)
         .where(
           and(eq(organizationEvents.organizationId, organizationId), gt(organizationEvents.sequence, afterSequence)),
+        )
+        .orderBy(asc(organizationEvents.sequence))
+        .limit(limit),
+    );
+  }
+
+  /**
+   * `GET /v1/events` (OCT-429): the organization's webhook events after `afterSequence`, oldest first, so
+   * a receiver can read what it missed. Internal events and test pings are left out.
+   */
+  /**
+   * Webhook events after `afterSequence`, recorded at or before `recordedBefore`: a reader that keeps
+   * a margin behind the clock doesn't page past an event that commits late with a lower sequence.
+   */
+  async listWebhookEvents(
+    organizationId: string,
+    afterSequence: number,
+    limit: number,
+    recordedBefore: Date,
+  ): Promise<OrganizationEvent[]> {
+    const delivered = WEBHOOK_EVENT_TYPES.filter((type) => type !== 'webhook.test');
+    return withTenant(this.db, organizationId, (tx) =>
+      tx
+        .select()
+        .from(organizationEvents)
+        .where(
+          and(
+            eq(organizationEvents.organizationId, organizationId),
+            gt(organizationEvents.sequence, afterSequence),
+            lte(organizationEvents.createdAt, recordedBefore),
+            inArray(organizationEvents.type, delivered),
+          ),
         )
         .orderBy(asc(organizationEvents.sequence))
         .limit(limit),

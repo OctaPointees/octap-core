@@ -1,4 +1,5 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
+import { WebhookEventsService } from '#domain/webhooks/webhook-events.service.js';
 import { WebhookEndpointsService } from '#domain/webhooks/webhook-endpoints.service.js';
 import { WebhookDeliveryService } from '#domain/webhooks/webhook-delivery.service.js';
 import { Scopes } from '#infra/auth/scopes.decorator.js';
@@ -26,5 +27,20 @@ export class WebhooksController {
   @Scopes('read')
   async listDeliveries(@Tenant() tenant: TenantContext) {
     return this.deliveries.list(tenant.organizationId);
+  }
+}
+
+/**
+ * The organization's webhook events, in order (OCT-429): what a receiver missed while it was down.
+ * `after` is the last `sequence` it handled (0 or nothing from the start); `nextAfter` the next page's.
+ */
+@Controller('v1/events')
+export class EventsController {
+  constructor(private readonly events: WebhookEventsService) {}
+
+  @Get()
+  @Scopes('read')
+  async list(@Tenant() tenant: TenantContext, @Query('after') after?: string, @Query('limit') limit?: string) {
+    return this.events.list(tenant.organizationId, { after, limit });
   }
 }

@@ -62,7 +62,7 @@ describe('ConsoleWebhooksService', () => {
     expect(withOwnerAccess).toHaveBeenCalledTimes(4);
     for (const call of withOwnerAccess.mock.calls) expect(call.slice(0, 2)).toEqual(['user', 'org']);
     expect(withEditorAccess).not.toHaveBeenCalled();
-    expect(endpoints.register).toHaveBeenCalledWith('org', 'https://x', 'pos', 'tx');
+    expect(endpoints.register).toHaveBeenCalledWith('org', 'https://x', 'pos', 'tx', undefined);
     expect(endpoints.disable).toHaveBeenCalledWith('org', 'ep', 'tx');
     expect(endpoints.enable).toHaveBeenCalledWith('org', 'ep', 'tx');
     expect(endpoints.rotateSecret).toHaveBeenCalledWith('org', 'ep', 'tx');

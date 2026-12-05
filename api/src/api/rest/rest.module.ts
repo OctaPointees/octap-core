@@ -8,7 +8,7 @@ import { AuthModule } from '#infra/auth/auth.module.js';
 import { ObservabilityModule } from '#observability/observability.module.js';
 import { CreditsController } from './credits.controller.js';
 import { RewardsController } from './rewards.controller.js';
-import { WebhooksController } from './webhooks.controller.js';
+import { EventsController, WebhooksController } from './webhooks.controller.js';
 import { CustomerPhoneController, CustomerVerificationController, IdentityController } from './identity.controller.js';
 import { ConsoleIdentityController } from './console-identity.controller.js';
 import {
@@ -132,6 +132,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     VoucherBatchesController,
     CampaignsController,
     WebhooksController,
+    EventsController,
     IdentityController,
     CustomerVerificationController,
     CustomerPhoneController,

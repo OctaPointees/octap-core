@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, lte } from 'drizzle-orm';
-import type { VoucherMemberExpiredEventData } from '@octap/contracts';
+import { and, asc, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
+import { VOUCHER_EXPIRING_NOTICE_DAYS, type VoucherMemberExpiredEventData } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { recordEvent } from './events.repository.js';
@@ -142,4 +142,50 @@ export async function expireDueVouchers(
   for (const voucher of expiredVouchers) await recordVoucherEvent(tx, 'voucher.expired', voucher);
 
   return { vouchers: expiredVouchers.length, memberVouchers: expiredOwnerships.length };
+}
+
+/**
+ * Sends `voucher.member_expiring` for unused customer vouchers whose deadline is within
+ * `VOUCHER_EXPIRING_NOTICE_DAYS`, at most `limit` of them, and marks each so it is sent once. Like
+ * `expireDueVouchers`: every organization's rows (the worker, outside RLS), rows another transaction
+ * holds are skipped, and the update repeats its conditions, so two runs at once send each one once.
+ * Returns how many it sent.
+ */
+export async function noticeExpiringVouchers(tx: DrizzleDb, options: { limit: number; now?: Date }): Promise<number> {
+  const now = options.now ?? new Date();
+  const until = new Date(now.getTime() + VOUCHER_EXPIRING_NOTICE_DAYS * 24 * 60 * 60 * 1000);
+  const unnoticed = and(
+    eq(voucherOwnerships.status, 'AVAILABLE'),
+    gt(voucherOwnerships.expiresAt, now),
+    lte(voucherOwnerships.expiresAt, until),
+    isNull(voucherOwnerships.expiringNoticeAt),
+  );
+  const due = await tx
+    .select({ id: voucherOwnerships.id, organizationId: vouchers.organizationId })
+    .from(voucherOwnerships)
+    .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+    .where(unnoticed)
+    .orderBy(asc(voucherOwnerships.expiresAt))
+    .limit(options.limit)
+    .for('update', { of: voucherOwnerships, skipLocked: true });
+  if (due.length === 0) return 0;
+  const organizationOf = new Map(due.map((row) => [row.id, row.organizationId]));
+  const noticed = await tx
+    .update(voucherOwnerships)
+    .set({ expiringNoticeAt: now })
+    .where(and(inArray(voucherOwnerships.id, [...organizationOf.keys()]), unnoticed))
+    .returning();
+  for (const ownership of noticed)
+    await recordEvent(tx, {
+      organizationId: organizationOf.get(ownership.id)!,
+      type: 'voucher.member_expiring',
+      payload: {
+        voucherOwnershipId: ownership.id,
+        voucherId: ownership.voucherId,
+        organizationEndUserId: ownership.organizationEndUserId,
+        serialCode: ownership.serialCode,
+        expiresAt: ownership.expiresAt!.toISOString(),
+      },
+    });
+  return noticed.length;
 }

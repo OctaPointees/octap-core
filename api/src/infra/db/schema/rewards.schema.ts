@@ -229,6 +229,8 @@ export const voucherOwnerships = pgTable(
      * it becomes AVAILABLE, the point the chain records its `issued_at_ms`.
      */
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    /** When `voucher.member_expiring` was sent for it: once per voucher, while it is unused. */
+    expiringNoticeAt: timestamp('expiring_notice_at', { withTimezone: true }),
     /**
      * The used voucher this one was reissued for (OCT-263), for example a booking cancelled in time.
      * A reissue is a grant of the same voucher: it spends no points, takes no unit from stock and

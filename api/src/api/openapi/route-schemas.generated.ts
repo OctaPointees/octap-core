@@ -5348,6 +5348,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ],
         "type": "string"
       },
+      "eventTypes": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "disabledReason": {
+        "anyOf": [
+          {
+            "const": "FAILING",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "failingSince": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "previousSecretExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "createdAt": {
         "type": "string",
         "format": "date-time"
@@ -5360,8 +5406,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "createdAt",
       "description",
+      "disabledReason",
+      "eventTypes",
+      "failingSince",
       "id",
       "organizationId",
+      "previousSecretExpiresAt",
       "status",
       "updatedAt",
       "url"
@@ -5392,6 +5442,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ],
         "type": "string"
       },
+      "eventTypes": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "disabledReason": {
+        "anyOf": [
+          {
+            "const": "FAILING",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "failingSince": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "previousSecretExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "createdAt": {
         "type": "string",
         "format": "date-time"
@@ -5404,12 +5500,68 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "createdAt",
       "description",
+      "disabledReason",
+      "eventTypes",
+      "failingSince",
       "id",
       "organizationId",
+      "previousSecretExpiresAt",
       "status",
       "updatedAt",
       "url"
     ]
+  },
+  "ConsoleWebhooksController_listAttempts_Response": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "deliveryId": {
+          "type": "string"
+        },
+        "attemptNumber": {
+          "type": "number"
+        },
+        "attemptedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "responseStatus": {
+          "type": [
+            "null",
+            "number"
+          ]
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "responseBody": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "error": {
+          "type": [
+            "null",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "attemptNumber",
+        "attemptedAt",
+        "deliveryId",
+        "durationMs",
+        "error",
+        "id",
+        "responseBody",
+        "responseStatus"
+      ]
+    }
   },
   "ConsoleWebhooksController_listDeliveries_Response": {
     "type": "array",
@@ -5444,6 +5596,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           ],
           "type": "string"
         },
+        "eventTypes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disabledReason": {
+          "anyOf": [
+            {
+              "const": "FAILING",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failingSince": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previousSecretExpiresAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -5456,8 +5654,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "required": [
         "createdAt",
         "description",
+        "disabledReason",
+        "eventTypes",
+        "failingSince",
         "id",
         "organizationId",
+        "previousSecretExpiresAt",
         "status",
         "updatedAt",
         "url"
@@ -5472,6 +5674,20 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "description": {
         "type": "string"
+      },
+      "eventTypes": {
+        "description": "Only these event types (`WEBHOOK_EVENT_TYPES`); leave it out, or send `null`, for every type.",
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -5506,6 +5722,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ],
         "type": "string"
       },
+      "eventTypes": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "disabledReason": {
+        "anyOf": [
+          {
+            "const": "FAILING",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "failingSince": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "previousSecretExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "createdAt": {
         "type": "string",
         "format": "date-time"
@@ -5518,12 +5780,43 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "createdAt",
       "description",
+      "disabledReason",
+      "eventTypes",
+      "failingSince",
       "id",
       "organizationId",
+      "previousSecretExpiresAt",
       "secret",
       "status",
       "updatedAt",
       "url"
+    ]
+  },
+  "ConsoleWebhooksController_replayDeliveries_Body": {
+    "type": "object",
+    "properties": {
+      "since": {
+        "description": "An ISO 8601 time: DEAD_LETTER deliveries created at or after it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "since"
+    ]
+  },
+  "ConsoleWebhooksController_replayDeliveries_Response": {
+    "type": "object",
+    "properties": {
+      "replayed": {
+        "type": "number"
+      },
+      "more": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "more",
+      "replayed"
     ]
   },
   "ConsoleWebhooksController_replayDelivery_Response": {
@@ -5557,6 +5850,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ],
         "type": "string"
       },
+      "eventTypes": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "disabledReason": {
+        "anyOf": [
+          {
+            "const": "FAILING",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "failingSince": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "previousSecretExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "createdAt": {
         "type": "string",
         "format": "date-time"
@@ -5569,8 +5908,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "createdAt",
       "description",
+      "disabledReason",
+      "eventTypes",
+      "failingSince",
       "id",
       "organizationId",
+      "previousSecretExpiresAt",
       "secret",
       "status",
       "updatedAt",
@@ -5616,6 +5959,118 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "eventId",
       "eventType",
       "status"
+    ]
+  },
+  "ConsoleWebhooksController_updateEndpoint_Body": {
+    "type": "object",
+    "properties": {
+      "eventTypes": {
+        "description": "Only these event types (`WEBHOOK_EVENT_TYPES`), or `null` for every type.",
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "description": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    }
+  },
+  "ConsoleWebhooksController_updateEndpoint_Response": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "description": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "DISABLED"
+        ],
+        "type": "string"
+      },
+      "eventTypes": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "disabledReason": {
+        "anyOf": [
+          {
+            "const": "FAILING",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "failingSince": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "previousSecretExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "createdAt",
+      "description",
+      "disabledReason",
+      "eventTypes",
+      "failingSince",
+      "id",
+      "organizationId",
+      "previousSecretExpiresAt",
+      "status",
+      "updatedAt",
+      "url"
     ]
   },
   "CreditsController_earn_Body": {
@@ -6351,6 +6806,60 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "endUserId",
       "memberId",
       "suiAddress"
+    ]
+  },
+  "EventsController_list_Query": {
+    "type": "object",
+    "properties": {
+      "after": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "string"
+      }
+    }
+  },
+  "EventsController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "sequence": {
+              "type": "number"
+            },
+            "type": {
+              "type": "string"
+            },
+            "data": {},
+            "occurredAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "data",
+            "id",
+            "occurredAt",
+            "sequence",
+            "type"
+          ]
+        }
+      },
+      "nextAfter": {
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextAfter"
     ]
   },
   "EvidenceArchiveStatus": {
@@ -7652,6 +8161,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "credits.earn.failed",
       "credits.earned",
       "credits.redemption.confirmed",
+      "credits.redemption.failed",
       "credits.reversed",
       "license.activated",
       "license.expiry_notice",
@@ -7660,6 +8170,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "license.renewed",
       "license.upgraded",
       "license.usage_threshold",
+      "member.created",
+      "membership.level.changed",
+      "membership.settings.changed",
       "organization.change_request.decided",
       "platform.announcement",
       "program.earn_rate.changed",
@@ -7672,11 +8185,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucher.expired",
       "voucher.granted",
       "voucher.member_expired",
+      "voucher.member_expiring",
       "voucher.paused",
       "voucher.publish.failed",
       "voucher.redeemed",
       "voucher.returned",
       "voucher.submitted",
+      "webhook.endpoint.auto_disabled",
       "webhook.test"
     ],
     "type": "string"
@@ -12040,6 +12555,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           ],
           "type": "string"
         },
+        "eventTypes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disabledReason": {
+          "anyOf": [
+            {
+              "const": "FAILING",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failingSince": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "previousSecretExpiresAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -12052,8 +12613,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "required": [
         "createdAt",
         "description",
+        "disabledReason",
+        "eventTypes",
+        "failingSince",
         "id",
         "organizationId",
+        "previousSecretExpiresAt",
         "status",
         "updatedAt",
         "url"
@@ -12082,6 +12647,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {},
+      "eventSequence": {
+        "description": "The event's place in the organization's log, and when it happened.",
+        "type": "number"
+      },
+      "occurredAt": {
+        "type": "string",
+        "format": "date-time"
+      },
       "status": {
         "enum": [
           "DEAD_LETTER",
@@ -12123,11 +12696,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "createdAt",
       "endpointId",
       "eventId",
+      "eventSequence",
       "eventType",
       "id",
       "lastError",
       "lastResponseStatus",
       "nextAttemptAt",
+      "occurredAt",
       "organizationId",
       "payload",
       "status",
