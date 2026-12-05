@@ -12,7 +12,11 @@ Each organization makes its own levels (Silver, Gold, …) in one of three modes
 
 Membership levels are the `membership.levels` license feature: Trial, Growth and Enterprise, not
 Starter. Without it, every change above is a 402 `LICENSE_FEATURE_NOT_INCLUDED`. Reads, the preview and
-automatic moves go on, so a downgraded organization keeps its levels.
+automatic moves go on, so a downgraded organization keeps its levels. Earns get no extra points from a
+level, and are never refused for it: a merchant's app keeps working. The customer-facing reads
+(`GET …/members/:memberId`, `/me`) then report each level's `multiplierBps` as 10000, what an earn gets;
+the console shows what is configured. Before a renewal onto a plan without it, `license.expiry_notice`
+names it in `featuresLost`.
 
 ## Rules
 
@@ -65,4 +69,5 @@ Templates start every level at 1x, because extra points use up the issuance budg
   equal the chain's.
 - **On the transaction.** `loyalty_transactions` keeps the whole `multiplier_bps` and the level's id, name
   and own boost as they were, so a renamed or removed level doesn't change past earns.
-- **Not in the sandbox.** Sandbox earns get no extra points.
+- **In the sandbox.** A sandbox earn gets the same extra points as live, so a merchant's test sees live's
+  points. It moves no one's level, and keeps no level on the sandbox transaction.

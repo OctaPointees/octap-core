@@ -11,6 +11,7 @@ import type {
   MembershipRule,
   MembershipSettingsDto,
 } from '@octap/contracts';
+import { MEMBERSHIP_BASE_MULTIPLIER_BPS } from '@octap/contracts';
 import { currentActor, SYSTEM_ACTOR, type AuditActor } from '#observability/request-context.js';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
@@ -23,6 +24,7 @@ import {
   membershipSettings,
 } from '../schema/membership.schema.js';
 import { recordAudit } from './audit.repository.js';
+import { licenseInForce } from './license-enforcement.js';
 import {
   addYears,
   countedForLevelSince,
@@ -635,8 +637,9 @@ export class MembershipRepository {
 
   /**
    * The extra points a customer's level gives an earn accepted now (OCT-411), or null: the feature is
-   * off, the customer has no level, or their level gives none. Runs on the caller's `tx`, inside its
-   * tenant context, so the level read is the one the earn is accepted with.
+   * off, the customer has no level, their level gives none, or the license in force doesn't include
+   * `membership.levels`. Runs on the caller's `tx`, inside its tenant context, so the level and the
+   * license read are the ones the earn is accepted with.
    */
   async levelBoost(tx: DrizzleDb, organizationId: string, memberId: string): Promise<LevelBoost | null> {
     const [row] = await tx
@@ -662,7 +665,8 @@ export class MembershipRepository {
           gt(membershipLevels.multiplierBps, 10_000),
         ),
       );
-    return row ?? null;
+    if (!row || !(await levelsLicensed(tx, organizationId))) return null;
+    return row;
   }
 
   /** `levelBoost` in a transaction of its own, for a read before the earn's transaction opens. */
@@ -670,10 +674,29 @@ export class MembershipRepository {
     return withTenant(db, organizationId, (tx) => this.levelBoost(tx, organizationId, memberId));
   }
 
-  progress(organizationId: string, memberId: string, db: DrizzleDb = this.db): Promise<MembershipProgressDto> {
+  /**
+   * A customer's level and progress. `asEarned`: report each level's extra points as an earn gets them
+   * now, 1x without `membership.levels` in the license, for the customer-facing reads. The console shows
+   * what is configured.
+   */
+  progress(
+    organizationId: string,
+    memberId: string,
+    db: DrizzleDb = this.db,
+    { asEarned = false }: { asEarned?: boolean } = {},
+  ): Promise<MembershipProgressDto> {
     return withTenant(db, organizationId, async (tx) => {
       await this.requireMember(tx, organizationId, memberId);
-      return this.progressIn(tx, organizationId, memberId);
+      const progress = await this.progressIn(tx, organizationId, memberId);
+      if (!asEarned || (await levelsLicensed(tx, organizationId))) return progress;
+      return {
+        ...progress,
+        level: progress.level && { ...progress.level, multiplierBps: MEMBERSHIP_BASE_MULTIPLIER_BPS },
+        progress: progress.progress && {
+          ...progress.progress,
+          next: progress.progress.next && { ...progress.progress.next, multiplierBps: MEMBERSHIP_BASE_MULTIPLIER_BPS },
+        },
+      };
     });
   }
 
@@ -869,4 +892,13 @@ export class MembershipRepository {
       return moved;
     });
   }
+}
+
+/**
+ * Whether the license in force includes `membership.levels`, so a level's extra points apply. No
+ * license: yes, the same as `requireLicenseFeature`.
+ */
+async function levelsLicensed(tx: DrizzleDb, organizationId: string): Promise<boolean> {
+  const license = await licenseInForce(tx, organizationId, new Date());
+  return !license || license.entitlements.features.includes('membership.levels');
 }

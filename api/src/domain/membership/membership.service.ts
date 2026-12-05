@@ -66,7 +66,7 @@ export class MembershipService {
   }
 
   progress(orgId: string, memberId: string): Promise<MembershipProgressDto> {
-    return run(() => this.membership.progress(orgId, memberId));
+    return run(() => this.membership.progress(orgId, memberId, undefined, { asEarned: true }));
   }
 
   setLevel(orgId: string, memberId: string, body: unknown): Promise<MembershipProgressDto> {
@@ -84,7 +84,7 @@ export class MembershipService {
     if (!customer.memberId || !customer.active)
       throw new ForbiddenException('This customer is not an active member of the organization');
     const { organizationId } = input as { organizationId: string };
-    return run(() => this.membership.progress(organizationId, customer.memberId!));
+    return run(() => this.membership.progress(organizationId, customer.memberId!, undefined, { asEarned: true }));
   }
 }
 

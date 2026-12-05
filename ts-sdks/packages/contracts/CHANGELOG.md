@@ -10,6 +10,9 @@ Additive only: no type was removed or narrowed.
   customer's level and next level, with `MEMBERSHIP_BASE_MULTIPLIER_BPS` and
   `MEMBERSHIP_MAX_MULTIPLIER_BPS`. `EarnPointsResponse`, `LoyaltyTransactionDto` and `credits.earned`
   gain the whole `multiplierBps` and the `level` behind the extra points (`LoyaltyTransactionLevel`).
+- `LicenseExpiryNoticeEventData` gains `featuresLost` (the features the next license lacks, `[]` without
+  one) and `nextPlanName`. A renewed license now still sends the 30, 7 and 1 days reminders when the next
+  license drops a feature, never `GRACE` or `EXPIRED`.
 
 ## 0.3.4
 
