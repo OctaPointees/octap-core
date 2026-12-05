@@ -39,7 +39,8 @@ text, tool results, the OpenAI key or the MCP token.
 ## Privacy and cost
 
 Member data the tools return (names, points, balances) is sent to OpenAI as model input. Email
-addresses and phone numbers are not: the MCP server shows them as `[hidden]` to this assistant's tokens
+addresses and phone numbers are not: the MCP server shows them, and any email inside another string (an
+audit actor label falls back to a user's email), as `[hidden]` to this assistant's tokens
 (client `octap-dashboard-assistant`), so they never reach the model or the follow-up memory in Redis.
 The console still shows them: asked for a contact, the assistant shows the member in an `octap-members`
 block, and opening it loads the member from Core with the user's own sign-in.

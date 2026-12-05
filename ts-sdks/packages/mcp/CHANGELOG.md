@@ -12,7 +12,8 @@
 ### Changed
 
 - `serve-http` shows every `email` and `phoneNumber` as `[hidden]` to the dashboard assistant's tokens
-  (client `octap-dashboard-assistant`), which send tool results to a third-party model. `hideContacts`
+  (client `octap-dashboard-assistant`), which send tool results to a third-party model, and any email
+  address inside another string too, such as an audit actor label that falls back to a user's email. `hideContacts`
   is the projection it uses. Other hosts see contacts as before.
 
 ## 0.3.0
