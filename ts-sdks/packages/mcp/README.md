@@ -202,6 +202,9 @@ The id works once, for that request only, within 5 minutes; a retry with the sam
 first result instead of changing anything twice. Core checks the persona again on the write, and
 records it in the audit log as the user, like a change from the Console.
 
+The dashboard assistant (client `octap-dashboard-assistant`) gets the write tools but never
+`confirm_change`: the user confirms its changes in the console chat (OCT-422).
+
 | Tool | What it prepares | Owner | Developer |
 | --- | --- | --- | --- |
 | `create_voucher` | A new voucher, always a draft | ✅ | ✅ |

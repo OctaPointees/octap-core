@@ -14,6 +14,9 @@ const DEVELOPER = 'octap_mcp_developer';
 const OTHER_AUDIENCE = 'octap_mcp_other_audience';
 /** A token Core issued to its dashboard assistant (OCT-308). */
 const ASSISTANT = 'octap_mcp_assistant';
+/** Tokens that may make changes (`mcp:write`): the assistant's (OCT-422) and another host's. */
+const ASSISTANT_WRITE = 'octap_mcp_assistant_write';
+const HOST_WRITE = 'octap_mcp_host_write';
 
 const oauthMetadata = {
   issuer: CORE,
@@ -24,10 +27,15 @@ const oauthMetadata = {
   code_challenge_methods_supported: ['S256'],
 };
 
-const introspection = (resource: string, persona = 'BUSINESS_OWNER', clientId = 'mcpc_client') => ({
+const introspection = (
+  resource: string,
+  persona = 'BUSINESS_OWNER',
+  clientId = 'mcpc_client',
+  scopes: string[] = ['mcp'],
+) => ({
   active: true,
   clientId,
-  scopes: ['mcp'],
+  scopes,
   userId: 'user-1',
   organizationId: ORG,
   persona,
@@ -122,13 +130,18 @@ function fakeCore() {
     const headers = new Headers(init?.headers);
     const authorization = headers.get('authorization');
     calls.push({ url, authorization, tool: headers.get('x-octap-mcp-tool'), callId: headers.get('x-octap-mcp-call') });
-    const persona =
-      authorization === `Bearer ${GOOD}` || authorization === `Bearer ${ASSISTANT}`
-        ? 'BUSINESS_OWNER'
-        : authorization === `Bearer ${DEVELOPER}`
-          ? 'BUSINESS_DEVELOPER'
-          : null;
+    const persona = [GOOD, ASSISTANT, ASSISTANT_WRITE, HOST_WRITE].some((token) => authorization === `Bearer ${token}`)
+      ? 'BUSINESS_OWNER'
+      : authorization === `Bearer ${DEVELOPER}`
+        ? 'BUSINESS_DEVELOPER'
+        : null;
     if (url === `${CORE}/v1/console/mcp/token`) {
+      if (authorization === `Bearer ${ASSISTANT_WRITE}`)
+        return Response.json(
+          introspection(`${PUBLIC}/mcp`, persona!, 'octap-dashboard-assistant', ['mcp', 'mcp:write']),
+        );
+      if (authorization === `Bearer ${HOST_WRITE}`)
+        return Response.json(introspection(`${PUBLIC}/mcp`, persona!, 'mcpc_client', ['mcp', 'mcp:write']));
       if (authorization === `Bearer ${ASSISTANT}`)
         return Response.json(introspection(`${PUBLIC}/mcp`, persona!, 'octap-dashboard-assistant'));
       if (persona) return Response.json(introspection(`${PUBLIC}/mcp`, persona));
@@ -786,5 +799,25 @@ describe('contacts for the dashboard assistant', () => {
     expect(member.value.member).toEqual(
       expect.objectContaining({ email: 'lan@example.test', phoneNumber: '+84900000001' }),
     );
+  });
+});
+
+describe('changes from the dashboard assistant (OCT-422)', () => {
+  const tools = async (token: string) => {
+    const client = await connect(await handler(), token);
+    try {
+      return (await client.listTools()).tools.map((tool) => tool.name);
+    } finally {
+      await client.close();
+    }
+  };
+
+  it('lets the assistant prepare a change but never confirm one: the user does, in the chat', async () => {
+    fakeCore();
+    const assistant = await tools(ASSISTANT_WRITE);
+    expect(assistant).toContain('create_voucher');
+    expect(assistant).not.toContain('confirm_change');
+    // Another MCP host confirms after asking its user, as before.
+    expect(await tools(HOST_WRITE)).toContain('confirm_change');
   });
 });

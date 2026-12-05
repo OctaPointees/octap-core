@@ -137,14 +137,19 @@ export async function createHttpHandler(options: HttpServerOptions) {
     // The gate ran first, so this only guards against wiring mistakes.
     if (!authInfo || !extra?.organizationId) throw new Error('Unauthenticated MCP request');
     // The persona comes from Core's token check, never from the request or the model (OCT-294).
-    const personaTools = toolsForPersona(extra.persona, extra.canWrite === true);
+    const assistant = authInfo.clientId === DASHBOARD_ASSISTANT_CLIENT_ID;
+    // The dashboard assistant may prepare a change, never make one: the user confirms it in the chat
+    // (OCT-422), so `confirm_change` is not among its tools.
+    const personaTools = toolsForPersona(extra.persona, extra.canWrite === true).filter(
+      (tool) => !(assistant && tool === 'confirm_change'),
+    );
     const personaPrompts = promptsForPersona(extra.persona);
     const narrowed = options.server?.tools;
     const narrowedPrompts = options.server?.prompts;
     const project = options.server?.project;
     return createServer({
       ...options.server,
-      ...(authInfo.clientId === DASHBOARD_ASSISTANT_CLIENT_ID
+      ...(assistant
         ? { project: project ? (tool, value) => hideContacts(tool, project(tool, value)) : hideContacts }
         : {}),
       tools: narrowed ? personaTools.filter((tool) => narrowed.includes(tool)) : personaTools,
