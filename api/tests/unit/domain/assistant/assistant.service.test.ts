@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Logger } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type { AssistantStreamEvent, ConsoleIdentity } from '@octap/contracts';
 import {
@@ -403,6 +403,8 @@ describe('AssistantService (OCT-308)', () => {
       { userId: 'user-1', organizationId: ORG, clientId: 'octap-dashboard-assistant' },
       'conf-1',
     );
+    // An id Core holds nothing for is not a lost card.
+    expect(events.some((event) => event.type === 'text' && event.text.includes(UNSHOWN_NOTE))).toBe(false);
   });
 
   it('reads an invitation to press Confirm, not a mention of one already pressed (OCT-422)', () => {
