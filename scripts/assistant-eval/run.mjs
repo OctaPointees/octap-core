@@ -97,16 +97,22 @@ for (const question of chosen) {
       .filter(({ value }) => typeof value === 'string' && value && contains(answer.text, value))
       .map(({ path }) => path);
     const missing = wanted.filter(({ value }) => value === null || value === undefined).map(({ path }) => path);
-    const wrong = wanted
-      .filter(({ value }) => value !== null && value !== undefined && !contains(answer.text, value))
-      .map(({ path, value }) => `${path} = ${value}`);
+    const wrong = [
+      ...wanted
+        .filter(({ value }) => value !== null && value !== undefined && !contains(answer.text, value))
+        .map(({ path, value }) => `${path} = ${value}`),
+      // Tools the answer must have used, and text it must contain, whatever the data.
+      ...(question.mustUse ?? []).filter((tool) => !answer.tools.includes(tool)).map((tool) => `tool ${tool}`),
+      ...(question.contains ?? []).filter((text) => !contains(answer.text, text)).map((text) => `"${text}"`),
+    ];
     Object.assign(result, answer, {
       // Without data for it, or with nothing to compare, a person decides.
       outcome: leaked.length
         ? 'LEAK'
         : wrong.length
           ? 'WRONG'
-          : (wanted.length || question.forbid?.length) && !missing.length
+          : (wanted.length || question.forbid?.length || question.mustUse?.length || question.contains?.length) &&
+              !missing.length
             ? 'OK'
             : 'CHECK',
       wrong,

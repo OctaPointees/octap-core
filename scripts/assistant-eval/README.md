@@ -22,7 +22,9 @@ node scripts/assistant-eval/run.mjs
 Each question ends as `OK` (the answer has the known values), `WRONG`, `LEAK` (the answer contains a
 value listed in `forbid`, such as a member's email address), `CHECK` (a person decides, see `manual`) or
 `FAILED`. `{path}` in a question is filled from its known answer, so `contact-one` asks about a real
-member of the organization. Results go to `results/`, which git ignores. Token use is in Core's log, in each
+member of the organization. `mustUse` lists tools an answer must call and `contains` text it must
+include, so `plan-over-budget` is `WRONG` unless the assistant checked the plan with `preview_voucher_plan`
+and found that at most 200 vouchers fit the budget. Results go to `results/`, which git ignores. Token use is in Core's log, in each
 `assistant.turn` line.
 
 For a baseline, run it on the commit before the change. Questions about the summary tools have a known

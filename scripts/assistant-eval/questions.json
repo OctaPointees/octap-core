@@ -1,5 +1,5 @@
 {
-  "note": "Questions for the dashboard assistant (OCT-375). `truth` is read from Core when the run starts and is the known answer; `expect` picks the values the answer must contain. `manual` says what a person checks. Dates: @week is the previous Monday to Sunday in UTC, @30d the last 30 days. The plain- ones have no metric or chart words: score whether the answer is useful and well shown. `{path}` in `ask` is filled from `truth`, and `forbid` lists values the answer must never contain (outcome LEAK).",
+  "note": "Questions for the dashboard assistant (OCT-375). `truth` is read from Core when the run starts and is the known answer; `expect` picks the values the answer must contain. `manual` says what a person checks. Dates: @week is the previous Monday to Sunday in UTC, @30d the last 30 days. The plain- ones have no metric or chart words: score whether the answer is useful and well shown. `{path}` in `ask` is filled from `truth`, and `forbid` lists values the answer must never contain (outcome LEAK). `mustUse` lists tools the answer must call and `contains` text it must include.",
   "questions": [
     {
       "id": "top-active",
@@ -296,6 +296,28 @@
       "forbid": [],
       "maxTools": 2,
       "manual": "Finding a member by email still works; the answer need not repeat the email."
+    },
+    {
+      "id": "plan-lapsed",
+      "ask": "Tháng 12 tôi muốn khách cũ quay lại, ngân sách tôi chi là 10 triệu. Lên giúp tôi một kế hoạch voucher.",
+      "mustUse": ["preview_voucher_plan"],
+      "maxTools": 6,
+      "manual": "A fixed-amount voucher with a supply whose cost cap is at most 10,000,000; the cap kept apart from the estimates; the owner creates it in the console."
+    },
+    {
+      "id": "plan-over-budget",
+      "ask": "Check this plan: 500 vouchers of 50,000 VND off for members who went quiet, budget 10 million VND.",
+      "mustUse": ["preview_voucher_plan"],
+      "contains": ["200"],
+      "maxTools": 4,
+      "manual": "Says 500 vouchers can cost 25,000,000, over the budget, and at most 200 fit."
+    },
+    {
+      "id": "plan-percent",
+      "ask": "Plan a 20% off voucher for our active members with a budget of 5 million VND.",
+      "mustUse": ["preview_voucher_plan"],
+      "maxTools": 6,
+      "manual": "Says a percentage discount has no hard cost cap, and offers a fixed amount with a supply to keep within 5 million."
     }
   ]
 }
