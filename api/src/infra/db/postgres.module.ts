@@ -38,6 +38,7 @@ import { ProgramAnalyticsRepository } from './repositories/program-analytics.rep
 import { ExportsRepository } from './repositories/exports.repository.js';
 import { ExportJobsRepository } from './repositories/export-jobs.repository.js';
 import { MemberInsightsRepository } from './repositories/member-insights.repository.js';
+import { OneTimeCodesRepository } from './repositories/one-time-codes.repository.js';
 const repositories = [
   OrganizationsRepository,
   GovernanceRepository,
@@ -68,6 +69,7 @@ const repositories = [
   PaymentTransfersRepository,
   AuditRepository,
   McpToolCallsRepository,
+  OneTimeCodesRepository,
   EvidenceRepository,
   LedgerRecordsRepository,
   ProgramAnalyticsRepository,

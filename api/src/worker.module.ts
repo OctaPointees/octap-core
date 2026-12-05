@@ -19,6 +19,7 @@ import { BudgetTopUpProcessor } from './domain/organizations/budget-top-up.proce
 import { EarnRateChangeProcessor } from './domain/organizations/earn-rate-change.processor.js';
 import { EventRetentionWorker } from './domain/events/event-retention.worker.js';
 import { RequestLogRetentionWorker } from './domain/developer/request-log-retention.worker.js';
+import { OneTimeCodeRetentionWorker } from './domain/otp/one-time-code-retention.worker.js';
 import { McpToolCallRetentionWorker } from './domain/mcp-auth/mcp-tool-call-retention.worker.js';
 import { EvidenceSealWorker } from './domain/audit/evidence-seal.worker.js';
 import { VoucherExpiryWorker } from './domain/rewards/voucher-expiry.worker.js';
@@ -62,6 +63,7 @@ const EVERYTHING_ELSE: Provider[] = [
   CheckpointIndexerWorker,
   CheckpointIndexerProcessor,
   RequestLogRetentionWorker,
+  OneTimeCodeRetentionWorker,
   McpToolCallRetentionWorker,
   EvidenceSealWorker,
   VoucherExpiryWorker,

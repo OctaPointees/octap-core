@@ -3,6 +3,9 @@ import type {
   ChangeOrganizationSlugInput,
   OrganizationSlugCheckQuery,
   AnnouncementListQuery,
+  SendTestCodeRequest,
+  TestMessageQuery,
+  VerifyTestCodeRequest,
   CreateAnnouncementInput,
   PlatformOrganizationAnalyticsQuery,
   PlatformRequestLogFilters,
@@ -110,3 +113,6 @@ export type OrganizationSlugCheckQueryDto = Wire<OrganizationSlugCheckQuery>;
 export type ChangeOrganizationSlugBodyDto = Wire<ChangeOrganizationSlugInput>;
 export type CreateAnnouncementBodyDto = Wire<CreateAnnouncementInput>;
 export type AnnouncementListQueryDto = Wire<AnnouncementListQuery>;
+export type TestMessageQueryDto = Wire<TestMessageQuery>;
+export type SendTestCodeBodyDto = Wire<SendTestCodeRequest>;
+export type VerifyTestCodeBodyDto = Wire<VerifyTestCodeRequest>;
