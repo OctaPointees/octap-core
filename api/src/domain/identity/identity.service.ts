@@ -19,7 +19,7 @@ import type {
   ZkLoginProofInputs,
 } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
-import { EnrollmentRefusedError, IdentityRepository } from '#infra/db/repositories/identity.repository.js';
+import { EnrollmentRefusedError, hasOwnName, IdentityRepository } from '#infra/db/repositories/identity.repository.js';
 import { EnokiClient, EnokiTokenRejectedError } from '#infra/clients/enoki/enoki.client.js';
 import { GoogleIdentityClient, type VerifiedGoogleCustomer } from '#infra/clients/google/google-identity.client.js';
 import { OneTimeCodesService, oneTimeCodeDelivery } from '#domain/otp/one-time-codes.service.js';
@@ -76,6 +76,18 @@ interface PendingPhone {
   /** The number the last code went to, and when the customer agreed to share it. */
   phoneNumber?: string;
   consentAt?: string;
+  /** The name the customer typed with it, saved once the number is verified. */
+  displayName?: string;
+}
+
+/** A name the customer typed: trimmed, inner spaces collapsed, 1 to 80 characters, no control characters. */
+function customerName(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+  // eslint-disable-next-line no-control-regex
+  if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name))
+    throw new BadRequestException('Enter your name, up to 80 characters.');
+  return name;
 }
 
 /** What the hosted sign-in page shows and carries. */
@@ -223,7 +235,7 @@ export class IdentityService {
         estimatedExpiration: pending.estimatedExpiration,
       };
       await this.savePhoneStep(requestId as string, waiting, ttl);
-      return { phoneRequired: true };
+      return { phoneRequired: true, displayName: endUser.displayName ?? null };
     }
 
     // Joining this business with a number verified for another one: asked once, here (OCT-424).
@@ -264,15 +276,20 @@ export class IdentityService {
    */
   async sendSignInPhoneCode(
     requestId: unknown,
-    body: { phoneNumber?: unknown; consent?: unknown },
+    body: { phoneNumber?: unknown; consent?: unknown; displayName?: unknown },
     ip?: string,
   ): Promise<SentPhoneCode> {
     const { pending, ttl } = await this.phoneStep(requestId, 'VERIFY');
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
+    const displayName = customerName(body.displayName);
     requireConsent(body.consent);
     const now = new Date();
     const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: pending.endUserId, ip }, now);
-    await this.savePhoneStep(requestId as string, { ...pending, phoneNumber, consentAt: now.toISOString() }, ttl);
+    await this.savePhoneStep(
+      requestId as string,
+      { ...pending, phoneNumber, consentAt: now.toISOString(), displayName },
+      ttl,
+    );
     return {
       phoneNumber,
       expiresAt: issued.expiresAt.toISOString(),
@@ -299,8 +316,11 @@ export class IdentityService {
     // Once only, even if two tabs got here.
     if (!(await this.redis.getdel(this.phoneKey(requestId as string)))) throw signInExpired();
 
-    const endUser = await this.repo.findEndUserById(pending.endUserId);
+    let endUser = await this.repo.findEndUserById(pending.endUserId);
     if (!endUser) throw signInExpired();
+    // A name other than Google's is the customer's own from now on (`findOrCreateEndUser` keeps it).
+    if (pending.displayName && pending.displayName !== endUser.displayName)
+      endUser = (await this.repo.setCustomerName(endUser.id, pending.displayName)) ?? endUser;
     // The customer agreed to share the number with this business when they asked for the code.
     const memberId = await this.enroll(pending.organizationId, endUser, new Date(pending.consentAt));
     return this.signedIn(pending, memberId);
@@ -432,7 +452,8 @@ export class IdentityService {
 
   /**
    * Enoki validates the token and derives the address; this binds it to a global end user, and keeps
-   * Google's email, name and picture on them when they changed (OCT-280).
+   * Google's email, name and picture on them when they changed (OCT-280). A name the customer chose
+   * themselves stays: Google's name no longer replaces it.
    */
   private async findOrCreateEndUser(idToken: string, google: VerifiedGoogleCustomer) {
     const { address: suiAddress } = await this.refusingBadTokens(() => this.enoki.resolveZkLoginAddress(idToken));
@@ -440,7 +461,12 @@ export class IdentityService {
       (await this.repo.findEndUserBySuiAddress(suiAddress)) ??
       (await this.repo.createEndUser({ suiAddress })) ??
       (await this.repo.findEndUserBySuiAddress(suiAddress))!;
-    const profile = { email: google.email, displayName: google.fullName, avatarUrl: google.avatarUrl };
+    const ownName = hasOwnName(endUser.metadata);
+    const profile = {
+      email: google.email,
+      displayName: ownName ? endUser.displayName : google.fullName,
+      avatarUrl: google.avatarUrl,
+    };
     const emailChanged = profile.email !== null && profile.email !== endUser.email;
     const otherChanged =
       (profile.displayName !== null && profile.displayName !== endUser.displayName) ||

@@ -24,6 +24,7 @@ import {
   membershipSettings,
 } from '../schema/membership.schema.js';
 import { recordAudit } from './audit.repository.js';
+import { recordEvent } from './events.repository.js';
 import { licenseInForce } from './license-enforcement.js';
 import {
   addYears,
@@ -177,18 +178,67 @@ const readLevels = (tx: DrizzleDb, organizationId: string): Promise<Level[]> =>
     .where(eq(membershipLevels.organizationId, organizationId))
     .orderBy(asc(membershipLevels.position), asc(membershipLevels.id));
 
+type LevelOf = Pick<Level, 'id' | 'name' | 'multiplierBps' | 'position'>;
+
+const levelRef = (level: LevelOf | undefined) =>
+  level ? { id: level.id, name: level.name, multiplierBps: level.multiplierBps } : null;
+
+/**
+ * `membership.level.changed` for one customer whose level is now `to`, when it differs from `from`.
+ * The caller writes its own audit row, or none for the level worker.
+ */
+async function recordLevelChanged(
+  tx: DrizzleDb,
+  params: {
+    organizationId: string;
+    memberId: string;
+    from: LevelOf | undefined;
+    to: LevelOf | undefined;
+    cause: MembershipChangeCause;
+    reversedTransactionId?: string | null;
+  },
+) {
+  if (params.from?.id === params.to?.id) return;
+  await recordEvent(
+    tx,
+    {
+      organizationId: params.organizationId,
+      type: 'membership.level.changed',
+      payload: {
+        organizationEndUserId: params.memberId,
+        from: levelRef(params.from),
+        to: levelRef(params.to),
+        direction: (params.to?.position ?? -1) > (params.from?.position ?? -1) ? 'UP' : 'DOWN',
+        cause: params.cause,
+        reversedTransactionId: params.reversedTransactionId ?? null,
+      },
+    },
+    { audit: 'own' },
+  );
+}
+
+/** One line of a customer's level history, and `membership.level.changed` when the level itself changed. */
 async function recordChange(
   tx: DrizzleDb,
   params: {
     row: Pick<CustomerLevel, 'organizationId' | 'memberId'>;
-    from: Pick<Level, 'id' | 'name'> | undefined;
-    to: Pick<Level, 'id' | 'name'> | undefined;
+    from: LevelOf | undefined;
+    to: LevelOf | undefined;
     cause: MembershipChangeCause;
     actor: AuditActor;
     reason?: string | null;
     rule?: Record<string, unknown> | null;
+    reversedTransactionId?: string | null;
   },
 ) {
+  await recordLevelChanged(tx, {
+    organizationId: params.row.organizationId,
+    memberId: params.row.memberId,
+    from: params.from,
+    to: params.to,
+    cause: params.cause,
+    reversedTransactionId: params.reversedTransactionId,
+  });
   await tx.insert(changes).values({
     organizationId: params.row.organizationId,
     memberId: params.row.memberId,
@@ -303,6 +353,21 @@ export class MembershipRepository {
         });
       }
 
+      await recordEvent(
+        tx,
+        {
+          organizationId,
+          type: 'membership.settings.changed',
+          payload: {
+            mode: values.mode,
+            rule: values.rule,
+            downgrade: values.downgrade,
+            levels: saved.map(({ id, name, target, multiplierBps }) => ({ id, name, target, multiplierBps })),
+            removedLevelIds: values.removed.map((r) => r.levelId),
+          },
+        },
+        { audit: 'own' },
+      );
       await recordAudit(tx, {
         organizationId,
         action: 'membership.settings_updated',
@@ -369,6 +434,19 @@ export class MembershipRepository {
         })
         .where(holders);
       const actor = currentActor();
+      // As the customer sees it after this save: a kept level may be renamed or re-rated by the same change.
+      const saved = to && values.levels.find((l) => l.id === to.id)!;
+      const toAfter = to && saved ? { ...to, name: saved.name, multiplierBps: saved.multiplierBps } : undefined;
+      // While the levels are off, customers' levels are hidden: there is nothing to announce.
+      if (values.mode !== 'OFF')
+        for (const row of rows)
+          await recordLevelChanged(tx, {
+            organizationId,
+            memberId: row.memberId,
+            from: level,
+            to: toAfter,
+            cause: 'LEVEL_REMOVED',
+          });
       for (let i = 0; i < rows.length; i += PAGE)
         await tx.insert(changes).values(
           rows.slice(i, i + PAGE).map((row) => ({
@@ -880,6 +958,7 @@ export class MembershipRepository {
           to,
           cause: index > currentIndex ? 'MOVED_UP' : 'MOVED_DOWN',
           actor: SYSTEM_ACTOR,
+          reversedTransactionId: byRefund ? reversal : null,
           rule: {
             rule,
             total: byRefund ? reversalTotal : total,

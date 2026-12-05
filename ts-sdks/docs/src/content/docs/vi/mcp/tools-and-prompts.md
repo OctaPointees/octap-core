@@ -138,6 +138,8 @@ Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** t
 | `update_organization_display` | Tên hiển thị hoặc logo (thông tin pháp lý đi qua System Admin) | ✅ | — |
 | `enable_webhook_endpoint`, `disable_webhook_endpoint` | Bật/tắt gửi sự kiện tới endpoint; không bao giờ đăng ký hay xoay secret | ✅ | — |
 | `replay_webhook_delivery` | Gửi lại một lần giao thất bại | ✅ | ✅ |
+| `set_webhook_endpoint_events` | Chọn endpoint nhận những loại sự kiện nào, hoặc mọi loại | ✅ | — |
+| `replay_webhook_deliveries` | Gửi lại mọi lần giao thất bại của một endpoint kể từ một thời điểm | ✅ | ✅ |
 | `send_test_webhook` | Gửi sự kiện `webhook.test` kèm lời nhắn tới một endpoint, chỉ thử một lần | ✅ | ✅ |
 | `confirm_change` | Thực hiện thay đổi đã chuẩn bị | ✅ | ✅ |
 

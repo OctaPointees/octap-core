@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { UnauthorizedException } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { verifyWebhookSignature } from '@octap/sdk';
 import { WebhookDeliveryProcessor } from '#domain/webhooks/webhook-delivery.processor.js';
 import { WebhooksRepository } from '#infra/db/repositories/webhooks.repository.js';
@@ -229,5 +230,122 @@ describe('webhooks over HTTP, delivered to a real receiver', () => {
       await ctx.http().post(`/v1/webhooks/deliveries/${endpoint.id}/replay`).set(key).expect(404);
     }
     expect((await ctx.http().get('/v1/webhooks/endpoints').set(legacy).expect(200)).body).toHaveLength(1);
+  });
+
+  it('sends only chosen events, signs with a timestamp, keeps attempts, and replays failures in bulk (OCT-429)', async () => {
+    const endpoint = (
+      await ctx
+        .http()
+        .post(hooks('/endpoints'))
+        .set(owner)
+        .send({ url: receiver.url, eventTypes: ['credits.earned'] })
+        .expect(201)
+    ).body;
+    expect(endpoint).toMatchObject({ eventTypes: ['credits.earned'], disabledReason: null, failingSince: null });
+    for (const eventTypes of [[], ['no.such.event'], 'credits.earned'])
+      await ctx
+        .http()
+        .patch(hooks(`/endpoints/${endpoint.id}`))
+        .set(owner)
+        .send({ eventTypes })
+        .expect(400);
+    await ctx
+      .http()
+      .patch(hooks(`/endpoints/${endpoint.id}`))
+      .set(owner)
+      .send({ url: 'https://x' })
+      .expect(400);
+
+    receiver.status = 503;
+    await ctx
+      .http()
+      .post('/v1/credits/earn')
+      .set(auth)
+      .send({ organizationEndUserId: memberId, purchaseAmount: 100, idempotencyKey: 'r-1' })
+      .expect(201);
+    await deliverDue();
+    // Only credits.earned is queued for it, whatever else the earn records.
+    const deliveries = (await ctx.http().get(hooks('/deliveries')).set(owner).expect(200)).body;
+    expect(deliveries.map((d: { eventType: string }) => d.eventType)).toEqual(['credits.earned']);
+    const [{ headers, body }] = receiver.received;
+    expect(verifyWebhookSignature(body, headers['x-octap-webhook-signature'] as string, endpoint.secret)).toBe(true);
+    expect(JSON.parse(body)).toMatchObject({
+      organizationId: orgId,
+      apiVersion: '2026-12-06',
+      sequence: expect.any(Number),
+      occurredAt: expect.any(String),
+    });
+
+    const attempts = (
+      await ctx
+        .http()
+        .get(hooks(`/deliveries/${deliveries[0].id}/attempts`))
+        .set(owner)
+        .expect(200)
+    ).body;
+    expect(attempts).toMatchObject([{ attemptNumber: 1, responseStatus: 503, error: 'HTTP 503' }]);
+    await ctx
+      .http()
+      .get(hooks(`/deliveries/${crypto.randomUUID()}/attempts`))
+      .set(owner)
+      .expect(404);
+
+    // Dead-lettered, then sent again in bulk once the receiver is back.
+    await ctx.app.get(WebhooksRepository).markDeadLetter(deliveries[0].id, 503, 'HTTP 503');
+    const replay = (since: string) =>
+      ctx
+        .http()
+        .post(hooks(`/endpoints/${endpoint.id}/replay`))
+        .set(owner)
+        .send({ since });
+    await replay('yesterday').expect(400);
+    expect((await replay('2026-01-01T00:00:00Z').expect(201)).body).toEqual({ replayed: 1, more: false });
+    receiver.status = 200;
+    await deliverDue();
+    expect(receiver.received.at(-1)?.headers['x-octap-event-id']).toBe(headers['x-octap-event-id']);
+
+    // A disabled endpoint can't be replayed to.
+    await ctx
+      .http()
+      .post(hooks(`/endpoints/${endpoint.id}/disable`))
+      .set(owner)
+      .expect(201);
+    await replay('2026-01-01T00:00:00Z').expect(409);
+  });
+
+  it('lists the organization’s webhook events in order with a read key, page by page, its own only (OCT-429)', async () => {
+    for (const key of ['r-1', 'r-2', 'r-3'])
+      await ctx
+        .http()
+        .post('/v1/credits/earn')
+        .set(auth)
+        .send({ organizationEndUserId: memberId, purchaseAmount: 100, idempotencyKey: key })
+        .expect(201);
+    // An event shows a minute after it is recorded, so one committing late isn't paged past.
+    expect((await ctx.http().get('/v1/events').set(auth).expect(200)).body.items).toEqual([]);
+    await ctx.db
+      .update(schema.organizationEvents)
+      .set({ createdAt: new Date(Date.now() - 61_000) })
+      .where(eq(schema.organizationEvents.organizationId, orgId));
+    const all = (await ctx.http().get('/v1/events').set(auth).expect(200)).body;
+    const earned = all.items.filter((e: { type: string }) => e.type === 'credits.earned');
+    expect(earned).toHaveLength(3);
+    const sequences = all.items.map((e: { sequence: number }) => e.sequence);
+    expect(sequences).toEqual([...sequences].sort((a, b) => a - b));
+    expect(all.nextAfter).toBeNull();
+
+    const first = (await ctx.http().get('/v1/events?limit=1').set(auth).expect(200)).body;
+    expect(first.items).toHaveLength(1);
+    expect(first.nextAfter).toBe(first.items[0].sequence);
+    const rest = (await ctx.http().get(`/v1/events?after=${first.nextAfter}`).set(auth).expect(200)).body;
+    expect(rest.items.map((e: { id: string }) => e.id)).toEqual(all.items.slice(1).map((e: { id: string }) => e.id));
+
+    for (const query of ['limit=0', 'limit=501', 'after=-1', 'after=x'])
+      await ctx.http().get(`/v1/events?${query}`).set(auth).expect(400);
+    await ctx.http().get('/v1/events').expect(401);
+
+    const otherOrg = (await seedOrganization(ctx.db)).id;
+    const otherAuth = { authorization: `Bearer ${(await seedCredential(ctx.db, otherOrg)).rawKey}` };
+    expect((await ctx.http().get('/v1/events').set(otherAuth).expect(200)).body.items).toEqual([]);
   });
 });

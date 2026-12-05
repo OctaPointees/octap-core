@@ -94,9 +94,16 @@ export function auditTargetOfEvent(
   const id = (key: string) => (typeof payload[key] === 'string' ? (payload[key] as string) : null);
   if (type === 'credits.reversed') return { type: 'loyalty_transaction', id: id('reversalTransactionId') };
   if (type.startsWith('credits.')) return { type: 'loyalty_transaction', id: id('transactionId') };
-  if (type === 'voucher.granted' || type === 'voucher.redeemed' || type === 'voucher.member_expired')
+  if (
+    type === 'voucher.granted' ||
+    type === 'voucher.redeemed' ||
+    type === 'voucher.member_expired' ||
+    type === 'voucher.member_expiring'
+  )
     return { type: 'voucher_ownership', id: id('voucherOwnershipId') };
   if (type.startsWith('voucher.')) return { type: 'voucher', id: id('voucherId') };
+  if (type === 'member.created' || type === 'membership.level.changed')
+    return { type: 'member', id: id('organizationEndUserId') };
   if (type.startsWith('webhook.')) return { type: 'webhook_endpoint', id: id('endpointId') };
   if (type.startsWith('program.') || type.startsWith('budget.top'))
     return { type: 'change_request', id: id('changeRequestId') };

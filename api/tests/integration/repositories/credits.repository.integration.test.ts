@@ -12,6 +12,7 @@ import { WebhooksRepository } from '#infra/db/repositories/webhooks.repository.j
 import {
   connectTestDb,
   deliveriesWithEvents,
+  eventsOfType,
   getLoyaltyTransaction,
   getOwnership,
   insertLoyaltyTransaction,
@@ -598,6 +599,15 @@ describe('POS redemption', () => {
         await repo.releaseAbandonedPosHoldsForMember({ organizationId: orgId, organizationEndUserId: memberId }),
       ).toBe(80);
       expect((await getOwnership(db, memberId)).pendingRedemption).toBe(0);
+      // The customer never signed it (OCT-429).
+      expect((await eventsOfType(db, 'credits.redemption.failed')).map((e) => e.payload)).toEqual([
+        {
+          transactionId: expect.any(String),
+          organizationEndUserId: memberId,
+          pointsAmount: 80,
+          failureCode: 'NOT_SIGNED',
+        },
+      ]);
     });
 
     it('a retry racing a release ends consistent: a hold reported PENDING is never one that was released', async () => {
@@ -696,6 +706,10 @@ describe('POS redemption', () => {
 
     expect((await getLoyaltyTransaction(db, transaction.id)).status).toBe('FAILED');
     expect(await getOwnership(db, memberId)).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0 });
+    // Once, with the chain's refusal (OCT-429).
+    expect((await eventsOfType(db, 'credits.redemption.failed')).map((e) => e.payload)).toEqual([
+      { transactionId: transaction.id, organizationEndUserId: memberId, pointsAmount: 30, failureCode: 'REJECTED' },
+    ]);
   });
 });
 

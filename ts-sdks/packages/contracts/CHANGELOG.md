@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- New webhook events (OCT-429): `member.created`, `membership.level.changed`,
+  `membership.settings.changed`, `credits.redemption.failed` and `voucher.member_expiring`, with
+  `MemberCreatedEventData`, `MembershipLevelChangedEventData`, `MembershipLevelRef`,
+  `MembershipSettingsChangedEventData`, `CreditsRedemptionFailedEventData`, `RedemptionFailureCode`,
+  `VoucherMemberExpiringEventData` and `VOUCHER_EXPIRING_NOTICE_DAYS`. `WEBHOOK_EVENT_TYPES` lists every
+  type a receiver can get. A consumer that switches on `type` should ignore types it doesn't know.
+- A delivered event gains `apiVersion` (`WEBHOOK_API_VERSION`), `sequence` and `occurredAt`.
+- Timestamped signatures: `WEBHOOK_SIGNATURE_HEADER` (`x-octap-webhook-signature`,
+  `t=<unix seconds>,v1=<hex>[,v1=<hex>]`) and `WEBHOOK_SIGNATURE_TOLERANCE_SECONDS`.
+  `WEBHOOK_LEGACY_SIGNATURE_HEADER` (`x-octap-signature`) is still sent for one release.
+- Endpoint controls: `UpdateWebhookEndpointRequest` (event types and description), `eventTypes`,
+  `disabledReason`, `failingSince` and `previousSecretExpiresAt` on an endpoint,
+  `WEBHOOK_SECRET_GRACE_HOURS` and `WEBHOOK_AUTO_DISABLE_AFTER_HOURS`.
+- Bulk replay and attempts: `ReplayWebhookDeliveriesRequest`, `ReplayWebhookDeliveriesResult`,
+  `WEBHOOK_BULK_REPLAY_LIMIT`, `WebhookDeliveryAttemptDto` and `WEBHOOK_ATTEMPT_BODY_LIMIT`.
+- `GET /v1/events`: `OrganizationWebhookEventDto` and `OrganizationWebhookEventPage` (`isSandbox: true`
+  and always empty for a sandbox key).
+- The internal `webhook.endpoint.auto_disabled` organization event (a console notification, never
+  delivered) and `WebhookEndpointAutoDisabledEventData`.
+
 ## 0.3.5
 
 Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.

@@ -74,6 +74,7 @@ signature, which only your page can make.
 | `GET .../members/:id/vouchers/:ownershipId/ledger` | `getVoucherOwnershipLedger` |
 | `GET /v1/webhooks/endpoints` | `listWebhookEndpoints` |
 | `GET /v1/webhooks/deliveries` | `listWebhookDeliveries` |
+| `GET /v1/events` | `listEvents` |
 
 - **Finalize routes.** `finalizeVoucherClaim` is an alias for the POS finalize route. The customer's
   signature authorizes every finalize, so the merchant key isn't what permits it.
@@ -132,21 +133,24 @@ const accepted = await client.earnPoints({
 
 ## Webhooks
 
-Read the raw body, not parsed JSON, and pass it with the `x-octap-signature` header and your
+Read the raw body, not parsed JSON, and pass it with the `x-octap-webhook-signature` header and your
 endpoint's secret. `constructWebhookEvent` checks the signature and returns a `WebhookEvent` typed on
-`type`. It throws `OctaSdkError` when the signature is missing or doesn't match. `verifyWebhookSignature` only checks it.
+`type`. It throws `OctaSdkError` when the signature is missing, doesn't match, or is more than 5 minutes
+old (`{ toleranceSeconds }` changes that). `verifyWebhookSignature` only checks it. The older
+`x-octap-signature` header, with no timestamp, still verifies until a coming release removes it.
 
 ```ts
 import { constructWebhookEvent } from '@octap/sdk';
 
 app.post('/webhooks/octap', express.raw({ type: 'application/json' }), (req, res) => {
-  const event = constructWebhookEvent(req.body.toString('utf8'), req.header('x-octap-signature'), secret);
+  const event = constructWebhookEvent(req.body.toString('utf8'), req.header('x-octap-webhook-signature'), secret);
   if (event.type === 'voucher.redeemed') deliverBenefit(event.data);
   res.sendStatus(200);
 });
 ```
 
-Deduplicate on `event.id`: retries and replays keep the same id.
+Deduplicate on `event.id`: retries and replays keep the same id. To catch up after downtime, read
+`listEvents({ after })` from the last `sequence` you handled, following `nextAfter` until it is `null`.
 
 ## Errors, cancellation and retries
 

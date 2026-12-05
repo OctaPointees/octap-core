@@ -6,6 +6,7 @@ import {
   HttpStatus,
   NotFoundException,
 } from '@nestjs/common';
+import { WEBHOOK_EVENT_TYPES, type WebhookEventType } from '@octap/contracts';
 import { recordTestEvent } from '#infra/db/repositories/events.repository.js';
 import { withTenant } from '#infra/db/rls.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
@@ -37,12 +38,21 @@ export class TestEventThrottledException extends HttpException {
 export class WebhookEndpointsService {
   constructor(private readonly repo: WebhooksRepository) {}
 
-  async register(organizationId: string, url: string, description?: string, tx?: DrizzleDb) {
+  async register(
+    organizationId: string,
+    url: string,
+    description?: string,
+    tx?: DrizzleDb,
+    eventTypes?: WebhookEventType[] | null,
+  ) {
     if (!url || !/^https?:\/\//i.test(url)) {
       throw new BadRequestException('A valid http(s) URL is required');
     }
     const secret = generateWebhookSecret();
-    const endpoint = await this.repo.createEndpoint({ organizationId, url, secret, description }, tx);
+    const endpoint = await this.repo.createEndpoint(
+      { organizationId, url, secret, description, eventTypes: checkEventTypes(eventTypes) ?? null },
+      tx,
+    );
     // The secret is only ever returned here, on registration, and on rotation.
     return { ...withoutSecret(endpoint), secret };
   }
@@ -50,6 +60,28 @@ export class WebhookEndpointsService {
   async list(organizationId: string, tx?: DrizzleDb) {
     const endpoints = await this.repo.listEndpoints(organizationId, tx);
     return endpoints.map(withoutSecret);
+  }
+
+  /** Which events it receives (`null`: every type) and its description; a field left out stays (OCT-429). */
+  async update(
+    organizationId: string,
+    endpointId: string,
+    changes: { eventTypes?: unknown; description?: unknown },
+    tx?: DrizzleDb,
+  ) {
+    if (changes.description !== undefined && changes.description !== null && typeof changes.description !== 'string')
+      throw new BadRequestException('description must be a string or null');
+    const updated = await this.repo.updateEndpoint(
+      organizationId,
+      endpointId,
+      {
+        ...(changes.eventTypes !== undefined ? { eventTypes: checkEventTypes(changes.eventTypes) } : {}),
+        ...(changes.description !== undefined ? { description: changes.description as string | null } : {}),
+      },
+      tx,
+    );
+    if (!updated) throw new NotFoundException(`Webhook endpoint ${endpointId} was not found for this organization`);
+    return withoutSecret(updated);
   }
 
   async disable(organizationId: string, endpointId: string, tx?: DrizzleDb) {
@@ -111,7 +143,26 @@ function withoutSecret(e: EndpointRow) {
     url: e.url,
     description: e.description,
     status: e.status,
+    eventTypes: e.eventTypes,
+    disabledReason: e.disabledReason as 'FAILING' | null,
+    failingSince: e.failingSince,
+    previousSecretExpiresAt:
+      e.previousSecretExpiresAt && e.previousSecretExpiresAt > new Date() ? e.previousSecretExpiresAt : null,
     createdAt: e.createdAt,
     updatedAt: e.updatedAt,
   };
+}
+
+/**
+ * A subscription as stored: `null` for every type, or the named types once each, in the order of
+ * `WEBHOOK_EVENT_TYPES`. Undefined stays undefined. An empty list would receive nothing: refused.
+ */
+export function checkEventTypes(value: unknown): WebhookEventType[] | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (!Array.isArray(value) || value.length === 0)
+    throw new BadRequestException('eventTypes must be a non-empty list of event types, or null for every type');
+  const known = new Set<string>(WEBHOOK_EVENT_TYPES);
+  const unknown = value.filter((type) => typeof type !== 'string' || !known.has(type));
+  if (unknown.length > 0) throw new BadRequestException(`Unknown event types: ${unknown.map(String).join(', ')}`);
+  return WEBHOOK_EVENT_TYPES.filter((type) => value.includes(type));
 }

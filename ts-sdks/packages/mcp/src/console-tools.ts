@@ -143,6 +143,9 @@ export interface WebhookEndpointView {
   url: string;
   description?: string | null;
   status?: string | null;
+  eventTypes?: string[] | null;
+  disabledReason?: string | null;
+  failingSince?: string | null;
   createdAt?: string | null;
 }
 
@@ -1326,6 +1329,13 @@ export function registerConsoleTools<Name extends string>(
               url: z.string().describe('Without its query string, which may carry a token'),
               description: nullableString,
               status: nullableString.describe('ACTIVE or DISABLED'),
+              eventTypes: z.array(z.string()).nullable().describe('The event types it receives; null for every type'),
+              disabledReason: nullableString.describe(
+                'FAILING when OctaP turned it off because its deliveries kept failing',
+              ),
+              failingSince: nullableString.describe(
+                'Since when its deliveries have been failing; null while they succeed',
+              ),
               createdAt: nullableString,
             }),
           ),
@@ -1336,6 +1346,9 @@ export function registerConsoleTools<Name extends string>(
             url: withoutQuery(endpoint.url),
             description: orNull(endpoint.description),
             status: orNull(endpoint.status),
+            eventTypes: endpoint.eventTypes ?? null,
+            disabledReason: orNull(endpoint.disabledReason),
+            failingSince: orNull(endpoint.failingSince),
             createdAt: orNull(endpoint.createdAt),
           })),
         }),

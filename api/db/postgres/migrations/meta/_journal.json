@@ -470,6 +470,27 @@
       "when": 1796491654111,
       "tag": "0066_organization_phone_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796503224511,
+      "tag": "0067_voucher_expiring_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796503893416,
+      "tag": "0068_webhook_delivery_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796506827710,
+      "tag": "0069_webhook_endpoint_last_failure",
+      "breakpoints": true
     }
   ]
 }

@@ -327,7 +327,7 @@ describe('the phone step of a new customer (OCT-280)', () => {
   it('finishes sign-in only once the number is verified, and joins the business then', async () => {
     const requestId = await start();
     const first = await complete(requestId).expect(200);
-    expect(first.body).toEqual({ phoneRequired: true });
+    expect(first.body).toEqual({ phoneRequired: true, displayName: 'Sam Shopper' });
     expect(await memberships()).toEqual([]);
     // Google's profile is kept on the customer already.
     expect(await customer()).toMatchObject({
@@ -452,6 +452,58 @@ describe('the phone step of a new customer (OCT-280)', () => {
     googleName = 'Samantha Shopper';
     await signIn();
     expect(await customer()).toMatchObject({ displayName: 'Samantha Shopper' });
+  });
+
+  /** Signs up with the name typed in the phone step. */
+  const signUpAs = async (displayName: unknown) => {
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    await ctx
+      .http()
+      .post('/v1/identity/sign-in/phone')
+      .send({ requestId, phoneNumber: PHONE, consent: true, displayName })
+      .expect(200);
+    await verifyPhone(requestId, (await lastCode())!).expect(200);
+  };
+
+  it('saves the name typed at sign-up once the number is verified, and Google no longer replaces it', async () => {
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    await ctx
+      .http()
+      .post('/v1/identity/sign-in/phone')
+      .send({ requestId, phoneNumber: PHONE, consent: true, displayName: '  Sam   Nguyen ' })
+      .expect(200);
+    // Nothing is saved before the code.
+    expect(await customer()).toMatchObject({ displayName: 'Sam Shopper' });
+    await verifyPhone(requestId, (await lastCode())!).expect(200);
+    expect(await customer()).toMatchObject({ displayName: 'Sam Nguyen', metadata: { ownName: true } });
+
+    googleName = 'Samantha Shopper';
+    await signIn();
+    expect(await customer()).toMatchObject({ displayName: 'Sam Nguyen' });
+  });
+
+  it("keeps following Google when the customer kept Google's name", async () => {
+    await signUpAs('Sam Shopper');
+    expect((await customer()).metadata).toEqual({});
+    googleName = 'Samantha Shopper';
+    await signIn();
+    expect(await customer()).toMatchObject({ displayName: 'Samantha Shopper' });
+  });
+
+  it('refuses an empty or too long name before sending a code', async () => {
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    for (const displayName of ['   ', 'x'.repeat(81), 42, 'Sam\u0000']) {
+      const refused = await ctx
+        .http()
+        .post('/v1/identity/sign-in/phone')
+        .send({ requestId, phoneNumber: PHONE, consent: true, displayName })
+        .expect(400);
+      expect(refused.body.message).toBe('Enter your name, up to 80 characters.');
+    }
+    expect(await ctx.db.select().from(schema.testMessages)).toEqual([]);
   });
 
   it('never stores an email another customer already has', async () => {

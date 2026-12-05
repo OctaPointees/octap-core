@@ -74,6 +74,8 @@ export type WriteToolName =
   | 'enable_webhook_endpoint'
   | 'disable_webhook_endpoint'
   | 'replay_webhook_delivery'
+  | 'replay_webhook_deliveries'
+  | 'set_webhook_endpoint_events'
   | 'send_test_webhook'
   | 'confirm_change';
 
@@ -112,6 +114,8 @@ export const WRITE_TOOLS: WriteToolName[] = [
   'enable_webhook_endpoint',
   'disable_webhook_endpoint',
   'replay_webhook_delivery',
+  'replay_webhook_deliveries',
+  'set_webhook_endpoint_events',
   'send_test_webhook',
   'confirm_change',
 ];
@@ -1034,6 +1038,62 @@ export function registerWriteTools(
       };
     },
     ['consoleWebhookDeliveries'],
+  );
+
+  prepare(
+    'replay_webhook_deliveries',
+    'Send again every failed (DEAD_LETTER) delivery of one webhook endpoint since a time, with the same event ' +
+      'ids: after the receiver was down. Up to 1000 at a time; the result says if more were left. The endpoint ' +
+      'must be enabled.',
+    z
+      .object({
+        endpointId: z.string().uuid().describe('From list_webhook_endpoints'),
+        since: z.string().datetime({ offset: true }).describe('ISO 8601: deliveries created at or after it'),
+      })
+      .strict(),
+    async (args, signal) => {
+      const endpoint = (await core.consoleWebhookEndpoints!({ signal })).find((item) => item.id === args.endpointId);
+      if (!endpoint) throw new WriteInputError('No webhook endpoint with this id. Use list_webhook_endpoints.');
+      if (endpoint.status && endpoint.status !== 'ACTIVE')
+        throw new WriteInputError('Enable this endpoint first, or its deliveries fail again.');
+      return {
+        method: 'POST',
+        path: core.organizationPath(`/webhooks/endpoints/${encodeURIComponent(args.endpointId)}/replay`),
+        body: { since: args.since },
+        summary: `Send again every failed delivery to ${withoutQuery(endpoint.url)} since ${args.since}.`,
+      };
+    },
+    ['consoleWebhookEndpoints'],
+  );
+
+  prepare(
+    'set_webhook_endpoint_events',
+    'Choose which event types a webhook endpoint receives (Owner), or every type. Other events stop being ' +
+      'sent to it; they can still be read with GET /v1/events.',
+    z
+      .object({
+        endpointId: z.string().uuid().describe('From list_webhook_endpoints'),
+        eventTypes: z
+          .array(z.string().min(1).max(100))
+          .min(1)
+          .max(100)
+          .nullable()
+          .describe('Event types such as "credits.earn.confirmed"; null for every type'),
+      })
+      .strict(),
+    async (args, signal) => {
+      const endpoint = (await core.consoleWebhookEndpoints!({ signal })).find((item) => item.id === args.endpointId);
+      if (!endpoint) throw new WriteInputError('No webhook endpoint with this id. Use list_webhook_endpoints.');
+      return {
+        method: 'PATCH',
+        path: core.organizationPath(`/webhooks/endpoints/${encodeURIComponent(args.endpointId)}`),
+        body: { eventTypes: args.eventTypes },
+        summary:
+          `Send ${args.eventTypes ? `only ${args.eventTypes.join(', ')}` : 'every event type'} to the webhook ` +
+          `endpoint ${withoutQuery(endpoint.url)}.`,
+      };
+    },
+    ['consoleWebhookEndpoints'],
   );
 
   if (allowed.has('confirm_change')) {

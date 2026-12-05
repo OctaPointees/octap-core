@@ -5,6 +5,8 @@ import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 import { requestLevelCheck } from './membership.repository.js';
+import { recordEvent } from './events.repository.js';
+import { withTenant } from '../rls.js';
 
 /** Eligibility changed after the service's early check, so nothing was written. */
 export class EnrollmentRefusedError extends Error {
@@ -19,6 +21,16 @@ export interface GoogleProfile {
   email: string | null;
   displayName: string | null;
   avatarUrl: string | null;
+}
+
+/**
+ * Set in `end_users.metadata` once the customer chose their own name: Google's name stops replacing
+ * it at sign-in. Before that, the name follows Google.
+ */
+const OWN_NAME = 'ownName';
+
+export function hasOwnName(metadata: unknown): boolean {
+  return (metadata as Record<string, unknown> | null)?.[OWN_NAME] === true;
 }
 
 /** Postgres's unique violation, as postgres.js reports it, possibly wrapped by drizzle. */
@@ -91,6 +103,20 @@ export class IdentityRepository {
       }
     }
     return otherChanged ? update(rest) : undefined;
+  }
+
+  /** The name the customer chose; Google's name won't replace it from now on. */
+  async setCustomerName(endUserId: string, displayName: string) {
+    const [row] = await this.db
+      .update(endUsers)
+      .set({
+        displayName,
+        metadata: sql`coalesce(${endUsers.metadata}, '{}'::jsonb) || ${JSON.stringify({ [OWN_NAME]: true })}::jsonb`,
+        updatedAt: new Date(),
+      })
+      .where(eq(endUsers.id, endUserId))
+      .returning();
+    return row;
   }
 
   /** Whether the customer belongs to any business yet: one who does is an existing customer. */
@@ -227,8 +253,22 @@ export class IdentityRepository {
         .values(params)
         .onConflictDoNothing({ target: [organizationEndUsers.organizationId, organizationEndUsers.endUserId] })
         .returning();
-      // The lowest level may be open to a customer who has bought nothing yet (OCT-408).
-      if (created) await requestLevelCheck(tx, params.organizationId, created.id);
+      if (created) {
+        // The lowest level may be open to a customer who has bought nothing yet (OCT-408).
+        await requestLevelCheck(tx, params.organizationId, created.id);
+        await withTenant(tx, params.organizationId, (inTenant) =>
+          recordEvent(inTenant, {
+            organizationId: params.organizationId,
+            type: 'member.created',
+            payload: {
+              organizationEndUserId: created.id,
+              externalMemberId: created.externalMemberId,
+              phoneShared: created.phoneConsentAt !== null,
+              joinedAt: created.joinedAt.toISOString(),
+            },
+          }),
+        );
+      }
       return created;
     });
   }

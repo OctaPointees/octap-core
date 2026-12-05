@@ -5,6 +5,7 @@ import type {
   LicenseUsageThresholdEventData,
 } from './licensing.js';
 import type { BudgetWarningThreshold } from './loyalty.js';
+import type { MembershipChangeCause, MembershipDowngrade, MembershipMode, MembershipRule } from './membership.js';
 import type {
   RedeemedVoucher,
   VoucherActorRef,
@@ -22,6 +23,20 @@ export interface WebhookEndpointDto {
   url: string;
   description?: string | null;
   status: WebhookEndpointStatus;
+  /**
+   * The event types this endpoint receives; `null` for every type. `webhook.test` always goes through.
+   * @TJS-type ["array", "null"]
+   */
+  eventTypes: WebhookEventType[] | null;
+  /**
+   * Why it is `DISABLED`: `FAILING` when OctaP turned it off after its deliveries kept failing for
+   * `WEBHOOK_AUTO_DISABLE_AFTER_HOURS`; `null` when a person did, or while it is `ACTIVE`.
+   */
+  disabledReason: 'FAILING' | null;
+  /** Since when its deliveries have been failing with no success in between; `null` while they succeed. */
+  failingSince: string | null;
+  /** Until when the secret before the last rotation still signs deliveries too; `null` when there is none. */
+  previousSecretExpiresAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -34,7 +49,83 @@ export interface WebhookEndpointWithSecretDto extends WebhookEndpointDto {
 export interface RegisterWebhookEndpointRequest {
   url: string;
   description?: string;
+  /** Only these event types; leave it out, or send `null`, for every type. */
+  eventTypes?: WebhookEventType[] | null;
 }
+
+/** `PATCH …/webhooks/endpoints/:id`: what to change; a field left out stays as it is. */
+export interface UpdateWebhookEndpointRequest {
+  /**
+   * Only these event types, or `null` for every type.
+   * @TJS-type ["array", "null"]
+   */
+  eventTypes?: WebhookEventType[] | null;
+  /** @TJS-type ["string", "null"] */
+  description?: string | null;
+}
+
+/** `POST …/webhooks/endpoints/:id/replay`: sends again every DEAD_LETTER delivery of this endpoint since `since`. */
+export interface ReplayWebhookDeliveriesRequest {
+  /** An ISO 8601 time: deliveries created at or after it. */
+  since: string;
+}
+
+export interface ReplayWebhookDeliveriesResult {
+  /** How many deliveries were queued again, at most `WEBHOOK_BULK_REPLAY_LIMIT`. */
+  replayed: number;
+  /** Whether more were left, past the limit: send the same request again. */
+  more: boolean;
+}
+
+/** One HTTP attempt of a delivery, newest first in `GET …/deliveries/:id/attempts`. */
+export interface WebhookDeliveryAttemptDto {
+  id: string;
+  deliveryId: string;
+  /** 1 for the first attempt; a replay counts from 1 again. */
+  attemptNumber: number;
+  attemptedAt: string;
+  /** The receiver's HTTP status; `null` when no answer came (a timeout, a refused connection). */
+  responseStatus: number | null;
+  durationMs: number;
+  /** The first `WEBHOOK_ATTEMPT_BODY_LIMIT` characters of the receiver's answer, when it gave one. */
+  responseBody: string | null;
+  /** Why it failed without an answer, or `HTTP <status>`; `null` on success. */
+  error: string | null;
+}
+
+/** One event as `GET /v1/events` lists it: the same `id`, `type` and `data` its webhook carries. */
+export interface OrganizationWebhookEventDto {
+  id: string;
+  sequence: number;
+  type: WebhookEventType;
+  data: unknown;
+  occurredAt: string;
+}
+
+export interface OrganizationWebhookEventPage {
+  items: OrganizationWebhookEventDto[];
+  /** Pass as `after` for the next page; `null` once you have every event recorded so far. */
+  nextAfter: number | null;
+  /** Set on a sandbox key's page, which is always empty: events are live data (OCT-297). */
+  isSandbox?: true;
+}
+
+/** The version of the delivered body's shape, sent as its `apiVersion`. */
+export const WEBHOOK_API_VERSION = '2026-12-06';
+/** The header with the timestamped signatures: `t=<unix seconds>,v1=<hex>[,v1=<hex>]`. */
+export const WEBHOOK_SIGNATURE_HEADER = 'x-octap-webhook-signature';
+/** The older header: an HMAC of the body alone, with the current secret. Kept for one release. */
+export const WEBHOOK_LEGACY_SIGNATURE_HEADER = 'x-octap-signature';
+/** How old a signed timestamp `@octap/sdk` accepts by default. */
+export const WEBHOOK_SIGNATURE_TOLERANCE_SECONDS = 300;
+/** How long the secret before a rotation keeps signing deliveries, next to the new one. */
+export const WEBHOOK_SECRET_GRACE_HOURS = 24;
+/** An endpoint whose deliveries fail this long with no success in between is turned off. */
+export const WEBHOOK_AUTO_DISABLE_AFTER_HOURS = 72;
+/** The most deliveries one bulk replay queues. */
+export const WEBHOOK_BULK_REPLAY_LIMIT = 1000;
+/** How much of a receiver's answer an attempt keeps. */
+export const WEBHOOK_ATTEMPT_BODY_LIMIT = 1024;
 
 /** `POST …/webhooks/endpoints/:id/test`: the text the test event carries, 1–500 characters. */
 export interface SendWebhookTestEventRequest {
@@ -88,6 +179,11 @@ export type WebhookEventType =
   | 'license.renewed'
   | 'license.upgraded'
   | 'license.payment_needs_attention'
+  | 'membership.level.changed'
+  | 'membership.settings.changed'
+  | 'member.created'
+  | 'credits.redemption.failed'
+  | 'voucher.member_expiring'
   | 'webhook.test';
 
 /**
@@ -146,6 +242,97 @@ export interface CreditsEarnFailedEventData {
   estimatedPoints: number;
   failureCode: EarnFailureCode;
 }
+
+/**
+ * Why a spend of points failed:
+ * - `REJECTED`: the chain refused the customer-signed transaction.
+ * - `NOT_SIGNED`: the customer never signed it, and its hold ran out.
+ */
+export type RedemptionFailureCode = 'REJECTED' | 'NOT_SIGNED';
+
+/**
+ * `credits.redemption.failed`: a spend of points (a checkout redemption or a paid voucher claim) will
+ * never be confirmed. Its hold was released, so the points are spendable again, and nothing was
+ * debited. A paid claim's voucher goes back to the stock.
+ */
+export interface CreditsRedemptionFailedEventData {
+  transactionId: string;
+  organizationEndUserId: string;
+  /** The points that were held, and are back in the balance. */
+  pointsAmount: number;
+  failureCode: RedemptionFailureCode;
+}
+
+/** A membership level as an event carries it: its name and extra points when the event was recorded. */
+export interface MembershipLevelRef {
+  id: string;
+  name: string;
+  /** `10000` (1x) when the level gives no extra points. */
+  multiplierBps: number;
+}
+
+/**
+ * `membership.level.changed`: a customer's membership level changed (OCT-408). Sent once per change,
+ * never when a check keeps the customer where they are, and not while the levels are `OFF`.
+ * - `cause`: `MOVED_UP` / `MOVED_DOWN` by OctaP's rules, `SET_BY_OWNER` / `SET_BY_SERVER` by hand or by
+ *   the business's server, `LEVEL_REMOVED` when the Owner removed the customer's level.
+ * - `reversedTransactionId`: set when a refund (a reversed earn) lowered the level.
+ */
+export interface MembershipLevelChangedEventData {
+  organizationEndUserId: string;
+  /** `null`: the customer had no level. */
+  from: MembershipLevelRef | null;
+  /** `null`: the customer has no level now. */
+  to: MembershipLevelRef | null;
+  /** By the order of the levels: `UP` toward the highest. */
+  direction: 'UP' | 'DOWN';
+  cause: MembershipChangeCause;
+  reversedTransactionId: string | null;
+}
+
+/**
+ * `membership.settings.changed`: an Owner saved the membership settings. Customers it moves each get
+ * their own `membership.level.changed`: right away for a removed level, and after OctaP checks them
+ * again when the rules changed.
+ */
+export interface MembershipSettingsChangedEventData {
+  mode: MembershipMode;
+  rule: MembershipRule | null;
+  downgrade: MembershipDowngrade;
+  /** Lowest first, as saved. */
+  levels: (MembershipLevelRef & { target: number | null })[];
+  /** The levels this change removed. */
+  removedLevelIds: string[];
+}
+
+/**
+ * `member.created`: a customer joined the organization's program for the first time, by signing in to
+ * it. Sent once per customer; signing in again sends nothing.
+ */
+export interface MemberCreatedEventData {
+  organizationEndUserId: string;
+  /** The business's own id for the customer, when it has one. */
+  externalMemberId: string | null;
+  /** Whether the customer agreed to share their phone number with the business as they joined (OCT-424). */
+  phoneShared: boolean;
+  joinedAt: string;
+}
+
+/**
+ * `voucher.member_expiring`: a customer's voucher is unused and expires within
+ * `VOUCHER_EXPIRING_NOTICE_DAYS` (3 days). Sent once per voucher, to remind the customer.
+ * `voucher.member_expired` follows if it is still unused at `expiresAt`.
+ */
+export interface VoucherMemberExpiringEventData {
+  voucherOwnershipId: string;
+  voucherId: string;
+  organizationEndUserId: string;
+  serialCode: string;
+  expiresAt: string;
+}
+
+/** How long before a customer's voucher expires `voucher.member_expiring` is sent. */
+export const VOUCHER_EXPIRING_NOTICE_DAYS = 3;
 
 /**
  * `budget.low`: the fullest budget shard crossed a threshold. Sent once per crossing; a top-up that
@@ -345,6 +532,16 @@ interface WebhookEventOf<T extends WebhookEventType, D> {
   id: string;
   type: T;
   data: D;
+  /** When it happened, not when it was delivered. */
+  occurredAt: string;
+  /**
+   * Orders the organization's events: a higher one happened later. Not gapless: an event another
+   * endpoint subscribes to, or an internal one, takes a number too. `GET /v1/events?after=` resumes from it.
+   */
+  sequence: number;
+  organizationId: string;
+  /** `WEBHOOK_API_VERSION` when it was sent. */
+  apiVersion: string;
 }
 
 /** A delivered webhook body, discriminated on `type`. */
@@ -378,7 +575,56 @@ export type WebhookEvent =
   | WebhookEventOf<'license.renewed', LicensePurchasedEventData>
   | WebhookEventOf<'license.upgraded', LicensePurchasedEventData>
   | WebhookEventOf<'license.payment_needs_attention', LicensePaymentNeedsAttentionEventData>
+  | WebhookEventOf<'membership.level.changed', MembershipLevelChangedEventData>
+  | WebhookEventOf<'membership.settings.changed', MembershipSettingsChangedEventData>
+  | WebhookEventOf<'member.created', MemberCreatedEventData>
+  | WebhookEventOf<'credits.redemption.failed', CreditsRedemptionFailedEventData>
+  | WebhookEventOf<'voucher.member_expiring', VoucherMemberExpiringEventData>
   | WebhookEventOf<'webhook.test', WebhookTestEventData>;
+
+/** Every event type OctaP delivers, for validating a subscription. */
+export const WEBHOOK_EVENT_TYPES = [
+  'credits.earned',
+  'credits.earn.confirmed',
+  'credits.earn.failed',
+  'credits.redemption.confirmed',
+  'credits.redemption.failed',
+  'credits.reversed',
+  'voucher.granted',
+  'voucher.redeemed',
+  'voucher.created',
+  'voucher.submitted',
+  'voucher.returned',
+  'voucher.activated',
+  'voucher.publish.failed',
+  'voucher.paused',
+  'voucher.archived',
+  'voucher.expired',
+  'voucher.member_expired',
+  'voucher.member_expiring',
+  'budget.low',
+  'budget.topped_up',
+  'budget.top_up.failed',
+  'program.provisioned',
+  'program.provision.failed',
+  'program.earn_rate.changed',
+  'program.earn_rate.failed',
+  'license.usage_threshold',
+  'license.expiry_notice',
+  'license.activated',
+  'license.renewed',
+  'license.upgraded',
+  'license.payment_needs_attention',
+  'membership.level.changed',
+  'membership.settings.changed',
+  'member.created',
+  'webhook.test',
+] as const satisfies readonly WebhookEventType[];
+
+// Fails to compile when a type is added to `WebhookEventType` but not to the list above.
+type MissingFromList = Exclude<WebhookEventType, (typeof WEBHOOK_EVENT_TYPES)[number]>;
+const everyTypeListed: [MissingFromList] extends [never] ? true : MissingFromList = true;
+void everyTypeListed;
 
 /** The `data` of each event type. */
 export type WebhookEventData<T extends WebhookEventType> = Extract<WebhookEvent, { type: T }>['data'];

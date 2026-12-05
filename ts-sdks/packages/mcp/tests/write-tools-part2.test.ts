@@ -327,6 +327,38 @@ describe('MCP write tools, part 2 (OCT-314)', () => {
     });
   });
 
+  it('replays an endpoint’s failed deliveries in bulk and chooses its events (OCT-429)', async () => {
+    const { client, writes } = fakeCore();
+    const mcp = await connect(client);
+    const since = '2026-12-01T00:00:00Z';
+    expect(await prepared(mcp, writes, 'replay_webhook_deliveries', { endpointId: ENDPOINT, since })).toMatchObject({
+      method: 'POST',
+      path: `${ORG}/webhooks/endpoints/${ENDPOINT}/replay`,
+      body: { since },
+      summary: `Send again every failed delivery to https://hooks.example/octap since ${since}.`,
+    });
+    expect(
+      (await prepared(mcp, writes, 'replay_webhook_deliveries', { endpointId: ENDPOINT, since: 'yesterday' })).error,
+    ).toBeDefined();
+    expect(
+      await prepared(mcp, writes, 'set_webhook_endpoint_events', {
+        endpointId: ENDPOINT,
+        eventTypes: ['credits.earned', 'member.created'],
+      }),
+    ).toMatchObject({
+      method: 'PATCH',
+      path: `${ORG}/webhooks/endpoints/${ENDPOINT}`,
+      body: { eventTypes: ['credits.earned', 'member.created'] },
+      summary: 'Send only credits.earned, member.created to the webhook endpoint https://hooks.example/octap.',
+    });
+    expect(
+      await prepared(mcp, writes, 'set_webhook_endpoint_events', { endpointId: ENDPOINT, eventTypes: null }),
+    ).toMatchObject({ body: { eventTypes: null }, summary: expect.stringContaining('every event type') });
+    expect(
+      await prepared(mcp, writes, 'set_webhook_endpoint_events', { endpointId: DELIVERY, eventTypes: null }),
+    ).toMatchObject({ error: expect.stringContaining('No webhook endpoint') });
+  });
+
   it('gives a Developer only what Core lets a Developer do, and the prompts that go with the tools', async () => {
     const mcp = await connect(fakeCore().client, 'BUSINESS_DEVELOPER');
     const names = (await mcp.listTools()).tools.map((tool) => tool.name);
@@ -336,9 +368,16 @@ describe('MCP write tools, part 2 (OCT-314)', () => {
       'archive_voucher_batch',
       'revoke_api_key',
       'replay_webhook_delivery',
+      'replay_webhook_deliveries',
     ])
       expect(names).toContain(tool);
-    for (const tool of ['pause_voucher_batch', 'block_member', 'set_refund_policy', 'disable_webhook_endpoint'])
+    for (const tool of [
+      'pause_voucher_batch',
+      'block_member',
+      'set_refund_policy',
+      'disable_webhook_endpoint',
+      'set_webhook_endpoint_events',
+    ])
       expect(names).not.toContain(tool);
     const prompts = (await mcp.listPrompts()).prompts.map((prompt) => prompt.name);
     expect(prompts).toContain('draft_voucher');

@@ -1,9 +1,13 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import type { RegisterWebhookEndpointRequest, SendWebhookTestEventRequest } from '@octap/contracts';
+import type { SendWebhookTestEventRequest } from '@octap/contracts';
+
+/** What the console sends; `eventTypes` is checked against `WEBHOOK_EVENT_TYPES` here. */
+type RegisterInput = { url: string; description?: string; eventTypes?: unknown };
+type UpdateInput = { eventTypes?: unknown; description?: unknown };
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
-import { WebhookEndpointsService } from './webhook-endpoints.service.js';
+import { checkEventTypes, WebhookEndpointsService } from './webhook-endpoints.service.js';
 import { WebhookDeliveryService } from './webhook-delivery.service.js';
 
 /**
@@ -53,13 +57,24 @@ export class ConsoleWebhooksService {
   }
 
   /** The response is the only time the signing secret is shown. */
-  registerEndpoint(userId: string, orgId: string, input: RegisterWebhookEndpointRequest) {
+  registerEndpoint(userId: string, orgId: string, input: RegisterInput) {
     if (!input || typeof input !== 'object' || Array.isArray(input))
       throw new BadRequestException('Webhook endpoint body must be an object');
     if (typeof input.url !== 'string') throw new BadRequestException('url is required');
     if (input.description !== undefined && typeof input.description !== 'string')
       throw new BadRequestException('description must be a string');
-    return this.owner(userId, orgId, (tx) => this.endpoints.register(orgId, input.url, input.description, tx));
+    return this.owner(userId, orgId, (tx) =>
+      this.endpoints.register(orgId, input.url, input.description, tx, checkEventTypes(input.eventTypes)),
+    );
+  }
+
+  /** Which events it receives and its description (OCT-429). Owner only: it changes where events go. */
+  updateEndpoint(userId: string, orgId: string, endpointId: string, input: UpdateInput) {
+    if (!input || typeof input !== 'object' || Array.isArray(input))
+      throw new BadRequestException('Webhook endpoint body must be an object');
+    const extra = Object.keys(input).filter((key) => key !== 'eventTypes' && key !== 'description');
+    if (extra.length > 0) throw new BadRequestException(`Unsupported fields: ${extra.join(', ')}`);
+    return this.owner(userId, orgId, (tx) => this.endpoints.update(orgId, endpointId, input, tx));
   }
 
   disableEndpoint(userId: string, orgId: string, endpointId: string) {
@@ -90,6 +105,17 @@ export class ConsoleWebhooksService {
 
   listDeliveries(userId: string, orgId: string) {
     return this.developer(userId, orgId, (tx) => this.deliveries.list(orgId, tx));
+  }
+
+  /** Re-queues an endpoint's DEAD_LETTER deliveries since a time (OCT-429): like replaying each one. */
+  replayDeliveries(userId: string, orgId: string, endpointId: string, input: { since?: unknown }) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('since is required');
+    return this.developer(userId, orgId, (tx) => this.deliveries.replayAll(orgId, endpointId, input.since, tx));
+  }
+
+  /** A delivery's HTTP attempts, newest first (OCT-429). */
+  listAttempts(userId: string, orgId: string, deliveryId: string) {
+    return this.developer(userId, orgId, (tx) => this.deliveries.attempts(orgId, deliveryId, tx));
   }
 
   /** Re-queues a DEAD_LETTER delivery, same event id and payload. */

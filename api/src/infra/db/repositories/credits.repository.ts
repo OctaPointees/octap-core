@@ -457,6 +457,17 @@ export async function releaseAbandonedPosHolds(
     });
   // Voucher claims share this command pipeline: release their coupon/stock in the same transaction.
   for (const row of released) await settleVoucherClaim(tx, row.id, { confirmed: false });
+  for (const row of released)
+    await recordEvent(tx, {
+      organizationId: member.organizationId,
+      type: 'credits.redemption.failed',
+      payload: {
+        transactionId: row.id,
+        organizationEndUserId: member.organizationEndUserId,
+        pointsAmount: Number(row.pointsAmount),
+        failureCode: 'NOT_SIGNED',
+      },
+    });
   // Each abandoned hold gives its count back to the license month (OCT-329).
   for (const row of released) await releaseLicenseTransaction(tx, member.organizationId, row.createdAt);
   const total = released.reduce((sum, row) => sum + Number(row.pointsAmount), 0);
@@ -1314,6 +1325,17 @@ export class CreditsRepository {
           .where(eq(loyaltyTransactions.id, params.loyaltyTransactionId));
         // A failed redeem or voucher claim gives its count back to the license month (OCT-329).
         await releaseLicenseTransaction(tx, pending.organizationId, pending.createdAt);
+        await recordEvent(tx, {
+          organizationId: pending.organizationId,
+          type: 'credits.redemption.failed',
+          payload: {
+            transactionId: params.loyaltyTransactionId,
+            organizationEndUserId: params.organizationEndUserId,
+            pointsAmount: params.pointsAmount,
+            // Released before the customer signed: the claim expired unsigned. Otherwise the chain refused it.
+            failureCode: params.onlyIfUnsubmitted ? 'NOT_SIGNED' : 'REJECTED',
+          },
+        });
 
         const ownership = await lockOwnership(tx, params.organizationEndUserId);
         if (ownership) {
