@@ -177,9 +177,9 @@ export class OrganizationsRepository {
    * approved request ended, in one transaction, so the status and the event never disagree. The
    * event reaches the console stream and the organization's webhooks. SUBMITTED and FAILED settle
    * a PROCESSING or UNKNOWN command (an operator may settle one by hand); UNKNOWN only a PROCESSING
-   * one. A command already settled is left alone and sends nothing.
+   * one. A command already settled is left alone and sends nothing. `suiTxDigest` is the
+   * transaction that applied it, kept as the ledger evidence of the change (OCT-328).
    */
-  /** `suiTxDigest`: the transaction that applied it, kept as the ledger evidence of the change (OCT-328). */
   async settle(
     operation: Operation,
     outcome: AdminCommandOutcome,
