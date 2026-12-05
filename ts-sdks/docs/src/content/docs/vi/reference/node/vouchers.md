@@ -298,6 +298,43 @@ Trả về `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `redeemedA
 listMemberVouchers(memberId: string, options?): Promise<VoucherOwnershipDto[]>
 ```
 
+## getVoucherTermsLedger
+
+Bản ghi công khai đằng sau điều khoản của một voucher: giao dịch Sui đã đóng băng điều khoản khi voucher được phát hành, và object lưu giữ chúng. Liên kết `published.digest` hoặc `termsObjectId` tới một Sui explorer để khách hàng tự xem điều khoản mà không ai sửa được.
+
+`GET /v1/rewards/vouchers/:voucherId/ledger` · Scope: `read`
+
+```ts
+getVoucherTermsLedger(voucherId: string, options?): Promise<VoucherTermsEvidence>
+```
+
+| Field trả về | Kiểu | Mô tả |
+| --- | --- | --- |
+| `voucherId` | `string` | |
+| `termsObjectId` | `string \| null` | Object trên Sui giữ điều khoản đã đóng băng; `null` cho tới khi voucher được phát hành |
+| `published` | `LedgerRecord \| null` | Lần phát hành đã đóng băng điều khoản; `null` với voucher chưa từng được phát hành |
+
+Một `LedgerRecord` gồm `{ status, digest, confirmedAt }`. `status` là `PENDING` (đang lên Sui), `CONFIRMED` (Sui đã chấp nhận; có `digest` và `confirmedAt`) hoặc `FAILED` (không lên được Sui, nên không có gì thay đổi).
+
+## getVoucherOwnershipLedger
+
+Bản ghi công khai đằng sau voucher của một thành viên: voucher được cấp thế nào, lần sử dụng gần nhất, và lần hoàn tiền của một lượt đổi có trả điểm. Mỗi bước chỉ `CONFIRMED` khi Sui đã chấp nhận, nên khách hàng có thể tự kiểm tra từng bước.
+
+`GET /v1/rewards/members/:memberId/vouchers/:voucherOwnershipId/ledger` · Scope: `read`
+
+```ts
+getVoucherOwnershipLedger(memberId: string, voucherOwnershipId: string, options?): Promise<VoucherOwnershipEvidence>
+```
+
+| Field trả về | Kiểu | Mô tả |
+| --- | --- | --- |
+| `voucherOwnershipId`, `voucherId`, `organizationEndUserId` | `string` | |
+| `creditAccountId` | `string \| null` | `CreditAccount` của thành viên trên Sui, nơi giữ voucher |
+| `termsObjectId` | `string \| null` | Điều khoản đã đóng băng của voucher trên Sui |
+| `issued` | `LedgerRecord \| null` | Lượt đổi có trả điểm, hoặc lượt tặng miễn phí |
+| `used` | `LedgerRecord \| null` | Lần sử dụng gần nhất; `null` khi chưa dùng |
+| `refunded` | `LedgerRecord \| null` | Lần hoàn tiền của lượt đổi có trả điểm; `null` nếu không có |
+
 ## getVoucherRefundPolicy
 
 Đọc chính sách mà voucher publish tiếp theo sẽ dùng.

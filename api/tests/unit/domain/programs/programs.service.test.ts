@@ -152,7 +152,7 @@ describe('ProgramsService.topUpBudget', () => {
   };
 
   it("tops up the organization's own program with its AdminCap and budget shards", async () => {
-    const topUps = [{ budgetShardId: '0xbudget0', amount: 50, remaining: 50 }];
+    const topUps = { digest: 'D', shards: [{ budgetShardId: '0xbudget0', amount: 50, remaining: 50 }] };
     const topUpBudget = vi.fn(async () => topUps);
     const findByOrganization = vi.fn(async () => ACTIVE_ROW);
 

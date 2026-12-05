@@ -1,3 +1,5 @@
+import type { LedgerRecord } from './ledger.js';
+
 /** Draft boundary types from the knowledge base; wire schemas remain to be designed. */
 export type Points = string; // Decimal u64 string; validation is not implemented.
 export interface BalanceSnapshot {
@@ -148,6 +150,13 @@ export interface LoyaltyTransactionDto {
   idempotencyKey: string;
   receiptReference?: string | null;
   status: LoyaltyTxStatus;
+  /**
+   * Where its write to the chain stands, decided by OctaP rather than read off `status`: a reversal
+   * is CONFIRMED here before its mirror reaches the chain. Null when nothing goes to the chain for
+   * it (an expiry, which the chain applies by its own clock; a reversal of something never on the
+   * chain; anything from a sandbox key).
+   */
+  ledger: LedgerRecord | null;
   metadata?: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
@@ -171,6 +180,8 @@ export interface IssuanceBudgetTopUp {
   amount: number;
   /** PENDING or PROCESSING until the chain answers; UNKNOWN needs an operator and is never retried. */
   status: string;
+  /** Its write to the chain. */
+  ledger: LedgerRecord;
   createdAt: string;
 }
 

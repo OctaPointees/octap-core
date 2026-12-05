@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.2
+
+Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.
+
+### Added
+
+- Ledger records (OCT-328): `LedgerRecord` (`status` `PENDING`/`CONFIRMED`/`FAILED`, `digest`,
+  `confirmedAt`), decided by OctaP rather than read off a row's own status. `LoyaltyTransactionDto`
+  and `IssuanceBudgetTopUp` gain a `ledger` field.
+- `VoucherTermsEvidence` (the publish that froze a voucher's terms, and the object holding them) and
+  `VoucherOwnershipEvidence` (a member's voucher: issued, used, refunded, each a `LedgerRecord`).
+- Membership levels (OCT-408). The 0.3.1 notes listed these, but the published 0.3.1 package doesn't
+  contain them; 0.3.2 is the first that does.
+
 ## 0.3.1
 
 Additive only: no type was removed or narrowed, so `^0.3.0` consumers pick it up as is.

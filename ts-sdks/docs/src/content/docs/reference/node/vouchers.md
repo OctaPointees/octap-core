@@ -298,6 +298,43 @@ Returns `voucherOwnershipId`, `voucherId`, `serialCode`, `status`, `redeemedAt`,
 listMemberVouchers(memberId: string, options?): Promise<VoucherOwnershipDto[]>
 ```
 
+## getVoucherTermsLedger
+
+The public record behind a voucher's terms: the Sui transaction that froze them when the voucher went live, and the object that holds them. Link `published.digest` or `termsObjectId` to a Sui explorer to show a customer the terms nobody can change.
+
+`GET /v1/rewards/vouchers/:voucherId/ledger` · Scope: `read`
+
+```ts
+getVoucherTermsLedger(voucherId: string, options?): Promise<VoucherTermsEvidence>
+```
+
+| Returned field | Type | Description |
+| --- | --- | --- |
+| `voucherId` | `string` | |
+| `termsObjectId` | `string \| null` | The Sui object holding the frozen terms; `null` until the voucher went live |
+| `published` | `LedgerRecord \| null` | The publish that froze the terms; `null` for a voucher that never went live |
+
+A `LedgerRecord` is `{ status, digest, confirmedAt }`. `status` is `PENDING` (on its way to Sui), `CONFIRMED` (Sui accepted it; `digest` and `confirmedAt` are set) or `FAILED` (it never reached Sui, so nothing changed).
+
+## getVoucherOwnershipLedger
+
+The public record behind one member's voucher: how it was issued, its latest use, and the refund of a paid claim. Each step is `CONFIRMED` only once Sui accepted it, so a customer can check every step themselves.
+
+`GET /v1/rewards/members/:memberId/vouchers/:voucherOwnershipId/ledger` · Scope: `read`
+
+```ts
+getVoucherOwnershipLedger(memberId: string, voucherOwnershipId: string, options?): Promise<VoucherOwnershipEvidence>
+```
+
+| Returned field | Type | Description |
+| --- | --- | --- |
+| `voucherOwnershipId`, `voucherId`, `organizationEndUserId` | `string` | |
+| `creditAccountId` | `string \| null` | The member's `CreditAccount` on Sui, which holds the voucher |
+| `termsObjectId` | `string \| null` | The voucher's frozen terms on Sui |
+| `issued` | `LedgerRecord \| null` | The paid claim's redemption, or the free grant |
+| `used` | `LedgerRecord \| null` | The latest use; `null` while unused |
+| `refunded` | `LedgerRecord \| null` | The refund of a paid claim; `null` when there was none |
+
 ## getVoucherRefundPolicy
 
 Reads the policy the next published voucher takes.

@@ -232,11 +232,19 @@ describe('issuance budget', () => {
       const request = await propose(5000).expect(201);
       const operations = new OperationsRepository(ctx.db);
       const [job] = await operations.claimNextPending([ORGANIZATION_BUDGET_TOP_UP_COMMAND]);
-      const topUpBudget = vi.fn(async () => []);
+      const topUpBudget = vi.fn(async () => ({ digest: 'TopUpDigest', shards: [] }));
       await processor(topUpBudget).process(job);
       expect(topUpBudget).toHaveBeenCalledWith({ organizationId: orgId, amount: 5000 });
-      expect(await topUpOperations()).toMatchObject([{ status: 'SUBMITTED' }]);
-      expect((await budget()).recentTopUps).toMatchObject([{ operationId: job.id, amount: 5000, status: 'SUBMITTED' }]);
+      expect(await topUpOperations()).toMatchObject([{ status: 'SUBMITTED', suiTxDigest: 'TopUpDigest' }]);
+      // The top-up carries its ledger evidence (OCT-328).
+      expect((await budget()).recentTopUps).toMatchObject([
+        {
+          operationId: job.id,
+          amount: 5000,
+          status: 'SUBMITTED',
+          ledger: { status: 'CONFIRMED', digest: 'TopUpDigest', confirmedAt: expect.any(String) },
+        },
+      ]);
       expect(await outcomes()).toEqual([{ type: 'budget.topped_up', changeRequestId: request.body.id, amount: 5000 }]);
       // The result is also in the organization's audit trail, as the system, about the request (OCT-352).
       const trail = await ctx.db
@@ -378,7 +386,7 @@ describe('issuance budget', () => {
 
       await propose(1_000_000).expect(201);
       const [job] = await new OperationsRepository(ctx.db).claimNextPending([ORGANIZATION_BUDGET_TOP_UP_COMMAND]);
-      await processor(vi.fn(async () => [])).process(job);
+      await processor(vi.fn(async () => ({ digest: 'D', shards: [] }))).process(job);
       remaining(1_050_000n);
       await check();
       expect(await warnings()).toHaveLength(2);

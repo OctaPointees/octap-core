@@ -160,10 +160,13 @@ describe('ProgramAdminClient.topUpBudget', () => {
 
     expect(
       await admin.topUpBudget({ adminCapId: '0xadmincap', budgetShardIds: ['0xbudget0', '0xbudget1'], amount: 301 }),
-    ).toEqual([
-      { budgetShardId: '0xbudget0', amount: 151, remaining: 200 },
-      { budgetShardId: '0xbudget1', amount: 150, remaining: 150 },
-    ]);
+    ).toEqual({
+      digest: 'D',
+      shards: [
+        { budgetShardId: '0xbudget0', amount: 151, remaining: 200 },
+        { budgetShardId: '0xbudget1', amount: 150, remaining: 150 },
+      ],
+    });
     expect(client.buildTopUpBudgetTransaction).toHaveBeenCalledWith({
       adminCapId: '0xadmincap',
       topUps: [

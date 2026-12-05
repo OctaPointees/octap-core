@@ -140,10 +140,15 @@ describe('RewardsController', () => {
       prepare: ok({ digest: 'd' }),
       finalize: ok({ status: 'REDEEMED' }),
     };
+    const evidence = {
+      voucherTerms: ok({ voucherId: 'v-1' }),
+      voucherOwnership: ok({ voucherOwnershipId: 'o-1' }),
+    };
     const c = new RewardsController(
       stub<RewardsService>(service),
       stub<VoucherUseService>(useService),
       stub<RefundPolicyService>({}),
+      stub<LedgerEvidenceService>(evidence),
     );
     const voucher = { code: 'C', title: 'T', discountType: 'PERCENTAGE' as const };
 
@@ -155,6 +160,8 @@ describe('RewardsController', () => {
     await c.prepareVoucherUse(tenant, { serialCode: 's', idempotencyKey: 'k' });
     await c.finalizeVoucherUse({ digest: 'd', signature: 'sig' });
     await c.listMemberVouchers(tenant, 'user-1');
+    await c.getVoucherTermsLedger(tenant, 'v-1');
+    await c.getVoucherOwnershipLedger(tenant, 'user-1', 'o-1');
 
     // An API key writes as itself, so the organization's approval rule applies to it (OCT-59).
     expect(service.createVoucher).toHaveBeenCalledWith('org-1', voucher, {
@@ -173,6 +180,9 @@ describe('RewardsController', () => {
     });
     expect(useService.prepare).toHaveBeenCalledWith('org-1', { serialCode: 's', idempotencyKey: 'k' });
     expect(useService.finalize).toHaveBeenCalledWith({ digest: 'd', signature: 'sig' });
+    // The same ledger evidence as the console's, scoped to the key's organization (OCT-328).
+    expect(evidence.voucherTerms).toHaveBeenCalledWith('org-1', 'v-1');
+    expect(evidence.voucherOwnership).toHaveBeenCalledWith('org-1', 'user-1', 'o-1');
     expect(service.listMemberVouchers).toHaveBeenCalledWith('org-1', 'user-1');
 
     await bad(

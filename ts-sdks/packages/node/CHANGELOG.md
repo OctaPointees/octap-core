@@ -1,8 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+Needs `@octap/contracts` 0.3.2 or later.
 
 ### Added
+
+- On-chain evidence for vouchers (OCT-328): `getVoucherTermsLedger(voucherId)` returns the Sui
+  transaction that froze a voucher's terms and the object holding them;
+  `getVoucherOwnershipLedger(memberId, voucherOwnershipId)` returns a member's voucher on Sui (issued,
+  latest use, refund), each step a `LedgerRecord`. `read` scope.
+- Transactions from `listOrganizationTransactions`, `listTransactions` and the issuance budget's
+  `recentTopUps` carry a `ledger` record: whether the write reached Sui, its digest and when.
 
 - Membership levels (OCT-408): `getMembership()` lists your levels, `getMemberLevel(memberId)` reads a
   member's level and progress, and `setMemberLevel(memberId, { levelId, reason? })` sets or clears it.

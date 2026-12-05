@@ -129,8 +129,21 @@ describe('CreditsService.listTransactions', () => {
           row: buildLoyaltyTransaction({ id: 'tx-1', blockchainTransactionId: 'btx-1', metadata: { a: 1 } }),
           digest: 'DIGEST-1',
           confirmedAt: new Date('2026-10-01T00:00:05Z'),
+          reversalMirror: null,
         },
-        { row: buildLoyaltyTransaction({ id: 'tx-2', transactionType: 'REDEEM' }), digest: null, confirmedAt: null },
+        {
+          row: buildLoyaltyTransaction({ id: 'tx-2', transactionType: 'REDEEM' }),
+          digest: null,
+          confirmedAt: null,
+          reversalMirror: null,
+        },
+        {
+          // Confirmed in OctaP at once; its chain mirror is still on its way.
+          row: buildLoyaltyTransaction({ id: 'tx-3', transactionType: 'REVERSAL' }),
+          digest: null,
+          confirmedAt: null,
+          reversalMirror: { status: 'PROCESSING', suiTxDigest: null, updatedAt: new Date('2026-10-01T00:00:06Z') },
+        },
       ],
       nextCursor: 'tx-2',
     }));
@@ -158,12 +171,15 @@ describe('CreditsService.listTransactions', () => {
       idempotencyKey: 'earn-1',
       receiptReference: null,
       status: 'CONFIRMED',
+      ledger: { status: 'CONFIRMED', digest: 'DIGEST-1', confirmedAt: '2026-10-01T00:00:05.000Z' },
       metadata: { a: 1 },
       createdAt: '2026-10-01T00:00:00.000Z',
       updatedAt: '2026-10-01T00:00:00.000Z',
     });
     expect(result.items[1].blockchainDigest).toBeNull();
     expect(result.items[1].confirmedAt).toBeNull();
+    expect(result.items[2].status).toBe('CONFIRMED');
+    expect(result.items[2].ledger).toEqual({ status: 'PENDING', digest: null, confirmedAt: null });
   });
 
   it('lists the organization’s history with validated filters', async () => {

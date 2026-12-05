@@ -3,8 +3,12 @@ import type { Redis } from 'ioredis';
 import type {
   BalanceReconciliation,
   BalanceReconciliationStatus,
+  LedgerRecord,
+  LoyaltyTransactionDto,
   LoyaltyTransactionPage,
   ProgramEvidence,
+  VoucherOwnershipEvidence,
+  VoucherTermsEvidence,
 } from '@octap/contracts';
 import { CreditsService } from './credits.service.js';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
@@ -12,7 +16,9 @@ import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
+import { LedgerRecordsRepository } from '#infra/db/repositories/ledger-records.repository.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
+import { ledgerRecordOfCommand, ledgerRecordOfTransaction } from './ledger-record.js';
 
 /** A reconciliation is a live chain read: cached this long per member, so polling stays cheap. */
 export const RECONCILIATION_CACHE_SECONDS = 30;
@@ -44,6 +50,7 @@ export class LedgerEvidenceService {
     private readonly chain: SuiTransactionBuilderClient,
     private readonly access: ConsoleOrganizationsRepository,
     private readonly credits: CreditsService,
+    private readonly ledgerRecords: LedgerRecordsRepository,
   ) {}
 
   async program(organizationId: string): Promise<ProgramEvidence> {
@@ -132,6 +139,43 @@ export class LedgerEvidenceService {
     return result;
   }
 
+  /** The ledger behind a voucher's terms: the publish that froze them, and the object holding them. */
+  async voucherTerms(organizationId: string, voucherId: string): Promise<VoucherTermsEvidence> {
+    const row = await this.ledgerRecords.voucherTerms(organizationId, voucherId);
+    if (!row) throw new NotFoundException(`Voucher ${voucherId} was not found for this organization`);
+    return {
+      voucherId: row.voucherId,
+      termsObjectId: row.suiTermsId,
+      published: row.publish && ledgerRecordOfCommand(row.publish),
+    };
+  }
+
+  /**
+   * The ledger behind one member's voucher: how it was issued (the paid claim's redemption, or the
+   * free grant), its latest use, and the refund of a paid claim.
+   */
+  async voucherOwnership(
+    organizationId: string,
+    organizationEndUserId: string,
+    voucherOwnershipId: string,
+  ): Promise<VoucherOwnershipEvidence> {
+    const row = await this.ledgerRecords.voucherOwnership(organizationId, organizationEndUserId, voucherOwnershipId);
+    if (!row) throw new NotFoundException(`Voucher ${voucherOwnershipId} was not found for this member`);
+    const issued: LedgerRecord | null = row.claim
+      ? ledgerRecordOfTransaction(row.claim, chainOf(row.claim), null)
+      : row.grant && ledgerRecordOfCommand(row.grant);
+    return {
+      voucherOwnershipId: row.voucherOwnershipId,
+      voucherId: row.voucherId,
+      organizationEndUserId: row.organizationEndUserId,
+      creditAccountId: row.creditAccountId,
+      termsObjectId: row.suiTermsId,
+      issued,
+      used: row.use && ledgerRecordOfCommand(row.use),
+      refunded: row.refund && ledgerRecordOfTransaction(row.refund, chainOf(row.refund), row.refund.mirror),
+    };
+  }
+
   /** The console's routes: Owner or Business Developer of an ACTIVE organization. */
   async programAsMember(userId: string, organizationId: string): Promise<ProgramEvidence> {
     await this.member(userId, organizationId);
@@ -147,9 +191,33 @@ export class LedgerEvidenceService {
     return this.credits.listOrganizationTransactions(organizationId, query);
   }
 
+  async organizationTransactionAsMember(
+    userId: string,
+    organizationId: string,
+    transactionId: string,
+  ): Promise<LoyaltyTransactionDto> {
+    await this.member(userId, organizationId);
+    return this.credits.getOrganizationTransaction(organizationId, transactionId);
+  }
+
   async reconcileAsMember(userId: string, organizationId: string, memberId: string): Promise<BalanceReconciliation> {
     await this.member(userId, organizationId);
     return this.reconcile(organizationId, memberId);
+  }
+
+  async voucherTermsAsMember(userId: string, organizationId: string, voucherId: string): Promise<VoucherTermsEvidence> {
+    await this.member(userId, organizationId);
+    return this.voucherTerms(organizationId, voucherId);
+  }
+
+  async voucherOwnershipAsMember(
+    userId: string,
+    organizationId: string,
+    memberId: string,
+    voucherOwnershipId: string,
+  ): Promise<VoucherOwnershipEvidence> {
+    await this.member(userId, organizationId);
+    return this.voucherOwnership(organizationId, memberId, voucherOwnershipId);
   }
 
   private async member(userId: string, organizationId: string): Promise<void> {
@@ -191,3 +259,7 @@ export class LedgerEvidenceService {
     }
   }
 }
+
+/** A transaction's confirming chain transaction, if it has one. */
+const chainOf = (row: { digest: string | null; confirmedAt: Date | null }) =>
+  row.digest ? { digest: row.digest, confirmedAt: row.confirmedAt } : null;

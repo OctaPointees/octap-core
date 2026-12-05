@@ -104,3 +104,28 @@ read-only: a difference is reported, never corrected.
   except `UNAVAILABLE`. A `MISMATCH` is logged at error level: since a spent earn can no longer be reversed, nothing in
   Core is expected to produce one.
 
+### Ledger records (OCT-328)
+
+A `LedgerRecord` (`{ status: PENDING | CONFIRMED | FAILED, digest, confirmedAt }`) says how far
+one write to the chain got. `ledger-record.ts` decides it, so a screen never guesses from a business
+status that can run ahead of the chain.
+
+- A linked `blockchain_transactions` row is written only once the chain confirmed it: CONFIRMED.
+- A durable command is CONFIRMED only once SUBMITTED, at its last update. UNKNOWN stays PENDING.
+- A reversal is CONFIRMED in Postgres at once, so its mirror command (`reversal:<id>`) decides.
+- An expiry, and anything from a sandbox key, has no record: nothing goes to the chain for it.
+
+Where they appear:
+
+- Every transaction in a history carries `ledger`.
+- A top-up in the issuance budget carries `ledger`; its digest is kept on the command.
+- `GET /v1/console/organizations/:id/vouchers/:voucherId/ledger`: the publish that froze the
+  terms, and the `VoucherTerms` object.
+- `GET /v1/console/organizations/:id/members/:memberId/vouchers/:ownershipId/ledger`: how the
+  member's voucher was issued (the paid claim's redemption, or the free grant), its latest use, and
+  the refund of a paid claim, with the member's `CreditAccount`.
+- `GET /v1/platform/organizations/:id/program`: the program evidence, for the System Admin.
+
+The voucher routes are console-only for now; an API key reads the same through a follow-up when the
+member-facing app needs it.
+

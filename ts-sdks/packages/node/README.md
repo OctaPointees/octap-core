@@ -69,6 +69,8 @@ signature, which only your page can make.
 | `POST .../vouchers/:id/grant` | `grantVoucher` |
 | `POST .../vouchers/use`, `/use/finalize` | `prepareVoucherUse`, `finalizeVoucherUse` |
 | `GET .../members/:id/vouchers` | `listMemberVouchers` |
+| `GET .../vouchers/:id/ledger` | `getVoucherTermsLedger` |
+| `GET .../members/:id/vouchers/:ownershipId/ledger` | `getVoucherOwnershipLedger` |
 | `GET /v1/webhooks/endpoints` | `listWebhookEndpoints` |
 | `GET /v1/webhooks/deliveries` | `listWebhookDeliveries` |
 
@@ -100,6 +102,10 @@ or check it yourself:
 - `getBalanceReconciliation(memberId)` compares the balance OctaP records with what the member's
   `CreditAccount` on Sui can spend. `PENDING` means something is still on its way to the chain, so ask
   again shortly. `MISMATCH` means nothing is in flight and the two differ.
+- `getVoucherTermsLedger(voucherId)` returns the Sui transaction that froze a voucher's terms when it
+  went live, and the object holding them. `getVoucherOwnershipLedger(memberId, ownershipId)` returns a
+  member's voucher on Sui: how it was issued, its latest use and any refund. Every record carries
+  `status`, `digest` and `confirmedAt`; it is `CONFIRMED` only once Sui accepted it.
 
 ## Earn
 

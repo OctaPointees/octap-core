@@ -11,6 +11,7 @@ import type {
 } from '@octap/contracts';
 import type { loyaltyTransactions } from '#infra/db/schema/credits.schema.js';
 import { parseTransactionRange } from './transaction-range.js';
+import { ledgerRecordOfTransaction } from './ledger-record.js';
 import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 
 @Injectable()
@@ -132,6 +133,13 @@ export class CreditsService {
     return { items: page.rows.map(toPageItem), nextCursor: page.nextCursor };
   }
 
+  /** One of the organization's transactions, with its ledger record (OCT-328). */
+  async getOrganizationTransaction(organizationId: string, transactionId: string): Promise<LoyaltyTransactionDto> {
+    const found = await this.creditsRepo.findTransactionWithLedger(organizationId, transactionId);
+    if (!found) throw new NotFoundException(`Transaction ${transactionId} was not found for this organization`);
+    return toPageItem(found);
+  }
+
   private async assertMemberBelongsToOrganization(organizationId: string, organizationEndUserId: string) {
     const memberOrgId = await this.creditsRepo.findMemberOrganizationId(organizationEndUserId);
     if (memberOrgId !== organizationId) {
@@ -147,12 +155,24 @@ function toPageItem(item: {
   row: typeof loyaltyTransactions.$inferSelect;
   digest: string | null;
   confirmedAt: Date | null;
+  reversalMirror: { status: string | null; suiTxDigest: string | null; updatedAt: Date | null } | null;
 }): LoyaltyTransactionDto {
-  return { ...toTransactionDto(item.row, item.digest), confirmedAt: item.confirmedAt?.toISOString() ?? null };
+  const mirror = item.reversalMirror;
+  const ledger = ledgerRecordOfTransaction(
+    item.row,
+    item.digest ? { digest: item.digest, confirmedAt: item.confirmedAt } : null,
+    mirror?.status && mirror.updatedAt
+      ? { status: mirror.status, suiTxDigest: mirror.suiTxDigest, updatedAt: mirror.updatedAt }
+      : null,
+  );
+  return { ...toTransactionDto(item.row, item.digest), confirmedAt: item.confirmedAt?.toISOString() ?? null, ledger };
 }
 
 /** An unconfirmed earn shows no points yet, only its estimate: the chain decides the final amount. */
-function toTransactionDto(tx: typeof loyaltyTransactions.$inferSelect, digest: string | null): LoyaltyTransactionDto {
+function toTransactionDto(
+  tx: typeof loyaltyTransactions.$inferSelect,
+  digest: string | null,
+): Omit<LoyaltyTransactionDto, 'ledger'> {
   return {
     id: tx.id,
     organizationId: tx.organizationId,

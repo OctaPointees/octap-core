@@ -9,7 +9,7 @@ import type { ConsoleCampaignsController } from '../rest/console-campaigns.contr
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
 import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
-import type { ConsoleLedgerController } from '../rest/console-ledger.controller.js';
+import type { ConsoleLedgerController, PlatformLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
 import type { ConsoleOrganizationsController, PlatformOrganizationOwnersController, PlatformOrganizationRequestsController } from '../rest/console-organizations.controller.js';
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
@@ -103,8 +103,12 @@ export type ConsoleIdentityController_login_Body = Parameters<ConsoleIdentityCon
 export type ConsoleIdentityController_me_Response = Awaited<ReturnType<ConsoleIdentityController['me']>>;
 export type ConsoleLedgerController_transactions_Response = Awaited<ReturnType<ConsoleLedgerController['transactions']>>;
 export type ConsoleLedgerController_transactions_Query = Parameters<ConsoleLedgerController['transactions']>[2];
+export type ConsoleLedgerController_transaction_Response = Awaited<ReturnType<ConsoleLedgerController['transaction']>>;
 export type ConsoleLedgerController_program_Response = Awaited<ReturnType<ConsoleLedgerController['program']>>;
 export type ConsoleLedgerController_reconciliation_Response = Awaited<ReturnType<ConsoleLedgerController['reconciliation']>>;
+export type ConsoleLedgerController_voucherTerms_Response = Awaited<ReturnType<ConsoleLedgerController['voucherTerms']>>;
+export type ConsoleLedgerController_voucherOwnership_Response = Awaited<ReturnType<ConsoleLedgerController['voucherOwnership']>>;
+export type PlatformLedgerController_program_Response = Awaited<ReturnType<PlatformLedgerController['program']>>;
 export type ConsoleMcpToolCallsController_list_Response = Awaited<ReturnType<ConsoleMcpToolCallsController['list']>>;
 export type ConsoleMcpToolCallsController_list_Query = Parameters<ConsoleMcpToolCallsController['list']>[2];
 export type ConsoleOrganizationsController_apply_Response = Awaited<ReturnType<ConsoleOrganizationsController['apply']>>;
@@ -343,6 +347,7 @@ export type RewardsController_createVoucher_Response = Awaited<ReturnType<Reward
 export type RewardsController_createVoucher_Body = Parameters<RewardsController['createVoucher']>[1];
 export type RewardsController_listVouchers_Response = Awaited<ReturnType<RewardsController['listVouchers']>>;
 export type RewardsController_getVoucher_Response = Awaited<ReturnType<RewardsController['getVoucher']>>;
+export type RewardsController_getVoucherTermsLedger_Response = Awaited<ReturnType<RewardsController['getVoucherTermsLedger']>>;
 export type RewardsController_updateVoucher_Response = Awaited<ReturnType<RewardsController['updateVoucher']>>;
 export type RewardsController_updateVoucher_Body = Parameters<RewardsController['updateVoucher']>[2];
 export type RewardsController_claimVoucher_Response = Awaited<ReturnType<RewardsController['claimVoucher']>>;
@@ -355,6 +360,7 @@ export type RewardsController_prepareVoucherUse_Body = Parameters<RewardsControl
 export type RewardsController_finalizeVoucherUse_Response = Awaited<ReturnType<RewardsController['finalizeVoucherUse']>>;
 export type RewardsController_finalizeVoucherUse_Body = Parameters<RewardsController['finalizeVoucherUse']>[0];
 export type RewardsController_listMemberVouchers_Response = Awaited<ReturnType<RewardsController['listMemberVouchers']>>;
+export type RewardsController_getVoucherOwnershipLedger_Response = Awaited<ReturnType<RewardsController['getVoucherOwnershipLedger']>>;
 export type SepayWebhookController_receive_Response = Awaited<ReturnType<SepayWebhookController['receive']>>;
 export type SepayWebhookController_receive_Body = Parameters<SepayWebhookController['receive']>[3];
 export type VoucherBatchesController_create_Response = Awaited<ReturnType<VoucherBatchesController['create']>>;
