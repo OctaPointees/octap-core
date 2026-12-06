@@ -345,7 +345,45 @@ describe('audit log: who did what, durable, Owner-readable (OCT-333)', () => {
     await readLog('owner', { from: 'Nov 1 2026' }).expect(400);
     await readLog('owner', { from: '2026-11-01T00:00:00' }).expect(400); // no offset
     await readLog('owner', { from: '2026-11-01T00:00:00Z' }).expect(200);
-    await readLog('developer').expect(403);
+  });
+
+  it('shows a Business Developer only the integration entries, and refuses other targets (OCT-433)', async () => {
+    const { memberId } = await seedMember(ctx.db, orgId);
+    await ctx.http().post(consolePath('/api-credentials')).set(as('owner')).send({ name: 'till' }).expect(201);
+    await ctx
+      .http()
+      .post(consolePath('/webhooks/endpoints'))
+      .set(as('owner'))
+      .send({ url: 'https://hooks.example.com/octap' })
+      .expect(201);
+    await ctx
+      .http()
+      .patch(consolePath(`/members/${memberId}`))
+      .set(as('owner'))
+      .send({ status: 'BLOCKED' })
+      .expect(200);
+
+    const owner = (await readLog('owner').expect(200)).body.items.map((item: { action: string }) => item.action);
+    expect(owner).toEqual(expect.arrayContaining(['api_key.issued', 'webhook_endpoint.registered']));
+    expect(owner.some((action: string) => action.startsWith('member.'))).toBe(true);
+
+    const developer = (await readLog('developer').expect(200)).body.items as { target: { type: string } }[];
+    expect(developer.map((item) => item.target.type).sort()).toEqual(['api_key', 'webhook_endpoint']);
+    // A filter that matches only hidden rows reads as empty, not as the rows.
+    expect((await readLog('developer', { action: 'member.' }).expect(200)).body.items).toEqual([]);
+    expect((await readLog('developer', { targetType: 'api_key' }).expect(200)).body.items).toHaveLength(1);
+    await readLog('developer', { targetType: 'member' }).expect(403);
+  });
+
+  it('shows a Business Developer no staff email in an actor label (OCT-433)', async () => {
+    // A user with no name is labelled by email for the Owner, and as "Team member" for a Developer.
+    await ctx.db.update(schema.systemUsers).set({ fullName: '' }).where(eq(schema.systemUsers.id, ids.owner));
+    await ctx.http().post(consolePath('/api-credentials')).set(as('owner')).send({ name: 'till' }).expect(201);
+    const label = async (actor: Actor) =>
+      ((await readLog(actor, { targetType: 'api_key' }).expect(200)).body.items as { actor: { label: string } }[])[0]
+        .actor.label;
+    expect(await label('owner')).toBe('owner@example.com');
+    expect(await label('developer')).toBe('Team member');
   });
 
   it('is append-only: no role can change or delete a row', async () => {

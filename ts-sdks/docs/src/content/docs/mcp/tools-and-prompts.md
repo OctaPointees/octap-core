@@ -7,13 +7,13 @@ Tools in `@octap/mcp` are read-only, unless a signed-in user allows changes ([wr
 
 ## Mode & persona availability
 
-- **Local stdio (`octap-mcp` with API key):** exposes the 3 member tools (`get_member_balance`, `list_member_transactions`, `list_member_vouchers`).
+- **Local stdio (`octap-mcp` with API key):** exposes the 3 member tools (`get_member_balance`, `list_member_transactions`, `list_member_vouchers`) and the 2 docs tools (`search_docs`, `read_doc`).
 - **Remote HTTP (`octap-mcp serve-http` with Console Google OAuth):** exposes tools and prompts based on the signed-in user's persona in the bound organization.
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 37 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
-| **Business Owner** | All 37 Developer tools + 6 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `get_audit_log`, `list_mcp_tool_calls`) | All 5 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 40 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`, `search_docs`, `read_doc`, `get_audit_log`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `integrate_sdk` |
+| **Business Owner** | All 40 Developer tools + 5 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `list_mcp_tool_calls`) | All 6 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core re-checks the organization, the write rules, and the persona on every HTTP request.
 
@@ -60,7 +60,7 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `get_connection` | Developer, Owner | None | Bound organization (`id`, `name`, `slug`), persona, signed-in user, token `expiresAt` |
 | `get_organization` | Developer, Owner | None | Display & legal name, `organizationType`, `status`, `voucherApprovalRequired`, `logoUrl` (no tax/identity numbers) |
 | `get_budget` | Developer, Owner | None | Remaining points budget, share used, low-budget warning, lowest shard, recent top-ups |
-| `list_api_keys` | Developer, Owner | None | Key `name`, `keyPrefix`, `scopes`, `status`, `createdAt`, `lastUsedAt` (never raw keys or hashes) |
+| `list_api_keys` | Developer, Owner | None | Key `name`, `keyPrefix`, `scopes`, `status`, `environment` (`LIVE` or `SANDBOX`), `createdAt`, `lastUsedAt` (never raw keys or hashes) |
 
 ### Members
 
@@ -103,9 +103,17 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `top_members` | Developer, Owner | Members with the most points earned or redeemed, transactions, or balance |
 | `list_member_segment` | Developer, Owner | Members who hold points and never redeemed, inactive members, and new members, with a total |
 | `preview_voucher_plan` | Developer, Owner | Checks a voucher plan without creating anything: every rule Core would refuse it for, the most it can cost against an optional budget, how many members of a group can already pay its points, and how many vouchers get used, from the organization's history |
-| `search_request_logs`, `get_request_log` | Developer, Owner | API calls by time, status or route, and one call by its request id |
-| `get_api_errors` | Developer, Owner | Failing calls grouped by route, status and error |
+| `search_request_logs`, `get_request_log` | Developer, Owner | API calls by time, status, route or key environment (`SANDBOX`, `LIVE`), and one call by its request id |
+| `get_api_errors` | Developer, Owner | Failing calls grouped by route, status and error; `environment` narrows them to sandbox or live keys |
 | `get_api_usage` | Developer, Owner | Requests, error rate and latency per category, route and API key |
+| `get_audit_log` | Developer, Owner | Who did what, newest first. The Owner reads every entry; a Business Developer only API key, webhook endpoint, delivery and sandbox reset entries (Core filters them) |
+
+### Developer docs
+
+| Tool | Persona | What it answers |
+| --- | --- | --- |
+| `search_docs` | Developer, Owner (and stdio) | The best pages of these docs for a question, with an excerpt and the page's URL; `locale` `en` or `vi` |
+| `read_doc` | Developer, Owner (and stdio) | One page as Markdown, by its path (e.g. `guides/receive-webhooks`). Each page is also a resource, `octap://docs/<path>` (`octap://docs/vi/<path>` in Vietnamese) |
 
 ## Write tools (`serve-http`, only when the user allows changes)
 
@@ -141,6 +149,9 @@ Each change takes two steps. The tool named for it only **prepares** the change 
 | `set_webhook_endpoint_events` | Choose which event types an endpoint receives, or every type | ✅ | — |
 | `replay_webhook_deliveries` | Send again every failed delivery of an endpoint since a time | ✅ | ✅ |
 | `send_test_webhook` | A `webhook.test` event with your message to one endpoint, tried once | ✅ | ✅ |
+| `sandbox_earn` | Test points for a member on the sandbox ledger, under a sandbox write key. Nothing real moves | ✅ | ✅ |
+| `sandbox_redeem` | Spends a member's test points for a discount, reserved and settled at once | ✅ | ✅ |
+| `reset_sandbox` | Deletes every test balance and sandbox transaction; recorded in the audit log | ✅ | ✅ |
 | `confirm_change` | Makes a prepared change | ✅ | ✅ |
 
 ---
@@ -162,4 +173,5 @@ MCP hosts can surface these prompts directly to users:
 | `draft_voucher` | Developer, Owner (with `mcp:write`) | `description` | Turn a sentence into a draft voucher, confirming before it is created |
 | `program_summary` | Developer, Owner | `days` (optional, default 7) | How the program did, compared with the period before |
 | `debug_integration` | Developer, Owner | None | Failing API calls grouped by cause, with the likely fix |
+| `integrate_sdk` | Developer, Owner | None | Checks the integration step by step (API key, first request, program, webhook endpoint, a delivery) and says what is missing, who fixes it, and which docs page to follow |
 | `decide_pending_vouchers` | Owner (with `mcp:write`) | None | Approve or reject each voucher waiting for approval, one at a time, confirming each |

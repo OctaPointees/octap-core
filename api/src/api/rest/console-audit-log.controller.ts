@@ -5,7 +5,7 @@ import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
 import type { AuditLogQueryDto } from '../dto/console.dto.js';
 
-/** The organization's audit log (OCT-333), newest first. Owner only. */
+/** The organization's audit log (OCT-333), newest first. The Owner reads all of it; a Business Developer the integration's entries (OCT-433). */
 @Public()
 @UseGuards(ConsoleAccessGuard)
 @Controller('v1/console/organizations/:organizationId/audit-log')

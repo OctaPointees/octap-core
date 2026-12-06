@@ -7,13 +7,13 @@ Các tool trong `@octap/mcp` chỉ đọc, trừ khi người dùng đã đăng 
 
 ## Phạm vi theo chế độ & persona
 
-- **Local stdio (`octap-mcp` dùng API key):** cung cấp 3 tool thành viên (`get_member_balance`, `list_member_transactions`, `list_member_vouchers`).
+- **Local stdio (`octap-mcp` dùng API key):** cung cấp 3 tool thành viên (`get_member_balance`, `list_member_transactions`, `list_member_vouchers`) và 2 tool tài liệu (`search_docs`, `read_doc`).
 - **Remote HTTP (`octap-mcp serve-http` đăng nhập Google Console):** cung cấp tool và prompt tùy theo persona của người dùng trong organization đang kết nối.
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 37 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks` |
-| **Business Owner** | Toàn bộ 37 tool của Developer + 6 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `get_audit_log`, `list_mcp_tool_calls`) | Toàn bộ 5 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 40 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`, `search_docs`, `read_doc`, `get_audit_log`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `integrate_sdk` |
+| **Business Owner** | Toàn bộ 40 tool của Developer + 5 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `list_mcp_tool_calls`) | Toàn bộ 6 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core luôn kiểm tra lại organization, quy tắc ghi và persona trên mỗi HTTP request.
 
@@ -60,7 +60,7 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `get_connection` | Developer, Owner | Không | Organization đang kết nối (`id`, `name`, `slug`), persona, user đăng nhập, thời điểm hết hạn token `expiresAt` |
 | `get_organization` | Developer, Owner | Không | Tên hiển thị & tên pháp lý, `organizationType`, `status`, `voucherApprovalRequired`, `logoUrl` (không lộ mã số thuế/giấy tờ) |
 | `get_budget` | Developer, Owner | Không | Ngân sách điểm còn lại, tỷ lệ đã dùng, cảnh báo sắp cạn, shard thấp nhất, các lần nạp gần đây |
-| `list_api_keys` | Developer, Owner | Không | `name`, `keyPrefix`, `scopes`, `status`, `createdAt`, `lastUsedAt` (không lộ raw key hay hash) |
+| `list_api_keys` | Developer, Owner | Không | `name`, `keyPrefix`, `scopes`, `status`, `environment` (`LIVE` hoặc `SANDBOX`), `createdAt`, `lastUsedAt` (không lộ raw key hay hash) |
 
 ### Thành viên
 
@@ -103,9 +103,17 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `top_members` | Developer, Owner | Thành viên có nhiều điểm được phát hoặc đã tiêu, nhiều giao dịch, hoặc số dư cao nhất |
 | `list_member_segment` | Developer, Owner | Thành viên có điểm nhưng chưa từng tiêu, không hoạt động, và mới tham gia, kèm tổng số |
 | `preview_voucher_plan` | Developer, Owner | Kiểm tra một kế hoạch voucher mà không tạo gì: mọi quy tắc Core sẽ từ chối, chi phí tối đa so với ngân sách (nếu có), số thành viên trong một nhóm đã đủ điểm để đổi, và số voucher thường được dùng, theo lịch sử của tổ chức |
-| `search_request_logs`, `get_request_log` | Developer, Owner | Các lời gọi API theo thời gian, trạng thái hoặc route, và một lời gọi theo request id |
-| `get_api_errors` | Developer, Owner | Các lời gọi lỗi, nhóm theo route, mã trạng thái và lỗi |
+| `search_request_logs`, `get_request_log` | Developer, Owner | Các lời gọi API theo thời gian, trạng thái, route hoặc môi trường của key (`SANDBOX`, `LIVE`), và một lời gọi theo request id |
+| `get_api_errors` | Developer, Owner | Các lời gọi lỗi, nhóm theo route, mã trạng thái và lỗi; `environment` chỉ lấy lời gọi từ key sandbox hoặc live |
 | `get_api_usage` | Developer, Owner | Số request, tỉ lệ lỗi và độ trễ theo nhóm, route và API key |
+| `get_audit_log` | Developer, Owner | Ai đã làm gì, mới nhất trước. Owner đọc toàn bộ; Business Developer chỉ thấy mục về API key, webhook endpoint, delivery và lần reset sandbox (Core lọc) |
+
+### Tài liệu cho developer
+
+| Tool | Persona | Trả lời điều gì |
+| --- | --- | --- |
+| `search_docs` | Developer, Owner (và stdio) | Các trang phù hợp nhất trong tài liệu này, kèm đoạn trích và URL; `locale` là `en` hoặc `vi` |
+| `read_doc` | Developer, Owner (và stdio) | Một trang dạng Markdown theo đường dẫn (ví dụ `guides/receive-webhooks`). Mỗi trang cũng là một resource, `octap://docs/<path>` (`octap://docs/vi/<path>` cho tiếng Việt) |
 
 ## Tool ghi (`serve-http`, chỉ khi người dùng cho phép thay đổi)
 
@@ -141,6 +149,9 @@ Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** t
 | `set_webhook_endpoint_events` | Chọn endpoint nhận những loại sự kiện nào, hoặc mọi loại | ✅ | — |
 | `replay_webhook_deliveries` | Gửi lại mọi lần giao thất bại của một endpoint kể từ một thời điểm | ✅ | ✅ |
 | `send_test_webhook` | Gửi sự kiện `webhook.test` kèm lời nhắn tới một endpoint, chỉ thử một lần | ✅ | ✅ |
+| `sandbox_earn` | Cộng điểm thử cho một thành viên trên sổ sandbox, dưới một key sandbox có quyền ghi. Không có gì thật thay đổi | ✅ | ✅ |
+| `sandbox_redeem` | Dùng điểm thử của thành viên để giảm giá, giữ và chốt ngay một lần | ✅ | ✅ |
+| `reset_sandbox` | Xóa mọi số dư và giao dịch sandbox; được ghi vào nhật ký kiểm toán | ✅ | ✅ |
 | `confirm_change` | Thực hiện thay đổi đã chuẩn bị | ✅ | ✅ |
 
 ---
@@ -162,4 +173,5 @@ Các MCP host có thể hiển thị trực tiếp các prompt sau cho người 
 | `draft_voucher` | Developer, Owner (cần `mcp:write`) | `description` | Tạo voucher nháp từ một câu mô tả, xác nhận trước khi tạo |
 | `program_summary` | Developer, Owner | `days` (tùy chọn, mặc định 7) | Chương trình hoạt động thế nào, so với kỳ trước |
 | `debug_integration` | Developer, Owner | Không | Các lời gọi API lỗi, nhóm theo nguyên nhân, kèm cách sửa |
+| `integrate_sdk` | Developer, Owner | Không | Kiểm tra tích hợp từng bước (API key, request đầu tiên, chương trình, webhook endpoint, một lần gửi) và cho biết còn thiếu gì, ai cần làm, và nên đọc trang tài liệu nào |
 | `decide_pending_vouchers` | Owner (cần `mcp:write`) | Không | Duyệt hoặc từ chối từng voucher đang chờ, xác nhận từng cái |

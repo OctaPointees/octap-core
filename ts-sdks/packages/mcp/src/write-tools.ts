@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import { randomUUID } from 'node:crypto';
 import type { VoucherDto } from '@octap/sdk';
 import * as z from 'zod/v4';
 import type { PreparedChange } from './console-client.js';
@@ -11,7 +12,7 @@ import {
   type CampaignView,
   type ConsoleReads,
 } from './console-tools.js';
-import { combineSignal, isOctaApiError, nullableString, result, type ToolExtra } from './tool-kit.js';
+import { combineSignal, isOctaApiError, nullableNumber, nullableString, result, type ToolExtra } from './tool-kit.js';
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -77,6 +78,9 @@ export type WriteToolName =
   | 'replay_webhook_deliveries'
   | 'set_webhook_endpoint_events'
   | 'send_test_webhook'
+  | 'sandbox_earn'
+  | 'sandbox_redeem'
+  | 'reset_sandbox'
   | 'confirm_change';
 
 export const WRITE_TOOLS: WriteToolName[] = [
@@ -117,6 +121,9 @@ export const WRITE_TOOLS: WriteToolName[] = [
   'replay_webhook_deliveries',
   'set_webhook_endpoint_events',
   'send_test_webhook',
+  'sandbox_earn',
+  'sandbox_redeem',
+  'reset_sandbox',
   'confirm_change',
 ];
 
@@ -237,6 +244,18 @@ const APPLIED = z.object({
     .array(z.object({ code: nullableString, result: z.string(), reason: nullableString }))
     .nullable()
     .describe("Each voucher's result when the change was to a batch: created, conflict, error, activated, failed…"),
+  sandbox: z
+    .object({
+      transactionId: nullableString,
+      status: nullableString,
+      pointsEarned: nullableNumber,
+      pointsRedeemed: nullableNumber,
+      newBalance: nullableNumber.describe("The member's sandbox balance after it"),
+      balancesCleared: nullableNumber,
+      transactionsCleared: nullableNumber,
+    })
+    .nullable()
+    .describe('The result when the change was to the sandbox: test points only, nothing real moved'),
 });
 
 /**
@@ -1096,6 +1115,129 @@ export function registerWriteTools(
     ['consoleWebhookEndpoints'],
   );
 
+  // --- The sandbox (OCT-433): test points only, recorded under a sandbox key. Never live points. ---
+
+  /** The sandbox write key to use: the one named, or Core picks the newest. Refused early when there is none. */
+  const sandboxKey = async (keyPrefix: string | undefined, signal: AbortSignal): Promise<string | undefined> => {
+    const keys = (await core.listApiKeys!({ signal })).filter(
+      (key) =>
+        key.status === 'ACTIVE' &&
+        (key.environment === 'SANDBOX' || (!key.environment && key.keyPrefix.startsWith('octap_test_'))) &&
+        key.scopes.includes('write'),
+    );
+    if (!keys.length)
+      throw new WriteInputError(
+        'There is no active sandbox write key. Ask the user to create one in the console (API keys, environment ' +
+          'SANDBOX, scope write); its secret is shown only there, never here.',
+      );
+    if (keyPrefix === undefined) return undefined;
+    const key = keys.find((candidate) => candidate.keyPrefix === keyPrefix);
+    if (!key?.id) throw new WriteInputError(`${keyPrefix} is not an active sandbox write key. Use list_api_keys.`);
+    return key.id;
+  };
+  const sandboxMember = async (memberId: string, signal: AbortSignal) => {
+    const member = await core.getMember!(memberId, { signal });
+    return member.displayName ? `${member.displayName} (${memberId.slice(0, 8)}…)` : memberId;
+  };
+  const SANDBOX_KEY = z
+    .string()
+    .trim()
+    .min(4)
+    .max(64)
+    .optional()
+    .describe('keyPrefix of the sandbox write key to record it under (list_api_keys); the newest when left out');
+
+  prepare(
+    'sandbox_earn',
+    'Give a member test points on the sandbox ledger, as a sandbox key earning for a purchase would: the same ' +
+      'program rules, confirmed at once. Nothing real moves: no live balance, chain write or webhook. Use it to ' +
+      'try an integration or fill a demo.',
+    z
+      .object({
+        memberId: MEMBER,
+        purchaseAmount: z
+          .number()
+          .int()
+          .min(1)
+          .describe("The purchase in the program currency's minor unit, as for POST /v1/credits/earn"),
+        campaignId: CAMPAIGN_ID.optional().describe('An active campaign whose boost applies'),
+        keyPrefix: SANDBOX_KEY,
+      })
+      .strict(),
+    async (args, signal) => {
+      const credentialId = await sandboxKey(args.keyPrefix, signal);
+      const label = await sandboxMember(args.memberId, signal);
+      return {
+        method: 'POST',
+        path: core.organizationPath(`/sandbox/members/${encodeURIComponent(args.memberId)}/earn`),
+        body: definedOnly({
+          purchaseAmount: args.purchaseAmount,
+          campaignId: args.campaignId,
+          credentialId,
+          idempotencyKey: `mcp-sandbox-${randomUUID()}`,
+        }),
+        summary: `Sandbox only: earn test points for member ${label} on a purchase of ${args.purchaseAmount}. No real points move.`,
+      };
+    },
+    ['listApiKeys', 'getMember'],
+  );
+
+  prepare(
+    'sandbox_redeem',
+    "Spend a member's test points on the sandbox ledger for a discount, reserved and settled at once (there is " +
+      'no customer device to sign in the sandbox). Nothing real moves.',
+    z
+      .object({
+        memberId: MEMBER,
+        pointsAmount: z.number().int().min(1),
+        discountAmount: z.number().positive().describe("The discount, in the currency's major units, e.g. 25000"),
+        currency: z
+          .string()
+          .regex(/^[A-Z]{3}$/)
+          .default('VND')
+          .describe('ISO 4217, e.g. VND'),
+        orderReference: z.string().trim().min(1).max(100).optional().describe('Your order id; made up when left out'),
+        keyPrefix: SANDBOX_KEY,
+      })
+      .strict(),
+    async (args, signal) => {
+      const credentialId = await sandboxKey(args.keyPrefix, signal);
+      const label = await sandboxMember(args.memberId, signal);
+      const currency = args.currency ?? 'VND';
+      return {
+        method: 'POST',
+        path: core.organizationPath(`/sandbox/members/${encodeURIComponent(args.memberId)}/redeem`),
+        body: definedOnly({
+          pointsAmount: args.pointsAmount,
+          discountAmount: args.discountAmount,
+          currency,
+          orderReference: args.orderReference,
+          credentialId,
+          idempotencyKey: `mcp-sandbox-${randomUUID()}`,
+        }),
+        summary:
+          `Sandbox only: redeem ${args.pointsAmount} test points of member ${label} for ${args.discountAmount} ` +
+          `${currency} off. No real points move.`,
+      };
+    },
+    ['listApiKeys', 'getMember'],
+  );
+
+  prepare(
+    'reset_sandbox',
+    "Start the organization's sandbox over: every member's test points and every sandbox transaction are " +
+      'deleted. Live points, members and keys are untouched. It is recorded in the audit log.',
+    z.object({}).strict(),
+    async () => ({
+      method: 'DELETE',
+      path: core.organizationPath('/sandbox'),
+      body: {},
+      summary:
+        "Reset the sandbox: delete every member's test points and every sandbox transaction. Live points are not " +
+        'touched. This cannot be undone.',
+    }),
+  );
+
   if (allowed.has('confirm_change')) {
     server.registerTool(
       'confirm_change',
@@ -1121,6 +1263,7 @@ export function registerWriteTools(
               voucher: isVoucher(answer) && !isCampaign(answer) ? voucherDetailOf(answer) : null,
               campaign: campaignIn(answer),
               outcomes: outcomesOf(answer),
+              sandbox: sandboxOf(answer),
             },
             true,
           );
@@ -1311,4 +1454,21 @@ function coreMessage(body: unknown): string | null {
   const message = (body as { message?: unknown } | null)?.message;
   const value = Array.isArray(message) ? message.join('; ') : message;
   return typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : null;
+}
+
+/** A sandbox earn, redemption or reset (OCT-433), by its `isSandbox` mark; null for any other change. */
+function sandboxOf(answer: unknown) {
+  const value = answer as Record<string, unknown> | null;
+  if (!value || value.isSandbox !== true) return null;
+  const number = (key: string) => (typeof value[key] === 'number' ? (value[key] as number) : null);
+  const text = (key: string) => (typeof value[key] === 'string' ? (value[key] as string) : null);
+  return {
+    transactionId: text('transactionId'),
+    status: text('status'),
+    pointsEarned: number('pointsEarned'),
+    pointsRedeemed: number('pointsRedeemed'),
+    newBalance: number('newBalance'),
+    balancesCleared: number('balancesCleared'),
+    transactionsCleared: number('transactionsCleared'),
+  };
 }

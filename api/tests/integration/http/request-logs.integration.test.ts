@@ -139,6 +139,23 @@ describe('request log: every API-key call, readable by the organization’s deve
     await logs('owner', '', { status: 'teapot' }).expect(400);
   });
 
+  it('filters by the environment of the key that made the call (OCT-433)', async () => {
+    await makeCalls();
+    const sandboxKey = await seedCredential(ctx.db, orgId, { scopes: ['read'], environment: 'SANDBOX' });
+    await ctx.http().get('/v1/rewards/vouchers').set(withKey(sandboxKey.rawKey)).expect(200);
+    await waitForRows(orgId, 4);
+
+    const sandbox = (await logs('developer', '', { environment: 'SANDBOX' }).expect(200)).body;
+    expect(sandbox.total).toBe(1);
+    expect(sandbox.items[0].credential.id).toBe(sandboxKey.credential.id);
+    expect((await logs('developer', '', { environment: 'LIVE' }).expect(200)).body.total).toBe(3);
+    expect((await logs('developer').expect(200)).body.total).toBe(4);
+    expect((await logs('developer', '/summary', { environment: 'SANDBOX' }).expect(200)).body.totals.requests).toBe(1);
+    expect((await logs('developer', '/errors', { environment: 'SANDBOX' }).expect(200)).body).toEqual([]);
+    expect((await logs('developer', '/errors', { environment: 'LIVE' }).expect(200)).body.length).toBeGreaterThan(0);
+    await logs('developer', '', { environment: 'TEST' }).expect(400);
+  });
+
   it('returns one call by its X-Request-Id, with a failed call’s full error body', async () => {
     const calls = await makeCalls();
     const detail = (await logs('developer', `/${calls.forbidden}`).expect(200)).body;

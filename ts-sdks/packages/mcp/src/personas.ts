@@ -13,11 +13,13 @@ export type Persona = 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
  * read more than Core allows.
  *
  * - Business Developer: integration work. The organization, members and what they hold (to debug
- *   what an integration sent), the voucher catalog and batches, the budget, API keys, and webhook
- *   endpoints and deliveries. Every Developer tool reads a route Core opens to both personas.
+ *   what an integration sent), the voucher catalog and batches, the budget, API keys, webhook
+ *   endpoints and deliveries, the developer docs, and the audit log's integration entries (Core
+ *   filters those to API keys and webhooks for a Developer, OCT-433). Every Developer tool reads a
+ *   route Core opens to both personas, or the docs, which need no route.
  * - Business Owner: in Core an Owner can do everything a Developer can, so the Owner set holds every
- *   Developer tool, plus the reads Core keeps for Owners: the refund policy and its history, staff
- *   and invitations.
+ *   Developer tool, plus the reads Core keeps for Owners: the refund policy and its history, staff,
+ *   invitations, and what assistants did.
  */
 export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_connection',
@@ -65,6 +67,11 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   // Membership levels (OCT-425): Core opens their reads to both personas.
   'get_membership',
   'get_member_level',
+  // The developer docs, and the audit log's integration entries (OCT-433): Core filters the log for a
+  // Developer; the Owner's call reads every entry.
+  'search_docs',
+  'read_doc',
+  'get_audit_log',
 ];
 
 export const OWNER_TOOLS: readonly ToolName[] = [
@@ -73,8 +80,7 @@ export const OWNER_TOOLS: readonly ToolName[] = [
   'get_refund_policy_history',
   'list_staff',
   'list_invitations',
-  // Owner-only in Core: who did what, and what assistants did.
-  'get_audit_log',
+  // Owner-only in Core: what assistants did.
   'list_mcp_tool_calls',
 ];
 
@@ -110,6 +116,10 @@ export const DEVELOPER_WRITE_TOOLS: readonly ToolName[] = [
   'replay_webhook_delivery',
   'replay_webhook_deliveries',
   'send_test_webhook',
+  // The sandbox (OCT-433): test points only, never live ones.
+  'sandbox_earn',
+  'sandbox_redeem',
+  'reset_sandbox',
   'confirm_change',
 ];
 
@@ -150,6 +160,10 @@ export const OWNER_WRITE_TOOLS: readonly ToolName[] = [
   'replay_webhook_delivery',
   'replay_webhook_deliveries',
   'send_test_webhook',
+  // The sandbox (OCT-433): test points only, never live ones.
+  'sandbox_earn',
+  'sandbox_redeem',
+  'reset_sandbox',
   'confirm_change',
 ];
 
@@ -171,6 +185,7 @@ export const DEVELOPER_PROMPTS: readonly PromptName[] = [
   'program_summary',
   'weekly_report',
   'debug_integration',
+  'integrate_sdk',
   // Offered only with the write tools they use (OCT-314).
   'draft_voucher',
 ];

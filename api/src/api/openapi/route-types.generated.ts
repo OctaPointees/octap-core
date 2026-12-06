@@ -15,6 +15,7 @@ import type { ConsoleOrganizationsController, PlatformOrganizationOwnersControll
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
 import type { ConsoleRequestLogsController } from '../rest/console-request-logs.controller.js';
 import type { ConsoleRewardsController } from '../rest/console-rewards.controller.js';
+import type { ConsoleSandboxController } from '../rest/console-sandbox.controller.js';
 import type { ConsoleVoucherBatchesController } from '../rest/console-voucher-batches.controller.js';
 import type { ConsoleWebhooksController } from '../rest/console-webhooks.controller.js';
 import type { CreditsController } from '../rest/credits.controller.js';
@@ -172,6 +173,11 @@ export type ConsoleRewardsController_approve_Response = Awaited<ReturnType<Conso
 export type ConsoleRewardsController_approve_Body = Parameters<ConsoleRewardsController['approve']>[3];
 export type ConsoleRewardsController_reject_Response = Awaited<ReturnType<ConsoleRewardsController['reject']>>;
 export type ConsoleRewardsController_reject_Body = Parameters<ConsoleRewardsController['reject']>[3];
+export type ConsoleSandboxController_earn_Response = Awaited<ReturnType<ConsoleSandboxController['earn']>>;
+export type ConsoleSandboxController_earn_Body = Parameters<ConsoleSandboxController['earn']>[3];
+export type ConsoleSandboxController_redeem_Response = Awaited<ReturnType<ConsoleSandboxController['redeem']>>;
+export type ConsoleSandboxController_redeem_Body = Parameters<ConsoleSandboxController['redeem']>[3];
+export type ConsoleSandboxController_reset_Response = Awaited<ReturnType<ConsoleSandboxController['reset']>>;
 export type ConsoleVoucherBatchesController_create_Response = Awaited<ReturnType<ConsoleVoucherBatchesController['create']>>;
 export type ConsoleVoucherBatchesController_create_Body = Parameters<ConsoleVoucherBatchesController['create']>[2];
 export type ConsoleVoucherBatchesController_list_Response = Awaited<ReturnType<ConsoleVoucherBatchesController['list']>>;

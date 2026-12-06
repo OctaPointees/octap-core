@@ -335,10 +335,10 @@ describe('campaign and program tools (OCT-314 part 3)', () => {
 });
 
 describe('API-key (stdio) server', () => {
-  it('offers only the member tools, even where the SDK client has a method a console tool reads', () => {
+  it('offers only the member and docs tools, even where the SDK client has a method a console tool reads', () => {
     // OctaPointClient has its own getProgram (GET /v1/credits/program); a console read with that name
     // would turn into a tool here.
     const tools = offeredTools(new OctaPointClient({ baseUrl: 'http://core.test' }) as unknown as CoreClientLike);
-    expect([...tools].sort()).toEqual([...MEMBER_TOOLS].sort());
+    expect([...tools].sort()).toEqual([...MEMBER_TOOLS, 'read_doc', 'search_docs'].sort());
   });
 });

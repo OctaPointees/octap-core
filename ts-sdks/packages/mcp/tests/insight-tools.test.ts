@@ -271,6 +271,8 @@ describe('MCP insight tools (OCT-314 part 2)', () => {
       'get_member_balance',
       'list_member_transactions',
       'list_member_vouchers',
+      'read_doc',
+      'search_docs',
     ]);
   });
 });

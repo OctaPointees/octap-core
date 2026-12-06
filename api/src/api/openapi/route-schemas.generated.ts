@@ -4419,6 +4419,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "credentialId": {
         "type": "string"
       },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
+        "type": "string"
+      },
       "category": {
         "description": "What part of the API a call belongs to, from its route.",
         "enum": [
@@ -4482,6 +4490,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "credentialId": {
+        "type": "string"
+      },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
         "type": "string"
       },
       "category": {
@@ -4561,6 +4577,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "credentialId": {
+        "type": "string"
+      },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
         "type": "string"
       },
       "category": {
@@ -4700,6 +4724,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "cursor": {
         "type": "string"
       },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
+        "type": "string"
+      },
       "method": {
         "type": "string"
       },
@@ -4783,6 +4815,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "credentialId": {
+        "type": "string"
+      },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
         "type": "string"
       },
       "category": {
@@ -5080,6 +5120,192 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleRewardsController_withdraw_Response": {
     "$ref": "#/components/schemas/VoucherDto"
+  },
+  "ConsoleSandboxController_earn_Body": {
+    "type": "object",
+    "properties": {
+      "purchaseAmount": {
+        "description": "Purchase amount in the program currency's minor unit, as for `POST /v1/credits/earn`.",
+        "type": "number"
+      },
+      "campaignId": {
+        "description": "A campaign whose earn boost applies, as for a live earn.",
+        "type": "string"
+      },
+      "idempotencyKey": {
+        "description": "Repeat it to retry the same earn. A new one when left out.",
+        "type": "string"
+      },
+      "credentialId": {
+        "description": "The sandbox write key to record it under. The newest one when left out.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "required": [
+      "purchaseAmount"
+    ]
+  },
+  "ConsoleSandboxController_earn_Response": {
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (OCT-297).",
+        "const": true,
+        "type": "boolean"
+      },
+      "transactionId": {
+        "type": "string"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "purchaseAmount": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "estimatedPoints": {
+        "description": "Estimate at acceptance, never spendable before chain confirmation.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "pointsEarned": {
+        "description": "Actual chain-confirmed points, null while pending or failed.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "newBalance": {
+        "type": "number"
+      },
+      "status": {
+        "$ref": "#/components/schemas/LoyaltyTxStatus"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      },
+      "multiplierBps": {
+        "description": "The whole boost this earn got, in basis points: `10000` (1x) for none. A campaign's and the\ncustomer's membership level's extras are added, capped at 10x (`100000`).",
+        "type": "number"
+      },
+      "level": {
+        "description": "The membership level whose extra points boosted this earn (OCT-411); `null` when none did.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LoyaltyTransactionLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "estimatedPoints",
+      "idempotencyKey",
+      "newBalance",
+      "organizationEndUserId",
+      "pointsEarned",
+      "purchaseAmount",
+      "status",
+      "transactionId"
+    ]
+  },
+  "ConsoleSandboxController_redeem_Body": {
+    "type": "object",
+    "properties": {
+      "pointsAmount": {
+        "type": "number"
+      },
+      "discountAmount": {
+        "description": "The discount on the order, in `currency`'s major units.",
+        "type": "number"
+      },
+      "currency": {
+        "description": "ISO 4217 code, e.g. `VND`.",
+        "type": "string"
+      },
+      "orderReference": {
+        "description": "Your order id. `sandbox-…` when left out.",
+        "type": "string"
+      },
+      "idempotencyKey": {
+        "description": "Repeat it to retry the same redemption. A new one when left out.",
+        "type": "string"
+      },
+      "credentialId": {
+        "description": "The sandbox write key to record it under. The newest one when left out.",
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "required": [
+      "currency",
+      "discountAmount",
+      "pointsAmount"
+    ]
+  },
+  "ConsoleSandboxController_redeem_Response": {
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (OCT-297).",
+        "const": true,
+        "type": "boolean"
+      },
+      "transactionId": {
+        "type": "string"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "pointsRedeemed": {
+        "type": "number"
+      },
+      "newBalance": {
+        "type": "number"
+      },
+      "status": {
+        "$ref": "#/components/schemas/LoyaltyTxStatus"
+      },
+      "blockchainDigest": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "blockchainDigest",
+      "newBalance",
+      "organizationEndUserId",
+      "pointsRedeemed",
+      "status",
+      "transactionId"
+    ]
+  },
+  "ConsoleSandboxController_reset_Response": {
+    "description": "`DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance and transaction, gone.",
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "type": "boolean",
+        "const": true
+      },
+      "balancesCleared": {
+        "type": "number"
+      },
+      "transactionsCleared": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "balancesCleared",
+      "isSandbox",
+      "transactionsCleared"
+    ]
   },
   "ConsoleVoucherBatchesController_activate_Body": {
     "type": "object",
@@ -9547,6 +9773,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "credentialId": {
         "type": "string"
       },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
+        "type": "string"
+      },
       "category": {
         "description": "What part of the API a call belongs to, from its route.",
         "enum": [
@@ -9614,6 +9848,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "credentialId": {
+        "type": "string"
+      },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
         "type": "string"
       },
       "category": {
@@ -9697,6 +9939,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "credentialId": {
+        "type": "string"
+      },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
         "type": "string"
       },
       "category": {
@@ -9858,6 +10108,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "cursor": {
         "type": "string"
       },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
+        "type": "string"
+      },
       "method": {
         "type": "string"
       },
@@ -9945,6 +10203,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "credentialId": {
+        "type": "string"
+      },
+      "environment": {
+        "description": "Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out.",
+        "enum": [
+          "LIVE",
+          "SANDBOX"
+        ],
         "type": "string"
       },
       "category": {

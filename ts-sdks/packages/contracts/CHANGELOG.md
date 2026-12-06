@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.1
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- Console sandbox types (OCT-433): `ConsoleSandboxEarnInput`, `ConsoleSandboxRedeemInput`,
+  `ConsoleSandboxEarnResult`, `ConsoleSandboxRedeemResult` and `ConsoleSandboxReset`.
+- `RequestLogFilters.environment` (`LIVE` or `SANDBOX`) (OCT-433).
+
+### Changed
+
+- The audit log docs: a Business Developer reads only API key, webhook endpoint, webhook delivery and
+  sandbox reset entries, with no staff email in an actor label (OCT-433). No type changed.
+
 ## 0.4.0
 
 Additive only: no type was removed or narrowed.
