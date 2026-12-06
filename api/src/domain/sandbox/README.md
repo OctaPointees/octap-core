@@ -39,3 +39,20 @@ Developer) instead, with a body `{ "message": "…" }` (1–500 characters) that
 `data.message`: one `webhook.test` event, delivered to that endpoint only and signed like any other.
 It is tried once, without retries, and cannot be replayed: to try again, send another. One per
 endpoint every 10 seconds; sooner is a 429 with `Retry-After`.
+
+## From the console and MCP (OCT-433)
+
+An Owner or a Business Developer can drive the sandbox without holding the key's secret, from the
+console or through MCP (`sandbox_earn`, `sandbox_redeem`, `reset_sandbox`, once the user confirms):
+
+| Route | What it does |
+| --- | --- |
+| `POST /v1/console/organizations/:id/sandbox/members/:memberId/earn` | `{ purchaseAmount, campaignId?, idempotencyKey?, credentialId? }`. A sandbox earn, as `POST /v1/credits/earn` with a sandbox key. |
+| `POST /v1/console/organizations/:id/sandbox/members/:memberId/redeem` | `{ pointsAmount, discountAmount, currency, orderReference?, idempotencyKey?, credentialId? }`. A sandbox reserve and finalize at once: there is no customer device to sign. |
+| `DELETE /v1/console/organizations/:id/sandbox` | Deletes every sandbox balance and transaction of the organization, pending holds included, and records `sandbox.reset` in the audit log (target `sandbox`, the counts in `changes`). Live data is untouched. |
+
+`ConsoleSandboxService` runs earn and redeem through `SandboxCreditsService` as one of the
+organization's active sandbox **write** keys: the one named by `credentialId`, or the newest. A
+sandbox row always names a key. With none, the route answers 409: create one in the console first.
+Issuing a key stays console-only, also for MCP: its response carries the secret
+(`domain/mcp-auth/README.md`).

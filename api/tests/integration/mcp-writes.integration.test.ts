@@ -492,4 +492,37 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     ).body;
     await apply(token, 'post', approve, { approvalRequestId: NO_SUBMISSION }, decision.confirmationId).expect(403);
   });
+  it('drives the sandbox once confirmed, as a Developer, and never issues it a key (OCT-433)', async () => {
+    const devMember = (await seedMember(ctx.db, developerOf)).memberId;
+    await seedCredential(ctx.db, developerOf, { environment: 'SANDBOX' });
+    const { token } = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: developerOf });
+    const sandbox = `/v1/console/organizations/${developerOf}/sandbox`;
+    const confirmed = async (method: 'post' | 'delete', path: string, body: Record<string, unknown>) => {
+      const prepared = await prepare(token, developerOf, {
+        method: method.toUpperCase(),
+        path,
+        body,
+        summary: 'Change',
+      });
+      expect(prepared.status).toBe(201);
+      const request = ctx.http()[method](path).set(mcpHeaders(token));
+      return request.set('X-Mcp-Confirmation', prepared.body.confirmationId).send(body);
+    };
+
+    const earnPath = `${sandbox}/members/${devMember}/earn`;
+    await ctx.http().post(earnPath).set(mcpHeaders(token)).send({ purchaseAmount: 10_000 }).expect(403);
+    expect((await confirmed('post', earnPath, { purchaseAmount: 10_000 })).body).toMatchObject({ isSandbox: true });
+    const redeemed = await confirmed('post', `${sandbox}/members/${devMember}/redeem`, {
+      pointsAmount: 50,
+      discountAmount: 5000,
+      currency: 'VND',
+    });
+    expect(redeemed.status).toBe(201);
+    expect((await confirmed('delete', sandbox, {})).body).toMatchObject({ isSandbox: true, transactionsCleared: 2 });
+
+    // Issuing a key returns its secret: never through MCP, sandbox or not.
+    const keyPath = `/v1/console/organizations/${developerOf}/api-credentials`;
+    const key = { name: 'demo', scope: 'write', environment: 'SANDBOX' };
+    expect((await confirmed('post', keyPath, key)).status).toBe(403);
+  });
 });

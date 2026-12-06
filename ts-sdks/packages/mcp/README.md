@@ -170,14 +170,14 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `get_membership` | Membership levels (OCT-425): who runs them (off, OctaP by a rule, the merchant's server), the rule and its unit (points, money in the organization's currency and its smallest unit, purchases), how customers move down, and each level's target, extra points and customers now |
 | `get_member_level` | 1 to 20 members' level and how far each is from the next one, closest first; with one member, their latest level changes (from, to, why, by a person, an API key or OctaP, never a user id) |
 | `get_budget` | Points budget left, share used, low-budget warning, lowest shard, recent top-ups |
-| `list_api_keys` | API keys with name, prefix, scopes, status, created and last used |
+| `list_api_keys` | API keys with name, prefix, scopes, status, environment (`LIVE` or `SANDBOX`), created and last used |
 | `get_refund_policy`, `get_refund_policy_history` | The current voucher refund policy, and earlier versions |
 | `list_webhook_endpoints` | Where events are sent (URLs without their query string) and whether each is enabled |
 | `list_webhook_deliveries` | Recent deliveries by status or endpoint, with attempts and the last HTTP status and error |
 | `list_staff`, `list_invitations` | Who can sign in to the console, and pending invitations |
 | `list_transactions` | The whole organization's points transactions, filtered by type, status, member or dates, paged |
 | `get_program_analytics` | Points earned, redeemed and reversed, active vs enrolled members, voucher claims and redemptions, daily trend |
-| `search_request_logs`, `get_request_log` | The integration's API calls by time, status or route, and one call by its request id (error code and message, the key's name and prefix; never the full error body) |
+| `search_request_logs`, `get_request_log` | The integration's API calls by time, status, route or key environment (`SANDBOX`, `LIVE`), and one call by its request id (error code and message, the key's name and prefix; never the full error body) |
 | `get_api_errors` | Failing calls grouped by route, status and error, most frequent first |
 | `get_api_usage` | Request count, error rate and latency in total, per category, per route and per API key |
 | `get_program_insights` | "How are we doing?" in one call: this period against the one before, days of budget left at this pace, vouchers expiring unused within 7 days, member segments, top vouchers, and the signals Core noticed (`EARN_DOWN`, `BUDGET_LOW`, …) |
@@ -189,7 +189,7 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `get_export` | A background export's status, and once it is ready, a one-time Core download link for 5 minutes (never a storage URL). The file is kept for a day |
 | `top_members`, `list_member_segment` | Members with the most points or transactions; members who never redeemed, inactive ones and new ones |
 | `preview_voucher_plan` | Checks a voucher plan without creating anything: every rule Core would refuse it for, the most it can cost against an optional budget (a hard cap only for a fixed amount with a supply), how many members of a group can already pay its points, and how many vouchers get used, from the organization's history |
-| `get_audit_log` | Who did what, newest first. The Owner reads every entry; a Business Developer only API key, webhook endpoint and delivery entries, which Core filters (OCT-433) |
+| `get_audit_log` | Who did what, newest first. The Owner reads every entry; a Business Developer only API key, webhook endpoint, delivery and sandbox reset entries, which Core filters (OCT-433) |
 | `list_mcp_tool_calls` | Owner only: what AI assistants did (tool, outcome, what a confirmed change changed) |
 | `search_docs`, `read_doc` | The developer docs (docs.octap.biz), searched and read as Markdown, also over stdio. Each page is also a resource, `octap://docs/<path>` |
 
@@ -239,6 +239,9 @@ the user to press Confirm on the card, and never mentions a tool it doesn't have
 | `set_webhook_endpoint_events` | Choose which event types an endpoint receives, or every type | ✅ | — |
 | `replay_webhook_deliveries` | Send again every failed delivery of an endpoint since a time | ✅ | ✅ |
 | `send_test_webhook` | A `webhook.test` event with your message to one endpoint, tried once | ✅ | ✅ |
+| `sandbox_earn` | Test points for a member on the sandbox ledger, under a sandbox write key (OCT-433). Nothing real moves | ✅ | ✅ |
+| `sandbox_redeem` | Spends a member's test points for a discount, reserved and settled at once | ✅ | ✅ |
+| `reset_sandbox` | Deletes every test balance and sandbox transaction; audited as `sandbox.reset` | ✅ | ✅ |
 | `confirm_change` | Makes a prepared change (the only tool that writes) | ✅ | ✅ |
 
 The prepare tools are annotated `readOnlyHint: true` (they change nothing); `confirm_change` is

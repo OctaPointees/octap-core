@@ -60,7 +60,7 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `get_connection` | Developer, Owner | None | Bound organization (`id`, `name`, `slug`), persona, signed-in user, token `expiresAt` |
 | `get_organization` | Developer, Owner | None | Display & legal name, `organizationType`, `status`, `voucherApprovalRequired`, `logoUrl` (no tax/identity numbers) |
 | `get_budget` | Developer, Owner | None | Remaining points budget, share used, low-budget warning, lowest shard, recent top-ups |
-| `list_api_keys` | Developer, Owner | None | Key `name`, `keyPrefix`, `scopes`, `status`, `createdAt`, `lastUsedAt` (never raw keys or hashes) |
+| `list_api_keys` | Developer, Owner | None | Key `name`, `keyPrefix`, `scopes`, `status`, `environment` (`LIVE` or `SANDBOX`), `createdAt`, `lastUsedAt` (never raw keys or hashes) |
 
 ### Members
 
@@ -103,10 +103,10 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `top_members` | Developer, Owner | Members with the most points earned or redeemed, transactions, or balance |
 | `list_member_segment` | Developer, Owner | Members who hold points and never redeemed, inactive members, and new members, with a total |
 | `preview_voucher_plan` | Developer, Owner | Checks a voucher plan without creating anything: every rule Core would refuse it for, the most it can cost against an optional budget, how many members of a group can already pay its points, and how many vouchers get used, from the organization's history |
-| `search_request_logs`, `get_request_log` | Developer, Owner | API calls by time, status or route, and one call by its request id |
-| `get_api_errors` | Developer, Owner | Failing calls grouped by route, status and error |
+| `search_request_logs`, `get_request_log` | Developer, Owner | API calls by time, status, route or key environment (`SANDBOX`, `LIVE`), and one call by its request id |
+| `get_api_errors` | Developer, Owner | Failing calls grouped by route, status and error; `environment` narrows them to sandbox or live keys |
 | `get_api_usage` | Developer, Owner | Requests, error rate and latency per category, route and API key |
-| `get_audit_log` | Developer, Owner | Who did what, newest first. The Owner reads every entry; a Business Developer only API key, webhook endpoint and delivery entries (Core filters them) |
+| `get_audit_log` | Developer, Owner | Who did what, newest first. The Owner reads every entry; a Business Developer only API key, webhook endpoint, delivery and sandbox reset entries (Core filters them) |
 
 ### Developer docs
 
@@ -149,6 +149,9 @@ Each change takes two steps. The tool named for it only **prepares** the change 
 | `set_webhook_endpoint_events` | Choose which event types an endpoint receives, or every type | ✅ | — |
 | `replay_webhook_deliveries` | Send again every failed delivery of an endpoint since a time | ✅ | ✅ |
 | `send_test_webhook` | A `webhook.test` event with your message to one endpoint, tried once | ✅ | ✅ |
+| `sandbox_earn` | Test points for a member on the sandbox ledger, under a sandbox write key. Nothing real moves | ✅ | ✅ |
+| `sandbox_redeem` | Spends a member's test points for a discount, reserved and settled at once | ✅ | ✅ |
+| `reset_sandbox` | Deletes every test balance and sandbox transaction; recorded in the audit log | ✅ | ✅ |
 | `confirm_change` | Makes a prepared change | ✅ | ✅ |
 
 ---

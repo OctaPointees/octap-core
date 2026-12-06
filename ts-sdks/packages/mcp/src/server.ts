@@ -295,13 +295,19 @@ export function integrateSdkText(tools: ReadonlySet<ToolName>): string {
     ? 'If there is an ACTIVE endpoint, offer to send it a test event with send_test_webhook (only once I agree), ' +
       'then read the delivery with list_webhook_deliveries. '
     : 'If there is an ACTIVE endpoint, read its latest deliveries with list_webhook_deliveries. ';
+  const sandboxTry = tools.has('sandbox_earn')
+    ? 'If nothing has arrived yet, offer to show a first earn end to end with sandbox_earn for a test member ' +
+      '(only once I agree; test points only), then find it with search_request_logs. '
+    : '';
   const steps = [
-    '1. API key: list_api_keys. Done when there is an ACTIVE key. A SANDBOX key is enough to start; going live ' +
-      'needs a LIVE key, and only an Owner can create a LIVE key with the write scope. Docs: ' +
-      'concepts/api-keys-and-scopes, get-started/installation.',
-    '2. First request: search_request_logs for the last 7 days, and get_api_errors if any failed. Done when ' +
-      'calls arrive and succeed. For a failing call, explain the error from get_request_log and the fix. Docs: ' +
-      'get-started/backend-quickstart, reference/node/errors, concepts/idempotency-and-recovery.',
+    '1. API key: list_api_keys. Done when there is an ACTIVE key. A SANDBOX write key is enough to start; I ' +
+      'create it myself in the console (API keys, environment SANDBOX), where its secret is shown once: never ask ' +
+      'me to paste it here. Going live needs a LIVE key, and only an Owner can create a LIVE key with the write ' +
+      'scope. Docs: concepts/api-keys-and-scopes, get-started/installation.',
+    '2. First request: search_request_logs for the last 7 days (environment SANDBOX while testing), and ' +
+      `get_api_errors if any failed. ${sandboxTry}Done when calls arrive and succeed. For a failing call, explain ` +
+      'the error from get_request_log and the fix. Docs: get-started/backend-quickstart, reference/node/errors, ' +
+      'concepts/idempotency-and-recovery.',
     '3. Program: get_program' +
       (tools.has('get_budget') ? ' and get_budget' : '') +
       '. Done when the program is ACTIVE' +

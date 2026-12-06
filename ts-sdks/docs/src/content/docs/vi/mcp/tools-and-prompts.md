@@ -60,7 +60,7 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `get_connection` | Developer, Owner | Không | Organization đang kết nối (`id`, `name`, `slug`), persona, user đăng nhập, thời điểm hết hạn token `expiresAt` |
 | `get_organization` | Developer, Owner | Không | Tên hiển thị & tên pháp lý, `organizationType`, `status`, `voucherApprovalRequired`, `logoUrl` (không lộ mã số thuế/giấy tờ) |
 | `get_budget` | Developer, Owner | Không | Ngân sách điểm còn lại, tỷ lệ đã dùng, cảnh báo sắp cạn, shard thấp nhất, các lần nạp gần đây |
-| `list_api_keys` | Developer, Owner | Không | `name`, `keyPrefix`, `scopes`, `status`, `createdAt`, `lastUsedAt` (không lộ raw key hay hash) |
+| `list_api_keys` | Developer, Owner | Không | `name`, `keyPrefix`, `scopes`, `status`, `environment` (`LIVE` hoặc `SANDBOX`), `createdAt`, `lastUsedAt` (không lộ raw key hay hash) |
 
 ### Thành viên
 
@@ -103,10 +103,10 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `top_members` | Developer, Owner | Thành viên có nhiều điểm được phát hoặc đã tiêu, nhiều giao dịch, hoặc số dư cao nhất |
 | `list_member_segment` | Developer, Owner | Thành viên có điểm nhưng chưa từng tiêu, không hoạt động, và mới tham gia, kèm tổng số |
 | `preview_voucher_plan` | Developer, Owner | Kiểm tra một kế hoạch voucher mà không tạo gì: mọi quy tắc Core sẽ từ chối, chi phí tối đa so với ngân sách (nếu có), số thành viên trong một nhóm đã đủ điểm để đổi, và số voucher thường được dùng, theo lịch sử của tổ chức |
-| `search_request_logs`, `get_request_log` | Developer, Owner | Các lời gọi API theo thời gian, trạng thái hoặc route, và một lời gọi theo request id |
-| `get_api_errors` | Developer, Owner | Các lời gọi lỗi, nhóm theo route, mã trạng thái và lỗi |
+| `search_request_logs`, `get_request_log` | Developer, Owner | Các lời gọi API theo thời gian, trạng thái, route hoặc môi trường của key (`SANDBOX`, `LIVE`), và một lời gọi theo request id |
+| `get_api_errors` | Developer, Owner | Các lời gọi lỗi, nhóm theo route, mã trạng thái và lỗi; `environment` chỉ lấy lời gọi từ key sandbox hoặc live |
 | `get_api_usage` | Developer, Owner | Số request, tỉ lệ lỗi và độ trễ theo nhóm, route và API key |
-| `get_audit_log` | Developer, Owner | Ai đã làm gì, mới nhất trước. Owner đọc toàn bộ; Business Developer chỉ thấy mục về API key, webhook endpoint và delivery (Core lọc) |
+| `get_audit_log` | Developer, Owner | Ai đã làm gì, mới nhất trước. Owner đọc toàn bộ; Business Developer chỉ thấy mục về API key, webhook endpoint, delivery và lần reset sandbox (Core lọc) |
 
 ### Tài liệu cho developer
 
@@ -149,6 +149,9 @@ Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** t
 | `set_webhook_endpoint_events` | Chọn endpoint nhận những loại sự kiện nào, hoặc mọi loại | ✅ | — |
 | `replay_webhook_deliveries` | Gửi lại mọi lần giao thất bại của một endpoint kể từ một thời điểm | ✅ | ✅ |
 | `send_test_webhook` | Gửi sự kiện `webhook.test` kèm lời nhắn tới một endpoint, chỉ thử một lần | ✅ | ✅ |
+| `sandbox_earn` | Cộng điểm thử cho một thành viên trên sổ sandbox, dưới một key sandbox có quyền ghi. Không có gì thật thay đổi | ✅ | ✅ |
+| `sandbox_redeem` | Dùng điểm thử của thành viên để giảm giá, giữ và chốt ngay một lần | ✅ | ✅ |
+| `reset_sandbox` | Xóa mọi số dư và giao dịch sandbox; được ghi vào nhật ký kiểm toán | ✅ | ✅ |
 | `confirm_change` | Thực hiện thay đổi đã chuẩn bị | ✅ | ✅ |
 
 ---

@@ -23,6 +23,7 @@ export interface TransactionSearch {
 export interface RequestLogFilters {
   from?: string;
   to?: string;
+  environment?: 'LIVE' | 'SANDBOX';
   category?: string;
   method?: string;
   status?: string;
@@ -398,6 +399,10 @@ const insightMemberOf = (member: InsightMemberView): z.infer<typeof INSIGHT_MEMB
 });
 const LOG_FILTERS = {
   ...RANGE,
+  environment: z
+    .enum(['LIVE', 'SANDBOX'])
+    .optional()
+    .describe('Only calls made with a SANDBOX (test) key, or a LIVE key; both when left out'),
   category: z.enum(['credits', 'organizations', 'other', 'refund-policy', 'vouchers', 'webhooks']).optional(),
   method: z.enum(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']).optional(),
   status: z

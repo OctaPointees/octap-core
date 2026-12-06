@@ -21,7 +21,7 @@ const KEYS = ['limit', 'cursor', 'from', 'to', 'actorType', 'actorId', 'action',
  * disabled, tested, secret rotated, turned off by OctaP) and webhook deliveries (replayed). Members,
  * staff, invitations, vouchers, campaigns and settings stay the Owner's.
  */
-export const DEVELOPER_AUDIT_TARGETS = ['api_key', 'webhook_endpoint', 'webhook_delivery'] as const;
+export const DEVELOPER_AUDIT_TARGETS = ['api_key', 'webhook_endpoint', 'webhook_delivery', 'sandbox'] as const;
 
 /**
  * Reads the organization's audit log (OCT-333). The Owner reads all of it. A Business Developer

@@ -36,7 +36,7 @@ still run. `GET /v1/console/mcp/token` tells the MCP server what a token is boun
 - **Opt-in routes.** A non-GET request with an MCP token passes only on a route marked
   `@McpWritable({ type, param | resultId })` and only with `mcp:write`. Today: vouchers, voucher batches, a member's `PATCH`,
   renaming and revoking an API key, the refund policy, the organization's profile and settings, and
-  enabling, disabling and replaying webhooks. Never a route that returns a secret (creating an API
+  enabling, disabling and replaying webhooks, and the sandbox's earn, redeem and reset (OCT-433). Never a route that returns a secret (creating an API
   key, registering a webhook endpoint, rotating its secret) or one that changes access (staff,
   invitations). Every other write
   is 403.

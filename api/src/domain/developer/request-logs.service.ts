@@ -46,7 +46,7 @@ const ERROR_GROUPS = 50;
 const TAIL_LIMIT = 100;
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FILTER_KEYS = ['from', 'to', 'credentialId', 'category', 'method', 'status', 'route'];
+const FILTER_KEYS = ['from', 'to', 'credentialId', 'environment', 'category', 'method', 'status', 'route'];
 /** A platform read also takes `organizationId`, which narrows it to one organization. */
 const PLATFORM_KEYS = [...FILTER_KEYS, 'organizationId'];
 type Summary = Awaited<ReturnType<RequestLogsRepository['summary']>>;
@@ -57,8 +57,8 @@ type Query = Record<string, unknown>;
 /**
  * An organization's API call history (OCT-298), read from the console by its Owner or a Business
  * Developer: the people who build the integration. Every read takes the same filters (time window,
- * key, category, method, status, route); the window defaults to the last 24 hours and spans at most
- * the retention period.
+ * key, the key's environment (OCT-433), category, method, status, route); the window defaults to the
+ * last 24 hours and spans at most the retention period.
  *
  * What the console builds on it, modelled on Stripe Workbench and the RED method (rate, errors,
  * duration): a filterable list, one call's detail by its request id, a live tail, a summary with
@@ -93,7 +93,7 @@ export class RequestLogsService {
   }
 
   async tail(userId: string, orgId: string, input: Query): Promise<RequestLogTail> {
-    allowOnly(input, ['cursor', 'credentialId', 'category', 'method', 'status', 'route']);
+    allowOnly(input, ['cursor', 'credentialId', 'environment', 'category', 'method', 'status', 'route']);
     const filters = filtersOf(input);
     if (input.cursor === undefined) {
       const start = await this.read(userId, orgId, (tx) => this.logs.tailStart(tx, orgId, Date.now()));
@@ -334,6 +334,11 @@ function filtersOf(input: Query): Omit<RequestLogQuery, 'from' | 'to'> {
     if (typeof input.credentialId !== 'string' || !UUID.test(input.credentialId))
       throw new BadRequestException('credentialId must be a UUID');
     filters.credentialId = input.credentialId;
+  }
+  if (input.environment !== undefined) {
+    if (input.environment !== 'LIVE' && input.environment !== 'SANDBOX')
+      throw new BadRequestException('environment must be LIVE or SANDBOX');
+    filters.environment = input.environment;
   }
   if (input.category !== undefined) {
     if (!REQUEST_LOG_CATEGORIES.includes(input.category as RequestLogCategory))

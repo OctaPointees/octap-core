@@ -14,6 +14,8 @@ export interface RequestLogQuery {
   from: Date;
   to: Date;
   credentialId?: string;
+  /** Calls made with a key of this environment only (OCT-433). */
+  environment?: 'LIVE' | 'SANDBOX';
   category?: string;
   method?: string;
   route?: string;
@@ -334,6 +336,16 @@ export class RequestLogsRepository {
     if (query.from) conditions.push(gte(apiRequestLogs.createdAt, query.from));
     if (query.to) conditions.push(lt(apiRequestLogs.createdAt, query.to));
     if (query.credentialId) conditions.push(eq(apiRequestLogs.credentialId, query.credentialId));
+    if (query.environment)
+      conditions.push(
+        inArray(
+          apiRequestLogs.credentialId,
+          this.db
+            .select({ id: apiCredentials.id })
+            .from(apiCredentials)
+            .where(eq(apiCredentials.environment, query.environment)),
+        ),
+      );
     if (query.category) conditions.push(eq(apiRequestLogs.category, query.category));
     if (query.method) conditions.push(eq(apiRequestLogs.method, query.method));
     if (query.route) conditions.push(eq(apiRequestLogs.route, query.route));

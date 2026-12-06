@@ -36,6 +36,8 @@ import type {
   VoucherApproveInput,
   VoucherRejectInput,
   RequestLogFilters,
+  ConsoleSandboxEarnInput,
+  ConsoleSandboxRedeemInput,
   RequestLogListQuery,
   RequestLogTailQuery,
   RequestLogTimeseriesQuery,
@@ -80,6 +82,8 @@ export type ConsoleStaffAccessBodyDto = Wire<ConsoleStaffAccessPatch>;
 export type ConsoleInvitationBodyDto = Wire<ConsoleInvitationInput>;
 export type ConsoleCredentialBodyDto = Wire<ConsoleCredentialInput>;
 export type ConsoleCredentialPatchBodyDto = Wire<ConsoleCredentialPatch>;
+export type ConsoleSandboxEarnBodyDto = Wire<ConsoleSandboxEarnInput>;
+export type ConsoleSandboxRedeemBodyDto = Wire<ConsoleSandboxRedeemInput>;
 export type MemberDirectoryQueryDto = Wire<MemberDirectoryQuery>;
 export type MemberProfilePatchBodyDto = Wire<MemberProfilePatch>;
 export type MemberTransactionQueryDto = Wire<MemberTransactionQuery>;

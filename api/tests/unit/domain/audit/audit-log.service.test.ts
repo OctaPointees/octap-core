@@ -74,10 +74,14 @@ describe('AuditLogService', () => {
     await service.list('u', ORG, { action: 'api_key.' });
     await service.list('u', ORG, { targetType: 'webhook_endpoint' });
     expect(page.mock.calls.map((call) => call[2])).toEqual([
-      { action: 'api_key.', targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery'], hideActorEmails: true },
+      {
+        action: 'api_key.',
+        targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery', 'sandbox'],
+        hideActorEmails: true,
+      },
       {
         targetType: 'webhook_endpoint',
-        targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery'],
+        targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery', 'sandbox'],
         hideActorEmails: true,
       },
     ]);

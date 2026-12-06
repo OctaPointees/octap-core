@@ -51,6 +51,8 @@ export interface ApiKeyView {
   keyPrefix: string;
   scopes: string[];
   status: string;
+  /** `LIVE` or `SANDBOX` (OCT-297). */
+  environment?: string;
   createdAt: string;
   lastUsedAt: string | null;
 }
@@ -1282,7 +1284,8 @@ export function registerConsoleTools<Name extends string>(
       {
         description:
           "List the organization's API keys: name, key prefix, scopes (read, or read and write), status, " +
-          'when each was created and last used. The keys themselves are never returned.',
+          'environment (LIVE, or SANDBOX for test keys), when each was created and last used. The keys themselves ' +
+          'are never returned.',
         input: EMPTY_INPUT,
         output: z.object({
           keys: z.array(
@@ -1291,6 +1294,7 @@ export function registerConsoleTools<Name extends string>(
               keyPrefix: nullableString,
               scopes: z.array(z.string()),
               status: nullableString,
+              environment: nullableString.describe('LIVE, or SANDBOX: a test key that never moves real points'),
               createdAt: nullableString,
               lastUsedAt: nullableString,
             }),
@@ -1303,6 +1307,7 @@ export function registerConsoleTools<Name extends string>(
             keyPrefix: orNull(key.keyPrefix),
             scopes: key.scopes ?? [],
             status: orNull(key.status),
+            environment: orNull(key.environment),
             createdAt: orNull(key.createdAt),
             lastUsedAt: orNull(key.lastUsedAt),
           })),

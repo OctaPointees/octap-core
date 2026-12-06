@@ -10,11 +10,19 @@
 - `integrate_sdk` prompt (OCT-433), for Owners and Business Developers: checks the API key, the first
   request, the program, the webhook endpoint and a delivery, and says what is missing, who fixes it and
   which docs page to follow.
+- `sandbox_earn`, `sandbox_redeem` and `reset_sandbox` (OCT-433), write tools for Owners and Business
+  Developers: test points on the sandbox ledger under one of the organization's sandbox write keys, and a
+  reset that Core audits. Nothing live moves. Creating a sandbox key stays in the console: its secret never
+  goes through MCP. Needs a Core with the console sandbox routes.
+- `environment` (`LIVE` or `SANDBOX`) on `search_request_logs`, `get_api_errors` and `get_api_usage`, and
+  each key's `environment` in `list_api_keys` (OCT-433).
 
 ### Changed
 
 - `get_audit_log` is offered to Business Developers too (OCT-433). Core shows them only API key, webhook
-  endpoint and delivery entries; it needs a Core that allows that read (older Cores answer 403).
+  endpoint, delivery and sandbox reset entries; it needs a Core that allows that read (older Cores answer 403).
+- `integrate_sdk` sends the Developer to the console for a sandbox key, filters the first-request check to
+  sandbox traffic, and offers a sandbox earn when the session may write (OCT-433).
 
 ## 0.4.0
 

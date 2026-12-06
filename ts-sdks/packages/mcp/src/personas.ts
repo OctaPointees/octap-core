@@ -116,6 +116,10 @@ export const DEVELOPER_WRITE_TOOLS: readonly ToolName[] = [
   'replay_webhook_delivery',
   'replay_webhook_deliveries',
   'send_test_webhook',
+  // The sandbox (OCT-433): test points only, never live ones.
+  'sandbox_earn',
+  'sandbox_redeem',
+  'reset_sandbox',
   'confirm_change',
 ];
 
@@ -156,6 +160,10 @@ export const OWNER_WRITE_TOOLS: readonly ToolName[] = [
   'replay_webhook_delivery',
   'replay_webhook_deliveries',
   'send_test_webhook',
+  // The sandbox (OCT-433): test points only, never live ones.
+  'sandbox_earn',
+  'sandbox_redeem',
+  'reset_sandbox',
   'confirm_change',
 ];
 

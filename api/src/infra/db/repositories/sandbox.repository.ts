@@ -6,6 +6,7 @@ import { sandboxCreditBalances, sandboxLoyaltyTransactions } from '../schema/san
 import { withTenant } from '../rls.js';
 import { withActiveMember } from './member-eligibility.js';
 import { hashPayload, OperationPayloadConflictError } from './operations.repository.js';
+import { recordAudit } from './audit.repository.js';
 
 export type SandboxTransaction = typeof sandboxLoyaltyTransactions.$inferSelect;
 export type SandboxBalance = Pick<
@@ -269,6 +270,35 @@ export class SandboxRepository {
   }
 
   /** The sandbox transaction already accepted under `idempotencyKey`, if any. */
+  /**
+   * Starts the organization's sandbox over (OCT-433): every sandbox balance and transaction, pending
+   * holds included, on the caller's `tx`, with a `sandbox.reset` audit row. Nothing live is touched.
+   */
+  async reset(
+    tx: DrizzleDb,
+    organizationId: string,
+  ): Promise<{ balancesCleared: number; transactionsCleared: number }> {
+    return withTenant(tx, organizationId, async (scoped) => {
+      const transactions = await scoped
+        .delete(sandboxLoyaltyTransactions)
+        .where(eq(sandboxLoyaltyTransactions.organizationId, organizationId))
+        .returning({ id: sandboxLoyaltyTransactions.id });
+      const balances = await scoped
+        .delete(sandboxCreditBalances)
+        .where(eq(sandboxCreditBalances.organizationId, organizationId))
+        .returning({ id: sandboxCreditBalances.organizationEndUserId });
+      const cleared = { balancesCleared: balances.length, transactionsCleared: transactions.length };
+      await recordAudit(scoped, {
+        organizationId,
+        action: 'sandbox.reset',
+        targetType: 'sandbox',
+        targetId: organizationId,
+        changes: cleared,
+      });
+      return cleared;
+    });
+  }
+
   async findByKey(organizationId: string, idempotencyKey: string): Promise<SandboxTransaction | undefined> {
     return withTenant(this.db, organizationId, (tx) => this.byKey(tx, organizationId, idempotencyKey, false));
   }

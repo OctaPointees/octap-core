@@ -67,6 +67,8 @@ export interface RequestLogFilters {
   from?: string;
   to?: string;
   credentialId?: string;
+  /** Only calls made with a `SANDBOX` or a `LIVE` key (OCT-433). Both when left out. */
+  environment?: 'LIVE' | 'SANDBOX';
   category?: RequestLogCategory;
   method?: string;
   status?: RequestLogStatusFilter;
