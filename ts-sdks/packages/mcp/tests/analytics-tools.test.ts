@@ -232,12 +232,12 @@ describe('MCP summary and performance tools', () => {
     });
   });
 
-  it('keeps the audit log and the assistant trail from a Developer', async () => {
+  it('gives a Developer the audit log (Core filters it, OCT-433) but not the assistant trail', async () => {
     const { client } = fakeCore();
     const mcp = await connect(client, 'BUSINESS_DEVELOPER');
     const names = (await mcp.listTools()).tools.map((tool) => tool.name);
     expect(names).toContain('get_member_summary');
-    expect(names).not.toContain('get_audit_log');
+    expect(names).toContain('get_audit_log');
     expect(names).not.toContain('list_mcp_tool_calls');
   });
 });

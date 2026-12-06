@@ -189,7 +189,9 @@ Over `serve-http` only (they read the signed-in user's console routes):
 | `get_export` | A background export's status, and once it is ready, a one-time Core download link for 5 minutes (never a storage URL). The file is kept for a day |
 | `top_members`, `list_member_segment` | Members with the most points or transactions; members who never redeemed, inactive ones and new ones |
 | `preview_voucher_plan` | Checks a voucher plan without creating anything: every rule Core would refuse it for, the most it can cost against an optional budget (a hard cap only for a fixed amount with a supply), how many members of a group can already pay its points, and how many vouchers get used, from the organization's history |
-| `get_audit_log`, `list_mcp_tool_calls` | Owner only: who did what, and what AI assistants did (tool, outcome, what a confirmed change changed) |
+| `get_audit_log` | Who did what, newest first. The Owner reads every entry; a Business Developer only API key, webhook endpoint and delivery entries, which Core filters (OCT-433) |
+| `list_mcp_tool_calls` | Owner only: what AI assistants did (tool, outcome, what a confirmed change changed) |
+| `search_docs`, `read_doc` | The developer docs (docs.octap.biz), searched and read as Markdown, also over stdio. Each page is also a resource, `octap://docs/<path>` |
 
 ### Write tools (`serve-http`, only when the user allows changes)
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `search_docs` and `read_doc`, and each docs page as a resource (`octap://docs/<path>`, `octap://docs/vi/<path>`)
+  (OCT-433): the developer docs, from the same Markdown pages docs.octap.biz is built from, packed into
+  `dist/docs-content` at build. Read-only, offered to every persona and over stdio; nothing reaches Core.
+- `integrate_sdk` prompt (OCT-433), for Owners and Business Developers: checks the API key, the first
+  request, the program, the webhook endpoint and a delivery, and says what is missing, who fixes it and
+  which docs page to follow.
+
+### Changed
+
+- `get_audit_log` is offered to Business Developers too (OCT-433). Core shows them only API key, webhook
+  endpoint and delivery entries; it needs a Core that allows that read (older Cores answer 403).
+
 ## 0.4.0
 
 Needs `@octap/sdk` 0.7.0 or later. Local (stdio) setups need no change.

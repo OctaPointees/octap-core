@@ -150,13 +150,19 @@ describe('Octap MCP Server', () => {
       listMemberVouchers: vi.fn(),
     };
 
-    it('discovers all three read-only tools by default', async () => {
+    it('discovers the member tools and the docs tools by default, all read-only', async () => {
       const harness = await createTestHarness({ client: dummyClient });
       try {
         const response = await harness.client.listTools();
         const toolNames = response.tools.map((t) => t.name).sort();
 
-        expect(toolNames).toEqual(['get_member_balance', 'list_member_transactions', 'list_member_vouchers']);
+        expect(toolNames).toEqual([
+          'get_member_balance',
+          'list_member_transactions',
+          'list_member_vouchers',
+          'read_doc',
+          'search_docs',
+        ]);
 
         for (const tool of response.tools) {
           expect(tool.annotations?.readOnlyHint).toBe(true);
