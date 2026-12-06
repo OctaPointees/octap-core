@@ -69,13 +69,17 @@ describe('AuditLogService', () => {
     });
   });
 
-  it('limits a Business Developer to the integration targets, whatever the query asks (OCT-433)', async () => {
+  it('limits a Business Developer to the integration targets, without staff emails, whatever the query asks (OCT-433)', async () => {
     const { service, page } = setup(false, 'BUSINESS_DEVELOPER');
     await service.list('u', ORG, { action: 'api_key.' });
     await service.list('u', ORG, { targetType: 'webhook_endpoint' });
     expect(page.mock.calls.map((call) => call[2])).toEqual([
-      { action: 'api_key.', targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery'] },
-      { targetType: 'webhook_endpoint', targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery'] },
+      { action: 'api_key.', targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery'], hideActorEmails: true },
+      {
+        targetType: 'webhook_endpoint',
+        targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery'],
+        hideActorEmails: true,
+      },
     ]);
   });
 

@@ -121,6 +121,11 @@ export interface AuditQuery {
   targetId?: string;
   /** Only these target types, whatever else is asked: a Business Developer's view (OCT-433). */
   targetTypes?: readonly string[];
+  /**
+   * Leave out a user's email when they have no name: the label reads "Team member". A Business
+   * Developer cannot read staff contact details, so their view sets this (OCT-433).
+   */
+  hideActorEmails?: boolean;
 }
 
 export type AuditRow = AuditEntry & { actorLabel: string | null };
@@ -160,7 +165,10 @@ export class AuditRepository {
         .limit(limit + 1);
       const more = rows.length > limit;
       if (more) rows.pop();
-      return { rows: await this.labelled(db, organizationId, rows), nextCursor: more ? rows.at(-1)!.id : null };
+      return {
+        rows: await this.labelled(db, organizationId, rows, query.hideActorEmails),
+        nextCursor: more ? rows.at(-1)!.id : null,
+      };
     });
   }
 
@@ -168,7 +176,12 @@ export class AuditRepository {
    * Resolves a display label for each actor at read time: a user's name or email, a key's name and
    * prefix. Only ids are stored, so the label reflects the source row as it is now.
    */
-  private async labelled(db: DrizzleDb, organizationId: string, rows: AuditEntry[]): Promise<AuditRow[]> {
+  private async labelled(
+    db: DrizzleDb,
+    organizationId: string,
+    rows: AuditEntry[],
+    hideEmails = false,
+  ): Promise<AuditRow[]> {
     const ids = (type: AuditActor['type']) => [
       ...new Set(rows.filter((row) => row.actorType === type && row.actorId).map((row) => row.actorId!)),
     ];
@@ -192,7 +205,7 @@ export class AuditRepository {
           .where(and(eq(apiCredentials.organizationId, organizationId), inArray(apiCredentials.id, keyIds)))
       : [];
     const labels = new Map<string, string>([
-      ...users.map((user): [string, string] => [user.id, user.fullName || user.email]),
+      ...users.map((user): [string, string] => [user.id, user.fullName || (hideEmails ? 'Team member' : user.email)]),
       ...keys.map((key): [string, string] => [key.id, `${key.name} (${key.keyPrefix}…)`]),
     ]);
     return rows.map((row) => ({ ...row, actorLabel: row.actorId ? (labels.get(row.actorId) ?? null) : null }));

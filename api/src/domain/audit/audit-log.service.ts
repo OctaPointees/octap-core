@@ -77,14 +77,17 @@ export class AuditLogService {
   }
 }
 
-/** A Business Developer's query: only integration targets. Asking for another target is a 403, not an empty page. */
+/**
+ * A Business Developer's query: only integration targets, and no staff emails in the actor labels.
+ * Asking for another target is a 403, not an empty page.
+ */
 function developerView(query: AuditQuery): AuditQuery {
   const allowed: readonly string[] = DEVELOPER_AUDIT_TARGETS;
   if (query.targetType !== undefined && !allowed.includes(query.targetType))
     throw new ForbiddenException(
       `A Business Developer reads only the integration's audit entries: targetType ${allowed.join(', ')}`,
     );
-  return { ...query, targetTypes: DEVELOPER_AUDIT_TARGETS };
+  return { ...query, targetTypes: DEVELOPER_AUDIT_TARGETS, hideActorEmails: true };
 }
 
 function parseInput(input: Record<string, unknown>) {

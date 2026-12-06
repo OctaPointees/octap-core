@@ -227,9 +227,12 @@ export function registerDocs(server: McpServer, allowed: ReadonlySet<string>, pa
         annotations: DOCS_TOOL,
       },
       async ({ path, locale }) => {
-        const wanted = path.replace(/^\/+|\/+$/g, '').replace(/^vi\//, '');
+        // Accept the forms the resources and the site use too: `index` for the home page, `vi/…`.
+        const trimmed = path.replace(/^\/+|\/+$/g, '');
+        const wantedLocale: DocLocale = /^vi(\/|$)/.test(trimmed) ? 'vi' : (locale ?? 'en');
+        const wanted = trimmed.replace(/^vi(\/|$)/, '').replace(/(^|\/)index$/, '');
         const page =
-          pages.find((item) => item.path === wanted && item.locale === (locale ?? 'en')) ??
+          pages.find((item) => item.path === wanted && item.locale === wantedLocale) ??
           pages.find((item) => item.path === wanted && item.locale === 'en');
         if (!page)
           return {

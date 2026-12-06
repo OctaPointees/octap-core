@@ -556,6 +556,8 @@ function registerPrompts(server: McpServer, tools: Set<ToolName>, allowedPrompts
       'get_program',
       'list_webhook_endpoints',
       'list_webhook_deliveries',
+      'get_api_errors',
+      'get_request_log',
     )
   ) {
     server.registerPrompt(

@@ -1,7 +1,8 @@
 /**
  * The organization's audit log (OCT-333): who did what, and when. Durable and append-only, written
- * in the transaction of each change. `GET /v1/console/organizations/{organizationId}/audit-log`,
- * Owner only.
+ * in the transaction of each change. `GET /v1/console/organizations/{organizationId}/audit-log`:
+ * the Owner reads every entry; a Business Developer reads only `api_key`, `webhook_endpoint` and
+ * `webhook_delivery` entries, and sees no staff email in an actor label (OCT-433).
  */
 
 /** A console user, an API key, or OctaP itself (a worker, the chain indexer). */

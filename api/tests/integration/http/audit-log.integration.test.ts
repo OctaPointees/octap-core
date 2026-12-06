@@ -375,6 +375,17 @@ describe('audit log: who did what, durable, Owner-readable (OCT-333)', () => {
     await readLog('developer', { targetType: 'member' }).expect(403);
   });
 
+  it('shows a Business Developer no staff email in an actor label (OCT-433)', async () => {
+    // A user with no name is labelled by email for the Owner, and as "Team member" for a Developer.
+    await ctx.db.update(schema.systemUsers).set({ fullName: '' }).where(eq(schema.systemUsers.id, ids.owner));
+    await ctx.http().post(consolePath('/api-credentials')).set(as('owner')).send({ name: 'till' }).expect(201);
+    const label = async (actor: Actor) =>
+      ((await readLog(actor, { targetType: 'api_key' }).expect(200)).body.items as { actor: { label: string } }[])[0]
+        .actor.label;
+    expect(await label('owner')).toBe('owner@example.com');
+    expect(await label('developer')).toBe('Team member');
+  });
+
   it('is append-only: no role can change or delete a row', async () => {
     // drizzle wraps the Postgres error: the trigger's message is on its cause.
     const appendOnly = { cause: expect.objectContaining({ message: expect.stringMatching(/append-only/) }) };

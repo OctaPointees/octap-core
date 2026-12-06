@@ -25,6 +25,8 @@ const client = {
   listMemberVouchers: vi.fn(),
   listApiKeys: vi.fn(),
   searchRequestLogs: vi.fn(),
+  getRequestLog: vi.fn(),
+  getApiErrors: vi.fn(),
   consoleProgram: vi.fn(),
   consoleWebhookEndpoints: vi.fn(),
   consoleWebhookDeliveries: vi.fn(),
@@ -98,6 +100,16 @@ describe('developer docs in MCP (OCT-433)', () => {
       await mcp.callTool({ name: 'read_doc', arguments: { path: '/guides/receive-webhooks/', locale: 'vi' } }),
     );
     expect(vietnamese).toMatchObject({ locale: 'vi', url: 'https://docs.octap.biz/vi/guides/receive-webhooks/' });
+
+    // The resource names work as paths too: `index` is the home page, a `vi/` prefix picks Vietnamese.
+    const home = structured(await mcp.callTool({ name: 'read_doc', arguments: { path: 'index' } }));
+    expect(home).toMatchObject({ path: '', locale: 'en', url: 'https://docs.octap.biz/' });
+    const prefixed = structured(
+      await mcp.callTool({ name: 'read_doc', arguments: { path: 'vi/guides/receive-webhooks' } }),
+    );
+    expect(prefixed).toMatchObject({ locale: 'vi', path: 'guides/receive-webhooks' });
+    const homeVi = structured(await mcp.callTool({ name: 'read_doc', arguments: { path: 'vi/index' } }));
+    expect(homeVi).toMatchObject({ path: '', locale: 'vi' });
 
     const missing = await mcp.callTool({ name: 'read_doc', arguments: { path: 'guides/nope' } });
     expect(missing.isError).toBe(true);

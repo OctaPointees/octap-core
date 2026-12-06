@@ -68,7 +68,8 @@ filterable by `from`/`to` (ISO 8601 with an offset or `Z`), `actorType`, `actorI
 The Owner reads every entry. A Business Developer reads only the integration's entries (OCT-433):
 targets `api_key`, `webhook_endpoint` and `webhook_delivery` (`DEVELOPER_AUDIT_TARGETS`). Core
 applies that filter whatever the query asks for, and a `targetType` outside it is a 403, not an empty
-page. The CSV export of the audit log stays the Owner's.
+page. A Developer cannot read staff contact details, so an actor with no name is labelled "Team
+member" for them, not by email. The CSV export of the audit log stays the Owner's.
 
 `GET /v1/platform/organizations/:organizationId/audit-log`: the same read for a System Admin, for
 any organization in any status (OCT-352). Each call records `platform.audit_log.read` in that log,
