@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.2
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- `LoyaltyTransactionDto.failureCode`: why a FAILED earn, redemption or voucher claim failed
+  (`BUDGET_EXHAUSTED`, `REJECTED` or `NOT_SIGNED`, the code its `credits.earn.failed` or
+  `credits.redemption.failed` event carried), and `null` on every other transaction and on one that
+  failed before OctaP kept the reason. Its type is the new `TransactionFailureCode`.
+
 ## 0.4.1
 
 Additive only: no type was removed or narrowed.

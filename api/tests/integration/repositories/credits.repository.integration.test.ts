@@ -358,7 +358,10 @@ describe('earn', () => {
     await fail();
     await fail();
 
-    expect((await getLoyaltyTransaction(db, transaction.id)).status).toBe('FAILED');
+    expect(await getLoyaltyTransaction(db, transaction.id)).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'REJECTED',
+    });
     expect(await getOwnership(db, memberId)).toMatchObject({ pendingEarn: 0, confirmedBalance: 0 });
   });
 
@@ -528,7 +531,7 @@ describe('POS redemption', () => {
         .select()
         .from(schema.loyaltyTransactions)
         .where(eq(schema.loyaltyTransactions.id, abandoned.transaction.id));
-      expect(released.status).toBe('FAILED');
+      expect(released).toMatchObject({ status: 'FAILED', failureCode: 'NOT_SIGNED' });
       expect(await command('pos-old')).toMatchObject({
         status: 'FAILED',
         errorMessage: expect.stringMatching(/abandoned/),
@@ -704,7 +707,10 @@ describe('POS redemption', () => {
     await fail();
     await fail();
 
-    expect((await getLoyaltyTransaction(db, transaction.id)).status).toBe('FAILED');
+    expect(await getLoyaltyTransaction(db, transaction.id)).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'REJECTED',
+    });
     expect(await getOwnership(db, memberId)).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0 });
     // Once, with the chain's refusal (OCT-429).
     expect((await eventsOfType(db, 'credits.redemption.failed')).map((e) => e.payload)).toEqual([

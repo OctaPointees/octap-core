@@ -15400,6 +15400,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status": {
         "$ref": "#/components/schemas/LoyaltyTxStatus"
       },
+      "failureCode": {
+        "description": "Why it failed, on a FAILED earn, redemption or voucher claim; null otherwise, and on one that\nfailed before OctaP kept the reason.",
+        "anyOf": [
+          {
+            "enum": [
+              "BUDGET_EXHAUSTED",
+              "NOT_SIGNED",
+              "REJECTED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "ledger": {
         "description": "Where its write to the chain stands, decided by OctaP rather than read off `status`: a reversal\nis CONFIRMED here before its mirror reaches the chain. Null when nothing goes to the chain for\nit (an expiry, which the chain applies by its own clock; a reversal of something never on the\nchain; anything from a sandbox key).",
         "anyOf": [
@@ -15452,6 +15468,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "createdAt",
+      "failureCode",
       "id",
       "idempotencyKey",
       "ledger",
