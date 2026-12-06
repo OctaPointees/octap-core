@@ -190,6 +190,7 @@ function toTransactionDto(
     idempotencyKey: tx.idempotencyKey,
     receiptReference: tx.receiptReference,
     status: tx.status,
+    failureCode: tx.status === 'FAILED' ? tx.failureCode : null,
     metadata: tx.metadata as Record<string, unknown> | null,
     campaignId: tx.campaignId,
     multiplierBps: tx.multiplierBps,

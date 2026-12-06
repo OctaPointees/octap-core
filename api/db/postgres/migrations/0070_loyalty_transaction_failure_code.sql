@@ -1,0 +1,1 @@
+ALTER TABLE "loyalty_transactions" ADD COLUMN "failure_code" text;

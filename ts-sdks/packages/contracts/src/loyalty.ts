@@ -1,4 +1,14 @@
 import type { LedgerRecord } from './ledger.js';
+import type { EarnFailureCode, RedemptionFailureCode } from './webhooks.js';
+
+/**
+ * Why a FAILED transaction failed, as its `credits.earn.failed` or `credits.redemption.failed`
+ * event said:
+ * - `BUDGET_EXHAUSTED`: an earn found the program's budget used up.
+ * - `REJECTED`: the chain refused the write.
+ * - `NOT_SIGNED`: the customer never signed a redemption or voucher claim, and its hold ran out.
+ */
+export type TransactionFailureCode = EarnFailureCode | RedemptionFailureCode;
 
 /** Draft boundary types from the knowledge base; wire schemas remain to be designed. */
 export type Points = string; // Decimal u64 string; validation is not implemented.
@@ -165,6 +175,11 @@ export interface LoyaltyTransactionDto {
   idempotencyKey: string;
   receiptReference?: string | null;
   status: LoyaltyTxStatus;
+  /**
+   * Why it failed, on a FAILED earn, redemption or voucher claim; null otherwise, and on one that
+   * failed before OctaP kept the reason.
+   */
+  failureCode: TransactionFailureCode | null;
   /**
    * Where its write to the chain stands, decided by OctaP rather than read off `status`: a reversal
    * is CONFIRMED here before its mirror reaches the chain. Null when nothing goes to the chain for

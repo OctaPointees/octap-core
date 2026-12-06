@@ -171,6 +171,7 @@ describe('CreditsService.listTransactions', () => {
       idempotencyKey: 'earn-1',
       receiptReference: null,
       status: 'CONFIRMED',
+      failureCode: null,
       ledger: { status: 'CONFIRMED', digest: 'DIGEST-1', confirmedAt: '2026-10-01T00:00:05.000Z' },
       metadata: { a: 1 },
       campaignId: null,
@@ -183,6 +184,23 @@ describe('CreditsService.listTransactions', () => {
     expect(result.items[1].confirmedAt).toBeNull();
     expect(result.items[2].status).toBe('CONFIRMED');
     expect(result.items[2].ledger).toEqual({ status: 'PENDING', digest: null, confirmedAt: null });
+  });
+
+  it('says why a FAILED transaction failed', async () => {
+    const row = (status: 'FAILED' | 'CONFIRMED') => ({
+      row: buildLoyaltyTransaction({ id: `tx-${status}`, status, failureCode: 'BUDGET_EXHAUSTED' }),
+      digest: null,
+      confirmedAt: null,
+      reversalMirror: null,
+    });
+    const repo = stub<CreditsRepository>({
+      findMemberOrganizationId: async () => 'org-1',
+      listTransactionPageByMember: async () => ({ rows: [row('FAILED'), row('CONFIRMED')], nextCursor: null }),
+    });
+
+    const result = await service(repo).listTransactions('org-1', 'user-1', {});
+
+    expect(result.items.map((item) => item.failureCode)).toEqual(['BUDGET_EXHAUSTED', null]);
   });
 
   it('lists the organization’s history with validated filters', async () => {

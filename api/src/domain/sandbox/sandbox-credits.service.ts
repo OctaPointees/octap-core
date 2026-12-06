@@ -230,6 +230,8 @@ function toTransactionDto(tx: SandboxTransaction): LoyaltyTransactionDto {
     idempotencyKey: tx.idempotencyKey,
     receiptReference: tx.receiptReference,
     status: tx.status,
+    // A sandbox write never fails on the chain.
+    failureCode: null,
     metadata: tx.metadata as Record<string, unknown> | null,
     createdAt: tx.createdAt.toISOString(),
     updatedAt: tx.updatedAt.toISOString(),

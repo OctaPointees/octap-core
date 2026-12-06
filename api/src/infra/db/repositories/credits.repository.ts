@@ -437,7 +437,7 @@ export async function releaseAbandonedPosHolds(
 
   const released = await tx
     .update(loyaltyTransactions)
-    .set({ status: 'FAILED', updatedAt: new Date(nowMs) })
+    .set({ status: 'FAILED', failureCode: 'NOT_SIGNED', updatedAt: new Date(nowMs) })
     .where(
       and(
         eq(loyaltyTransactions.organizationId, member.organizationId),
@@ -985,7 +985,7 @@ export class CreditsRepository {
 
         await tx
           .update(loyaltyTransactions)
-          .set({ status: 'FAILED', updatedAt: new Date() })
+          .set({ status: 'FAILED', failureCode: params.failureCode, updatedAt: new Date() })
           .where(eq(loyaltyTransactions.id, params.loyaltyTransactionId));
         // A failed earn gives its count back to the license month (OCT-329).
         await releaseLicenseTransaction(tx, pending.organizationId, pending.createdAt);
@@ -1318,10 +1318,12 @@ export class CreditsRepository {
             .set({ status: 'FAILED', errorMessage: 'Unsigned voucher claim expired', updatedAt: new Date() })
             .where(eq(operations.id, abandonedCommandId));
         }
+        // Released before the customer signed: the claim expired unsigned. Otherwise the chain refused it.
+        const failureCode = params.onlyIfUnsubmitted ? 'NOT_SIGNED' : 'REJECTED';
         await settleVoucherClaim(tx, params.loyaltyTransactionId, { confirmed: false });
         await tx
           .update(loyaltyTransactions)
-          .set({ status: 'FAILED', updatedAt: new Date() })
+          .set({ status: 'FAILED', failureCode, updatedAt: new Date() })
           .where(eq(loyaltyTransactions.id, params.loyaltyTransactionId));
         // A failed redeem or voucher claim gives its count back to the license month (OCT-329).
         await releaseLicenseTransaction(tx, pending.organizationId, pending.createdAt);
@@ -1332,8 +1334,7 @@ export class CreditsRepository {
             transactionId: params.loyaltyTransactionId,
             organizationEndUserId: params.organizationEndUserId,
             pointsAmount: params.pointsAmount,
-            // Released before the customer signed: the claim expired unsigned. Otherwise the chain refused it.
-            failureCode: params.onlyIfUnsubmitted ? 'NOT_SIGNED' : 'REJECTED',
+            failureCode,
           },
         });
 

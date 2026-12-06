@@ -72,6 +72,7 @@ export function buildLoyaltyTransaction(
     idempotencyKey: 'earn-1',
     receiptReference: null,
     status: 'CONFIRMED',
+    failureCode: null,
     reversesTransactionId: null,
     metadata: {},
     campaignId: null,

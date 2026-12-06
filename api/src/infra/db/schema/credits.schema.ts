@@ -16,6 +16,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
+import type { TransactionFailureCode } from '@octap/contracts';
 import { organizations } from './organizations.schema.js';
 import { organizationEndUsers } from './members.schema.js';
 import { organizationMemberships } from './auth.schema.js';
@@ -106,6 +107,12 @@ export const loyaltyTransactions = pgTable(
     idempotencyKey: text('idempotency_key').notNull(),
     receiptReference: text('receipt_reference'),
     status: loyaltyTxStatusEnum('status').default('PENDING').notNull(),
+    /**
+     * Why a FAILED earn, redemption or voucher claim failed: the `failureCode` of the
+     * `credits.earn.failed` or `credits.redemption.failed` event it sent. Null on every other row,
+     * and on one that failed before this was kept.
+     */
+    failureCode: text('failure_code').$type<TransactionFailureCode>(),
     /**
      * Set only on a REVERSAL row, pointing back at the EARN/REDEEM it reverses. Unique (not
      * just indexed) so the database itself rejects a second reversal of the same original,
