@@ -52,6 +52,7 @@ signature, which only your page can make.
 | `GET /v1/campaigns` | `listCampaigns({ live? })` |
 | `GET /v1/campaigns/:id` | `getCampaign(campaignId)` |
 | `GET /v1/membership` | `getMembership()` |
+| `GET /v1/members/:id` | `getMemberProfile(memberId)`: name, email, status, level |
 | `GET /v1/membership/members/:id`, `PUT .../level` | `getMemberLevel(memberId)`, `setMemberLevel(memberId, { levelId, reason? })` |
 | `POST /v1/credits/redeem/reserve`, `/finalize` | `reservePosRedemption`, `finalizePosRedemption` |
 | `POST /v1/credits/transactions/:id/reverse` | `reverseTransaction` |

@@ -24,7 +24,7 @@ import type { CustomerPhoneController, CustomerVerificationController, IdentityC
 import type { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from '../rest/issuance-budget.controller.js';
 import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicensePlansController, PlatformLicensesController, PlatformOrganizationLicenseController } from '../rest/licenses.controller.js';
 import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController, ConsoleMcpTokenController, McpOAuthController } from '../rest/mcp-oauth.controller.js';
-import type { MembersController } from '../rest/members.controller.js';
+import type { MembersApiController, MembersController } from '../rest/members.controller.js';
 import type { ConsoleMembershipController, MembershipController, MyMembershipController } from '../rest/membership.controller.js';
 import type { ConsoleNotificationsController, PlatformAnnouncementsController, PlatformNotificationsController } from '../rest/notifications.controller.js';
 import type { ConsoleOrganizationSlugsController, OrganizationResolutionController, PlatformOrganizationsController } from '../rest/organizations.controller.js';
@@ -287,6 +287,7 @@ export type MembersController_transactions_Query = Parameters<MembersController[
 export type MembersController_vouchers_Response = Awaited<ReturnType<MembersController['vouchers']>>;
 export type MembersController_patch_Response = Awaited<ReturnType<MembersController['patch']>>;
 export type MembersController_patch_Body = Parameters<MembersController['patch']>[3];
+export type MembersApiController_profile_Response = Awaited<ReturnType<MembersApiController['profile']>>;
 export type ConsoleMembershipController_membershipSettings_Response = Awaited<ReturnType<ConsoleMembershipController['membershipSettings']>>;
 export type ConsoleMembershipController_membershipTemplates_Response = Awaited<ReturnType<ConsoleMembershipController['membershipTemplates']>>;
 export type ConsoleMembershipController_updateMembership_Response = Awaited<ReturnType<ConsoleMembershipController['updateMembership']>>;

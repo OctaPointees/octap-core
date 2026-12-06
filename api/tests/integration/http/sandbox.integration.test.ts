@@ -258,6 +258,12 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     expect((await ctx.http().get('/v1/webhooks/deliveries').set(sandbox).expect(200)).body).toEqual([]);
   });
 
+  it("never shows a sandbox key a member's profile: it is live contact data", async () => {
+    await ctx.http().get(`/v1/members/${memberId}`).set(live).expect(200);
+    const refused = await ctx.http().get(`/v1/members/${memberId}`).set(sandbox).expect(403);
+    expect(refused.body.code).toBe('SANDBOX_NOT_SUPPORTED');
+  });
+
   it('is refused (403 SANDBOX_NOT_SUPPORTED) on every write route that does not handle sandbox', async () => {
     const reverse = await ctx
       .http()

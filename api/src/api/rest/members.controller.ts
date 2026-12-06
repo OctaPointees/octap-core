@@ -1,8 +1,24 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { MembersService } from '#domain/members/members.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
+import { SANDBOX_NOT_SUPPORTED } from '#infra/auth/sandbox.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
-import type { LoyaltyTransactionPage, VoucherOwnershipDto } from '@octap/contracts';
+import { Scopes } from '#infra/auth/scopes.decorator.js';
+import { Tenant } from '#infra/auth/tenant.decorator.js';
+import type { TenantContext } from '#infra/auth/tenant-context.js';
+import type { LoyaltyTransactionPage, MemberProfile, VoucherOwnershipDto } from '@octap/contracts';
 import type {
   MemberDirectoryQueryDto,
   MemberProfilePatchBodyDto,
@@ -60,5 +76,29 @@ export class MembersController {
     @Body() input: MemberProfilePatchBodyDto,
   ) {
     return this.members.patch(req.consoleIdentity.user.id, orgId, memberId, input);
+  }
+}
+
+/**
+ * A member's profile with a merchant API key, for the business's own server: for example to email a
+ * customer when a `membership.level.changed` webhook says they moved up.
+ */
+@Controller('v1/members')
+export class MembersApiController {
+  constructor(private readonly members: MembersService) {}
+  @Get(':memberId')
+  @Scopes('read')
+  @Header('Cache-Control', 'no-store')
+  profile(@Tenant() tenant: TenantContext, @Param('memberId', ParseUUIDPipe) memberId: string): Promise<MemberProfile> {
+    // A profile is live contact data (email, consented phone): a sandbox key never reads it (OCT-297).
+    if (tenant.environment === 'SANDBOX') {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        code: SANDBOX_NOT_SUPPORTED,
+        message: 'Member profiles are not available to sandbox keys; use a live key',
+      });
+    }
+    return this.members.profile(tenant.organizationId, memberId);
   }
 }

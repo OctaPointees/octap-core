@@ -1,7 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedOrganization, seedMember, seedProgram, setOwnership } from './support/db.js';
+import {
+  resetDb,
+  schema,
+  seedCredential,
+  seedOrganization,
+  seedMember,
+  seedProgram,
+  setOwnership,
+} from './support/db.js';
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { EarnService } from '#domain/credits/earn.service.js';
 import { PosRedemptionService } from '#domain/credits/pos-redemption.service.js';
@@ -84,6 +92,48 @@ describe('tenant customer member directory', () => {
       .set('Authorization', bearer())
       .send({ status: 'BLOCKED' })
       .expect(404);
+  });
+  it("gives the organization's server a member's profile with its API key, and nobody else's", async () => {
+    const key = { Authorization: `Bearer ${(await seedCredential(ctx.db, orgId, { scopes: ['read'] })).rawKey}` };
+    const get = (id: string, auth: Record<string, string> = key) => ctx.http().get(`/v1/members/${id}`).set(auth);
+
+    const profile = (await get(memberId).expect(200)).body;
+    expect(profile).toMatchObject({
+      id: memberId,
+      displayName: 'Alice Customer',
+      email: 'alice@example.com',
+      externalMemberId: 'POS-1',
+      status: 'ACTIVE',
+      phoneNumber: null,
+      level: null,
+    });
+    expect(profile).not.toHaveProperty('balance');
+
+    // The phone number only once the customer shared it with this business (OCT-424).
+    const [row] = await ctx.db
+      .select({ endUserId: schema.organizationEndUsers.endUserId })
+      .from(schema.organizationEndUsers)
+      .where(eq(schema.organizationEndUsers.id, memberId));
+    await ctx.db
+      .update(schema.endUsers)
+      .set({ phoneNumber: '+84901234567' })
+      .where(eq(schema.endUsers.id, row!.endUserId));
+    expect((await get(memberId).expect(200)).body.phoneNumber).toBeNull();
+    await ctx.db
+      .update(schema.organizationEndUsers)
+      .set({ phoneConsentAt: new Date() })
+      .where(eq(schema.organizationEndUsers.id, memberId));
+    expect((await get(memberId).expect(200)).body.phoneNumber).toBe('+84901234567');
+
+    // Another organization's member is unknown here, and this member is unknown to its key.
+    const { member: theirs } = await seedMember(ctx.db, otherId);
+    await get(theirs.id).expect(404);
+    await get('00000000-0000-4000-8000-000000000000').expect(404);
+    const theirKey = { Authorization: `Bearer ${(await seedCredential(ctx.db, otherId)).rawKey}` };
+    await get(memberId, theirKey).expect(404);
+    await get(theirs.id, theirKey).expect(200);
+    await get('not-a-uuid').expect(400);
+    await ctx.http().get(`/v1/members/${memberId}`).expect(401);
   });
   it('permits only Owners to edit scoped membership and enforces external ID uniqueness', async () => {
     const patch = (body: object, actor = 'owner', id = memberId) =>

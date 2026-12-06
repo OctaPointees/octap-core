@@ -521,6 +521,8 @@ describe('voucher batches SDK (OCT-303)', () => {
 
     await client.getMembership();
     expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/membership' });
+    await client.getMemberProfile('m/1');
+    expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/members/m%2F1' });
     await client.getMemberLevel('m/1');
     expect(last()).toMatchObject({ method: 'GET', url: 'https://api.octap.biz/v1/membership/members/m%2F1' });
     await client.setMemberLevel('m/1', { levelId: null });

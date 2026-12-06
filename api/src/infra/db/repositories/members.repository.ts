@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, ilike, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type {
   MemberDirectoryQuery,
@@ -7,6 +7,7 @@ import type {
   MembershipLevelSource,
   MembershipMode,
 } from '@octap/contracts';
+import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { ConsoleNotFoundError, ConsoleOrganizationsRepository } from './console-organizations.repository.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
@@ -84,7 +85,10 @@ function toProfile({
 }
 @Injectable()
 export class MembersRepository {
-  constructor(private readonly access: ConsoleOrganizationsRepository) {}
+  constructor(
+    private readonly access: ConsoleOrganizationsRepository,
+    @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
+  ) {}
   list(userId: string, organizationId: string, query: MemberDirectoryQuery) {
     return this.access.withAccess(userId, organizationId, false, async (tx) => {
       const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : undefined;
@@ -138,6 +142,23 @@ export class MembersRepository {
       if (!row) throw new ConsoleNotFoundError();
       return toProfile(row);
     });
+  }
+  /**
+   * One member's profile for the organization's own server (API key). Reads on the connection's own
+   * role, as the console does: the tenant role cannot read `end_users`, where the name and email are.
+   * The organization filter keeps every other organization's members out. Undefined when the member
+   * is not in this organization.
+   */
+  async profile(organizationId: string, memberId: string): Promise<MemberProfile | undefined> {
+    const [row] = await this.db
+      .select(fields)
+      .from(organizationEndUsers)
+      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+      .leftJoin(membershipCustomerLevels, levelJoins.customer)
+      .leftJoin(membershipLevels, levelJoins.level)
+      .leftJoin(membershipSettings, levelJoins.settings)
+      .where(and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.id, memberId)));
+    return row && toProfile(row);
   }
   patch(userId: string, organizationId: string, memberId: string, input: MemberProfilePatch) {
     return this.access.withAccess(userId, organizationId, true, async (tx) => {

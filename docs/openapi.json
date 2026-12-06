@@ -3282,6 +3282,61 @@
         "description": "**Auth:** console user (Google ID token)."
       }
     },
+    "/v1/members/{memberId}": {
+      "get": {
+        "operationId": "MembersApiController_profile",
+        "parameters": [
+          {
+            "name": "memberId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrganizationIdHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberProfile"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Members Api"
+        ],
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "apiKey",
+          "scopes": [
+            "read"
+          ]
+        },
+        "description": "**Auth:** merchant API key.\n\n**Required scopes:** `read`."
+      }
+    },
     "/v1/console/organizations/{organizationId}/membership": {
       "get": {
         "operationId": "ConsoleMembershipController_membershipSettings",
@@ -15237,6 +15292,9 @@
       "name": "Members"
     },
     {
+      "name": "Members Api"
+    },
+    {
       "name": "Membership"
     },
     {
@@ -22880,6 +22938,9 @@
           "new"
         ],
         "type": "string"
+      },
+      "MembersApiController_profile_Response": {
+        "$ref": "#/components/schemas/MemberProfile"
       },
       "MembersController_detail_Response": {
         "type": "object",

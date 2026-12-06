@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0
+
+Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.4.0 or later.
+
+### Added
+
+- `getMemberProfile(memberId)`: a member's profile (name, email, status and level; the phone number only when the
+  customer shared it with your business), for example to email a customer when a `membership.level.changed`
+  webhook says they moved up. `read` scope.
+
 ## 0.7.0
 
 Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.4.0 or later.

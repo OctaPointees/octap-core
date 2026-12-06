@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { MemberDirectoryQuery, MemberProfilePatch } from '@octap/contracts';
+import type { MemberDirectoryQuery, MemberProfile, MemberProfilePatch } from '@octap/contracts';
 import { MembersRepository } from '#infra/db/repositories/members.repository.js';
 import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-organizations.repository.js';
 import { CreditsService } from '../credits/credits.service.js';
@@ -55,6 +55,16 @@ export class MembersService {
       const member = await this.members.detail(userId, orgId, memberId);
       return { ...member, balance: await this.credits.getBalance(orgId, memberId) };
     });
+  }
+  /**
+   * One member's profile for the organization's server (API key, `read` scope): name, email, the
+   * phone number only when the customer shared it with this business, status and level. No balance:
+   * `getBalance` reads that. Another organization's member is a 404, like an unknown one.
+   */
+  async profile(orgId: string, memberId: string): Promise<MemberProfile> {
+    const member = await this.members.profile(orgId, memberId);
+    if (!member) throw new NotFoundException('Member not found in this organization');
+    return member;
   }
   /**
    * The member's points history, newest first, with each row's status (PENDING until the chain
