@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+Needs `@octap/sdk` 0.8.0 or later, and a Core with the console sandbox routes for the sandbox tools.
 
 ### Added
 
