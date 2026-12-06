@@ -26,6 +26,10 @@ locals {
         { name = "ORG_PROVISION_WORKER_ENABLED", value = "false" },
         # Background CSV exports (OCT-402): this worker writes them (exports.tf).
         { name = "EXPORTS_BUCKET", value = aws_s3_bucket.exports.bucket },
+        # Seals each organization's audit evidence on Sui (OCT-77), signed by the issuer key, which
+        # holds the testnet octap_audit SealerCap (contracts/audit/DEPLOYMENTS.md). No Walrus copy:
+        # WALRUS_CONSOLE_API_KEY and WALRUS_CONSOLE_BUCKET_ID aren't set, and sealing never waits on it.
+        { name = "EVIDENCE_SEAL_ENABLED", value = "true" },
         ],
         # License payment reconciliation (OCT-330): SePay's sandbox while staging uses Test mode.
         var.sepay_api_base_url == "" ? [] : [{ name = "SEPAY_API_BASE_URL", value = var.sepay_api_base_url }],
