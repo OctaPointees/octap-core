@@ -20,6 +20,7 @@ import {
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
 import { MemberBindingError, namingToolCalls, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
 import { registerResources } from './resources.js';
+import { DOCS_TOOLS, docPages, registerDocs, type DocsToolName } from './docs.js';
 import { registerExportTools, type ExportReads } from './export-tools.js';
 import {
   WRITE_TOOLS,
@@ -76,14 +77,22 @@ export const LIMIT_SCHEMA = z
 const CURSOR_SCHEMA = z.string().min(1).max(500).optional().describe('nextCursor of the previous page');
 
 export type MemberToolName = 'get_member_balance' | 'list_member_transactions' | 'list_member_vouchers';
-export type ToolName = MemberToolName | ConsoleToolName | InsightToolName | WriteToolName | 'export_csv' | 'get_export';
+export type ToolName =
+  MemberToolName | ConsoleToolName | InsightToolName | WriteToolName | DocsToolName | 'export_csv' | 'get_export';
 export const MEMBER_TOOLS: MemberToolName[] = [
   'get_member_balance',
   'list_member_transactions',
   'list_member_vouchers',
 ];
 /** Every read tool. Write tools are offered only when asked for (`tools`), to a signed-in user. */
-export const ALL_TOOLS: ToolName[] = [...MEMBER_TOOLS, ...CONSOLE_TOOLS, ...INSIGHT_TOOLS, 'export_csv', 'get_export'];
+export const ALL_TOOLS: ToolName[] = [
+  ...MEMBER_TOOLS,
+  ...CONSOLE_TOOLS,
+  ...INSIGHT_TOOLS,
+  'export_csv',
+  'get_export',
+  ...DOCS_TOOLS,
+];
 
 /** The prompts this server can offer. Each needs certain tools; see `registerPrompts`. */
 export type PromptName =
@@ -100,7 +109,8 @@ export type PromptName =
   | 'program_summary'
   | 'weekly_report'
   | 'win_back_members'
-  | 'debug_integration';
+  | 'debug_integration'
+  | 'integrate_sdk';
 
 export type CoreClientLike = Pick<OctaPointClient, 'getBalance' | 'listTransactions' | 'listMemberVouchers'> &
   Partial<ConsoleReads> &
@@ -121,7 +131,9 @@ export function offeredTools(client: CoreClientLike, allowed: readonly ToolName[
               ? typeof (client as Partial<ExportReads>).createExportLink === 'function'
               : tool === 'get_export'
                 ? typeof (client as Partial<ExportReads>).getExportJob === 'function'
-                : true,
+                : (DOCS_TOOLS as string[]).includes(tool)
+                  ? docPages().length > 0
+                  : true,
     ),
   );
 }
@@ -170,6 +182,7 @@ export function createServer(options: CreateServerOptions = {}) {
   registerConsoleTools(server, core, allowedTools, options.project);
   registerResources(server, core as Partial<ConsoleReads>, allowedTools);
   registerExportTools(server, core as Partial<ExportReads>, allowedTools);
+  registerDocs(server, allowedTools);
   // The API-key client has none of these reads; each tool checks its own before registering.
   registerInsightTools(server, core as Partial<InsightReads>, allowedTools, options.project);
   if (canServeWrites(core)) registerWriteTools(server, core, allowedTools, options.confirmedBy);
@@ -272,6 +285,43 @@ function registerMemberTools(
 }
 
 const MEMBER_ID_ARGS = z.object({ memberId: MEMBER_ID });
+
+/**
+ * The `integrate_sdk` checklist (OCT-433). Each step names the tool that checks it, what counts as done,
+ * who fixes it when it is not (an Owner for what only an Owner can do), and the docs page to follow.
+ */
+export function integrateSdkText(tools: ReadonlySet<ToolName>): string {
+  const testDelivery = tools.has('send_test_webhook')
+    ? 'If there is an ACTIVE endpoint, offer to send it a test event with send_test_webhook (only once I agree), ' +
+      'then read the delivery with list_webhook_deliveries. '
+    : 'If there is an ACTIVE endpoint, read its latest deliveries with list_webhook_deliveries. ';
+  const steps = [
+    '1. API key: list_api_keys. Done when there is an ACTIVE key. A SANDBOX key is enough to start; going live ' +
+      'needs a LIVE key, and only an Owner can create a LIVE key with the write scope. Docs: ' +
+      'concepts/api-keys-and-scopes, get-started/installation.',
+    '2. First request: search_request_logs for the last 7 days, and get_api_errors if any failed. Done when ' +
+      'calls arrive and succeed. For a failing call, explain the error from get_request_log and the fix. Docs: ' +
+      'get-started/backend-quickstart, reference/node/errors, concepts/idempotency-and-recovery.',
+    '3. Program: get_program' +
+      (tools.has('get_budget') ? ' and get_budget' : '') +
+      '. Done when the program is ACTIVE' +
+      (tools.has('get_budget') ? ' and budget remains' : '') +
+      '. If it is not, an Owner has to set it up or top it up in the console. Docs: concepts/issuance-budget.',
+    '4. Webhook endpoint: list_webhook_endpoints. Done when an ACTIVE endpoint exists. If there is none, say that ' +
+      'an Owner registers it in the console under Webhooks, and that our server must verify each signature with ' +
+      'the secret shown once at registration. Docs: guides/receive-webhooks, reference/webhook-events.',
+    `5. Deliveries: ${testDelivery}Done when the latest delivery is DELIVERED. A 401 or 400 from our receiver ` +
+      'means it rejected the signature (wrong secret, or the body was parsed before verifying); a timeout or 5xx ' +
+      'means it is down or too slow. Docs: guides/receive-webhooks, reference/node/webhooks.',
+  ];
+  return (
+    'Help me integrate OctaP. Check our setup with the OctaP tools, step by step:\n' +
+    steps.join('\n') +
+    '\nThen answer with one line per step: done, missing or failing; for each one that is not done, what to do ' +
+    'next, who does it (me or an Owner), and the docs link. Read a page with read_doc before quoting it, and ' +
+    "give its url. Don't guess: if a tool is refused, say which step could not be checked."
+  );
+}
 
 function userMessage(text: string) {
   return { messages: [{ role: 'user' as const, content: { type: 'text' as const, text } }] };
@@ -493,6 +543,30 @@ function registerPrompts(server: McpServer, tools: Set<ToolName>, allowedPrompts
             'error, the likely cause (for example a 401 is a wrong or revoked key, a 409 a reused idempotency key) ' +
             'and what to change in our integration. Use only the OctaP tools.',
         ),
+    );
+  }
+
+  // A guided integration check (OCT-433): what is set up, what is missing, who fixes it, and the docs page.
+  if (
+    offers(
+      'integrate_sdk',
+      'read_doc',
+      'list_api_keys',
+      'search_request_logs',
+      'get_program',
+      'list_webhook_endpoints',
+      'list_webhook_deliveries',
+    )
+  ) {
+    server.registerPrompt(
+      'integrate_sdk',
+      {
+        title: 'Help me integrate OctaP',
+        description:
+          'Checks the integration step by step (key, first request, program, webhooks) and says what is missing, who fixes it, and which docs page to follow.',
+        argsSchema: z.object({}),
+      },
+      () => userMessage(integrateSdkText(tools)),
     );
   }
 

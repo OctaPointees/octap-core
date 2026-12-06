@@ -8,7 +8,7 @@ import { stub } from '../../../helpers/stub.js';
 
 const ORG = 'org-1';
 
-function setup(denied = false) {
+function setup(denied = false, role: 'OWNER' | 'BUSINESS_DEVELOPER' = 'OWNER') {
   const page = vi.fn<(tx: unknown, org: string, q: AuditQuery, limit: number, cursor?: string) => Promise<unknown>>(
     async () => ({
       rows: [
@@ -30,26 +30,28 @@ function setup(denied = false) {
       nextCursor: 'a1',
     }),
   );
-  const withOwnerAccess = vi.fn(async (_u: string, _o: string, action: (tx: unknown) => Promise<unknown>) => {
-    if (denied) throw new ConsoleAccessError();
-    return action({});
-  });
+  const withEditorAccess = vi.fn(
+    async (_u: string, _o: string, action: (tx: unknown, role: 'OWNER' | 'BUSINESS_DEVELOPER') => Promise<unknown>) => {
+      if (denied) throw new ConsoleAccessError();
+      return action({}, role);
+    },
+  );
   return {
     page,
-    withOwnerAccess,
+    withEditorAccess,
     service: new AuditLogService(
-      stub<ConsoleOrganizationsRepository>({ withOwnerAccess }),
+      stub<ConsoleOrganizationsRepository>({ withEditorAccess }),
       stub<AuditRepository>({ page }),
     ),
   };
 }
 
 describe('AuditLogService', () => {
-  it('reads under the Owner check and maps rows', async () => {
-    const { service, withOwnerAccess, page } = setup();
+  it('reads everything for the Owner and maps rows', async () => {
+    const { service, withEditorAccess, page } = setup();
     const cursor = '00000000-0000-4000-8000-000000000009';
     const result = await service.list('u', ORG, { action: 'api_key.', limit: '10', cursor });
-    expect(withOwnerAccess).toHaveBeenCalledWith('u', ORG, expect.any(Function));
+    expect(withEditorAccess).toHaveBeenCalledWith('u', ORG, expect.any(Function));
     expect(page).toHaveBeenCalledWith({}, ORG, { action: 'api_key.' }, 10, cursor);
     expect(result).toEqual({
       items: [
@@ -67,7 +69,26 @@ describe('AuditLogService', () => {
     });
   });
 
-  it('is a 403 for anyone but the active Owner', async () => {
+  it('limits a Business Developer to the integration targets, whatever the query asks (OCT-433)', async () => {
+    const { service, page } = setup(false, 'BUSINESS_DEVELOPER');
+    await service.list('u', ORG, { action: 'api_key.' });
+    await service.list('u', ORG, { targetType: 'webhook_endpoint' });
+    expect(page.mock.calls.map((call) => call[2])).toEqual([
+      { action: 'api_key.', targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery'] },
+      { targetType: 'webhook_endpoint', targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery'] },
+    ]);
+  });
+
+  it.each(['member', 'invitation', 'organization'])(
+    'is a 403 for a Business Developer asking for targetType %s',
+    async (targetType) => {
+      const { service, page } = setup(false, 'BUSINESS_DEVELOPER');
+      await expect(service.list('u', ORG, { targetType })).rejects.toBeInstanceOf(ForbiddenException);
+      expect(page).not.toHaveBeenCalled();
+    },
+  );
+
+  it('is a 403 for anyone without an active Owner or Developer membership', async () => {
     await expect(setup(true).service.list('u', ORG, {})).rejects.toBeInstanceOf(ForbiddenException);
   });
 

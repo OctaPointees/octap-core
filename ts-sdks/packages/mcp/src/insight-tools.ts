@@ -1154,7 +1154,8 @@ export function registerInsightTools<Name extends string>(
         description:
           "The organization's audit log, newest first: who (a user, an API key or OctaP) did what to which " +
           'target, and when. Filter by time, action (exact, or a prefix ending in ".", e.g. "voucher."), actor ' +
-          'type or target. Owner only. Pass nextCursor back as cursor for the next page.',
+          'type or target. The Owner reads every entry; a Business Developer only API key and webhook entries ' +
+          '(targetType api_key, webhook_endpoint, webhook_delivery). Pass nextCursor back as cursor for the next page.',
         input: z
           .object({
             ...RANGE,

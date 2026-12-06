@@ -119,6 +119,8 @@ export interface AuditQuery {
   action?: string;
   targetType?: string;
   targetId?: string;
+  /** Only these target types, whatever else is asked: a Business Developer's view (OCT-433). */
+  targetTypes?: readonly string[];
 }
 
 export type AuditRow = AuditEntry & { actorLabel: string | null };
@@ -210,6 +212,7 @@ export class AuditRepository {
         : undefined,
       query.targetType ? eq(auditLog.targetType, query.targetType) : undefined,
       query.targetId ? eq(auditLog.targetId, query.targetId) : undefined,
+      query.targetTypes ? inArray(auditLog.targetType, [...query.targetTypes]) : undefined,
     );
   }
 }

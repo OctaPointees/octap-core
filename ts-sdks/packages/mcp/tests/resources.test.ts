@@ -65,16 +65,20 @@ async function connect(client: CoreClientLike, persona: string) {
 describe('MCP resources', () => {
   it("offers each one only with its persona's read tool", async () => {
     const owner = await connect(fakeCore().client, 'BUSINESS_OWNER');
-    expect((await owner.listResources()).resources.map((resource) => resource.uri).sort()).toEqual([
-      'octap://organization',
-      'octap://program',
-      'octap://refund-policy',
-    ]);
+    const notDocs = (uri: string) => !uri.startsWith('octap://docs/');
+    expect(
+      (await owner.listResources()).resources
+        .map((resource) => resource.uri)
+        .filter(notDocs)
+        .sort(),
+    ).toEqual(['octap://organization', 'octap://program', 'octap://refund-policy']);
     const developer = await connect(fakeCore().client, 'BUSINESS_DEVELOPER');
-    expect((await developer.listResources()).resources.map((resource) => resource.uri).sort()).toEqual([
-      'octap://organization',
-      'octap://program',
-    ]);
+    expect(
+      (await developer.listResources()).resources
+        .map((resource) => resource.uri)
+        .filter(notDocs)
+        .sort(),
+    ).toEqual(['octap://organization', 'octap://program']);
   });
 
   it('reads whitelisted fields, each as a named call Core records', async () => {
