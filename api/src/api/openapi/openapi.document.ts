@@ -96,7 +96,12 @@ export function buildOpenApiDocument(app: INestApplication): OpenAPIObject {
       SECURITY_SCHEMES.apiKey,
     )
     .addBearerAuth(
-      { type: 'http', scheme: 'bearer', description: 'Google ID token of a signed-in console user.' },
+      {
+        type: 'http',
+        scheme: 'bearer',
+        description:
+          'Google ID token of a signed-in console user. Browsers may instead send the console session cookie (octap_console_session) with the X-OctaP-Console header.',
+      },
       SECURITY_SCHEMES.consoleSession,
     )
     .build();
@@ -279,7 +284,9 @@ function applyAccess(operation: ExtensibleOperation, access: RouteAccess): void 
     operation['x-octap-auth'] = { kind: 'apiKey', scopes: access.scopes };
   } else if (access.kind === 'console') {
     operation.security = [{ [SECURITY_SCHEMES.consoleSession]: [] }];
-    notes.push(`**Auth:** console user (Google ID token)${access.platformAdminOnly ? ', System Admin only' : ''}.`);
+    notes.push(
+      `**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)${access.platformAdminOnly ? ', System Admin only' : ''}.`,
+    );
     operation['x-octap-auth'] = { kind: 'console', platformAdminOnly: access.platformAdminOnly };
   } else {
     operation.security = [];

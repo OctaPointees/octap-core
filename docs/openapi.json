@@ -76,7 +76,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/.well-known/oauth-authorization-server": {
@@ -475,7 +475,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/mcp/confirmations": {
@@ -525,7 +525,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -585,7 +585,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/mcp/connections": {
@@ -636,7 +636,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "delete": {
         "operationId": "ConsoleMcpConnectionsController_signOutAll",
@@ -675,7 +675,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/mcp/connections/{connectionId}": {
@@ -725,7 +725,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}": {
@@ -783,7 +783,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "delete": {
         "operationId": "ConsoleAssistantController_cancelConfirmation",
@@ -839,7 +839,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/assistant/messages": {
@@ -889,7 +889,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -949,7 +949,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/license/orders": {
@@ -999,7 +999,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -1057,7 +1057,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/license/orders/{orderId}": {
@@ -1115,7 +1115,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/license/orders/{orderId}/cancel": {
@@ -1173,7 +1173,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/billing/sepay/webhook": {
@@ -1261,7 +1261,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/license": {
@@ -1349,7 +1349,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       },
       "post": {
         "operationId": "PlatformLicensePlansController_create",
@@ -1388,7 +1388,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1448,7 +1448,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1578,7 +1578,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/organizations/{organizationId}/license": {
@@ -1628,7 +1628,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       },
       "post": {
         "operationId": "PlatformOrganizationLicenseController_renew",
@@ -1676,7 +1676,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1736,7 +1736,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/payment-transfers": {
@@ -1810,7 +1810,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/payment-transfers/{transferId}": {
@@ -1860,7 +1860,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/payment-transfers/{transferId}/pay": {
@@ -1910,7 +1910,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1970,7 +1970,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2030,7 +2030,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2123,7 +2123,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       },
       "post": {
         "operationId": "PlatformOrganizationsController_create",
@@ -2162,7 +2162,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2222,7 +2222,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/owner-candidates": {
@@ -2272,7 +2272,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/organizations/resolve/{slug}": {
@@ -2378,7 +2378,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/budget": {
@@ -2428,7 +2428,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/platform/organizations/{organizationId}/budget": {
@@ -2478,7 +2478,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/console/organizations/{organizationId}/change-requests": {
@@ -2528,7 +2528,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -2639,7 +2639,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/platform/change-requests": {
@@ -2722,7 +2722,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/organizations/{organizationId}/change-requests": {
@@ -2772,7 +2772,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2832,7 +2832,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2892,7 +2892,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3005,7 +3005,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/members/{memberId}": {
@@ -3063,7 +3063,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "patch": {
         "operationId": "MembersController_patch",
@@ -3119,7 +3119,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3221,7 +3221,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/members/{memberId}/vouchers": {
@@ -3279,7 +3279,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/members/{memberId}": {
@@ -3384,7 +3384,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "put": {
         "operationId": "ConsoleMembershipController_updateMembership",
@@ -3432,7 +3432,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3492,7 +3492,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/membership/preview": {
@@ -3542,7 +3542,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3610,7 +3610,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "put": {
         "operationId": "ConsoleMembershipController_setMemberLevel",
@@ -3666,7 +3666,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3752,7 +3752,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/members/{memberId}/level/manual": {
@@ -3810,7 +3810,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/membership/me": {
@@ -4146,7 +4146,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/transactions/{transactionId}": {
@@ -4204,7 +4204,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/program": {
@@ -4254,7 +4254,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/members/{memberId}/reconciliation": {
@@ -4312,7 +4312,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/vouchers/{voucherId}/ledger": {
@@ -4370,7 +4370,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/members/{memberId}/vouchers/{voucherOwnershipId}/ledger": {
@@ -4436,7 +4436,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/platform/organizations/{organizationId}/program": {
@@ -4486,7 +4486,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/console/organizations/{organizationId}/audit-log": {
@@ -4614,7 +4614,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/mcp-tool-calls": {
@@ -4726,7 +4726,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/evidence": {
@@ -4792,7 +4792,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/evidence/{periodId}": {
@@ -4850,7 +4850,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/evidence/{periodId}/verification": {
@@ -4908,7 +4908,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/evidence/{periodId}/bundle": {
@@ -4966,7 +4966,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/vouchers": {
@@ -5016,7 +5016,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "post": {
         "operationId": "ConsoleRewardsController_create",
@@ -5064,7 +5064,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -5132,7 +5132,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "patch": {
         "operationId": "ConsoleRewardsController_update",
@@ -5188,7 +5188,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -5256,7 +5256,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/vouchers/{id}/withdraw": {
@@ -5314,7 +5314,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/vouchers/{id}/approve": {
@@ -5372,7 +5372,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -5440,7 +5440,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -5500,7 +5500,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -5570,7 +5570,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/voucher-batches/{batchId}": {
@@ -5628,7 +5628,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/voucher-batches/{batchId}/activate": {
@@ -5686,7 +5686,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -5754,7 +5754,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/voucher-batches/{batchId}/pause": {
@@ -5812,7 +5812,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/voucher-batches/{batchId}/resume": {
@@ -5870,7 +5870,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns": {
@@ -5920,7 +5920,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -5990,7 +5990,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}": {
@@ -6048,7 +6048,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/activate": {
@@ -6106,7 +6106,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/pause": {
@@ -6164,7 +6164,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/resume": {
@@ -6222,7 +6222,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/end": {
@@ -6280,7 +6280,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/archive": {
@@ -6338,7 +6338,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/vouchers/activate": {
@@ -6396,7 +6396,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -6464,7 +6464,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/vouchers/resume": {
@@ -6522,7 +6522,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/vouchers/archive": {
@@ -6580,7 +6580,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/refund-policy": {
@@ -6630,7 +6630,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "put": {
         "operationId": "ConsoleRefundPolicyController_publish",
@@ -6678,7 +6678,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -6754,7 +6754,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/webhooks/endpoints": {
@@ -6804,7 +6804,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "post": {
         "operationId": "ConsoleWebhooksController_registerEndpoint",
@@ -6852,7 +6852,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -6920,7 +6920,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -6988,7 +6988,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -7056,7 +7056,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/webhooks/endpoints/{id}/enable": {
@@ -7114,7 +7114,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/webhooks/endpoints/{id}/rotate-secret": {
@@ -7172,7 +7172,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/webhooks/endpoints/{id}/test": {
@@ -7230,7 +7230,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -7290,7 +7290,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/webhooks/deliveries/{id}/attempts": {
@@ -7348,7 +7348,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/webhooks/deliveries/{id}/replay": {
@@ -7406,7 +7406,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/events": {
@@ -7465,7 +7465,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/api-credentials": {
@@ -7515,7 +7515,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "post": {
         "operationId": "ConsoleApiCredentialsController_issue",
@@ -7563,7 +7563,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -7631,7 +7631,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -7697,7 +7697,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/sandbox/members/{memberId}/earn": {
@@ -7755,7 +7755,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -7823,7 +7823,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -7883,7 +7883,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/request-logs": {
@@ -8045,7 +8045,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/request-logs/summary": {
@@ -8191,7 +8191,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/request-logs/timeseries": {
@@ -8352,7 +8352,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/request-logs/errors": {
@@ -8498,7 +8498,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/request-logs/tail": {
@@ -8636,7 +8636,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/request-logs/{requestId}": {
@@ -8694,7 +8694,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/platform/analytics/summary": {
@@ -8754,7 +8754,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/analytics/organizations": {
@@ -8848,7 +8848,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/organizations/{organizationId}/analytics/summary": {
@@ -8916,7 +8916,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/organizations/{organizationId}/audit-log": {
@@ -9044,7 +9044,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/request-logs": {
@@ -9207,7 +9207,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/request-logs/summary": {
@@ -9354,7 +9354,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/request-logs/timeseries": {
@@ -9516,7 +9516,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/request-logs/errors": {
@@ -9663,7 +9663,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/request-logs/tail": {
@@ -9802,7 +9802,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/request-logs/{requestId}": {
@@ -9852,7 +9852,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/test-messages/status": {
@@ -9893,7 +9893,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/test-messages": {
@@ -9974,7 +9974,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       },
       "post": {
         "operationId": "PlatformTestMessagesController_sendTestCode",
@@ -10013,7 +10013,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10064,7 +10064,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10124,7 +10124,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/notifications/open-items": {
@@ -10174,7 +10174,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/notifications": {
@@ -10248,7 +10248,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/notifications/read": {
@@ -10298,7 +10298,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -10349,7 +10349,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/notifications/open-items": {
@@ -10399,7 +10399,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/notifications": {
@@ -10487,7 +10487,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/notifications/read": {
@@ -10528,7 +10528,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10579,7 +10579,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10646,7 +10646,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/console/organizations/{organizationId}/analytics/summary": {
@@ -10714,7 +10714,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/analytics/vouchers": {
@@ -10800,7 +10800,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/analytics/voucher-plan": {
@@ -10850,7 +10850,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -10928,7 +10928,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/analytics/insights": {
@@ -10996,7 +10996,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/analytics/top-members": {
@@ -11086,7 +11086,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/analytics/member-segments": {
@@ -11178,7 +11178,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/analytics/members/{memberId}": {
@@ -11254,7 +11254,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/analytics/members": {
@@ -11304,7 +11304,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/exports": {
@@ -11354,7 +11354,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -11470,7 +11470,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/exports/{token}/{file}": {
@@ -11566,7 +11566,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -11624,7 +11624,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/export-jobs/{jobId}": {
@@ -11682,7 +11682,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/export-jobs/{jobId}/download": {
@@ -11741,7 +11741,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/export-jobs/{jobId}/link": {
@@ -11799,7 +11799,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/export-jobs/{token}": {
@@ -14458,6 +14458,43 @@
         }
       }
     },
+    "/v1/console/auth/sign-out": {
+      "post": {
+        "operationId": "ConsoleIdentityController_signOut",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleIdentityController_signOut_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Identity"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": false
+        },
+        "description": "**Auth:** none (public)."
+      }
+    },
     "/v1/console/me": {
       "get": {
         "operationId": "ConsoleIdentityController_me",
@@ -14496,7 +14533,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organization-requests": {
@@ -14537,7 +14574,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -14586,7 +14623,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}": {
@@ -14636,7 +14673,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/profile": {
@@ -14686,7 +14723,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -14746,7 +14783,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -14806,7 +14843,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -14866,7 +14903,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       },
       "put": {
         "operationId": "ConsoleOrganizationsController_setSignInOrigins",
@@ -14914,7 +14951,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -14974,7 +15011,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/staff/{userId}": {
@@ -15032,7 +15069,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -15092,7 +15129,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token).",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
         "requestBody": {
           "required": true,
           "content": {
@@ -15150,7 +15187,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/organizations/{organizationId}/invitations/{id}/revoke": {
@@ -15208,7 +15245,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/invitations/{token}/accept": {
@@ -15258,7 +15295,7 @@
           "kind": "console",
           "platformAdminOnly": false
         },
-        "description": "**Auth:** console user (Google ID token)."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/platform/organization-requests": {
@@ -15299,7 +15336,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only."
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/organization-requests/{id}/approve": {
@@ -15349,7 +15386,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15409,7 +15446,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15469,7 +15506,7 @@
           "kind": "console",
           "platformAdminOnly": true
         },
-        "description": "**Auth:** console user (Google ID token), System Admin only.",
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15699,7 +15736,7 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "type": "http",
-        "description": "Google ID token of a signed-in console user."
+        "description": "Google ID token of a signed-in console user. Browsers may instead send the console session cookie (octap_console_session) with the X-OctaP-Console header."
       }
     },
     "schemas": {
@@ -17850,6 +17887,18 @@
           "expiresAt",
           "organizations",
           "user"
+        ]
+      },
+      "ConsoleIdentityController_signOut_Response": {
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "signedOut"
         ]
       },
       "ConsoleIssuanceBudgetController_read_Response": {

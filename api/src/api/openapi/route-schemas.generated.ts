@@ -2149,6 +2149,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "user"
     ]
   },
+  "ConsoleIdentityController_signOut_Response": {
+    "type": "object",
+    "properties": {
+      "signedOut": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "signedOut"
+    ]
+  },
   "ConsoleIssuanceBudgetController_read_Response": {
     "description": "How many more points a program may issue. Points, not money: no payment is involved.",
     "type": "object",

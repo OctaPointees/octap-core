@@ -14,6 +14,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { ConsoleIdentity, McpTokenIntrospection } from '@octap/contracts';
 import { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
+import { ConsoleSessionService } from '#domain/identity/console-session.service.js';
 import {
   ASSISTANT_CONFIRMATION_HEADER,
   MCP_CONFIRMATION_HEADER,
@@ -29,6 +30,7 @@ import {
 } from '#domain/mcp-auth/mcp-oauth.service.js';
 import { McpToolCallsService, type McpToolCallRef } from '#domain/mcp-auth/mcp-tool-calls.service.js';
 import { McpConfirmationInterceptor } from './mcp-confirmation.interceptor.js';
+import { requireConsoleHeader, sessionIdOf } from './console-session.cookie.js';
 
 export interface ConsoleRequest {
   method?: string;
@@ -36,7 +38,9 @@ export interface ConsoleRequest {
   path?: string;
   body?: unknown;
   params?: Record<string, string | undefined>;
-  headers: { authorization?: string; [name: string]: string | string[] | undefined };
+  headers: { authorization?: string; cookie?: string; [name: string]: string | string[] | undefined };
+  /** HTTPS, as Express sees it behind `trust proxy`. */
+  secure?: boolean;
   consoleIdentity: ConsoleIdentity;
   /** Set when the caller used an MCP access token rather than a Google ID token. */
   mcpToken?: McpTokenIntrospection;
@@ -116,6 +120,7 @@ export const McpOutsideToolCall = () => SetMetadata(MCP_OUTSIDE_TOOL_CALL_KEY, t
 export class ConsoleAccessGuard implements CanActivate {
   constructor(
     private readonly identity: ConsoleIdentityService,
+    private readonly sessions: ConsoleSessionService,
     private readonly mcp: McpOAuthService,
     private readonly confirmations: McpConfirmationService,
     private readonly toolCalls: McpToolCallsService,
@@ -124,10 +129,18 @@ export class ConsoleAccessGuard implements CanActivate {
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<ConsoleRequest>();
     const credential = /^Bearer (.+)$/i.exec(request.headers.authorization ?? '')?.[1];
-    if (!credential) throw new UnauthorizedException('Google ID token is required');
     const flag = (key: string) =>
       this.reflector.getAllAndOverride<boolean>(key, [context.getHandler(), context.getClass()]) === true;
     const platformAdminOnly = flag(PLATFORM_ADMIN_ONLY_KEY);
+    if (!credential) {
+      // The console's own session (OCT-432), when no bearer credential is sent. A bearer one wins:
+      // MCP tokens and the Google ID token keep working while the consoles move to sessions.
+      const sessionId = sessionIdOf(request);
+      if (!sessionId) throw new UnauthorizedException('Sign in to the console first');
+      requireConsoleHeader(request);
+      request.consoleIdentity = await this.sessions.authenticate(sessionId);
+      return this.afterConsoleSignIn(request, platformAdminOnly, flag);
+    }
     if (credential.startsWith(MCP_TOKEN_PREFIX)) {
       request.mcpStartedAt = Date.now();
       const { identity, token } = await this.mcp.authenticate(credential);
@@ -169,6 +182,15 @@ export class ConsoleAccessGuard implements CanActivate {
       return true;
     }
     request.consoleIdentity = await this.identity.authenticate(credential);
+    return this.afterConsoleSignIn(request, platformAdminOnly, flag);
+  }
+
+  /** A user signed in to the console, with Google or with a console session: the same checks. */
+  private async afterConsoleSignIn(
+    request: ConsoleRequest,
+    platformAdminOnly: boolean,
+    flag: (key: string) => boolean,
+  ): Promise<true> {
     setRequestActor({ type: 'USER', id: request.consoleIdentity.user.id });
     if (platformAdminOnly && request.consoleIdentity.user.systemRole !== 'SYSTEM_ADMIN')
       throw new ForbiddenException('System Admin access is required');

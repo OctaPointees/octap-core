@@ -13,6 +13,7 @@ import {
   type ConsoleRequest,
 } from '#api/rest/console-access.guard.js';
 import type { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
+import type { ConsoleSessionService } from '#domain/identity/console-session.service.js';
 import type { McpConfirmationService } from '#domain/mcp-auth/mcp-confirmation.service.js';
 import type { McpOAuthService } from '#domain/mcp-auth/mcp-oauth.service.js';
 import { McpToolCallsService } from '#domain/mcp-auth/mcp-tool-calls.service.js';
@@ -34,6 +35,7 @@ interface Options {
 
 function setup(platformAdminOnly = false, mcpWithoutOrganization = false, options: Options = {}) {
   const identity = { authenticate: vi.fn(async () => googleIdentity) };
+  const sessions = { authenticate: vi.fn(async () => googleIdentity) };
   const token = options.token ?? mcpToken;
   const mcp = { authenticate: vi.fn(async () => ({ identity: mcpIdentity, token })) };
   const confirmations = { consume: vi.fn(async () => ({ kind: 'apply', id: 'confirmation' })) };
@@ -52,6 +54,7 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
   const reflector = { getAllAndOverride: vi.fn((key: string) => metadata[key]) };
   const guard = new ConsoleAccessGuard(
     identity as unknown as ConsoleIdentityService,
+    sessions as unknown as ConsoleSessionService,
     mcp as unknown as McpOAuthService,
     confirmations as unknown as McpConfirmationService,
     toolCalls,
@@ -66,7 +69,7 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
     } as unknown as ExecutionContext;
     return { result: guard.canActivate(context), request: full };
   };
-  return { run, identity, mcp, confirmations, record };
+  return { run, identity, sessions, mcp, confirmations, record };
 }
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -78,8 +81,29 @@ const mcpHeaders = (token = 'octap_mcp_token') => ({
 });
 
 describe('ConsoleAccessGuard', () => {
-  it('requires a bearer credential', async () => {
-    await expect(setup().run({}).result).rejects.toThrow('Google ID token is required');
+  it('requires a bearer credential or a console session', async () => {
+    await expect(setup().run({}).result).rejects.toThrow('Sign in to the console first');
+  });
+
+  it('signs in with the console session cookie, only with the console header (OCT-432)', async () => {
+    const { run, identity, sessions } = setup();
+    const cookie = 'theme=dark; octap_console_session=session-1';
+    await expect(run({ headers: { cookie } }).result).rejects.toThrow('x-octap-console');
+    expect(sessions.authenticate).not.toHaveBeenCalled();
+
+    const { result, request } = run({ headers: { cookie, 'x-octap-console': '1' } });
+    await expect(result).resolves.toBe(true);
+    expect(sessions.authenticate).toHaveBeenCalledWith('session-1');
+    expect(identity.authenticate).not.toHaveBeenCalled();
+    expect(request.consoleIdentity).toBe(googleIdentity);
+  });
+
+  it('prefers a bearer credential over the session cookie', async () => {
+    const { run, identity, sessions } = setup();
+    const { result } = run({ headers: { ...bearer('google-id-token'), cookie: 'octap_console_session=s' } });
+    await expect(result).resolves.toBe(true);
+    expect(identity.authenticate).toHaveBeenCalledWith('google-id-token');
+    expect(sessions.authenticate).not.toHaveBeenCalled();
   });
 
   it('verifies a Google ID token as before', async () => {

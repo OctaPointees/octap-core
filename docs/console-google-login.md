@@ -6,10 +6,38 @@ the business/admin portal's `VITE_GOOGLE_CLIENT_ID`. Apply migrations 0014 throu
 client secret is required for this Google Identity Services ID-token flow.
 
 `POST /v1/console/auth/google` accepts `{ "idToken": "<Google ID token>" }`.
-`GET /v1/console/me` accepts `Authorization: Bearer <Google ID token>`.
+`GET /v1/console/me` accepts `Authorization: Bearer <Google ID token>`, or the console session below.
 Both verify the credential using Google's library (signature/JWKS, issuer,
 audience, expiry, verified email and authorized party). They return the public
-`ConsoleIdentity` contract; no Core session or wallet is created.
+`ConsoleIdentity` contract. No wallet is created.
+
+## Console sessions (OCT-432)
+
+Signing in also starts a console session, so a reload or a new tab stays signed in without asking
+Google again (Google's automatic sign-in fails after a sign-out, with several accounts, or when FedCM
+or site data is blocked).
+
+- **The cookie.** `POST /auth/google` sets `octap_console_session`: a random id, `HttpOnly` (no
+  script can read it), `SameSite=Lax`, `Secure` over HTTPS, path `/v1/console`, for the session's
+  absolute lifetime. The answer's `expiresAt` is when the session ends without activity.
+- **The session.** Redis keeps the id's SHA-256, the user and the absolute end
+  (`ConsoleSessionService`). It ends after `CONSOLE_SESSION_IDLE_MINUTES` without a request (120) and
+  in any case `CONSOLE_SESSION_MAX_HOURS` after sign-in (168). Each request renews the idle period.
+  Redis being wiped only means signing in again.
+- **Each request.** With no `Authorization` header, `ConsoleAccessGuard` (and `/me`) uses the cookie.
+  The identity is rebuilt from the database each time, so a removed membership, a suspended
+  organization or a new system role applies to the next request. A bearer credential, when sent,
+  wins: Google ID tokens and MCP access tokens keep working as before.
+- **Forged requests.** A request authenticated by the cookie must send the header `X-OctaP-Console`
+  (any value), else 403. Another site can't add a header to a form or a link, and a script on another
+  origin can't send one without a CORS preflight. CORS answers credentials only to the origins in
+  `CONSOLE_ORIGINS` (`https://dash.octap.biz,https://admin.octap.biz` on staging); every other origin
+  still gets `*` without credentials. In development, Vite proxies `/v1` from the console's own
+  origin, so `CONSOLE_ORIGINS` stays empty.
+- **Signing out.** `POST /v1/console/auth/sign-out` ends the session and clears the cookie, whether
+  or not one was open, so a reload in any tab shows the sign-in form.
+- **Previews.** A `*.pages.dev` preview is another site than the API, so the cookie isn't sent there:
+  a preview signs in with Google on each load, as before.
 
 Core binds Google `sub` to a unique `system_users.google_subject`. First login
 creates a SYSTEM_USER. An email collision with an unlinked legacy account
@@ -25,8 +53,8 @@ Membership reads run under the authenticated user's RLS context. Every refresh
 reads current roles/memberships; identity responses contain no password hash,
 Google subject, or arbitrary account metadata.
 
-Protected console routes use ConsoleAccessGuard to verify the Google bearer credential
-on every request. The organization repository rechecks the active membership, exact
+Protected console routes use ConsoleAccessGuard to verify the Google bearer credential, or the
+console session, on every request. The organization repository rechecks the active membership, exact
 persona and organization status inside its database transaction. Platform request
 review requires SYSTEM_ADMIN in both the route guard and the transaction; a platform
 administrator receives no implicit tenant membership.
