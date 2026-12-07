@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
@@ -37,6 +38,12 @@ describe('console sessions: signed in across reloads without asking Google again
     expect(cookie).toBeDefined();
     return { response, setCookie: cookie!, cookie: cookie!.split(';')[0] };
   }
+  /**
+   * The Redis key of this cookie's session: the hash of its id. Other test files sign in against the
+   * same Redis, so a test only ever looks at its own session's key.
+   */
+  const keyOf = (cookie: string) =>
+    `console-session:${createHash('sha256').update(cookie.split('=').slice(1).join('=')).digest('hex')}`;
   const me = (cookie: string, headers: Record<string, string> = consoleHeader) =>
     ctx.http().get('/v1/console/me').set('Cookie', cookie).set(headers);
   const organization = (cookie: string) =>
@@ -56,7 +63,6 @@ describe('console sessions: signed in across reloads without asking Google again
   beforeEach(async () => {
     googleUp = true;
     await resetDb(ctx.db);
-    for (const key of await redis.keys('console-session:*')) await redis.del(key);
     orgId = (await seedOrganization(ctx.db)).id;
   });
   afterEach(() => {
@@ -75,7 +81,7 @@ describe('console sessions: signed in across reloads without asking Google again
   }
 
   it('sets an HttpOnly, SameSite=Lax cookie on the console path, and answers with the session', async () => {
-    const { response, setCookie } = await signIn();
+    const { response, setCookie, cookie } = await signIn();
     expect(setCookie).toMatch(/HttpOnly/i);
     expect(setCookie).toMatch(/SameSite=Lax/i);
     expect(setCookie).toMatch(/Path=\/v1\/console/);
@@ -86,16 +92,15 @@ describe('console sessions: signed in across reloads without asking Google again
     expect(idleEnd).toBeGreaterThan(29 * 60_000);
     expect(idleEnd).toBeLessThanOrEqual(30 * 60_000);
     // Redis keeps the hash, never the id.
-    const keys = await redis.keys('console-session:*');
-    expect(keys).toHaveLength(1);
-    expect(keys[0]).not.toContain(setCookie.split(';')[0].split('=')[1]);
+    expect(await redis.exists(keyOf(cookie))).toBe(1);
+    expect(keyOf(cookie)).not.toContain(cookie.split('=')[1]);
   });
 
   it('keeps the user signed in on a reload, with Google unreachable, and renews the idle period', async () => {
     await makeOwner();
     const { cookie } = await signIn();
     googleUp = false;
-    const key = (await redis.keys('console-session:*'))[0];
+    const key = keyOf(cookie);
     await redis.pexpire(key, 1000);
     const identity = (await me(cookie).expect(200)).body;
     expect(identity.user.email).toBe('owner@example.com');
@@ -123,18 +128,18 @@ describe('console sessions: signed in across reloads without asking Google again
       new RegExp(`${CONSOLE_SESSION_COOKIE}=;.*Expires=Thu, 01 Jan 1970`),
     );
     await me(cookie).expect(401);
-    expect(await redis.keys('console-session:*')).toHaveLength(0);
+    expect(await redis.exists(keyOf(cookie))).toBe(0);
     // Signing out without a session is fine too.
     await ctx.http().post('/v1/console/auth/sign-out').expect(200, { signedOut: true });
   });
 
   it('ends an idle session, and one past its absolute lifetime', async () => {
     const idle = await signIn();
-    await redis.del((await redis.keys('console-session:*'))[0]);
+    await redis.del(keyOf(idle.cookie));
     await me(idle.cookie).expect(401);
 
     const old = await signIn();
-    const key = (await redis.keys('console-session:*'))[0];
+    const key = keyOf(old.cookie);
     const record = JSON.parse((await redis.get(key))!);
     await redis.set(key, JSON.stringify({ ...record, endsAt: Date.now() - 1 }), 'PX', 60_000);
     await me(old.cookie).expect(401);
