@@ -9,7 +9,13 @@ export const CONSOLE_SESSION_COOKIE = 'octap_console_session';
  * console never acts with their session.
  */
 export const CONSOLE_REQUEST_HEADER = 'x-octap-console';
-const COOKIE_PATH = '/v1/console';
+/**
+ * Every console route: `/v1/console/**`, and the System Admin's `/v1/platform/**`, `/v1/identity/**`
+ * and the others the consoles call with the same guard. Routes with other guards ignore the cookie.
+ */
+const COOKIE_PATH = '/v1';
+/** Where the cookie was first set. A browser still holding one there would send it first: expire it. */
+const LEGACY_COOKIE_PATH = '/v1/console';
 
 interface CookieOptions {
   httpOnly: boolean;
@@ -55,18 +61,20 @@ export function requireConsoleHeader(request: CookieRequest) {
  * browser. `SameSite=Lax`: the consoles are on the API's site (`*.octap.biz`), so their requests
  * carry it; another site's never do.
  */
-const options = (request: CookieRequest, maxAgeMs?: number): CookieOptions => ({
+const options = (request: CookieRequest, maxAgeMs?: number, path = COOKIE_PATH): CookieOptions => ({
   httpOnly: true,
   secure: request.secure === true,
   sameSite: 'lax',
-  path: COOKIE_PATH,
+  path,
   ...(maxAgeMs !== undefined ? { maxAge: maxAgeMs } : {}),
 });
 
 export function setSessionCookie(response: CookieResponse, request: CookieRequest, id: string, maxAgeMs: number) {
+  response.clearCookie(CONSOLE_SESSION_COOKIE, options(request, undefined, LEGACY_COOKIE_PATH));
   response.cookie(CONSOLE_SESSION_COOKIE, id, options(request, maxAgeMs));
 }
 
 export function clearSessionCookie(response: CookieResponse, request: CookieRequest) {
+  response.clearCookie(CONSOLE_SESSION_COOKIE, options(request, undefined, LEGACY_COOKIE_PATH));
   response.clearCookie(CONSOLE_SESSION_COOKIE, options(request));
 }

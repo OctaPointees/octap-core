@@ -34,7 +34,10 @@ describe('console sessions: signed in across reloads without asking Google again
   async function signIn(idToken = 'owner') {
     const response = await ctx.http().post('/v1/console/auth/google').send({ idToken }).expect(201);
     const header = ([] as string[]).concat(response.headers['set-cookie'] ?? []);
-    const cookie = header.find((value) => value.startsWith(`${CONSOLE_SESSION_COOKIE}=`));
+    // The session's cookie, not the one expiring the old path.
+    const cookie = header.find(
+      (value) => value.startsWith(`${CONSOLE_SESSION_COOKIE}=`) && !value.startsWith(`${CONSOLE_SESSION_COOKIE}=;`),
+    );
     expect(cookie).toBeDefined();
     return { response, setCookie: cookie!, cookie: cookie!.split(';')[0] };
   }
@@ -80,11 +83,16 @@ describe('console sessions: signed in across reloads without asking Google again
     return ownerId;
   }
 
-  it('sets an HttpOnly, SameSite=Lax cookie on the console path, and answers with the session', async () => {
+  it('sets an HttpOnly, SameSite=Lax cookie on every /v1 route, and answers with the session', async () => {
     const { response, setCookie, cookie } = await signIn();
     expect(setCookie).toMatch(/HttpOnly/i);
     expect(setCookie).toMatch(/SameSite=Lax/i);
-    expect(setCookie).toMatch(/Path=\/v1\/console/);
+    // `/v1`, not `/v1/console`: the admin console also calls `/v1/platform/**` with the session.
+    expect(setCookie).toMatch(/Path=\/v1;/);
+    // A cookie left on the old path, which the browser would send first, is expired.
+    expect(([] as string[]).concat(response.headers['set-cookie'] ?? []).join('\n')).toMatch(
+      new RegExp(`${CONSOLE_SESSION_COOKIE}=; Path=/v1/console;.*Expires=Thu, 01 Jan 1970`),
+    );
     expect(setCookie).toMatch(/Max-Age=7200/);
     // The cookie's value is never in the body, and the session's end is its idle period.
     expect(JSON.stringify(response.body)).not.toContain(setCookie.split(';')[0].split('=')[1]);
@@ -121,12 +129,20 @@ describe('console sessions: signed in across reloads without asking Google again
     expect((await me(cookie).expect(200)).body.organizations).toEqual([]);
   });
 
+  it('authenticates the System Admin routes too, which are outside /v1/console', async () => {
+    await makeOwner();
+    const { cookie } = await signIn();
+    // Signed in, but not a System Admin: 403, not 401.
+    await ctx.http().get('/v1/platform/analytics/summary').set('Cookie', cookie).set(consoleHeader).expect(403);
+    await ctx.http().get('/v1/platform/analytics/summary').set(consoleHeader).expect(401);
+  });
+
   it('ends a session on sign-out, so another tab is signed out too', async () => {
     const { cookie } = await signIn();
     const out = await ctx.http().post('/v1/console/auth/sign-out').set('Cookie', cookie).set(consoleHeader).expect(200);
-    expect(([] as string[]).concat(out.headers['set-cookie'] ?? []).join()).toMatch(
-      new RegExp(`${CONSOLE_SESSION_COOKIE}=;.*Expires=Thu, 01 Jan 1970`),
-    );
+    const cleared = ([] as string[]).concat(out.headers['set-cookie'] ?? []).join('\n');
+    for (const path of ['/v1/console', '/v1'])
+      expect(cleared).toMatch(new RegExp(`${CONSOLE_SESSION_COOKIE}=; Path=${path};.*Expires=Thu, 01 Jan 1970`));
     await me(cookie).expect(401);
     expect(await redis.exists(keyOf(cookie))).toBe(0);
     // Signing out without a session is fine too.
