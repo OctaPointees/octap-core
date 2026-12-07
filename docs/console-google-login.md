@@ -18,7 +18,7 @@ Google again (Google's automatic sign-in fails after a sign-out, with several ac
 or site data is blocked).
 
 - **The cookie.** `POST /auth/google` sets `octap_console_session`: a random id, `HttpOnly` (no
-  script can read it), `SameSite=Lax`, `Secure` over HTTPS, path `/v1/console`, for the session's
+  script can read it), `SameSite=Lax`, `Secure` over HTTPS, path `/v1` (the admin console's `/v1/platform/**` routes need it too), for the session's
   absolute lifetime. The answer's `expiresAt` is when the session ends without activity.
 - **The session.** Redis keeps the id's SHA-256, the user and the absolute end
   (`ConsoleSessionService`). It ends after `CONSOLE_SESSION_IDLE_MINUTES` without a request (120) and
