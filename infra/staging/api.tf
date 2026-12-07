@@ -182,8 +182,9 @@ resource "aws_ecs_task_definition" "api" {
       { name = "REDIS_URL", value = "rediss://${aws_elasticache_replication_group.redis.primary_endpoint_address}:6379" },
       { name = "CONSOLE_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
       # The consoles call this API from their own hosts, on the same site: only they may send the console
-      # session cookie (OCT-432). A *.pages.dev preview is another site, so it signs in with Google each load.
-      { name = "CONSOLE_ORIGINS", value = "https://dash.${var.domain},https://admin.${var.domain}" },
+      # session cookie (OCT-432). That includes the internal OTP site (System Admins, /v1/platform). A
+      # *.pages.dev preview is another site, so it signs in with Google each load.
+      { name = "CONSOLE_ORIGINS", value = "https://dash.${var.domain},https://admin.${var.domain},https://otp.internal.${var.domain}" },
       # Customer sign-in (OCT-394) uses the same Google client as the console, so it must also be
       # registered in OctaP's Enoki app. It needs CUSTOMER_TOKEN_SIGNING_KEY in api_feature_secrets.
       { name = "CUSTOMER_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
