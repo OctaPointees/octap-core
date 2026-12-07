@@ -3,6 +3,10 @@
 Google-based zkLogin via Enoki: resolves a real Sui address for an end user, and builds the
 sponsored on-chain transaction boundary redemption will sign.
 
+- `console-session.service.ts`: console sessions (OCT-432). Console sign-in with Google starts one,
+  so the business and admin consoles stay signed in across reloads without Google. The cookie, the
+  CSRF header and CORS are in `api/rest/console-session.cookie.ts` and `console-cors.ts`;
+  `docs/console-google-login.md` describes the whole flow.
 - `identity.service.ts`: customer sign-in on Core's own page (OCT-394). `startSignIn()` serves
   `GET /v1/identity/sign-in`, which `@octap/browser-sdk` opens in a popup with the organization, the
   page's origin and the public half of the page's ephemeral key. It refuses an origin that is not in

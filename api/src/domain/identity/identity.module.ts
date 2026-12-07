@@ -9,6 +9,7 @@ import { IdentityService } from './identity.service.js';
 import { CustomerPhoneService } from './customer-phone.service.js';
 import { SponsoredTransactionService } from './sponsored-transaction.service.js';
 import { ConsoleIdentityService } from './console-identity.service.js';
+import { ConsoleSessionService } from './console-session.service.js';
 import { ConsoleOrganizationsService } from './console-organizations.service.js';
 import { ConsoleApiCredentialsService } from './console-api-credentials.service.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
@@ -20,6 +21,7 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
     CustomerPhoneService,
     SponsoredTransactionService,
     ConsoleIdentityService,
+    ConsoleSessionService,
     GoogleIdentityClient,
     ConsoleOrganizationsService,
     ConsoleApiCredentialsService,
@@ -29,6 +31,7 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
     CustomerPhoneService,
     SponsoredTransactionService,
     ConsoleIdentityService,
+    ConsoleSessionService,
     GoogleIdentityClient,
     ConsoleOrganizationsService,
     ConsoleApiCredentialsService,

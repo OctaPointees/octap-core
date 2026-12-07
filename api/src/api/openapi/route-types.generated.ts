@@ -106,6 +106,7 @@ export type ConsoleExportsController_createExportLink_Body = Parameters<ConsoleE
 export type ConsoleExportsController_downloadExport_Query = Parameters<ConsoleExportsController['downloadExport']>[3];
 export type ConsoleIdentityController_login_Response = Awaited<ReturnType<ConsoleIdentityController['login']>>;
 export type ConsoleIdentityController_login_Body = Parameters<ConsoleIdentityController['login']>[0];
+export type ConsoleIdentityController_signOut_Response = Awaited<ReturnType<ConsoleIdentityController['signOut']>>;
 export type ConsoleIdentityController_me_Response = Awaited<ReturnType<ConsoleIdentityController['me']>>;
 export type ConsoleLedgerController_transactions_Response = Awaited<ReturnType<ConsoleLedgerController['transactions']>>;
 export type ConsoleLedgerController_transactions_Query = Parameters<ConsoleLedgerController['transactions']>[2];
