@@ -44,6 +44,17 @@ A hold that is never signed is released after 30 minutes. The release runs on th
 
 Points expire according to your program's policy. OctaP removes expired points from the balance when it next reads or spends them, even before the chain reports it.
 
+## When the rules change
+
+Your program's rules (% back, what a point is worth, how long points last) can change after launch. Each change is a numbered version with the date it was announced and the date it takes effect, readable with `GET /v1/credits/program/rules`.
+
+- A change good for members (a higher % back or point value, a longer expiry, a longer notice period) applies at once.
+- A change that gives members less waits your program's notice period, chosen at set-up (30–90 days, 30 by default), counted to the second from when your Owner made it. Until then the old rules apply. A date once announced never moves, even if the notice period changes later.
+- A shorter expiry applies only to points earned from its date; points already earned keep the expiry they were earned with. A lower point value applies to every point once it takes effect.
+- A new change of the same kind replaces the one still waiting and starts its notice again.
+
+`program.rules.scheduled` tells you when a change is announced, so you can tell your customers; `program.rules.changed` when a version takes effect.
+
 ## Reversals
 
 A reversal undoes a confirmed earn or redemption in the ledger straight away, and a chain-confirmed original is also mirrored on-chain afterwards. An earn can be reversed only while all of its points are unspent, not held by a pending redemption, and more than 10 minutes from expiry, so a reversal never leaves a negative balance.

@@ -26,6 +26,8 @@ import {
   PROVISION_PROGRAM_FIELDS,
   programTermsProblem,
 } from '../organizations/program-terms.js';
+/** Changes to a live program's rules (`program_rule_changes`), all Owner-confirmed. */
+const PROGRAM_RULE_REQUESTS = ['UPDATE_POINT_VALUE', 'UPDATE_POINT_EXPIRY', 'UPDATE_NOTICE_PERIOD'];
 const REQUEST_TYPES = [
   'UPDATE_PROFILE',
   'TRANSFER_OWNERSHIP',
@@ -37,15 +39,25 @@ const REQUEST_TYPES = [
   'UPDATE_EARN_RATE',
   'PROVISION_PROGRAM',
   'PROGRAM_CAP_CHANGE',
+  ...PROGRAM_RULE_REQUESTS,
 ];
 /**
  * The commercial terms of the loyalty program: the merchant chooses them, so only the
  * organization's Owner proposes them, and a System Admin only approves or rejects (a top-up within
  * the approved cap needs no decision).
  */
-const OWNER_PROPOSED = ['PROVISION_PROGRAM', 'BUDGET_TOP_UP', 'UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE'];
-/** The requests an Owner may confirm by typing the organization's slug, so they apply without review (OCT-407). */
-const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE'];
+const OWNER_PROPOSED = [
+  'PROVISION_PROGRAM',
+  'BUDGET_TOP_UP',
+  'UPDATE_EARN_RATE',
+  'PROGRAM_CAP_CHANGE',
+  ...PROGRAM_RULE_REQUESTS,
+];
+/**
+ * The requests an Owner may confirm by typing the organization's slug, so they apply without review
+ * (OCT-407): every change to the program's rules, and a budget cap change.
+ */
+const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE', ...PROGRAM_RULE_REQUESTS];
 @Injectable()
 export class AdministrationService {
   constructor(private readonly governance: GovernanceRepository) {}
@@ -66,7 +78,7 @@ export class AdministrationService {
     const confirmation = body.confirmation;
     if (confirmation !== undefined) {
       if (!CONFIRMED_TYPES.includes(String(body.requestType)))
-        throw new BadRequestException('confirmation is only for an earn-rate change or a budget cap change');
+        throw new BadRequestException('confirmation is only for a change to the program rules or its budget cap');
       if (typeof confirmation !== 'string' || confirmation.length > 100)
         throw new BadRequestException('confirmation must be the organization slug');
     }
@@ -87,9 +99,15 @@ export class AdministrationService {
                 ? PROVISION_PROGRAM_FIELDS
                 : body.requestType === 'PROGRAM_CAP_CHANGE'
                   ? ['budgetCap']
-                  : body.requestType === 'UPDATE_IDENTITY'
-                    ? [...IDENTITY_FIELDS]
-                    : [];
+                  : body.requestType === 'UPDATE_POINT_VALUE'
+                    ? ['pointValueVnd']
+                    : body.requestType === 'UPDATE_POINT_EXPIRY'
+                      ? ['expiryMonths', 'flagReasons']
+                      : body.requestType === 'UPDATE_NOTICE_PERIOD'
+                        ? ['noticeDays']
+                        : body.requestType === 'UPDATE_IDENTITY'
+                          ? [...IDENTITY_FIELDS]
+                          : [];
     if (Object.keys(input).some((key) => !allowed.includes(key)))
       throw new BadRequestException('Unexpected request fields');
     if (
@@ -108,6 +126,16 @@ export class AdministrationService {
     // repository; here only the shape.
     if (body.requestType === 'UPDATE_EARN_RATE' && !Number.isSafeInteger(input.earnBps))
       throw new BadRequestException('earnBps must be a whole number of basis points');
+    if (body.requestType === 'UPDATE_POINT_VALUE' && !Number.isSafeInteger(input.pointValueVnd))
+      throw new BadRequestException('pointValueVnd must be a whole number of ₫');
+    if (body.requestType === 'UPDATE_NOTICE_PERIOD' && !Number.isSafeInteger(input.noticeDays))
+      throw new BadRequestException('noticeDays must be a whole number of days');
+    if (
+      body.requestType === 'UPDATE_POINT_EXPIRY' &&
+      input.expiryMonths !== null &&
+      !Number.isSafeInteger(input.expiryMonths)
+    )
+      throw new BadRequestException('expiryMonths must be a whole number of months, or null for never');
     if (body.requestType === 'PROVISION_PROGRAM') {
       const problem = programTermsProblem(input);
       if (problem) throw new BadRequestException(problem);

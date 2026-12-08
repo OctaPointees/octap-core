@@ -7,6 +7,7 @@ import { programs } from '../schema/programs.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { recordEvent } from './events.repository.js';
+import { parsePendingPointValue, pendingPointValueColumn, settleRuleChange } from './program-rule-changes.js';
 import { ConsoleNotFoundError, requireSystemAdmin } from './console-access.js';
 export const ORGANIZATION_PROVISION_COMMAND = 'ORGANIZATION_PROGRAM_PROVISION';
 export const ORGANIZATION_BUDGET_TOP_UP_COMMAND = 'ORGANIZATION_BUDGET_TOP_UP';
@@ -29,10 +30,12 @@ export function programTermsOf(
     status: string;
     earnBps: number;
     pointValueVnd: number;
+    noticeDays: number;
     expiryMs: number;
     totalBudget: number;
     budgetCap: number;
     policyVersion: number;
+    pendingPointValue?: string | null;
   } | null,
 ): ProgramTerms | null {
   if (!program) return null;
@@ -40,7 +43,8 @@ export function programTermsOf(
     status: program.status,
     earnBps: program.earnBps,
     pointValueVnd: program.pointValueVnd,
-    pendingPointValue: null,
+    pendingPointValue: parsePendingPointValue(program.pendingPointValue ?? null),
+    noticeDays: program.noticeDays,
     ...describeExpiryMs(program.expiryMs),
     initialBudget: program.totalBudget,
     budgetCap: program.budgetCap,
@@ -51,28 +55,34 @@ export function programTermsOf(
 const programFields = {
   programEarnBps: programs.earnBps,
   programPointValueVnd: programs.pointValueVnd,
+  programNoticeDays: programs.noticeDays,
   programExpiryMs: programs.expiryMs,
   programTotalBudget: programs.totalBudget,
   programBudgetCap: programs.budgetCap,
   programPolicyVersion: programs.policyVersion,
+  programPendingPointValue: pendingPointValueColumn,
 };
 interface ProgramColumns {
   programStatus: string | null;
   programEarnBps: number | null;
   programPointValueVnd: number | null;
+  programNoticeDays: number | null;
   programExpiryMs: number | null;
   programTotalBudget: number | null;
   programBudgetCap: number | null;
   programPolicyVersion: number | null;
+  programPendingPointValue: string | null;
 }
 function withProgram<T extends ProgramColumns>(row: T) {
   const {
     programEarnBps,
     programPointValueVnd,
+    programNoticeDays,
     programExpiryMs,
     programTotalBudget,
     programBudgetCap,
     programPolicyVersion,
+    programPendingPointValue,
     ...rest
   } = row;
   return {
@@ -84,10 +94,12 @@ function withProgram<T extends ProgramColumns>(row: T) {
             status: row.programStatus,
             earnBps: programEarnBps!,
             pointValueVnd: programPointValueVnd!,
+            noticeDays: programNoticeDays!,
             expiryMs: programExpiryMs!,
             totalBudget: programTotalBudget!,
             budgetCap: programBudgetCap!,
             policyVersion: programPolicyVersion!,
+            pendingPointValue: programPendingPointValue,
           }),
   };
 }
@@ -305,6 +317,10 @@ export class OrganizationsRepository {
           );
         return;
       case ORGANIZATION_EARN_RATE_CHANGE_COMMAND:
+        // The rules version it applies (expiry changes go through the same rotation).
+        if (typeof payload.ruleChangeId === 'string') await settleRuleChange(tx, payload.ruleChangeId, outcome, reason);
+        // An expiry change rotates the policy with the same rate: no earn-rate event for it.
+        if (typeof payload.previousEarnBps === 'number' && payload.previousEarnBps === number('earnBps')) return;
         if (outcome === 'SUBMITTED')
           await recordEvent(
             tx,

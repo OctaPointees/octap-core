@@ -230,6 +230,9 @@ describe('organization management and program set-up through change requests', (
       { ...terms, expiryDays: 365.5 },
       { ...terms, expiryDays: undefined, expiryMonths: 5 },
       { ...terms, expiryDays: undefined, expiryMonths: 37 },
+      { ...terms, noticeDays: 29 },
+      { ...terms, noticeDays: 91 },
+      { ...terms, noticeDays: 30.5 },
       { ...terms, expiryMonths: 12 },
       { ...terms, pointValueVnd: 0 },
       { ...terms, pointValueVnd: 1.5 },
@@ -352,6 +355,7 @@ describe('organization management and program set-up through change requests', (
       earnBps: 100,
       pointValueVnd: 1,
       pendingPointValue: null,
+      noticeDays: 30,
       expiryMonths: 12,
       expiryDays: null,
       initialBudget: 10000,
@@ -415,7 +419,28 @@ describe('organization management and program set-up through change requests', (
     // The point value is Core's alone: the chain is sent purchases in whole point-values instead.
     expect(worker.provision).toHaveBeenCalledWith(expect.not.objectContaining({ pointValueVnd: expect.anything() }));
     const own = await ctx.http().get(`/v1/console/organizations/${orgId}`).set('Authorization', auth('owner'));
-    expect(own.body.program).toMatchObject({ earnBps: 1500, pointValueVnd: 1000, expiryMonths: 12, expiryDays: null });
+    expect(own.body.program).toMatchObject({
+      earnBps: 1500,
+      pointValueVnd: 1000,
+      expiryMonths: 12,
+      expiryDays: null,
+      noticeDays: 30, // the default
+    });
+  });
+  it('sets up with the notice period the Owner chose, as version 1 of the rules', async () => {
+    const request = await propose({ ...terms, noticeDays: 90 }).expect(201);
+    await decide(request.body.id).expect(201);
+    const [job] = await claim();
+    expect(job.payload).toMatchObject({ noticeDays: 90 });
+    await processor().service.process(job);
+    const own = await ctx.http().get(`/v1/console/organizations/${orgId}`).set('Authorization', auth('owner'));
+    expect(own.body.program).toMatchObject({ noticeDays: 90 });
+    const rules = await ctx
+      .http()
+      .get(`/v1/console/organizations/${orgId}/program/rules`)
+      .set('Authorization', auth('owner'))
+      .expect(200);
+    expect(rules.body.current).toMatchObject({ version: 1, change: 'SET_UP', noticeDays: 90 });
   });
   it('sets up points that never expire', async () => {
     const request = await propose({ earnBps: 100, expiryMonths: null, totalBudget: 10000 }).expect(201);
@@ -480,6 +505,7 @@ describe('organization management and program set-up through change requests', (
       process.service,
       stub<BudgetTopUpProcessor>(),
       stub<EarnRateChangeProcessor>(),
+      new ProgramsRepository(ctx.db),
     );
     await worker.pollOnce();
     expect(process.provision).not.toHaveBeenCalled();

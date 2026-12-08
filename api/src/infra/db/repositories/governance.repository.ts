@@ -33,15 +33,19 @@ import { withInitialOwners, requireSystemAdmin } from './console-access.js';
 import { acceptCommand, sumUnfailedAmounts } from './operations.repository.js';
 import { recordChangeRequestAudit } from './audit.repository.js';
 import { recordInternalEvent } from './events.repository.js';
-import {
-  ORGANIZATION_BUDGET_TOP_UP_COMMAND,
-  ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
-  ORGANIZATION_PROVISION_COMMAND,
-} from './organizations.repository.js';
-import { programs } from '../schema/programs.schema.js';
+import { ORGANIZATION_BUDGET_TOP_UP_COMMAND, ORGANIZATION_PROVISION_COMMAND } from './organizations.repository.js';
+import { programRuleChanges, programs } from '../schema/programs.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { membershipLevels } from '../schema/membership.schema.js';
-import { checkProgramTerms, flagReasonsProblem } from '@octap/contracts';
+import {
+  checkProgramTerms,
+  describeExpiryMs,
+  effectiveAtFor,
+  expiryAtLeast,
+  expiryMsFor,
+  flagReasonsProblem,
+} from '@octap/contracts';
+import { addRuleChange, cancelScheduled, policyRotationInFlight, queuePolicyRotation } from './program-rule-changes.js';
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 /** The idempotency key prefix of the worker command each program request queues on approval. */
 const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
@@ -123,10 +127,9 @@ export class GovernanceRepository {
    * System Admin decides it. The caller holds the organization row FOR UPDATE.
    */
   private async earnRatePayload(tx: Tx, orgId: string, earnBps: number, flagReasons: unknown) {
-    const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, orgId) });
-    if (program?.status !== 'ACTIVE')
-      throw new ConsoleConflictError('This organization has no active program to change the earn rate of');
-    if (program.earnBps === earnBps) throw new ConsoleValidationError('The earn rate is already this value');
+    const program = await this.changeableProgram(tx, orgId, 'EARN_RATE');
+    if (program.earnBps === earnBps && !program.scheduled)
+      throw new ConsoleValidationError('The earn rate is already this value');
     // The same bands as at set-up: a change never takes the % back where set-up could not. A warning
     // (above 10%, or above 50% at the top membership level) needs the Owner's reason, kept on the request.
     const [top] = await tx
@@ -150,47 +153,166 @@ export class GovernanceRepository {
     return { expectedPolicyVersion: program.policyVersion, previousEarnBps: program.earnBps };
   }
   /**
-   * Queues an approved `UPDATE_EARN_RATE` for the worker holding the program admin key. Refused when
-   * the program's policy moved since the proposal, or another earn-rate change has not finished
-   * (or ended UNKNOWN and still needs an operator): two rotations must never race.
+   * The organization's live program, for a change to its rules: refused without one. `scheduled` says whether a change of `change`'s kind is waiting for its date (sending the
+   * value in force then only cancels it). The caller holds the organization row FOR UPDATE.
    */
-  private async queueEarnRateChange(
+  private async changeableProgram(
     tx: Tx,
     orgId: string,
-    requestId: string,
-    payload: { earnBps?: number; expectedPolicyVersion?: number },
+    change: 'EARN_RATE' | 'POINT_VALUE' | 'POINT_EXPIRY' | 'NOTICE_PERIOD',
   ) {
     const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, orgId) });
     if (program?.status !== 'ACTIVE')
-      throw new ConsoleConflictError('This organization has no active program to change the earn rate of');
-    if (program.policyVersion !== payload.expectedPolicyVersion)
-      throw new ConsoleConflictError('The earn rate changed since this request was submitted');
-    const [inFlight] = await tx
-      .select({ id: operations.id })
-      .from(operations)
+      throw new ConsoleConflictError('This organization has no active program to change');
+    const [scheduled] = await tx
+      .select({ id: programRuleChanges.id })
+      .from(programRuleChanges)
       .where(
         and(
-          eq(operations.tenantId, orgId),
-          eq(operations.commandType, ORGANIZATION_EARN_RATE_CHANGE_COMMAND),
-          inArray(operations.status, ['PENDING', 'PROCESSING', 'UNKNOWN']),
+          eq(programRuleChanges.organizationId, orgId),
+          eq(programRuleChanges.change, change),
+          eq(programRuleChanges.status, 'SCHEDULED'),
         ),
       );
-    if (inFlight)
-      throw new ConsoleConflictError(
-        'Another earn-rate change is still being applied or needs operator reconciliation',
-      );
-    // The worker holding the program admin key executes it; this process never signs.
-    await acceptCommand(tx, {
-      tenantId: orgId,
-      idempotencyKey: `earn-rate-change-${requestId}`,
-      commandType: ORGANIZATION_EARN_RATE_CHANGE_COMMAND,
-      payload: {
-        earnBps: payload.earnBps,
-        fromPolicyVersion: program.policyVersion,
-        previousEarnBps: program.earnBps,
-        changeRequestId: requestId,
-      },
-    });
+    return { ...program, scheduled: !!scheduled };
+  }
+  /** Checks an `UPDATE_POINT_VALUE` proposal against the program. */
+  private async pointValuePayload(tx: Tx, orgId: string, pointValueVnd: number) {
+    const problem = checkProgramTerms({ pointValueVnd }).blocks[0]?.message;
+    if (problem) throw new ConsoleValidationError(problem);
+    const program = await this.changeableProgram(tx, orgId, 'POINT_VALUE');
+    if (program.pointValueVnd === pointValueVnd && !program.scheduled)
+      throw new ConsoleValidationError('A point is already worth this much');
+    return { previousPointValueVnd: program.pointValueVnd };
+  }
+  /** Checks an `UPDATE_NOTICE_PERIOD` proposal against the range and the program. */
+  private async noticePeriodPayload(tx: Tx, orgId: string, noticeDays: number) {
+    const problem = checkProgramTerms({ noticeDays }).blocks[0]?.message;
+    if (problem) throw new ConsoleValidationError(problem);
+    const program = await this.changeableProgram(tx, orgId, 'NOTICE_PERIOD');
+    if (program.noticeDays === noticeDays && !program.scheduled)
+      throw new ConsoleValidationError('The notice period is already this long');
+    return { previousNoticeDays: program.noticeDays };
+  }
+  /** Checks an `UPDATE_POINT_EXPIRY` proposal against the bands and the program. */
+  private async pointExpiryPayload(tx: Tx, orgId: string, expiryMonths: number | null, flagReasons: unknown) {
+    const check = checkProgramTerms({ expiryMonths });
+    const problem = check.blocks[0]?.message ?? flagReasonsProblem(check.warnings, flagReasons);
+    if (problem) throw new ConsoleValidationError(problem);
+    const program = await this.changeableProgram(tx, orgId, 'POINT_EXPIRY');
+    if (program.expiryMs === expiryMsFor(expiryMonths) && !program.scheduled)
+      throw new ConsoleValidationError('Points already expire this way');
+    return { previousExpiryMs: program.expiryMs };
+  }
+  /**
+   * Applies an Owner-confirmed change to the program's rules as a new version (`program_rule_changes`):
+   * a change good for members at once, one that gives them less exactly the program's notice period
+   * (`noticeDays`, as in force now) later; a date once announced never moves. It first cancels a change of the same kind still waiting, so
+   * sending the value in force only cancels that one. An earn-rate or expiry change at once rotates the
+   * on-chain policy, refused while another rotation is on its way.
+   */
+  private async applyRuleChange(
+    tx: Tx,
+    orgId: string,
+    requestId: string,
+    type: string,
+    payload: {
+      earnBps?: number;
+      pointValueVnd?: number;
+      expiryMonths?: number | null;
+      noticeDays?: number;
+      expectedPolicyVersion?: number;
+    },
+  ) {
+    const now = new Date();
+    const [program] = await tx.select().from(programs).where(eq(programs.organizationId, orgId)).for('update');
+    if (program?.status !== 'ACTIVE')
+      throw new ConsoleConflictError('This organization has no active program to change');
+    const base = { organizationId: orgId, announcedAt: now, changeRequestId: requestId };
+    const effectiveAt = (favourable: boolean) => effectiveAtFor(favourable, program.noticeDays, now);
+    const rotate = async (change: 'EARN_RATE' | 'POINT_EXPIRY', value: { earnBps?: number; expiryMs?: number }) => {
+      if (payload.expectedPolicyVersion !== undefined && program.policyVersion !== payload.expectedPolicyVersion)
+        throw new ConsoleConflictError('The earn rate changed since this request was submitted');
+      if (await policyRotationInFlight(tx, orgId))
+        throw new ConsoleConflictError('Another rules change is still being applied or needs operator reconciliation');
+      const row = await addRuleChange(tx, {
+        ...base,
+        change,
+        ...value,
+        favourable: true,
+        effectiveAt: now,
+        status: 'APPLYING',
+      });
+      // The worker holding the program admin key executes it; this process never signs.
+      await queuePolicyRotation(tx, program, { ...value, changeRequestId: requestId, ruleChangeId: row.id });
+    };
+    switch (type) {
+      case 'UPDATE_EARN_RATE': {
+        await cancelScheduled(tx, orgId, 'EARN_RATE');
+        const earnBps = payload.earnBps!;
+        if (earnBps === program.earnBps) return;
+        if (earnBps > program.earnBps) return rotate('EARN_RATE', { earnBps });
+        await addRuleChange(tx, {
+          ...base,
+          change: 'EARN_RATE',
+          earnBps,
+          favourable: false,
+          effectiveAt: effectiveAt(false),
+          status: 'SCHEDULED',
+        });
+        return;
+      }
+      case 'UPDATE_POINT_EXPIRY': {
+        await cancelScheduled(tx, orgId, 'POINT_EXPIRY');
+        const expiryMs = expiryMsFor(payload.expiryMonths!);
+        if (expiryMs === program.expiryMs) return;
+        if (expiryAtLeast(payload.expiryMonths!, describeExpiryMs(program.expiryMs)))
+          return rotate('POINT_EXPIRY', { expiryMs });
+        await addRuleChange(tx, {
+          ...base,
+          change: 'POINT_EXPIRY',
+          expiryMs,
+          favourable: false,
+          effectiveAt: effectiveAt(false),
+          status: 'SCHEDULED',
+        });
+        return;
+      }
+      case 'UPDATE_POINT_VALUE': {
+        await cancelScheduled(tx, orgId, 'POINT_VALUE');
+        const pointValueVnd = payload.pointValueVnd!;
+        if (pointValueVnd === program.pointValueVnd) return;
+        const favourable = pointValueVnd > program.pointValueVnd;
+        // No chain step: the point value is Core's alone.
+        if (favourable) await tx.update(programs).set({ pointValueVnd }).where(eq(programs.id, program.id));
+        await addRuleChange(tx, {
+          ...base,
+          change: 'POINT_VALUE',
+          pointValueVnd,
+          favourable,
+          effectiveAt: effectiveAt(favourable),
+          status: favourable ? 'APPLIED' : 'SCHEDULED',
+        });
+        return;
+      }
+      case 'UPDATE_NOTICE_PERIOD': {
+        await cancelScheduled(tx, orgId, 'NOTICE_PERIOD');
+        const noticeDays = payload.noticeDays!;
+        if (noticeDays === program.noticeDays) return;
+        // A shorter notice gives members less: it waits the notice in force, so no date can come earlier.
+        const favourable = noticeDays > program.noticeDays;
+        if (favourable) await tx.update(programs).set({ noticeDays }).where(eq(programs.id, program.id));
+        await addRuleChange(tx, {
+          ...base,
+          change: 'NOTICE_PERIOD',
+          noticeDays,
+          favourable,
+          effectiveAt: effectiveAt(favourable),
+          status: favourable ? 'APPLIED' : 'SCHEDULED',
+        });
+        return;
+      }
+    }
   }
   /**
    * Refuses setting up a program for an organization that has one, has one being set up, or has a
@@ -341,6 +463,7 @@ export class GovernanceRepository {
       pointValueVnd?: number;
       expiryMonths?: number | null;
       expiryDays?: number;
+      noticeDays?: number;
       totalBudget?: number;
       budgetCap?: number;
     },
@@ -357,6 +480,7 @@ export class GovernanceRepository {
         // `null` (never expires) is kept: only a missing `expiryMonths` falls back to `expiryDays`.
         ...(payload.expiryMonths !== undefined ? { expiryMonths: payload.expiryMonths } : {}),
         ...(payload.expiryDays !== undefined ? { expiryDays: payload.expiryDays } : {}),
+        ...(payload.noticeDays !== undefined ? { noticeDays: payload.noticeDays } : {}),
         totalBudget: payload.totalBudget,
         ...(payload.budgetCap !== undefined ? { budgetCap: payload.budgetCap } : {}),
         changeRequestId: requestId,
@@ -431,6 +555,14 @@ export class GovernanceRepository {
           ? await this.earnRatePayload(tx, orgId, input.payload.earnBps!, input.payload.flagReasons)
           : undefined;
       if (input.requestType === 'PROVISION_PROGRAM') await this.provisionPayload(tx, orgId);
+      const ruleChange =
+        input.requestType === 'UPDATE_POINT_VALUE'
+          ? await this.pointValuePayload(tx, orgId, input.payload.pointValueVnd!)
+          : input.requestType === 'UPDATE_NOTICE_PERIOD'
+            ? await this.noticePeriodPayload(tx, orgId, input.payload.noticeDays!)
+            : input.requestType === 'UPDATE_POINT_EXPIRY'
+              ? await this.pointExpiryPayload(tx, orgId, input.payload.expiryMonths!, input.payload.flagReasons)
+              : undefined;
       const capChange =
         input.requestType === 'PROGRAM_CAP_CHANGE'
           ? await this.capChangePayload(tx, orgId, input.payload.budgetCap!)
@@ -439,6 +571,7 @@ export class GovernanceRepository {
       // change or a cap decrease needs none either, once the Owner typed the organization's slug.
       const ownerConfirmed =
         input.requestType === 'UPDATE_EARN_RATE' ||
+        ruleChange !== undefined ||
         (capChange !== undefined && input.payload.budgetCap! < capChange.expectedBudgetCap);
       if (ownerConfirmed && input.confirmation !== org.slug)
         throw new ConsoleValidationError(
@@ -449,6 +582,7 @@ export class GovernanceRepository {
       const payload = {
         ...(identity ?? input.payload),
         ...earnRate,
+        ...ruleChange,
         ...capChange,
         expectedStatus: org.status,
         ...(input.requestType === 'UPDATE_PROFILE' ? { expectedName: org.name } : {}),
@@ -488,8 +622,8 @@ export class GovernanceRepository {
         // Each refuses, with nothing recorded, what the System Admin's approval would have refused: a
         // top-up past the cap, an earn-rate change while another is running or UNKNOWN.
         if (input.requestType === 'BUDGET_TOP_UP') await this.queueTopUp(tx, orgId, row.id, input.payload.amount!);
-        else if (input.requestType === 'UPDATE_EARN_RATE') await this.queueEarnRateChange(tx, orgId, row.id, payload);
-        else await this.applyCapChange(tx, orgId, payload);
+        else if (input.requestType === 'PROGRAM_CAP_CHANGE') await this.applyCapChange(tx, orgId, payload);
+        else await this.applyRuleChange(tx, orgId, row.id, input.requestType, payload);
         await recordChangeRequestAudit(tx, {
           organizationId: orgId,
           changeRequestId: row.id,
@@ -675,6 +809,7 @@ export class GovernanceRepository {
         pointValueVnd?: number;
         expiryMonths?: number | null;
         expiryDays?: number;
+        noticeDays?: number;
         totalBudget?: number;
         expectedPolicyVersion?: number;
         budgetCap?: number;
@@ -745,7 +880,7 @@ export class GovernanceRepository {
             await this.applyCapChange(tx, org.id, payload);
             break;
           case 'UPDATE_EARN_RATE':
-            await this.queueEarnRateChange(tx, org.id, request.id, payload);
+            await this.applyRuleChange(tx, org.id, request.id, request.requestType, payload);
             break;
           case 'PROVISION_PROGRAM':
             await this.queueProvision(tx, org.id, request.id, payload);

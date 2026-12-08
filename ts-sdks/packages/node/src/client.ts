@@ -3,6 +3,7 @@ import type {
   BalanceSnapshot,
   OrganizationTransactionQuery,
   ProgramEvidence,
+  ProgramRules,
   EarnPointsRequest,
   EarnPointsResponse,
   IssuanceBudgetDto,
@@ -279,6 +280,15 @@ export class OctaPointClient {
    */
   async getProgram(options?: RequestOptions): Promise<ProgramEvidence> {
     return this.request<ProgramEvidence>('/v1/credits/program', 'GET', undefined, options);
+  }
+
+  /**
+   * Your program's rules over time: the version in force, the changes announced for a later date
+   * (a change that gives members less waits the program's notice period), and every version so far.
+   * Show `upcoming` to customers as "From <effectiveAt>, …", and `status` while the program closes.
+   */
+  async getProgramRules(options?: RequestOptions): Promise<ProgramRules> {
+    return this.request<ProgramRules>('/v1/credits/program/rules', 'GET', undefined, options);
   }
 
   /**

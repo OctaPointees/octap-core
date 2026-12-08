@@ -11,7 +11,10 @@ export type GovernanceRequestType =
   | 'UPDATE_IDENTITY'
   | 'UPDATE_EARN_RATE'
   | 'PROVISION_PROGRAM'
-  | 'PROGRAM_CAP_CHANGE';
+  | 'PROGRAM_CAP_CHANGE'
+  | 'UPDATE_POINT_VALUE'
+  | 'UPDATE_POINT_EXPIRY'
+  | 'UPDATE_NOTICE_PERIOD';
 /**
  * `UPDATE_IDENTITY` replaces an organization's legal details once a System Admin approves it. Send
  * at least one field; `organizationType` only classifies an organization that has none yet. The
@@ -26,11 +29,12 @@ export interface GovernanceProposal {
   /**
    * The program terms are the merchant's to choose and are proposed by the organization's Owner
    * only; a System Admin approves or rejects them with a reason, and never proposes them:
-   * - `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, totalBudget, budgetCap?,
+   * - `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, noticeDays?, totalBudget, budgetCap?,
    *   expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the
    *   % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one
    *   point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never
-   *   expire, `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may
+   *   expire, `noticeDays` the notice period for changes that give members less (30–90 days, default
+   *   30), `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may
    *   ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.
    *   `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request
    *   only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of
@@ -51,6 +55,21 @@ export interface GovernanceProposal {
    *   below what the program is already funded with. No chain call. A decrease needs no review once
    *   `confirmation` holds the organization's slug, and applies at once; an increase waits for a
    *   System Admin, since the cap is what lets top-ups skip review.
+   *
+   * Changes after launch are versions of the program's rules (`ProgramRules`), each with an effective
+   * date: a change good for members applies at once, one that gives them less is announced first and
+   * applies exactly the program's notice period (`noticeDays`, 30–90) later; a date once announced never
+   * moves. None needs review once `confirmation`
+   * holds the organization's slug, and a new change of a kind replaces one of that kind still waiting
+   * for its date.
+   * - `UPDATE_EARN_RATE` (above): a lower % back applies after the notice, and earns until then use the
+   *   old rate.
+   * - `UPDATE_POINT_VALUE`: `{ pointValueVnd }`, 1–1,000,000. Higher applies at once; lower after the
+   *   notice. The % back stays the same, so members earn fewer points of a higher value.
+   * - `UPDATE_POINT_EXPIRY`: `{ expiryMonths, flagReasons? }`, 6–36 or `null` for never. Longer applies
+   *   at once; shorter after the notice and only to points earned from then on.
+   * - `UPDATE_NOTICE_PERIOD`: `{ noticeDays }`, 30–90. Longer applies at once; shorter after the
+   *   current notice.
    */
   payload: {
     name?: string;
@@ -62,6 +81,8 @@ export interface GovernanceProposal {
     expiryMonths?: number | null;
     /** Older consoles only; see `expiryMonths`. */
     expiryDays?: number;
+    /** The notice period in days, 30–90. */
+    noticeDays?: number;
     totalBudget?: number;
     budgetCap?: number;
     expectedMonthlySales?: number;
@@ -70,9 +91,10 @@ export interface GovernanceProposal {
   } & IdentityChangePayload;
   /**
    * The organization's slug, typed exactly by the Owner, for a change that applies without review: an
-   * `UPDATE_EARN_RATE` or a `PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a
+   * `UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY`, `UPDATE_NOTICE_PERIOD`, or a
+   * `PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a
    * 400. It guards against a slip, not a taken-over session, so a cap increase and an ownership
-   * transfer still wait for a System Admin. Only those two request types accept it.
+   * transfer still wait for a System Admin. Only those request types accept it.
    */
   confirmation?: string;
 }

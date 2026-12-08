@@ -17,6 +17,7 @@ import { PosRedemptionService } from '#domain/credits/pos-redemption.service.js'
 import { isSandboxDigest, SandboxCreditsService } from '#domain/sandbox/sandbox-credits.service.js';
 import { SandboxSupported } from '#infra/auth/sandbox.decorator.js';
 import { LedgerEvidenceService } from '#domain/credits/ledger-evidence.service.js';
+import { ProgramRulesService } from '#domain/programs/program-rules.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
@@ -31,6 +32,7 @@ import type {
   OrganizationTransactionQueryDto,
 } from '../dto/credits.dto.js';
 import type {
+  ProgramRules,
   EarnPointsResponse,
   IssuanceBudgetDto,
   CreditBalanceSnapshot,
@@ -52,6 +54,7 @@ export class CreditsController {
     private readonly issuanceBudget: IssuanceBudgetService,
     private readonly sandbox: SandboxCreditsService,
     private readonly evidence: LedgerEvidenceService,
+    private readonly programRules: ProgramRulesService,
   ) {}
 
   @Post('earn')
@@ -136,6 +139,17 @@ export class CreditsController {
   @Scopes('read')
   async getProgram(@Tenant() tenant: TenantContext): Promise<ProgramEvidence> {
     return this.evidence.program(tenant.organizationId);
+  }
+
+  /**
+   * The program's rules over time: the version in force, those announced for a later date (an
+   * unfavourable change waits out its notice), and every version before, for the merchant to show
+   * its customers.
+   */
+  @Get('program/rules')
+  @Scopes('read')
+  async getProgramRules(@Tenant() tenant: TenantContext): Promise<ProgramRules> {
+    return this.programRules.rules(tenant.organizationId);
   }
 
   /** The member's recorded balance against their `CreditAccount` on Sui. Cached 30 seconds. */

@@ -4,10 +4,12 @@ import type {
   LoyaltyTransactionDto,
   LoyaltyTransactionPage,
   ProgramEvidence,
+  ProgramRules,
   VoucherOwnershipEvidence,
   VoucherTermsEvidence,
 } from '@octap/contracts';
 import { LedgerEvidenceService } from '#domain/credits/ledger-evidence.service.js';
+import { ProgramRulesService } from '#domain/programs/program-rules.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type { OrganizationTransactionQueryDto } from '../dto/credits.dto.js';
@@ -21,7 +23,10 @@ import type { OrganizationTransactionQueryDto } from '../dto/credits.dto.js';
 @UseGuards(ConsoleAccessGuard)
 @Controller('v1/console/organizations/:organizationId')
 export class ConsoleLedgerController {
-  constructor(private readonly evidence: LedgerEvidenceService) {}
+  constructor(
+    private readonly evidence: LedgerEvidenceService,
+    private readonly programRules: ProgramRulesService,
+  ) {}
 
   @Get('transactions')
   @Header('Cache-Control', 'no-store')
@@ -47,6 +52,16 @@ export class ConsoleLedgerController {
   @Header('Cache-Control', 'no-store')
   program(@Req() req: ConsoleRequest, @Param('organizationId', ParseUUIDPipe) orgId: string): Promise<ProgramEvidence> {
     return this.evidence.programAsMember(req.consoleIdentity.user.id, orgId);
+  }
+
+  /** The program's rules: the version in force, those announced for a later date, and every version before. */
+  @Get('program/rules')
+  @Header('Cache-Control', 'no-store')
+  programRulesRead(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<ProgramRules> {
+    return this.programRules.rulesAsMember(req.consoleIdentity.user.id, orgId);
   }
 
   @Get('members/:memberId/reconciliation')

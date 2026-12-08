@@ -269,8 +269,13 @@ Your program's terms are yours to choose: your Owner requests each change in the
 | `program.earn_rate.failed` | The rate was not changed | `changeRequestId`, `earnBps`, `outcome`, `reason` |
 | `budget.topped_up` | `amount` points were added to the issuance budget | `changeRequestId`, `amount` |
 | `budget.top_up.failed` | The top-up was not applied | `changeRequestId`, `amount`, `outcome`, `reason` |
+| `program.rules.scheduled` | Your Owner announced a change that gives members less; it applies at `effectiveAt`, the program's notice period (30–90 days) later | `rules`: the whole rules version it leads to (`version`, `change`, `earnBps`, `pointValueVnd`, `expiryMonths`, `expiryDays`, `noticeDays`, `announcedAt`, `effectiveAt`, `favourable`) |
+| `program.rules.changed` | A version of your rules took effect: at once for a change good for members, on its date for one announced earlier | `rules`, as above |
+| `program.rules.failed` | A % back or expiry change could not be put on the chain | `version`, `change`, `outcome`, `reason` |
 
-`outcome` is `FAILED` when nothing reached the chain, so your Owner can request it again. It is `UNKNOWN` when the change may have reached the chain: OctaP never retries it, an operator checks the chain, and no other change of the same kind is approved until then. `changeRequestId` is null only for a change made before requests carried it.
+`outcome` is `FAILED` when nothing reached the chain, so your Owner can request it again. It is `UNKNOWN` when the change may have reached the chain: OctaP never retries it, an operator checks the chain, and no other change of the same kind is approved until then. `changeRequestId` is null only for a change made before requests carried it, or one the worker applied on its date.
+
+Use `program.rules.scheduled` to tell your customers ahead, for example "From 9 Jan 2027, 1 point = 5 ₫". `GET /v1/credits/program/rules` (`getProgramRules()` in `@octap/sdk`) returns the same versions at any time.
 
 ## license.activated, license.renewed and license.upgraded
 

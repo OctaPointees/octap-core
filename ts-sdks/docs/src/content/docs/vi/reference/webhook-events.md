@@ -270,8 +270,13 @@ Mỗi mốc gửi một lần. License đã được gia hạn thì không gửi
 | `program.earn_rate.failed` | Tỷ lệ không được đổi | `changeRequestId`, `earnBps`, `outcome`, `reason` |
 | `budget.topped_up` | Đã cộng `amount` điểm vào ngân sách phát hành | `changeRequestId`, `amount` |
 | `budget.top_up.failed` | Top-up không được áp dụng | `changeRequestId`, `amount`, `outcome`, `reason` |
+| `program.rules.scheduled` | Owner đã báo trước một thay đổi khiến hội viên nhận ít hơn; thay đổi áp dụng lúc `effectiveAt`, sau thời gian báo trước của chương trình (30–90 ngày) | `rules`: toàn bộ phiên bản quy định sau thay đổi (`version`, `change`, `earnBps`, `pointValueVnd`, `expiryMonths`, `expiryDays`, `noticeDays`, `announcedAt`, `effectiveAt`, `favourable`) |
+| `program.rules.changed` | Một phiên bản quy định đã có hiệu lực: ngay lập tức với thay đổi có lợi cho hội viên, đúng ngày với thay đổi đã báo trước | `rules`, như trên |
+| `program.rules.failed` | Không đưa được thay đổi % hoàn điểm hoặc hạn điểm lên chain | `version`, `change`, `outcome`, `reason` |
 
-`outcome` là `FAILED` khi chưa có gì lên chain, nên Owner có thể yêu cầu lại. Là `UNKNOWN` khi thay đổi có thể đã lên chain: OctaP không bao giờ thử lại, operator kiểm tra chain, và không thay đổi cùng loại nào được duyệt cho đến lúc đó. `changeRequestId` chỉ null với thay đổi làm trước khi request mang trường này.
+`outcome` là `FAILED` khi chưa có gì lên chain, nên Owner có thể yêu cầu lại. Là `UNKNOWN` khi thay đổi có thể đã lên chain: OctaP không bao giờ thử lại, operator kiểm tra chain, và không thay đổi cùng loại nào được duyệt cho đến lúc đó. `changeRequestId` chỉ null với thay đổi làm trước khi request mang trường này, hoặc thay đổi do worker áp dụng đúng ngày.
+
+Dùng `program.rules.scheduled` để báo trước cho khách hàng, ví dụ "Từ 9/1/2027, 1 điểm = 5 ₫". `GET /v1/credits/program/rules` (`getProgramRules()` trong `@octap/sdk`) trả về các phiên bản này bất cứ lúc nào.
 
 ## license.activated, license.renewed và license.upgraded
 

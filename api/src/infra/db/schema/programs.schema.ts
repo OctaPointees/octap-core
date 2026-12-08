@@ -1,5 +1,18 @@
 import { sql } from 'drizzle-orm';
-import { bigint, check, integer, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  integer,
+  pgPolicy,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import type { ProgramRuleChange } from '@octap/contracts';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
 
@@ -34,6 +47,11 @@ export const programs = pgTable(
      */
     pointValueVnd: integer('point_value_vnd').default(1).notNull(),
     expiryMs: bigint('expiry_ms', { mode: 'number' }).notNull(),
+    /**
+     * The notice period, in days (30–90), chosen at set-up: a change that gives members less applies
+     * this long after it is announced (`program_rule_changes`).
+     */
+    noticeDays: integer('notice_days').default(30).notNull(),
     /** Operation and budget shards always share one count and one index (see `budget_shard.move`). */
     shardCount: integer('shard_count').notNull(),
     /** Issuance budget in credits at provisioning time, split across `budgetShardIds`. */
@@ -56,7 +74,60 @@ export const programs = pgTable(
     uniqueIndex('programs_organization_id_idx').on(t.organizationId),
     check('programs_budget_cap_covers_initial_budget', sql`${t.budgetCap} >= ${t.totalBudget}`),
     check('programs_point_value_vnd_positive', sql`${t.pointValueVnd} >= 1`),
+    check('programs_notice_days_range', sql`${t.noticeDays} between 30 and 90`),
     pgPolicy('tenant_can_view_own_program', {
+      for: 'select',
+      to: authenticatedRole,
+      using: sql`${t.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`,
+    }),
+  ],
+);
+
+/**
+ * PROGRAM RULE CHANGE: one version of a program's rules (`ProgramRules`). Version 1 (`SET_UP`) is
+ * written when the program goes live; every later change by the Owner adds the next version, with
+ * the value it changes and when it takes effect. A change good for members takes effect at once; one
+ * that gives them less waits for its notice (`UNFAVOURABLE_CHANGE_NOTICE_DAYS`) as `SCHEDULED`, and
+ * the organization worker applies it on its date. A change of the same kind made before then
+ * replaces it (`CANCELLED`).
+ *
+ * `status`: `SCHEDULED` (announced, not yet due), `APPLYING` (its policy rotation is on its way to the
+ * chain), `APPLIED`, `CANCELLED`, `FAILED` (the chain refused it; the rules did not change).
+ */
+export const programRuleChanges = pgTable(
+  'program_rule_changes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    change: text('change').$type<ProgramRuleChange>().notNull(),
+    /** The changed value; for `SET_UP`, every value. Null when the change is about something else. */
+    earnBps: integer('earn_bps'),
+    pointValueVnd: integer('point_value_vnd'),
+    expiryMs: bigint('expiry_ms', { mode: 'number' }),
+    noticeDays: integer('notice_days'),
+    favourable: boolean('favourable').notNull(),
+    announcedAt: timestamp('announced_at', { withTimezone: true }).defaultNow().notNull(),
+    effectiveAt: timestamp('effective_at', { withTimezone: true }).notNull(),
+    status: text('status').$type<'SCHEDULED' | 'APPLYING' | 'APPLIED' | 'CANCELLED' | 'FAILED'>().notNull(),
+    /** The Owner's change request, when there was one. Never shown to members. */
+    changeRequestId: uuid('change_request_id'),
+    appliedAt: timestamp('applied_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('program_rule_changes_org_version_idx').on(t.organizationId, t.version),
+    index('program_rule_changes_due_idx').on(t.status, t.effectiveAt),
+    check(
+      'program_rule_changes_status',
+      sql`${t.status} in ('SCHEDULED', 'APPLYING', 'APPLIED', 'CANCELLED', 'FAILED')`,
+    ),
+    check(
+      'program_rule_changes_change',
+      sql`${t.change} in ('SET_UP', 'EARN_RATE', 'POINT_EXPIRY', 'POINT_VALUE', 'NOTICE_PERIOD')`,
+    ),
+    pgPolicy('tenant_can_view_own_program_rule_changes', {
       for: 'select',
       to: authenticatedRole,
       using: sql`${t.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`,

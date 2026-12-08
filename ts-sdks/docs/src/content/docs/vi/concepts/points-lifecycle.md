@@ -44,6 +44,17 @@ Khoản giữ không bao giờ được ký sẽ được giải phóng sau 30 p
 
 Điểm hết hạn theo chính sách chương trình của bạn. OctaP loại điểm hết hạn khỏi số dư ở lần đọc hoặc tiêu tiếp theo, kể cả trước khi chain báo về.
 
+## Khi quy định thay đổi
+
+Quy định chương trình (% hoàn điểm, giá trị một điểm, thời hạn điểm) có thể đổi sau khi chạy. Mỗi thay đổi là một phiên bản có số thứ tự, ngày báo và ngày có hiệu lực, đọc qua `GET /v1/credits/program/rules`.
+
+- Thay đổi có lợi cho hội viên (% hoàn điểm hoặc giá trị điểm cao hơn, hạn dài hơn, thời gian báo trước dài hơn) áp dụng ngay.
+- Thay đổi khiến hội viên nhận ít hơn chờ hết thời gian báo trước của chương trình, chọn lúc thiết lập (30–90 ngày, mặc định 30), tính đến từng giây từ lúc Owner gửi. Trước đó quy định cũ vẫn áp dụng. Ngày đã báo không bao giờ đổi, kể cả khi thời gian báo trước đổi sau đó.
+- Hạn điểm ngắn hơn chỉ áp dụng cho điểm tích từ ngày đó; điểm đã tích giữ hạn cũ. Giá trị điểm thấp hơn áp dụng cho mọi điểm khi có hiệu lực.
+- Thay đổi mới cùng loại thay thế thay đổi đang chờ và tính lại thời gian báo trước.
+
+`program.rules.scheduled` báo khi một thay đổi được công bố, để bạn báo khách hàng; `program.rules.changed` khi một phiên bản có hiệu lực.
+
 ## Đảo giao dịch
 
 Reversal đảo một lệnh earn hoặc redeem đã xác nhận trong sổ cái ngay lập tức, và giao dịch gốc đã xác nhận trên chain cũng được phản ánh on-chain sau đó. Một lệnh earn chỉ đảo được khi toàn bộ số điểm của nó chưa bị tiêu, không bị lệnh đổi điểm đang chờ giữ lại, và còn hơn 10 phút mới hết hạn, nên reversal không bao giờ để lại số dư âm.

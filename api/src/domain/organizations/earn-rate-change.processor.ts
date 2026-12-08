@@ -12,7 +12,12 @@ export interface EarnRateChangePayload {
   fromPolicyVersion: number;
   /** The program's earn rate when the request was approved. */
   previousEarnBps: number;
-  changeRequestId: string;
+  /** Null for a change the worker applied on its date, with no request of its own. */
+  changeRequestId: string | null;
+  /** A new expiry for points earned from now on (`UPDATE_POINT_EXPIRY`); absent keeps the program's. */
+  expiryMs?: number;
+  /** The rules version it applies (`program_rule_changes`); absent on commands from before versions. */
+  ruleChangeId?: string;
 }
 
 /**
@@ -29,9 +34,14 @@ export class EarnRateChangeProcessor {
     private readonly programs: ProgramsService,
   ) {}
   async process(operation: Operation) {
-    const { earnBps, fromPolicyVersion } = operation.payload as EarnRateChangePayload;
+    const { earnBps, fromPolicyVersion, expiryMs } = operation.payload as EarnRateChangePayload;
     try {
-      await this.programs.rotateEarnRate({ organizationId: operation.tenantId, earnBps, fromPolicyVersion });
+      await this.programs.rotateEarnRate({
+        organizationId: operation.tenantId,
+        earnBps,
+        fromPolicyVersion,
+        ...(expiryMs !== undefined ? { expiryMs } : {}),
+      });
       await this.organizations.settle(operation, 'SUBMITTED');
     } catch (error) {
       this.logger.error(
