@@ -94,7 +94,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicReceiptsController_voucher_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -133,7 +140,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicReceiptsController_transaction_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -27585,6 +27599,140 @@
         ],
         "type": "string"
       },
+      "PublicReceiptsController_transaction_Response": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "TRANSACTION"
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/ReceiptIssuer"
+          },
+          "chain": {
+            "$ref": "#/components/schemas/ReceiptChain"
+          },
+          "transactionType": {
+            "$ref": "#/components/schemas/LoyaltyTxType"
+          },
+          "step": {
+            "$ref": "#/components/schemas/ReceiptStep"
+          }
+        },
+        "required": [
+          "chain",
+          "issuer",
+          "kind",
+          "step",
+          "transactionType"
+        ]
+      },
+      "PublicReceiptsController_voucher_Response": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "VOUCHER"
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/ReceiptIssuer"
+          },
+          "chain": {
+            "$ref": "#/components/schemas/ReceiptChain"
+          },
+          "voucher": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "discountType": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "discountValue": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "status": {
+                "$ref": "#/components/schemas/ReceiptVoucherStatus"
+              },
+              "expiresAt": {
+                "description": "The customer's own deadline; null for none.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "termsObjectId": {
+                "description": "The frozen `VoucherTerms` object; null until the terms were published.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "description",
+              "discountType",
+              "discountValue",
+              "expiresAt",
+              "status",
+              "termsObjectId",
+              "title"
+            ]
+          },
+          "steps": {
+            "description": "Oldest first: issued (claimed or granted), used, cancelled.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptStep"
+            }
+          }
+        },
+        "required": [
+          "chain",
+          "issuer",
+          "kind",
+          "steps",
+          "voucher"
+        ]
+      },
+      "ReceiptStepKind": {
+        "enum": [
+          "POINTS_ADJUSTED",
+          "POINTS_EARNED",
+          "POINTS_EXPIRED",
+          "POINTS_RETURNED",
+          "POINTS_SPENT",
+          "POINTS_TAKEN_BACK",
+          "VOUCHER_CANCELLED",
+          "VOUCHER_CLAIMED",
+          "VOUCHER_GRANTED",
+          "VOUCHER_USED"
+        ],
+        "type": "string"
+      },
+      "ReceiptVoucherStatus": {
+        "enum": [
+          "AVAILABLE",
+          "CANCELLED",
+          "EXPIRED",
+          "IN_USE",
+          "USED"
+        ],
+        "type": "string"
+      },
       "Record_string_string": {
         "type": "object"
       },
@@ -32536,6 +32684,107 @@
           {
             "$ref": "#/components/schemas/PlatformOrganizationRef"
           }
+        ]
+      },
+      "ReceiptChain": {
+        "description": "Where to check the receipt on the chain yourself.",
+        "type": "object",
+        "properties": {
+          "network": {
+            "enum": [
+              "mainnet",
+              "testnet"
+            ],
+            "type": "string"
+          },
+          "creditAccountId": {
+            "description": "The customer's `CreditAccount` with this business; null before it exists.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "creditAccountId",
+          "network"
+        ]
+      },
+      "ReceiptIssuer": {
+        "description": "The business that issued the points or voucher.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "verifiedBusiness": {
+            "description": "True only once the business's identity was checked. Never guessed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "logoUrl",
+          "name",
+          "verifiedBusiness"
+        ]
+      },
+      "ReceiptStep": {
+        "description": "One step of a receipt.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ReceiptStepKind"
+          },
+          "points": {
+            "description": "Points moved by this step, never negative: `kind` says which way. Null when none moved.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "signedBy": {
+            "description": "Null for a step nobody signs, such as an expiry the chain applies by its own clock.",
+            "anyOf": [
+              {
+                "enum": [
+                  "CUSTOMER",
+                  "OCTAP_FOR_BUSINESS"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "description": "When the step happened in OctaP.",
+            "type": "string"
+          },
+          "ledger": {
+            "description": "Its write to the chain; null when nothing goes to the chain for it.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "ledger",
+          "points",
+          "signedBy"
         ]
       },
       "LatencyPercentiles": {
