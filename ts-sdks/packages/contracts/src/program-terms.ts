@@ -41,20 +41,30 @@ export const BUDGET_DAY_BANDS = {
 } as const;
 
 /**
- * How long after the Owner makes it a change that is worse for members takes effect. A favourable
- * change applies at once. Points already earned keep the rules they were earned under.
+ * The program's notice period N, in days, chosen at set-up: every change that gives members less (a
+ * lower % back or point value, a shorter expiry, a shorter notice period) takes effect N×24 h
+ * after the Owner makes it. A favourable change applies at once. Points already earned keep the expiry
+ * they were earned under.
  */
-export const UNFAVOURABLE_CHANGE_NOTICE_DAYS = { EARN_RATE: 7, POINT_EXPIRY: 30, POINT_VALUE: 30, CLOSE: 30 } as const;
+export const NOTICE_DAYS = { min: 30, max: 90, default: 30 } as const;
 
 /** Which number a flag is about. */
 export type ProgramTerm =
-  'earnRate' | 'topLevelEarnRate' | 'pointValue' | 'pointExpiry' | 'budget' | 'budgetCap' | 'expectedMonthlySales';
+  | 'earnRate'
+  | 'topLevelEarnRate'
+  | 'pointValue'
+  | 'pointExpiry'
+  | 'noticeDays'
+  | 'budget'
+  | 'budgetCap'
+  | 'expectedMonthlySales';
 
 /** Why a number is refused. */
 export type ProgramTermBlockCode =
   | 'EARN_RATE_OUT_OF_RANGE'
   | 'POINT_VALUE_OUT_OF_RANGE'
   | 'POINT_EXPIRY_OUT_OF_RANGE'
+  | 'NOTICE_DAYS_OUT_OF_RANGE'
   | 'BUDGET_OUT_OF_RANGE'
   | 'BUDGET_CAP_OUT_OF_RANGE'
   | 'BUDGET_CAP_BELOW_BUDGET'
@@ -89,6 +99,8 @@ export interface ProgramTermsDraft {
   pointValueVnd?: number;
   /** `null` = never expires. Leave out to skip the expiry check. */
   expiryMonths?: number | null;
+  /** The notice period in days (`NOTICE_DAYS`). */
+  noticeDays?: number;
   totalBudget?: number;
   budgetCap?: number;
   /** The Owner's estimate of members' sales a month, in ₫. Without it the budget bands are skipped. */
@@ -182,6 +194,13 @@ export function checkProgramTerms(draft: ProgramTermsDraft): ProgramTermsCheck {
   const warnings: ProgramTermWarning[] = [];
   let higherThanUsual = false;
   const { earnBps, pointValueVnd, expiryMonths, totalBudget, budgetCap, expectedMonthlySales } = draft;
+
+  if (draft.noticeDays !== undefined && !isWhole(draft.noticeDays, NOTICE_DAYS.min, NOTICE_DAYS.max))
+    blocks.push({
+      term: 'noticeDays',
+      code: 'NOTICE_DAYS_OUT_OF_RANGE',
+      message: `The notice period must be a whole number of days from ${NOTICE_DAYS.min} to ${NOTICE_DAYS.max}`,
+    });
 
   if (earnBps !== undefined) {
     if (!isWhole(earnBps, EARN_BPS_RANGE.min, EARN_BPS_RANGE.max))
@@ -314,6 +333,8 @@ export interface ProgramSummaryInput {
   expiryMonths: number | null;
   /** Only for a program set up in days. */
   expiryDays?: number | null;
+  /** The notice period in days; `NOTICE_DAYS.default` when left out. */
+  noticeDays?: number;
   totalBudget?: number;
   budgetCap?: number;
   expectedMonthlySales?: number;
@@ -342,6 +363,9 @@ export function programSummaryLines(input: ProgramSummaryInput): string[] {
     );
   const phrase = expiryPhrase({ expiryMonths: input.expiryMonths, expiryDays: input.expiryDays ?? null });
   lines.push(`Points ${phrase}.`);
+  lines.push(
+    `A change that gives members less takes effect ${input.noticeDays ?? NOTICE_DAYS.default} days after it is announced.`,
+  );
   if (input.totalBudget !== undefined) {
     const monthly =
       input.expectedMonthlySales !== undefined
@@ -360,4 +384,69 @@ export function programSummaryLines(input: ProgramSummaryInput): string[] {
       );
   }
   return lines;
+}
+
+/** What a version of a program's rules changed. `SET_UP` is version 1. */
+export type ProgramRuleChange = 'SET_UP' | 'EARN_RATE' | 'POINT_EXPIRY' | 'POINT_VALUE' | 'NOTICE_PERIOD';
+
+/**
+ * One version of a program's rules, as members may see it: the whole rules after the change, when
+ * the Owner announced it and when it takes effect. Nothing in it names a person or a request.
+ */
+export interface ProgramRulesVersion {
+  /** 1 at set-up, one more for every change. */
+  version: number;
+  change: ProgramRuleChange;
+  /** % back in basis points of the purchase value. */
+  earnBps: number;
+  /** Whole ₫ off one point is worth. */
+  pointValueVnd: number;
+  /** Months until points earned under these rules expire; null when they never do (or set in days). */
+  expiryMonths: number | null;
+  /** Only for a program set up in days; otherwise null. Both null: points never expire. */
+  expiryDays: number | null;
+  /** The notice period: how many days after it is announced a change that gives members less applies. */
+  noticeDays: number;
+  announcedAt: string;
+  /**
+   * When it applies: at once for a change good for members; otherwise exactly the notice period in force
+   * when it was announced after `announcedAt` (a shorter expiry counts for points earned from then on
+   * only). A date once announced never moves.
+   */
+  effectiveAt: string;
+  /** False when members get less: show "From <effectiveAt>, …" while it is upcoming. */
+  favourable: boolean;
+}
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/program/rules` and `GET /v1/credits/program/rules`:
+ * the rules in force, the changes announced but not in force yet, and every version so far.
+ */
+export interface ProgramRules {
+  /** In force now. */
+  current: ProgramRulesVersion;
+  /** Announced changes that take effect later, soonest first, each with the whole rules it leads to. */
+  upcoming: ProgramRulesVersion[];
+  /** Versions in force so far, newest first, `current` included. */
+  history: ProgramRulesVersion[];
+}
+
+/** When a change made at `announcedAt` takes effect: at once when `favourable`, else after `noticeDays` days. */
+export function effectiveAtFor(favourable: boolean, noticeDays: number, announcedAt: Date): Date {
+  if (favourable) return announcedAt;
+  return new Date(announcedAt.getTime() + noticeDays * DAY_MS);
+}
+
+/** Whether points that last `next` last at least as long as `current`; `null` is never. */
+export function expiryAtLeast(
+  next: number | null,
+  current: { expiryMonths: number | null; expiryDays: number | null },
+) {
+  const ms = (value: { expiryMonths: number | null; expiryDays: number | null }) =>
+    value.expiryMonths !== null
+      ? value.expiryMonths * MONTH_MS
+      : value.expiryDays !== null
+        ? value.expiryDays * DAY_MS
+        : Number.POSITIVE_INFINITY;
+  return ms({ expiryMonths: next, expiryDays: null }) >= ms(current);
 }

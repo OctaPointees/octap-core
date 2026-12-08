@@ -156,6 +156,7 @@ describe('ProgramsRepository', () => {
       policyVersion: 1,
       earnBps: 100,
       pointValueVnd: 1,
+      noticeDays: 30,
       expiryMs: 86_400_000,
       shardCount: 2,
       totalBudget: 1000,

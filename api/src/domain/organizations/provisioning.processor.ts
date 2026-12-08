@@ -11,6 +11,7 @@ import {
   programTermsProblem,
   type ProgramTermsInput,
 } from './program-terms.js';
+import { NOTICE_DAYS } from '@octap/contracts';
 type Operation = Awaited<ReturnType<OperationsRepository['claimNextPending']>>[number];
 /**
  * Worker-only: sets up the program an approved `PROVISION_PROGRAM` request describes, telling the
@@ -35,13 +36,14 @@ export class OrganizationProvisioningProcessor {
       // The bands only: the Owner's reasons stayed on the request the System Admin approved.
       const problem = programTermsProblem(terms, false);
       if (problem) throw new Error(problem);
-      const { earnBps, pointValueVnd, totalBudget, budgetCap } = terms as unknown as ProgramTermsInput;
+      const { earnBps, pointValueVnd, noticeDays, totalBudget, budgetCap } = terms as unknown as ProgramTermsInput;
       const issuerRecipient = await this.sui.issuerAddress();
       attempted = true;
       await this.programs.provisionForOrganization({
         organizationId: operation.tenantId,
         earnBps,
         pointValueVnd: pointValueVnd ?? 1,
+        noticeDays: noticeDays ?? NOTICE_DAYS.default,
         expiryMs: expiryMsOf(terms as unknown as ProgramTermsInput),
         totalBudget,
         budgetCap: budgetCapOf({ totalBudget, budgetCap }),

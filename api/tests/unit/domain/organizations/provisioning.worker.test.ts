@@ -5,9 +5,12 @@ import type { OperationsRepository } from '#infra/db/repositories/operations.rep
 import type { OrganizationsRepository } from '#infra/db/repositories/organizations.repository.js';
 import type { BudgetTopUpProcessor } from '#domain/organizations/budget-top-up.processor.js';
 import type { EarnRateChangeProcessor } from '#domain/organizations/earn-rate-change.processor.js';
+import type { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import type { OrganizationProvisioningProcessor } from '#domain/organizations/provisioning.processor.js';
 
 const organizations = (recoverStale = vi.fn(async () => 0)) => ({ recoverStale }) as unknown as OrganizationsRepository;
+
+const programs = { applyDueRuleChanges: async () => 0 } as unknown as ProgramsRepository;
 
 describe('organization provisioning worker lifecycle', () => {
   afterEach(() => {
@@ -23,6 +26,7 @@ describe('organization provisioning worker lifecycle', () => {
       {} as OrganizationProvisioningProcessor,
       {} as BudgetTopUpProcessor,
       {} as EarnRateChangeProcessor,
+      programs,
     );
     vi.stubEnv('ORG_PROVISION_WORKER_ENABLED', 'false');
     worker.onModuleInit();
@@ -51,6 +55,7 @@ describe('organization provisioning worker lifecycle', () => {
       { process } as unknown as OrganizationProvisioningProcessor,
       {} as BudgetTopUpProcessor,
       {} as EarnRateChangeProcessor,
+      programs,
     );
     const first = worker.pollOnce();
     await vi.waitFor(() => expect(process).toHaveBeenCalledOnce());
@@ -71,6 +76,7 @@ describe('organization provisioning worker lifecycle', () => {
       { process: provision } as unknown as OrganizationProvisioningProcessor,
       { process: topUp } as unknown as BudgetTopUpProcessor,
       {} as EarnRateChangeProcessor,
+      programs,
     );
     await worker.pollOnce();
     expect(topUp).toHaveBeenCalledOnce();
@@ -86,6 +92,7 @@ describe('organization provisioning worker lifecycle', () => {
       {} as OrganizationProvisioningProcessor,
       {} as BudgetTopUpProcessor,
       {} as EarnRateChangeProcessor,
+      programs,
     );
     await worker.pollOnce();
     expect(log).toHaveBeenCalledOnce();

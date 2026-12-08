@@ -14,6 +14,8 @@ export interface ProgramTerms {
   pointValueVnd: number;
   /** A point-value decrease the Owner scheduled, with when it takes effect; null when none is. */
   pendingPointValue: { vnd: number; effectiveAt: string } | null;
+  /** The notice period: days after it is announced that a change giving members less applies (30–90). */
+  noticeDays: number;
   /** How many months after they are earned points expire; null when they never do (or for days, below). */
   expiryMonths: number | null;
   /** Only for a program set up in days before months existed; otherwise null. Both null: points never expire. */

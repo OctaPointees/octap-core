@@ -9,6 +9,7 @@ import {
 import { BudgetTopUpProcessor } from './budget-top-up.processor.js';
 import { EarnRateChangeProcessor } from './earn-rate-change.processor.js';
 import { OrganizationProvisioningProcessor } from './provisioning.processor.js';
+import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 
 /** Runs the commands that need the program admin key. */
 @Injectable()
@@ -22,6 +23,7 @@ export class OrganizationProvisioningWorker implements OnModuleInit, OnModuleDes
     private readonly processor: OrganizationProvisioningProcessor,
     private readonly topUps: BudgetTopUpProcessor,
     private readonly earnRates: EarnRateChangeProcessor,
+    private readonly programs: ProgramsRepository,
   ) {}
   onModuleInit() {
     if (process.env.ORG_PROVISION_WORKER_ENABLED !== 'true') return;
@@ -42,6 +44,8 @@ export class OrganizationProvisioningWorker implements OnModuleInit, OnModuleDes
     this.running = true;
     try {
       await this.organizations.recoverStale(30 * 60 * 1000);
+      // Changes whose notice ended go first, so the rotation one queues runs in this same tick.
+      await this.programs.applyDueRuleChanges();
       const jobs = await this.operations.claimNextPending(ORGANIZATION_ADMIN_COMMANDS, 1);
       for (const job of jobs) {
         const processor =

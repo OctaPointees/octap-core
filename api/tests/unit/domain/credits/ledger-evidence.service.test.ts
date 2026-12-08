@@ -65,6 +65,7 @@ function setup(
             expiryMs: 1000,
             createdAt: new Date('2026-11-01T00:00:00Z'),
           },
+    pendingPointValue: async () => null,
   });
   const access = stub<ConsoleOrganizationsRepository>({
     withAccess: vi.fn(async () => {

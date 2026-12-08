@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0
+
+One constant removed: `UNFAVOURABLE_CHANGE_NOTICE_DAYS` (0.5.0), replaced by the program's own notice
+period. Everything else is additive.
+
+### Added
+
+- Program rules over time: `ProgramRules`, `ProgramRulesVersion`, `ProgramRuleChange`, for
+  `GET /v1/credits/program/rules` and the console's `GET /v1/console/organizations/{id}/program/rules`.
+- The notice period: `NOTICE_DAYS` (30–90 days, default 30), `effectiveAtFor`, `expiryAtLeast`, the
+  `NOTICE_DAYS_OUT_OF_RANGE` block in `checkProgramTerms`, and a notice line in `programSummaryLines`.
+  Every change that gives members less waits the program's own notice period.
+- Change requests `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` and `UPDATE_NOTICE_PERIOD`;
+  `noticeDays` on `PROVISION_PROGRAM`.
+- `ProgramTerms.noticeDays`; `pendingPointValue` is now filled.
+- Webhook events `program.rules.scheduled`, `program.rules.changed` and `program.rules.failed`, with their
+  console notifications.
+
 ## 0.5.5
 
 Additive only: no type was removed or narrowed.

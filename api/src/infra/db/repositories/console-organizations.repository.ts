@@ -40,6 +40,7 @@ import {
 } from './console-access.js';
 import { grantTrialLicense } from './licenses.repository.js';
 import { requireLicenseCapacity, requireLicenseFeature } from './license-enforcement.js';
+import { pendingPointValueText } from './program-rule-changes.js';
 export {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -341,7 +342,9 @@ export class ConsoleOrganizationsRepository {
         ...(membership.role === 'OWNER' ? { nationalIdLast4: masked[0]?.last4 ?? null } : {}),
         status: org.status,
         persona: membership.role === 'OWNER' ? ('BUSINESS_OWNER' as const) : ('BUSINESS_DEVELOPER' as const),
-        program: programTermsOf(program ?? null),
+        program: programTermsOf(
+          program ? { ...program, pendingPointValue: await pendingPointValueText(tx, program.organizationId) } : null,
+        ),
       };
     });
   }

@@ -133,6 +133,12 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
     console: { audience: 'OWNER', severity: always('WARNING') },
     platform: { severity: always('WARNING') },
   },
+  'program.rules.scheduled': { console: { audience: 'OWNER', severity: always('INFO') } },
+  'program.rules.changed': { console: { audience: 'OWNER', severity: always('INFO') } },
+  'program.rules.failed': {
+    console: { audience: 'OWNER', severity: always('WARNING') },
+    platform: { severity: always('WARNING') },
+  },
   'license.activated': {
     console: { audience: 'OWNER', severity: always('INFO') },
     platform: { severity: always('INFO') },

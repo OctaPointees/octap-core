@@ -18,6 +18,7 @@ import type { WebhookDeliveryService } from '#domain/webhooks/webhook-delivery.s
 import type { TenantContext } from '#infra/auth/tenant-context.js';
 import type { SandboxCreditsService } from '#domain/sandbox/sandbox-credits.service.js';
 import type { LedgerEvidenceService } from '#domain/credits/ledger-evidence.service.js';
+import type { ProgramRulesService } from '#domain/programs/program-rules.service.js';
 import { stub } from '../../../helpers/stub.js';
 import { POS_BENEFIT } from '../../../helpers/fixtures.js';
 
@@ -50,6 +51,7 @@ describe('CreditsController', () => {
       stub<IssuanceBudgetService>(),
       stub<SandboxCreditsService>(),
       stub<LedgerEvidenceService>(),
+      stub<ProgramRulesService>(),
     );
   }
   const MEMBER = '11111111-1111-4111-8111-111111111111';

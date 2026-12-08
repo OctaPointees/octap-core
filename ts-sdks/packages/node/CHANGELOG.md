@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.4
+
+Additive only. Needs `@octap/contracts` 0.6.0 or later.
+
+### Added
+
+- `getProgramRules()`: your program's rules over time, as `ProgramRules`: the version in force, the changes
+  announced for a later date and every version so far, each with its notice period, announcement and effective
+  date. A change that gives members less applies only after the program's notice period (30–90 days); show it to
+  customers as "From <date>, …". `read` scope.
+- Webhooks `program.rules.scheduled`, `program.rules.changed` and `program.rules.failed`.
+
 ## 0.8.3
 
 Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.5.2 or later.

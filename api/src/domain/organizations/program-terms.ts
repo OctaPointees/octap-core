@@ -18,6 +18,8 @@ export interface ProgramTermsInput {
    * program is set up in months.
    */
   expiryDays?: number;
+  /** The notice period for changes that give members less, 30–90 days; 30 when left out. */
+  noticeDays?: number;
   /** Points the program may issue before a top-up. */
   totalBudget: number;
   /**
@@ -37,6 +39,7 @@ export const PROVISION_PROGRAM_FIELDS = [
   'pointValueVnd',
   'expiryMonths',
   'expiryDays',
+  'noticeDays',
   'totalBudget',
   'budgetCap',
   'expectedMonthlySales',
@@ -70,6 +73,7 @@ function draftOf(input: Record<string, unknown>): ProgramTermsDraft {
     earnBps: input.earnBps as number,
     pointValueVnd: optional('pointValueVnd'),
     expiryMonths: expiryMonthsOf(input),
+    noticeDays: optional('noticeDays'),
     totalBudget: input.totalBudget as number,
     budgetCap: optional('budgetCap'),
     expectedMonthlySales: optional('expectedMonthlySales'),

@@ -4,6 +4,13 @@ import type { BudgetWarningThreshold } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { programs } from '../schema/programs.schema.js';
 import { recordEvent } from './events.repository.js';
+import {
+  applyDueRuleChanges,
+  foldProgramRules,
+  pendingPointValueOf,
+  recordSetUp,
+  ruleChangesOf,
+} from './program-rule-changes.js';
 
 @Injectable()
 export class ProgramsRepository {
@@ -12,6 +19,21 @@ export class ProgramsRepository {
   /** `db` reads inside the caller's transaction, so it needs no second pooled connection. */
   async findByOrganization(organizationId: string, db: DrizzleDb = this.db) {
     return db.query.programs.findFirst({ where: eq(programs.organizationId, organizationId) });
+  }
+
+  /** The program's rules: version history, the one in force, and those waiting for their date. */
+  async rulesOf(organizationId: string, db: DrizzleDb = this.db) {
+    return foldProgramRules(await ruleChangesOf(db, organizationId));
+  }
+
+  /** The point-value decrease waiting for its date, if any. */
+  pendingPointValue(organizationId: string, db: DrizzleDb = this.db) {
+    return pendingPointValueOf(db, organizationId);
+  }
+
+  /** The organization worker's tick: applies the rule changes whose date has come. */
+  applyDueRuleChanges(now = new Date()) {
+    return applyDueRuleChanges(this.db, now);
   }
 
   listActive() {
@@ -55,6 +77,7 @@ export class ProgramsRepository {
     policyVersion: number;
     earnBps: number;
     pointValueVnd: number;
+    noticeDays: number;
     expiryMs: number;
     shardCount: number;
     totalBudget: number;
@@ -75,12 +98,16 @@ export class ProgramsRepository {
       budgetShardIds: string[];
     },
   ) {
-    const [activated] = await this.db
-      .update(programs)
-      .set({ ...chainIds, status: 'ACTIVE' })
-      .where(eq(programs.id, id))
-      .returning();
-    return activated;
+    // Live and version 1 of its rules together, so the rules read never misses the set-up.
+    return this.db.transaction(async (tx) => {
+      const [activated] = await tx
+        .update(programs)
+        .set({ ...chainIds, status: 'ACTIVE' })
+        .where(eq(programs.id, id))
+        .returning();
+      if (activated) await recordSetUp(tx, activated);
+      return activated;
+    });
   }
 
   /**
@@ -91,7 +118,7 @@ export class ProgramsRepository {
   async updatePolicy(
     id: string,
     fromPolicyVersion: number,
-    policy: { policyVersionId: string; policyVersion: number; earnBps: number },
+    policy: { policyVersionId: string; policyVersion: number; earnBps: number; expiryMs?: number },
   ) {
     const [updated] = await this.db
       .update(programs)

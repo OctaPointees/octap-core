@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   checkProgramTerms,
   describeExpiryMs,
+  effectiveAtFor,
   expiryMsFor,
   flagReasonsProblem,
   MONTH_MS,
   NEVER_EXPIRES_MS,
+  NOTICE_DAYS,
   pointsForPurchaseAmount,
   programSummaryLines,
   purchaseUnits,
@@ -126,8 +128,33 @@ describe('programSummaryLines', () => {
     ).toEqual([
       'A member who spends 100,000 ₫ earns 3,000 points, worth 3,000 ₫ off a later purchase (3% back; 1 point = 1 ₫).',
       'Points expire 12 months after they are earned.',
+      'A change that gives members less takes effect 30 days after it is announced.',
       "Starting budget 9,000,000 points ≈ 30 days at the Owner's estimate; cap 108,000,000 points ≈ 360 days at the Owner's estimate.",
       "Owner's estimate: members spend 300,000,000 ₫ a month, so at most ≈ 9,000,000 ₫ a month in points if every point is used.",
     ]);
+  });
+});
+
+describe('notice period', () => {
+  it('is a whole number of days from 30 to 90, 30 by default', () => {
+    expect(NOTICE_DAYS).toEqual({ min: 30, max: 90, default: 30 });
+    for (const noticeDays of [30, 45, 90]) expect(codes({ noticeDays }).blocks).toEqual([]);
+    for (const noticeDays of [29, 91, 30.5, 0, -30])
+      expect(codes({ noticeDays }).blocks).toEqual(['NOTICE_DAYS_OUT_OF_RANGE']);
+  });
+
+  it('puts an unfavourable change exactly N×24 h after it is announced, a favourable one at once', () => {
+    const announcedAt = new Date('2026-12-10T02:00:00.000Z');
+    expect(effectiveAtFor(false, 45, announcedAt).toISOString()).toBe('2027-01-24T02:00:00.000Z');
+    expect(effectiveAtFor(false, 30, announcedAt).toISOString()).toBe('2027-01-09T02:00:00.000Z');
+    expect(effectiveAtFor(true, 90, announcedAt)).toEqual(announcedAt);
+  });
+
+  it('is in the summary the Owner and the reviewer read', () => {
+    const lines = programSummaryLines({ earnBps: 300, pointValueVnd: 10, expiryMonths: 12, noticeDays: 60 });
+    expect(lines).toContain('A change that gives members less takes effect 60 days after it is announced.');
+    expect(programSummaryLines({ earnBps: 300, pointValueVnd: 10, expiryMonths: 12 })).toContain(
+      'A change that gives members less takes effect 30 days after it is announced.',
+    );
   });
 });

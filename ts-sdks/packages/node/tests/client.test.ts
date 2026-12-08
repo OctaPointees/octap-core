@@ -402,6 +402,7 @@ describe('merchant route coverage and cancellation', () => {
     await client.listOrganizationTransactions({ type: 'EARN', status: 'CONFIRMED', memberId: 'm-1', limit: 10 });
     await client.listOrganizationTransactions();
     await client.getProgram({ organizationId: 'org' });
+    await client.getProgramRules();
     await client.getBalanceReconciliation('member/1');
     await client.getVoucherTermsLedger('v/1');
     await client.getVoucherOwnershipLedger('m-1', 'o/1');
@@ -413,6 +414,7 @@ describe('merchant route coverage and cancellation', () => {
       },
       { url: 'https://api.octap.biz/v1/credits/transactions', method: 'GET' },
       { url: 'https://api.octap.biz/v1/credits/program', method: 'GET' },
+      { url: 'https://api.octap.biz/v1/credits/program/rules', method: 'GET' },
       { url: 'https://api.octap.biz/v1/credits/members/member%2F1/reconciliation', method: 'GET' },
       { url: 'https://api.octap.biz/v1/rewards/vouchers/v%2F1/ledger', method: 'GET' },
       { url: 'https://api.octap.biz/v1/rewards/members/m-1/vouchers/o%2F1/ledger', method: 'GET' },

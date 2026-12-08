@@ -1,3 +1,4 @@
+import type { ProgramRuleChange, ProgramRulesVersion } from './program-terms.js';
 import type {
   LicenseExpiryNoticeEventData,
   LicensePaymentNeedsAttentionEventData,
@@ -175,6 +176,9 @@ export type WebhookEventType =
   | 'program.provision.failed'
   | 'program.earn_rate.changed'
   | 'program.earn_rate.failed'
+  | 'program.rules.scheduled'
+  | 'program.rules.changed'
+  | 'program.rules.failed'
   | 'license.activated'
   | 'license.renewed'
   | 'license.upgraded'
@@ -391,6 +395,24 @@ export interface ProgramEarnRateFailedEventData {
   reason: string;
 }
 
+/**
+ * `program.rules.scheduled`: the Owner announced a change that gives members less, taking effect at
+ * `rules.effectiveAt` (`rules` is the whole rules it leads to). Tell your members before then.
+ * `program.rules.changed`: a version of the rules is in force now, a change good for members at once or
+ * an announced one on its date. Earn-rate changes also send `program.earn_rate.changed` as before.
+ */
+export interface ProgramRulesEventData {
+  rules: ProgramRulesVersion;
+}
+
+/** `program.rules.failed`: an announced change could not be applied; the rules in force did not change. */
+export interface ProgramRulesFailedEventData {
+  version: number;
+  change: ProgramRuleChange;
+  outcome: ProgramChangeFailureOutcome;
+  reason: string;
+}
+
 /** `budget.topped_up`: an approved `BUDGET_TOP_UP` request added `amount` points to the issuance budget. */
 export interface BudgetToppedUpEventData {
   changeRequestId: string | null;
@@ -577,6 +599,9 @@ export type WebhookEvent =
   | WebhookEventOf<'program.provision.failed', ProgramProvisionFailedEventData>
   | WebhookEventOf<'program.earn_rate.changed', ProgramEarnRateChangedEventData>
   | WebhookEventOf<'program.earn_rate.failed', ProgramEarnRateFailedEventData>
+  | WebhookEventOf<'program.rules.scheduled', ProgramRulesEventData>
+  | WebhookEventOf<'program.rules.changed', ProgramRulesEventData>
+  | WebhookEventOf<'program.rules.failed', ProgramRulesFailedEventData>
   | WebhookEventOf<'license.activated', LicensePurchasedEventData>
   | WebhookEventOf<'license.renewed', LicensePurchasedEventData>
   | WebhookEventOf<'license.upgraded', LicensePurchasedEventData>
@@ -615,6 +640,9 @@ export const WEBHOOK_EVENT_TYPES = [
   'program.provision.failed',
   'program.earn_rate.changed',
   'program.earn_rate.failed',
+  'program.rules.scheduled',
+  'program.rules.changed',
+  'program.rules.failed',
   'license.usage_threshold',
   'license.expiry_notice',
   'license.activated',

@@ -6,6 +6,7 @@ import * as schema from '#infra/db/schema/index.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { generateApiKey } from '#infra/auth/api-key-hash.util.js';
 import { drainRequestLogWrites } from '#domain/developer/request-log.middleware.js';
+import { recordSetUp } from '#infra/db/repositories/program-rule-changes.js';
 
 export { schema };
 
@@ -80,6 +81,8 @@ export async function seedProgram(
       ...overrides,
     })
     .returning();
+  // Version 1 of its rules, as activation writes it.
+  if (program.status === 'ACTIVE') await recordSetUp(db, program, program.createdAt);
   return program;
 }
 

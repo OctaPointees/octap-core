@@ -1331,6 +1331,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "TRANSFER_OWNERSHIP",
           "UPDATE_EARN_RATE",
           "UPDATE_IDENTITY",
+          "UPDATE_NOTICE_PERIOD",
+          "UPDATE_POINT_EXPIRY",
+          "UPDATE_POINT_VALUE",
           "UPDATE_PROFILE"
         ],
         "type": "string"
@@ -1368,7 +1371,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {
-        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` (30–1096) is still accepted in place of\n  `expiryMonths` from older consoles.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. No chain call. A decrease needs no review once\n  `confirmation` holds the organization's slug, and applies at once; an increase waits for a\n  System Admin, since the cap is what lets top-ups skip review.",
+        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, noticeDays?, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `noticeDays` the notice period for changes that give members less (30–90 days, default\n  30), `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` is still accepted in place of `expiryMonths`\n  from older consoles: it counts as the nearest whole number of months, through the same bands.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. No chain call. A decrease needs no review once\n  `confirmation` holds the organization's slug, and applies at once; an increase waits for a\n  System Admin, since the cap is what lets top-ups skip review.\n\nChanges after launch are versions of the program's rules (`ProgramRules`), each with an effective\ndate: a change good for members applies at once, one that gives them less is announced first and\napplies exactly the program's notice period (`noticeDays`, 30–90) later; a date once announced never\nmoves. None needs review once `confirmation`\nholds the organization's slug, and a new change of a kind replaces one of that kind still waiting\nfor its date.\n- `UPDATE_EARN_RATE` (above): a lower % back applies after the notice, and earns until then use the\n  old rate.\n- `UPDATE_POINT_VALUE`: `{ pointValueVnd }`, 1–1,000,000. Higher applies at once; lower after the\n  notice. The % back stays the same, so members earn fewer points of a higher value.\n- `UPDATE_POINT_EXPIRY`: `{ expiryMonths, flagReasons? }`, 6–36 or `null` for never. Longer applies\n  at once; shorter after the notice and only to points earned from then on.\n- `UPDATE_NOTICE_PERIOD`: `{ noticeDays }`, 30–90. Longer applies at once; shorter after the\n  current notice.",
         "allOf": [
           {
             "type": "object",
@@ -1399,6 +1402,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "description": "Older consoles only; see `expiryMonths`.",
                 "type": "number"
               },
+              "noticeDays": {
+                "description": "The notice period in days, 30–90.",
+                "type": "number"
+              },
               "totalBudget": {
                 "type": "number"
               },
@@ -1420,7 +1427,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "confirmation": {
-        "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE` or a `PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a\n400. It guards against a slip, not a taken-over session, so a cap increase and an ownership\ntransfer still wait for a System Admin. Only those two request types accept it.",
+        "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY`, `UPDATE_NOTICE_PERIOD`, or a\n`PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a\n400. It guards against a slip, not a taken-over session, so a cap increase and an ownership\ntransfer still wait for a System Admin. Only those request types accept it.",
         "type": "string"
       }
     },
@@ -1480,6 +1487,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "TRANSFER_OWNERSHIP",
           "UPDATE_EARN_RATE",
           "UPDATE_IDENTITY",
+          "UPDATE_NOTICE_PERIOD",
+          "UPDATE_POINT_EXPIRY",
+          "UPDATE_POINT_VALUE",
           "UPDATE_PROFILE"
         ],
         "type": "string"
@@ -2253,6 +2263,35 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "shards",
       "topUpHeadroom",
       "warningThreshold"
+    ]
+  },
+  "ConsoleLedgerController_programRulesRead_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/program/rules` and `GET /v1/credits/program/rules`:\nthe rules in force, the changes announced but not in force yet, and every version so far.",
+    "type": "object",
+    "properties": {
+      "current": {
+        "$ref": "#/components/schemas/ProgramRulesVersion",
+        "description": "In force now."
+      },
+      "upcoming": {
+        "description": "Announced changes that take effect later, soonest first, each with the whole rules it leads to.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ProgramRulesVersion"
+        }
+      },
+      "history": {
+        "description": "Versions in force so far, newest first, `current` included.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ProgramRulesVersion"
+        }
+      }
+    },
+    "required": [
+      "current",
+      "history",
+      "upcoming"
     ]
   },
   "ConsoleLedgerController_program_Response": {
@@ -6950,6 +6989,35 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "CreditsController_getProgramRules_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/program/rules` and `GET /v1/credits/program/rules`:\nthe rules in force, the changes announced but not in force yet, and every version so far.",
+    "type": "object",
+    "properties": {
+      "current": {
+        "$ref": "#/components/schemas/ProgramRulesVersion",
+        "description": "In force now."
+      },
+      "upcoming": {
+        "description": "Announced changes that take effect later, soonest first, each with the whole rules it leads to.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ProgramRulesVersion"
+        }
+      },
+      "history": {
+        "description": "Versions in force so far, newest first, `current` included.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ProgramRulesVersion"
+        }
+      }
+    },
+    "required": [
+      "current",
+      "history",
+      "upcoming"
+    ]
+  },
   "CreditsController_getProgram_Response": {
     "description": "`GET /v1/credits/program` and `GET /v1/console/organizations/{organizationId}/program`: the\nloyalty program and the on-chain policy behind it. `policyStatus` is `MATCH` when the chain's\nrules are the ones OctaP applies, `MISMATCH` otherwise, `UNAVAILABLE` when the chain could not be\nread (then `policy` is null).",
     "type": "object",
@@ -7535,6 +7603,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "TRANSFER_OWNERSHIP",
       "UPDATE_EARN_RATE",
       "UPDATE_IDENTITY",
+      "UPDATE_NOTICE_PERIOD",
+      "UPDATE_POINT_EXPIRY",
+      "UPDATE_POINT_VALUE",
       "UPDATE_PROFILE"
     ],
     "type": "string"
@@ -8950,6 +9021,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "program.earn_rate.failed",
       "program.provision.failed",
       "program.provisioned",
+      "program.rules.changed",
+      "program.rules.failed",
+      "program.rules.scheduled",
       "voucher.activated",
       "voucher.archived",
       "voucher.created",
@@ -9283,6 +9357,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                     "TRANSFER_OWNERSHIP",
                     "UPDATE_EARN_RATE",
                     "UPDATE_IDENTITY",
+                    "UPDATE_NOTICE_PERIOD",
+                    "UPDATE_POINT_EXPIRY",
+                    "UPDATE_POINT_VALUE",
                     "UPDATE_PROFILE"
                   ],
                   "type": "string"
@@ -9386,7 +9463,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {
-        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` (30–1096) is still accepted in place of\n  `expiryMonths` from older consoles.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. No chain call. A decrease needs no review once\n  `confirmation` holds the organization's slug, and applies at once; an increase waits for a\n  System Admin, since the cap is what lets top-ups skip review.",
+        "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, noticeDays?, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `noticeDays` the notice period for changes that give members less (30–90 days, default\n  30), `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` is still accepted in place of `expiryMonths`\n  from older consoles: it counts as the nearest whole number of months, through the same bands.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. No chain call. A decrease needs no review once\n  `confirmation` holds the organization's slug, and applies at once; an increase waits for a\n  System Admin, since the cap is what lets top-ups skip review.\n\nChanges after launch are versions of the program's rules (`ProgramRules`), each with an effective\ndate: a change good for members applies at once, one that gives them less is announced first and\napplies exactly the program's notice period (`noticeDays`, 30–90) later; a date once announced never\nmoves. None needs review once `confirmation`\nholds the organization's slug, and a new change of a kind replaces one of that kind still waiting\nfor its date.\n- `UPDATE_EARN_RATE` (above): a lower % back applies after the notice, and earns until then use the\n  old rate.\n- `UPDATE_POINT_VALUE`: `{ pointValueVnd }`, 1–1,000,000. Higher applies at once; lower after the\n  notice. The % back stays the same, so members earn fewer points of a higher value.\n- `UPDATE_POINT_EXPIRY`: `{ expiryMonths, flagReasons? }`, 6–36 or `null` for never. Longer applies\n  at once; shorter after the notice and only to points earned from then on.\n- `UPDATE_NOTICE_PERIOD`: `{ noticeDays }`, 30–90. Longer applies at once; shorter after the\n  current notice.",
         "allOf": [
           {
             "type": "object",
@@ -9417,6 +9494,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "description": "Older consoles only; see `expiryMonths`.",
                 "type": "number"
               },
+              "noticeDays": {
+                "description": "The notice period in days, 30–90.",
+                "type": "number"
+              },
               "totalBudget": {
                 "type": "number"
               },
@@ -9438,7 +9519,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "confirmation": {
-        "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE` or a `PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a\n400. It guards against a slip, not a taken-over session, so a cap increase and an ownership\ntransfer still wait for a System Admin. Only those two request types accept it.",
+        "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY`, `UPDATE_NOTICE_PERIOD`, or a\n`PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a\n400. It guards against a slip, not a taken-over session, so a cap increase and an ownership\ntransfer still wait for a System Admin. Only those request types accept it.",
         "type": "string"
       }
     },
@@ -9498,6 +9579,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "TRANSFER_OWNERSHIP",
           "UPDATE_EARN_RATE",
           "UPDATE_IDENTITY",
+          "UPDATE_NOTICE_PERIOD",
+          "UPDATE_POINT_EXPIRY",
+          "UPDATE_POINT_VALUE",
           "UPDATE_PROFILE"
         ],
         "type": "string"
@@ -12292,6 +12376,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "valid"
     ]
   },
+  "ProgramRuleChange": {
+    "description": "What a version of a program's rules changed. `SET_UP` is version 1.",
+    "enum": [
+      "EARN_RATE",
+      "NOTICE_PERIOD",
+      "POINT_EXPIRY",
+      "POINT_VALUE",
+      "SET_UP"
+    ],
+    "type": "string"
+  },
   "ProgramSignalCode": {
     "description": "What Core noticed, for an assistant to explain. Each comes with the numbers behind it.",
     "enum": [
@@ -14938,6 +15033,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "TRANSFER_OWNERSHIP",
           "UPDATE_EARN_RATE",
           "UPDATE_IDENTITY",
+          "UPDATE_NOTICE_PERIOD",
+          "UPDATE_POINT_EXPIRY",
+          "UPDATE_POINT_VALUE",
           "UPDATE_PROFILE"
         ],
         "type": "string"
@@ -17632,6 +17730,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           }
         ]
       },
+      "noticeDays": {
+        "description": "The notice period: days after it is announced that a change giving members less applies (30–90).",
+        "type": "number"
+      },
       "expiryMonths": {
         "description": "How many months after they are earned points expire; null when they never do (or for days, below).",
         "type": [
@@ -17665,6 +17767,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "expiryDays",
       "expiryMonths",
       "initialBudget",
+      "noticeDays",
       "pendingPointValue",
       "pointValueVnd",
       "policyVersion",
@@ -17775,6 +17878,68 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       }
     }
+  },
+  "ProgramRulesVersion": {
+    "description": "One version of a program's rules, as members may see it: the whole rules after the change, when\nthe Owner announced it and when it takes effect. Nothing in it names a person or a request.",
+    "type": "object",
+    "properties": {
+      "version": {
+        "description": "1 at set-up, one more for every change.",
+        "type": "number"
+      },
+      "change": {
+        "$ref": "#/components/schemas/ProgramRuleChange"
+      },
+      "earnBps": {
+        "description": "% back in basis points of the purchase value.",
+        "type": "number"
+      },
+      "pointValueVnd": {
+        "description": "Whole ₫ off one point is worth.",
+        "type": "number"
+      },
+      "expiryMonths": {
+        "description": "Months until points earned under these rules expire; null when they never do (or set in days).",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "expiryDays": {
+        "description": "Only for a program set up in days; otherwise null. Both null: points never expire.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "noticeDays": {
+        "description": "The notice period: how many days after it is announced a change that gives members less applies.",
+        "type": "number"
+      },
+      "announcedAt": {
+        "type": "string"
+      },
+      "effectiveAt": {
+        "description": "When it applies: at once for a change good for members; otherwise exactly the notice period in force\nwhen it was announced after `announcedAt` (a shorter expiry counts for points earned from then on\nonly). A date once announced never moves.",
+        "type": "string"
+      },
+      "favourable": {
+        "description": "False when members get less: show \"From <effectiveAt>, …\" while it is upcoming.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "announcedAt",
+      "change",
+      "earnBps",
+      "effectiveAt",
+      "expiryDays",
+      "expiryMonths",
+      "favourable",
+      "noticeDays",
+      "pointValueVnd",
+      "version"
+    ]
   },
   "ReceiptChain": {
     "description": "Where to check the receipt on the chain yourself.",

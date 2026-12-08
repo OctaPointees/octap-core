@@ -72,7 +72,7 @@ export class LedgerEvidenceService {
       earnBps: program.earnBps,
       expiryMs: Number(program.expiryMs),
       pointValueVnd: program.pointValueVnd,
-      pendingPointValue: null,
+      pendingPointValue: await this.programsRepo.pendingPointValue(organizationId),
       provisionedAt: program.createdAt.toISOString(),
       policyStatus,
       policy: policy ?? null,

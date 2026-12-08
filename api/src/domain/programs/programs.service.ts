@@ -44,6 +44,8 @@ export class ProgramsService {
     earnBps: number;
     /** Core-only: the chain counts purchases in whole point-values and never sees it. */
     pointValueVnd: number;
+    /** Core-only: the notice period for changes that give members less. */
+    noticeDays: number;
     expiryMs: number;
     issuerRecipient: string;
     shardCount: number;
@@ -58,6 +60,7 @@ export class ProgramsService {
         policyVersion: 1,
         earnBps: params.earnBps,
         pointValueVnd: params.pointValueVnd,
+        noticeDays: params.noticeDays,
         expiryMs: params.expiryMs,
         shardCount: params.shardCount,
         totalBudget: params.totalBudget,
@@ -108,7 +111,13 @@ export class ProgramsService {
    * (`EarnRateChangeProcessor`). `fromPolicyVersion` is the version the request was approved
    * against: if the row moved on since, nothing is sent (`ConflictException`).
    */
-  async rotateEarnRate(params: { organizationId: string; earnBps: number; fromPolicyVersion: number }) {
+  async rotateEarnRate(params: {
+    organizationId: string;
+    earnBps: number;
+    fromPolicyVersion: number;
+    /** A new expiry for points earned from now on; the program's own when left out. */
+    expiryMs?: number;
+  }) {
     const program = await this.repo.findByOrganization(params.organizationId);
     if (program?.status !== 'ACTIVE' || !program.adminCapId || !program.programControlId) {
       throw new NotFoundException(`Organization ${params.organizationId} has no active program`);
@@ -124,7 +133,7 @@ export class ProgramsService {
       programId: program.programControlId,
       version,
       earnBps: params.earnBps,
-      expiryMs: Number(program.expiryMs),
+      expiryMs: params.expiryMs ?? Number(program.expiryMs),
     });
     // From here the chain only accepts earns against the new policy: the row must follow.
     let updated: Awaited<ReturnType<ProgramsRepository['updatePolicy']>>;
@@ -133,6 +142,7 @@ export class ProgramsService {
         policyVersionId,
         policyVersion: version,
         earnBps: params.earnBps,
+        ...(params.expiryMs !== undefined ? { expiryMs: params.expiryMs } : {}),
       });
     } catch (err: unknown) {
       this.logger.error(
