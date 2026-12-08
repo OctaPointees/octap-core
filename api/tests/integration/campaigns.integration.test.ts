@@ -189,6 +189,21 @@ describe('campaigns', () => {
         .where(eq(schema.operations.idempotencyKey, 'plain'));
       expect(plainCommand.payload).toMatchObject({ multiplierBps: 10_000 });
       expect(plainCommand.payload).not.toHaveProperty('campaignId');
+
+      // The campaign's earns, apart from the rest, on the organization's history.
+      const boosted = (await ctx.http().get('/v1/credits/transactions').query({ campaignId }).set(key).expect(200)).body
+        .items;
+      expect(boosted.map((item: { id: string }) => item.id)).toEqual([res.transactionId]);
+      const consoleRead = (
+        await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}/transactions`)
+          .query({ campaignId })
+          .set(as('owner'))
+          .expect(200)
+      ).body.items;
+      expect(consoleRead).toHaveLength(1);
+      await ctx.http().get('/v1/credits/transactions').query({ campaignId: 'weekend' }).set(key).expect(400);
     });
 
     it('refuses an earn naming a campaign that cannot boost it, never earning at the base rate', async () => {

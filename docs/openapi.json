@@ -1676,10 +1676,26 @@
     "/v1/platform/license-orders": {
       "get": {
         "operationId": "PlatformLicenseOrdersController_listPending",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Success."
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformLicenseOrdersController_listPending_Response"
+                }
+              }
+            }
           },
           "4XX": {
             "description": "Request rejected. `message` says why.",
@@ -4215,6 +4231,15 @@
             "name": "memberId",
             "in": "query",
             "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "campaignId",
+            "in": "query",
+            "required": false,
+            "description": "One campaign's transactions: the earns it boosted (OCT-340).",
             "schema": {
               "type": "string"
             }
@@ -7813,6 +7838,186 @@
         },
         "tags": [
           "Console Api Credentials"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/sandbox/transactions": {
+      "get": {
+        "operationId": "ConsoleSandboxController_transactions",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "ADJUSTMENT",
+                "EARN",
+                "EXPIRY",
+                "REDEEM",
+                "REVERSAL",
+                "TRANSFER"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "CONFIRMED",
+                "FAILED",
+                "PENDING",
+                "REVERSED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleSandboxController_transactions_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Sandbox"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/sandbox/members/{memberId}/balance": {
+      "get": {
+        "operationId": "ConsoleSandboxController_balance",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memberId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleSandboxController_balance_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Sandbox"
         ],
         "security": [
           {
@@ -12305,6 +12510,15 @@
             "name": "memberId",
             "in": "query",
             "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "campaignId",
+            "in": "query",
+            "required": false,
+            "description": "One campaign's transactions: the earns it boosted (OCT-340).",
             "schema": {
               "type": "string"
             }
@@ -18243,6 +18457,10 @@
           "memberId": {
             "type": "string"
           },
+          "campaignId": {
+            "description": "One campaign's transactions: the earns it boosted (OCT-340).",
+            "type": "string"
+          },
           "from": {
             "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
             "type": "string"
@@ -18444,77 +18662,8 @@
         ]
       },
       "ConsoleLicenseOrdersController_place_Response": {
-        "description": "An order and how to pay it. The amount is always the plan's monthly price times the term.",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "string"
-          },
-          "planId": {
-            "type": "string"
-          },
-          "tier": {
-            "$ref": "#/components/schemas/LicenseTier"
-          },
-          "planName": {
-            "type": "string"
-          },
-          "termMonths": {
-            "type": "number"
-          },
-          "amountVnd": {
-            "type": "number"
-          },
-          "paymentCode": {
-            "description": "Put it in the transfer content as is: that is how the payment is matched to this order.",
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/LicenseOrderState"
-          },
-          "qrUrl": {
-            "description": "VietQR image for exactly `amountVnd`, with `paymentCode` as the transfer content.",
-            "type": "string"
-          },
-          "bankAccount": {
-            "type": "string"
-          },
-          "bankCode": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string"
-          },
-          "paidAt": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "createdAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "amountVnd",
-          "bankAccount",
-          "bankCode",
-          "createdAt",
-          "expiresAt",
-          "id",
-          "organizationId",
-          "paidAt",
-          "paymentCode",
-          "planId",
-          "planName",
-          "qrUrl",
-          "state",
-          "termMonths",
-          "tier"
-        ]
+        "$ref": "#/components/schemas/LicenseOrderDto",
+        "description": "An order and how to pay it. The amount is always the plan's monthly price times the term."
       },
       "ConsoleLicensePlansController_list_Response": {
         "type": "array",
@@ -21005,6 +21154,68 @@
       "ConsoleRewardsController_withdraw_Response": {
         "$ref": "#/components/schemas/VoucherDto"
       },
+      "ConsoleSandboxController_balance_Response": {
+        "type": "object",
+        "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (OCT-297).",
+            "const": true,
+            "type": "boolean"
+          },
+          "organizationEndUserId": {
+            "type": "string"
+          },
+          "confirmedBalance": {
+            "type": "number"
+          },
+          "pendingEarn": {
+            "type": "number"
+          },
+          "pendingRedemption": {
+            "type": "number"
+          },
+          "lifetimeEarned": {
+            "type": "number"
+          },
+          "lifetimeRedeemed": {
+            "type": "number"
+          },
+          "asOfCheckpoint": {
+            "description": "Last Sui checkpoint the indexer has projected; null until the indexer has seen any event.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "observedAt": {
+            "description": "When this snapshot was read (ISO 8601).",
+            "type": "string"
+          },
+          "stale": {
+            "description": "True while `pendingEarn`/`pendingRedemption` is nonzero: part of this balance can still change.",
+            "type": "boolean"
+          },
+          "creditAccountId": {
+            "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "asOfCheckpoint",
+          "confirmedBalance",
+          "creditAccountId",
+          "lifetimeEarned",
+          "lifetimeRedeemed",
+          "observedAt",
+          "organizationEndUserId",
+          "pendingEarn",
+          "pendingRedemption",
+          "stale"
+        ]
+      },
       "ConsoleSandboxController_earn_Body": {
         "type": "object",
         "properties": {
@@ -21189,6 +21400,71 @@
           "balancesCleared",
           "isSandbox",
           "transactionsCleared"
+        ]
+      },
+      "ConsoleSandboxController_transactions_Query": {
+        "description": "The console's sandbox history. As `OrganizationTransactionQueryDto`, less `campaignId`: a sandbox row keeps none.",
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "ADJUSTMENT",
+              "EARN",
+              "EXPIRY",
+              "REDEEM",
+              "REVERSAL",
+              "TRANSFER"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "CONFIRMED",
+              "FAILED",
+              "PENDING",
+              "REVERSED"
+            ],
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "from": {
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+            "type": "string"
+          },
+          "to": {
+            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleSandboxController_transactions_Response": {
+        "description": "A page of a member's history, newest first. Pass `nextCursor` back as `cursor` for the next page.",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LoyaltyTransactionDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ]
       },
       "ConsoleVoucherBatchesController_activate_Body": {
@@ -22507,6 +22783,10 @@
             "type": "string"
           },
           "memberId": {
+            "type": "string"
+          },
+          "campaignId": {
+            "description": "One campaign's transactions: the earns it boosted (OCT-340).",
             "type": "string"
           },
           "from": {
@@ -25091,6 +25371,21 @@
           "provisionedAt",
           "status"
         ]
+      },
+      "PlatformLicenseOrdersController_listPending_Query": {
+        "description": "`GET /v1/platform/license-orders`: one organization's pending orders, or every one's.",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          }
+        }
+      },
+      "PlatformLicenseOrdersController_listPending_Response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LicenseOrderDto"
+        }
       },
       "PlatformLicensePlansController_create_Body": {
         "description": "`POST /v1/platform/license-plans`.",

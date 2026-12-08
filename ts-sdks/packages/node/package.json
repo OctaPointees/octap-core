@@ -1,6 +1,6 @@
 {
   "name": "@octap/sdk",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Server-side Node.js SDK for the Octap Core loyalty API.",
   "license": "MIT",
   "repository": {
@@ -21,7 +21,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@octap/contracts": "^0.4.0"
+    "@octap/contracts": "^0.4.4"
   },
   "files": [
     "dist",

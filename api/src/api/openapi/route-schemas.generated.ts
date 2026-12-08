@@ -2371,6 +2371,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "memberId": {
         "type": "string"
       },
+      "campaignId": {
+        "description": "One campaign's transactions: the earns it boosted (OCT-340).",
+        "type": "string"
+      },
       "from": {
         "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
         "type": "string"
@@ -5064,6 +5068,68 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "ConsoleRewardsController_withdraw_Response": {
     "$ref": "#/components/schemas/VoucherDto"
   },
+  "ConsoleSandboxController_balance_Response": {
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (OCT-297).",
+        "const": true,
+        "type": "boolean"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "confirmedBalance": {
+        "type": "number"
+      },
+      "pendingEarn": {
+        "type": "number"
+      },
+      "pendingRedemption": {
+        "type": "number"
+      },
+      "lifetimeEarned": {
+        "type": "number"
+      },
+      "lifetimeRedeemed": {
+        "type": "number"
+      },
+      "asOfCheckpoint": {
+        "description": "Last Sui checkpoint the indexer has projected; null until the indexer has seen any event.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "observedAt": {
+        "description": "When this snapshot was read (ISO 8601).",
+        "type": "string"
+      },
+      "stale": {
+        "description": "True while `pendingEarn`/`pendingRedemption` is nonzero: part of this balance can still change.",
+        "type": "boolean"
+      },
+      "creditAccountId": {
+        "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "asOfCheckpoint",
+      "confirmedBalance",
+      "creditAccountId",
+      "lifetimeEarned",
+      "lifetimeRedeemed",
+      "observedAt",
+      "organizationEndUserId",
+      "pendingEarn",
+      "pendingRedemption",
+      "stale"
+    ]
+  },
   "ConsoleSandboxController_earn_Body": {
     "type": "object",
     "properties": {
@@ -5248,6 +5314,71 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "balancesCleared",
       "isSandbox",
       "transactionsCleared"
+    ]
+  },
+  "ConsoleSandboxController_transactions_Query": {
+    "description": "The console's sandbox history. As `OrganizationTransactionQueryDto`, less `campaignId`: a sandbox row keeps none.",
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "string"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "type": {
+        "enum": [
+          "ADJUSTMENT",
+          "EARN",
+          "EXPIRY",
+          "REDEEM",
+          "REVERSAL",
+          "TRANSFER"
+        ],
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "CONFIRMED",
+          "FAILED",
+          "PENDING",
+          "REVERSED"
+        ],
+        "type": "string"
+      },
+      "memberId": {
+        "type": "string"
+      },
+      "from": {
+        "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
+        "type": "string"
+      },
+      "to": {
+        "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleSandboxController_transactions_Response": {
+    "description": "A page of a member's history, newest first. Pass `nextCursor` back as `cursor` for the next page.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LoyaltyTransactionDto"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
     ]
   },
   "ConsoleVoucherBatchesController_activate_Body": {
@@ -6566,6 +6697,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "memberId": {
+        "type": "string"
+      },
+      "campaignId": {
+        "description": "One campaign's transactions: the earns it boosted (OCT-340).",
         "type": "string"
       },
       "from": {

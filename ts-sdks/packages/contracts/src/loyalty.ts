@@ -250,7 +250,9 @@ export interface IssuanceBudgetDto {
 /**
  * `GET /v1/credits/transactions` and `GET /v1/console/organizations/{organizationId}/transactions`:
  * the organization's points history, newest first. `limit` 1–100 (default 25), `cursor` from the
- * last page's `nextCursor`; `type`, `status`, `memberId` and the `from`/`to` window narrow it.
+ * last page's `nextCursor`; `type`, `status`, `memberId`, `campaignId` and the `from`/`to` window
+ * narrow it. The console's sandbox history (`GET …/sandbox/transactions`) takes the same, less
+ * `campaignId`: a sandbox transaction keeps no campaign.
  */
 export interface OrganizationTransactionQuery {
   limit?: number;
@@ -258,6 +260,8 @@ export interface OrganizationTransactionQuery {
   type?: LoyaltyTxType;
   status?: LoyaltyTxStatus;
   memberId?: string;
+  /** Only the earns this campaign boosted. */
+  campaignId?: string;
   /** Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z. */
   from?: string;
   /** Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z. */

@@ -178,12 +178,56 @@ export class SandboxCreditsService {
     return { items: page.rows.map(toTransactionDto), nextCursor: page.nextCursor };
   }
 
+  /**
+   * The organization's sandbox history across members, newest first (the console's Sandbox view of
+   * Transactions). Same paging and filters as the live `listOrganizationTransactions`: `type`,
+   * `status`, `memberId`, `from`/`to`. A sandbox row keeps no campaign, so there is no campaign filter.
+   */
+  async listOrganizationTransactions(
+    organizationId: string,
+    query: Record<string, unknown> = {},
+  ): Promise<LoyaltyTransactionPage> {
+    const unknown = Object.keys(query).filter(
+      (key) => !['limit', 'cursor', 'type', 'status', 'memberId', 'from', 'to'].includes(key),
+    );
+    if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
+    const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
+    const cursor = query.cursor === undefined || query.cursor === '' ? undefined : query.cursor;
+    if (cursor !== undefined && (typeof cursor !== 'string' || !UUID_PATTERN.test(cursor)))
+      throw new BadRequestException('Invalid cursor');
+    // The sandbox ledger only ever holds earns and redemptions; any other type is simply empty.
+    if (query.type !== undefined && !TX_TYPES.includes(query.type as never))
+      throw new BadRequestException(`type must be one of ${TX_TYPES.join(', ')}`);
+    if (query.status !== undefined && !TX_STATUSES.includes(query.status as never))
+      throw new BadRequestException(`status must be one of ${TX_STATUSES.join(', ')}`);
+    if (query.memberId !== undefined && (typeof query.memberId !== 'string' || !UUID_PATTERN.test(query.memberId)))
+      throw new BadRequestException('memberId must be a UUID');
+    const range = parseTransactionRange(query);
+    const page = await this.sandbox.listByOrganization(
+      organizationId,
+      {
+        type: query.type as SandboxTransaction['transactionType'] | undefined,
+        status: query.status as SandboxTransaction['status'] | undefined,
+        memberId: query.memberId as string | undefined,
+        ...range,
+      },
+      limit,
+      cursor,
+    );
+    if (!page) throw new BadRequestException('Invalid cursor');
+    return { items: page.rows.map(toTransactionDto), nextCursor: page.nextCursor };
+  }
+
   private async assertMember(organizationId: string, organizationEndUserId: string): Promise<void> {
     if ((await this.creditsRepo.findMemberOrganizationId(organizationEndUserId)) !== organizationId) {
       throw new NotFoundException(`Member ${organizationEndUserId} was not found for this organization`);
     }
   }
 }
+
+const TX_TYPES = ['EARN', 'REDEEM', 'REVERSAL', 'TRANSFER', 'EXPIRY', 'ADJUSTMENT'] as const;
+const TX_STATUSES = ['PENDING', 'CONFIRMED', 'FAILED', 'REVERSED'] as const;
 
 function mapWriteError(error: unknown): never {
   if (error instanceof OperationPayloadConflictError) throw new ConflictException(error.message);

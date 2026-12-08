@@ -249,8 +249,9 @@ export class OctaPointClient {
   /**
    * Your organization's points history, newest first: every member's earns, redemptions and
    * reversals, each confirmed one with its Sui `blockchainDigest` and `confirmedAt`, so you can link
-   * a customer to the public proof. Filter by `type`, `status` or `memberId`, and by a time window
-   * with `from` (included) and `to` (excluded); pass `nextCursor` back as `cursor` for the next page.
+   * a customer to the public proof. Filter by `type`, `status`, `memberId` or `campaignId` (the
+   * earns a campaign boosted), and by a time window with `from` (included) and `to` (excluded); pass
+   * `nextCursor` back as `cursor` for the next page.
    * A cursor stays valid when its row's status changes.
    */
   async listOrganizationTransactions(
@@ -263,6 +264,7 @@ export class OctaPointClient {
       type: query.type,
       status: query.status,
       memberId: query.memberId,
+      campaignId: query.campaignId,
       from: query.from,
       to: query.to,
     });

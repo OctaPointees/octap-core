@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, lt, sql, gte } from 'drizzle-orm';
+import { and, desc, eq, lt, sql, gte, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { sandboxCreditBalances, sandboxLoyaltyTransactions } from '../schema/sandbox.schema.js';
 import { withTenant } from '../rls.js';
@@ -269,6 +269,58 @@ export class SandboxRepository {
     });
   }
 
+  /**
+   * The organization's sandbox history across members, newest first, for the console's Sandbox view
+   * of Transactions; narrowed by type, status, member and window like the live list. `null` when
+   * `cursor` is not one of the organization's sandbox transactions. Releases the organization's
+   * abandoned holds first, so a hold no one will finish does not read as pending.
+   */
+  async listByOrganization(
+    organizationId: string,
+    filters: {
+      type?: SandboxTransaction['transactionType'];
+      status?: SandboxTransaction['status'];
+      memberId?: string;
+      from?: Date;
+      to?: Date;
+    },
+    limit: number,
+    cursor?: string,
+  ) {
+    return withTenant(this.db, organizationId, async (tx) => {
+      await this.releaseAbandoned(tx, eq(sandboxLoyaltyTransactions.organizationId, organizationId));
+      const ofOrganization = eq(sandboxLoyaltyTransactions.organizationId, organizationId);
+      if (cursor) {
+        const [anchor] = await tx
+          .select({ id: sandboxLoyaltyTransactions.id })
+          .from(sandboxLoyaltyTransactions)
+          .where(and(ofOrganization, eq(sandboxLoyaltyTransactions.id, cursor)));
+        if (!anchor) return null;
+      }
+      const rows = await tx
+        .select()
+        .from(sandboxLoyaltyTransactions)
+        .where(
+          and(
+            ofOrganization,
+            filters.type ? eq(sandboxLoyaltyTransactions.transactionType, filters.type) : undefined,
+            filters.status ? eq(sandboxLoyaltyTransactions.status, filters.status) : undefined,
+            filters.memberId ? eq(sandboxLoyaltyTransactions.organizationEndUserId, filters.memberId) : undefined,
+            filters.from ? gte(sandboxLoyaltyTransactions.createdAt, filters.from) : undefined,
+            filters.to ? lt(sandboxLoyaltyTransactions.createdAt, filters.to) : undefined,
+            cursor
+              ? sql`(${sandboxLoyaltyTransactions.createdAt}, ${sandboxLoyaltyTransactions.id}) < (select a.created_at, a.id from ${sandboxLoyaltyTransactions} a where a.id = ${cursor})`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(sandboxLoyaltyTransactions.createdAt), desc(sandboxLoyaltyTransactions.id))
+        .limit(limit + 1);
+      const more = rows.length > limit;
+      if (more) rows.pop();
+      return { rows, nextCursor: more ? rows.at(-1)!.id : null };
+    });
+  }
+
   /** The sandbox transaction already accepted under `idempotencyKey`, if any. */
   /**
    * Starts the organization's sandbox over (OCT-433): every sandbox balance and transaction, pending
@@ -370,14 +422,17 @@ export class SandboxRepository {
     return settled;
   }
 
-  /** Releases the member's PENDING holds older than `SANDBOX_HOLD_TTL_MS`. */
-  private async releaseAbandoned(tx: Tx, organizationEndUserId: string): Promise<void> {
+  /**
+   * Releases the PENDING holds older than `SANDBOX_HOLD_TTL_MS`: one member's (by ID), or those
+   * matching `scope`, such as a whole organization's.
+   */
+  private async releaseAbandoned(tx: Tx, scope: string | SQL): Promise<void> {
     const stale = await tx
       .select()
       .from(sandboxLoyaltyTransactions)
       .where(
         and(
-          eq(sandboxLoyaltyTransactions.organizationEndUserId, organizationEndUserId),
+          typeof scope === 'string' ? eq(sandboxLoyaltyTransactions.organizationEndUserId, scope) : scope,
           eq(sandboxLoyaltyTransactions.transactionType, 'REDEEM'),
           eq(sandboxLoyaltyTransactions.status, 'PENDING'),
           lt(sandboxLoyaltyTransactions.createdAt, new Date(Date.now() - SANDBOX_HOLD_TTL_MS)),

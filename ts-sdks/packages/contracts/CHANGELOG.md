@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.4
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- `OrganizationTransactionQuery.campaignId`: only the earns that campaign boosted, on
+  `GET /v1/credits/transactions` and the console's history.
+
 ## 0.4.3
 
 Additive only: no type was removed or narrowed.
