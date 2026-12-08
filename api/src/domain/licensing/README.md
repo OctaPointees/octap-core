@@ -172,6 +172,7 @@ built from `SEPAY_BANK_ACCOUNT` and `SEPAY_BANK_CODE`. Until both are set, the r
 | --- | --- |
 | `POST /v1/console/organizations/:organizationId/license/orders` | Owner of an ACTIVE organization; the plan active and purchasable, `termMonths` one of its terms |
 | `GET …/license/orders`, `GET …/orders/:orderId` | Owner; another organization's order is a 404 |
+| `GET /v1/platform/license-orders` | System Admin; PENDING orders (expired ones too) across organizations or `?organizationId=`, newest first, at most 200: what a transfer that matched no order can pay |
 | `POST …/orders/:orderId/cancel` | Owner; a PENDING order (expired or not), else 409 |
 
 ## Payments (OCT-330, part 2)

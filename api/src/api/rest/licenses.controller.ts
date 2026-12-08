@@ -34,6 +34,7 @@ import type {
   CreateLicenseOrderBodyDto,
   CreateLicensePlanBodyDto,
   PlatformLicenseListQueryDto,
+  PlatformLicenseOrderQueryDto,
   RenewLicenseBodyDto,
   UpdateLicensePlanBodyDto,
 } from '../dto/licensing.dto.js';
@@ -181,6 +182,30 @@ export class PlatformOrganizationLicenseController {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * License orders still waiting for payment, for the System Admin: the list to pick from when paying
+ * an order with a bank transfer whose code matched none. Expired ones are included: a late
+ * transfer can still pay one. Newest first, at most 200.
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@PlatformAdminOnly()
+@Controller('v1/platform/license-orders')
+export class PlatformLicenseOrdersController {
+  constructor(private readonly orders: LicenseOrderService) {}
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  listPending(@Query() query: PlatformLicenseOrderQueryDto): Promise<LicenseOrderDto[]> {
+    const raw = query as Record<string, unknown>;
+    const unknown = Object.keys(raw).filter((key) => key !== 'organizationId');
+    if (unknown.length) throw new BadRequestException(`Unknown query parameter: ${unknown.join(', ')}`);
+    const organizationId = raw.organizationId;
+    if (organizationId !== undefined && (typeof organizationId !== 'string' || !UUID.test(organizationId)))
+      throw new BadRequestException('organizationId must be an organization id');
+    return this.orders.listPendingForPlatform(organizationId as string | undefined);
+  }
+}
 
 /**
  * The Owner's orders to buy or renew the license (OCT-330). The body names a plan and a term only:

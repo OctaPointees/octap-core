@@ -19,3 +19,8 @@ export type PayPaymentTransferBodyDto = PayPaymentTransferRequest;
 export type RefundPaymentTransferBodyDto = RefundPaymentTransferRequest;
 export type IgnorePaymentTransferBodyDto = IgnorePaymentTransferRequest;
 export type PlatformLicenseListQueryDto = PlatformLicenseListQuery;
+
+/** `GET /v1/platform/license-orders`: one organization's pending orders, or every one's. */
+export interface PlatformLicenseOrderQueryDto {
+  organizationId?: string;
+}
