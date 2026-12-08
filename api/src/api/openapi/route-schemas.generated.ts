@@ -17343,6 +17343,44 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "object",
         "properties": {
           "kind": {
+            "description": "A campaign a Business Developer drafted, which only the Owner can activate: activating it is\nits approval. It waits while it is a DRAFT whose window has not passed.",
+            "type": "string",
+            "const": "campaignApproval"
+          },
+          "id": {
+            "description": "The campaign.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaignName",
+          "createdAt",
+          "endsAt",
+          "id",
+          "kind",
+          "organizationId",
+          "startsAt"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
             "type": "string",
             "const": "voucherPublishFailed"
           },
@@ -17588,6 +17626,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "voucherApproval": {
+        "type": "number"
+      },
+      "campaignApproval": {
         "type": "number"
       },
       "voucherPublishFailed": {
