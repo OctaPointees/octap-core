@@ -56,6 +56,14 @@ export interface WebhookDeliveryWithEvent {
 }
 
 /** What the deliveries' reads join: the event's type and payload. */
+/** What the deliveries list can be narrowed to (D-14). */
+export interface DeliveryFilter {
+  endpointId?: string;
+  eventType?: string;
+  status?: (typeof webhookDeliveries.$inferSelect)['status'];
+  limit?: number;
+}
+
 const WITH_EVENT = {
   event: { columns: { type: true, payload: true, sequence: true, createdAt: true } },
 } as const;
@@ -274,13 +282,35 @@ export class WebhooksRepository {
 
   // --- Deliveries ------------------------------------------------------------
 
-  async listDeliveries(organizationId: string, limit = 50, db: DrizzleDb = this.db) {
+  /**
+   * The organization's deliveries, newest first (ties by id, so a page is stable), optionally only
+   * one endpoint's, one event type's or one status's (D-14).
+   */
+  async listDeliveries(organizationId: string, filter: DeliveryFilter = {}, db: DrizzleDb = this.db) {
     return withTenant(db, organizationId, (tx) =>
       tx.query.webhookDeliveries
         .findMany({
-          where: eq(webhookDeliveries.organizationId, organizationId),
-          orderBy: [desc(webhookDeliveries.createdAt)],
-          limit,
+          where: and(
+            eq(webhookDeliveries.organizationId, organizationId),
+            filter.endpointId ? eq(webhookDeliveries.endpointId, filter.endpointId) : undefined,
+            filter.status ? eq(webhookDeliveries.status, filter.status) : undefined,
+            filter.eventType
+              ? inArray(
+                  webhookDeliveries.eventId,
+                  tx
+                    .select({ id: organizationEvents.id })
+                    .from(organizationEvents)
+                    .where(
+                      and(
+                        eq(organizationEvents.organizationId, organizationId),
+                        eq(organizationEvents.type, filter.eventType),
+                      ),
+                    ),
+                )
+              : undefined,
+          ),
+          orderBy: [desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id)],
+          limit: filter.limit ?? 50,
           with: WITH_EVENT,
         })
         .then((rows) => rows.map(flatten)),

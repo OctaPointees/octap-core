@@ -206,6 +206,7 @@ export type ConsoleWebhooksController_rotateSecret_Response = Awaited<ReturnType
 export type ConsoleWebhooksController_sendTestEvent_Response = Awaited<ReturnType<ConsoleWebhooksController['sendTestEvent']>>;
 export type ConsoleWebhooksController_sendTestEvent_Body = Parameters<ConsoleWebhooksController['sendTestEvent']>[3];
 export type ConsoleWebhooksController_listDeliveries_Response = Awaited<ReturnType<ConsoleWebhooksController['listDeliveries']>>;
+export type ConsoleWebhooksController_listDeliveries_Query = Parameters<ConsoleWebhooksController['listDeliveries']>[2];
 export type ConsoleWebhooksController_listAttempts_Response = Awaited<ReturnType<ConsoleWebhooksController['listAttempts']>>;
 export type ConsoleWebhooksController_replayDelivery_Response = Awaited<ReturnType<ConsoleWebhooksController['replayDelivery']>>;
 export type CreditsController_earn_Response = Awaited<ReturnType<CreditsController['earn']>>;

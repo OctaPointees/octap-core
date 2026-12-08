@@ -5,7 +5,9 @@ Signed event delivery to merchant-registered endpoints.
 - `webhook-endpoints.service.ts`: register/list/enable/disable/rotate-secret. The raw secret is
   only ever returned on register or rotate; it's stored as plaintext in Postgres because the
   server must recompute the HMAC at send time — needs a secrets manager/KMS before production.
-- `webhook-delivery.service.ts`: lists deliveries and their attempts; `replay()` re-queues a
+- `webhook-delivery.service.ts`: lists deliveries (newest first, 50 or up to 200; the console can narrow
+  them to one endpoint, event type or status: `readDeliveryQuery` in `console-webhooks.service.ts`)
+  and their attempts; `replay()` re-queues a
   DEAD_LETTER delivery without changing its id or its event's id, and `replayAll()` every one of an
   ACTIVE endpoint since a time, up to `WEBHOOK_BULK_REPLAY_LIMIT` per call (`webhook.test` never).
 - `webhook-events.service.ts`: `GET /v1/events`, the organization's webhook events by `sequence`, for

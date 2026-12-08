@@ -1,14 +1,14 @@
 import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { WEBHOOK_BULK_REPLAY_LIMIT } from '@octap/contracts';
-import { WebhooksRepository } from '#infra/db/repositories/webhooks.repository.js';
+import { WebhooksRepository, type DeliveryFilter } from '#infra/db/repositories/webhooks.repository.js';
 
 @Injectable()
 export class WebhookDeliveryService {
   constructor(private readonly repo: WebhooksRepository) {}
 
-  async list(organizationId: string, tx?: DrizzleDb) {
-    return this.repo.listDeliveries(organizationId, undefined, tx);
+  async list(organizationId: string, filter: DeliveryFilter = {}, tx?: DrizzleDb) {
+    return this.repo.listDeliveries(organizationId, filter, tx);
   }
 
   /** Re-queues a DEAD_LETTER delivery for immediate redelivery, same event id. */

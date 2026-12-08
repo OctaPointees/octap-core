@@ -1,9 +1,23 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { ConsoleWebhooksService } from '#domain/webhooks/console-webhooks.service.js';
 import { TestEventThrottledException } from '#domain/webhooks/webhook-endpoints.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
 import type {
+  ConsoleWebhookDeliveryQueryDto,
   RegisterWebhookEndpointBodyDto,
   ReplayWebhookDeliveriesBodyDto,
   SendWebhookTestEventBodyDto,
@@ -129,8 +143,12 @@ export class ConsoleWebhooksController {
 
   @Get('deliveries')
   @Header('Cache-Control', 'no-store')
-  listDeliveries(@Req() req: ConsoleRequest, @Param('organizationId', ParseUUIDPipe) orgId: string) {
-    return this.webhooks.listDeliveries(req.consoleIdentity.user.id, orgId);
+  listDeliveries(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: ConsoleWebhookDeliveryQueryDto,
+  ) {
+    return this.webhooks.listDeliveries(req.consoleIdentity.user.id, orgId, query as Record<string, unknown>);
   }
 
   /** A delivery's HTTP attempts, newest first: status, time taken and the start of the answer (OCT-429). */
