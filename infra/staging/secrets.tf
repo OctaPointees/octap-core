@@ -13,6 +13,7 @@ locals {
     "OTP_CODE_KEY",
     "SEPAY_API_TOKEN",
     "SEPAY_WEBHOOK_SECRET",
+    "WALRUS_CONSOLE_API_KEY",
   ])
 }
 

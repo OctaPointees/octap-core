@@ -55,7 +55,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
 3. **The other secrets** (`CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
-   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `OTP_CODE_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`; what each one is: `.env.example`):
+   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `OTP_CODE_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`, `WALRUS_CONSOLE_API_KEY`; what each one is: `.env.example`):
 
    ```sh
    aws secretsmanager put-secret-value --secret-id octap-staging/<NAME> --secret-string '<value>'
@@ -137,6 +137,32 @@ Terraform, DNS only: Cloudflare's proxy would cut a stream at 100 seconds.
 
       Apply. Without the token only reconciliation is off; the worker logs it at start. For live,
       use a live token and leave `sepay_api_base_url` empty.
+
+**Audit evidence on Walrus, optional (OCT-77).** The main worker seals each organization's audit
+evidence on Sui either way. With a Walrus Console folder it also stores an encrypted copy of each
+sealed bundle there.
+
+1. In Walrus Console, create a **private folder first**, then mint an API key with `read_write` and
+   sign its access grant: a key only reaches the private folders that exist when it is minted.
+2. Set the key as the value of `WALRUS_CONSOLE_API_KEY`, without it landing in your shell history or
+   on screen:
+
+   ```sh
+   read -rs KEY && aws secretsmanager put-secret-value --region ap-southeast-2      --secret-id octap-staging/WALRUS_CONSOLE_API_KEY --secret-string "$KEY"; unset KEY
+   ```
+
+3. In `terraform.tfvars`, set the folder and the Console's network, and add the secret:
+
+   ```hcl
+   worker_feature_secrets   = ["WALRUS_CONSOLE_API_KEY"] # plus SEPAY_API_TOKEN if you use it
+   walrus_console_bucket_id = "<the folder's id>"
+   walrus_console_network   = "mainnet"                  # or testnet; empty is mainnet
+   ```
+
+4. Apply. Without both the key and the folder, only the Walrus copy is off.
+
+The Console's bundle also holds a service private key and account addresses: Core uses neither. Keep
+them in a password manager, never in `terraform.tfvars`, a secret or a chat.
 
 Check it: `curl https://api.octap.biz/health` returns 200. A deploy rolls the service out; a
 version that never turns healthy is rolled back by ECS.
