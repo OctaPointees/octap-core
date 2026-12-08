@@ -125,8 +125,13 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     expect((await rows.liveTransactions()).length).toBe(0);
   });
 
-  it('validates like live: too small a purchase and an unknown member are refused', async () => {
-    await earn(sandbox, { purchaseAmount: 50 }).expect(400);
+  it('answers like live: too small a purchase earns 0 points, an unknown member is refused', async () => {
+    expect((await earn(sandbox, { purchaseAmount: 50 }).expect(201)).body).toMatchObject({
+      isSandbox: true,
+      status: 'CONFIRMED',
+      pointsEarned: 0,
+      newBalance: 0,
+    });
     await earn(sandbox, { organizationEndUserId: randomUUID() }).expect(404);
   });
 

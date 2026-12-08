@@ -122,8 +122,9 @@ const accepted = await client.earnPoints({
 // Read listTransactions or consume credits.earn.confirmed for the actual point result.
 ```
 
-- **Rejected earns.** A purchase too small to earn a point is a 400. An earn the issuance budget
-  can't cover is a 422.
+- **Small purchases.** A purchase too small to earn a whole point is answered at once as a
+  CONFIRMED earn of 0 points (live and sandbox alike), with nothing sent to the chain.
+- **Rejected earns.** An earn the issuance budget can't cover is a 422.
 - **Failed earns.** An accepted earn that fails sends `credits.earn.failed`. Its key stays used, so
   a retry needs a new key.
 - **Until the chain confirms.** History shows `pointsAmount: null` and a separate

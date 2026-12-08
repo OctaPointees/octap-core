@@ -47,9 +47,10 @@ set once, no entry point changes it).
 ## Earn purchase contract
 
 `POST /v1/credits/earn` takes `purchaseAmount` (a positive safe integer in the program currency's
-minor unit), not a point count. At acceptance the active program's `earnBps` determines
-`floor(purchaseAmount * earnBps / 10000)` using integer arithmetic; a purchase that rounds to zero
-is rejected with 400, because the chain would abort it. The PENDING transaction and `pendingEarn`
+minor unit), not a point count. At acceptance the active program's `earnBps` and `pointValueVnd`
+determine `floor(floor(purchaseAmount / pointValueVnd) * earnBps / 10000)` using integer arithmetic.
+A purchase that rounds to zero is recorded at once as a CONFIRMED earn of 0 points, never sent to
+the chain (which would abort it); the sandbox answers the same way. The PENDING transaction and `pendingEarn`
 contain that point estimate. The response returns `purchaseAmount`, `estimatedPoints` and
 `pointsEarned: null`. Pending history returns `pointsAmount: null` and `estimatedPoints`.
 Only the chain-confirmed amount becomes `pointsEarned`/history `pointsAmount` and spendable balance.
