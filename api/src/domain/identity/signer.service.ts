@@ -8,6 +8,7 @@ import { reserveKey } from '#domain/credits/pos-redemption.service.js';
 import { useKey } from '#domain/rewards/voucher-use.service.js';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
+import { isLocalOrigin } from './sign-in-origins.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -41,7 +42,9 @@ export class SignerService {
     if (typeof organizationId !== 'string' || !UUID.test(organizationId)) return [];
     const organization = await this.repo.findSignInOrganization(organizationId);
     if (organization?.status !== 'ACTIVE') return [];
-    const shared = await this.repo.findSignInOriginsListedElsewhere(organizationId, organization.signInOrigins);
+    // A developer's own machine (http://localhost:3000) is every organization's to list.
+    const websites = organization.signInOrigins.filter((origin) => !isLocalOrigin(origin));
+    const shared = await this.repo.findSignInOriginsListedElsewhere(organizationId, websites);
     return organization.signInOrigins.filter((origin) => !shared.has(origin));
   }
 

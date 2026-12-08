@@ -22,6 +22,19 @@ export function canonicalOrigin(value: unknown): string | undefined {
   return url.origin;
 }
 
+/**
+ * A developer's own machine (`http://localhost:3000` and the like). Exempt from "one website, one
+ * organization" (decided 2026-12-09): every developer's machine has these addresses, and nobody can
+ * put a page on a customer's own machine.
+ */
+export function isLocalOrigin(origin: string): boolean {
+  try {
+    return LOCAL_HOSTS.has(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** The full list an Owner or Business Developer sends: canonical, without duplicates. */
 export function signInOrigins(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > MAX_SIGN_IN_ORIGINS)

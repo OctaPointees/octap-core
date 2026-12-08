@@ -473,13 +473,21 @@ export class ConsoleOrganizationsRepository {
     });
   }
   /** Replaces the whole list, recording the change. Owner or Business Developer. */
-  async setSignInOrigins(userId: string, organizationId: string, origins: string[]): Promise<string[]> {
+  async setSignInOrigins(
+    userId: string,
+    organizationId: string,
+    origins: string[],
+    /** Origins exempt from "one website, one organization": a developer's own machine. */
+    shareable: (origin: string) => boolean = () => false,
+  ): Promise<string[]> {
     return this.db.transaction(async (tx) => {
       const { org } = await this.member(tx, userId, organizationId, false, true);
       // A website signs customers in to one organization only: a session key made on it must serve
       // that organization alone. Saves are serialized so two organizations can't claim one at once.
+      // A developer's own machine is exempt: every developer has http://localhost:3000.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('organizations.sign_in_origins'))`);
-      if (origins.length) {
+      const websites = origins.filter((origin) => !shareable(origin));
+      if (websites.length) {
         const [taken] = await tx
           .select({ origins: organizations.signInOrigins })
           .from(organizations)
@@ -487,13 +495,13 @@ export class ConsoleOrganizationsRepository {
             and(
               ne(organizations.id, organizationId),
               sql`${organizations.signInOrigins} && array[${sql.join(
-                origins.map((entry) => sql`${entry}`),
+                websites.map((entry) => sql`${entry}`),
                 sql`, `,
               )}]::text[]`,
             ),
           )
           .limit(1);
-        const origin = taken && origins.find((entry) => taken.origins.includes(entry));
+        const origin = taken && websites.find((entry) => taken.origins.includes(entry));
         if (origin)
           throw new ConsoleConflictError(
             `${origin} already signs customers in to another organization. A website can sign customers in to one organization only.`,

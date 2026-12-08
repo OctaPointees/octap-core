@@ -14,7 +14,7 @@ import type {
   SignInOriginsDto,
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
-import { signInOrigins } from './sign-in-origins.js';
+import { isLocalOrigin, signInOrigins } from './sign-in-origins.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -212,7 +212,9 @@ export class ConsoleOrganizationsService {
     if (!input || typeof input !== 'object' || Object.keys(input).some((key) => key !== 'origins'))
       throw new BadRequestException('Send origins, the full list of allowed origins');
     const origins = signInOrigins(input.origins);
-    return this.run(async () => ({ origins: await this.organizations.setSignInOrigins(userId, orgId, origins) }));
+    return this.run(async () => ({
+      origins: await this.organizations.setSignInOrigins(userId, orgId, origins, isLocalOrigin),
+    }));
   }
   staff(userId: string, orgId: string) {
     return this.run(() => this.organizations.staff(userId, orgId));

@@ -848,6 +848,25 @@ describe('sign-in origins in the console', () => {
     await ctx.http().put(path()).set(as('owner')).send({ origins: [] }).expect(200);
   });
 
+  // Decided 2026-12-09 (Hiếu): every developer's own machine is http://localhost:3000, so local
+  // addresses are exempt; only a real website belongs to one organization.
+  it("lets several organizations list a developer's own machine", async () => {
+    await seedOrganization(ctx.db, {
+      name: 'Tea House',
+      signInOrigins: ['http://localhost:3000', 'http://127.0.0.1:5173', 'http://[::1]:8080'],
+    });
+    const local = ['http://localhost:3000', 'http://127.0.0.1:5173', 'http://[::1]:8080'];
+    await ctx.http().put(path()).set(as('owner')).send({ origins: local }).expect(200);
+    // A real website still belongs to one organization only.
+    await seedOrganization(ctx.db, { name: 'Copycat', signInOrigins: ['https://taken.example'] });
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ origins: [...local, 'https://taken.example'] })
+      .expect(409);
+  });
+
   it('lets only one of two organizations claim the same website at the same time', async () => {
     const other = await seedOrganization(ctx.db, { name: 'Tea House' });
     await ctx.db
