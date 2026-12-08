@@ -386,6 +386,7 @@ const PAGES: readonly AssistantPageName[] = [
   'transactions',
   'api-keys',
   'webhooks',
+  'request-log',
   'team',
   'settings',
 ];

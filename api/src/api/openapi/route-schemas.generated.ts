@@ -24,6 +24,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "dashboard",
       "insights",
       "members",
+      "request-log",
       "settings",
       "team",
       "transactions",

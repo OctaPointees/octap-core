@@ -351,6 +351,9 @@ describe('AssistantService (OCT-308)', () => {
     const { service } = setup();
     const pageOf = async (page: unknown) => (await service.prepare(identity(), ORG, { message: 'Why?', page })).page;
     expect(await pageOf({ name: 'insights' })).toBe('[Open page: insights.]');
+    expect(await pageOf({ name: 'request-log', showing: 'Last 24 hours, failed calls' })).toBe(
+      '[Open page: request-log. It shows: Last 24 hours, failed calls.]',
+    );
     expect(await pageOf({ name: 'insights', showing: ' 1 Nov\n to 20 Nov ' })).toBe(
       '[Open page: insights. It shows: 1 Nov to 20 Nov.]',
     );

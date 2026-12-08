@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- `AssistantPageName` `'request-log'`: the console assistant can be asked beside the request log, and
+  reads what that page shows, such as its period and filters.
+
 ## 0.5.0
 
 One type narrowed: `ProgramTerms.expiryDays` and `ProgramProvisionedEventData.expiryDays` are now

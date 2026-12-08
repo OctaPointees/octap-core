@@ -21,6 +21,7 @@ export type AssistantPageName =
   | 'transactions'
   | 'api-keys'
   | 'webhooks'
+  | 'request-log'
   | 'team'
   | 'settings';
 
