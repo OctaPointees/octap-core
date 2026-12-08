@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1
+
+Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.4.4 or later.
+
+### Added
+
+- `listOrganizationTransactions({ campaignId })`: only the earns that campaign boosted.
+
 ## 0.8.0
 
 Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.4.0 or later.

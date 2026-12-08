@@ -95,15 +95,15 @@ export class CreditsService {
 
   /**
    * The organization's whole points history, newest first (OCT-334), for API keys and the console.
-   * Same paging rules as a member's history; `type`, `status`, `memberId` and the `from`/`to`
-   * window narrow it.
+   * Same paging rules as a member's history; `type`, `status`, `memberId`, `campaignId` (the earns a
+   * campaign boosted) and the `from`/`to` window narrow it.
    */
   async listOrganizationTransactions(
     organizationId: string,
     query: Record<string, unknown> = {},
   ): Promise<LoyaltyTransactionPage> {
     const unknown = Object.keys(query).filter(
-      (key) => !['limit', 'cursor', 'type', 'status', 'memberId', 'from', 'to'].includes(key),
+      (key) => !['limit', 'cursor', 'type', 'status', 'memberId', 'campaignId', 'from', 'to'].includes(key),
     );
     if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
@@ -117,6 +117,11 @@ export class CreditsService {
       throw new BadRequestException(`status must be one of ${TX_STATUSES.join(', ')}`);
     if (query.memberId !== undefined && (typeof query.memberId !== 'string' || !UUID_PATTERN.test(query.memberId)))
       throw new BadRequestException('memberId must be a UUID');
+    if (
+      query.campaignId !== undefined &&
+      (typeof query.campaignId !== 'string' || !UUID_PATTERN.test(query.campaignId))
+    )
+      throw new BadRequestException('campaignId must be a UUID');
     const range = parseTransactionRange(query);
     const page = await this.creditsRepo.listTransactionPageByOrganization(
       organizationId,
@@ -124,6 +129,7 @@ export class CreditsService {
         type: query.type as LoyaltyTxType | undefined,
         status: query.status as LoyaltyTxStatus | undefined,
         memberId: query.memberId as string | undefined,
+        campaignId: query.campaignId as string | undefined,
         ...range,
       },
       limit,

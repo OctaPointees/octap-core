@@ -49,6 +49,8 @@ console or through MCP (`sandbox_earn`, `sandbox_redeem`, `reset_sandbox`, once 
 | --- | --- |
 | `POST /v1/console/organizations/:id/sandbox/members/:memberId/earn` | `{ purchaseAmount, campaignId?, idempotencyKey?, credentialId? }`. A sandbox earn, as `POST /v1/credits/earn` with a sandbox key. |
 | `POST /v1/console/organizations/:id/sandbox/members/:memberId/redeem` | `{ pointsAmount, discountAmount, currency, orderReference?, idempotencyKey?, credentialId? }`. A sandbox reserve and finalize at once: there is no customer device to sign. |
+| `GET /v1/console/organizations/:id/sandbox/transactions` | The sandbox history across members, newest first, for the console's Live/Sandbox switch on Transactions. Same paging and filters as the live `GET …/transactions` (`type`, `status`, `memberId`, `from`/`to`), less `campaignId`: a sandbox row keeps no campaign (400). Releases the organization's abandoned holds first. Anyone on the team may read it. |
+| `GET /v1/console/organizations/:id/sandbox/members/:memberId/balance` | The member's sandbox balance, as `GET /v1/credits/members/:id/balance` with a sandbox key. Anyone on the team may read it. |
 | `DELETE /v1/console/organizations/:id/sandbox` | Deletes every sandbox balance and transaction of the organization, pending holds included, and records `sandbox.reset` in the audit log (target `sandbox`, the counts in `changes`). Live data is untouched. |
 
 `ConsoleSandboxService` runs earn and redeem through `SandboxCreditsService` as one of the

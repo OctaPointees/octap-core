@@ -1,6 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { ConsoleSandboxEarnResult, ConsoleSandboxRedeemResult, ConsoleSandboxReset } from '@octap/contracts';
+import type {
+  ConsoleSandboxEarnResult,
+  ConsoleSandboxRedeemResult,
+  ConsoleSandboxReset,
+  CreditBalanceSnapshot,
+  LoyaltyTransactionPage,
+} from '@octap/contracts';
 import type { TenantContext } from '#infra/auth/tenant-context.js';
 import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 import {
@@ -77,6 +83,31 @@ export class ConsoleSandboxService {
       this.organizations.withDeveloperAccess(userId, orgId, (tx) => this.ledger.reset(tx, orgId)),
     );
     return { isSandbox: true, ...cleared };
+  }
+
+  /**
+   * The organization's sandbox history across members, for the console's Sandbox view of
+   * Transactions. Anyone on the team who reads the live history reads this too.
+   */
+  async transactions(userId: string, orgId: string, query: Input): Promise<LoyaltyTransactionPage> {
+    await this.reader(userId, orgId);
+    return this.sandbox.listOrganizationTransactions(orgId, query);
+  }
+
+  /** One member's sandbox balance, beside their live one in the console's member panel. */
+  async balance(userId: string, orgId: string, memberId: string): Promise<CreditBalanceSnapshot> {
+    await this.reader(userId, orgId);
+    return this.sandbox.balance(orgId, memberId);
+  }
+
+  /** Reading the sandbox takes what reading the live ledger takes: access to the organization. */
+  private async reader(userId: string, orgId: string): Promise<void> {
+    try {
+      await this.organizations.withAccess(userId, orgId, false, async () => undefined);
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('Organization access is required');
+      throw error;
+    }
   }
 
   /**

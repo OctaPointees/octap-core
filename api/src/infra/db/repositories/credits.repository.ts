@@ -1587,8 +1587,8 @@ export class CreditsRepository {
   }
 
   /**
-   * The organization's whole points history, newest first (OCT-334), narrowed by type, status or
-   * member. `null` for a cursor that is not one of the organization's (or that member's)
+   * The organization's whole points history, newest first (OCT-334), narrowed by type, status,
+   * member or the campaign that boosted it. `null` for a cursor that is not one of the organization's (or that member's)
    * transactions. The type and status filters do not apply to the cursor: a row that changed
    * status after it ended a page (a PENDING earn the worker confirmed) still anchors the next one.
    * `from` (included) and `to` (excluded) keep the rows created in that window.
@@ -1599,6 +1599,7 @@ export class CreditsRepository {
       type?: (typeof loyaltyTransactions.$inferSelect)['transactionType'];
       status?: (typeof loyaltyTransactions.$inferSelect)['status'];
       memberId?: string;
+      campaignId?: string;
     } & TransactionWindow,
     limit: number,
     cursor?: string,
@@ -1609,6 +1610,7 @@ export class CreditsRepository {
       [
         filters.type ? eq(loyaltyTransactions.transactionType, filters.type) : undefined,
         filters.status ? eq(loyaltyTransactions.status, filters.status) : undefined,
+        filters.campaignId ? eq(loyaltyTransactions.campaignId, filters.campaignId) : undefined,
         ...windowOf(filters),
       ],
       limit,

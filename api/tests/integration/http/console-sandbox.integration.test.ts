@@ -147,6 +147,63 @@ describe('the sandbox from the console: earn, redeem and reset without an API ke
     ]);
   });
 
+  it("reads the sandbox history across members and a member's sandbox balance, for the Live/Sandbox switch", async () => {
+    const other = (await seedMember(ctx.db, orgId)).memberId;
+    await earn('developer').expect(201);
+    await redeem('developer').expect(201);
+    await earn('owner', { purchaseAmount: 20_000 }, other).expect(201);
+    const read = (query: Record<string, string> = {}, actor: Actor = 'developer') =>
+      ctx.http().get(path('/transactions')).query(query).set(as(actor));
+
+    const all = (await read().expect(200)).body;
+    expect(all.items).toHaveLength(3);
+    expect(all.items.every((item: { isSandbox: boolean }) => item.isSandbox)).toBe(true);
+    expect(all.items[0]).toMatchObject({ organizationEndUserId: other, transactionType: 'EARN', pointsAmount: 200 });
+
+    const mine = (await read({ memberId }).expect(200)).body.items;
+    expect(mine.map((item: { transactionType: string }) => item.transactionType)).toEqual(['REDEEM', 'EARN']);
+    expect((await read({ type: 'REDEEM' }).expect(200)).body.items).toHaveLength(1);
+    expect((await read({ status: 'FAILED' }).expect(200)).body.items).toHaveLength(0);
+    // A type the sandbox never holds is an empty page, not an error.
+    expect((await read({ type: 'REVERSAL' }).expect(200)).body.items).toHaveLength(0);
+
+    // Pages, newest first, like the live list.
+    const first = (await read({ limit: '2' }).expect(200)).body;
+    expect(first.items).toHaveLength(2);
+    const second = (await read({ limit: '2', cursor: first.nextCursor }).expect(200)).body;
+    expect(second).toMatchObject({ nextCursor: null });
+    expect(second.items).toHaveLength(1);
+
+    // A sandbox row keeps no campaign, and the live ledger is not read.
+    await read({ campaignId: randomUUID() }).expect(400);
+    await read({ cursor: randomUUID() }).expect(400);
+    expect(await ctx.db.select().from(schema.loyaltyTransactions)).toHaveLength(0);
+
+    const balance = (
+      await ctx
+        .http()
+        .get(path(`/members/${memberId}/balance`))
+        .set(as('owner'))
+        .expect(200)
+    ).body;
+    expect(balance).toMatchObject({ confirmedBalance: 700, lifetimeEarned: 1000, lifetimeRedeemed: 300 });
+    await ctx
+      .http()
+      .get(path(`/members/${randomUUID()}/balance`))
+      .set(as('owner'))
+      .expect(404);
+  });
+
+  it('keeps the sandbox history to the team: outsiders are refused', async () => {
+    await ctx.http().get(path('/transactions')).expect(401);
+    await ctx
+      .http()
+      .get(path(`/members/${memberId}/balance`))
+      .expect(401);
+    const stranger = (await seedOrganization(ctx.db)).id;
+    await ctx.http().get(`/v1/console/organizations/${stranger}/sandbox/transactions`).set(as('owner')).expect(403);
+  });
+
   it('refuses staff and outsiders', async () => {
     await earn('staff').expect(403);
     await redeem('staff').expect(403);

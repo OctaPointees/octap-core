@@ -210,11 +210,26 @@ describe('CreditsService.listTransactions', () => {
     await svc.listOrganizationTransactions('org-1', { type: 'EARN', status: 'CONFIRMED', limit: '5' });
     expect(listTransactionPageByOrganization).toHaveBeenCalledWith(
       'org-1',
-      { type: 'EARN', status: 'CONFIRMED', memberId: undefined },
+      { type: 'EARN', status: 'CONFIRMED', memberId: undefined, campaignId: undefined },
       5,
       undefined,
     );
-    for (const query of [{ type: 'GIFT' }, { status: 'DONE' }, { memberId: 'nope' }, { limit: '0' }, { sort: 'asc' }]) {
+    const campaignId = '7a0c2b1e-4d3f-4e5a-9b8c-1d2e3f4a5b6c';
+    await svc.listOrganizationTransactions('org-1', { campaignId });
+    expect(listTransactionPageByOrganization).toHaveBeenLastCalledWith(
+      'org-1',
+      { type: undefined, status: undefined, memberId: undefined, campaignId },
+      25,
+      undefined,
+    );
+    for (const query of [
+      { type: 'GIFT' },
+      { status: 'DONE' },
+      { memberId: 'nope' },
+      { campaignId: 'nope' },
+      { limit: '0' },
+      { sort: 'asc' },
+    ]) {
       await expect(svc.listOrganizationTransactions('org-1', query)).rejects.toMatchObject({
         name: 'BadRequestException',
       });
