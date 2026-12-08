@@ -142,7 +142,8 @@ function issuerOf(row: ReceiptIssuerRow): ReceiptIssuer {
   return { name: row.name, logoUrl: row.logoUrl, verifiedBusiness: false };
 }
 
-function voucherStatusOf(row: VoucherReceiptRow): ReceiptVoucherStatus {
+/** What the customer sees of a voucher's state: one rule for receipts and the member portal. */
+export function voucherStatusOf(row: Pick<VoucherReceiptRow, 'status' | 'expiresAt'>): ReceiptVoucherStatus {
   switch (row.status) {
     case 'RESERVED':
       return 'IN_USE';
@@ -218,7 +219,8 @@ const STEP_OF_TYPE: Record<Exclude<LoyaltyTxType, 'REVERSAL'>, [ReceiptStepKind,
   ADJUSTMENT: ['POINTS_ADJUSTED', 'OCTAP_FOR_BUSINESS'],
 };
 
-function transactionStep(transaction: LoyaltyTransactionDto, reversedType: LoyaltyTxType | null): ReceiptStep {
+/** One points change as a receipt step: one rule for receipts and the member portal's history. */
+export function transactionStep(transaction: LoyaltyTransactionDto, reversedType: LoyaltyTxType | null): ReceiptStep {
   const [kind, signedBy]: [ReceiptStepKind, ReceiptSigner | null] =
     transaction.transactionType === 'REVERSAL'
       ? [reversedType === 'EARN' ? 'POINTS_TAKEN_BACK' : 'POINTS_RETURNED', 'OCTAP_FOR_BUSINESS']

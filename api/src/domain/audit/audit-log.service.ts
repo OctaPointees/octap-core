@@ -9,7 +9,7 @@ import {
 import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 
-const ACTOR_TYPES: AuditActorType[] = ['USER', 'CREDENTIAL', 'SYSTEM'];
+const ACTOR_TYPES: AuditActorType[] = ['USER', 'CREDENTIAL', 'SYSTEM', 'MEMBER'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** ISO 8601 date-time with an explicit offset or Z, so the server's time zone never decides. */
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;

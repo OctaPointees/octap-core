@@ -208,7 +208,11 @@ export class AuditRepository {
       ...users.map((user): [string, string] => [user.id, user.fullName || (hideEmails ? 'Team member' : user.email)]),
       ...keys.map((key): [string, string] => [key.id, `${key.name} (${key.keyPrefix}…)`]),
     ]);
-    return rows.map((row) => ({ ...row, actorLabel: row.actorId ? (labels.get(row.actorId) ?? null) : null }));
+    // A member acting from the member portal: named by role only; the target is their membership.
+    return rows.map((row) => ({
+      ...row,
+      actorLabel: row.actorType === 'MEMBER' ? 'Member' : row.actorId ? (labels.get(row.actorId) ?? null) : null,
+    }));
   }
 
   private filters(organizationId: string, query: AuditQuery): SQL | undefined {

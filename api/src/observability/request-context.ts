@@ -5,7 +5,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * or a script has no request, so it acts as `SYSTEM`.
  */
 export type AuditActor =
-  { type: 'USER'; id: string } | { type: 'CREDENTIAL'; id: string } | { type: 'SYSTEM'; id: null };
+  | { type: 'USER'; id: string }
+  | { type: 'CREDENTIAL'; id: string }
+  | { type: 'SYSTEM'; id: null }
+  // A customer acting on their own membership from the member portal; `id` is the membership.
+  | { type: 'MEMBER'; id: string };
 
 export const SYSTEM_ACTOR: AuditActor = { type: 'SYSTEM', id: null };
 

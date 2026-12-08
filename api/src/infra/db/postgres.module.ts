@@ -41,6 +41,7 @@ import { ExportJobsRepository } from './repositories/export-jobs.repository.js';
 import { MemberInsightsRepository } from './repositories/member-insights.repository.js';
 import { OneTimeCodesRepository } from './repositories/one-time-codes.repository.js';
 import { PublicReceiptsRepository } from './repositories/public-receipts.repository.js';
+import { MemberPortalRepository } from './repositories/member-portal.repository.js';
 const repositories = [
   OrganizationsRepository,
   GovernanceRepository,
@@ -73,6 +74,7 @@ const repositories = [
   McpToolCallsRepository,
   OneTimeCodesRepository,
   PublicReceiptsRepository,
+  MemberPortalRepository,
   EvidenceRepository,
   LedgerRecordsRepository,
   VoucherCopiesRepository,

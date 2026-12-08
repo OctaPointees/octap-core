@@ -1,0 +1,475 @@
+import { randomUUID } from 'node:crypto';
+import { UnauthorizedException } from '@nestjs/common';
+import { count, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { signCustomerToken } from '#domain/identity/customer-token.js';
+import { MEMBER_PORTAL_AUDIENCE, signMemberPortalToken } from '#domain/identity/member-portal-token.js';
+import { createTestApp, fakeChainAdapters } from '../support/app.js';
+import { customerToken } from '../support/customer.js';
+import {
+  insertLoyaltyTransaction,
+  resetDb,
+  schema,
+  seedCredential,
+  seedMember,
+  seedOrganization,
+  seedProgram,
+  setOwnership,
+} from '../support/db.js';
+
+/**
+ * The member portal's high-risk rules (`planning/2026-12-08_member-portal.md` §4, §9 and its
+ * answered questions): a member sees only their own data, shops never read the portal, nothing
+ * beyond the plan leaves, and the portal never enrolls anyone.
+ */
+
+const PORTAL = 'https://me.octap.test';
+const PHONE = '+84912345678';
+const DAY = 24 * 60 * 60 * 1000;
+const portalKey = () => Buffer.from(process.env.MEMBER_PORTAL_TOKEN_SIGNING_KEY!, 'base64');
+const portalToken = (endUserId: string) => signMemberPortalToken(portalKey(), endUserId);
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+const CONSOLE_ACTORS = ['owner'] as const;
+const google = {
+  verify: async (token: string) => {
+    if (!(CONSOLE_ACTORS as readonly string[]).includes(token)) throw new UnauthorizedException();
+    return { subject: token, email: `${token}@example.com`, fullName: token, avatarUrl: null, expiresAt: 0 };
+  },
+  verifyCustomer: vi.fn(async () => ({
+    subject: 'sub',
+    nonce: 'none',
+    expiresAt: 0,
+    email: 'lan@example.com',
+    fullName: 'Lan',
+    avatarUrl: null,
+  })),
+};
+
+let ctx: Awaited<ReturnType<typeof createTestApp>>;
+const adapters = fakeChainAdapters();
+
+/** Two shops, members A and B at both, each with points, an order, an expiring bucket and a voucher. */
+async function world() {
+  const shopOne = await seedOrganization(ctx.db, { name: 'Sáng Coffee', signInOrigins: ['https://sang.example'] });
+  const shopTwo = await seedOrganization(ctx.db, { name: 'Bean Shop', signInOrigins: [] });
+  for (const shop of [shopOne, shopTwo]) await seedProgram(ctx.db, shop.id);
+  const a = await seedMember(ctx.db, shopOne.id, { suiAddress: '0xzklogin' });
+  const b = await seedMember(ctx.db, shopOne.id);
+  await ctx.db
+    .update(schema.endUsers)
+    .set({ displayName: 'Lan', email: 'lan@example.com', phoneNumber: PHONE, phoneVerifiedAt: new Date() })
+    .where(eq(schema.endUsers.id, a.endUser.id));
+  const [aTwo] = await ctx.db
+    .insert(schema.organizationEndUsers)
+    .values({
+      organizationId: shopTwo.id,
+      endUserId: a.endUser.id,
+      externalMemberId: 'EXT-A',
+      metadata: { note: 'vip' },
+    })
+    .returning();
+  const [bTwo] = await ctx.db
+    .insert(schema.organizationEndUsers)
+    .values({ organizationId: shopTwo.id, endUserId: b.endUser.id })
+    .returning();
+  await ctx.db
+    .update(schema.organizationEndUsers)
+    .set({ phoneConsentAt: new Date() })
+    .where(eq(schema.organizationEndUsers.id, a.memberId));
+
+  const memberships = { aOne: a.memberId, aTwo: aTwo.id, bOne: b.memberId, bTwo: bTwo.id };
+  const orgOf = { aOne: shopOne.id, aTwo: shopTwo.id, bOne: shopOne.id, bTwo: shopTwo.id };
+  for (const [key, membershipId] of Object.entries(memberships) as [keyof typeof memberships, string][]) {
+    const ownership = await setOwnership(ctx.db, membershipId, {
+      suiCreditAccountId: `0xaccount-${key}`,
+      confirmedBalance: key.startsWith('a') ? 1240 : 999,
+      pendingEarn: 40,
+    });
+    const earn = await insertLoyaltyTransaction(ctx.db, {
+      organizationId: orgOf[key],
+      organizationEndUserId: membershipId,
+      transactionType: 'EARN',
+      status: 'CONFIRMED',
+      pointsAmount: 400,
+      purchaseAmount: 400_000,
+      receiptReference: `ORDER-${key}`,
+      idempotencyKey: `earn-${key}`,
+    } as typeof schema.loyaltyTransactions.$inferInsert);
+    await ctx.db.insert(schema.creditBuckets).values({
+      creditOwnershipId: ownership.id,
+      earnTransactionId: earn.id,
+      amount: 400,
+      remaining: 120,
+      expiresAtMs: Date.now() + 10 * DAY,
+    });
+  }
+  const [voucher] = await ctx.db
+    .insert(schema.vouchers)
+    .values({ organizationId: shopOne.id, title: 'Free drink', code: 'SANG20' } as typeof schema.vouchers.$inferInsert)
+    .returning();
+  const [aVoucher, bVoucher] = await ctx.db
+    .insert(schema.voucherOwnerships)
+    .values([
+      { voucherId: voucher.id, organizationEndUserId: a.memberId, serialCode: 'SANG20-AAAAAAAAAAAAAAAA' },
+      { voucherId: voucher.id, organizationEndUserId: b.memberId, serialCode: 'SANG20-BBBBBBBBBBBBBBBB' },
+    ] as (typeof schema.voucherOwnerships.$inferInsert)[])
+    .returning();
+  return { shopOne, shopTwo, a: a.endUser, b: b.endUser, memberships, aVoucher, bVoucher };
+}
+
+let w: Awaited<ReturnType<typeof world>>;
+const me = (path: string, endUserId = w.a.id) =>
+  ctx
+    .http()
+    .get(`/v1/me${path}`)
+    .set(bearer(portalToken(endUserId)));
+
+beforeAll(async () => {
+  ctx = await createTestApp(adapters, google);
+});
+beforeEach(async () => {
+  await resetDb(ctx.db);
+  w = await world();
+});
+afterAll(async () => {
+  await ctx.close();
+});
+
+const NOT_FOUND = (res: { status: number; body: unknown }) => {
+  expect(res.status).toBe(404);
+  return res.body;
+};
+
+describe('member A never sees member B', () => {
+  it("lists only A's memberships, with A's own balance, even at a shop B also belongs to", async () => {
+    const { programs } = (await me('/programs').expect(200)).body;
+    expect(programs.map((p: { membershipId: string }) => p.membershipId).sort()).toEqual(
+      [w.memberships.aOne, w.memberships.aTwo].sort(),
+    );
+    for (const program of programs) expect(program.points).toBe(1240);
+    expect(JSON.stringify(programs)).not.toContain('999');
+  });
+
+  it("answers B's membership and an unknown one with the same 404", async () => {
+    const forB = NOT_FOUND(await me(`/programs/${w.memberships.bOne}/activity`));
+    const unknown = NOT_FOUND(await me(`/programs/${randomUUID()}/activity`));
+    expect(forB).toEqual(unknown);
+    expect([400, 404]).toContain((await me('/programs/not-a-uuid/activity')).status);
+    expect([400, 404]).toContain((await me('/programs/..%2F..%2Fvouchers/activity')).status);
+  });
+
+  it("lists only A's vouchers, ignoring any id slipped in the query or a header", async () => {
+    const plain = (await me('/vouchers').expect(200)).body;
+    const tricked = (
+      await me(`/vouchers?endUserId=${w.b.id}&membershipId=${w.memberships.bOne}&organizationId=${w.shopOne.id}`)
+        .set('X-End-User-Id', w.b.id)
+        .expect(200)
+    ).body;
+    expect(tricked).toEqual(plain);
+    expect(plain.vouchers.map((v: { serialCode: string }) => v.serialCode)).toEqual(['SANG20-AAAAAAAAAAAAAAAA']);
+  });
+
+  it("returns A's own profile", async () => {
+    expect((await me('').expect(200)).body).toMatchObject({ displayName: 'Lan', phoneNumber: PHONE });
+    expect((await me('', w.b.id).expect(200)).body.displayName).not.toBe('Lan');
+  });
+
+  it("refuses to stop B's phone sharing, and changes nothing for anyone", async () => {
+    await ctx.db.update(schema.organizationEndUsers).set({ phoneConsentAt: new Date() });
+    NOT_FOUND(
+      await ctx
+        .http()
+        .delete(`/v1/me/programs/${w.memberships.bOne}/phone-sharing`)
+        .set(bearer(portalToken(w.a.id))),
+    );
+    const rows = await ctx.db.select().from(schema.organizationEndUsers);
+    expect(rows.every((row) => row.phoneConsentAt !== null)).toBe(true);
+    expect(await ctx.db.select().from(schema.auditLog)).toEqual([]);
+  });
+
+  it('refuses a token for an end user that no longer exists', async () => {
+    await me('', randomUUID()).expect(401);
+  });
+
+  it("never lets a cursor from B's history read B's lines in A's session", async () => {
+    const res = await me(`/programs/${w.memberships.aOne}/activity?before=${randomUUID()}`);
+    expect([200, 400]).toContain(res.status);
+    if (res.status === 200) expect(JSON.stringify(res.body)).not.toContain('ORDER-b');
+  });
+
+  it('is never cached by a shared cache', async () => {
+    for (const path of ['', '/programs', '/vouchers'])
+      expect((await me(path).expect(200)).headers['cache-control']).toContain('no-store');
+  });
+});
+
+describe('shops never read the portal', () => {
+  const routes = () =>
+    [
+      ['get', '/v1/me'],
+      ['get', '/v1/me/programs'],
+      ['get', `/v1/me/programs/${w.memberships.aOne}/activity`],
+      ['get', '/v1/me/vouchers'],
+      ['delete', `/v1/me/programs/${w.memberships.aOne}/phone-sharing`],
+    ] as const;
+
+  it('refuses a console session, an API key, a customer token and no token on every portal route', async () => {
+    await ctx.http().post('/v1/console/auth/google').send({ idToken: 'owner' }).expect(201);
+    const { rawKey } = await seedCredential(ctx.db, w.shopOne.id);
+    const customer = customerToken(w.shopOne.id, { endUserId: w.a.id, memberId: w.memberships.aOne });
+    for (const [method, path] of routes()) {
+      for (const headers of [
+        bearer('owner'),
+        { 'x-api-key': rawKey },
+        bearer(rawKey),
+        bearer(customer),
+        {},
+        { Authorization: 'Bearer ' },
+        { Authorization: `Basic ${portalToken(w.a.id)}` },
+      ])
+        expect([401, 403], `${method} ${path} with ${JSON.stringify(headers)}`).toContain(
+          (await ctx.http()[method](path).set(headers)).status,
+        );
+    }
+  });
+
+  it('refuses portal-audience tokens signed with another key, and portal-key tokens of another type', async () => {
+    const customerKey = Buffer.from(process.env.CUSTOMER_TOKEN_SIGNING_KEY!, 'base64');
+    await me('')
+      .set(bearer(signMemberPortalToken(customerKey, w.a.id)))
+      .expect(401);
+    const now = Math.floor(Date.now() / 1000);
+    const wrongType = signCustomerToken(portalKey(), {
+      aud: MEMBER_PORTAL_AUDIENCE,
+      sub: w.a.id,
+      mid: w.memberships.aOne,
+      adr: '0x1',
+      iat: now,
+      exp: now + 600,
+    });
+    await ctx.http().get('/v1/me').set(bearer(wrongType)).expect(401);
+  });
+
+  it('refuses a portal token on customer and shop routes', async () => {
+    const token = portalToken(w.a.id);
+    for (const [method, path] of [
+      ['get', `/v1/console/organizations/${w.shopOne.id}/members`],
+      ['get', `/v1/members/${w.memberships.aOne}`],
+    ] as const)
+      expect([401, 403], `${method} ${path}`).toContain((await ctx.http()[method](path).set(bearer(token))).status);
+    // The customer's own routes take the customer token in the body: a portal session is not one.
+    const mine = await ctx.http().post('/v1/membership/me').send({ customerToken: token });
+    expect([400, 401, 403]).toContain(mine.status);
+  });
+
+  it('leaves no trace a shop can read when a member browses: no event, no audit row, no request log', async () => {
+    for (const path of ['', '/programs', `/programs/${w.memberships.aOne}/activity`, '/vouchers'])
+      await me(path).expect(200);
+    await new Promise((settle) => setTimeout(settle, 200));
+    for (const shop of [w.shopOne, w.shopTwo]) {
+      const [events] = await ctx.db
+        .select({ n: count() })
+        .from(schema.organizationEvents)
+        .where(eq(schema.organizationEvents.organizationId, shop.id));
+      expect(events.n).toBe(0);
+      const [audits] = await ctx.db
+        .select({ n: count() })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.organizationId, shop.id));
+      expect(audits.n).toBe(0);
+      const [logs] = await ctx.db
+        .select({ n: count() })
+        .from(schema.apiRequestLogs)
+        .where(eq(schema.apiRequestLogs.organizationId, shop.id));
+      expect(logs.n).toBe(0);
+    }
+  });
+
+  it('stopping sharing hides the number from that shop only, tells its Owner in the audit log, and emits no event', async () => {
+    await ctx
+      .http()
+      .delete(`/v1/me/programs/${w.memberships.aOne}/phone-sharing`)
+      .set(bearer(portalToken(w.a.id)))
+      .expect(200);
+    const [row] = await ctx.db
+      .select()
+      .from(schema.organizationEndUsers)
+      .where(eq(schema.organizationEndUsers.id, w.memberships.aOne));
+    expect(row.phoneConsentAt).toBeNull();
+    const audits = await ctx.db.select().from(schema.auditLog);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      organizationId: w.shopOne.id,
+      actorType: 'MEMBER',
+      actorId: w.memberships.aOne,
+      targetId: w.memberships.aOne,
+    });
+    expect(JSON.stringify(audits[0])).not.toContain(PHONE);
+    const [events] = await ctx.db.select({ n: count() }).from(schema.organizationEvents);
+    expect(events.n).toBe(0);
+
+    // Again: nothing more changes, and no second row.
+    await ctx
+      .http()
+      .delete(`/v1/me/programs/${w.memberships.aOne}/phone-sharing`)
+      .set(bearer(portalToken(w.a.id)))
+      .expect(200);
+    expect(await ctx.db.select().from(schema.auditLog)).toHaveLength(1);
+    // Points, vouchers and the other shop are untouched.
+    const ownership = await ctx.db
+      .select()
+      .from(schema.creditOwnerships)
+      .where(eq(schema.creditOwnerships.organizationEndUserId, w.memberships.aOne));
+    expect(ownership[0].confirmedBalance).toBe(1240);
+  });
+});
+
+describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
+  it('never adds points up across shops, nor sends metadata, external ids or another member', async () => {
+    for (const path of ['', '/programs', `/programs/${w.memberships.aTwo}/activity`, '/vouchers']) {
+      const text = JSON.stringify((await me(path).expect(200)).body);
+      for (const banned of ['2480', 'total', 'metadata', 'externalMemberId', 'EXT-A', 'vip', w.b.id, 'organizationId'])
+        expect(text, `${path} leaks ${banned}`).not.toContain(banned);
+    }
+  });
+
+  it('lists only points ending within 30 days, and no shop link for a closed shop', async () => {
+    const ownership = await ctx.db
+      .select()
+      .from(schema.creditOwnerships)
+      .where(eq(schema.creditOwnerships.organizationEndUserId, w.memberships.aOne));
+    const later = await insertLoyaltyTransaction(ctx.db, {
+      organizationId: w.shopOne.id,
+      organizationEndUserId: w.memberships.aOne,
+      transactionType: 'EARN',
+      status: 'CONFIRMED',
+      pointsAmount: 50,
+      idempotencyKey: 'later',
+    } as typeof schema.loyaltyTransactions.$inferInsert);
+    await ctx.db.insert(schema.creditBuckets).values({
+      creditOwnershipId: ownership[0].id,
+      earnTransactionId: later.id,
+      amount: 50,
+      remaining: 50,
+      expiresAtMs: Date.now() + 60 * DAY,
+    });
+    await ctx.db
+      .update(schema.organizations)
+      .set({ status: 'SUSPENDED' })
+      .where(eq(schema.organizations.id, w.shopTwo.id));
+    const { programs } = (await me('/programs').expect(200)).body;
+    const one = programs.find((p: { membershipId: string }) => p.membershipId === w.memberships.aOne);
+    expect(one.expiring).toEqual([{ points: 120, expiresAt: expect.any(String) }]);
+    expect(one.shop).toMatchObject({ status: 'ACTIVE', websiteUrl: 'https://sang.example' });
+    const two = programs.find((p: { membershipId: string }) => p.membershipId === w.memberships.aTwo);
+    expect(two.shop).toMatchObject({ status: 'CLOSED', websiteUrl: null });
+  });
+
+  it('offers no way to earn, spend, claim or enrol through the portal', async () => {
+    const token = portalToken(w.a.id);
+    for (const [method, path] of [
+      ['post', '/v1/me/programs'],
+      ['post', `/v1/me/programs/${w.memberships.aOne}/activity`],
+      ['post', '/v1/me/vouchers'],
+      ['patch', '/v1/me'],
+      ['delete', `/v1/me/programs/${w.memberships.aOne}`],
+    ] as const)
+      expect([404, 405], `${method} ${path}`).toContain((await ctx.http()[method](path).set(bearer(token))).status);
+  });
+});
+
+describe('signing in to the portal', () => {
+  const page = (origin?: string) =>
+    ctx
+      .http()
+      .get('/v1/identity/portal/sign-in')
+      .query(origin === undefined ? {} : { origin });
+  const config = (html: string) =>
+    JSON.parse(/<script id="config" type="application\/json">(.*?)<\/script>/.exec(html)![1]) as {
+      requestId: string;
+      nonce: string;
+      origin: string;
+    };
+  async function signIn(address: string) {
+    const { requestId, nonce } = config((await page(PORTAL).expect(200)).text);
+    google.verifyCustomer.mockResolvedValueOnce({ ...(await google.verifyCustomer()), nonce });
+    adapters.enoki.resolveZkLoginAddress.mockResolvedValueOnce({ address, publicKey: 'pk', salt: 'salt' });
+    return ctx.http().post('/v1/identity/portal/sign-in/complete').send({ requestId, credential: 'google-jwt' });
+  }
+
+  it('starts only for an allowed portal origin, never for a look-alike or a shop origin', async () => {
+    expect(config((await page(PORTAL).expect(200)).text).origin).toBe(PORTAL);
+    for (const origin of [
+      undefined,
+      '',
+      'https://evil.example',
+      `${PORTAL}.evil.example`,
+      PORTAL.replace('https', 'http'),
+      `${PORTAL}:8443`,
+      'https://user@me.octap.test.evil.example',
+      'https://sang.example',
+    ]) {
+      const res = await page(origin);
+      expect(res.status, String(origin)).toBeGreaterThanOrEqual(400);
+      expect(res.text).not.toContain('"requestId"');
+    }
+  });
+
+  it('signs a member in for at most an hour, as the end user their Google address belongs to', async () => {
+    const res = await signIn('0xzklogin');
+    expect(res.status).toBe(200);
+    const claims = JSON.parse(Buffer.from(res.body.token.split('.')[1], 'base64url').toString());
+    expect(claims).toMatchObject({ aud: MEMBER_PORTAL_AUDIENCE, sub: w.a.id });
+    expect(claims.exp - claims.iat).toBeLessThanOrEqual(3600);
+    await ctx.http().get('/v1/me').set(bearer(res.body.token)).expect(200);
+  });
+
+  it('creates nobody and no membership for someone who is a member nowhere', async () => {
+    const before = await Promise.all([
+      ctx.db.select({ n: count() }).from(schema.endUsers),
+      ctx.db.select({ n: count() }).from(schema.organizationEndUsers),
+    ]);
+    const res = await signIn('0xnobody');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ token: null, expiresAt: null });
+    const after = await Promise.all([
+      ctx.db.select({ n: count() }).from(schema.endUsers),
+      ctx.db.select({ n: count() }).from(schema.organizationEndUsers),
+    ]);
+    expect(after).toEqual(before);
+  });
+
+  it('uses a request once, and refuses a Google sign-in made for another request', async () => {
+    const { requestId } = config((await page(PORTAL).expect(200)).text);
+    google.verifyCustomer.mockResolvedValueOnce({ ...(await google.verifyCustomer()), nonce: 'other' });
+    await ctx.http().post('/v1/identity/portal/sign-in/complete').send({ requestId, credential: 'jwt' }).expect(401);
+    await ctx.http().post('/v1/identity/portal/sign-in/complete').send({ requestId, credential: 'jwt' }).expect(401);
+  });
+
+  it('refuses tokens that expired, or that live longer than an hour', async () => {
+    const now = Date.now();
+    await me('')
+      .set(bearer(signMemberPortalToken(portalKey(), w.a.id, now - 2 * 3600 * 1000)))
+      .expect(401);
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const { createHmac } = await import('node:crypto');
+    const iat = Math.floor(now / 1000);
+    const payload = Buffer.from(
+      JSON.stringify({
+        iss: 'octap',
+        typ: 'octap-member-portal',
+        aud: MEMBER_PORTAL_AUDIENCE,
+        sub: w.a.id,
+        iat,
+        exp: iat + 86400,
+      }),
+    ).toString('base64url');
+    const signature = createHmac('sha256', portalKey()).update(`${header}.${payload}`).digest('base64url');
+    await ctx
+      .http()
+      .get('/v1/me')
+      .set(bearer(`${header}.${payload}.${signature}`))
+      .expect(401);
+  });
+});

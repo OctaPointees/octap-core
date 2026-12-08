@@ -1,0 +1,189 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, gt, inArray, lte, max, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import type { LoyaltyTxType } from '@octap/contracts';
+import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
+import { auditLog } from '../schema/audit.schema.js';
+import { creditBuckets, creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
+import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { membershipCustomerLevels, membershipLevels } from '../schema/membership.schema.js';
+import { organizations } from '../schema/organizations.schema.js';
+import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
+
+export interface MemberPortalMembershipRow {
+  membershipId: string;
+  organizationId: string;
+  shopName: string;
+  logoUrl: string | null;
+  shopStatus: (typeof organizations.$inferSelect)['status'];
+  signInOrigins: string[];
+  points: number;
+  pointsOnTheWay: number;
+  levelName: string | null;
+  sharesPhone: boolean;
+  joinedAt: Date;
+}
+
+/**
+ * The member portal's reads and its one write, for one customer (`end_users.id`) across every shop.
+ * They run as the connection's own role because no shop is the tenant here: every query is bound
+ * to that customer instead, so nothing of another customer can come back. Nothing here creates a
+ * customer or a membership.
+ */
+@Injectable()
+export class MemberPortalRepository {
+  constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
+
+  async activeEndUser(endUserId: string) {
+    const [row] = await this.db
+      .select({
+        displayName: endUsers.displayName,
+        email: endUsers.email,
+        avatarUrl: endUsers.avatarUrl,
+        phoneNumber: endUsers.phoneNumber,
+        phoneVerifiedAt: endUsers.phoneVerifiedAt,
+      })
+      .from(endUsers)
+      .where(and(eq(endUsers.id, endUserId), eq(endUsers.status, 'ACTIVE')));
+    return row ?? null;
+  }
+
+  async memberships(endUserId: string, membershipId?: string): Promise<MemberPortalMembershipRow[]> {
+    return this.db
+      .select({
+        membershipId: organizationEndUsers.id,
+        organizationId: organizations.id,
+        shopName: organizations.name,
+        logoUrl: organizations.logoUrl,
+        shopStatus: organizations.status,
+        signInOrigins: organizations.signInOrigins,
+        points: creditOwnerships.confirmedBalance,
+        pointsOnTheWay: creditOwnerships.pendingEarn,
+        levelName: membershipLevels.name,
+        sharesPhone: sql<boolean>`${organizationEndUsers.phoneConsentAt} is not null`,
+        joinedAt: organizationEndUsers.joinedAt,
+      })
+      .from(organizationEndUsers)
+      .innerJoin(organizations, eq(organizations.id, organizationEndUsers.organizationId))
+      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, organizationEndUsers.id))
+      .leftJoin(membershipCustomerLevels, eq(membershipCustomerLevels.memberId, organizationEndUsers.id))
+      .leftJoin(membershipLevels, eq(membershipLevels.id, membershipCustomerLevels.levelId))
+      .where(
+        and(
+          eq(organizationEndUsers.endUserId, endUserId),
+          membershipId ? eq(organizationEndUsers.id, membershipId) : undefined,
+        ),
+      )
+      .then((rows) =>
+        rows.map((row) => ({ ...row, points: row.points ?? 0, pointsOnTheWay: row.pointsOnTheWay ?? 0 })),
+      );
+  }
+
+  /** Each membership's latest points change. */
+  async lastActivity(membershipIds: string[]): Promise<Map<string, Date>> {
+    if (!membershipIds.length) return new Map();
+    const rows = await this.db
+      .select({ membershipId: loyaltyTransactions.organizationEndUserId, at: max(loyaltyTransactions.createdAt) })
+      .from(loyaltyTransactions)
+      .where(inArray(loyaltyTransactions.organizationEndUserId, membershipIds))
+      .groupBy(loyaltyTransactions.organizationEndUserId);
+    return new Map(rows.flatMap((row) => (row.at ? [[row.membershipId, row.at] as const] : [])));
+  }
+
+  /** Points still held that end between now and `untilMs`, soonest first. */
+  async expiring(membershipIds: string[], nowMs: number, untilMs: number) {
+    if (!membershipIds.length) return [];
+    return this.db
+      .select({
+        membershipId: creditOwnerships.organizationEndUserId,
+        points: creditBuckets.remaining,
+        expiresAtMs: creditBuckets.expiresAtMs,
+      })
+      .from(creditBuckets)
+      .innerJoin(creditOwnerships, eq(creditOwnerships.id, creditBuckets.creditOwnershipId))
+      .where(
+        and(
+          inArray(creditOwnerships.organizationEndUserId, membershipIds),
+          gt(creditBuckets.remaining, 0),
+          gt(creditBuckets.expiresAtMs, nowMs),
+          lte(creditBuckets.expiresAtMs, untilMs),
+        ),
+      )
+      .orderBy(asc(creditBuckets.expiresAtMs));
+  }
+
+  /** What a history line needs beyond the transaction itself: what a reversal undid, and a level's bonus. */
+  async lineDetails(transactionIds: string[]) {
+    if (!transactionIds.length)
+      return new Map<
+        string,
+        { reversedType: LoyaltyTxType | null; levelName: string | null; levelBonusPoints: number }
+      >();
+    const reversed = alias(loyaltyTransactions, 'reversed');
+    const rows = await this.db
+      .select({
+        id: loyaltyTransactions.id,
+        reversedType: reversed.transactionType,
+        levelName: loyaltyTransactions.levelName,
+        levelBonusPoints: loyaltyTransactions.levelBonusPoints,
+      })
+      .from(loyaltyTransactions)
+      .leftJoin(reversed, eq(reversed.id, loyaltyTransactions.reversesTransactionId))
+      .where(inArray(loyaltyTransactions.id, transactionIds));
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  async vouchers(endUserId: string) {
+    return this.db
+      .select({
+        membershipId: organizationEndUsers.id,
+        shopName: organizations.name,
+        title: vouchers.title,
+        description: vouchers.description,
+        status: voucherOwnerships.status,
+        expiresAt: voucherOwnerships.expiresAt,
+        serialCode: voucherOwnerships.serialCode,
+      })
+      .from(voucherOwnerships)
+      .innerJoin(organizationEndUsers, eq(organizationEndUsers.id, voucherOwnerships.organizationEndUserId))
+      .innerJoin(organizations, eq(organizations.id, organizationEndUsers.organizationId))
+      .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+      .where(eq(organizationEndUsers.endUserId, endUserId))
+      .orderBy(desc(voucherOwnerships.claimedAt), desc(voucherOwnerships.id));
+  }
+
+  /**
+   * Stops one shop seeing the customer's number. Only a membership of this customer, and only while
+   * it shares: a second call changes nothing and records nothing. The shop's Owner sees the audit row
+   * (the shop holds the number and must stop using it); it names the member, never the number.
+   * False when the membership is not this customer's.
+   */
+  async stopSharingPhone(endUserId: string, membershipId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [membership] = await tx
+        .select({
+          organizationId: organizationEndUsers.organizationId,
+          sharing: sql<boolean>`${organizationEndUsers.phoneConsentAt} is not null`,
+        })
+        .from(organizationEndUsers)
+        .where(and(eq(organizationEndUsers.id, membershipId), eq(organizationEndUsers.endUserId, endUserId)))
+        .for('update');
+      if (!membership) return false;
+      if (!membership.sharing) return true;
+      await tx
+        .update(organizationEndUsers)
+        .set({ phoneConsentAt: null, updatedAt: new Date() })
+        .where(eq(organizationEndUsers.id, membershipId));
+      await tx.insert(auditLog).values({
+        organizationId: membership.organizationId,
+        actorType: 'MEMBER',
+        actorId: membershipId,
+        action: 'member.phone_sharing_stopped',
+        targetType: 'member',
+        targetId: membershipId,
+        changes: { phoneSharing: { from: true, to: false } },
+      });
+      return true;
+    });
+  }
+}

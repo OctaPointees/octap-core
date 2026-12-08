@@ -6,7 +6,8 @@
  */
 
 /** A console user, an API key, or OctaP itself (a worker, the chain indexer). */
-export type AuditActorType = 'USER' | 'CREDENTIAL' | 'SYSTEM';
+/** `MEMBER`: a customer acting on their own membership, from the member portal (its id is the membership's). */
+export type AuditActorType = 'USER' | 'CREDENTIAL' | 'SYSTEM' | 'MEMBER';
 
 export interface AuditActorRef {
   type: AuditActorType;

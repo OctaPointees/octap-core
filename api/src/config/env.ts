@@ -86,6 +86,15 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   },
   // Public receipts: signs the links to a points change's receipt, so ids read off the chain open nothing.
   { name: 'RECEIPT_LINK_KEY', kind: { type: 'base64Key32' }, readBy: API, optionalFeature: 'public receipts' },
+  // Member portal: the portal pages allowed to receive a session (comma-separated origins), and the
+  // key that signs it. Its own key, so a portal session never passes for a customer token.
+  { name: 'MEMBER_PORTAL_ORIGINS', kind: text, readBy: API, optionalFeature: 'member portal' },
+  {
+    name: 'MEMBER_PORTAL_TOKEN_SIGNING_KEY',
+    kind: { type: 'base64Key32' },
+    readBy: API,
+    optionalFeature: 'member portal',
+  },
   {
     name: 'ORGANIZATION_IDENTITY_ENCRYPTION_KEY',
     kind: { type: 'base64Key32' },
