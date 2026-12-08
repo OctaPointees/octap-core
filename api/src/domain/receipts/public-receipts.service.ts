@@ -48,10 +48,14 @@ const NOT_FOUND = 'No receipt matches this link';
  * Besides the per-address limit on every public route, a client that keeps missing is locked out
  * for a while, so serials can't be guessed by volume.
  */
+/** The Sui network the public record lives on, as receipts and the member portal name it. */
+export const ledgerNetwork = (): ReceiptChain['network'] =>
+  process.env.SUI_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
+
 @Injectable()
 export class PublicReceiptsService {
   private readonly logger = new Logger(PublicReceiptsService.name);
-  private readonly network: ReceiptChain['network'] = process.env.SUI_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
+  private readonly network = ledgerNetwork();
 
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,

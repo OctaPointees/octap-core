@@ -25,6 +25,8 @@ export interface MemberPortalMembershipRow {
   pointValueVnd: number;
   sharesPhone: boolean;
   joinedAt: Date;
+  /** This customer's own `CreditAccount` with the shop; null before it exists. */
+  creditAccountId: string | null;
 }
 
 /**
@@ -66,6 +68,7 @@ export class MemberPortalRepository {
         pointValueVnd: programs.pointValueVnd,
         sharesPhone: sql<boolean>`${organizationEndUsers.phoneConsentAt} is not null`,
         joinedAt: organizationEndUsers.joinedAt,
+        creditAccountId: creditOwnerships.suiCreditAccountId,
       })
       .from(organizationEndUsers)
       .innerJoin(organizations, eq(organizations.id, organizationEndUsers.organizationId))
