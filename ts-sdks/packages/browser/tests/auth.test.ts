@@ -1,7 +1,7 @@
 import { SIGNATURE_SCHEME_TO_FLAG, messageWithIntent } from '@mysten/sui/cryptography';
 import { blake2b } from '@noble/hashes/blake2.js';
 // The real script of Core's signing frame, so these tests sign exactly as a browser would.
-import { signerFrame, type SignerFrameStore } from '#api/rest/signer-frame.script.js';
+import { signerFrame, type SignerFrameStore } from '../../../../api/src/api/rest/signer-frame.script.js';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Transaction } from '@mysten/sui/transactions';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
