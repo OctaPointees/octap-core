@@ -773,6 +773,7 @@ export class RewardsRepository {
         ownershipId,
         loyaltyTransactionId,
         pendingOperationId: pointsCost > 0 ? undefined : operation.id,
+        grant: options.grant,
       });
       return this.queueClaimCommand(tx, operation.id, ownership, pointsCost);
     });
@@ -1024,6 +1025,8 @@ export class RewardsRepository {
       ownershipId: string;
       loyaltyTransactionId?: string;
       pendingOperationId?: string;
+      /** Given by the business (`grantVoucher`) rather than claimed by the member. */
+      grant?: boolean;
       /** A reissue (OCT-263) takes no unit: the used voucher it replaces already took one. */
       reissue?: { fromOwnershipId: string; reason: string };
     },
@@ -1045,6 +1048,13 @@ export class RewardsRepository {
         expiresAt: voucherUseDeadline(voucher, new Date()),
         reissuedFromOwnershipId: params.reissue?.fromOwnershipId,
         reissueReason: params.reissue?.reason,
+        issuedVia: params.reissue
+          ? 'REISSUE'
+          : params.loyaltyTransactionId
+            ? 'PAID_CLAIM'
+            : params.grant
+              ? 'GRANT'
+              : 'FREE_CLAIM',
       })
       .returning();
     if (params.reissue) return ownership;

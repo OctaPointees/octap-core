@@ -11,6 +11,11 @@ import { OperationPayloadConflictError } from '#infra/db/repositories/operations
 import type { voucherApprovalRequests, vouchers } from '#infra/db/schema/rewards.schema.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
+import {
+  VoucherCopiesRepository,
+  type VoucherCopyFilter,
+  type VoucherCopyRow,
+} from '#infra/db/repositories/voucher-copies.repository.js';
 import { PosRedemptionService } from '../credits/pos-redemption.service.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { requireProgramConfig } from '../programs/program-config.js';
@@ -28,6 +33,10 @@ import {
   VOUCHER_REISSUE_MAX_REASON_LENGTH,
   type VoucherApprovalDto,
   type VoucherOwnershipDto,
+  type VoucherCopyCounts,
+  type VoucherCopyDto,
+  type VoucherCopyPage,
+  type VoucherOwnershipStatus,
 } from '@octap/contracts';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -65,6 +74,7 @@ export class RewardsService {
     private readonly creditsRepo: CreditsRepository,
     private readonly posRedemption: PosRedemptionService,
     private readonly programsRepo: ProgramsRepository,
+    private readonly copiesRepo: VoucherCopiesRepository,
   ) {}
 
   /**
@@ -128,13 +138,35 @@ export class RewardsService {
       organizationId,
       list.map((v) => v.id),
     );
-    return list.map((v) => this.mapVoucherDto(v, approvals.get(v.id) ?? null));
+    const counts = await this.copiesRepo.counts(
+      organizationId,
+      list.map((v) => v.id),
+    );
+    return list.map((v) => withCopyCounts(this.mapVoucherDto(v, approvals.get(v.id) ?? null), counts));
   }
 
   async getVoucher(organizationId: string, voucherId: string): Promise<VoucherDto> {
     await this.rewardsRepo.expireDueFor(organizationId, { vouchers: { ids: [voucherId] }, memberVouchers: 'none' });
     const voucher = await this.findVoucher(organizationId, voucherId);
-    return this.withApproval(organizationId, voucher);
+    const dto = await this.withApproval(organizationId, voucher);
+    return withCopyCounts(dto, await this.copiesRepo.counts(organizationId, [voucherId]));
+  }
+
+  /**
+   * One voucher's copies, newest first (planning §5.1). Copies past their deadline are expired first,
+   * so the page never shows one as AVAILABLE. Another organization's voucher is a 404.
+   */
+  async listVoucherCopies(organizationId: string, voucherId: string, input: unknown): Promise<VoucherCopyPage> {
+    const filter = parseCopyQuery(input);
+    await this.rewardsRepo.expireDueFor(organizationId, { vouchers: 'none', memberVouchers: { voucherId } });
+    const rows = await this.copiesRepo.page(organizationId, voucherId, filter);
+    if (rows === null) throw new NotFoundException(`Voucher with id ${voucherId} not found`);
+    // One row past the page says whether another page follows.
+    const page = rows.slice(0, filter.limit);
+    return {
+      items: page.map(toVoucherCopyDto),
+      nextCursor: rows.length > filter.limit ? page[page.length - 1].ownership.id : null,
+    };
   }
 
   private async findVoucher(organizationId: string, voucherId: string) {
@@ -462,5 +494,63 @@ export function toVoucherDto(
     activatedAt: voucher.activatedAt ? new Date(voucher.activatedAt).toISOString() : null,
     createdAt: new Date(voucher.createdAt).toISOString(),
     updatedAt: new Date(voucher.updatedAt).toISOString(),
+  };
+}
+
+function withCopyCounts(dto: VoucherDto, counts: Map<string, VoucherCopyCounts>): VoucherDto {
+  const found = counts.get(dto.id);
+  return found ? { ...dto, copyCounts: found } : dto;
+}
+
+const COPY_QUERY_KEYS = ['status', 'serial', 'limit', 'cursor'];
+const COPY_STATUSES: readonly VoucherOwnershipStatus[] = ['AVAILABLE', 'RESERVED', 'REDEEMED', 'EXPIRED', 'CANCELLED'];
+
+/** `VoucherCopyQuery` from the query string; anything malformed is a 400, never an empty page. */
+function parseCopyQuery(input: unknown): VoucherCopyFilter {
+  const query = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const unknown = Object.keys(query).filter((key) => !COPY_QUERY_KEYS.includes(key));
+  if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
+  const limit = query.limit === undefined ? 25 : Number(query.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
+  if (query.cursor !== undefined && (typeof query.cursor !== 'string' || !UUID_PATTERN.test(query.cursor)))
+    throw new BadRequestException('Invalid cursor');
+  let statuses: VoucherOwnershipStatus[] | undefined;
+  if (query.status !== undefined) {
+    const parts = typeof query.status === 'string' ? query.status.split(',') : [];
+    if (!parts.length || parts.some((part) => !COPY_STATUSES.includes(part as VoucherOwnershipStatus)))
+      throw new BadRequestException(`status must be a comma-separated list of ${COPY_STATUSES.join(', ')}`);
+    statuses = parts as VoucherOwnershipStatus[];
+  }
+  if (
+    query.serial !== undefined &&
+    (typeof query.serial !== 'string' || query.serial.length < 1 || query.serial.length > 100)
+  )
+    throw new BadRequestException('serial must be 1-100 characters');
+  return {
+    limit,
+    cursor: query.cursor as string | undefined,
+    statuses,
+    serialPrefix: query.serial as string | undefined,
+  };
+}
+
+function toVoucherCopyDto(row: VoucherCopyRow): VoucherCopyDto {
+  const { ownership } = row;
+  return {
+    id: ownership.id,
+    voucherId: ownership.voucherId,
+    serialCode: ownership.serialCode,
+    status: ownership.status,
+    refundPolicy: ownership.refundPolicySnapshot,
+    claimedAt: ownership.claimedAt.toISOString(),
+    redeemedAt: ownership.redeemedAt?.toISOString() ?? null,
+    expiresAt: ownership.expiresAt?.toISOString() ?? null,
+    reissuedFromOwnershipId: ownership.reissuedFromOwnershipId,
+    member: row.member,
+    issuedVia: ownership.issuedVia,
+    pointsPaid: row.pointsPaid,
+    orderReference: row.orderReference,
+    claimDigest: row.claimDigest,
+    useDigest: row.useDigest,
   };
 }

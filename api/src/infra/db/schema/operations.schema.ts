@@ -42,6 +42,14 @@ export const operations = pgTable(
     index('operations_pending_unsent_idx')
       .on(t.tenantId, t.commandType, t.updatedAt)
       .where(sql`${t.status} = 'PENDING' and ${t.suiTxDigest} is null`),
+    // A voucher copy's grant and use commands, found by the copy id their payload carries (the
+    // copies page, the ledger evidence). A use of several copies (OCT-218) lists them instead.
+    index('operations_voucher_copy_idx')
+      .on(t.tenantId, sql`(${t.payload} ->> 'voucherOwnershipId')`)
+      .where(sql`${t.commandType} in ('VOUCHER_GRANT', 'VOUCHER_USE_RESERVE')`),
+    index('operations_voucher_copies_idx')
+      .using('gin', sql`(${t.payload} -> 'voucherOwnershipIds')`)
+      .where(sql`${t.commandType} = 'VOUCHER_USE_RESERVE'`),
     pgPolicy('tenant_isolation_operations', {
       for: 'all',
       to: authenticatedRole,

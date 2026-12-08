@@ -49,6 +49,8 @@ import type {
   MembershipSettingsDto,
   SetMembershipLevelInput,
   VoucherTermsEvidence,
+  VoucherCopyPage,
+  VoucherCopyQuery,
   VoucherOwnershipEvidence,
 } from '@octap/contracts';
 import type { Transport } from './transports/transport.js';
@@ -346,6 +348,27 @@ export class OctaPointClient {
       'GET',
       undefined,
       options,
+    );
+  }
+
+  /**
+   * The copies members hold of one voucher, newest first: who holds each (name and your POS id, never
+   * contact details), how they got it (`issuedVia`), the points they paid, the order it was used on,
+   * and the Sui transactions that issued and used it (`claimDigest`, `useDigest`, `null` until the
+   * chain has them). Filter by `status` (comma-separated) or a `serial` prefix; pass `nextCursor` back
+   * as `cursor` for the next page. The catalog's `copyCounts` gives the totals.
+   */
+  async listVoucherCopies(
+    voucherId: string,
+    query: VoucherCopyQuery = {},
+    options?: RequestOptions,
+  ): Promise<VoucherCopyPage> {
+    return this.request<VoucherCopyPage>(
+      `/v1/rewards/vouchers/${encodeURIComponent(voucherId)}/copies`,
+      'GET',
+      undefined,
+      options,
+      { status: query.status, serial: query.serial, limit: query.limit, cursor: query.cursor },
     );
   }
 

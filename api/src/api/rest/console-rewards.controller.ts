@@ -1,5 +1,17 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
-import type { VoucherDto } from '@octap/contracts';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { VoucherCopyPage, VoucherDto } from '@octap/contracts';
 import { ConsoleRewardsService } from '#domain/rewards/console-rewards.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
@@ -9,6 +21,7 @@ import type {
   VoucherApproveBodyDto,
   VoucherRejectBodyDto,
 } from '../dto/console.dto.js';
+import type { VoucherCopyQueryDto } from '../dto/rewards.dto.js';
 
 /**
  * Owner or Business Developer reads and writes drafts; only the Owner pauses, changes a published
@@ -34,6 +47,17 @@ export class ConsoleRewardsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<VoucherDto> {
     return this.rewards.detail(req.consoleIdentity.user.id, orgId, id);
+  }
+  /** The copies members hold of this voucher, newest first. */
+  @Get(':id/copies')
+  @Header('Cache-Control', 'no-store')
+  copies(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: VoucherCopyQueryDto,
+  ): Promise<VoucherCopyPage> {
+    return this.rewards.copies(req.consoleIdentity.user.id, orgId, id, query);
   }
   @Post()
   @McpWritable({ type: 'voucher', resultId: 'id' })

@@ -505,6 +505,13 @@
       "when": 1796747111106,
       "tag": "0071_program_point_value",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796757853189,
+      "tag": "0072_voucher_copy_issued_via",
+      "breakpoints": true
     }
   ]
 }

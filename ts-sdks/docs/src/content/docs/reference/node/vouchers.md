@@ -331,6 +331,32 @@ Each voucher still sends its own `voucher.redeemed`. Those of one use share `blo
 listMemberVouchers(memberId: string, options?): Promise<VoucherOwnershipDto[]>
 ```
 
+## listVoucherCopies
+
+The copies your members hold of one voucher, newest first. Each names its member (id, your POS id and name; never contact details), how they got it, the points they paid, the order it was used on, and the Sui transactions that issued and used it. The voucher's `copyCounts` (on `listVouchers` and `getVoucher`) gives the totals by status.
+
+`GET /v1/rewards/vouchers/:voucherId/copies` · Scope: `read`
+
+```ts
+listVoucherCopies(voucherId: string, query?: VoucherCopyQuery, options?): Promise<VoucherCopyPage>
+```
+
+| Query field | Type | Description |
+| --- | --- | --- |
+| `status` | `string` | Comma-separated: `AVAILABLE`, `RESERVED`, `REDEEMED`, `EXPIRED`, `CANCELLED`. Default all. |
+| `serial` | `string` | A serial code prefix, any case. |
+| `limit` | `number` | 1–100, default 25. |
+| `cursor` | `string` | The previous page's `nextCursor`. |
+
+| Returned field (each of `items`) | Type | Description |
+| --- | --- | --- |
+| `member` | `{ id, externalMemberId, displayName }` | Who holds it. |
+| `issuedVia` | `'PAID_CLAIM' \| 'FREE_CLAIM' \| 'GRANT' \| 'REISSUE' \| null` | How they got it. `null` only for a copy of a free voucher issued before this was recorded. |
+| `pointsPaid` | `number` | Points paid for it, 0 for every other way. |
+| `orderReference` | `string \| null` | Your order on the use. |
+| `claimDigest` | `string \| null` | The Sui transaction that issued it; `null` until the chain has it. |
+| `useDigest` | `string \| null` | The Sui transaction it was used in; `null` until the chain has it. |
+
 ## getVoucherTermsLedger
 
 The public record behind a voucher's terms: the Sui transaction that froze them when the voucher went live, and the object that holds them. Link `published.digest` or `termsObjectId` to a Sui explorer to show a customer the terms nobody can change.

@@ -48,6 +48,8 @@ export const voucherOwnershipStatusEnum = pgEnum('voucher_ownership_status', [
 ]);
 
 /** Where a voucher batch came from (OCT-303). */
+/** How a member got a copy (`VoucherCopyIssuedVia`). */
+export const voucherIssuedViaEnum = pgEnum('voucher_issued_via', ['PAID_CLAIM', 'FREE_CLAIM', 'GRANT', 'REISSUE']);
 export const voucherBatchSourceEnum = pgEnum('voucher_batch_source', ['CONSOLE', 'API']);
 
 /**
@@ -239,6 +241,11 @@ export const voucherOwnerships = pgTable(
     reissuedFromOwnershipId: uuid('reissued_from_ownership_id'),
     /** The business's reason for the reissue, such as its booking reference. Set with the column above. */
     reissueReason: text('reissue_reason'),
+    /**
+     * How the member got it. `null` only for a copy of a free voucher issued before this was recorded
+     * (migration 0072): a grant and a free claim left the same rows.
+     */
+    issuedVia: voucherIssuedViaEnum('issued_via'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -259,6 +266,8 @@ export const voucherOwnerships = pgTable(
     ),
     // Serves the per-member count; the limit itself is `vouchers.per_member_limit`.
     index('voucher_ownership_voucher_member_count_idx').on(t.voucherId, t.organizationEndUserId),
+    // A voucher's copies, newest first (`GET …/vouchers/:id/copies`), paged without a sort.
+    index('voucher_ownership_voucher_claimed_idx').on(t.voucherId, t.claimedAt.desc(), t.id.desc()),
     // The expiry sweep's scan: unused customer vouchers by deadline.
     index('voucher_ownership_available_expiry_idx')
       .on(t.expiresAt)

@@ -28,6 +28,7 @@ import type {
   ReissueVoucherBodyDto,
   PrepareVoucherUseBodyDto,
   FinalizeVoucherUseBodyDto,
+  VoucherCopyQueryDto,
 } from '../dto/rewards.dto.js';
 import type {
   VoucherDto,
@@ -39,6 +40,7 @@ import type {
   VoucherTermsEvidence,
   VoucherOwnershipEvidence,
   PrepareVoucherUsesResponse,
+  VoucherCopyPage,
 } from '@octap/contracts';
 
 @Controller('v1/rewards')
@@ -86,6 +88,17 @@ export class RewardsController {
   @Scopes('read')
   async getVoucher(@Tenant() tenant: TenantContext, @Param('id', new ParseUUIDPipe()) id: string): Promise<VoucherDto> {
     return this.rewardsService.getVoucher(tenant.organizationId, id);
+  }
+
+  /** The copies members hold of this voucher, newest first: who holds each, how they got it, and its chain records. */
+  @Get('vouchers/:id/copies')
+  @Scopes('read')
+  async listVoucherCopies(
+    @Tenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query() query: VoucherCopyQueryDto,
+  ): Promise<VoucherCopyPage> {
+    return this.rewardsService.listVoucherCopies(tenant.organizationId, id, query);
   }
 
   /** The ledger behind a voucher's terms: the publish that froze them, and the Sui object holding them. */

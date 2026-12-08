@@ -20,8 +20,8 @@ export interface ExpiryScope {
   organizationId?: string;
   /** Which vouchers: every due one, only these ids, or none. */
   vouchers?: 'all' | 'none' | { ids: string[] };
-  /** Which customers' vouchers: every due one, one member's, one voucher, or none. */
-  memberVouchers?: 'all' | 'none' | { memberId: string } | { ownershipId: string };
+  /** Which customers' vouchers: every due one, one member's, one customer voucher, every copy of one voucher, or none. */
+  memberVouchers?: 'all' | 'none' | { memberId: string } | { ownershipId: string } | { voucherId: string };
 }
 
 export interface ExpiredVouchers {
@@ -58,7 +58,9 @@ export async function expireDueVouchers(
       ? undefined
       : 'memberId' in ownershipScope
         ? eq(voucherOwnerships.organizationEndUserId, ownershipScope.memberId)
-        : eq(voucherOwnerships.id, ownershipScope.ownershipId);
+        : 'voucherId' in ownershipScope
+          ? eq(voucherOwnerships.voucherId, ownershipScope.voucherId)
+          : eq(voucherOwnerships.id, ownershipScope.ownershipId);
   const whichVouchers = typeof voucherScope === 'object' ? inArray(vouchers.id, voucherScope.ids) : undefined;
   const noVouchers = voucherScope === 'none' || (typeof voucherScope === 'object' && voucherScope.ids.length === 0);
 
