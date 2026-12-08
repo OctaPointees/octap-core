@@ -19,6 +19,7 @@ In-app notifications for the business console (Owner, Business Developer) and th
   | Kind | Who | Waiting while | Resolved by |
   | --- | --- | --- | --- |
   | `voucherApproval` | Owner | the approval request is PENDING | approve, reject, withdraw |
+  | `campaignApproval` | Owner | a campaign a Business Developer drafted is a DRAFT and its window has not passed | activating it (its approval), archiving it, its window passing |
   | `voucherPublishFailed` | Owner, Business Developer | the voucher's publish FAILED and it is not archived or expired | activating it again, archiving |
   | `licenseRenewal` | Owner | the license in force is in grace or expired | a renewal or an upgrade |
   | `paymentUnderpaid` | Owner | short transfers paid part of an order still open | paying the rest, the order expiring or being canceled |

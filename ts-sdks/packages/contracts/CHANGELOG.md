@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.2
+
+Additive only: no type was removed or narrowed. `OpenItemKind` gains a value: a `switch` over it that
+lists every case needs a `campaignApproval` branch.
+
+### Added
+
+- `OpenItem` kind `campaignApproval` (and `OpenItemCountsByKind.campaignApproval`), for the Owner: a
+  campaign a Business Developer drafted, which only the Owner can activate (activating it is its
+  approval). It waits while it is a DRAFT whose window has not passed, and carries the campaign's
+  `campaignName`, `startsAt` and `endsAt`. The Owner's own drafts are not listed.
+
 ## 0.6.1
 
 Additive only: no type was removed or narrowed.

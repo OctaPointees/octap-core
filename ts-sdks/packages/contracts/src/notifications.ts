@@ -27,6 +27,7 @@ export type NotificationAudience = 'OWNER' | 'MEMBER';
 export type OpenItemKind =
   // Console
   | 'voucherApproval'
+  | 'campaignApproval'
   | 'voucherPublishFailed'
   | 'licenseRenewal'
   | 'paymentUnderpaid'
@@ -260,6 +261,20 @@ export type OpenItem =
       voucherTitle: string;
     }
   | {
+      /**
+       * A campaign a Business Developer drafted, which only the Owner can activate: activating it is
+       * its approval. It waits while it is a DRAFT whose window has not passed.
+       */
+      kind: 'campaignApproval';
+      /** The campaign. */
+      id: string;
+      organizationId: string;
+      createdAt: string;
+      campaignName: string;
+      startsAt: string;
+      endsAt: string;
+    }
+  | {
       kind: 'voucherPublishFailed';
       /** The voucher. */
       id: string;
@@ -328,6 +343,7 @@ export type OpenItem =
  */
 export interface OpenItemCountsByKind {
   voucherApproval?: number;
+  campaignApproval?: number;
   voucherPublishFailed?: number;
   licenseRenewal?: number;
   paymentUnderpaid?: number;

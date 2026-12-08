@@ -370,6 +370,70 @@ describe('notifications: feed, read mark and open items', () => {
     });
   });
 
+  describe('a campaign waiting for the Owner (W-8)', () => {
+    it("shows the Owner a Business Developer's draft until it is activated, archived or its window passes", async () => {
+      const campaign = async (
+        name: string,
+        createdByUserId: string | null,
+        endsInDays = 10,
+        status: (typeof schema.campaigns.$inferInsert)['status'] = 'DRAFT',
+      ) =>
+        (
+          await ctx.db
+            .insert(schema.campaigns)
+            .values({
+              organizationId: orgId,
+              name,
+              status,
+              startsAt: new Date(Date.now() - 30 * DAY),
+              endsAt: new Date(Date.now() + endsInDays * DAY),
+              createdByUserId,
+            })
+            .returning()
+        )[0];
+      const waiting = await campaign('Tet week', ids.developer);
+      // The creator's account was deleted: the draft still waits for the Owner.
+      const orphan = await campaign('Old draft', null);
+      // Not waiting for anyone: the Owner's own draft, a draft whose window passed, an active campaign,
+      // and another organization's draft.
+      await campaign('Owner idea', ids.owner);
+      await campaign('Missed it', ids.developer, -1);
+      await campaign('Running', ids.developer, 10, 'ACTIVE');
+      await ctx.db.insert(schema.campaigns).values({
+        organizationId: otherOrgId,
+        name: 'Elsewhere',
+        startsAt: new Date(Date.now() - DAY),
+        endsAt: new Date(Date.now() + DAY),
+        createdByUserId: ids.developer,
+      });
+
+      const owner = (await get(consolePath('/open-items'), 'owner').expect(200)).body.items;
+      expect(owner).toEqual([
+        expect.objectContaining({
+          kind: 'campaignApproval',
+          id: waiting.id,
+          organizationId: orgId,
+          campaignName: 'Tet week',
+          createdAt: waiting.createdAt.toISOString(),
+          startsAt: waiting.startsAt.toISOString(),
+          endsAt: waiting.endsAt.toISOString(),
+        }),
+        expect.objectContaining({ kind: 'campaignApproval', id: orphan.id, campaignName: 'Old draft' }),
+      ]);
+      expect((await get(consolePath('/summary'), 'owner').expect(200)).body.openItems).toEqual({
+        total: 2,
+        byKind: { campaignApproval: 2 },
+      });
+      // Only the Owner activates a campaign, so the Business Developer has nothing to act on.
+      expect((await get(consolePath('/open-items'), 'developer').expect(200)).body.items).toEqual([]);
+
+      // Activating it is its approval; archiving it turns it down.
+      await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, waiting.id));
+      await ctx.db.update(schema.campaigns).set({ status: 'ARCHIVED' }).where(eq(schema.campaigns.id, orphan.id));
+      expect((await get(consolePath('/open-items'), 'owner').expect(200)).body.items).toEqual([]);
+    });
+  });
+
   describe('a change request decision', () => {
     it('reaches the Owner in-app, and no webhook endpoint', async () => {
       await ctx.db
