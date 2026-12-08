@@ -106,7 +106,7 @@ describe('IdentityService.startSignIn', () => {
     const chain = enoki();
     const view = await start(service(activeOrg(), { enoki: chain, redis }));
 
-    expect(chain.createZkLoginNonce).toHaveBeenCalledWith({ ephemeralPublicKey: EPK });
+    expect(chain.createZkLoginNonce).toHaveBeenCalledWith({ ephemeralPublicKey: EPK, additionalEpochs: 0 });
     expect(view).toEqual({
       requestId: expect.any(String),
       organizationName: 'Shop',
