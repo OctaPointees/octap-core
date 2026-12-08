@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.3
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- Public receipts: `PublicReceipt` (`VoucherReceipt` or `TransactionReceipt`), with `ReceiptIssuer`,
+  `ReceiptChain`, `ReceiptStep`, `ReceiptStepKind`, `ReceiptSigner` and `ReceiptVoucherStatus`. What
+  `GET /v1/public/receipts/vouchers/:serialCode` and `GET /v1/public/receipts/transactions/:token`
+  return: nothing personal, and who signed each step.
+
 ## 0.4.2
 
 Additive only: no type was removed or narrowed.

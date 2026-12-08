@@ -18,6 +18,7 @@ import { LicensingModule } from './licensing/licensing.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
 import { ExportsModule } from './exports/exports.module.js';
 import { OtpModule } from './otp/otp.module.js';
+import { ReceiptsModule } from './receipts/receipts.module.js';
 const featureModules = [
   OrganizationsModule,
   AdministrationModule,
@@ -38,6 +39,7 @@ const featureModules = [
   ExportsModule,
   NotificationsModule,
   OtpModule,
+  ReceiptsModule,
 ];
 @Module({ imports: featureModules, exports: featureModules })
 export class DomainModule {}

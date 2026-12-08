@@ -15,6 +15,7 @@ describe('validateEnv', () => {
         'console Google sign-in (CONSOLE_GOOGLE_CLIENT_ID)',
         'customer sign-in (CUSTOMER_GOOGLE_CLIENT_ID)',
         'customer sign-in (CUSTOMER_TOKEN_SIGNING_KEY)',
+        'public receipts (RECEIPT_LINK_KEY)',
         'CCCD storage (ORGANIZATION_IDENTITY_ENCRYPTION_KEY)',
         'MCP sign-in (MCP_OAUTH_ISSUER_URL)',
         'MCP sign-in (MCP_OAUTH_SIGNING_KEY)',
@@ -115,6 +116,7 @@ describe('validateEnv', () => {
         CONSOLE_GOOGLE_CLIENT_ID: 'google',
         CUSTOMER_GOOGLE_CLIENT_ID: 'customer-google',
         CUSTOMER_TOKEN_SIGNING_KEY: KEY_32,
+        RECEIPT_LINK_KEY: KEY_32,
         ORGANIZATION_IDENTITY_ENCRYPTION_KEY: KEY_32,
         MCP_OAUTH_ISSUER_URL: 'https://api.octap.example',
         MCP_OAUTH_SIGNING_KEY: KEY_32,
@@ -227,6 +229,7 @@ describe('assertValidEnv', () => {
     expect(assertValidEnv('api', { ...DB, ENOKI_API_KEY: 'e', CONSOLE_GOOGLE_CLIENT_ID: 'g' })).toEqual([
       'customer sign-in (CUSTOMER_GOOGLE_CLIENT_ID)',
       'customer sign-in (CUSTOMER_TOKEN_SIGNING_KEY)',
+      'public receipts (RECEIPT_LINK_KEY)',
       'CCCD storage (ORGANIZATION_IDENTITY_ENCRYPTION_KEY)',
       'MCP sign-in (MCP_OAUTH_ISSUER_URL)',
       'MCP sign-in (MCP_OAUTH_SIGNING_KEY)',

@@ -79,6 +79,84 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
+    "/v1/public/receipts/vouchers/{serialCode}": {
+      "get": {
+        "operationId": "PublicReceiptsController_voucher",
+        "parameters": [
+          {
+            "name": "serialCode",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public Receipts"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
+    "/v1/public/receipts/transactions/{token}": {
+      "get": {
+        "operationId": "PublicReceiptsController_transaction",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public Receipts"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
     "/.well-known/oauth-authorization-server": {
       "get": {
         "operationId": "McpOAuthController_metadata",
@@ -15709,6 +15787,9 @@
     },
     {
       "name": "Public Exports"
+    },
+    {
+      "name": "Public Receipts"
     },
     {
       "name": "Rewards"
