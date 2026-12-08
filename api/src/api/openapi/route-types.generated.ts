@@ -32,6 +32,7 @@ import type { ConsoleOrganizationSlugsController, OrganizationResolutionControll
 import type { PlatformObservabilityController } from '../rest/platform-observability.controller.js';
 import type { PlatformPaymentTransfersController } from '../rest/platform-payment-transfers.controller.js';
 import type { PlatformTestMessagesController } from '../rest/platform-test-messages.controller.js';
+import type { PublicReceiptsController } from '../rest/public-receipts.controller.js';
 import type { RewardsController } from '../rest/rewards.controller.js';
 import type { SepayWebhookController } from '../rest/sepay-webhook.controller.js';
 import type { VoucherBatchesController } from '../rest/voucher-batches.controller.js';
@@ -375,6 +376,8 @@ export type PlatformTestMessagesController_sendTestCode_Response = Awaited<Retur
 export type PlatformTestMessagesController_sendTestCode_Body = Parameters<PlatformTestMessagesController['sendTestCode']>[2];
 export type PlatformTestMessagesController_verifyTestCode_Response = Awaited<ReturnType<PlatformTestMessagesController['verifyTestCode']>>;
 export type PlatformTestMessagesController_verifyTestCode_Body = Parameters<PlatformTestMessagesController['verifyTestCode']>[0];
+export type PublicReceiptsController_voucher_Response = Awaited<ReturnType<PublicReceiptsController['voucher']>>;
+export type PublicReceiptsController_transaction_Response = Awaited<ReturnType<PublicReceiptsController['transaction']>>;
 export type RewardsController_getRefundPolicy_Response = Awaited<ReturnType<RewardsController['getRefundPolicy']>>;
 export type RewardsController_getRefundPolicyHistory_Response = Awaited<ReturnType<RewardsController['getRefundPolicyHistory']>>;
 export type RewardsController_getRefundPolicyHistory_Query = { "limit"?: Parameters<RewardsController['getRefundPolicyHistory']>[1]; "beforeVersion"?: Parameters<RewardsController['getRefundPolicyHistory']>[2] };

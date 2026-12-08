@@ -84,6 +84,8 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     readBy: API,
     optionalFeature: 'customer sign-in',
   },
+  // Public receipts: signs the links to a points change's receipt, so ids read off the chain open nothing.
+  { name: 'RECEIPT_LINK_KEY', kind: { type: 'base64Key32' }, readBy: API, optionalFeature: 'public receipts' },
   {
     name: 'ORGANIZATION_IDENTITY_ENCRYPTION_KEY',
     kind: { type: 'base64Key32' },
