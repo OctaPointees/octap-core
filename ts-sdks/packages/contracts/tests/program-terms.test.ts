@@ -3,7 +3,9 @@ import {
   checkProgramTerms,
   describeExpiryMs,
   effectiveAtFor,
+  expiryAtLeast,
   expiryMsFor,
+  expiryPhrase,
   flagReasonsProblem,
   MONTH_MS,
   NEVER_EXPIRES_MS,
@@ -156,5 +158,66 @@ describe('notice period', () => {
     expect(programSummaryLines({ earnBps: 300, pointValueVnd: 10, expiryMonths: 12 })).toContain(
       'A change that gives members less takes effect 30 days after it is announced.',
     );
+  });
+});
+
+describe('expiry phrases and comparisons', () => {
+  it('says months, days or never, in the singular for one', () => {
+    expect(expiryPhrase({ expiryMonths: 12, expiryDays: null })).toBe('expire 12 months after they are earned');
+    expect(expiryPhrase({ expiryMonths: 1, expiryDays: null })).toBe('expire 1 month after they are earned');
+    expect(expiryPhrase({ expiryMonths: null, expiryDays: 365 })).toBe('expire 365 days after they are earned');
+    expect(expiryPhrase({ expiryMonths: null, expiryDays: 1 })).toBe('expire 1 day after they are earned');
+    expect(expiryPhrase({ expiryMonths: null, expiryDays: null })).toBe('never expire');
+  });
+
+  it('tells whether a new expiry lasts at least as long as the current one', () => {
+    expect(expiryAtLeast(24, { expiryMonths: 12, expiryDays: null })).toBe(true);
+    expect(expiryAtLeast(12, { expiryMonths: 12, expiryDays: null })).toBe(true);
+    expect(expiryAtLeast(6, { expiryMonths: 12, expiryDays: null })).toBe(false);
+    // An older program in days: 12 months (365.25 days) is longer than 365 days, 11 months is not.
+    expect(expiryAtLeast(12, { expiryMonths: null, expiryDays: 365 })).toBe(true);
+    expect(expiryAtLeast(11, { expiryMonths: null, expiryDays: 365 })).toBe(false);
+    // Never is longer than anything, and nothing but never is as long as never.
+    expect(expiryAtLeast(null, { expiryMonths: 36, expiryDays: null })).toBe(true);
+    expect(expiryAtLeast(null, { expiryMonths: null, expiryDays: null })).toBe(true);
+    expect(expiryAtLeast(36, { expiryMonths: null, expiryDays: null })).toBe(false);
+  });
+});
+
+describe('programSummaryLines, more cases', () => {
+  it('flags a % back above usual and the top membership level, and leaves out what it was not given', () => {
+    const lines = programSummaryLines({
+      earnBps: 800,
+      pointValueVnd: 1,
+      expiryMonths: null,
+      topLevelMultiplierBps: 15_000,
+    });
+    expect(lines).toContain('8% back is higher than most loyalty programs give (1%–5%).');
+    expect(lines).toContain('Up to 12% back at the top membership level.');
+    expect(lines).toContain('Points never expire.');
+    expect(lines.some((line) => line.startsWith('Starting budget'))).toBe(false);
+  });
+
+  it('gives the budget without days when there is no estimate, with or without a cap', () => {
+    expect(programSummaryLines({ earnBps: 300, pointValueVnd: 1, expiryMonths: 12, totalBudget: 1000 })).toContain(
+      'Starting budget 1,000 points.',
+    );
+    expect(
+      programSummaryLines({ earnBps: 300, pointValueVnd: 1, expiryMonths: 12, totalBudget: 1000, budgetCap: 5000 }),
+    ).toContain('Starting budget 1,000 points; cap 5,000 points.');
+  });
+
+  it('reads an older program set up in days', () => {
+    expect(programSummaryLines({ earnBps: 300, pointValueVnd: 1, expiryMonths: null, expiryDays: 365 })).toContain(
+      'Points expire 365 days after they are earned.',
+    );
+  });
+});
+
+describe('flagReasonsProblem, shapes', () => {
+  it('needs an object of reasons', () => {
+    expect(flagReasonsProblem([], ['a'])).toBe('flagReasons must be an object of reasons by flag');
+    expect(flagReasonsProblem([], 'a')).toBe('flagReasons must be an object of reasons by flag');
+    expect(flagReasonsProblem([], undefined)).toBeNull();
   });
 });

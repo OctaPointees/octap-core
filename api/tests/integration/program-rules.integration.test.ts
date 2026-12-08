@@ -225,6 +225,51 @@ describe('program rules after launch', () => {
     expect(statuses.filter((s) => s === 'CANCELLED')).toHaveLength(3);
   });
 
+  it('sending the value in force cancels a waiting change of each kind, and is refused when none waits', async () => {
+    // Starting rules: 1 point = 10 ₫, points last 24 months, N = 30.
+    await propose('UPDATE_POINT_VALUE', { pointValueVnd: 10 }).expect(400);
+    await propose('UPDATE_POINT_EXPIRY', { expiryMonths: 24 }).expect(400);
+    await propose('UPDATE_NOTICE_PERIOD', { noticeDays: 30 }).expect(400);
+
+    await propose('UPDATE_NOTICE_PERIOD', { noticeDays: 60 }).expect(201);
+    await propose('UPDATE_POINT_VALUE', { pointValueVnd: 5 }).expect(201);
+    await propose('UPDATE_POINT_EXPIRY', { expiryMonths: 12 }).expect(201);
+    await propose('UPDATE_NOTICE_PERIOD', { noticeDays: 45 }).expect(201);
+    expect((await rules()).upcoming.map((v: { change: string }) => v.change).sort()).toEqual([
+      'NOTICE_PERIOD',
+      'POINT_EXPIRY',
+      'POINT_VALUE',
+    ]);
+
+    await propose('UPDATE_POINT_VALUE', { pointValueVnd: 10 }).expect(201);
+    await propose('UPDATE_POINT_EXPIRY', { expiryMonths: 24 }).expect(201);
+    await propose('UPDATE_NOTICE_PERIOD', { noticeDays: 60 }).expect(201);
+    expect((await rules()).upcoming).toEqual([]);
+    expect(await program()).toMatchObject({ pointValueVnd: 10, noticeDays: 60, expiryMs: 24 * MONTH_MS });
+    expect(await rotations()).toEqual([]);
+    const cancelled = (await ctx.db.select().from(schema.programRuleChanges)).filter((r) => r.status === 'CANCELLED');
+    expect(cancelled.map((r) => r.change).sort()).toEqual(['NOTICE_PERIOD', 'POINT_EXPIRY', 'POINT_VALUE']);
+  });
+
+  it('a longer expiry replaces a waiting shorter one and applies at once', async () => {
+    await propose('UPDATE_POINT_EXPIRY', { expiryMonths: 12 }).expect(201);
+    expect((await rules()).upcoming).toMatchObject([{ change: 'POINT_EXPIRY', expiryMonths: 12 }]);
+    await propose('UPDATE_POINT_EXPIRY', { expiryMonths: 36 }).expect(201);
+    expect(await rotate()).toHaveBeenCalledWith(expect.objectContaining({ expiryMs: 36 * MONTH_MS }));
+    expect(await rules()).toMatchObject({ current: { expiryMonths: 36 }, upcoming: [] });
+  });
+
+  it('refuses a rule change for an organization without a live program', async () => {
+    await ctx.db.delete(schema.programRuleChanges).where(eq(schema.programRuleChanges.organizationId, orgId));
+    await ctx.db.delete(schema.programs).where(eq(schema.programs.organizationId, orgId));
+    for (const [type, payload] of [
+      ['UPDATE_POINT_VALUE', { pointValueVnd: 20 }],
+      ['UPDATE_POINT_EXPIRY', { expiryMonths: 36 }],
+      ['UPDATE_NOTICE_PERIOD', { noticeDays: 60 }],
+    ] as const)
+      await propose(type, payload).expect(409);
+  });
+
   it('point value: up at once with % back unchanged, down after N days', async () => {
     // N = 45 for this program: raising it applies at once.
     await propose('UPDATE_NOTICE_PERIOD', { noticeDays: 45 }).expect(201);
