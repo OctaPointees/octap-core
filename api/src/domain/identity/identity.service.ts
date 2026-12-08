@@ -25,6 +25,7 @@ import { GoogleIdentityClient, type VerifiedGoogleCustomer } from '#infra/client
 import { OneTimeCodesService, oneTimeCodeDelivery } from '#domain/otp/one-time-codes.service.js';
 import { readCustomerToken, signCustomerToken } from './customer-token.js';
 import { canonicalOrigin } from './sign-in-origins.js';
+import { shortLivedNonce } from './session-key-life.js';
 import { customerPhoneNumber, phoneTaken, phoneTarget, requireConsent, wrongCode } from './customer-phone.js';
 
 const organizationNotActive = () => new ConflictException('This organization is not accepting members');
@@ -143,7 +144,7 @@ export class IdentityService {
 
     let nonce: Awaited<ReturnType<EnokiClient['createZkLoginNonce']>>;
     try {
-      nonce = await this.enoki.createZkLoginNonce({ ephemeralPublicKey: params.ephemeralPublicKey });
+      nonce = await shortLivedNonce((input) => this.enoki.createZkLoginNonce(input), params.ephemeralPublicKey);
     } catch (err: unknown) {
       // The only input is the key, which the pattern above cannot fully check.
       if (err instanceof Error && /public key/i.test(err.message))

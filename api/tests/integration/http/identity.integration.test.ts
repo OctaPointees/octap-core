@@ -168,7 +168,10 @@ describe("Core's hosted sign-in page", () => {
     expect(res.text).toContain('"googleClientId":"customer-client"');
     expect(res.text).toContain('"nonce":"nonce"');
     expect(res.text).toContain(`"origin":"${SHOP}"`);
-    expect(ctx.adapters.enoki.createZkLoginNonce).toHaveBeenCalledWith({ ephemeralPublicKey: EPHEMERAL_PUBLIC_KEY });
+    expect(ctx.adapters.enoki.createZkLoginNonce).toHaveBeenCalledWith({
+      ephemeralPublicKey: EPHEMERAL_PUBLIC_KEY,
+      additionalEpochs: 0,
+    });
   });
 
   it('refuses, as a page, a website the organization did not allow, and an unusable request', async () => {
