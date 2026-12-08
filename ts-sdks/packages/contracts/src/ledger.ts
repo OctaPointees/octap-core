@@ -41,6 +41,11 @@ export interface VoucherOwnershipEvidence {
   voucherOwnershipId: string;
   voucherId: string;
   organizationEndUserId: string;
+  /**
+   * Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept
+   * by OctaP only, never on chain. Null for a claim or an API grant.
+   */
+  reason?: string | null;
   /** The member's `CreditAccount`; null before the account exists. */
   creditAccountId: string | null;
   termsObjectId: string | null;

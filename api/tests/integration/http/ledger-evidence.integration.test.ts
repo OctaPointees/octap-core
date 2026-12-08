@@ -439,6 +439,7 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
         voucherOwnershipId: owned.id,
         voucherId: coffee.id,
         organizationEndUserId: alice,
+        reason: null,
         creditAccountId: '0xalice',
         termsObjectId: '0xterms',
         issued: { status: 'CONFIRMED', digest: 'ClaimD', confirmedAt: AT.toISOString() },

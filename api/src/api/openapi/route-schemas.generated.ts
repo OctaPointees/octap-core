@@ -2471,6 +2471,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationEndUserId": {
         "type": "string"
       },
+      "reason": {
+        "description": "Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept\nby OctaP only, never on chain. Null for a claim or an API grant.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "creditAccountId": {
         "description": "The member's `CreditAccount`; null before the account exists.",
         "type": [
@@ -5037,6 +5044,102 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleRewardsController_detail_Response": {
     "$ref": "#/components/schemas/VoucherDto"
+  },
+  "ConsoleRewardsController_give_Body": {
+    "type": "object",
+    "properties": {
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "reason": {
+        "description": "1–500 characters after trimming: why. Kept on the copy, never on chain; the audit log has ids only.",
+        "type": "string"
+      },
+      "idempotencyKey": {
+        "description": "Persist the same key across retries, as for the API grant.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "organizationEndUserId",
+      "reason"
+    ]
+  },
+  "ConsoleRewardsController_give_Response": {
+    "type": "object",
+    "properties": {
+      "refundPolicy": {
+        "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
+      },
+      "voucherOwnershipId": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/VoucherOwnershipStatus"
+      },
+      "pointsDeducted": {
+        "description": "Zero until the customer-signed debit is confirmed on-chain.",
+        "type": "number"
+      },
+      "pointsCost": {
+        "type": "number"
+      },
+      "transactionId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "digest": {
+        "description": "Every claim is RESERVED until the chain confirms it. Only a paid claim has bytes to sign.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transactionBytes": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "claimedAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "description": "This customer's own deadline (`voucherUseDeadline`). While RESERVED it is provisional: it is set\nagain from the chain's issue time, so time spent waiting for a signature doesn't count. The\nfinal value arrives on `voucher.granted` or `credits.redemption.confirmed`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reissuedFromOwnershipId": {
+        "description": "The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim\nor grant.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "claimedAt",
+      "organizationEndUserId",
+      "pointsDeducted",
+      "serialCode",
+      "status",
+      "voucherId",
+      "voucherOwnershipId"
+    ]
   },
   "ConsoleRewardsController_list_Response": {
     "type": "array",
@@ -12679,6 +12782,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationEndUserId": {
         "type": "string"
       },
+      "reason": {
+        "description": "Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept\nby OctaP only, never on chain. Null for a claim or an API grant.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "creditAccountId": {
         "description": "The member's `CreditAccount`; null before the account exists.",
         "type": [
@@ -19100,6 +19210,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "reason": {
+        "description": "Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept by\nOctaP only, never on chain. Null for a claim or an API grant.",
+        "type": [
+          "null",
+          "string"
+        ]
       }
     },
     "required": [
@@ -19111,6 +19228,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "member",
       "orderReference",
       "pointsPaid",
+      "reason",
       "redeemedAt",
       "refundPolicy",
       "reissuedFromOwnershipId",

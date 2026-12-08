@@ -27,6 +27,8 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
   - `voucher.updated` (field names only; a status change is its own `voucher.*` event)
   - `voucher.reissued` (target: the new voucher; `changes`: the used voucher and the catalog entry,
     never the reason, OCT-263)
+  - `voucher.given` (target: the voucher; `changes`: the new copy and the member, by id): the Owner
+    gave a member a copy from the console. The reason stays on the copy (`give_reason`), never here.
   - `staff.suspended` / `restored`
   - `invitation.created` / `revoked` (also each pending invitation a suspension revokes) / `accepted`
   - `organization.profile_updated` / `settings_updated` / `owner_assigned` (a System Admin's

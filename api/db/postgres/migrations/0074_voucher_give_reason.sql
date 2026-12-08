@@ -1,0 +1,2 @@
+ALTER TABLE "voucher_ownerships" ADD COLUMN "give_reason" text;--> statement-breakpoint
+ALTER TABLE "voucher_ownerships" ADD CONSTRAINT "voucher_ownership_give_reason" CHECK ("voucher_ownerships"."give_reason" is null or "voucher_ownerships"."issued_via" = 'GRANT');

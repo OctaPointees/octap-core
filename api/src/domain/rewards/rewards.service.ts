@@ -278,11 +278,15 @@ export class RewardsService {
     return mapErrors(this.rewardsRepo.getClaim(organizationId, ownershipId));
   }
 
-  /** Gives a customer a voucher without spending their points. The worker records it on-chain. */
+  /**
+   * Gives a customer a voucher without spending their points. The worker records it on-chain. From
+   * the console (V3) the Owner's `reason` goes with it, and the give is audited with it.
+   */
   async grantVoucher(
     organizationId: string,
     voucherId: string,
     req: GrantVoucherRequest,
+    given: { reason?: string } = {},
   ): Promise<ClaimVoucherResponse> {
     if (typeof req.organizationEndUserId !== 'string' || !UUID_PATTERN.test(req.organizationEndUserId)) {
       throw new BadRequestException('organizationEndUserId must be a UUID');
@@ -296,7 +300,10 @@ export class RewardsService {
     if (!(await this.creditsRepo.findOperationForClaim(organizationId, req.idempotencyKey))) {
       await this.requireChainMember(organizationId, req.organizationEndUserId);
     }
-    return this.reserveClaim(organizationId, voucherId, req.organizationEndUserId, req.idempotencyKey, { grant: true });
+    return this.reserveClaim(organizationId, voucherId, req.organizationEndUserId, req.idempotencyKey, {
+      grant: true,
+      reason: given.reason,
+    });
   }
 
   /**
@@ -417,7 +424,7 @@ export class RewardsService {
     voucherId: string,
     organizationEndUserId: string,
     key: string,
-    options: { grant?: boolean } = {},
+    options: { grant?: boolean; reason?: string } = {},
   ): Promise<ClaimVoucherResponse> {
     try {
       return await this.rewardsRepo.claimVoucher(organizationId, voucherId, organizationEndUserId, key, options);
@@ -552,5 +559,6 @@ function toVoucherCopyDto(row: VoucherCopyRow): VoucherCopyDto {
     orderReference: row.orderReference,
     claimDigest: row.claimDigest,
     useDigest: row.useDigest,
+    reason: ownership.giveReason ?? ownership.reissueReason ?? null,
   };
 }

@@ -356,6 +356,7 @@ listVoucherCopies(voucherId: string, query?: VoucherCopyQuery, options?): Promis
 | `orderReference` | `string \| null` | Đơn hàng của bạn ở lần dùng. |
 | `claimDigest` | `string \| null` | Giao dịch Sui đã phát bản này; `null` cho tới khi chain ghi nhận. |
 | `useDigest` | `string \| null` | Giao dịch Sui đã dùng bản này; `null` cho tới khi chain ghi nhận. |
+| `reason` | `string \| null` | Lý do doanh nghiệp tặng bản này: lý do của Owner khi tặng từ console, hoặc lý do cấp lại. Chỉ OctaP lưu, không bao giờ lên chain; `null` với lượt nhận hoặc lượt tặng qua API. |
 
 ## getVoucherTermsLedger
 
