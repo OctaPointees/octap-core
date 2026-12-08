@@ -479,9 +479,14 @@ export class ConsoleOrganizationsRepository {
     origins: string[],
     /** Origins exempt from "one website, one organization": a developer's own machine. */
     shareable: (origin: string) => boolean = () => false,
+    /** OctaP's own pages, such as the member portal: never a store's website. */
+    reserved: ReadonlySet<string> = new Set(),
   ): Promise<string[]> {
     return this.db.transaction(async (tx) => {
       const { org } = await this.member(tx, userId, organizationId, false, true);
+      const own = origins.find((origin) => reserved.has(origin));
+      if (own)
+        throw new ConsoleConflictError(`${own} is OctaP's own member portal and can't sign customers in to a store.`);
       // A website signs customers in to one organization only: a session key made on it must serve
       // that organization alone. Saves are serialized so two organizations can't claim one at once.
       // A developer's own machine is exempt: every developer has http://localhost:3000.

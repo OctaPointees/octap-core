@@ -8,6 +8,7 @@ import { creditBuckets, creditOwnerships, loyaltyTransactions } from '../schema/
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { membershipCustomerLevels, membershipLevels } from '../schema/membership.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
+import { programs } from '../schema/programs.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 
 export interface MemberPortalMembershipRow {
@@ -20,6 +21,8 @@ export interface MemberPortalMembershipRow {
   points: number;
   pointsOnTheWay: number;
   levelName: string | null;
+  /** "1 point = X ₫ off" at this shop; 1 until its program is set up. */
+  pointValueVnd: number;
   sharesPhone: boolean;
   joinedAt: Date;
 }
@@ -60,11 +63,13 @@ export class MemberPortalRepository {
         points: creditOwnerships.confirmedBalance,
         pointsOnTheWay: creditOwnerships.pendingEarn,
         levelName: membershipLevels.name,
+        pointValueVnd: programs.pointValueVnd,
         sharesPhone: sql<boolean>`${organizationEndUsers.phoneConsentAt} is not null`,
         joinedAt: organizationEndUsers.joinedAt,
       })
       .from(organizationEndUsers)
       .innerJoin(organizations, eq(organizations.id, organizationEndUsers.organizationId))
+      .leftJoin(programs, eq(programs.organizationId, organizationEndUsers.organizationId))
       .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, organizationEndUsers.id))
       .leftJoin(membershipCustomerLevels, eq(membershipCustomerLevels.memberId, organizationEndUsers.id))
       .leftJoin(membershipLevels, eq(membershipLevels.id, membershipCustomerLevels.levelId))
@@ -75,7 +80,12 @@ export class MemberPortalRepository {
         ),
       )
       .then((rows) =>
-        rows.map((row) => ({ ...row, points: row.points ?? 0, pointsOnTheWay: row.pointsOnTheWay ?? 0 })),
+        rows.map((row) => ({
+          ...row,
+          points: row.points ?? 0,
+          pointsOnTheWay: row.pointsOnTheWay ?? 0,
+          pointValueVnd: row.pointValueVnd ?? 1,
+        })),
       );
   }
 

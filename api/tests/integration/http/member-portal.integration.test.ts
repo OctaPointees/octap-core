@@ -53,7 +53,8 @@ const adapters = fakeChainAdapters();
 async function world() {
   const shopOne = await seedOrganization(ctx.db, { name: 'Sáng Coffee', signInOrigins: ['https://sang.example'] });
   const shopTwo = await seedOrganization(ctx.db, { name: 'Bean Shop', signInOrigins: [] });
-  for (const shop of [shopOne, shopTwo]) await seedProgram(ctx.db, shop.id);
+  await seedProgram(ctx.db, shopOne.id, { pointValueVnd: 1000 });
+  await seedProgram(ctx.db, shopTwo.id);
   const a = await seedMember(ctx.db, shopOne.id, { suiAddress: '0xzklogin' });
   const b = await seedMember(ctx.db, shopOne.id);
   await ctx.db
@@ -148,6 +149,12 @@ describe('member A never sees member B', () => {
       [w.memberships.aOne, w.memberships.aTwo].sort(),
     );
     for (const program of programs) expect(program.points).toBe(1240);
+    // Each shop's own point value ("1 point = X ₫ off"), never added up across shops.
+    expect(
+      Object.fromEntries(
+        programs.map((p: { shop: { name: string }; pointValueVnd: number }) => [p.shop.name, p.pointValueVnd]),
+      ),
+    ).toEqual({ 'Sáng Coffee': 1000, 'Bean Shop': 1 });
     expect(JSON.stringify(programs)).not.toContain('999');
   });
 

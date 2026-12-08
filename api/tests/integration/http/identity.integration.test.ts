@@ -867,6 +867,24 @@ describe('sign-in origins in the console', () => {
       .expect(409);
   });
 
+  it("refuses OctaP's own member portal as a store's website", async () => {
+    const res = await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ origins: [SHOP, 'https://me.octap.test'] })
+      .expect(409);
+    expect(res.body.message).toContain('https://me.octap.test');
+    expect((await ctx.http().get(path()).set(as('owner')).expect(200)).body).toEqual({ origins: [SHOP] });
+    // Access still comes first: staff are refused for being staff.
+    await ctx
+      .http()
+      .put(path())
+      .set(as('staff'))
+      .send({ origins: ['https://me.octap.test'] })
+      .expect(403);
+  });
+
   it('lets only one of two organizations claim the same website at the same time', async () => {
     const other = await seedOrganization(ctx.db, { name: 'Tea House' });
     await ctx.db

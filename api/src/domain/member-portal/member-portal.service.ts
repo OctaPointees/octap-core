@@ -62,7 +62,7 @@ export class MemberPortalService {
         },
         points: membership.points,
         pointsOnTheWay: membership.pointsOnTheWay,
-        pointValueVnd: 1,
+        pointValueVnd: membership.pointValueVnd,
         levelName: membership.levelName,
         expiring: expiring
           .filter((bucket) => bucket.membershipId === membership.membershipId)
