@@ -1,0 +1,246 @@
+/**
+ * The script of the Core-hosted signing frame (trust.md §9.3, decided 2026-12-09). A store's page
+ * embeds the frame hidden; the customer's session key lives here, on OctaP's origin, where the
+ * store's own code can neither read it nor use it for another store.
+ *
+ * - The key is a WebCrypto P-256 key made non-extractable. Only its public half ever leaves.
+ * - It signs only what Core approves: a transaction Core built and sponsored for this organization,
+ *   still waiting for the customer's signature. A self-paid or foreign transaction never is.
+ * - It answers only its direct parent, and only from one of this organization's websites.
+ * - Keys are kept per organization, in IndexedDB, or in memory when the browser keeps nothing.
+ *
+ * `signerFrame` is serialized into the page with `Function.prototype.toString`: it must not use
+ * anything from outside its own body.
+ */
+export interface SignerFrameConfig {
+  organizationId: string;
+  /** This organization's websites, exactly as the browser reports `event.origin`. */
+  allowedOrigins: string[];
+  approvePath: string;
+}
+
+interface StoredKey {
+  privateKey: CryptoKey;
+  publicKey: string;
+  createdAt: number;
+  /** When the customer's session ends; null until a sign-in completes with this key. */
+  expiresAt: number | null;
+}
+
+export interface SignerFrameStore {
+  get(key: string): Promise<StoredKey | undefined>;
+  set(key: string, value: StoredKey): Promise<void>;
+  delete(key: string): Promise<void>;
+  keys(): Promise<string[]>;
+}
+
+interface FrameWindow {
+  parent: { postMessage(message: unknown, targetOrigin: string): void };
+  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+}
+
+export interface SignerFrameEnv {
+  self: FrameWindow;
+  crypto: Crypto;
+  fetch: typeof fetch;
+  now: () => number;
+  /** Tests only. The page uses IndexedDB, or memory when that fails. */
+  store?: SignerFrameStore;
+  indexedDB?: IDBFactory;
+}
+
+/** A key made for a sign-in that never completed is dropped after a sign-in's time. */
+export const PENDING_KEY_MS = 15 * 60 * 1000;
+/** No session outlives a day's epoch plus one (T-L1): anything longer is refused. */
+export const MAX_KEY_LIFE_MS = 26 * 60 * 60 * 1000;
+
+export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): void {
+  // Same values as PENDING_KEY_MS and MAX_KEY_LIFE_MS: this body may not refer outside itself.
+  const PENDING_MS = 15 * 60 * 1000;
+  const MAX_LIFE_MS = 26 * 60 * 60 * 1000;
+  // The P-256 group order: Sui accepts only the low-S form of a signature.
+  const N = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+  const PREFIX = `${config.organizationId}:`;
+  const self = env.self;
+
+  // Opened as a page of its own, or framed by nobody: there is no store to serve.
+  if ((self.parent as unknown) === self) return;
+
+  const toBase64 = (bytes: Uint8Array) => {
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  };
+  const fromBase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+
+  function memoryStore(): SignerFrameStore {
+    const keys = new Map<string, StoredKey>();
+    return {
+      get: async (key) => keys.get(key),
+      set: async (key, value) => void keys.set(key, value),
+      delete: async (key) => void keys.delete(key),
+      keys: async () => [...keys.keys()],
+    };
+  }
+
+  function indexedDbStore(factory: IDBFactory): Promise<SignerFrameStore> {
+    const done = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    return new Promise<IDBDatabase>((resolve, reject) => {
+      const open = factory.open('octap-signer', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('keys');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    }).then((db) => {
+      const keys = (mode: IDBTransactionMode) => db.transaction('keys', mode).objectStore('keys');
+      return {
+        get: (key) => done(keys('readonly').get(key)) as Promise<StoredKey | undefined>,
+        set: (key, value) => done(keys('readwrite').put(value, key)).then(() => undefined),
+        delete: (key) => done(keys('readwrite').delete(key)).then(() => undefined),
+        keys: () => done(keys('readonly').getAllKeys()).then((all) => all.map(String)),
+      };
+    });
+  }
+
+  // Never a key in the store's page: without IndexedDB the key lives here until the frame reloads.
+  const store: Promise<SignerFrameStore> = env.store
+    ? Promise.resolve(env.store)
+    : env.indexedDB
+      ? indexedDbStore(env.indexedDB).catch(() => memoryStore())
+      : Promise.resolve(memoryStore());
+
+  const expired = (entry: StoredKey, now: number) =>
+    entry.expiresAt === null ? now >= entry.createdAt + PENDING_MS : now >= entry.expiresAt;
+
+  async function liveKey(publicKey: unknown): Promise<StoredKey | undefined> {
+    if (typeof publicKey !== 'string') return undefined;
+    const keys = await store;
+    const now = env.now();
+    for (const name of await keys.keys()) {
+      if (!name.startsWith(PREFIX)) continue;
+      const entry = await keys.get(name);
+      if (entry && expired(entry, now)) await keys.delete(name);
+    }
+    return keys.get(PREFIX + publicKey);
+  }
+
+  async function createKey() {
+    const pair = (await env.crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, [
+      'sign',
+    ])) as CryptoKeyPair;
+    const raw = new Uint8Array(await env.crypto.subtle.exportKey('raw', pair.publicKey));
+    // Sui's form: the scheme flag 0x02, then the compressed point.
+    const suiKey = new Uint8Array(34);
+    suiKey[0] = 0x02;
+    suiKey[1] = raw[64] % 2 === 0 ? 0x02 : 0x03;
+    suiKey.set(raw.subarray(1, 33), 2);
+    const publicKey = toBase64(suiKey);
+    await (
+      await store
+    ).set(PREFIX + publicKey, {
+      privateKey: pair.privateKey,
+      publicKey,
+      createdAt: env.now(),
+      expiresAt: null,
+    });
+    return { publicKey };
+  }
+
+  async function activate(publicKey: unknown, expiresAt: unknown) {
+    const now = env.now();
+    if (typeof expiresAt !== 'number' || expiresAt <= now || expiresAt > now + MAX_LIFE_MS) return { error: 'invalid' };
+    const entry = await liveKey(publicKey);
+    if (!entry) return { error: 'no-key' };
+    await (await store).set(PREFIX + entry.publicKey, { ...entry, expiresAt });
+    return {};
+  }
+
+  async function sign(publicKey: unknown, transactionBytes: unknown) {
+    if (typeof transactionBytes !== 'string') return { error: 'invalid' };
+    const entry = await liveKey(publicKey);
+    if (!entry) return { error: 'no-key' };
+    let approval: Response;
+    try {
+      approval = await env.fetch(config.approvePath, {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ organizationId: config.organizationId, transactionBytes }),
+      });
+    } catch {
+      return { error: 'unavailable', message: 'OctaP could not be reached. Try again.' };
+    }
+    const body = (await approval.json().catch(() => ({}))) as { signingDigest?: unknown; message?: unknown };
+    if (!approval.ok || typeof body.signingDigest !== 'string') {
+      if (approval.status >= 500) return { error: 'unavailable', message: 'OctaP could not be reached. Try again.' };
+      return {
+        error: 'refused',
+        message: typeof body.message === 'string' ? body.message : 'OctaP refused to sign this transaction.',
+      };
+    }
+    const signature = new Uint8Array(
+      await env.crypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        entry.privateKey,
+        fromBase64(body.signingDigest),
+      ),
+    );
+    const s = BigInt(`0x${[...signature.subarray(32)].map((b) => b.toString(16).padStart(2, '0')).join('')}`);
+    if (s > N / 2n) {
+      const low = (N - s).toString(16).padStart(64, '0');
+      for (let i = 0; i < 32; i++) signature[32 + i] = parseInt(low.slice(i * 2, i * 2 + 2), 16);
+    }
+    const serialized = new Uint8Array(1 + 64 + 33);
+    serialized[0] = 0x02;
+    serialized.set(signature, 1);
+    serialized.set(fromBase64(entry.publicKey).subarray(1), 65);
+    return { signature: toBase64(serialized) };
+  }
+
+  async function forget(publicKey: unknown) {
+    if (typeof publicKey === 'string') await (await store).delete(PREFIX + publicKey);
+    return {};
+  }
+
+  async function handle(type: unknown, data: Record<string, unknown>): Promise<Record<string, unknown>> {
+    switch (type) {
+      case 'createKey':
+        return createKey();
+      case 'activate':
+        return activate(data.publicKey, data.expiresAt);
+      case 'sign':
+        return sign(data.publicKey, data.transactionBytes);
+      case 'forget':
+        return forget(data.publicKey);
+      default:
+        return { error: 'unsupported' };
+    }
+  }
+
+  self.addEventListener('message', (event) => {
+    // Only the page that embeds this frame, and only from one of this organization's websites:
+    // never a frame nested inside it, and never an opaque origin.
+    if (event.source !== self.parent || !config.allowedOrigins.includes(event.origin)) return;
+    const data = event.data as Record<string, unknown> | null;
+    if (!data || typeof data !== 'object' || data.octapSigner !== 1 || typeof data.id !== 'number') return;
+    const reply = (result: Record<string, unknown>) => {
+      const { error, ...rest } = result;
+      const message = error
+        ? { octapSigner: 1, id: data.id, ok: false, error, ...rest }
+        : { octapSigner: 1, id: data.id, ok: true, ...rest };
+      (event.source as FrameWindow['parent']).postMessage(message, event.origin);
+    };
+    handle(data.type, data).then(reply, () => reply({ error: 'failed' }));
+  });
+
+  for (const origin of config.allowedOrigins) {
+    try {
+      self.parent.postMessage({ octapSigner: 1, type: 'ready' }, origin);
+    } catch {
+      // A website this frame isn't on: the browser drops the message.
+    }
+  }
+}

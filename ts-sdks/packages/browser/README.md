@@ -28,11 +28,16 @@ auth.renderSignInButton(document.getElementById('sign-in'), {
 
 The customer signs in with Google on OctaP's own page, in a popup. Signing in also enrolls them in
 your organization. Google's token never reaches your page or your backend: your page gets the
-customer, a signing key it keeps, and a customer token for your backend.
+customer and a customer token for your backend. The customer's signing key stays in a hidden frame
+on OctaP's origin, never in your page.
 
 Before the first sign-in, add your site's origin (`https://shop.example`, and `http://localhost:3000`
 while developing) to your organization's sign-in origins in the console. OctaP refuses to deliver a
-sign-in to any other page. There is no Google client ID to configure.
+sign-in to any other page, and OctaP's signing frame loads on no other page. A website can be the
+sign-in origin of one organization only. There is no Google client ID to configure.
+
+If your site sends a Content Security Policy, allow OctaP's API in `frame-src` (for example
+`frame-src https://api.octap.biz`), or signing fails with `signer-unavailable`.
 
 To use your own button, call `auth.signIn()` from its click handler: browsers block a popup opened
 any other way. The rendered button shows nothing while a customer is signed in, and returns after
@@ -127,21 +132,30 @@ Every failure is an `OctapAuthError` with a `code`. API errors also have `status
 | `timeout`              | The request took too long                               | Retry later                      |
 | `aborted`              | Your `AbortSignal` fired                                | Nothing                          |
 | `invalid-response`     | OctaP's response could not be read                      | Report it                        |
+| `signing-refused`      | OctaP did not prepare this transaction for your store   | Sign only what your backend got  |
+| `signer-unavailable`   | OctaP's signing frame did not load or answer            | Check sign-in origins and CSP    |
 
 A sign-in that OctaP refuses, such as from an origin that is not in your sign-in origins, is an
 `api-error` with the status and message OctaP's page showed.
 
 ## Security
 
-The session holds the ephemeral signing key, the proof and the customer token until they expire or
+The customer's signing key never enters your page. It is made in a hidden frame on OctaP's origin,
+as a browser key that cannot be exported, and kept there until sign-out or the end of the session
+(at most about a day). The frame signs only a transaction OctaP built and pays for, for your
+organization, that waits for this customer's signature: a key made on your site can't be used at
+another store, and another store's site can't use the key made on yours.
+
+Your page keeps the customer, the proof for the key and the customer token until they expire or
 sign-out.
 
 - By default these are in `sessionStorage`, so they survive a reload in this tab. Any script on your
-  page can read them, so an XSS flaw lets an attacker sign as this customer until the session
-  expires. Use a strict Content Security Policy, and avoid third-party scripts on these pages.
+  page can read them, so an XSS flaw exposes the customer token until it expires, and lets an
+  attacker ask the frame to sign what your own backend prepared. Use a strict Content Security
+  Policy, and avoid third-party scripts on these pages.
 - Pass `persistence: 'memory'` to keep them out of browser storage. A reload then signs the customer
   out.
-- The private key is never sent anywhere. Only its public half reaches OctaP.
+- The private key is never sent anywhere, not even to OctaP's servers.
 
 ## Why sign-in happens on OctaP's page
 

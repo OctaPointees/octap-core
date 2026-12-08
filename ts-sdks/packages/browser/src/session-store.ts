@@ -42,7 +42,7 @@ function isStoredSession(value: unknown): value is StoredSession {
     typeof session.user.memberId === 'string' &&
     typeof session.user.suiAddress === 'string' &&
     typeof session.token === 'string' &&
-    typeof session.signer?.secretKey === 'string' &&
+    typeof session.signer?.publicKey === 'string' &&
     typeof session.signer.maxEpoch === 'number' &&
     typeof session.signer.expiresAt === 'number' &&
     isZkProof(session.signer.proof)

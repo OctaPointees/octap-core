@@ -129,3 +129,12 @@ export interface SignInOriginsDto {
   /** e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page. */
   origins: string[];
 }
+
+/**
+ * `POST /v1/identity/signer/approve`: Core's yes to the signing frame. Given only for a transaction
+ * Core built and sponsored for this organization that still waits for the customer's signature.
+ */
+export interface SignerApproval {
+  /** Base64 BLAKE2b-256 of the transaction's intent message: exactly what the session key signs. */
+  signingDigest: string;
+}

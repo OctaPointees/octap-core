@@ -1,4 +1,7 @@
-import { SIGNATURE_SCHEME_TO_FLAG } from '@mysten/sui/cryptography';
+import { SIGNATURE_SCHEME_TO_FLAG, messageWithIntent } from '@mysten/sui/cryptography';
+import { blake2b } from '@noble/hashes/blake2.js';
+// The real script of Core's signing frame, so these tests sign exactly as a browser would.
+import { signerFrame, type SignerFrameStore } from '#api/rest/signer-frame.script.js';
 import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Transaction } from '@mysten/sui/transactions';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
@@ -100,12 +103,33 @@ interface FakePopup {
   url: URL;
   closed: boolean;
   close: () => void;
+  location: { replace: (url: string) => void };
 }
 
-/** A browser window that records the popups it opens and lets the test post messages from them. */
+/** The browser's storage for Core's frame: it outlives a reload of the store's page, as IndexedDB does. */
+function frameStore() {
+  const keys = new Map<string, unknown>();
+  const store: SignerFrameStore & { keys(): Promise<string[]>; held: Map<string, unknown> } = {
+    held: keys,
+    get: async (key) => keys.get(key) as never,
+    set: async (key, value) => void keys.set(key, value),
+    delete: async (key) => void keys.delete(key),
+    keys: async () => [...keys.keys()],
+  };
+  return store;
+}
+
+/**
+ * A browser window that records the popups it opens and lets the test post messages from them. Its
+ * document mounts Core's signing frame for real, with a fake Core that approves (or refuses) each
+ * signature.
+ */
 function installBrowser() {
   const listeners = new Set<(event: MessageEvent) => void>();
   const popups: FakePopup[] = [];
+  const frames: Array<{ src: URL; removed: boolean }> = [];
+  const keys = frameStore();
+  const sdkWindow: Record<string, unknown> = {};
   const last = (): FakePopup => popups.at(-1)!;
   /** A message from a window, as `postMessage` would deliver it. */
   const post = (data: unknown, { source = last() as unknown, origin = CORE } = {}): void => {
@@ -113,6 +137,12 @@ function installBrowser() {
   };
   const browser = {
     popups,
+    frames,
+    keys,
+    /** Whether Core approves the frame's signatures, and whether its page loads at all. */
+    approve: true,
+    frameLoads: true,
+    approvals: [] as Array<Record<string, unknown>>,
     blockPopups: false,
     get last() {
       return last();
@@ -121,15 +151,97 @@ function installBrowser() {
     succeed(value: unknown = result()) {
       post({ type: 'octap:sign-in', result: value });
     },
+    createElement: undefined as unknown as (tag: string) => unknown,
   };
-  vi.stubGlobal('window', {
-    open: vi.fn((url: string) => {
+  const mountFrame = (iframe: { src: string; contentWindow: unknown }) => {
+    const src = new URL(iframe.src);
+    const record = { src, removed: false };
+    frames.push(record);
+    if (!browser.frameLoads) return record;
+    let frameListener: ((event: MessageEvent) => void) | undefined;
+    const frameWindow = {
+      postMessage: (data: unknown, targetOrigin: string) => {
+        if (targetOrigin !== src.origin) return;
+        // Delivered later, as postMessage is; not on a timer, which a test may have stopped.
+        queueMicrotask(() => frameListener?.({ data, origin: SHOP, source: parentWindow } as MessageEvent));
+      },
+    };
+    const parentWindow = {
+      postMessage: (data: unknown, targetOrigin: string) => {
+        if (targetOrigin !== SHOP) return;
+        queueMicrotask(() => post(data, { source: frameWindow, origin: src.origin }));
+      },
+    };
+    iframe.contentWindow = frameWindow;
+    signerFrame(
+      {
+        organizationId: src.searchParams.get('organizationId')!,
+        allowedOrigins: [SHOP],
+        approvePath: '/v1/identity/signer/approve',
+      },
+      {
+        self: {
+          parent: parentWindow,
+          addEventListener: (_type: string, listener: (event: MessageEvent) => void) => (frameListener = listener),
+        },
+        crypto: globalThis.crypto,
+        now: () => Date.now(),
+        store: keys,
+        fetch: (async (_path: string, init: RequestInit) => {
+          const body = JSON.parse(String(init.body)) as { transactionBytes: string };
+          browser.approvals.push(body);
+          if (!browser.approve)
+            return Response.json(
+              { message: 'OctaP did not prepare this transaction for this store.' },
+              { status: 403 },
+            );
+          const digest = blake2b(messageWithIntent('TransactionData', fromBase64(body.transactionBytes)), {
+            dkLen: 32,
+          });
+          return Response.json({ signingDigest: toBase64(digest) });
+        }) as typeof fetch,
+      },
+    );
+    return record;
+  };
+  const createElement = (tag: string) => {
+    if (tag !== 'iframe') return undefined;
+    const iframe = {
+      src: '',
+      title: '',
+      tabIndex: 0,
+      style: {} as Record<string, string>,
+      contentWindow: null as unknown,
+      setAttribute: () => undefined,
+      remove: () => {
+        if (record) record.removed = true;
+      },
+    };
+    let record: ReturnType<typeof mountFrame> | undefined;
+    return Object.assign(iframe, {
+      mount: () => {
+        record = mountFrame(iframe);
+      },
+    });
+  };
+  browser.createElement = createElement;
+  vi.stubGlobal('document', {
+    createElement,
+    body: { appendChild: (element: { mount?: () => void }) => element.mount?.() },
+  });
+  Object.assign(sdkWindow, {
+    open: vi.fn(() => {
       if (browser.blockPopups) return null;
       const popup: FakePopup = {
-        url: new URL(url),
+        url: undefined as unknown as URL,
         closed: false,
         close: () => {
           popup.closed = true;
+        },
+        location: {
+          replace: (url: string) => {
+            popup.url = new URL(url);
+          },
         },
       };
       popups.push(popup);
@@ -146,6 +258,7 @@ function installBrowser() {
     setInterval: (...args: Parameters<typeof setInterval>) => setInterval(...args),
     clearInterval: (timer: number) => clearInterval(timer),
   });
+  vi.stubGlobal('window', sdkWindow);
   vi.stubGlobal('location', { origin: SHOP });
   return browser;
 }
@@ -158,8 +271,11 @@ function installDocument() {
       element.children = children;
     },
   };
+  const withFrames = globalThis.document as unknown as { createElement?: (tag: string) => unknown; body?: unknown };
   vi.stubGlobal('document', {
-    createElement: () => {
+    body: withFrames?.body,
+    createElement: (tag: string) => {
+      if (tag === 'iframe') return withFrames?.createElement?.(tag);
       const handlers: Array<() => void> = [];
       return {
         type: '',
@@ -195,6 +311,13 @@ async function signIn(auth: ReturnType<typeof authWith>, browser: ReturnType<typ
   return signedIn;
 }
 
+/** Real time, even under fake timers: the frame's WebCrypto work finishes on its own clock. */
+const realSetTimeout = setTimeout;
+/** Waits until the sign-in window has loaded Core's page, i.e. the frame made the key. */
+async function untilLoaded(browser: ReturnType<typeof installBrowser>) {
+  while (!browser.last?.url) await new Promise((resolve) => realSetTimeout(resolve, 5));
+}
+
 const errorFrom = (promise: Promise<unknown>) =>
   promise.then(
     () => expect.fail('expected a rejection'),
@@ -226,7 +349,8 @@ describe('sign-in', () => {
     expect(url.origin + url.pathname).toBe(`${CORE}/v1/identity/sign-in`);
     expect(url.searchParams.get('organizationId')).toBe(ORG);
     expect(url.searchParams.get('origin')).toBe(SHOP);
-    expect(url.searchParams.get('ephemeralPublicKey')).toMatch(/^[A-Za-z0-9+/]{44}$/);
+    // A P-256 key (flag 0x02), made in OctaP's frame.
+    expect(url.searchParams.get('ephemeralPublicKey')).toMatch(/^Ag[A-Za-z0-9+/]{44}==$/);
     expect(user).toEqual({ endUserId: 'eu-1', memberId: 'member-1', suiAddress: CUSTOMER_ADDRESS });
     expect(auth.currentUser).toEqual(user);
     await expect(auth.getIdToken()).resolves.toBe(signedIn.customerToken);
@@ -236,7 +360,8 @@ describe('sign-in', () => {
   it("defaults to OctaP's API", async () => {
     const auth = createOctapAuth({ organizationId: ORG });
     void auth.signIn().catch(() => undefined);
-    expect(browser.last.url.origin).toBe(new URL(DEFAULT_API_BASE_URL).origin);
+    await vi.waitFor(() => expect(browser.last.url?.origin).toBe(new URL(DEFAULT_API_BASE_URL).origin));
+    expect(browser.frames[0].src.origin).toBe(new URL(DEFAULT_API_BASE_URL).origin);
   });
 
   it('needs an organization', () => {
@@ -333,6 +458,7 @@ describe('sign-in', () => {
   it('gives up after ten minutes and closes the window', async () => {
     vi.useFakeTimers();
     const signingIn = errorFrom(authWith(fakeCore()).signIn());
+    await untilLoaded(browser);
 
     await vi.advanceTimersByTimeAsync(10 * 60_000);
 
@@ -570,17 +696,13 @@ describe('session', () => {
     expect(listener).toHaveBeenLastCalledWith(null);
   });
 
-  it('checks again when a long session outlasts the longest browser timer', async () => {
-    vi.useFakeTimers();
+  it('refuses a session longer than a key may live (a day of epochs plus one)', async () => {
     const auth = authWith(fakeCore());
     const signingIn = auth.signIn();
-    browser.succeed(result({ signer: { proof: PROOF, maxEpoch: 5, expiresAt: Date.now() + 2_147_483_647 + 1_000 } }));
-    await signingIn;
-
-    await vi.advanceTimersByTimeAsync(2_147_483_647);
-    expect(auth.currentUser).not.toBeNull();
-    await vi.advanceTimersByTimeAsync(1_000);
+    browser.succeed(result({ signer: { proof: PROOF, maxEpoch: 5, expiresAt: Date.now() + 27 * 3_600_000 } }));
+    await expect(errorFrom(signingIn)).resolves.toMatchObject({ code: 'signer-unavailable' });
     expect(auth.currentUser).toBeNull();
+    await vi.waitFor(() => expect(browser.keys.held.size).toBe(0));
   });
 
   it('ignores a stored session whose proof is not usable', () => {
@@ -589,16 +711,16 @@ describe('session', () => {
       JSON.stringify({
         user: { endUserId: 'e', memberId: 'm', suiAddress: 'a' },
         token: 't',
-        signer: { secretKey: 's', maxEpoch: 1, expiresAt: Date.now() + 1000, proof: {} },
+        signer: { publicKey: 'k', maxEpoch: 1, expiresAt: Date.now() + 1000, proof: {} },
       }),
     );
     expect(authWith(fakeCore()).currentUser).toBeNull();
   });
 
-  it('gives a typed error, not a raw one, for a corrupted stored key', async () => {
+  it('gives a typed error, not a raw one, for a key the frame does not hold', async () => {
     await signIn(authWith(fakeCore()), browser);
-    const stored = JSON.parse(storage.data.get(STORAGE_KEY)!) as { signer: { secretKey: string } };
-    stored.signer.secretKey = 'corrupted';
+    const stored = JSON.parse(storage.data.get(STORAGE_KEY)!) as { signer: { publicKey: string } };
+    stored.signer.publicKey = 'corrupted';
     storage.data.set(STORAGE_KEY, JSON.stringify(stored));
 
     const reloaded = authWith(fakeCore());
@@ -606,6 +728,37 @@ describe('session', () => {
     await expect(errorFrom(reloaded.signTransaction(await transactionBytes()))).resolves.toMatchObject({
       code: 'session-expired',
     });
+    expect(reloaded.currentUser).toBeNull();
+  });
+
+  it('signs after a reload with the key the frame kept', async () => {
+    await signIn(authWith(fakeCore()), browser);
+    const reloaded = authWith(fakeCore());
+    await expect(reloaded.signTransaction(await transactionBytes())).resolves.toMatch(/^[A-Za-z0-9+/]+=*$/);
+  });
+
+  it('keeps no signing key in the page: only its public half, the proof and the token', async () => {
+    await signIn(authWith(fakeCore()), browser);
+    const stored = JSON.parse(storage.data.get(STORAGE_KEY)!) as { signer: Record<string, unknown> };
+    expect(Object.keys(stored.signer).sort()).toEqual(['expiresAt', 'maxEpoch', 'proof', 'publicKey']);
+    expect(stored.signer.publicKey).toBe(browser.last.url.searchParams.get('ephemeralPublicKey'));
+  });
+
+  it('drops the key from the frame on sign-out', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    expect(browser.keys.held.size).toBe(1);
+    await auth.signOut();
+    await vi.waitFor(() => expect(browser.keys.held.size).toBe(0));
+  });
+
+  it('drops the previous key when the customer signs in again', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    const first = auth['session']!.signer.publicKey;
+    await signIn(auth, browser);
+    await vi.waitFor(() => expect([...browser.keys.held.keys()].some((key) => key.endsWith(first))).toBe(false));
+    expect(browser.keys.held.size).toBe(1);
   });
 
   it.each([
@@ -687,6 +840,69 @@ describe('signing', () => {
   it('needs a signed-in customer', async () => {
     const auth = authWith(fakeCore());
     await expect(errorFrom(auth.signTransaction('AAAA'))).resolves.toMatchObject({ code: 'not-signed-in' });
+  });
+
+  it('asks Core through the frame, for this organization, before signing', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    const bytes = await transactionBytes();
+    await auth.signTransaction(bytes);
+    expect(browser.approvals).toEqual([{ organizationId: ORG, transactionBytes: bytes }]);
+    expect(browser.frames.map((frame) => frame.src.toString())).toEqual([
+      `${CORE}/v1/identity/signer?organizationId=${ORG}`,
+    ]);
+  });
+
+  it('reports a transaction Core did not prepare for this store, and stays signed in', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    browser.approve = false;
+    await expect(errorFrom(auth.signTransaction(await transactionBytes()))).resolves.toMatchObject({
+      code: 'signing-refused',
+      message: 'OctaP did not prepare this transaction for this store.',
+    });
+    expect(auth.currentUser).not.toBeNull();
+  });
+});
+
+describe("OctaP's signing frame", () => {
+  let browser: ReturnType<typeof installBrowser>;
+
+  beforeEach(() => {
+    browser = installBrowser();
+    installSessionStorage();
+  });
+
+  it("fails a sign-in when the frame never loads, such as on a website the organization didn't list", async () => {
+    vi.useFakeTimers();
+    browser.frameLoads = false;
+    const auth = authWith(fakeCore());
+    const signingIn = errorFrom(auth.signIn());
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(signingIn).resolves.toMatchObject({ code: 'signer-unavailable' });
+    expect(browser.last.closed).toBe(true);
+    expect(browser.frames[0].removed).toBe(true);
+  });
+
+  it('tries the frame again on the next sign-in after it failed to load', async () => {
+    vi.useFakeTimers();
+    browser.frameLoads = false;
+    const auth = authWith(fakeCore());
+    const failed = errorFrom(auth.signIn());
+    await vi.advanceTimersByTimeAsync(20_000);
+    await failed;
+    vi.useRealTimers();
+    browser.frameLoads = true;
+    await expect(signIn(auth, browser)).resolves.toMatchObject({ memberId: 'member-1' });
+    expect(browser.frames).toHaveLength(2);
+  });
+
+  it('mounts one frame for every sign-in and signature', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    await auth.signTransaction(await transactionBytes());
+    await auth.signTransaction(await transactionBytes());
+    expect(browser.frames).toHaveLength(1);
   });
 });
 

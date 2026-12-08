@@ -1,6 +1,97 @@
 {
   "openapi": "3.1.0",
   "paths": {
+    "/v1/identity/signer": {
+      "get": {
+        "operationId": "SignerController_page",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": true,
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignerController_page_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Signer"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
+    "/v1/identity/signer/approve": {
+      "post": {
+        "operationId": "SignerController_approve",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignerController_approve_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Signer"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignerController_approve_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_check",
@@ -16240,6 +16331,9 @@
       "name": "Sepay Webhook"
     },
     {
+      "name": "Signer"
+    },
+    {
       "name": "Voucher Batches"
     },
     {
@@ -29198,6 +29292,38 @@
         "required": [
           "success"
         ]
+      },
+      "SignerController_approve_Body": {
+        "type": "object",
+        "properties": {
+          "organizationId": {},
+          "transactionBytes": {}
+        }
+      },
+      "SignerController_approve_Response": {
+        "description": "`POST /v1/identity/signer/approve`: Core's yes to the signing frame. Given only for a transaction\nCore built and sponsored for this organization that still waits for the customer's signature.",
+        "type": "object",
+        "properties": {
+          "signingDigest": {
+            "description": "Base64 BLAKE2b-256 of the transaction's intent message: exactly what the session key signs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signingDigest"
+        ]
+      },
+      "SignerController_page_Query": {
+        "type": "object",
+        "properties": {
+          "organizationId": {}
+        },
+        "required": [
+          "organizationId"
+        ]
+      },
+      "SignerController_page_Response": {
+        "type": "string"
       },
       "SystemRole": {
         "enum": [

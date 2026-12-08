@@ -10,6 +10,7 @@ import { CreditsController } from './credits.controller.js';
 import { RewardsController } from './rewards.controller.js';
 import { EventsController, WebhooksController } from './webhooks.controller.js';
 import { CustomerPhoneController, CustomerVerificationController, IdentityController } from './identity.controller.js';
+import { SignerController } from './signer.controller.js';
 import { ConsoleIdentityController } from './console-identity.controller.js';
 import {
   ConsoleOrganizationsController,
@@ -80,6 +81,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     { provide: APP_INTERCEPTOR, useClass: LicenseRefusalInterceptor },
   ],
   controllers: [
+    SignerController,
     HealthController,
     PlatformHealthController,
     PublicReceiptsController,

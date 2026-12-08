@@ -35,6 +35,7 @@ import type { PlatformTestMessagesController } from '../rest/platform-test-messa
 import type { PublicReceiptsController } from '../rest/public-receipts.controller.js';
 import type { RewardsController } from '../rest/rewards.controller.js';
 import type { SepayWebhookController } from '../rest/sepay-webhook.controller.js';
+import type { SignerController } from '../rest/signer.controller.js';
 import type { VoucherBatchesController } from '../rest/voucher-batches.controller.js';
 import type { EventsController, WebhooksController } from '../rest/webhooks.controller.js';
 
@@ -413,6 +414,10 @@ export type RewardsController_listMemberVouchers_Response = Awaited<ReturnType<R
 export type RewardsController_getVoucherOwnershipLedger_Response = Awaited<ReturnType<RewardsController['getVoucherOwnershipLedger']>>;
 export type SepayWebhookController_receive_Response = Awaited<ReturnType<SepayWebhookController['receive']>>;
 export type SepayWebhookController_receive_Body = Parameters<SepayWebhookController['receive']>[3];
+export type SignerController_page_Response = Awaited<ReturnType<SignerController['page']>>;
+export type SignerController_page_Query = { "organizationId": Parameters<SignerController['page']>[0] };
+export type SignerController_approve_Response = Awaited<ReturnType<SignerController['approve']>>;
+export type SignerController_approve_Body = Parameters<SignerController['approve']>[0];
 export type VoucherBatchesController_create_Response = Awaited<ReturnType<VoucherBatchesController['create']>>;
 export type VoucherBatchesController_create_Body = Parameters<VoucherBatchesController['create']>[1];
 export type VoucherBatchesController_list_Response = Awaited<ReturnType<VoucherBatchesController['list']>>;

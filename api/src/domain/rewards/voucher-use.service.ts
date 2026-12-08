@@ -37,7 +37,7 @@ type PrepareRequest = (PrepareVoucherUseRequest | PrepareVoucherUsesRequest) & {
   serialCodes?: unknown;
 };
 
-const useKey = (digest: string) => `voucher-use:reserve:${digest}`;
+export const useKey = (digest: string) => `voucher-use:reserve:${digest}`;
 const useIdemKey = (organizationId: string, idempotencyKey: string) =>
   `voucher-use:idem:${organizationId}:${idempotencyKey}`;
 const SERIAL = /^[a-zA-Z0-9_-]{1,100}$/;

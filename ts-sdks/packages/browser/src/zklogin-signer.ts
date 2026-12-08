@@ -1,15 +1,15 @@
-import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
 import { Transaction } from '@mysten/sui/transactions';
 import { fromBase64 } from '@mysten/sui/utils';
-import { getZkLoginSignature, type ZkLoginSignatureInputs } from '@mysten/sui/zklogin';
+import type { ZkLoginSignatureInputs } from '@mysten/sui/zklogin';
 import { OctapAuthError } from './errors.js';
 
 /**
- * The zkLogin signer: the ephemeral key and the proof Core built for it. The private key stays on
- * this device: only its public half is ever sent, to open Core's sign-in page.
+ * The zkLogin signer: the session key's public half and the proof Core built for it. The key itself
+ * lives in OctaP's signing frame, never in this page.
  */
 export interface SignerState {
-  secretKey: string;
+  /** The session key, in Sui's base64 form; the frame signs with the private half. */
+  publicKey: string;
   maxEpoch: number;
   /** Core's estimate of when `maxEpoch` ends, in milliseconds since the epoch. */
   expiresAt: number;
@@ -44,17 +44,11 @@ export function tokenExpiry(token: string): number | undefined {
   }
 }
 
-/** Signs for the signed-in customer, refusing bytes that name a different sender. */
-export async function signWithZkLogin(
-  state: SignerState,
-  suiAddress: string,
-  transactionBytes: string,
-): Promise<string> {
-  let bytes: Uint8Array;
+/** Refuses bytes that cannot be read, or that name a different sender than the signed-in customer. */
+export function checkSender(transactionBytes: string, suiAddress: string): void {
   let sender: string | null | undefined;
   try {
-    bytes = fromBase64(transactionBytes);
-    sender = Transaction.from(bytes).getData().sender;
+    sender = Transaction.from(fromBase64(transactionBytes)).getData().sender;
   } catch {
     throw new OctapAuthError('invalid-claim', 'These transaction bytes cannot be read.');
   }
@@ -63,11 +57,5 @@ export async function signWithZkLogin(
       'wrong-account',
       'This transaction belongs to a different account than the one signed in. Sign in with that account.',
     );
-  }
-  try {
-    const { signature: userSignature } = await Ed25519Keypair.fromSecretKey(state.secretKey).signTransaction(bytes);
-    return getZkLoginSignature({ inputs: state.proof, maxEpoch: state.maxEpoch, userSignature });
-  } catch {
-    throw new OctapAuthError('session-expired', 'The signing session cannot be used. Sign in again.');
   }
 }

@@ -12958,6 +12958,38 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "success"
     ]
   },
+  "SignerController_approve_Body": {
+    "type": "object",
+    "properties": {
+      "organizationId": {},
+      "transactionBytes": {}
+    }
+  },
+  "SignerController_approve_Response": {
+    "description": "`POST /v1/identity/signer/approve`: Core's yes to the signing frame. Given only for a transaction\nCore built and sponsored for this organization that still waits for the customer's signature.",
+    "type": "object",
+    "properties": {
+      "signingDigest": {
+        "description": "Base64 BLAKE2b-256 of the transaction's intent message: exactly what the session key signs.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "signingDigest"
+    ]
+  },
+  "SignerController_page_Query": {
+    "type": "object",
+    "properties": {
+      "organizationId": {}
+    },
+    "required": [
+      "organizationId"
+    ]
+  },
+  "SignerController_page_Response": {
+    "type": "string"
+  },
   "SystemRole": {
     "enum": [
       "SYSTEM_ADMIN",
