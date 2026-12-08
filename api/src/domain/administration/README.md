@@ -28,8 +28,9 @@ a cap decrease the Owner confirmed (OCT-407, below). A Business Developer never
 proposes them either (Owner-only console proposals). The worker reports each approved change's
 result to the Owner as an event (console stream and webhooks; see "Results" below).
 
-- PROVISION_PROGRAM: `{earnBps, expiryDays, totalBudget, budgetCap?}`: `earnBps` 0–10000,
-  `expiryDays` 1–3650, `totalBudget` a positive safe integer of points, `budgetCap` (optional) a
+- PROVISION_PROGRAM: `{earnBps, expiryMonths | expiryDays, totalBudget, budgetCap?}`, through the
+  bands of `checkProgramTerms`: `expiryMonths` 6–36 or `null` (never); an older console's `expiryDays`
+  counts as the nearest whole number of months and meets the same bands, so 30 days is refused. `totalBudget` a positive safe integer of points, `budgetCap` (optional) a
   safe integer of at least `totalBudget`, which it defaults to. Other fields, `shardCount` included, are rejected:
   Core sets the shard count (`PROGRAM_SHARD_COUNT` on the worker, default 1). The organization must
   be ACTIVE with no program row and no PENDING/PROCESSING/UNKNOWN provisioning command, and only one

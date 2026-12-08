@@ -1,4 +1,4 @@
-import { checkProgramTerms, expiryMsFor, flagReasonsProblem, type ProgramTermsDraft } from '@octap/contracts';
+import { checkProgramTerms, expiryMsFor, flagReasonsProblem, MONTH_MS, type ProgramTermsDraft } from '@octap/contracts';
 
 /**
  * The terms a merchant chooses for its loyalty program, proposed by the Owner in a
@@ -12,7 +12,11 @@ export interface ProgramTermsInput {
   pointValueVnd?: number;
   /** Months until earned points expire, or `null` when they never do. */
   expiryMonths?: number | null;
-  /** Older consoles: days until earned points expire, 30–1096. Used only when `expiryMonths` is absent. */
+  /**
+   * Older consoles: days until earned points expire, used only when `expiryMonths` is absent. They count
+   * as the nearest whole number of months (`legacyExpiryMonths`) and go through the same bands, so the
+   * program is set up in months.
+   */
   expiryDays?: number;
   /** Points the program may issue before a top-up. */
   totalBudget: number;
@@ -39,8 +43,18 @@ export const PROVISION_PROGRAM_FIELDS = [
   'flagReasons',
 ];
 
-const LEGACY_EXPIRY_DAYS: [number, number] = [30, 1096];
 const DAY_MS = 86_400_000;
+
+/** An older console's `expiryDays` as the nearest whole number of months: 365 days are 12 months. */
+export function legacyExpiryMonths(expiryDays: number): number {
+  return Math.round((expiryDays * DAY_MS) / MONTH_MS);
+}
+
+/** The months a payload asks for: `expiryMonths`, else its `expiryDays` counted in months. */
+function expiryMonthsOf(input: Record<string, unknown>): number | null | undefined {
+  if (input.expiryMonths !== undefined) return input.expiryMonths as number | null;
+  return typeof input.expiryDays === 'number' ? legacyExpiryMonths(input.expiryDays) : undefined;
+}
 
 export const BUDGET_CAP_MESSAGE = 'A budget cap must be a positive whole number of points';
 
@@ -55,7 +69,7 @@ function draftOf(input: Record<string, unknown>): ProgramTermsDraft {
   return {
     earnBps: input.earnBps as number,
     pointValueVnd: optional('pointValueVnd'),
-    expiryMonths: input.expiryMonths === undefined ? undefined : (input.expiryMonths as number | null),
+    expiryMonths: expiryMonthsOf(input),
     totalBudget: input.totalBudget as number,
     budgetCap: optional('budgetCap'),
     expectedMonthlySales: optional('expectedMonthlySales'),
@@ -72,12 +86,7 @@ export function programTermsProblem(input: Record<string, unknown>, requireReaso
   if (input.totalBudget === undefined) return 'totalBudget is required';
   if (input.expiryMonths === undefined) {
     const days = input.expiryDays;
-    if (
-      typeof days !== 'number' ||
-      !Number.isSafeInteger(days) ||
-      days < LEGACY_EXPIRY_DAYS[0] ||
-      days > LEGACY_EXPIRY_DAYS[1]
-    )
+    if (typeof days !== 'number' || !Number.isSafeInteger(days) || days < 1)
       return 'Choose when points expire: expiryMonths 6–36, or null for never';
   } else if (input.expiryDays !== undefined) return 'Send expiryMonths or expiryDays, not both';
   const check = checkProgramTerms(draftOf(input));
@@ -85,10 +94,9 @@ export function programTermsProblem(input: Record<string, unknown>, requireReaso
   return requireReasons ? flagReasonsProblem(check.warnings, input.flagReasons) : null;
 }
 
-/** The on-chain `expiry_ms` of set-up terms that passed `programTermsProblem`. */
+/** The on-chain `expiry_ms` of set-up terms that passed `programTermsProblem`: always whole months, or never. */
 export function expiryMsOf(terms: Pick<ProgramTermsInput, 'expiryMonths' | 'expiryDays'>): number {
-  if (terms.expiryMonths !== undefined) return expiryMsFor(terms.expiryMonths);
-  return terms.expiryDays! * DAY_MS;
+  return expiryMsFor(expiryMonthsOf(terms as Record<string, unknown>)!);
 }
 
 /** The cap a set-up request asked for, or its initial budget when it asked for none. */
