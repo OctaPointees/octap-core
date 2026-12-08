@@ -7586,6 +7586,42 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "endpointId",
+            "in": "query",
+            "required": false,
+            "description": "Only deliveries to this endpoint.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventType",
+            "in": "query",
+            "required": false,
+            "description": "Only deliveries of this event type, such as `credits.earned`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only deliveries in this state: PENDING, DELIVERED or DEAD_LETTER (any case).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many, 1–200; 50 when left out.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -22306,6 +22342,28 @@
             "responseBody",
             "responseStatus"
           ]
+        }
+      },
+      "ConsoleWebhooksController_listDeliveries_Query": {
+        "description": "`GET /v1/console/organizations/:id/webhooks/deliveries` (D-14): newest first, 50 unless `limit`\n(1–200) says otherwise, optionally one endpoint's, one event type's or one status's.",
+        "type": "object",
+        "properties": {
+          "endpointId": {
+            "description": "Only deliveries to this endpoint.",
+            "type": "string"
+          },
+          "eventType": {
+            "description": "Only deliveries of this event type, such as `credits.earned`.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Only deliveries in this state: PENDING, DELIVERED or DEAD_LETTER (any case).",
+            "type": "string"
+          },
+          "limit": {
+            "description": "How many, 1–200; 50 when left out.",
+            "type": "string"
+          }
         }
       },
       "ConsoleWebhooksController_listDeliveries_Response": {
