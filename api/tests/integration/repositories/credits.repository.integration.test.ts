@@ -238,6 +238,27 @@ describe('earn', () => {
     expect(await db.select().from(schema.operations)).toEqual([]);
   });
 
+  it('records a purchase too small for a point as a CONFIRMED 0-point earn, with no command or balance change', async () => {
+    await confirmedEarn(500);
+    const params = {
+      organizationId: orgId,
+      organizationEndUserId: memberId,
+      purchaseAmount: 999,
+      idempotencyKey: 'tiny-1',
+    };
+    const first = await repo.recordNoPointsEarn(params);
+    expect(first.transaction).toMatchObject({ transactionType: 'EARN', status: 'CONFIRMED', pointsAmount: 0 });
+    expect(first.newBalance).toBe(500);
+    // A retry reports the same row; a changed purchase under the key is a conflict.
+    expect((await repo.recordNoPointsEarn(params)).transaction.id).toBe(first.transaction.id);
+    await expect(repo.recordNoPointsEarn({ ...params, purchaseAmount: 998 })).rejects.toBeInstanceOf(
+      OperationPayloadConflictError,
+    );
+    const commands = await db.select().from(schema.operations).where(eq(schema.operations.idempotencyKey, 'tiny-1'));
+    expect(commands).toEqual([]);
+    expect(await getOwnership(db, memberId)).toMatchObject({ confirmedBalance: 500, pendingEarn: 0 });
+    expect(await eventsOfType(db, 'credits.earned')).toHaveLength(1);
+  });
   it('confirmEarnOnChain moves the hold into the confirmed balance at the chain’s amount and records a bucket', async () => {
     const { transaction } = await repo.recordEarnTransaction({
       organizationId: orgId,

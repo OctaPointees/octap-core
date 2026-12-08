@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { voucherUseDurationMs } from '@octap/contracts';
+import { purchaseUnits, voucherUseDurationMs } from '@octap/contracts';
 import { CreditsRepository, voucherClaimReference } from '#infra/db/repositories/credits.repository.js';
 // Not `import type`: NestJS DI resolves this constructor param by its runtime type (reflect-metadata),
 // which an erased type-only import would turn into a bare `Function` and break resolution.
@@ -30,6 +30,8 @@ interface EarnChainSubmitPayload {
   loyaltyTransactionId: string;
   organizationEndUserId: string;
   purchaseAmount: number;
+  /** The whole ₫ a point was worth at acceptance; absent is 1. The chain is sent the purchase in these units. */
+  pointValueVnd?: number;
   /** A campaign's own boost (OCT-340); absent on commands accepted before campaigns, which are 1x. */
   multiplierBps?: number;
   /** The campaign behind the boost (OCT-340), named on-chain on `CreditEarned`; absent at 1x. */
@@ -370,7 +372,8 @@ export class ChainSubmitProcessor {
     const levelMultiplierBps = payload.levelMultiplierBps ?? BASE_MULTIPLIER_BPS;
     const signed = await this.suiClient.signEarn(program, {
       accountId,
-      purchaseAmount: payload.purchaseAmount,
+      // Counted in whole point-values: the policy's `earn_bps` is the % back at any point value.
+      purchaseAmount: purchaseUnits(payload.purchaseAmount, payload.pointValueVnd ?? 1),
       campaignMultiplierBps,
       // Each id only with its boost: the chain refuses one on a 1x boost.
       ...(payload.campaignId && campaignMultiplierBps > BASE_MULTIPLIER_BPS ? { campaignId: payload.campaignId } : {}),

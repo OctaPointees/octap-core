@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import {
+  checkProgramTerms,
+  describeExpiryMs,
+  expiryMsFor,
+  flagReasonsProblem,
+  MONTH_MS,
+  NEVER_EXPIRES_MS,
+  pointsForPurchaseAmount,
+  programSummaryLines,
+  purchaseUnits,
+} from '../src/program-terms.js';
+
+const codes = (draft: Parameters<typeof checkProgramTerms>[0]) => {
+  const check = checkProgramTerms(draft);
+  return { blocks: check.blocks.map((b) => b.code), warnings: check.warnings.map((w) => w.code) };
+};
+
+describe('pointsForPurchaseAmount', () => {
+  it('is plain points per 10,000 ₫ when a point is worth 1 ₫', () => {
+    expect(pointsForPurchaseAmount(250_000, 300)).toBe(7500);
+    expect(pointsForPurchaseAmount(199, 100)).toBe(1);
+  });
+  it('reaches 0.1% back at 1 point = 1,000 ₫', () => {
+    // 1,000,000 ₫ at 0.1% is 1,000 ₫ back: 1 point.
+    expect(pointsForPurchaseAmount(1_000_000, 10, 1000)).toBe(1);
+    expect(pointsForPurchaseAmount(2_500_999, 10, 1000)).toBe(2);
+    expect(purchaseUnits(2_500_999, 1000)).toBe(2500);
+  });
+  it('applies the boost before the one floor', () => {
+    expect(pointsForPurchaseAmount(150, 100, 1, 25_000)).toBe(3);
+  });
+  it('gives 0 for a purchase too small for a whole point', () => {
+    expect(pointsForPurchaseAmount(99_999, 100, 1000)).toBe(0);
+  });
+});
+
+describe('checkProgramTerms', () => {
+  it('passes the recommended set-up with no flag', () => {
+    expect(
+      codes({
+        earnBps: 300,
+        pointValueVnd: 1,
+        expiryMonths: 12,
+        totalBudget: 9_000_000,
+        budgetCap: 108_000_000,
+        expectedMonthlySales: 300_000_000,
+      }),
+    ).toEqual({ blocks: [], warnings: [] });
+  });
+  it.each([0, 5001, 1.5, -1])('blocks a %s bps earn rate', (earnBps) => {
+    expect(codes({ earnBps }).blocks).toEqual(['EARN_RATE_OUT_OF_RANGE']);
+  });
+  it('warns above 10% and only notes 5–10%', () => {
+    expect(codes({ earnBps: 1001 }).warnings).toEqual(['EARN_RATE_HIGH']);
+    expect(checkProgramTerms({ earnBps: 800 })).toEqual({ blocks: [], warnings: [], higherThanUsual: true });
+    expect(codes({ earnBps: 5000 }).blocks).toEqual([]);
+  });
+  it('warns when the top membership level takes the % back above 50%', () => {
+    expect(codes({ earnBps: 600, topLevelMultiplierBps: 100_000 }).warnings).toEqual(['TOP_LEVEL_EARN_RATE_HIGH']);
+    expect(codes({ earnBps: 500, topLevelMultiplierBps: 100_000 }).warnings).toEqual([]);
+  });
+  it.each([5, 37, 12.5])('blocks %s months of expiry, allows never and 6–36', (months) => {
+    expect(codes({ expiryMonths: months }).blocks).toEqual(['POINT_EXPIRY_OUT_OF_RANGE']);
+    expect(codes({ expiryMonths: null })).toEqual({ blocks: [], warnings: [] });
+    expect(codes({ expiryMonths: 36 })).toEqual({ blocks: [], warnings: [] });
+  });
+  it('warns for 6–11 months, under the usual 12', () => {
+    expect(codes({ expiryMonths: 6 })).toEqual({ blocks: [], warnings: ['POINT_EXPIRY_SHORT'] });
+    expect(codes({ expiryMonths: 11 }).warnings).toEqual(['POINT_EXPIRY_SHORT']);
+    expect(codes({ expiryMonths: 12 }).warnings).toEqual([]);
+  });
+  it.each([0, 1_000_001, 2.5])('blocks a point worth %s ₫', (pointValueVnd) => {
+    expect(codes({ pointValueVnd }).blocks).toEqual(['POINT_VALUE_OUT_OF_RANGE']);
+  });
+  it('blocks a cap below the budget', () => {
+    expect(codes({ totalBudget: 100, budgetCap: 99 }).blocks).toEqual(['BUDGET_CAP_BELOW_BUDGET']);
+  });
+  it('flags the budget and cap against the Owner estimate, in point-values', () => {
+    // 100,000,000 ₫ a month at 1% and 1 point = 100 ₫: 10,000 points a month.
+    const base = { earnBps: 100, pointValueVnd: 100, expectedMonthlySales: 100_000_000 };
+    expect(codes({ ...base, totalBudget: 2000, budgetCap: 2000 }).warnings).toEqual(['BUDGET_UNDER_A_WEEK']);
+    expect(codes({ ...base, totalBudget: 40_000, budgetCap: 40_000 }).warnings).toEqual(['BUDGET_OVER_3_MONTHS']);
+    expect(codes({ ...base, totalBudget: 10_000, budgetCap: 250_000 }).warnings).toEqual(['BUDGET_CAP_OVER_24_MONTHS']);
+    expect(codes({ ...base, totalBudget: 10_000, budgetCap: 120_000 }).warnings).toEqual([]);
+  });
+  it('skips the budget bands without an estimate', () => {
+    expect(codes({ earnBps: 100, totalBudget: 1, budgetCap: 10 ** 12 }).warnings).toEqual([]);
+  });
+});
+
+describe('flagReasonsProblem', () => {
+  const { warnings } = checkProgramTerms({ earnBps: 2000 });
+  it('wants a reason for each warning', () => {
+    expect(flagReasonsProblem(warnings, undefined)).toMatch(/flagReasons.EARN_RATE_HIGH/);
+    expect(flagReasonsProblem(warnings, { EARN_RATE_HIGH: ' ' })).toMatch(/1–500/);
+    expect(flagReasonsProblem(warnings, { EARN_RATE_HIGH: 'Launch month promotion' })).toBeNull();
+  });
+  it('refuses a reason for a flag the numbers do not raise', () => {
+    expect(flagReasonsProblem([], { BUDGET_UNDER_A_WEEK: 'x' })).toMatch(/not a flag/);
+    expect(flagReasonsProblem([], undefined)).toBeNull();
+  });
+});
+
+describe('expiry', () => {
+  it('round-trips months and never, and reads an older program in days', () => {
+    expect(describeExpiryMs(expiryMsFor(12))).toEqual({ expiryMonths: 12, expiryDays: null });
+    expect(describeExpiryMs(expiryMsFor(null))).toEqual({ expiryMonths: null, expiryDays: null });
+    expect(describeExpiryMs(365 * 86_400_000)).toEqual({ expiryMonths: null, expiryDays: 365 });
+    expect(12 * MONTH_MS).toBe(365.25 * 86_400_000);
+    expect(NEVER_EXPIRES_MS + Date.now()).toBeLessThan(Number.MAX_SAFE_INTEGER);
+  });
+});
+
+describe('programSummaryLines', () => {
+  it('says what a member gets in money, and the budget at the Owner estimate', () => {
+    expect(
+      programSummaryLines({
+        earnBps: 300,
+        pointValueVnd: 1,
+        expiryMonths: 12,
+        totalBudget: 9_000_000,
+        budgetCap: 108_000_000,
+        expectedMonthlySales: 300_000_000,
+      }),
+    ).toEqual([
+      'A member who spends 100,000 ₫ earns 3,000 points, worth 3,000 ₫ off a later purchase (3% back; 1 point = 1 ₫).',
+      'Points expire 12 months after they are earned.',
+      "Starting budget 9,000,000 points ≈ 30 days at the Owner's estimate; cap 108,000,000 points ≈ 360 days at the Owner's estimate.",
+      "Owner's estimate: members spend 300,000,000 ₫ a month, so at most ≈ 9,000,000 ₫ a month in points if every point is used.",
+    ]);
+  });
+});

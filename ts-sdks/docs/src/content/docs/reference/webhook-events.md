@@ -263,7 +263,7 @@ Your program's terms are yours to choose: your Owner requests each change in the
 
 | Event | Sent when | Fields |
 | --- | --- | --- |
-| `program.provisioned` | Your program is live and earns can start | `changeRequestId`, `earnBps`, `expiryDays`, `initialBudget` |
+| `program.provisioned` | Your program is live and earns can start | `changeRequestId`, `earnBps`, `pointValueVnd`, `expiryMonths` (null: never, or set in days), `expiryDays` (only for a program set in days), `initialBudget` |
 | `program.provision.failed` | The program was not set up | `changeRequestId`, `outcome`, `reason` |
 | `program.earn_rate.changed` | New earns use the new rate | `changeRequestId`, `earnBps`, `previousEarnBps`, `policyVersion` |
 | `program.earn_rate.failed` | The rate was not changed | `changeRequestId`, `earnBps`, `outcome`, `reason` |

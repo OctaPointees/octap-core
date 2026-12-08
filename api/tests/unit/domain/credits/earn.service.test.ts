@@ -6,7 +6,7 @@ import type { IssuanceBudgetService } from '#domain/credits/issuance-budget.serv
 import type { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import type { LevelBoost, MembershipRepository } from '#infra/db/repositories/membership.repository.js';
 import { stub } from '../../../helpers/stub.js';
-import { PROGRAMS_REPO, buildLoyaltyTransaction, programsRepoFor } from '../../../helpers/fixtures.js';
+import { PROGRAMS_REPO, buildLoyaltyTransaction, buildProgramRow, programsRepoFor } from '../../../helpers/fixtures.js';
 
 const request = { organizationEndUserId: 'user-1', purchaseAmount: 100000, idempotencyKey: 'idem-1' };
 const budget = stub<IssuanceBudgetService>({ canCover: async () => true });
@@ -59,6 +59,7 @@ describe('EarnService', () => {
       ...request,
       organizationId: 'org-1',
       estimatedPoints: 1000,
+      pointValueVnd: 1,
       receiptReference: undefined,
       metadata: undefined,
       campaignId: undefined,
@@ -103,12 +104,51 @@ describe('EarnService', () => {
     await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 422 });
     expect(recordEarnTransaction).not.toHaveBeenCalled();
   });
-  it('rejects a purchase too small to earn a point, before reserving anything', async () => {
-    const { service, recordEarnTransaction } = setup();
-    await expect(service.executeEarn('org-1', { ...request, purchaseAmount: 99 })).rejects.toMatchObject({
-      status: 400,
+  it('records a purchase too small to earn a point as a 0-point earn, never sent to the chain', async () => {
+    const { repo, recordEarnTransaction } = setup();
+    const recordNoPointsEarn = vi.fn(async (params: { purchaseAmount: number; idempotencyKey: string }) => ({
+      transaction: buildLoyaltyTransaction({
+        id: 'tx-0',
+        organizationEndUserId: 'user-1',
+        purchaseAmount: params.purchaseAmount,
+        pointsAmount: 0,
+        status: 'CONFIRMED',
+        idempotencyKey: params.idempotencyKey,
+      }),
+      newBalance: 150,
+    }));
+    repo.recordNoPointsEarn = recordNoPointsEarn;
+    const service = new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS, NO_LEVEL);
+    expect(await service.executeEarn('org-1', { ...request, purchaseAmount: 99 })).toMatchObject({
+      transactionId: 'tx-0',
+      status: 'CONFIRMED',
+      pointsEarned: 0,
+      estimatedPoints: null,
+      newBalance: 150,
+    });
+    expect(recordNoPointsEarn).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: 'org-1', purchaseAmount: 99, multiplierBps: 10_000 }),
+    );
+    expect(recordEarnTransaction).not.toHaveBeenCalled();
+  });
+  it('replays a 0-point earn without accepting a chain command', async () => {
+    const zero = buildLoyaltyTransaction({ purchaseAmount: 99, pointsAmount: 0, idempotencyKey: 'idem-1' });
+    const { repo, recordEarnTransaction } = setup(zero);
+    repo.recordNoPointsEarn = vi.fn(async () => ({ transaction: zero, newBalance: 7 }));
+    const service = new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS, NO_LEVEL);
+    expect(await service.executeEarn('org-1', { ...request, purchaseAmount: 99 })).toMatchObject({
+      pointsEarned: 0,
+      newBalance: 7,
     });
     expect(recordEarnTransaction).not.toHaveBeenCalled();
+  });
+  it('counts the purchase in whole point-values and fixes the point value at acceptance', async () => {
+    const { repo, recordEarnTransaction } = setup();
+    const programs = programsRepoFor({ 'org-1': buildProgramRow('org-1', { earnBps: 10, pointValueVnd: 1000 }) });
+    const service = new EarnService(repo, programs, budget, NO_CAMPAIGNS, NO_LEVEL);
+    // 0.1% back at 1 point = 1,000 ₫: 2,500,999 ₫ is 2,500 whole point-values, so 2 points (2,000 ₫ off).
+    expect((await service.executeEarn('org-1', { ...request, purchaseAmount: 2_500_999 })).estimatedPoints).toBe(2);
+    expect(recordEarnTransaction).toHaveBeenCalledWith(expect.objectContaining({ pointValueVnd: 1000 }));
   });
   it.each([0, -5, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
     'rejects an invalid purchase %s',

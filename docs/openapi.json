@@ -17451,7 +17451,7 @@
             "type": "string"
           },
           "payload": {
-            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget, budgetCap? }` sets up the\n  organization's loyalty program. `earnBps` 0–10000 (points per 10,000 units of purchase),\n  `expiryDays` 1–3650 (how long earned points last; never changes afterwards), `totalBudget` a\n  positive whole number of points it may issue, `budgetCap` the most it may ever be funded with,\n  top-ups included: at least `totalBudget`, which it defaults to.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate. Needs no review\n  once `confirmation` holds the organization's slug: it is created `APPROVED` and queued at once.\n  One runs at a time: while the last is still being applied, or ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. No chain call. A decrease needs no review once\n  `confirmation` holds the organization's slug, and applies at once; an increase waits for a\n  System Admin, since the cap is what lets top-ups skip review.",
+            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` (30–1096) is still accepted in place of\n  `expiryMonths` from older consoles.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. No chain call. A decrease needs no review once\n  `confirmation` holds the organization's slug, and applies at once; an increase waits for a\n  System Admin, since the cap is what lets top-ups skip review.",
             "allOf": [
               {
                 "type": "object",
@@ -17468,7 +17468,18 @@
                   "earnBps": {
                     "type": "number"
                   },
+                  "pointValueVnd": {
+                    "type": "number"
+                  },
+                  "expiryMonths": {
+                    "description": "`null`: points never expire.",
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
                   "expiryDays": {
+                    "description": "Older consoles only; see `expiryMonths`.",
                     "type": "number"
                   },
                   "totalBudget": {
@@ -17476,6 +17487,13 @@
                   },
                   "budgetCap": {
                     "type": "number"
+                  },
+                  "expectedMonthlySales": {
+                    "type": "number"
+                  },
+                  "flagReasons": {
+                    "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
+                    "$ref": "#/components/schemas/ProgramFlagReasons"
                   }
                 }
               },
@@ -18334,10 +18352,38 @@
             "type": "string"
           },
           "earnBps": {
+            "description": "% back in basis points of the purchase value, as the on-chain policy holds it.",
             "type": "number"
           },
           "expiryMs": {
             "type": "number"
+          },
+          "pointValueVnd": {
+            "description": "Whole ₫ off one point is worth now. Core-only: the chain counts purchases in whole point-values,\nso a store computes a discount as points × `pointValueVnd`.",
+            "type": "number"
+          },
+          "pendingPointValue": {
+            "description": "A point-value decrease the Owner scheduled; null when none is.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "vnd": {
+                    "type": "number"
+                  },
+                  "effectiveAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "effectiveAt",
+                  "vnd"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provisionedAt": {
             "type": "string"
@@ -18364,6 +18410,8 @@
         "required": [
           "earnBps",
           "expiryMs",
+          "pendingPointValue",
+          "pointValueVnd",
           "policy",
           "policyStatus",
           "programControlId",
@@ -22835,10 +22883,38 @@
             "type": "string"
           },
           "earnBps": {
+            "description": "% back in basis points of the purchase value, as the on-chain policy holds it.",
             "type": "number"
           },
           "expiryMs": {
             "type": "number"
+          },
+          "pointValueVnd": {
+            "description": "Whole ₫ off one point is worth now. Core-only: the chain counts purchases in whole point-values,\nso a store computes a discount as points × `pointValueVnd`.",
+            "type": "number"
+          },
+          "pendingPointValue": {
+            "description": "A point-value decrease the Owner scheduled; null when none is.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "vnd": {
+                    "type": "number"
+                  },
+                  "effectiveAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "effectiveAt",
+                  "vnd"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provisionedAt": {
             "type": "string"
@@ -22865,6 +22941,8 @@
         "required": [
           "earnBps",
           "expiryMs",
+          "pendingPointValue",
+          "pointValueVnd",
           "policy",
           "policyStatus",
           "programControlId",
@@ -25062,7 +25140,7 @@
             "type": "string"
           },
           "payload": {
-            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget, budgetCap? }` sets up the\n  organization's loyalty program. `earnBps` 0–10000 (points per 10,000 units of purchase),\n  `expiryDays` 1–3650 (how long earned points last; never changes afterwards), `totalBudget` a\n  positive whole number of points it may issue, `budgetCap` the most it may ever be funded with,\n  top-ups included: at least `totalBudget`, which it defaults to.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate. Needs no review\n  once `confirmation` holds the organization's slug: it is created `APPROVED` and queued at once.\n  One runs at a time: while the last is still being applied, or ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. No chain call. A decrease needs no review once\n  `confirmation` holds the organization's slug, and applies at once; an increase waits for a\n  System Admin, since the cap is what lets top-ups skip review.",
+            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` (30–1096) is still accepted in place of\n  `expiryMonths` from older consoles.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never\n  below what the program is already funded with. No chain call. A decrease needs no review once\n  `confirmation` holds the organization's slug, and applies at once; an increase waits for a\n  System Admin, since the cap is what lets top-ups skip review.",
             "allOf": [
               {
                 "type": "object",
@@ -25079,7 +25157,18 @@
                   "earnBps": {
                     "type": "number"
                   },
+                  "pointValueVnd": {
+                    "type": "number"
+                  },
+                  "expiryMonths": {
+                    "description": "`null`: points never expire.",
+                    "type": [
+                      "null",
+                      "number"
+                    ]
+                  },
                   "expiryDays": {
+                    "description": "Older consoles only; see `expiryMonths`.",
                     "type": "number"
                   },
                   "totalBudget": {
@@ -25087,6 +25176,13 @@
                   },
                   "budgetCap": {
                     "type": "number"
+                  },
+                  "expectedMonthlySales": {
+                    "type": "number"
+                  },
+                  "flagReasons": {
+                    "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
+                    "$ref": "#/components/schemas/ProgramFlagReasons"
                   }
                 }
               },
@@ -25334,10 +25430,38 @@
             "type": "string"
           },
           "earnBps": {
+            "description": "% back in basis points of the purchase value, as the on-chain policy holds it.",
             "type": "number"
           },
           "expiryMs": {
             "type": "number"
+          },
+          "pointValueVnd": {
+            "description": "Whole ₫ off one point is worth now. Core-only: the chain counts purchases in whole point-values,\nso a store computes a discount as points × `pointValueVnd`.",
+            "type": "number"
+          },
+          "pendingPointValue": {
+            "description": "A point-value decrease the Owner scheduled; null when none is.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "vnd": {
+                    "type": "number"
+                  },
+                  "effectiveAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "effectiveAt",
+                  "vnd"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "provisionedAt": {
             "type": "string"
@@ -25364,6 +25488,8 @@
         "required": [
           "earnBps",
           "expiryMs",
+          "pendingPointValue",
+          "pointValueVnd",
           "policy",
           "policyStatus",
           "programControlId",
@@ -32908,12 +33034,49 @@
             "type": "string"
           },
           "earnBps": {
-            "description": "Points per 10,000 units of purchase.",
+            "description": "% back in basis points of the purchase value (300 = 3%). A purchase earns\n`floor(floor(purchase / pointValueVnd) × earnBps / 10,000)` points (see `pointsForPurchaseAmount`).",
             "type": "number"
           },
-          "expiryDays": {
-            "description": "How long earned points last. Set once, at provisioning; never changes.",
+          "pointValueVnd": {
+            "description": "Whole ₫ off one point is worth when a member uses it. The value in force now.",
             "type": "number"
+          },
+          "pendingPointValue": {
+            "description": "A point-value decrease the Owner scheduled, with when it takes effect; null when none is.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "vnd": {
+                    "type": "number"
+                  },
+                  "effectiveAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "effectiveAt",
+                  "vnd"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expiryMonths": {
+            "description": "How many months after they are earned points expire; null when they never do (or for days, below).",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "expiryDays": {
+            "description": "Only for a program set up in days before months existed; otherwise null. Both null: points never expire.",
+            "type": [
+              "null",
+              "number"
+            ]
           },
           "initialBudget": {
             "description": "The issuance budget set at provisioning, before any top-up (see the budget read for the live figure).",
@@ -32924,7 +33087,7 @@
             "type": "number"
           },
           "policyVersion": {
-            "description": "1 at provisioning; each applied earn-rate change adds one.",
+            "description": "1 at provisioning; each applied earn-rate or expiry change adds one.",
             "type": "number"
           }
         },
@@ -32932,7 +33095,10 @@
           "budgetCap",
           "earnBps",
           "expiryDays",
+          "expiryMonths",
           "initialBudget",
+          "pendingPointValue",
+          "pointValueVnd",
           "policyVersion",
           "status"
         ]
@@ -33017,6 +33183,30 @@
             "$ref": "#/components/schemas/PlatformOrganizationRef"
           }
         ]
+      },
+      "ProgramFlagReasons": {
+        "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
+        "type": "object",
+        "properties": {
+          "EARN_RATE_HIGH": {
+            "type": "string"
+          },
+          "TOP_LEVEL_EARN_RATE_HIGH": {
+            "type": "string"
+          },
+          "POINT_EXPIRY_SHORT": {
+            "type": "string"
+          },
+          "BUDGET_UNDER_A_WEEK": {
+            "type": "string"
+          },
+          "BUDGET_OVER_3_MONTHS": {
+            "type": "string"
+          },
+          "BUDGET_CAP_OVER_24_MONTHS": {
+            "type": "string"
+          }
+        }
       },
       "ReceiptChain": {
         "description": "Where to check the receipt on the chain yourself.",

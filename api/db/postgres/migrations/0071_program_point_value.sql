@@ -1,0 +1,2 @@
+ALTER TABLE "programs" ADD COLUMN "point_value_vnd" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "programs" ADD CONSTRAINT "programs_point_value_vnd_positive" CHECK ("programs"."point_value_vnd" >= 1);

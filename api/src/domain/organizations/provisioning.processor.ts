@@ -4,7 +4,13 @@ import type { OperationsRepository } from '#infra/db/repositories/operations.rep
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { SuiClientService } from '#infra/clients/sui/sui.client.js';
 import { ProgramsService } from '../programs/programs.service.js';
-import { budgetCapOf, programShardCount, programTermsProblem, type ProgramTermsInput } from './program-terms.js';
+import {
+  budgetCapOf,
+  expiryMsOf,
+  programShardCount,
+  programTermsProblem,
+  type ProgramTermsInput,
+} from './program-terms.js';
 type Operation = Awaited<ReturnType<OperationsRepository['claimNextPending']>>[number];
 /**
  * Worker-only: sets up the program an approved `PROVISION_PROGRAM` request describes, telling the
@@ -26,15 +32,17 @@ export class OrganizationProvisioningProcessor {
       if (!(await this.organizations.active(operation.tenantId))) throw new Error('Inactive organization');
       if (await this.programRepo.findByOrganization(operation.tenantId)) throw new Error('Program already reserved');
       const terms = operation.payload as Record<string, unknown>;
-      const problem = programTermsProblem(terms);
+      // The bands only: the Owner's reasons stayed on the request the System Admin approved.
+      const problem = programTermsProblem(terms, false);
       if (problem) throw new Error(problem);
-      const { earnBps, expiryDays, totalBudget, budgetCap } = terms as unknown as ProgramTermsInput;
+      const { earnBps, pointValueVnd, totalBudget, budgetCap } = terms as unknown as ProgramTermsInput;
       const issuerRecipient = await this.sui.issuerAddress();
       attempted = true;
       await this.programs.provisionForOrganization({
         organizationId: operation.tenantId,
         earnBps,
-        expiryMs: expiryDays * 86400000,
+        pointValueVnd: pointValueVnd ?? 1,
+        expiryMs: expiryMsOf(terms as unknown as ProgramTermsInput),
         totalBudget,
         budgetCap: budgetCapOf({ totalBudget, budgetCap }),
         shardCount: programShardCount(),

@@ -1,12 +1,19 @@
+import { checkProgramTerms, expiryMsFor, flagReasonsProblem, type ProgramTermsDraft } from '@octap/contracts';
+
 /**
  * The terms a merchant chooses for its loyalty program, proposed by the Owner in a
  * `PROVISION_PROGRAM` change request and executed by the worker once a System Admin approves it.
+ * The bands are `@octap/contracts`' `checkProgramTerms`, shared with the console and the admin review.
  */
 export interface ProgramTermsInput {
-  /** Points per 10,000 units of purchase. */
+  /** % back in basis points of the purchase value. */
   earnBps: number;
-  /** How long earned points last. Never changes after provisioning. */
-  expiryDays: number;
+  /** Whole ₫ one point is worth; 1 when left out. */
+  pointValueVnd?: number;
+  /** Months until earned points expire, or `null` when they never do. */
+  expiryMonths?: number | null;
+  /** Older consoles: days until earned points expire, 30–1096. Used only when `expiryMonths` is absent. */
+  expiryDays?: number;
   /** Points the program may issue before a top-up. */
   totalBudget: number;
   /**
@@ -14,13 +21,26 @@ export interface ProgramTermsInput {
    * defaults to. Top-ups up to it apply without review.
    */
   budgetCap?: number;
+  /** The Owner's estimate of members' sales a month, in ₫: kept on the request, never on the program. */
+  expectedMonthlySales?: number;
+  /** The Owner's reason for each warning the terms raise, keyed by its code. */
+  flagReasons?: Record<string, string>;
 }
 
-const BOUNDS: Record<Exclude<keyof ProgramTermsInput, 'budgetCap'>, [number, number, string]> = {
-  earnBps: [0, 10000, 'An earn rate must be a whole number of basis points from 0 to 10000'],
-  expiryDays: [1, 3650, 'Point expiry must be a whole number of days from 1 to 3650'],
-  totalBudget: [1, Number.MAX_SAFE_INTEGER, 'A budget must be a positive whole number of points'],
-};
+/** The fields a `PROVISION_PROGRAM` payload may carry. */
+export const PROVISION_PROGRAM_FIELDS = [
+  'earnBps',
+  'pointValueVnd',
+  'expiryMonths',
+  'expiryDays',
+  'totalBudget',
+  'budgetCap',
+  'expectedMonthlySales',
+  'flagReasons',
+];
+
+const LEGACY_EXPIRY_DAYS: [number, number] = [30, 1096];
+const DAY_MS = 86_400_000;
 
 export const BUDGET_CAP_MESSAGE = 'A budget cap must be a positive whole number of points';
 
@@ -29,22 +49,61 @@ export function isBudgetCap(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
 }
 
-/** The first problem with `input` as program terms, or null when every term is in range. */
-export function programTermsProblem(input: Record<string, unknown>): string | null {
-  for (const [key, [min, max, message]] of Object.entries(BOUNDS)) {
-    const value = input[key];
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) return message;
-  }
-  if (input.budgetCap !== undefined) {
-    if (!isBudgetCap(input.budgetCap)) return BUDGET_CAP_MESSAGE;
-    if (input.budgetCap < (input.totalBudget as number)) return 'A budget cap cannot be below the initial budget';
-  }
-  return null;
+/** The draft the shared bands read, from a request payload whose types are not checked yet. */
+function draftOf(input: Record<string, unknown>): ProgramTermsDraft {
+  const optional = (key: string) => (input[key] === undefined ? undefined : (input[key] as number));
+  return {
+    earnBps: input.earnBps as number,
+    pointValueVnd: optional('pointValueVnd'),
+    expiryMonths: input.expiryMonths === undefined ? undefined : (input.expiryMonths as number | null),
+    totalBudget: input.totalBudget as number,
+    budgetCap: optional('budgetCap'),
+    expectedMonthlySales: optional('expectedMonthlySales'),
+  };
+}
+
+/**
+ * The first problem with `input` as set-up terms, or null when they can be proposed: every number
+ * inside the bands, and a reason for every warning. `requireReasons` is off for a request already
+ * approved: the worker re-checks only the bands.
+ */
+export function programTermsProblem(input: Record<string, unknown>, requireReasons = true): string | null {
+  if (input.earnBps === undefined) return 'earnBps is required';
+  if (input.totalBudget === undefined) return 'totalBudget is required';
+  if (input.expiryMonths === undefined) {
+    const days = input.expiryDays;
+    if (
+      typeof days !== 'number' ||
+      !Number.isSafeInteger(days) ||
+      days < LEGACY_EXPIRY_DAYS[0] ||
+      days > LEGACY_EXPIRY_DAYS[1]
+    )
+      return 'Choose when points expire: expiryMonths 6–36, or null for never';
+  } else if (input.expiryDays !== undefined) return 'Send expiryMonths or expiryDays, not both';
+  const check = checkProgramTerms(draftOf(input));
+  if (check.blocks.length) return check.blocks[0].message;
+  return requireReasons ? flagReasonsProblem(check.warnings, input.flagReasons) : null;
+}
+
+/** The on-chain `expiry_ms` of set-up terms that passed `programTermsProblem`. */
+export function expiryMsOf(terms: Pick<ProgramTermsInput, 'expiryMonths' | 'expiryDays'>): number {
+  if (terms.expiryMonths !== undefined) return expiryMsFor(terms.expiryMonths);
+  return terms.expiryDays! * DAY_MS;
 }
 
 /** The cap a set-up request asked for, or its initial budget when it asked for none. */
 export function budgetCapOf(terms: Pick<ProgramTermsInput, 'totalBudget' | 'budgetCap'>): number {
   return terms.budgetCap ?? terms.totalBudget;
+}
+
+/**
+ * The first problem with an `UPDATE_EARN_RATE` payload: the same band as at set-up, and a reason for
+ * any warning, the top membership level's boost included.
+ */
+export function earnRateChangeProblem(input: Record<string, unknown>, topLevelMultiplierBps?: number): string | null {
+  const check = checkProgramTerms({ earnBps: input.earnBps as number, topLevelMultiplierBps });
+  if (check.blocks.length) return check.blocks[0].message;
+  return flagReasonsProblem(check.warnings, input.flagReasons);
 }
 
 /**

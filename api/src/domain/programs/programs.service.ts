@@ -42,6 +42,8 @@ export class ProgramsService {
   async provisionForOrganization(params: {
     organizationId: string;
     earnBps: number;
+    /** Core-only: the chain counts purchases in whole point-values and never sees it. */
+    pointValueVnd: number;
     expiryMs: number;
     issuerRecipient: string;
     shardCount: number;
@@ -55,6 +57,7 @@ export class ProgramsService {
         organizationId: params.organizationId,
         policyVersion: 1,
         earnBps: params.earnBps,
+        pointValueVnd: params.pointValueVnd,
         expiryMs: params.expiryMs,
         shardCount: params.shardCount,
         totalBudget: params.totalBudget,

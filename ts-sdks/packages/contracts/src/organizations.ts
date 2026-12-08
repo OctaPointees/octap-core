@@ -5,10 +5,19 @@ import type { OrganizationApplicationInput } from './console.js';
  */
 export interface ProgramTerms {
   status: string;
-  /** Points per 10,000 units of purchase. */
+  /**
+   * % back in basis points of the purchase value (300 = 3%). A purchase earns
+   * `floor(floor(purchase / pointValueVnd) × earnBps / 10,000)` points (see `pointsForPurchaseAmount`).
+   */
   earnBps: number;
-  /** How long earned points last. Set once, at provisioning; never changes. */
-  expiryDays: number;
+  /** Whole ₫ off one point is worth when a member uses it. The value in force now. */
+  pointValueVnd: number;
+  /** A point-value decrease the Owner scheduled, with when it takes effect; null when none is. */
+  pendingPointValue: { vnd: number; effectiveAt: string } | null;
+  /** How many months after they are earned points expire; null when they never do (or for days, below). */
+  expiryMonths: number | null;
+  /** Only for a program set up in days before months existed; otherwise null. Both null: points never expire. */
+  expiryDays: number | null;
   /** The issuance budget set at provisioning, before any top-up (see the budget read for the live figure). */
   initialBudget: number;
   /**
@@ -16,7 +25,7 @@ export interface ProgramTerms {
    * review; raising or lowering it is a `PROGRAM_CAP_CHANGE` request a System Admin decides.
    */
   budgetCap: number;
-  /** 1 at provisioning; each applied earn-rate change adds one. */
+  /** 1 at provisioning; each applied earn-rate or expiry change adds one. */
   policyVersion: number;
 }
 export interface OrganizationProvisioningStatus {

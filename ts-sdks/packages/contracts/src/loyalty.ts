@@ -315,8 +315,16 @@ export interface ProgramEvidence {
   programId: string;
   status: string;
   programControlId: string;
+  /** % back in basis points of the purchase value, as the on-chain policy holds it. */
   earnBps: number;
   expiryMs: number;
+  /**
+   * Whole ₫ off one point is worth now. Core-only: the chain counts purchases in whole point-values,
+   * so a store computes a discount as points × `pointValueVnd`.
+   */
+  pointValueVnd: number;
+  /** A point-value decrease the Owner scheduled; null when none is. */
+  pendingPointValue: { vnd: number; effectiveAt: string } | null;
   provisionedAt: string;
   policyStatus: 'MATCH' | 'MISMATCH' | 'UNAVAILABLE';
   policy: ProgramPolicyEvidence | null;

@@ -8,6 +8,7 @@ import { stub } from '../../../helpers/stub.js';
 const PROVISION_PARAMS = {
   organizationId: 'org-1',
   earnBps: 100,
+  pointValueVnd: 1000,
   expiryMs: 2_592_000_000,
   issuerRecipient: '0xissuer',
   shardCount: 2,
@@ -52,12 +53,13 @@ describe('ProgramsService.provisionForOrganization', () => {
       organizationId: 'org-1',
       policyVersion: 1,
       earnBps: 100,
+      pointValueVnd: 1000,
       expiryMs: 2_592_000_000,
       shardCount: 2,
       totalBudget: 1_000_000,
       budgetCap: 2_000_000,
     });
-    // The cap is Core's alone: the chain only ever sees the budget itself.
+    // The cap and the point value are Core's alone: the chain only ever sees the budget and the rate.
     expect(provisionProgram).toHaveBeenCalledWith({
       earnBps: 100,
       expiryMs: 2_592_000_000,

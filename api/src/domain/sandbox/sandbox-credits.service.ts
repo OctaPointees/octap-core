@@ -76,6 +76,7 @@ export class SandboxCreditsService {
           request.purchaseAmount,
           program.earnBps,
           combinedMultiplierBps(boost.multiplierBps, level?.multiplierBps ?? BASE_MULTIPLIER_BPS),
+          program.pointValueVnd,
         )
       : replayed!.pointsAmount;
     const { transaction, balance } = await this.sandbox

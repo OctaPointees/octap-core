@@ -7,7 +7,7 @@ Sui là nguồn chuẩn về điểm đã xác nhận, và giao dịch trên cha
 
 ## Earn điểm
 
-1. **Bạn gửi số tiền mua.** OctaP tính `floor(purchaseAmount × earnBps ÷ 10000)`, trong đó `earnBps` là tỷ lệ của chương trình tính theo basis point. Lệnh earn có [campaign](/vi/guides/earn-and-reverse-points/#nhân-điểm-bằng-campaign) được nhân thêm `multiplierBps ÷ 10000`, làm tròn một lần trên cả tích.
+1. **Bạn gửi số tiền mua.** OctaP quy số tiền ra số nguyên lần giá trị điểm, rồi tính `floor(floor(purchaseAmount ÷ pointValueVnd) × earnBps ÷ 10000)`, trong đó `earnBps` là % hoàn của chương trình tính theo basis point (300 = 3%) và `pointValueVnd` là giá trị 1 điểm tính bằng ₫. Khi 1 điểm = 1 ₫, công thức chỉ là `floor(purchaseAmount × earnBps ÷ 10000)`. Chain nhận `purchase_amount = floor(số tiền mua ÷ giá trị điểm)` và tự áp tỷ lệ. Lần mua quá nhỏ để được 1 điểm nguyên được ghi là một lượt earn `CONFIRMED` 0 điểm và không gửi lên chain. Lệnh earn có [campaign](/vi/guides/earn-and-reverse-points/#nhân-điểm-bằng-campaign) được nhân thêm `multiplierBps ÷ 10000`, làm tròn một lần trên cả tích.
 2. **Số ước tính được giữ lại.** Giao dịch ở trạng thái `PENDING` và số ước tính nằm trong `pendingEarn`. Khách hàng chưa tiêu được.
 3. **Chain trả lời.** Khi xác nhận, số thực tế được chuyển vào `confirmedBalance`. Khi thất bại, phần giữ được giải phóng và không có gì được cộng.
 

@@ -172,6 +172,7 @@ export function buildProgramRow(
     issuerCapId: `0xissuercap-${organizationId}`,
     policyVersion: 1,
     earnBps: 100,
+    pointValueVnd: 1,
     expiryMs: 30 * 24 * 60 * 60 * 1000,
     shardCount: 1,
     totalBudget: 1_000_000,
@@ -193,6 +194,7 @@ export function programConfigFor(organizationId: string) {
     operationShardIds: [`0xop0-${organizationId}`],
     budgetShardIds: [`0xbudget0-${organizationId}`],
     earnBps: 100,
+    pointValueVnd: 1,
   };
 }
 

@@ -227,8 +227,10 @@ getProgram(options?): Promise<ProgramEvidence>
 | --- | --- | --- |
 | `programId` | `string` | |
 | `status` | `string` | |
-| `earnBps` | `number` | The earn rate OctaP applies, in basis points |
+| `earnBps` | `number` | The % back OctaP applies, in basis points of the purchase value |
 | `expiryMs` | `number` | How long earned points last |
+| `pointValueVnd` | `number` | Whole ₫ off one point is worth now: a discount is points × `pointValueVnd` |
+| `pendingPointValue` | `{ vnd, effectiveAt } \| null` | A scheduled point-value decrease, or `null` |
 | `policyStatus` | `'MATCH' \| 'MISMATCH' \| 'UNAVAILABLE'` | `MATCH` when the chain's rules are the ones OctaP applies. `UNAVAILABLE` when the chain could not be read. |
 | `policy` | `ProgramPolicyEvidence \| null` | The on-chain policy: `version`, `earnBps`, `expiryMs`, `publishedDigest`, `publishedAt`. `null` when `UNAVAILABLE`. |
 

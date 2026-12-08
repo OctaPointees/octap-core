@@ -32,7 +32,7 @@ await client.earnPoints({
 });
 ```
 
-Points become `floor(purchaseAmount × earnBps × multiplierBps ÷ 10⁸)`: 100,000 at 100 basis points and 2x (`multiplierBps` 20000) earns 2,000. The multiplier is at most 10x, enforced on-chain, the campaign's id is recorded on-chain with the earn, and boosted points still come out of your [issuance budget](/concepts/issuance-budget/).
+Points become `floor(floor(purchaseAmount ÷ pointValueVnd) × earnBps × multiplierBps ÷ 10⁸)`: 100,000 at 100 basis points, 1 point = 1 ₫ and 2x (`multiplierBps` 20000) earns 2,000. The multiplier is at most 10x, enforced on-chain, the campaign's id is recorded on-chain with the earn, and boosted points still come out of your [issuance budget](/concepts/issuance-budget/).
 
 OctaP never picks a campaign for you, and one earn takes at most one. If the campaign isn't `ACTIVE`, is outside its dates, or has no multiplier, the earn is refused with a 422 instead of earning at the base rate, so a misconfigured till shows up at once. `campaignId` is part of the request when a key is reused: retrying with another campaign is a 409.
 
@@ -57,7 +57,7 @@ A member's first earn also opens their on-chain account, so it can take longer t
 
 | Status | Meaning |
 | --- | --- |
-| 400 | Invalid amount, or too small to earn one point |
+| 400 | Invalid amount. A purchase too small to earn one point is not an error: it returns `CONFIRMED` with `pointsEarned: 0` |
 | 403 | The organization or member isn't active, or the key lacks `write` |
 | 404 | The member isn't in your organization |
 | 409 | The key was already used for a different request |

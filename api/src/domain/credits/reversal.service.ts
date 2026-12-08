@@ -51,6 +51,8 @@ export class ReversalService {
     if (original.transactionType !== 'EARN' && original.transactionType !== 'REDEEM') {
       throw new BadRequestException(`Transactions of type ${original.transactionType} cannot be reversed`);
     }
+    if (original.transactionType === 'EARN' && original.pointsAmount === 0)
+      throw new BadRequestException('This purchase earned no points, so there is nothing to reverse');
     if (original.status !== 'CONFIRMED') {
       throw new BadRequestException(
         original.status === 'REVERSED'

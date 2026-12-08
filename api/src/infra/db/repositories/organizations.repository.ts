@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, lt, or } from 'drizzle-orm';
-import type { ProgramChangeFailureOutcome, ProgramTerms } from '@octap/contracts';
+import { describeExpiryMs, type ProgramChangeFailureOutcome, type ProgramTerms } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { programs } from '../schema/programs.schema.js';
@@ -23,12 +23,12 @@ type Operation = typeof operations.$inferSelect;
 /** How an organization worker command ended: applied (SUBMITTED), refused before the chain, or unknown. */
 export type AdminCommandOutcome = 'SUBMITTED' | ProgramChangeFailureOutcome;
 
-const DAY_MS = 86_400_000;
 /** A program row's terms as the console and the platform read them; null without a program. */
 export function programTermsOf(
   program: {
     status: string;
     earnBps: number;
+    pointValueVnd: number;
     expiryMs: number;
     totalBudget: number;
     budgetCap: number;
@@ -39,7 +39,9 @@ export function programTermsOf(
   return {
     status: program.status,
     earnBps: program.earnBps,
-    expiryDays: program.expiryMs / DAY_MS,
+    pointValueVnd: program.pointValueVnd,
+    pendingPointValue: null,
+    ...describeExpiryMs(program.expiryMs),
     initialBudget: program.totalBudget,
     budgetCap: program.budgetCap,
     policyVersion: program.policyVersion,
@@ -48,6 +50,7 @@ export function programTermsOf(
 /** Selected beside an organization through a left join on `programs`, so each may be null. */
 const programFields = {
   programEarnBps: programs.earnBps,
+  programPointValueVnd: programs.pointValueVnd,
   programExpiryMs: programs.expiryMs,
   programTotalBudget: programs.totalBudget,
   programBudgetCap: programs.budgetCap,
@@ -56,13 +59,22 @@ const programFields = {
 interface ProgramColumns {
   programStatus: string | null;
   programEarnBps: number | null;
+  programPointValueVnd: number | null;
   programExpiryMs: number | null;
   programTotalBudget: number | null;
   programBudgetCap: number | null;
   programPolicyVersion: number | null;
 }
 function withProgram<T extends ProgramColumns>(row: T) {
-  const { programEarnBps, programExpiryMs, programTotalBudget, programBudgetCap, programPolicyVersion, ...rest } = row;
+  const {
+    programEarnBps,
+    programPointValueVnd,
+    programExpiryMs,
+    programTotalBudget,
+    programBudgetCap,
+    programPolicyVersion,
+    ...rest
+  } = row;
   return {
     ...rest,
     program:
@@ -71,6 +83,7 @@ function withProgram<T extends ProgramColumns>(row: T) {
         : programTermsOf({
             status: row.programStatus,
             earnBps: programEarnBps!,
+            pointValueVnd: programPointValueVnd!,
             expiryMs: programExpiryMs!,
             totalBudget: programTotalBudget!,
             budgetCap: programBudgetCap!,
@@ -244,7 +257,10 @@ export class OrganizationsRepository {
               payload: {
                 changeRequestId,
                 earnBps: number('earnBps'),
-                expiryDays: number('expiryDays'),
+                pointValueVnd: payload.pointValueVnd === undefined ? 1 : number('pointValueVnd'),
+                // Months (or null: never) from a current console; days only from an older one.
+                expiryMonths: payload.expiryMonths === undefined ? null : (payload.expiryMonths as number | null),
+                expiryDays: payload.expiryDays === undefined ? null : number('expiryDays'),
                 initialBudget: number('totalBudget'),
               },
             },
