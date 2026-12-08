@@ -196,6 +196,7 @@ describe('LedgerEvidenceService: vouchers', () => {
     grant: null,
     use: null,
     refund: null,
+    reason: null,
     ...row,
   });
 
