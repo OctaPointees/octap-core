@@ -4,6 +4,7 @@ import { RewardsRuleError, type RewardsRepository } from '#infra/db/repositories
 import type { PosRedemptionService } from '#domain/credits/pos-redemption.service.js';
 import { OperationPayloadConflictError } from '#infra/db/repositories/operations.repository.js';
 import type { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
+import type { VoucherCopiesRepository } from '#infra/db/repositories/voucher-copies.repository.js';
 import { stub } from '../../../helpers/stub.js';
 import { PROGRAMS_REPO, buildVoucher, programsRepoFor } from '../../../helpers/fixtures.js';
 
@@ -41,6 +42,7 @@ function service(rewardsRepo: { [K in keyof RewardsRepository]?: unknown }, cred
     creditsRepo,
     stub<PosRedemptionService>({}),
     PROGRAMS_REPO,
+    stub<VoucherCopiesRepository>({ counts: async () => new Map() }),
   );
 }
 
@@ -270,6 +272,7 @@ describe('RewardsService claims and redemption', () => {
         }),
         stub<PosRedemptionService>({ sponsorReservation }),
         programs,
+        stub<VoucherCopiesRepository>({ counts: async () => new Map() }),
       );
       const run = (idempotencyKey: string | null = 'claim-key') =>
         rewards.claimVoucher('org-1', 'v-1', {

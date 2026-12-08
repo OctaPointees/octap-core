@@ -7,6 +7,7 @@ import type {
   PrepareVoucherUsesRequest,
   FinalizeVoucherUseRequest,
   CreateVoucherBatchRequest,
+  VoucherCopyQuery,
 } from '@octap/contracts';
 
 export type CreateVoucherBodyDto = CreateVoucherRequest;
@@ -23,3 +24,6 @@ export type PrepareVoucherUseBodyDto = PrepareVoucherUseRequest | PrepareVoucher
 export type FinalizeVoucherUseBodyDto = FinalizeVoucherUseRequest;
 
 export type CreateVoucherBatchBodyDto = CreateVoucherBatchRequest;
+
+/** The query string as it arrives; `RewardsService.listVoucherCopies` checks it. */
+export type VoucherCopyQueryDto = { [K in keyof VoucherCopyQuery]: VoucherCopyQuery[K] };

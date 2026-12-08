@@ -371,3 +371,49 @@ describe('0061_membership_levels', () => {
     });
   });
 });
+
+describe('0072_voucher_copy_issued_via', () => {
+  it('records how each existing copy was issued where its rows tell, and leaves a free voucher’s copies unknown', async () => {
+    await withDatabaseAt(71, async (client) => {
+      const [org] = await client`insert into organizations (slug, name) values (${randomUUID()}, 'Org') returning id`;
+      const [endUser] = await client`insert into end_users default values returning id`;
+      const [member] = await client`insert into organization_end_users (organization_id, end_user_id)
+        values (${org.id}, ${endUser.id}) returning id`;
+      const voucher = async (code: string, pointsCost: number) =>
+        (
+          await client`insert into vouchers (organization_id, code, title, points_cost)
+            values (${org.id}, ${code}, ${code}, ${pointsCost}) returning id`
+        )[0].id as string;
+      const paidVoucher = await voucher('PAID', 50);
+      const freeVoucher = await voucher('FREE', 0);
+      const [claim] = await client`insert into loyalty_transactions
+        (organization_id, organization_end_user_id, transaction_type, points_amount, idempotency_key, status)
+        values (${org.id}, ${member.id}, 'REDEEM', 50, 'claim', 'CONFIRMED') returning id`;
+      const copy = async (serial: string, voucherId: string, extra: { tx?: string; from?: string } = {}) =>
+        (
+          await client`insert into voucher_ownerships
+            (voucher_id, organization_end_user_id, serial_code, status, loyalty_transaction_id,
+             reissued_from_ownership_id, reissue_reason)
+            values (${voucherId}, ${member.id}, ${serial}, 'REDEEMED', ${extra.tx ?? null}, ${extra.from ?? null},
+              ${extra.from ? 'Booking cancelled' : null})
+            returning id`
+        )[0].id as string;
+      const paid = await copy('PAID-1', paidVoucher, { tx: claim.id });
+      await copy('REISSUE-1', paidVoucher, { from: paid });
+      // A paid voucher held without a points transaction was granted.
+      await copy('GRANT-1', paidVoucher);
+      // A free voucher's copy: a grant and a free claim leave the same rows.
+      await copy('FREE-1', freeVoucher);
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const rows = await client`select serial_code, issued_via from voucher_ownerships order by serial_code`;
+      expect(Object.fromEntries(rows.map((row) => [row.serial_code, row.issued_via]))).toEqual({
+        'FREE-1': null,
+        'GRANT-1': 'GRANT',
+        'PAID-1': 'PAID_CLAIM',
+        'REISSUE-1': 'REISSUE',
+      });
+    });
+  });
+});

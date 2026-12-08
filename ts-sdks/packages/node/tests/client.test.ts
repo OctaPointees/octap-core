@@ -204,6 +204,18 @@ describe('OctaPointClient', () => {
 
     await client.listMemberVouchers('user-1');
     expect(last().url).toBe('https://api.octap.network/v1/rewards/members/user-1/vouchers');
+
+    await client.listVoucherCopies('v-1');
+    expect(last()).toMatchObject({ url: 'https://api.octap.network/v1/rewards/vouchers/v-1/copies', method: 'GET' });
+    await client.listVoucherCopies('v-1', {
+      status: 'AVAILABLE,REDEEMED',
+      serial: 'COFFEE-',
+      limit: 10,
+      cursor: 'c-1',
+    });
+    expect(last().url).toBe(
+      'https://api.octap.network/v1/rewards/vouchers/v-1/copies?status=AVAILABLE%2CREDEEMED&serial=COFFEE-&limit=10&cursor=c-1',
+    );
   });
 
   it('throws OctaApiError on error responses, reading the server message', async () => {

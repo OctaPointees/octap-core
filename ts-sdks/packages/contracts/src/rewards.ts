@@ -186,6 +186,24 @@ export interface VoucherDto {
   activatedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Catalog reads only (list and detail): how many copies members hold, by status. */
+  copyCounts?: VoucherCopyCounts;
+}
+
+/**
+ * Every copy of a voucher ever issued, by status, for its whole life (not a time window). An
+ * `AVAILABLE` copy already past its deadline counts as expired.
+ */
+export interface VoucherCopyCounts {
+  reserved: number;
+  available: number;
+  redeemed: number;
+  expired: number;
+  cancelled: number;
+  /** Copies bought with points and not cancelled: `paid × pointsCost` is the points it took in. */
+  paid: number;
+  /** Available copies whose deadline falls within the next 7 days. */
+  expiringSoon: number;
 }
 
 export interface ClaimVoucherRequest {
@@ -348,6 +366,54 @@ export interface VoucherOwnershipDto {
    */
   reissuedFromOwnershipId?: string | null;
   voucher?: VoucherDto;
+}
+
+/**
+ * How a member got a copy: bought with points, claimed for free, given by the business
+ * (`grantVoucher`), or given back for a used one (`reissueVoucher`).
+ */
+export type VoucherCopyIssuedVia = 'PAID_CLAIM' | 'FREE_CLAIM' | 'GRANT' | 'REISSUE';
+
+/**
+ * `GET …/vouchers/{id}/copies`: newest first. `status` is a comma-separated list of
+ * `VoucherOwnershipStatus` (default all), `serial` a serial code prefix (any case), `limit` 1–100
+ * (default 25), `cursor` the last page's `nextCursor`.
+ */
+export interface VoucherCopyQuery {
+  status?: string;
+  serial?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** One member's copy of a voucher, as the business sees it. Never the member's contact details. */
+export interface VoucherCopyDto {
+  id: string;
+  voucherId: string;
+  serialCode: string;
+  status: VoucherOwnershipStatus;
+  refundPolicy: VoucherRefundPolicySnapshot;
+  claimedAt: string;
+  redeemedAt: string | null;
+  expiresAt: string | null;
+  /** The used copy this one was given back for (`reissueVoucher`), `null` otherwise. */
+  reissuedFromOwnershipId: string | null;
+  member: { id: string; externalMemberId: string | null; displayName: string | null };
+  /** `null` for a copy of a free voucher issued before this was recorded: a grant and a free claim looked alike. */
+  issuedVia: VoucherCopyIssuedVia | null;
+  /** Points the member paid for it, 0 for every other way. */
+  pointsPaid: number;
+  /** The business's order on the use, `null` if unused or used without one. */
+  orderReference: string | null;
+  /** The Sui transaction that issued it to the member; `null` until the chain has it. */
+  claimDigest: string | null;
+  /** The Sui transaction the member used it in; `null` until the chain has it. */
+  useDigest: string | null;
+}
+
+export interface VoucherCopyPage {
+  items: VoucherCopyDto[];
+  nextCursor: string | null;
 }
 
 // ---------------------------------------------------------------------------------------------------

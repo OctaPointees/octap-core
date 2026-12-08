@@ -4903,6 +4903,45 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "ConsoleRewardsController_approve_Response": {
     "$ref": "#/components/schemas/VoucherDto"
   },
+  "ConsoleRewardsController_copies_Query": {
+    "description": "The query string as it arrives; `RewardsService.listVoucherCopies` checks it.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string"
+      },
+      "serial": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleRewardsController_copies_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/VoucherCopyDto"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
   "ConsoleRewardsController_create_Body": {
     "type": "object",
     "properties": {
@@ -12641,6 +12680,45 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "$ref": "#/components/schemas/VoucherOwnershipDto"
     }
   },
+  "RewardsController_listVoucherCopies_Query": {
+    "description": "The query string as it arrives; `RewardsService.listVoucherCopies` checks it.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string"
+      },
+      "serial": {
+        "type": "string"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      }
+    }
+  },
+  "RewardsController_listVoucherCopies_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/VoucherCopyDto"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
   "RewardsController_listVouchers_Response": {
     "type": "array",
     "items": {
@@ -18412,6 +18490,171 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     }
   },
+  "VoucherCopyCounts": {
+    "description": "Every copy of a voucher ever issued, by status, for its whole life (not a time window). An\n`AVAILABLE` copy already past its deadline counts as expired.",
+    "type": "object",
+    "properties": {
+      "reserved": {
+        "type": "number"
+      },
+      "available": {
+        "type": "number"
+      },
+      "redeemed": {
+        "type": "number"
+      },
+      "expired": {
+        "type": "number"
+      },
+      "cancelled": {
+        "type": "number"
+      },
+      "paid": {
+        "description": "Copies bought with points and not cancelled: `paid × pointsCost` is the points it took in.",
+        "type": "number"
+      },
+      "expiringSoon": {
+        "description": "Available copies whose deadline falls within the next 7 days.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "available",
+      "cancelled",
+      "expired",
+      "expiringSoon",
+      "paid",
+      "redeemed",
+      "reserved"
+    ]
+  },
+  "VoucherCopyDto": {
+    "description": "One member's copy of a voucher, as the business sees it. Never the member's contact details.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/VoucherOwnershipStatus"
+      },
+      "refundPolicy": {
+        "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
+      },
+      "claimedAt": {
+        "type": "string"
+      },
+      "redeemedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "expiresAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reissuedFromOwnershipId": {
+        "description": "The used copy this one was given back for (`reissueVoucher`), `null` otherwise.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "member": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "externalMemberId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "displayName",
+          "externalMemberId",
+          "id"
+        ]
+      },
+      "issuedVia": {
+        "description": "`null` for a copy of a free voucher issued before this was recorded: a grant and a free claim looked alike.",
+        "anyOf": [
+          {
+            "enum": [
+              "FREE_CLAIM",
+              "GRANT",
+              "PAID_CLAIM",
+              "REISSUE"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "pointsPaid": {
+        "description": "Points the member paid for it, 0 for every other way.",
+        "type": "number"
+      },
+      "orderReference": {
+        "description": "The business's order on the use, `null` if unused or used without one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "claimDigest": {
+        "description": "The Sui transaction that issued it to the member; `null` until the chain has it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "useDigest": {
+        "description": "The Sui transaction the member used it in; `null` until the chain has it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "claimDigest",
+      "claimedAt",
+      "expiresAt",
+      "id",
+      "issuedVia",
+      "member",
+      "orderReference",
+      "pointsPaid",
+      "redeemedAt",
+      "refundPolicy",
+      "reissuedFromOwnershipId",
+      "serialCode",
+      "status",
+      "useDigest",
+      "voucherId"
+    ]
+  },
   "VoucherDto": {
     "type": "object",
     "properties": {
@@ -18571,6 +18814,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "updatedAt": {
         "type": "string"
+      },
+      "copyCounts": {
+        "description": "Catalog reads only (list and detail): how many copies members hold, by status.",
+        "$ref": "#/components/schemas/VoucherCopyCounts"
       }
     },
     "required": [

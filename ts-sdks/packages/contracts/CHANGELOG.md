@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.2
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- `VoucherCopyDto`, `VoucherCopyPage` and `VoucherCopyQuery`: one voucher's copies, as
+  `GET /v1/rewards/vouchers/{id}/copies` returns them. Each copy names its member (id, your POS id,
+  name; never contact details), how they got it (`issuedVia`: the new `VoucherCopyIssuedVia`), the
+  points they paid, the order it was used on, and the Sui transactions that issued and used it
+  (`claimDigest`, `useDigest`).
+- `VoucherDto.copyCounts` (`VoucherCopyCounts`): on catalog reads only (list and detail), every copy
+  of the voucher by status, the paid ones, and those expiring within 7 days.
+
 ## 0.5.1
 
 Additive only: no type was removed or narrowed.

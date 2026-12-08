@@ -8,6 +8,7 @@ import type {
   ConsoleVoucherPatch,
   VoucherBatchDetailDto,
   VoucherBatchDto,
+  VoucherCopyPage,
   VoucherDto,
 } from '@octap/contracts';
 import {
@@ -55,6 +56,14 @@ export class ConsoleRewardsService {
     return this.run(READ_DENIED, async () => {
       await this.organizations.withAccess(userId, orgId, false, async () => undefined);
       return this.rewards.getVoucher(orgId, voucherId);
+    });
+  }
+
+  /** A voucher's copies, as `GET /v1/rewards/vouchers/:id/copies` gives them. Another organization's voucher is a 404. */
+  copies(userId: string, orgId: string, voucherId: string, query: unknown): Promise<VoucherCopyPage> {
+    return this.run(READ_DENIED, async () => {
+      await this.organizations.withAccess(userId, orgId, false, async () => undefined);
+      return this.rewards.listVoucherCopies(orgId, voucherId, query);
     });
   }
 

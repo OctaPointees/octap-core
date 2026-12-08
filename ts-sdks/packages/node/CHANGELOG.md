@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.3
+
+Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.5.2 or later.
+
+### Added
+
+- `listVoucherCopies(voucherId, query?)`: the copies members hold of one voucher, newest first, with
+  who holds each, how they got it, the points paid, the order it was used on and its Sui
+  transactions. Filter by `status` or a `serial` prefix; page with `cursor`. `read` scope.
+
 ## 0.8.2
 
 Needs `@octap/contracts` 0.5.0 or later. No API change in this package.

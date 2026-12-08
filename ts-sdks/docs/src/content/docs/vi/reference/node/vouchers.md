@@ -331,6 +331,32 @@ Mỗi voucher vẫn gửi `voucher.redeemed` riêng. Các voucher của cùng m�
 listMemberVouchers(memberId: string, options?): Promise<VoucherOwnershipDto[]>
 ```
 
+## listVoucherCopies
+
+Các bản mà member đang giữ của một voucher, mới nhất trước. Mỗi bản ghi rõ member (id, mã POS của bạn và tên; không bao giờ có thông tin liên hệ), cách họ nhận được, số điểm đã trả, đơn hàng đã dùng, và các giao dịch Sui đã phát và đã dùng bản đó. `copyCounts` của voucher (trên `listVouchers` và `getVoucher`) cho tổng số theo trạng thái.
+
+`GET /v1/rewards/vouchers/:voucherId/copies` · Scope: `read`
+
+```ts
+listVoucherCopies(voucherId: string, query?: VoucherCopyQuery, options?): Promise<VoucherCopyPage>
+```
+
+| Field query | Kiểu | Mô tả |
+| --- | --- | --- |
+| `status` | `string` | Cách nhau bằng dấu phẩy: `AVAILABLE`, `RESERVED`, `REDEEMED`, `EXPIRED`, `CANCELLED`. Mặc định là tất cả. |
+| `serial` | `string` | Tiền tố serial, không phân biệt hoa thường. |
+| `limit` | `number` | 1–100, mặc định 25. |
+| `cursor` | `string` | `nextCursor` của trang trước. |
+
+| Field trả về (mỗi phần tử `items`) | Kiểu | Mô tả |
+| --- | --- | --- |
+| `member` | `{ id, externalMemberId, displayName }` | Ai đang giữ. |
+| `issuedVia` | `'PAID_CLAIM' \| 'FREE_CLAIM' \| 'GRANT' \| 'REISSUE' \| null` | Cách họ nhận được. `null` chỉ với bản của voucher miễn phí phát trước khi trường này được ghi. |
+| `pointsPaid` | `number` | Số điểm đã trả, 0 với mọi cách khác. |
+| `orderReference` | `string \| null` | Đơn hàng của bạn ở lần dùng. |
+| `claimDigest` | `string \| null` | Giao dịch Sui đã phát bản này; `null` cho tới khi chain ghi nhận. |
+| `useDigest` | `string \| null` | Giao dịch Sui đã dùng bản này; `null` cho tới khi chain ghi nhận. |
+
 ## getVoucherTermsLedger
 
 Bản ghi công khai đằng sau điều khoản của một voucher: giao dịch Sui đã đóng băng điều khoản khi voucher được phát hành, và object lưu giữ chúng. Liên kết `published.digest` hoặc `termsObjectId` tới một Sui explorer để khách hàng tự xem điều khoản mà không ai sửa được.
