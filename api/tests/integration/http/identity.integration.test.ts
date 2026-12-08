@@ -824,6 +824,44 @@ describe('sign-in origins in the console', () => {
     await ctx.http().put(path()).set(as('owner')).send({ origins: SHOP }).expect(400);
     await ctx.http().put(path()).set(as('owner')).send({ origins: [], extra: true }).expect(400);
   });
+
+  // A website signs customers in to one organization only (trust.md §9.3, decided 2026-12-09): a
+  // session key made on it must only ever serve that organization.
+  it('refuses a website another organization already signs customers in on, without naming it', async () => {
+    await seedOrganization(ctx.db, { name: 'Tea House', signInOrigins: ['https://taken.example'] });
+    const res = await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ origins: [SHOP, 'https://taken.example/'] })
+      .expect(409);
+    expect(res.body.message).toContain('https://taken.example');
+    expect(res.body.message).not.toContain('Tea House');
+    expect((await ctx.http().get(path()).set(as('owner')).expect(200)).body).toEqual({ origins: [SHOP] });
+    // Its own list again, unchanged or trimmed, is always fine.
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ origins: [SHOP] })
+      .expect(200);
+    await ctx.http().put(path()).set(as('owner')).send({ origins: [] }).expect(200);
+  });
+
+  it('lets only one of two organizations claim the same website at the same time', async () => {
+    const other = await seedOrganization(ctx.db, { name: 'Tea House' });
+    await ctx.db
+      .insert(schema.organizationMemberships)
+      .values({ organizationId: other.id, systemUserId: ids.owner, role: 'OWNER' });
+    const claim = (organizationId: string) =>
+      ctx
+        .http()
+        .put(`/v1/console/organizations/${organizationId}/sign-in-origins`)
+        .set(as('owner'))
+        .send({ origins: ['https://contested.example'] });
+    const statuses = (await Promise.all([claim(orgId), claim(other.id)])).map((res) => res.status).sort();
+    expect(statuses).toEqual([200, 409]);
+  });
 });
 
 describe('public route rate limit', () => {
