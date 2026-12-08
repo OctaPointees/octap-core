@@ -17,6 +17,10 @@ sepay_bank_code    = ""
 # value is set (e.g. ["SEPAY_API_TOKEN"]), and the sandbox while staging uses Test mode.
 worker_feature_secrets = []
 sepay_api_base_url     = ""
+# The encrypted copy of sealed audit evidence on Walrus (OCT-77): the Console's private folder and
+# network. Set WALRUS_CONSOLE_API_KEY's value and add it to worker_feature_secrets as well.
+walrus_console_bucket_id = ""
+walrus_console_network   = ""
 # How often reconciliation runs, in ms; empty is once a day.
 sepay_reconcile_interval_ms = ""
 

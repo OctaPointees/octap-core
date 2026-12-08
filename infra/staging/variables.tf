@@ -111,8 +111,26 @@ variable "worker_feature_secrets" {
   type        = list(string)
   default     = []
   validation {
-    condition     = alltrue([for s in var.worker_feature_secrets : contains(["SEPAY_API_TOKEN"], s)])
-    error_message = "Each entry must be one of the worker's feature secrets: SEPAY_API_TOKEN."
+    condition = alltrue([
+      for s in var.worker_feature_secrets : contains(["SEPAY_API_TOKEN", "WALRUS_CONSOLE_API_KEY"], s)
+    ])
+    error_message = "Each entry must be one of the worker's feature secrets: SEPAY_API_TOKEN, WALRUS_CONSOLE_API_KEY."
+  }
+}
+
+variable "walrus_console_bucket_id" {
+  description = "The Walrus Console private folder the worker copies each sealed evidence bundle to (OCT-77). Not secret. Empty keeps the copy off; it also needs WALRUS_CONSOLE_API_KEY in worker_feature_secrets."
+  type        = string
+  default     = ""
+}
+
+variable "walrus_console_network" {
+  description = "The Walrus Console's network: mainnet or testnet. Empty keeps Core's default (mainnet)."
+  type        = string
+  default     = ""
+  validation {
+    condition     = contains(["", "mainnet", "testnet"], var.walrus_console_network)
+    error_message = "walrus_console_network must be empty, mainnet or testnet."
   }
 }
 
