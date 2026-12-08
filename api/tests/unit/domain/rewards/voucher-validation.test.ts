@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateVoucher } from '#domain/rewards/voucher-validation.js';
+import { assertCampaignId, validateVoucher } from '#domain/rewards/voucher-validation.js';
 import type { CreateVoucherRequest } from '@octap/contracts';
 
 const valid: CreateVoucherRequest = { code: 'COFFEE', title: 'Coffee', discountType: 'FREE_ITEM', pointsCost: 25 };
@@ -70,5 +70,14 @@ describe('voucher input validation', () => {
   it('allows partial edits without silently applying defaults', () => {
     expect(() => validateVoucher({ title: 'New title' }, true)).not.toThrow();
     expect(() => validateVoucher({ startsAt: null, expiresAt: null }, true)).not.toThrow();
+  });
+});
+
+describe('assertCampaignId', () => {
+  it('takes no campaign or a campaign id, and refuses anything else', () => {
+    expect(() => assertCampaignId(undefined)).not.toThrow();
+    expect(() => assertCampaignId('00000000-0000-4000-8000-000000000001')).not.toThrow();
+    for (const value of [null, 42, 'campaign-1', ''])
+      expect(() => assertCampaignId(value)).toThrow('campaignId must be a campaign id');
   });
 });

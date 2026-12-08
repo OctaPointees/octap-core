@@ -378,6 +378,15 @@ describe('RewardsService claims and redemption', () => {
       expect(claimVoucher).toHaveBeenCalledWith('org-1', 'v-1', memberId, 'grant-1', { grant: true });
     });
 
+    it("passes a console give's reason on to the copy", async () => {
+      const claimVoucher = vi.fn(async () => ({ status: 'RESERVED', transactionId: null }));
+      await service({ claimVoucher }).grantVoucher('org-1', 'v-1', request, { reason: 'Birthday treat' });
+      expect(claimVoucher).toHaveBeenCalledWith('org-1', 'v-1', memberId, 'grant-1', {
+        grant: true,
+        reason: 'Birthday treat',
+      });
+    });
+
     it('validates the member and key, and needs an address on-chain', async () => {
       const claimVoucher = vi.fn();
       const rewards = service({ claimVoucher });
@@ -462,5 +471,82 @@ describe('RewardsService.listMemberVouchers', () => {
     ).listMemberVouchers('org-1', 'user-org2');
 
     await expect(list).rejects.toThrow(/was not found for this organization/);
+  });
+});
+
+describe('RewardsService.listVoucherCopies', () => {
+  const ownershipId = '00000000-0000-4000-8000-000000000001';
+  const row = (id: string, patch: Record<string, unknown> = {}) => ({
+    ownership: {
+      ...ownership({ id }),
+      refundPolicySnapshot: null,
+      reissuedFromOwnershipId: null,
+      issuedVia: 'GRANT',
+      giveReason: null,
+      reissueReason: null,
+      ...patch,
+    },
+    member: { id: 'm-1', externalMemberId: 'CUS-1', displayName: 'Lan' },
+    pointsPaid: 0,
+    claimDigest: 'ClaimD',
+    useDigest: null,
+    orderReference: null,
+  });
+  const copies = (page: unknown) => {
+    const pageFn = vi.fn(async () => page);
+    const rewards = new RewardsService(
+      stub<RewardsRepository>({ expireDueFor: async () => undefined }),
+      sameOrgMember,
+      stub<PosRedemptionService>({}),
+      PROGRAMS_REPO,
+      stub<VoucherCopiesRepository>({ counts: async () => new Map(), page: pageFn }),
+    );
+    return { rewards, pageFn };
+  };
+
+  it("shows why a copy was given: the Owner's give reason, a reissue's, or none", async () => {
+    const { rewards, pageFn } = copies([
+      row('a', { giveReason: 'Birthday treat' }),
+      row('b', { issuedVia: 'REISSUE', reissueReason: 'Wrong size' }),
+      row('c', { issuedVia: 'PAID_CLAIM' }),
+    ]);
+    const page = await rewards.listVoucherCopies('org-1', 'v-1', {});
+    expect(page.items.map((item) => item.reason)).toEqual(['Birthday treat', 'Wrong size', null]);
+    expect(page.nextCursor).toBeNull();
+    expect(pageFn).toHaveBeenCalledWith('org-1', 'v-1', expect.objectContaining({ limit: 25 }));
+  });
+
+  it('reads one row past the page to say another follows, and filters by status and serial', async () => {
+    const { rewards, pageFn } = copies([row(ownershipId), row('extra')]);
+    const page = await rewards.listVoucherCopies('org-1', 'v-1', {
+      limit: '1',
+      status: 'AVAILABLE,REDEEMED',
+      serial: 'FREE',
+      cursor: ownershipId,
+    });
+    expect(page.items).toHaveLength(1);
+    expect(page.nextCursor).toBe(ownershipId);
+    expect(pageFn).toHaveBeenCalledWith(
+      'org-1',
+      'v-1',
+      expect.objectContaining({ limit: 1, statuses: ['AVAILABLE', 'REDEEMED'], serialPrefix: 'FREE' }),
+    );
+  });
+
+  it("404s another organization's voucher", async () => {
+    await expect(copies(null).rewards.listVoucherCopies('org-1', 'v-1', undefined)).rejects.toThrow(/not found/);
+  });
+
+  it.each([
+    [{ other: 1 }, /Unsupported query fields: other/],
+    [{ limit: '0' }, /limit must be 1/],
+    [{ limit: '101' }, /limit must be 1/],
+    [{ cursor: 'not-a-uuid' }, /Invalid cursor/],
+    [{ status: 'LOST' }, /status must be a comma-separated list/],
+    [{ status: 3 }, /status must be a comma-separated list/],
+    [{ serial: '' }, /serial must be 1-100/],
+    [{ serial: 'x'.repeat(101) }, /serial must be 1-100/],
+  ])('refuses the query %o', async (query, message) => {
+    await expect(copies([]).rewards.listVoucherCopies('org-1', 'v-1', query)).rejects.toThrow(message);
   });
 });

@@ -21,6 +21,7 @@ function setup(access: 'granted' | 'denied' = 'granted', role: 'OWNER' | 'BUSINE
     withdrawVoucher: vi.fn(async () => ({ id: 'v-1' })),
     approveVoucher: vi.fn(async () => ({ id: 'v-1' })),
     rejectVoucher: vi.fn(async () => ({ id: 'v-1' })),
+    grantVoucher: vi.fn(async () => ({ voucherOwnershipId: 'own-1' })),
   };
   const service = new ConsoleRewardsService(
     organizations as unknown as ConsoleOrganizationsRepository,
@@ -185,5 +186,50 @@ describe('ConsoleRewardsService', () => {
     const failure = new Error('db down');
     rewards.updateVoucher.mockRejectedValueOnce(failure);
     await expect(service.update('user', 'org', 'v-1', { title: 'x' })).rejects.toBe(failure);
+  });
+
+  describe('give', () => {
+    const body = { organizationEndUserId: 'm-1', reason: '  Birthday treat  ', idempotencyKey: 'k-1' };
+
+    it("grants under the API grant's rules, with the trimmed reason kept for the copy", async () => {
+      const { service, organizations, rewards } = setup();
+      await expect(service.give('user', 'org', 'v-1', body)).resolves.toEqual({ voucherOwnershipId: 'own-1' });
+      expect(organizations.withOwnerAccess).toHaveBeenCalledWith('user', 'org', expect.any(Function));
+      expect(rewards.grantVoucher).toHaveBeenCalledWith(
+        'org',
+        'v-1',
+        { organizationEndUserId: 'm-1', idempotencyKey: 'k-1' },
+        { reason: 'Birthday treat' },
+      );
+      await service.give('user', 'org', 'v-1', { ...body, reason: 'a'.repeat(500) });
+      expect(rewards.grantVoucher).toHaveBeenCalledTimes(2);
+    });
+
+    it('checks the Owner before reading the body, so a refused caller learns nothing from it', async () => {
+      const { service, rewards } = setup('denied');
+      await expect(service.give('user', 'org', 'v-1', { nonsense: true } as never)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(rewards.grantVoucher).not.toHaveBeenCalled();
+    });
+
+    it('lets any other failure through unchanged', async () => {
+      const { service, organizations } = setup();
+      organizations.withOwnerAccess.mockRejectedValueOnce(new Error('database down'));
+      await expect(service.give('user', 'org', 'v-1', body)).rejects.toThrow('database down');
+    });
+
+    it.each([
+      ['an unknown field', { ...body, extra: 1 }, /Only organizationEndUserId, reason and idempotencyKey/],
+      ['no reason', { ...body, reason: undefined }, /A reason is required/],
+      ['an empty reason', { ...body, reason: '   ' }, /A reason is required/],
+      ['a reason that is not text', { ...body, reason: 42 }, /A reason is required/],
+      ['a reason over 500 characters', { ...body, reason: 'a'.repeat(501) }, /up to 500 characters/],
+      ['no body', null, /A reason is required/],
+    ])('refuses %s', async (_, input, message) => {
+      const { service, rewards } = setup();
+      await expect(service.give('user', 'org', 'v-1', input as never)).rejects.toThrow(message);
+      expect(rewards.grantVoucher).not.toHaveBeenCalled();
+    });
   });
 });
