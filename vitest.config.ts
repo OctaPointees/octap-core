@@ -49,6 +49,8 @@ export default defineConfig({
             CUSTOMER_GOOGLE_CLIENT_ID: 'customer-client',
             CUSTOMER_TOKEN_SIGNING_KEY: Buffer.alloc(32, 5).toString('base64'),
             RECEIPT_LINK_KEY: Buffer.alloc(32, 7).toString('base64'),
+            MEMBER_PORTAL_ORIGINS: 'https://me.octap.test',
+            MEMBER_PORTAL_TOKEN_SIGNING_KEY: Buffer.alloc(32, 8).toString('base64'),
           },
           globalSetup: [fromRoot('./api/tests/integration/support/global-setup.ts')],
           // Every file shares one Postgres/Redis and truncates between tests, so files run one at a time.

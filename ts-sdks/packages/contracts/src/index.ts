@@ -22,6 +22,7 @@ export * from './audit.js';
 export * from './evidence.js';
 export * from './ledger.js';
 export * from './receipts.js';
+export * from './member-portal.js';
 export * from './analytics.js';
 export * from './exports.js';
 export * from './member-insights.js';

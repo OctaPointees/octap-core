@@ -1,0 +1,142 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import type {
+  MemberPortalActivity,
+  MemberPortalActivityResponse,
+  MemberPortalProfile,
+  MemberPortalProgram,
+  MemberPortalProgramsResponse,
+  MemberPortalVouchersResponse,
+} from '@octap/contracts';
+import { CreditsService } from '#domain/credits/credits.service.js';
+import { transactionStep, voucherStatusOf } from '#domain/receipts/public-receipts.service.js';
+import { signReceiptToken } from '#domain/receipts/receipt-links.js';
+import { MemberPortalRepository } from '#infra/db/repositories/member-portal.repository.js';
+
+/** "Expiring soon": points ending within this many days (decided 2026-12-09). */
+export const EXPIRING_SOON_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const noMembership = () => new NotFoundException('No membership matches this link');
+
+/**
+ * The member portal: one customer's own points and vouchers at each shop, side by side and never
+ * added up. Another customer's membership reads exactly like one that doesn't exist. Reading the
+ * portal tells no shop anything; stopping phone sharing is its only write.
+ */
+@Injectable()
+export class MemberPortalService {
+  constructor(
+    private readonly repo: MemberPortalRepository,
+    private readonly credits: CreditsService,
+  ) {}
+
+  async profile(endUserId: string): Promise<MemberPortalProfile> {
+    const user = (await this.repo.activeEndUser(endUserId))!;
+    return {
+      displayName: user.displayName,
+      email: user.email,
+      avatarUrl: user.avatarUrl,
+      phoneNumber: user.phoneVerifiedAt ? user.phoneNumber : null,
+    };
+  }
+
+  async programs(endUserId: string, nowMs = Date.now()): Promise<MemberPortalProgramsResponse> {
+    const memberships = await this.repo.memberships(endUserId);
+    const ids = memberships.map((membership) => membership.membershipId);
+    const [lastActivity, expiring] = await Promise.all([
+      this.repo.lastActivity(ids),
+      this.repo.expiring(ids, nowMs, nowMs + EXPIRING_SOON_DAYS * DAY_MS),
+    ]);
+    const programs = memberships.map((membership): MemberPortalProgram => {
+      const open = membership.shopStatus === 'ACTIVE';
+      return {
+        membershipId: membership.membershipId,
+        shop: {
+          name: membership.shopName,
+          logoUrl: membership.logoUrl,
+          // Verified only once the business's identity check (KYB) reports it; it doesn't exist yet.
+          verifiedBusiness: false,
+          websiteUrl: open ? (membership.signInOrigins[0] ?? null) : null,
+          status: open ? 'ACTIVE' : 'CLOSED',
+        },
+        points: membership.points,
+        pointsOnTheWay: membership.pointsOnTheWay,
+        pointValueVnd: membership.pointValueVnd,
+        levelName: membership.levelName,
+        expiring: expiring
+          .filter((bucket) => bucket.membershipId === membership.membershipId)
+          .map((bucket) => ({ points: bucket.points, expiresAt: new Date(bucket.expiresAtMs).toISOString() })),
+        sharesPhone: membership.sharesPhone,
+        lastActivityAt: (lastActivity.get(membership.membershipId) ?? membership.joinedAt).toISOString(),
+      };
+    });
+    programs.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+    return { programs };
+  }
+
+  async activity(
+    endUserId: string,
+    membershipId: string,
+    query: { before?: unknown; limit?: unknown },
+  ): Promise<MemberPortalActivityResponse> {
+    const membership = await this.membershipOf(endUserId, membershipId);
+    const page = await this.credits.listTransactions(membership.organizationId, membershipId, {
+      limit: query.limit,
+      cursor: query.before,
+    });
+    const details = await this.repo.lineDetails(page.items.map((item) => item.id));
+    const links = receiptLinksOn();
+    return {
+      items: page.items.map((item): MemberPortalActivity => {
+        const detail = details.get(item.id);
+        const step = transactionStep(item, detail?.reversedType ?? null);
+        const bonus = detail?.levelName && detail.levelBonusPoints > 0;
+        return {
+          kind: step.kind,
+          points: step.points,
+          at: step.at,
+          purchaseVnd: item.transactionType === 'EARN' ? (item.purchaseAmount ?? null) : null,
+          orderReference: item.receiptReference ?? null,
+          levelBonus: bonus ? { levelName: detail.levelName!, points: detail.levelBonusPoints } : null,
+          ledger: step.ledger,
+          receiptPath: links ? `/r/t/${signReceiptToken(item.id)}` : null,
+        };
+      }),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  async vouchers(endUserId: string): Promise<MemberPortalVouchersResponse> {
+    const rows = await this.repo.vouchers(endUserId);
+    return {
+      vouchers: rows.map((row) => ({
+        membershipId: row.membershipId,
+        shopName: row.shopName,
+        title: row.title,
+        description: row.description,
+        status: voucherStatusOf(row),
+        expiresAt: row.expiresAt?.toISOString() ?? null,
+        serialCode: row.serialCode,
+        receiptPath: `/r/${row.serialCode}`,
+      })),
+    };
+  }
+
+  /** Idempotent: sharing that is already off stays off, and nothing more is recorded. */
+  async stopSharingPhone(endUserId: string, membershipId: string): Promise<void> {
+    if (!UUID.test(membershipId) || !(await this.repo.stopSharingPhone(endUserId, membershipId))) throw noMembership();
+  }
+
+  private async membershipOf(endUserId: string, membershipId: string) {
+    if (!UUID.test(membershipId)) throw noMembership();
+    const [membership] = await this.repo.memberships(endUserId, membershipId);
+    if (!membership) throw noMembership();
+    return membership;
+  }
+}
+
+/** Receipt links need their key; without it the lines simply have none. */
+function receiptLinksOn(): boolean {
+  return !!process.env.RECEIPT_LINK_KEY?.trim();
+}

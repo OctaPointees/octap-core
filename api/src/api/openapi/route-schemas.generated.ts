@@ -34,9 +34,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "string"
   },
   "AuditActorType": {
-    "description": "A console user, an API key, or OctaP itself (a worker, the chain indexer).",
+    "description": "`MEMBER`: a customer acting on their own membership, from the member portal (its id is the membership's).",
     "enum": [
       "CREDENTIAL",
+      "MEMBER",
       "SYSTEM",
       "USER"
     ],
@@ -1002,9 +1003,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "actorType": {
-        "description": "A console user, an API key, or OctaP itself (a worker, the chain indexer).",
+        "description": "`MEMBER`: a customer acting on their own membership, from the member portal (its id is the membership's).",
         "enum": [
           "CREDENTIAL",
+          "MEMBER",
           "SYSTEM",
           "USER"
         ],
@@ -7990,6 +7992,171 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "MemberPortalController_activity_Query": {
+    "type": "object",
+    "properties": {
+      "before": {},
+      "limit": {}
+    },
+    "required": [
+      "before",
+      "limit"
+    ]
+  },
+  "MemberPortalController_activity_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberPortalActivity"
+        }
+      },
+      "nextCursor": {
+        "description": "Pass as `before` for older lines. Null at the end.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "MemberPortalController_profile_Response": {
+    "description": "`GET /v1/me`: the customer's own profile.",
+    "type": "object",
+    "properties": {
+      "displayName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "email": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "avatarUrl": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneNumber": {
+        "description": "The customer's own verified number.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "avatarUrl",
+      "displayName",
+      "email",
+      "phoneNumber"
+    ]
+  },
+  "MemberPortalController_programs_Response": {
+    "type": "object",
+    "properties": {
+      "programs": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberPortalProgram"
+        }
+      }
+    },
+    "required": [
+      "programs"
+    ]
+  },
+  "MemberPortalController_stopSharingPhone_Response": {
+    "description": "`DELETE /v1/me/programs/:membershipId/phone-sharing`: this shop no longer sees the number.",
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string"
+      },
+      "sharesPhone": {
+        "type": "boolean",
+        "const": false
+      }
+    },
+    "required": [
+      "membershipId",
+      "sharesPhone"
+    ]
+  },
+  "MemberPortalController_vouchers_Response": {
+    "type": "object",
+    "properties": {
+      "vouchers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberPortalVoucher"
+        }
+      }
+    },
+    "required": [
+      "vouchers"
+    ]
+  },
+  "MemberPortalSignInController_complete_Body": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string"
+      },
+      "credential": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "credential",
+      "requestId"
+    ]
+  },
+  "MemberPortalSignInController_complete_Response": {
+    "description": "`POST /v1/identity/portal/sign-in/complete`. `token` is null for someone who is a member nowhere.",
+    "type": "object",
+    "properties": {
+      "token": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "expiresAt": {
+        "description": "Seconds since the epoch. Null with no token.",
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "expiresAt",
+      "token"
+    ]
+  },
+  "MemberPortalSignInController_page_Query": {
+    "type": "object",
+    "properties": {
+      "origin": {}
+    },
+    "required": [
+      "origin"
+    ]
+  },
+  "MemberPortalSignInController_page_Response": {
+    "type": "string"
+  },
   "MemberSegment": {
     "description": "- `never_redeemed`: holds points now and never had a confirmed redemption, ever.\n- `inactive`: enrolled before the window and neither earned nor redeemed in it.\n- `new`: enrolled in the window.",
     "enum": [
@@ -9828,9 +9995,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "actorType": {
-        "description": "A console user, an API key, or OctaP itself (a worker, the chain indexer).",
+        "description": "`MEMBER`: a customer acting on their own membership, from the member portal (its id is the membership's).",
         "enum": [
           "CREDENTIAL",
+          "MEMBER",
           "SYSTEM",
           "USER"
         ],
@@ -16289,6 +16457,248 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "transactions"
     ]
   },
+  "MemberPortalActivity": {
+    "description": "One line of a shop's history, from `GET /v1/me/programs/:membershipId/activity`.",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "$ref": "#/components/schemas/ReceiptStepKind"
+      },
+      "points": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "at": {
+        "type": "string"
+      },
+      "purchaseVnd": {
+        "description": "What the customer paid, in ₫, for points earned on a purchase.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "orderReference": {
+        "description": "The shop's order number (\"Order A-1029\"). Shown to the signed-in customer only.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "levelBonus": {
+        "description": "The level that added bonus points to this purchase.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "levelName": {
+                "type": "string"
+              },
+              "points": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "levelName",
+              "points"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ledger": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "receiptPath": {
+        "description": "This line's public receipt page (`/r/t/<token>`). Null while receipts are off.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "at",
+      "kind",
+      "ledger",
+      "levelBonus",
+      "orderReference",
+      "points",
+      "purchaseVnd",
+      "receiptPath"
+    ]
+  },
+  "MemberPortalExpiring": {
+    "type": "object",
+    "properties": {
+      "points": {
+        "type": "number"
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiresAt",
+      "points"
+    ]
+  },
+  "MemberPortalProgram": {
+    "description": "One shop's membership, from `GET /v1/me/programs`.",
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string"
+      },
+      "shop": {
+        "$ref": "#/components/schemas/MemberPortalShop"
+      },
+      "points": {
+        "description": "Points the public record holds now.",
+        "type": "number"
+      },
+      "pointsOnTheWay": {
+        "description": "Points still being recorded (\"+400 on the way\").",
+        "type": "number"
+      },
+      "pointValueVnd": {
+        "description": "\"1 point = X ₫ off\".",
+        "type": "number"
+      },
+      "levelName": {
+        "description": "The membership level, when the shop runs levels.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "expiring": {
+        "description": "Points ending within the next 30 days, soonest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberPortalExpiring"
+        }
+      },
+      "sharesPhone": {
+        "description": "Whether this shop may see the customer's phone number.",
+        "type": "boolean"
+      },
+      "lastActivityAt": {
+        "description": "The latest points change or voucher here: shops are listed by it, newest first.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiring",
+      "lastActivityAt",
+      "levelName",
+      "membershipId",
+      "pointValueVnd",
+      "points",
+      "pointsOnTheWay",
+      "sharesPhone",
+      "shop"
+    ]
+  },
+  "MemberPortalShop": {
+    "description": "A shop as its members see it.",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "logoUrl": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "verifiedBusiness": {
+        "description": "Only once the business's identity check reports it.",
+        "type": "boolean"
+      },
+      "websiteUrl": {
+        "description": "\"Go to <Shop>'s website\": the first website the shop signs customers in on. Null when none, or closed.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "description": "CLOSED: the shop no longer runs rewards (suspended or archived); its history stays readable.",
+        "enum": [
+          "ACTIVE",
+          "CLOSED"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "logoUrl",
+      "name",
+      "status",
+      "verifiedBusiness",
+      "websiteUrl"
+    ]
+  },
+  "MemberPortalVoucher": {
+    "description": "One of the customer's vouchers, from `GET /v1/me/vouchers`.",
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string"
+      },
+      "shopName": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "$ref": "#/components/schemas/ReceiptVoucherStatus"
+      },
+      "expiresAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "receiptPath": {
+        "description": "The voucher's public receipt page (`/r/<serial>`).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "description",
+      "expiresAt",
+      "membershipId",
+      "receiptPath",
+      "serialCode",
+      "shopName",
+      "status",
+      "title"
+    ]
+  },
   "MemberProfile": {
     "type": "object",
     "properties": {
@@ -16451,6 +16861,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "actorType": {
         "enum": [
           "CREDENTIAL",
+          "MEMBER",
           "SYSTEM",
           "USER"
         ],

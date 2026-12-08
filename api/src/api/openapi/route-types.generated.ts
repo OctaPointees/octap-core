@@ -25,6 +25,7 @@ import type { CustomerPhoneController, CustomerVerificationController, IdentityC
 import type { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from '../rest/issuance-budget.controller.js';
 import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicenseOrdersController, PlatformLicensePlansController, PlatformLicensesController, PlatformOrganizationLicenseController } from '../rest/licenses.controller.js';
 import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController, ConsoleMcpTokenController, McpOAuthController } from '../rest/mcp-oauth.controller.js';
+import type { MemberPortalController, MemberPortalSignInController } from '../rest/member-portal.controller.js';
 import type { MembersApiController, MembersController } from '../rest/members.controller.js';
 import type { ConsoleMembershipController, MembershipController, MyMembershipController } from '../rest/membership.controller.js';
 import type { ConsoleNotificationsController, PlatformAnnouncementsController, PlatformNotificationsController } from '../rest/notifications.controller.js';
@@ -296,6 +297,16 @@ export type ConsoleMcpConnectionsController_list_Response = Awaited<ReturnType<C
 export type ConsoleMcpConnectionsController_list_Query = Parameters<ConsoleMcpConnectionsController['list']>[1];
 export type ConsoleMcpConnectionsController_signOut_Response = Awaited<ReturnType<ConsoleMcpConnectionsController['signOut']>>;
 export type ConsoleMcpConnectionsController_signOutAll_Response = Awaited<ReturnType<ConsoleMcpConnectionsController['signOutAll']>>;
+export type MemberPortalSignInController_page_Response = Awaited<ReturnType<MemberPortalSignInController['page']>>;
+export type MemberPortalSignInController_page_Query = { "origin": Parameters<MemberPortalSignInController['page']>[0] };
+export type MemberPortalSignInController_complete_Response = Awaited<ReturnType<MemberPortalSignInController['complete']>>;
+export type MemberPortalSignInController_complete_Body = Parameters<MemberPortalSignInController['complete']>[0];
+export type MemberPortalController_profile_Response = Awaited<ReturnType<MemberPortalController['profile']>>;
+export type MemberPortalController_programs_Response = Awaited<ReturnType<MemberPortalController['programs']>>;
+export type MemberPortalController_activity_Response = Awaited<ReturnType<MemberPortalController['activity']>>;
+export type MemberPortalController_activity_Query = { "before": Parameters<MemberPortalController['activity']>[2]; "limit": Parameters<MemberPortalController['activity']>[3] };
+export type MemberPortalController_vouchers_Response = Awaited<ReturnType<MemberPortalController['vouchers']>>;
+export type MemberPortalController_stopSharingPhone_Response = Awaited<ReturnType<MemberPortalController['stopSharingPhone']>>;
 export type MembersController_list_Response = Awaited<ReturnType<MembersController['list']>>;
 export type MembersController_list_Query = Parameters<MembersController['list']>[2];
 export type MembersController_detail_Response = Awaited<ReturnType<MembersController['detail']>>;

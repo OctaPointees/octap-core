@@ -3,7 +3,7 @@ import { bigint, check, index, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
 
-export const auditActorTypeEnum = pgEnum('audit_actor_type', ['USER', 'CREDENTIAL', 'SYSTEM']);
+export const auditActorTypeEnum = pgEnum('audit_actor_type', ['USER', 'CREDENTIAL', 'SYSTEM', 'MEMBER']);
 
 const tenant = (organizationId: unknown) =>
   sql`${organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`;

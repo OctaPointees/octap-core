@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.4
+
+Additive only: no type was removed or narrowed. `AuditActorType` gains a value: a `switch` over it that
+lists every case needs a `MEMBER` branch.
+
+### Added
+
+- Member portal: `MemberPortalSignInResult`, `MemberPortalProfile`, `MemberPortalShop`,
+  `MemberPortalExpiring`, `MemberPortalProgram`, `MemberPortalProgramsResponse`,
+  `MemberPortalActivity`, `MemberPortalActivityResponse`, `MemberPortalPhoneSharing`,
+  `MemberPortalVoucher` and `MemberPortalVouchersResponse`: what `POST
+  /v1/identity/portal/sign-in/complete` and the `/v1/me` routes answer. One customer's own points and
+  vouchers at each shop, side by side and never added up.
+- `AuditActorType` and the membership history's `actorType` gain `MEMBER`: a customer acting for
+  themselves, such as stopping a shop seeing their phone number. Its `actorId` is the membership.
+
 ## 0.5.3
 
 Additive only: no type was removed or narrowed.

@@ -342,3 +342,86 @@ Signing in the first time joins its loyalty program.</p>
 </script>`,
   );
 }
+
+/** The message type the member portal listens for. */
+export const MEMBER_PORTAL_SIGN_IN_MESSAGE = 'octap:member-portal-sign-in';
+
+export interface MemberPortalSignInPageView {
+  requestId: string;
+  googleClientId: string;
+  nonce: string;
+  origin: string;
+}
+
+/**
+ * Google sign-in to the member portal, opened by the portal in a popup. The same Google client as a
+ * store's sign-in, so the customer is the same person, with the same points, everywhere. The session
+ * is posted only to the portal's own origin, then the window closes. Google signs a returning
+ * customer in by itself (`auto_select`) while their Google session lives.
+ */
+export function renderMemberPortalSignInPage(view: MemberPortalSignInPageView) {
+  return shell(
+    `<div class="card-body"><div class="pair"><span class="octap-tile">${MARK}</span></div>
+<h1>See your points and vouchers</h1>
+<p id="intro" class="lead">Sign in with the Google account you use at the shops. Signing in here joins nothing and shares nothing with any shop.</p>
+<div id="google"></div>
+<div id="status" role="status" hidden><span class="spinner" aria-hidden="true"></span>Finishing sign-in...</div>
+<p id="error" role="alert"></p></div>
+<ul class="notes">
+<li>${SHIELD}<span>Only you see this. Shops are not told when you look.</span></li>
+<li>${EYE_OFF}<span>Secured by OctaP. No shop sees your Google sign-in.</span></li>
+</ul>`,
+    `<script id="config" type="application/json">${scriptJson({
+      requestId: view.requestId,
+      googleClientId: view.googleClientId,
+      nonce: view.nonce,
+      origin: view.origin,
+      type: MEMBER_PORTAL_SIGN_IN_MESSAGE,
+    })}</script>
+<script>
+(() => {
+  const config = JSON.parse(document.getElementById('config').textContent);
+  const $ = (id) => document.getElementById(id);
+  const reply = (message) => {
+    if (window.opener) window.opener.postMessage({ type: config.type, ...message }, config.origin);
+  };
+  if (!window.opener) {
+    $('error').textContent = 'Open this page from the sign-in button of your OctaP account page.';
+    return;
+  }
+  const complete = async (credential) => {
+    $('google').hidden = true;
+    $('status').hidden = false;
+    const response = await fetch('/v1/identity/portal/sign-in/complete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId: config.requestId, credential }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      reply({ error: { status: response.status, message: data.message || 'Sign-in failed. Try again.' } });
+      throw new Error(data.message || 'Sign-in failed. Close this window and try again.');
+    }
+    reply({ result: data });
+    window.close();
+  };
+  const start = () => {
+    if (!window.google?.accounts?.id) { setTimeout(start, 100); return; }
+    google.accounts.id.initialize({
+      client_id: config.googleClientId,
+      nonce: config.nonce,
+      auto_select: true,
+      callback: ({ credential }) => {
+        complete(credential).catch((cause) => { $('status').hidden = true; $('google').hidden = false; $('error').textContent = cause.message; });
+      },
+    });
+    const button = $('google');
+    const width = Math.min(400, Math.max(200, button.clientWidth));
+    google.accounts.id.renderButton(button, { theme: 'outline', size: 'large', shape: 'rectangular', text: 'signin_with', width });
+    google.accounts.id.prompt();
+  };
+  start();
+})();
+</script>`,
+  );
+}

@@ -13,6 +13,7 @@ import { ConsoleIdentityService } from './console-identity.service.js';
 import { ConsoleSessionService } from './console-session.service.js';
 import { ConsoleOrganizationsService } from './console-organizations.service.js';
 import { ConsoleApiCredentialsService } from './console-api-credentials.service.js';
+import { MemberPortalSignInService } from './member-portal-sign-in.service.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
 
 @Module({
@@ -27,6 +28,7 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
     ConsoleOrganizationsService,
     ConsoleApiCredentialsService,
     SignerService,
+    MemberPortalSignInService,
   ],
   exports: [
     IdentityService,
@@ -38,6 +40,7 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
     ConsoleOrganizationsService,
     ConsoleApiCredentialsService,
     SignerService,
+    MemberPortalSignInService,
   ],
 })
 export class IdentityModule {}

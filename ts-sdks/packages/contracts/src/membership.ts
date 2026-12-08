@@ -141,7 +141,7 @@ export interface MembershipLevelChangeDto {
   from: { id: string; name: string } | null;
   to: { id: string; name: string } | null;
   cause: MembershipChangeCause;
-  actorType: 'USER' | 'CREDENTIAL' | 'SYSTEM';
+  actorType: 'USER' | 'CREDENTIAL' | 'SYSTEM' | 'MEMBER';
   actorId: string | null;
   reason: string | null;
   /**
