@@ -313,6 +313,75 @@ describe('webhooks over HTTP, delivered to a real receiver', () => {
     await replay('2026-01-01T00:00:00Z').expect(409);
   });
 
+  it('the console narrows deliveries by endpoint, event type and status, and pages with a limit (D-14)', async () => {
+    const pos = (await ctx.http().post(hooks('/endpoints')).set(owner).send({ url: receiver.url }).expect(201)).body;
+    const crm = (
+      await ctx
+        .http()
+        .post(hooks('/endpoints'))
+        .set(owner)
+        .send({ url: receiver.url, eventTypes: ['credits.earned'] })
+        .expect(201)
+    ).body;
+    for (const key of ['r-1', 'r-2'])
+      await ctx
+        .http()
+        .post('/v1/credits/earn')
+        .set(auth)
+        .send({ organizationEndUserId: memberId, purchaseAmount: 100, idempotencyKey: key })
+        .expect(201);
+    await deliverDue();
+    type Delivery = { id: string; endpointId: string; eventType: string; status: string };
+    const list = async (query = '') =>
+      (
+        await ctx
+          .http()
+          .get(hooks(`/deliveries${query}`))
+          .set(owner)
+          .expect(200)
+      ).body as Delivery[];
+
+    const all = await list();
+    // Unfiltered, the route answers as before: every delivery, newest first.
+    expect(all.filter((d) => d.endpointId === crm.id)).toHaveLength(2);
+    expect(all.filter((d) => d.endpointId === pos.id).length).toBeGreaterThanOrEqual(2);
+
+    const toCrm = await list(`?endpointId=${crm.id}`);
+    expect(toCrm.map((d) => d.id)).toEqual(all.filter((d) => d.endpointId === crm.id).map((d) => d.id));
+    const earned = await list('?eventType=credits.earned');
+    expect(earned.map((d) => d.id)).toEqual(all.filter((d) => d.eventType === 'credits.earned').map((d) => d.id));
+    expect(earned).toHaveLength(4);
+    expect(await list(`?endpointId=${pos.id}&eventType=credits.earned`)).toHaveLength(2);
+
+    await ctx.app.get(WebhooksRepository).markDeadLetter(toCrm[0].id, 503, 'HTTP 503');
+    const dead = await list('?status=DEAD_LETTER');
+    expect(dead.map((d) => d.id)).toEqual([toCrm[0].id]);
+    expect(await list('?status=dead_letter')).toHaveLength(1);
+    expect((await list('?status=DELIVERED')).every((d) => d.status === 'DELIVERED')).toBe(true);
+
+    expect((await list('?limit=1')).map((d) => d.id)).toEqual([all[0].id]);
+    expect(await list(`?limit=200&eventType=credits.earned`)).toHaveLength(4);
+
+    // Another organization's endpoint narrows to nothing: never its deliveries, never an error.
+    expect(await list('?endpointId=00000000-0000-4000-8000-000000000000')).toEqual([]);
+
+    for (const query of [
+      'limit=0',
+      'limit=201',
+      'limit=x',
+      'endpointId=not-a-uuid',
+      'status=LOST',
+      'eventType=',
+      'eventType=no.such.event',
+      'unknown=1',
+    ])
+      await ctx
+        .http()
+        .get(hooks(`/deliveries?${query}`))
+        .set(owner)
+        .expect(400);
+  });
+
   it('lists the organization’s webhook events in order with a read key, page by page, its own only (OCT-429)', async () => {
     for (const key of ['r-1', 'r-2', 'r-3'])
       await ctx

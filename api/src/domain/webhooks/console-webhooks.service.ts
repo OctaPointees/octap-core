@@ -8,6 +8,45 @@ import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { checkEventTypes, WebhookEndpointsService } from './webhook-endpoints.service.js';
+import type { DeliveryFilter } from '#infra/db/repositories/webhooks.repository.js';
+import { WEBHOOK_EVENT_TYPES } from '@octap/contracts';
+
+const DELIVERY_QUERY = new Set(['endpointId', 'eventType', 'status', 'limit']);
+const DELIVERY_STATUSES = ['PENDING', 'DELIVERED', 'DEAD_LETTER'] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The most deliveries one page shows; 50 when `limit` is left out. */
+export const DELIVERY_LIST_MAX = 200;
+
+/** The console's deliveries query, checked: anything Core can't narrow by is refused, not ignored. */
+export function readDeliveryQuery(query: Record<string, unknown>): DeliveryFilter {
+  const unknown = Object.keys(query).filter((key) => !DELIVERY_QUERY.has(key));
+  if (unknown.length) throw new BadRequestException(`Unknown query parameter: ${unknown.join(', ')}`);
+  const { endpointId, eventType, status, limit } = query;
+  const filter: DeliveryFilter = {};
+  if (endpointId !== undefined) {
+    if (typeof endpointId !== 'string' || !UUID.test(endpointId))
+      throw new BadRequestException('endpointId must be an endpoint id');
+    filter.endpointId = endpointId;
+  }
+  if (eventType !== undefined) {
+    if (typeof eventType !== 'string' || !(WEBHOOK_EVENT_TYPES as readonly string[]).includes(eventType))
+      throw new BadRequestException(`eventType must be one of: ${WEBHOOK_EVENT_TYPES.join(', ')}`);
+    filter.eventType = eventType;
+  }
+  if (status !== undefined) {
+    const upper = typeof status === 'string' ? status.toUpperCase() : '';
+    if (!(DELIVERY_STATUSES as readonly string[]).includes(upper))
+      throw new BadRequestException(`status must be one of: ${DELIVERY_STATUSES.join(', ')}`);
+    filter.status = upper as DeliveryFilter['status'];
+  }
+  if (limit !== undefined) {
+    const n = typeof limit === 'string' && /^\d+$/.test(limit) ? Number(limit) : NaN;
+    if (!(n >= 1 && n <= DELIVERY_LIST_MAX))
+      throw new BadRequestException(`limit must be a whole number from 1 to ${DELIVERY_LIST_MAX}`);
+    filter.limit = n;
+  }
+  return filter;
+}
 import { WebhookDeliveryService } from './webhook-delivery.service.js';
 
 /**
@@ -103,8 +142,10 @@ export class ConsoleWebhooksService {
     return this.developer(userId, orgId, (tx) => this.endpoints.sendTest(orgId, endpointId, message, tx));
   }
 
-  listDeliveries(userId: string, orgId: string) {
-    return this.developer(userId, orgId, (tx) => this.deliveries.list(orgId, tx));
+  /** The deliveries, optionally narrowed by `?endpointId=`, `?eventType=`, `?status=` and `?limit=` (D-14). */
+  listDeliveries(userId: string, orgId: string, query: Record<string, unknown> = {}) {
+    const filter = readDeliveryQuery(query);
+    return this.developer(userId, orgId, (tx) => this.deliveries.list(orgId, filter, tx));
   }
 
   /** Re-queues an endpoint's DEAD_LETTER deliveries since a time (OCT-429): like replaying each one. */

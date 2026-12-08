@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ConsoleWebhooksService } from '#domain/webhooks/console-webhooks.service.js';
+import { BadRequestException } from '@nestjs/common';
+import { ConsoleWebhooksService, readDeliveryQuery } from '#domain/webhooks/console-webhooks.service.js';
 import type { WebhookDeliveryService } from '#domain/webhooks/webhook-delivery.service.js';
 import type { WebhookEndpointsService } from '#domain/webhooks/webhook-endpoints.service.js';
 import {
@@ -48,7 +49,7 @@ describe('ConsoleWebhooksService', () => {
     expect(withAccess).not.toHaveBeenCalled();
     expect(endpoints.list).toHaveBeenCalledWith('org', 'tx');
     expect(endpoints.sendTest).toHaveBeenCalledWith('org', 'ep', 'ping from staging', 'tx');
-    expect(deliveries.list).toHaveBeenCalledWith('org', 'tx');
+    expect(deliveries.list).toHaveBeenCalledWith('org', {}, 'tx');
     expect(deliveries.replay).toHaveBeenCalledWith('org', 'dl', 'tx');
   });
 
@@ -96,5 +97,28 @@ describe('ConsoleWebhooksService', () => {
       message: expect.stringMatching(/Only an active Owner of an active organization can register/),
     });
     await expect(setup('broken').service.listDeliveries('user', 'org')).rejects.toThrow('database down');
+  });
+});
+
+describe('readDeliveryQuery (D-14)', () => {
+  it('reads the filters the console sends, status in any case', () => {
+    const endpointId = '3f2a1b9c-0d4e-4f5a-8b6c-7d8e9f0a1b2c';
+    expect(readDeliveryQuery({})).toEqual({});
+    expect(readDeliveryQuery({ endpointId, eventType: 'credits.earned', status: 'dead_letter', limit: '200' })).toEqual(
+      { endpointId, eventType: 'credits.earned', status: 'DEAD_LETTER', limit: 200 },
+    );
+  });
+
+  it('refuses what it cannot narrow by, rather than ignoring it', () => {
+    for (const query of [
+      { limit: '0' },
+      { limit: '201' },
+      { limit: '1.5' },
+      { endpointId: 'x' },
+      { eventType: 'no.such.event' },
+      { status: 'LOST' },
+      { cursor: 'abc' },
+    ])
+      expect(() => readDeliveryQuery(query)).toThrow(BadRequestException);
   });
 });

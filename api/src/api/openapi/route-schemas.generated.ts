@@ -5951,6 +5951,28 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       ]
     }
   },
+  "ConsoleWebhooksController_listDeliveries_Query": {
+    "description": "`GET /v1/console/organizations/:id/webhooks/deliveries` (D-14): newest first, 50 unless `limit`\n(1–200) says otherwise, optionally one endpoint's, one event type's or one status's.",
+    "type": "object",
+    "properties": {
+      "endpointId": {
+        "description": "Only deliveries to this endpoint.",
+        "type": "string"
+      },
+      "eventType": {
+        "description": "Only deliveries of this event type, such as `credits.earned`.",
+        "type": "string"
+      },
+      "status": {
+        "description": "Only deliveries in this state: PENDING, DELIVERED or DEAD_LETTER (any case).",
+        "type": "string"
+      },
+      "limit": {
+        "description": "How many, 1–200; 50 when left out.",
+        "type": "string"
+      }
+    }
+  },
   "ConsoleWebhooksController_listDeliveries_Response": {
     "type": "array",
     "items": {
