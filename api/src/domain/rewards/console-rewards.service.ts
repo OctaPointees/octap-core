@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
-import { VOUCHER_BATCH_MAX_ITEMS } from '@octap/contracts';
+import { VOUCHER_BATCH_MAX_ITEMS, VOUCHER_GIVE_MAX_REASON_LENGTH } from '@octap/contracts';
 import type {
+  ClaimVoucherResponse,
   VoucherBatchActionResponse,
   ConsoleVoucherInput,
   CreateVoucherBatchRequest,
@@ -118,6 +119,36 @@ export class ConsoleRewardsService {
       this.organizations.withEditorAccess(userId, orgId, (tx) =>
         this.rewards.withdrawVoucher(orgId, voucherId, userId, tx),
       ),
+    );
+  }
+
+  /**
+   * The Owner gives one member a copy, on the API grant's rules, with a reason the audit log keeps
+   * (V3). Who may give is checked before the body is read, so a Business Developer learns nothing
+   * from a 400. Another organization's voucher or member is refused as an unknown one.
+   */
+  async give(
+    userId: string,
+    orgId: string,
+    voucherId: string,
+    input: { organizationEndUserId?: unknown; reason?: unknown; idempotencyKey?: unknown } | null,
+  ): Promise<ClaimVoucherResponse> {
+    await this.run(GIVE_DENIED, () => this.organizations.withOwnerAccess(userId, orgId, async () => undefined));
+    const body = bodyOf(input);
+    const allowed = ['organizationEndUserId', 'reason', 'idempotencyKey'];
+    if (Object.keys(body).some((key) => !allowed.includes(key)))
+      throw new BadRequestException('Only organizationEndUserId, reason and idempotencyKey may be sent');
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (!reason || reason.length > VOUCHER_GIVE_MAX_REASON_LENGTH)
+      throw new BadRequestException(`A reason is required (up to ${VOUCHER_GIVE_MAX_REASON_LENGTH} characters)`);
+    return this.rewards.grantVoucher(
+      orgId,
+      voucherId,
+      {
+        organizationEndUserId: body.organizationEndUserId as string,
+        idempotencyKey: body.idempotencyKey as string,
+      },
+      { reason },
     );
   }
 
@@ -294,3 +325,4 @@ const WRITE_DENIED =
   'Only an active Owner or Business Developer of an active organization can create or change its rewards';
 const PAUSE_DENIED = 'Only an active Owner of an active organization can pause or resume its rewards';
 const REVIEW_DENIED = 'Only an active Owner of an active organization can approve or reject its rewards';
+const GIVE_DENIED = 'Only an active Owner of an active organization can give its vouchers to members';

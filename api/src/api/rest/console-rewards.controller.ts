@@ -11,7 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import type { VoucherCopyPage, VoucherDto } from '@octap/contracts';
+import type { ClaimVoucherResponse, VoucherCopyPage, VoucherDto } from '@octap/contracts';
 import { ConsoleRewardsService } from '#domain/rewards/console-rewards.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
@@ -19,6 +19,7 @@ import type {
   ConsoleVoucherBodyDto,
   ConsoleVoucherPatchBodyDto,
   VoucherApproveBodyDto,
+  VoucherGiveBodyDto,
   VoucherRejectBodyDto,
 } from '../dto/console.dto.js';
 import type { VoucherCopyQueryDto } from '../dto/rewards.dto.js';
@@ -121,5 +122,16 @@ export class ConsoleRewardsController {
     @Body() body: VoucherRejectBodyDto,
   ): Promise<VoucherDto> {
     return this.rewards.reject(req.consoleIdentity.user.id, orgId, id, body);
+  }
+  /** The Owner gives one member a copy, with a reason (V3). Not MCP-writable: an Owner's own act. */
+  @Post(':id/give')
+  @Header('Cache-Control', 'no-store')
+  give(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: VoucherGiveBodyDto,
+  ): Promise<ClaimVoucherResponse> {
+    return this.rewards.give(req.consoleIdentity.user.id, orgId, id, body);
   }
 }

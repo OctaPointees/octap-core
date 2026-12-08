@@ -246,6 +246,11 @@ export const voucherOwnerships = pgTable(
      * (migration 0072): a grant and a free claim left the same rows.
      */
     issuedVia: voucherIssuedViaEnum('issued_via'),
+    /**
+     * Why the Owner gave it from the console (V3), 1–500 characters. Kept here rather than in the
+     * append-only audit log, which holds ids only, so it can be corrected; never sent on chain.
+     */
+    giveReason: text('give_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -264,6 +269,8 @@ export const voucherOwnerships = pgTable(
       'voucher_ownership_reissue_reason',
       sql`(${t.reissuedFromOwnershipId} is null) = (${t.reissueReason} is null)`,
     ),
+    // Only a gift carries a give reason.
+    check('voucher_ownership_give_reason', sql`${t.giveReason} is null or ${t.issuedVia} = 'GRANT'`),
     // Serves the per-member count; the limit itself is `vouchers.per_member_limit`.
     index('voucher_ownership_voucher_member_count_idx').on(t.voucherId, t.organizationEndUserId),
     // A voucher's copies, newest first (`GET …/vouchers/:id/copies`), paged without a sort.

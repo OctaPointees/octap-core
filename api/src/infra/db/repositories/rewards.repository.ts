@@ -736,7 +736,7 @@ export class RewardsRepository {
     voucherId: string,
     memberId: string,
     idempotencyKey: string,
-    options: { grant?: boolean } = {},
+    options: { grant?: boolean; reason?: string } = {},
   ): Promise<ClaimVoucherResponse> {
     // Commit cleanup even if the subsequent claim fails its stock/balance checks.
     await withTenant(this.db, organizationId, (tx) =>
@@ -774,7 +774,18 @@ export class RewardsRepository {
         loyaltyTransactionId,
         pendingOperationId: pointsCost > 0 ? undefined : operation.id,
         grant: options.grant,
+        giveReason: options.reason,
       });
+      // The Owner's give from the console (V3): who gave which copy to whom, by id only. The reason
+      // stays on the copy. A retry resumes above, so it is recorded once.
+      if (options.grant && options.reason)
+        await recordAudit(tx, {
+          organizationId,
+          action: 'voucher.given',
+          targetType: 'voucher',
+          targetId: voucherId,
+          changes: { voucherOwnershipId: ownership.id, organizationEndUserId: memberId },
+        });
       return this.queueClaimCommand(tx, operation.id, ownership, pointsCost);
     });
   }
@@ -1027,6 +1038,8 @@ export class RewardsRepository {
       pendingOperationId?: string;
       /** Given by the business (`grantVoucher`) rather than claimed by the member. */
       grant?: boolean;
+      /** The Owner's reason, when given from the console (V3). */
+      giveReason?: string;
       /** A reissue (OCT-263) takes no unit: the used voucher it replaces already took one. */
       reissue?: { fromOwnershipId: string; reason: string };
     },
@@ -1048,6 +1061,7 @@ export class RewardsRepository {
         expiresAt: voucherUseDeadline(voucher, new Date()),
         reissuedFromOwnershipId: params.reissue?.fromOwnershipId,
         reissueReason: params.reissue?.reason,
+        giveReason: params.grant ? params.giveReason : undefined,
         issuedVia: params.reissue
           ? 'REISSUE'
           : params.loyaltyTransactionId

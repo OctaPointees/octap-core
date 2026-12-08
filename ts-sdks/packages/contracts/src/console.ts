@@ -165,6 +165,20 @@ export type ConsoleVoucherPatch = UpdateVoucherRequest & { expectedUpdatedAt?: s
 export interface VoucherApproveInput {
   approvalRequestId: string;
 }
+/** The longest reason the Owner gives for giving a member a voucher, after trimming. */
+export const VOUCHER_GIVE_MAX_REASON_LENGTH = 500;
+/**
+ * `POST /v1/console/organizations/:id/vouchers/:voucherId/give`: the Owner gives one member a copy, on
+ * the rules of `POST /v1/rewards/vouchers/:id/grant` (stock, per-member limit, a live voucher, an active
+ * member). Answers a `ClaimVoucherResponse`; the copy is `RESERVED` until the chain issues it.
+ */
+export interface VoucherGiveInput {
+  organizationEndUserId: string;
+  /** 1–500 characters after trimming: why. Kept on the copy, never on chain; the audit log has ids only. */
+  reason: string;
+  /** Persist the same key across retries, as for the API grant. */
+  idempotencyKey: string;
+}
 /** `POST /v1/console/organizations/:id/vouchers/:voucherId/reject`. */
 export interface VoucherRejectInput {
   /** The submission the Owner reviewed (`approval.id`), as for approving. */

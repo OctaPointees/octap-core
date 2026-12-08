@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.5
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- `VoucherGiveInput` and `VOUCHER_GIVE_MAX_REASON_LENGTH` (500): the Owner gives one member a voucher
+  from the console (`POST /v1/console/organizations/:id/vouchers/:voucherId/give`), with a reason kept
+  on the copy; the audit log records `voucher.given` by id. The rules are the API grant's: stock,
+  per-member limit, a live voucher and an active member. It answers a `ClaimVoucherResponse`.
+- `VoucherCopyDto.reason` and `VoucherOwnershipEvidence.reason` (optional there): why the business gave a copy,
+  the Owner's give reason or a reissue's. Kept on the copy by OctaP only, never on chain; the audit
+  log's `voucher.given` holds ids only. Null for a claim or an API grant.
+
 ## 0.5.4
 
 Additive only: no type was removed or narrowed. `AuditActorType` gains a value: a `switch` over it that

@@ -409,6 +409,11 @@ export interface VoucherCopyDto {
   claimDigest: string | null;
   /** The Sui transaction the member used it in; `null` until the chain has it. */
   useDigest: string | null;
+  /**
+   * Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept by
+   * OctaP only, never on chain. Null for a claim or an API grant.
+   */
+  reason: string | null;
 }
 
 export interface VoucherCopyPage {

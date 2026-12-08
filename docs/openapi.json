@@ -6092,6 +6092,74 @@
         }
       }
     },
+    "/v1/console/organizations/{organizationId}/vouchers/{id}/give": {
+      "post": {
+        "operationId": "ConsoleRewardsController_give",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleRewardsController_give_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Rewards"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleRewardsController_give_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/voucher-batches": {
       "post": {
         "operationId": "ConsoleVoucherBatchesController_create",
@@ -19178,6 +19246,13 @@
           "organizationEndUserId": {
             "type": "string"
           },
+          "reason": {
+            "description": "Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept\nby OctaP only, never on chain. Null for a claim or an API grant.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "creditAccountId": {
             "description": "The member's `CreditAccount`; null before the account exists.",
             "type": [
@@ -21744,6 +21819,102 @@
       },
       "ConsoleRewardsController_detail_Response": {
         "$ref": "#/components/schemas/VoucherDto"
+      },
+      "ConsoleRewardsController_give_Body": {
+        "type": "object",
+        "properties": {
+          "organizationEndUserId": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "1–500 characters after trimming: why. Kept on the copy, never on chain; the audit log has ids only.",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "description": "Persist the same key across retries, as for the API grant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "idempotencyKey",
+          "organizationEndUserId",
+          "reason"
+        ]
+      },
+      "ConsoleRewardsController_give_Response": {
+        "type": "object",
+        "properties": {
+          "refundPolicy": {
+            "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
+          },
+          "voucherOwnershipId": {
+            "type": "string"
+          },
+          "voucherId": {
+            "type": "string"
+          },
+          "organizationEndUserId": {
+            "type": "string"
+          },
+          "serialCode": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VoucherOwnershipStatus"
+          },
+          "pointsDeducted": {
+            "description": "Zero until the customer-signed debit is confirmed on-chain.",
+            "type": "number"
+          },
+          "pointsCost": {
+            "type": "number"
+          },
+          "transactionId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "digest": {
+            "description": "Every claim is RESERVED until the chain confirms it. Only a paid claim has bytes to sign.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "transactionBytes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "claimedAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "description": "This customer's own deadline (`voucherUseDeadline`). While RESERVED it is provisional: it is set\nagain from the chain's issue time, so time spent waiting for a signature doesn't count. The\nfinal value arrives on `voucher.granted` or `credits.redemption.confirmed`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reissuedFromOwnershipId": {
+            "description": "The used voucher this one was reissued for (OCT-263, `reissueVoucher`); `null` for any other claim\nor grant.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "claimedAt",
+          "organizationEndUserId",
+          "pointsDeducted",
+          "serialCode",
+          "status",
+          "voucherId",
+          "voucherOwnershipId"
+        ]
       },
       "ConsoleRewardsController_list_Response": {
         "type": "array",
@@ -29386,6 +29557,13 @@
           "organizationEndUserId": {
             "type": "string"
           },
+          "reason": {
+            "description": "Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept\nby OctaP only, never on chain. Null for a claim or an API grant.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "creditAccountId": {
             "description": "The member's `CreditAccount`; null before the account exists.",
             "type": [
@@ -35807,6 +35985,13 @@
               "null",
               "string"
             ]
+          },
+          "reason": {
+            "description": "Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept by\nOctaP only, never on chain. Null for a claim or an API grant.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -35818,6 +36003,7 @@
           "member",
           "orderReference",
           "pointsPaid",
+          "reason",
           "redeemedAt",
           "refundPolicy",
           "reissuedFromOwnershipId",

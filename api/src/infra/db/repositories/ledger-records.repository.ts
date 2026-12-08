@@ -37,6 +37,8 @@ export interface VoucherOwnershipLedgerRow {
   voucherOwnershipId: string;
   voucherId: string;
   organizationEndUserId: string;
+  /** The give or reissue reason, kept on the copy. */
+  reason: string | null;
   suiTermsId: string | null;
   creditAccountId: string | null;
   /** Claimed with points: the REDEEM that paid for it. */
@@ -109,6 +111,7 @@ export class LedgerRecordsRepository {
         voucherOwnershipId: ownership.id,
         voucherId: ownership.voucherId,
         organizationEndUserId,
+        reason: ownership.giveReason ?? ownership.reissueReason ?? null,
         suiTermsId: found.suiTermsId,
         creditAccountId: account?.suiCreditAccountId ?? null,
         claim: paid ? await chainLinkedTransaction(tx, eq(loyaltyTransactions.id, paid)) : null,

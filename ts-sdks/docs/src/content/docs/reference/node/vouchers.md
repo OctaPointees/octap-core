@@ -356,6 +356,7 @@ listVoucherCopies(voucherId: string, query?: VoucherCopyQuery, options?): Promis
 | `orderReference` | `string \| null` | Your order on the use. |
 | `claimDigest` | `string \| null` | The Sui transaction that issued it; `null` until the chain has it. |
 | `useDigest` | `string \| null` | The Sui transaction it was used in; `null` until the chain has it. |
+| `reason` | `string \| null` | Why the business gave it: the Owner's reason for a give from the console, or a reissue's. Kept by OctaP only, never on chain; `null` for a claim or an API grant. |
 
 ## getVoucherTermsLedger
 

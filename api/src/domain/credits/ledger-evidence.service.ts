@@ -170,6 +170,7 @@ export class LedgerEvidenceService {
       voucherOwnershipId: row.voucherOwnershipId,
       voucherId: row.voucherId,
       organizationEndUserId: row.organizationEndUserId,
+      reason: row.reason,
       creditAccountId: row.creditAccountId,
       termsObjectId: row.suiTermsId,
       issued,
