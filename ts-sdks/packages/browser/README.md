@@ -34,7 +34,8 @@ on OctaP's origin, never in your page.
 Before the first sign-in, add your site's origin (`https://shop.example`, and `http://localhost:3000`
 while developing) to your organization's sign-in origins in the console. OctaP refuses to deliver a
 sign-in to any other page, and OctaP's signing frame loads on no other page. A website can be the
-sign-in origin of one organization only. There is no Google client ID to configure.
+sign-in origin of one organization only; local addresses such as `http://localhost:3000` are
+exempt, so every developer can use them. There is no Google client ID to configure.
 
 If your site sends a Content Security Policy, allow OctaP's API in `frame-src` (for example
 `frame-src https://api.octap.biz`), or signing fails with `signer-unavailable`.

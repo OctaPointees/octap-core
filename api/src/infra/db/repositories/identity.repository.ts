@@ -189,7 +189,10 @@ export class IdentityRepository {
     return row;
   }
 
-  /** Which of `origins` another organization also lists: left over from before one website, one organization. */
+  /**
+   * Which of `origins` another organization also lists: left over from before one website, one
+   * organization.
+   */
   async findSignInOriginsListedElsewhere(organizationId: string, origins: string[]): Promise<Set<string>> {
     if (!origins.length) return new Set();
     const rows = await this.db

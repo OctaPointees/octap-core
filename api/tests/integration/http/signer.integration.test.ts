@@ -119,6 +119,12 @@ describe('the signing frame page', () => {
     }
   });
 
+  it("keeps a developer's own machine for every organization that lists it", async () => {
+    await seedOrganization(ctx.db, { name: 'Copycat', signInOrigins: ['http://localhost:3000'] });
+    const csp = (await page(orgId).expect(200)).headers['content-security-policy'] as string;
+    expect(csp).toContain(`frame-ancestors ${SHOP} http://localhost:3000;`);
+  });
+
   it('leaves out a website two organizations list, until one of them removes it', async () => {
     await seedOrganization(ctx.db, { name: 'Copycat', signInOrigins: [SHOP] });
     const csp = (await page(orgId).expect(200)).headers['content-security-policy'] as string;
