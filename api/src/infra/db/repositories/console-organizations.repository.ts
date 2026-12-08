@@ -1,7 +1,7 @@
 import { renameSlug, takenSlugs } from './organization-slugs.repository.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, count, eq, gt, inArray, lte, desc } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, lte, desc, ne, sql } from 'drizzle-orm';
 import { recordAudit, recordChangeRequestAudit } from './audit.repository.js';
 import {
   SLUG_CHANGES_PER_WINDOW,
@@ -476,6 +476,29 @@ export class ConsoleOrganizationsRepository {
   async setSignInOrigins(userId: string, organizationId: string, origins: string[]): Promise<string[]> {
     return this.db.transaction(async (tx) => {
       const { org } = await this.member(tx, userId, organizationId, false, true);
+      // A website signs customers in to one organization only: a session key made on it must serve
+      // that organization alone. Saves are serialized so two organizations can't claim one at once.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('organizations.sign_in_origins'))`);
+      if (origins.length) {
+        const [taken] = await tx
+          .select({ origins: organizations.signInOrigins })
+          .from(organizations)
+          .where(
+            and(
+              ne(organizations.id, organizationId),
+              sql`${organizations.signInOrigins} && array[${sql.join(
+                origins.map((entry) => sql`${entry}`),
+                sql`, `,
+              )}]::text[]`,
+            ),
+          )
+          .limit(1);
+        const origin = taken && origins.find((entry) => taken.origins.includes(entry));
+        if (origin)
+          throw new ConsoleConflictError(
+            `${origin} already signs customers in to another organization. A website can sign customers in to one organization only.`,
+          );
+      }
       await tx
         .update(organizations)
         .set({ signInOrigins: origins, updatedAt: new Date() })
