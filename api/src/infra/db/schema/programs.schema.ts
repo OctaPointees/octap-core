@@ -25,7 +25,14 @@ export const programs = pgTable(
     policyVersionId: text('policy_version_id'),
     issuerCapId: text('issuer_cap_id'),
     policyVersion: integer('policy_version').notNull(),
+    /** % back in basis points of the purchase value; the active on-chain policy's `earn_bps`. */
     earnBps: integer('earn_bps').notNull(),
+    /**
+     * Whole ₫ off one point is worth, now. Core-only: an earn sends the chain the purchase counted in
+     * whole point-values (`floor(purchase / pointValueVnd)`), so the policy's `earn_bps` is the % back
+     * at any point value, and changing the value never touches the chain.
+     */
+    pointValueVnd: integer('point_value_vnd').default(1).notNull(),
     expiryMs: bigint('expiry_ms', { mode: 'number' }).notNull(),
     /** Operation and budget shards always share one count and one index (see `budget_shard.move`). */
     shardCount: integer('shard_count').notNull(),
@@ -48,6 +55,7 @@ export const programs = pgTable(
   (t) => [
     uniqueIndex('programs_organization_id_idx').on(t.organizationId),
     check('programs_budget_cap_covers_initial_budget', sql`${t.budgetCap} >= ${t.totalBudget}`),
+    check('programs_point_value_vnd_positive', sql`${t.pointValueVnd} >= 1`),
     pgPolicy('tenant_can_view_own_program', {
       for: 'select',
       to: authenticatedRole,

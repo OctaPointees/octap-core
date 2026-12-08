@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, max, or } from 'drizzle-orm';
 import type {
   ChangeRequestCommand,
   ConsoleChangeRequest,
@@ -40,6 +40,8 @@ import {
 } from './organizations.repository.js';
 import { programs } from '../schema/programs.schema.js';
 import { operations } from '../schema/operations.schema.js';
+import { membershipLevels } from '../schema/membership.schema.js';
+import { checkProgramTerms, flagReasonsProblem } from '@octap/contracts';
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 /** The idempotency key prefix of the worker command each program request queues on approval. */
 const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
@@ -120,11 +122,20 @@ export class GovernanceRepository {
    * one applies on submission; the open-request check still holds one proposed before that until a
    * System Admin decides it. The caller holds the organization row FOR UPDATE.
    */
-  private async earnRatePayload(tx: Tx, orgId: string, earnBps: number) {
+  private async earnRatePayload(tx: Tx, orgId: string, earnBps: number, flagReasons: unknown) {
     const program = await tx.query.programs.findFirst({ where: eq(programs.organizationId, orgId) });
     if (program?.status !== 'ACTIVE')
       throw new ConsoleConflictError('This organization has no active program to change the earn rate of');
     if (program.earnBps === earnBps) throw new ConsoleValidationError('The earn rate is already this value');
+    // The same bands as at set-up: a change never takes the % back where set-up could not. A warning
+    // (above 10%, or above 50% at the top membership level) needs the Owner's reason, kept on the request.
+    const [top] = await tx
+      .select({ multiplierBps: max(membershipLevels.multiplierBps) })
+      .from(membershipLevels)
+      .where(eq(membershipLevels.organizationId, orgId));
+    const check = checkProgramTerms({ earnBps, topLevelMultiplierBps: top?.multiplierBps ?? undefined });
+    const problem = check.blocks[0]?.message ?? flagReasonsProblem(check.warnings, flagReasons);
+    if (problem) throw new ConsoleValidationError(problem);
     const [open] = await tx
       .select({ id: organizationChangeRequests.id })
       .from(organizationChangeRequests)
@@ -325,7 +336,14 @@ export class GovernanceRepository {
     tx: Tx,
     orgId: string,
     requestId: string,
-    payload: { earnBps?: number; expiryDays?: number; totalBudget?: number; budgetCap?: number },
+    payload: {
+      earnBps?: number;
+      pointValueVnd?: number;
+      expiryMonths?: number | null;
+      expiryDays?: number;
+      totalBudget?: number;
+      budgetCap?: number;
+    },
   ) {
     await this.assertNoProgram(tx, orgId);
     // The worker holding the program admin key executes it; this process never signs.
@@ -335,7 +353,10 @@ export class GovernanceRepository {
       commandType: ORGANIZATION_PROVISION_COMMAND,
       payload: {
         earnBps: payload.earnBps,
-        expiryDays: payload.expiryDays,
+        ...(payload.pointValueVnd !== undefined ? { pointValueVnd: payload.pointValueVnd } : {}),
+        // `null` (never expires) is kept: only a missing `expiryMonths` falls back to `expiryDays`.
+        ...(payload.expiryMonths !== undefined ? { expiryMonths: payload.expiryMonths } : {}),
+        ...(payload.expiryDays !== undefined ? { expiryDays: payload.expiryDays } : {}),
         totalBudget: payload.totalBudget,
         ...(payload.budgetCap !== undefined ? { budgetCap: payload.budgetCap } : {}),
         changeRequestId: requestId,
@@ -407,7 +428,7 @@ export class GovernanceRepository {
         input.requestType === 'UPDATE_IDENTITY' ? await this.identityPayload(tx, org, input.payload) : undefined;
       const earnRate =
         input.requestType === 'UPDATE_EARN_RATE'
-          ? await this.earnRatePayload(tx, orgId, input.payload.earnBps!)
+          ? await this.earnRatePayload(tx, orgId, input.payload.earnBps!, input.payload.flagReasons)
           : undefined;
       if (input.requestType === 'PROVISION_PROGRAM') await this.provisionPayload(tx, orgId);
       const capChange =
@@ -651,6 +672,8 @@ export class GovernanceRepository {
         expectedName?: string;
         amount?: number;
         earnBps?: number;
+        pointValueVnd?: number;
+        expiryMonths?: number | null;
         expiryDays?: number;
         totalBudget?: number;
         expectedPolicyVersion?: number;

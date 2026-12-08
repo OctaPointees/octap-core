@@ -20,7 +20,12 @@ import {
   parseIdentityChange,
   type IdentityChange,
 } from '#infra/db/organization-identity.rules.js';
-import { BUDGET_CAP_MESSAGE, isBudgetCap, programTermsProblem } from '../organizations/program-terms.js';
+import {
+  BUDGET_CAP_MESSAGE,
+  isBudgetCap,
+  PROVISION_PROGRAM_FIELDS,
+  programTermsProblem,
+} from '../organizations/program-terms.js';
 const REQUEST_TYPES = [
   'UPDATE_PROFILE',
   'TRANSFER_OWNERSHIP',
@@ -77,9 +82,9 @@ export class AdministrationService {
           : body.requestType === 'BUDGET_TOP_UP'
             ? ['amount']
             : body.requestType === 'UPDATE_EARN_RATE'
-              ? ['earnBps']
+              ? ['earnBps', 'flagReasons']
               : body.requestType === 'PROVISION_PROGRAM'
-                ? ['earnBps', 'expiryDays', 'totalBudget', 'budgetCap']
+                ? PROVISION_PROGRAM_FIELDS
                 : body.requestType === 'PROGRAM_CAP_CHANGE'
                   ? ['budgetCap']
                   : body.requestType === 'UPDATE_IDENTITY'
@@ -99,11 +104,10 @@ export class AdministrationService {
       throw new BadRequestException('A display name of 2–160 characters is required');
     if (body.requestType === 'BUDGET_TOP_UP' && (!Number.isSafeInteger(input.amount) || (input.amount as number) < 1))
       throw new BadRequestException('A top-up amount must be a positive whole number of points');
-    if (
-      body.requestType === 'UPDATE_EARN_RATE' &&
-      (!Number.isSafeInteger(input.earnBps) || (input.earnBps as number) < 0 || (input.earnBps as number) > 10000)
-    )
-      throw new BadRequestException('An earn rate must be a whole number of basis points from 0 to 10000');
+    // The bands themselves (and the top membership level's) are checked against the program, in the
+    // repository; here only the shape.
+    if (body.requestType === 'UPDATE_EARN_RATE' && !Number.isSafeInteger(input.earnBps))
+      throw new BadRequestException('earnBps must be a whole number of basis points');
     if (body.requestType === 'PROVISION_PROGRAM') {
       const problem = programTermsProblem(input);
       if (problem) throw new BadRequestException(problem);

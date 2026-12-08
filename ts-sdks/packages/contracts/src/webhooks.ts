@@ -357,8 +357,14 @@ export type ProgramChangeFailureOutcome = 'FAILED' | 'UNKNOWN';
 export interface ProgramProvisionedEventData {
   /** The approved request; null only for a program set up before requests carried it. */
   changeRequestId: string | null;
+  /** % back in basis points of the purchase value. */
   earnBps: number;
-  expiryDays: number;
+  /** Whole ₫ one point is worth. */
+  pointValueVnd: number;
+  /** Months until earned points expire; null when they never do, or when set in days (below). */
+  expiryMonths: number | null;
+  /** Only for a program set up in days; otherwise null. Both null: points never expire. */
+  expiryDays: number | null;
   initialBudget: number;
 }
 

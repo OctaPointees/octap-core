@@ -215,8 +215,22 @@ describe('organization management and program set-up through change requests', (
       { ...terms, issuerRecipient: '0xattacker' },
       { ...terms, earnBps: 10001 },
       { ...terms, earnBps: -1 },
+      // 0% gives members nothing; above 50% is a discount, most likely a typo.
+      { ...terms, earnBps: 0 },
+      { ...terms, earnBps: 5001 },
       { ...terms, expiryDays: 0 },
+      { ...terms, expiryDays: 29 },
       { ...terms, expiryDays: 3651 },
+      { ...terms, expiryDays: undefined, expiryMonths: 5 },
+      { ...terms, expiryDays: undefined, expiryMonths: 37 },
+      { ...terms, expiryMonths: 12 },
+      { ...terms, pointValueVnd: 0 },
+      { ...terms, pointValueVnd: 1.5 },
+      { ...terms, expectedMonthlySales: 0 },
+      // Above 10% needs the Owner's reason for that flag, and only for a flag the numbers raise.
+      { ...terms, earnBps: 2000 },
+      { ...terms, earnBps: 2000, flagReasons: { EARN_RATE_HIGH: '' } },
+      { ...terms, flagReasons: { EARN_RATE_HIGH: 'Launch promotion' } },
       { ...terms, totalBudget: 0 },
       { ...terms, totalBudget: 1.5 },
       { ...terms, budgetCap: 0 },
@@ -323,6 +337,9 @@ describe('organization management and program set-up through change requests', (
     const program = {
       status: 'ACTIVE',
       earnBps: 100,
+      pointValueVnd: 1,
+      pendingPointValue: null,
+      expiryMonths: null,
       expiryDays: 365,
       initialBudget: 10000,
       budgetCap: 10000,
@@ -346,9 +363,55 @@ describe('organization management and program set-up through change requests', (
       expect(own.body.program).toEqual(program);
     }
     expect(await payloads('program.provisioned')).toEqual([
-      { changeRequestId: requestId, earnBps: 100, expiryDays: 365, initialBudget: 10000 },
+      {
+        changeRequestId: requestId,
+        earnBps: 100,
+        pointValueVnd: 1,
+        expiryMonths: null,
+        expiryDays: 365,
+        initialBudget: 10000,
+      },
     ]);
     await propose().expect(409);
+  });
+  it('sets up a program in months (or never), at a point value, keeping the estimate on the request only', async () => {
+    const request = await propose({
+      earnBps: 1500,
+      pointValueVnd: 1000,
+      expiryMonths: 12,
+      totalBudget: 10000,
+      budgetCap: 100000,
+      expectedMonthlySales: 100_000_000,
+      // 15,000 points a month at this estimate: the budget lasts ≈ 20 days and the cap ≈ 200, no flag.
+      flagReasons: { EARN_RATE_HIGH: 'Opening month: we give 15% back' },
+    }).expect(201);
+    expect(request.body.payload).toMatchObject({
+      expectedMonthlySales: 100_000_000,
+      flagReasons: { EARN_RATE_HIGH: 'Opening month: we give 15% back' },
+    });
+    await decide(request.body.id).expect(201);
+    const [job] = await claim();
+    // The command carries the terms the chain and the program need, not the estimate or the reasons.
+    expect(job.payload).not.toHaveProperty('expectedMonthlySales');
+    expect(job.payload).not.toHaveProperty('flagReasons');
+    const worker = processor();
+    await worker.service.process(job);
+    expect(worker.provision).toHaveBeenCalledWith(
+      expect.objectContaining({ earnBps: 1500, expiryMs: 12 * 2_629_800_000 }),
+    );
+    // The point value is Core's alone: the chain is sent purchases in whole point-values instead.
+    expect(worker.provision).toHaveBeenCalledWith(expect.not.objectContaining({ pointValueVnd: expect.anything() }));
+    const own = await ctx.http().get(`/v1/console/organizations/${orgId}`).set('Authorization', auth('owner'));
+    expect(own.body.program).toMatchObject({ earnBps: 1500, pointValueVnd: 1000, expiryMonths: 12, expiryDays: null });
+  });
+  it('sets up points that never expire', async () => {
+    const request = await propose({ earnBps: 100, expiryMonths: null, totalBudget: 10000 }).expect(201);
+    await decide(request.body.id).expect(201);
+    const [job] = await claim();
+    expect(job.payload).toMatchObject({ expiryMonths: null });
+    await processor().service.process(job);
+    const own = await ctx.http().get(`/v1/console/organizations/${orgId}`).set('Authorization', auth('owner'));
+    expect(own.body.program).toMatchObject({ expiryMonths: null, expiryDays: null });
   });
   it('keeps the budget cap the Owner chose at set-up, approved in the same decision', async () => {
     const request = await propose({ ...terms, budgetCap: 50000 }).expect(201);

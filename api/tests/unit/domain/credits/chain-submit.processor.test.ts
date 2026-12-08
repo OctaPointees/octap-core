@@ -1315,3 +1315,26 @@ describe('ChainSubmitProcessor campaign boost (OCT-340)', () => {
     });
   });
 });
+
+describe('ChainSubmitProcessor point value', () => {
+  it('sends the chain the purchase counted in whole point-values fixed at acceptance', async () => {
+    const earn = vi.fn(async () => earned('2'));
+    await processor(
+      { markSubmitted: async () => {} },
+      { getCreditOwnershipByEndUserId: existingAccount, confirmEarnOnChain: vi.fn(async () => ({ id: 'btx-1' })) },
+      { earn },
+    ).process(
+      buildOperation({
+        payload: {
+          loyaltyTransactionId: 'tx-1',
+          organizationEndUserId: 'user-1',
+          purchaseAmount: 2_500_999,
+          pointValueVnd: 1000,
+          multiplierBps: 10000,
+        },
+      }),
+    );
+    // 2,500,999 ₫ at 1 point = 1,000 ₫ is 2,500 whole point-values; the policy's earn_bps does the rest.
+    expect(earn).toHaveBeenCalledWith(programConfigFor('org-1'), expect.objectContaining({ purchaseAmount: 2500 }));
+  });
+});

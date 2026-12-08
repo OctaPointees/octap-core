@@ -54,6 +54,7 @@ export class ProgramsRepository {
     organizationId: string;
     policyVersion: number;
     earnBps: number;
+    pointValueVnd: number;
     expiryMs: number;
     shardCount: number;
     totalBudget: number;

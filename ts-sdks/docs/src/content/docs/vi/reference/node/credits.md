@@ -227,7 +227,9 @@ getProgram(options?): Promise<ProgramEvidence>
 | --- | --- | --- |
 | `programId` | `string` | |
 | `status` | `string` | |
-| `earnBps` | `number` | Tỉ lệ tích điểm OctaP áp dụng, tính theo basis point |
+| `earnBps` | `number` | % hoàn OctaP áp dụng, tính theo basis point của giá trị mua |
+| `pointValueVnd` | `number` | Số ₫ giảm được của 1 điểm hiện tại: tiền giảm = số điểm × `pointValueVnd` |
+| `pendingPointValue` | `{ vnd, effectiveAt } \| null` | Lần giảm giá trị điểm đã hẹn, hoặc `null` |
 | `expiryMs` | `number` | Thời hạn của điểm đã tích |
 | `policyStatus` | `'MATCH' \| 'MISMATCH' \| 'UNAVAILABLE'` | `MATCH` khi luật trên chain đúng là luật OctaP áp dụng. `UNAVAILABLE` khi không đọc được chain. |
 | `policy` | `ProgramPolicyEvidence \| null` | Chính sách trên chain: `version`, `earnBps`, `expiryMs`, `publishedDigest`, `publishedAt`. `null` khi `UNAVAILABLE`. |

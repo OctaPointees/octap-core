@@ -89,6 +89,14 @@ async function insertEarnBucket(
  * included), which is where FIFO spending would have taken it from, so the next expiry can't
  * forfeit points that belong to a later bucket.
  */
+/** A member's confirmed balance, 0 before their first earn. */
+async function balanceOf(tx: DrizzleDb, organizationEndUserId: string): Promise<number> {
+  const ownership = await tx.query.creditOwnerships.findFirst({
+    where: eq(creditOwnerships.organizationEndUserId, organizationEndUserId),
+  });
+  return Number(ownership?.confirmedBalance ?? 0);
+}
+
 async function trimBucketsToBalance(tx: DrizzleDb, ownership: { id: string; confirmedBalance: unknown }) {
   const buckets = await tx
     .select()
@@ -593,6 +601,65 @@ export class CreditsRepository {
   }
 
   /**
+   * Records a purchase too small to earn a whole point as what it is: an EARN of 0 points, CONFIRMED at
+   * once, with no chain command (the chain refuses a 0-point earn), no balance change, no event and no
+   * license transaction. The same key and purchase returns the original; a different one is a conflict.
+   */
+  async recordNoPointsEarn(params: {
+    organizationId: string;
+    organizationEndUserId: string;
+    purchaseAmount: number;
+    idempotencyKey: string;
+    receiptReference?: string;
+    metadata?: Record<string, unknown>;
+    campaignId?: string;
+    multiplierBps?: number;
+    level?: { levelId: string; name: string; multiplierBps: number };
+  }) {
+    return this.db.transaction(async (outer) => {
+      await lockIdempotencyKey(outer, params.organizationId, params.idempotencyKey);
+      const existing = await outer.query.loyaltyTransactions.findFirst({
+        where: and(
+          eq(loyaltyTransactions.organizationId, params.organizationId),
+          eq(loyaltyTransactions.idempotencyKey, params.idempotencyKey),
+        ),
+      });
+      if (existing) {
+        if (
+          existing.transactionType !== 'EARN' ||
+          existing.pointsAmount !== 0 ||
+          existing.organizationEndUserId !== params.organizationEndUserId ||
+          existing.purchaseAmount !== params.purchaseAmount
+        )
+          throw new OperationPayloadConflictError(params.idempotencyKey);
+        return { transaction: existing, newBalance: await balanceOf(outer, params.organizationEndUserId) };
+      }
+      return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
+        const [transaction] = await tx
+          .insert(loyaltyTransactions)
+          .values({
+            organizationId: params.organizationId,
+            organizationEndUserId: params.organizationEndUserId,
+            transactionType: 'EARN',
+            pointsAmount: 0,
+            purchaseAmount: params.purchaseAmount,
+            idempotencyKey: params.idempotencyKey,
+            receiptReference: params.receiptReference,
+            status: 'CONFIRMED',
+            metadata: params.metadata ?? {},
+            campaignId: params.campaignId ?? null,
+            multiplierBps: params.multiplierBps ?? 10_000,
+            levelId: params.level?.levelId ?? null,
+            levelName: params.level?.name ?? null,
+            levelMultiplierBps: params.level?.multiplierBps ?? null,
+          })
+          .returning();
+        return { transaction, newBalance: await balanceOf(tx, params.organizationEndUserId) };
+      });
+    });
+  }
+
+  /**
    * Durably accepts an earn command: inserts the loyalty transaction as PENDING, moves
    * `estimatedPoints` into `pendingEarn` (not `confirmedBalance` — Sui is authoritative for
    * confirmed points, see docs/architecture.md), and enqueues a `CREDIT_EARN_CHAIN_SUBMIT`
@@ -609,6 +676,8 @@ export class CreditsRepository {
     organizationEndUserId: string;
     purchaseAmount: number;
     estimatedPoints: number;
+    /** The whole ₫ a point was worth when the earn was accepted; new work only. Omitted is 1. */
+    pointValueVnd?: number;
     idempotencyKey: string;
     receiptReference?: string;
     metadata?: Record<string, unknown>;
@@ -639,6 +708,12 @@ export class CreditsRepository {
           loyaltyTransactionId,
           organizationEndUserId: params.organizationEndUserId,
           purchaseAmount: params.purchaseAmount,
+          // Fixed at acceptance like the boosts: the worker sends the chain the purchase counted in whole
+          // point-values, so a point-value change in between cannot change the points. Only when above 1,
+          // so an ordinary earn's payload is what it was before point values.
+          ...(params.pointValueVnd !== undefined && params.pointValueVnd > 1
+            ? { pointValueVnd: params.pointValueVnd }
+            : {}),
           // Fixed at acceptance: the campaign may close, or the level change, before the worker submits.
           // `multiplierBps` is the campaign's own boost (its name from before levels); the chain adds the
           // level's to it.

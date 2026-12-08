@@ -14,7 +14,8 @@ export class ProgramNotProvisionedError extends Error {
   }
 }
 
-export type ResolvedProgramConfig = OctapProgramConfig & { earnBps: number };
+/** `pointValueVnd`: the whole ₫ a point is worth now; an earn counts the purchase in whole point-values. */
+export type ResolvedProgramConfig = OctapProgramConfig & { earnBps: number; pointValueVnd: number };
 
 /**
  * The single per-organization lookup every chain dispatch path (earn, open_account, redeem) goes
@@ -32,7 +33,8 @@ export async function resolveProgramConfig(
   if (program.status !== 'ACTIVE') {
     throw new ProgramNotProvisionedError(organizationId, `program is ${program.status}`);
   }
-  const { programControlId, policyVersionId, issuerCapId, operationShardIds, budgetShardIds, earnBps } = program;
+  const { programControlId, policyVersionId, issuerCapId, operationShardIds, budgetShardIds, earnBps, pointValueVnd } =
+    program;
   if (!programControlId || !policyVersionId || !issuerCapId) {
     throw new ProgramNotProvisionedError(organizationId, 'program row is missing on-chain ids');
   }
@@ -41,7 +43,15 @@ export async function resolveProgramConfig(
   if (!operationShardIds?.length || operationShardIds.length !== budgetShardIds?.length) {
     throw new ProgramNotProvisionedError(organizationId, 'program has no operation/budget shards');
   }
-  return { programControlId, policyVersionId, issuerCapId, operationShardIds, budgetShardIds, earnBps };
+  return {
+    programControlId,
+    policyVersionId,
+    issuerCapId,
+    operationShardIds,
+    budgetShardIds,
+    earnBps,
+    pointValueVnd,
+  };
 }
 
 /**

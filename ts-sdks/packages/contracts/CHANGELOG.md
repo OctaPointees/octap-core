@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.0
+
+One type narrowed: `ProgramTerms.expiryDays` and `ProgramProvisionedEventData.expiryDays` are now
+`number | null` (null when points expire in months or never). Everything else is additive.
+
+### Added
+
+- Program terms and their bands (`program-terms`): `checkProgramTerms` returns the numbers Core refuses
+  (`blocks`) and the ones that need the Owner's reason (`warnings`), shared by Core, the console and the
+  admin review. With `flagReasonsProblem`, `programSummaryLines` (the plain-language summary),
+  `pointsForPurchaseAmount` and `purchaseUnits` (one earn formula everywhere), `expiryMsFor` and
+  `describeExpiryMs` (months or never), and the ranges, choices and notice periods as constants.
+- A program's point value: `ProgramTerms.pointValueVnd` and `ProgramEvidence.pointValueVnd` (whole ₫ off one
+  point is worth, 1 for every existing program), with `pendingPointValue` (always null until scheduled
+  changes land).
+- `ProgramTerms.expiryMonths` (null when points never expire) beside `expiryDays`.
+- `PROVISION_PROGRAM` payload: `pointValueVnd`, `expiryMonths` (6–36 or null for never),
+  `expectedMonthlySales` (the Owner's estimate, kept on the request only) and `flagReasons`.
+  `UPDATE_EARN_RATE` payload: `flagReasons`.
+- `ProgramProvisionedEventData.pointValueVnd` and `expiryMonths`.
+
+### Changed
+
+- `earnBps` is the % back in basis points of the purchase value: a purchase is counted in whole
+  point-values, then the rate applied and rounded down (`pointsForPurchaseAmount`). With 1 point = 1 ₫ this is
+  exactly the old "points per 10,000 units".
+- A purchase too small to earn a whole point is a CONFIRMED earn of 0 points (`pointsEarned: 0`), no longer a 400.
+- An earn rate must be above 0% and at most 50% (1–5000) at set-up and on every change.
+
 ## 0.4.4
 
 Additive only: no type was removed or narrowed.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.2
+
+Needs `@octap/contracts` 0.5.0 or later. No API change in this package.
+
+### Changed
+
+- `getProgram()` now carries `pointValueVnd`: a store computes a discount as points ×
+  `pointValueVnd`. An `earn` of a purchase too small for a whole point returns `pointsEarned: 0` instead of a 400.
+
 ## 0.8.1
 
 Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.4.4 or later.
@@ -7,6 +16,7 @@ Additive only: nothing that worked before changes. Needs `@octap/contracts` 0.4.
 ### Added
 
 - `listOrganizationTransactions({ campaignId })`: only the earns that campaign boosted.
+
 
 ## 0.8.0
 

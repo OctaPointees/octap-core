@@ -1,4 +1,5 @@
 import type { OrganizationIdentityInput, OrganizationType } from './console.js';
+import type { ProgramTermWarningCode } from './program-terms.js';
 
 export type GovernanceRequestType =
   | 'UPDATE_PROFILE'
@@ -25,19 +26,27 @@ export interface GovernanceProposal {
   /**
    * The program terms are the merchant's to choose and are proposed by the organization's Owner
    * only; a System Admin approves or rejects them with a reason, and never proposes them:
-   * - `PROVISION_PROGRAM`: `{ earnBps, expiryDays, totalBudget, budgetCap? }` sets up the
-   *   organization's loyalty program. `earnBps` 0–10000 (points per 10,000 units of purchase),
-   *   `expiryDays` 1–3650 (how long earned points last; never changes afterwards), `totalBudget` a
-   *   positive whole number of points it may issue, `budgetCap` the most it may ever be funded with,
-   *   top-ups included: at least `totalBudget`, which it defaults to.
+   * - `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, totalBudget, budgetCap?,
+   *   expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the
+   *   % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one
+   *   point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never
+   *   expire, `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may
+   *   ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.
+   *   `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request
+   *   only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of
+   *   `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in
+   *   `flagReasons`, keyed by its code. `expiryDays` (30–1096) is still accepted in place of
+   *   `expiryMonths` from older consoles.
    * - `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs
    *   no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and
    *   refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still
    *   being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished
    *   is a new top-up, still bounded by `budgetCap`.
-   * - `UPDATE_EARN_RATE`: `{ earnBps }`, 0–10000, which replaces the base earn rate. Needs no review
-   *   once `confirmation` holds the organization's slug: it is created `APPROVED` and queued at once.
-   *   One runs at a time: while the last is still being applied, or ended UNKNOWN, another is a 409.
+   * - `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The
+   *   same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the
+   *   request. Needs no review once `confirmation` holds the organization's slug: it is created
+   *   `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or
+   *   ended UNKNOWN, another is a 409.
    * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never
    *   below what the program is already funded with. No chain call. A decrease needs no review once
    *   `confirmation` holds the organization's slug, and applies at once; an increase waits for a
@@ -48,9 +57,16 @@ export interface GovernanceProposal {
     targetUserId?: string;
     amount?: number;
     earnBps?: number;
+    pointValueVnd?: number;
+    /** `null`: points never expire. */
+    expiryMonths?: number | null;
+    /** Older consoles only; see `expiryMonths`. */
     expiryDays?: number;
     totalBudget?: number;
     budgetCap?: number;
+    expectedMonthlySales?: number;
+    /** The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code. */
+    flagReasons?: Partial<Record<ProgramTermWarningCode, string>>;
   } & IdentityChangePayload;
   /**
    * The organization's slug, typed exactly by the Owner, for a change that applies without review: an

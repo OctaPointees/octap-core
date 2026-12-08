@@ -264,7 +264,7 @@ Mỗi mốc gửi một lần. License đã được gia hạn thì không gửi
 
 | Event | Gửi khi | Field |
 | --- | --- | --- |
-| `program.provisioned` | Chương trình đã chạy, có thể bắt đầu earn | `changeRequestId`, `earnBps`, `expiryDays`, `initialBudget` |
+| `program.provisioned` | Chương trình đã chạy, có thể bắt đầu earn | `changeRequestId`, `earnBps`, `pointValueVnd`, `expiryMonths` (null: không hết hạn, hoặc đặt theo ngày), `expiryDays` (chỉ khi chương trình đặt theo ngày), `initialBudget` |
 | `program.provision.failed` | Chương trình không được thiết lập | `changeRequestId`, `outcome`, `reason` |
 | `program.earn_rate.changed` | Lệnh earn mới dùng tỷ lệ mới | `changeRequestId`, `earnBps`, `previousEarnBps`, `policyVersion` |
 | `program.earn_rate.failed` | Tỷ lệ không được đổi | `changeRequestId`, `earnBps`, `outcome`, `reason` |
