@@ -1407,7 +1407,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               },
               "flagReasons": {
                 "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
-                "$ref": "#/components/schemas/Partial_Record_import_C_octap_OctaP_Core_program_ts_sdks_packages_contracts_dist_program_terms_with_resolution_mode_import_ProgramTermWarningCode_string"
+                "$ref": "#/components/schemas/ProgramFlagReasons"
               }
             }
           },
@@ -2419,10 +2419,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "memberId": {
         "type": "string"
       },
-      "campaignId": {
-        "description": "One campaign's transactions: the earns it boosted (OCT-340).",
-        "type": "string"
-      },
       "from": {
         "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
         "type": "string"
@@ -2624,8 +2620,77 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleLicenseOrdersController_place_Response": {
-    "$ref": "#/components/schemas/LicenseOrderDto",
-    "description": "An order and how to pay it. The amount is always the plan's monthly price times the term."
+    "description": "An order and how to pay it. The amount is always the plan's monthly price times the term.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "planId": {
+        "type": "string"
+      },
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "planName": {
+        "type": "string"
+      },
+      "termMonths": {
+        "type": "number"
+      },
+      "amountVnd": {
+        "type": "number"
+      },
+      "paymentCode": {
+        "description": "Put it in the transfer content as is: that is how the payment is matched to this order.",
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/LicenseOrderState"
+      },
+      "qrUrl": {
+        "description": "VietQR image for exactly `amountVnd`, with `paymentCode` as the transfer content.",
+        "type": "string"
+      },
+      "bankAccount": {
+        "type": "string"
+      },
+      "bankCode": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "paidAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "amountVnd",
+      "bankAccount",
+      "bankCode",
+      "createdAt",
+      "expiresAt",
+      "id",
+      "organizationId",
+      "paidAt",
+      "paymentCode",
+      "planId",
+      "planName",
+      "qrUrl",
+      "state",
+      "termMonths",
+      "tier"
+    ]
   },
   "ConsoleLicensePlansController_list_Response": {
     "type": "array",
@@ -5116,68 +5181,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "ConsoleRewardsController_withdraw_Response": {
     "$ref": "#/components/schemas/VoucherDto"
   },
-  "ConsoleSandboxController_balance_Response": {
-    "type": "object",
-    "properties": {
-      "isSandbox": {
-        "description": "Present, and true, only on what a sandbox key made or reads (OCT-297).",
-        "const": true,
-        "type": "boolean"
-      },
-      "organizationEndUserId": {
-        "type": "string"
-      },
-      "confirmedBalance": {
-        "type": "number"
-      },
-      "pendingEarn": {
-        "type": "number"
-      },
-      "pendingRedemption": {
-        "type": "number"
-      },
-      "lifetimeEarned": {
-        "type": "number"
-      },
-      "lifetimeRedeemed": {
-        "type": "number"
-      },
-      "asOfCheckpoint": {
-        "description": "Last Sui checkpoint the indexer has projected; null until the indexer has seen any event.",
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "observedAt": {
-        "description": "When this snapshot was read (ISO 8601).",
-        "type": "string"
-      },
-      "stale": {
-        "description": "True while `pendingEarn`/`pendingRedemption` is nonzero: part of this balance can still change.",
-        "type": "boolean"
-      },
-      "creditAccountId": {
-        "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it.",
-        "type": [
-          "null",
-          "string"
-        ]
-      }
-    },
-    "required": [
-      "asOfCheckpoint",
-      "confirmedBalance",
-      "creditAccountId",
-      "lifetimeEarned",
-      "lifetimeRedeemed",
-      "observedAt",
-      "organizationEndUserId",
-      "pendingEarn",
-      "pendingRedemption",
-      "stale"
-    ]
-  },
   "ConsoleSandboxController_earn_Body": {
     "type": "object",
     "properties": {
@@ -5362,71 +5365,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "balancesCleared",
       "isSandbox",
       "transactionsCleared"
-    ]
-  },
-  "ConsoleSandboxController_transactions_Query": {
-    "description": "The console's sandbox history. As `OrganizationTransactionQueryDto`, less `campaignId`: a sandbox row keeps none.",
-    "type": "object",
-    "properties": {
-      "limit": {
-        "type": "string"
-      },
-      "cursor": {
-        "type": "string"
-      },
-      "type": {
-        "enum": [
-          "ADJUSTMENT",
-          "EARN",
-          "EXPIRY",
-          "REDEEM",
-          "REVERSAL",
-          "TRANSFER"
-        ],
-        "type": "string"
-      },
-      "status": {
-        "enum": [
-          "CONFIRMED",
-          "FAILED",
-          "PENDING",
-          "REVERSED"
-        ],
-        "type": "string"
-      },
-      "memberId": {
-        "type": "string"
-      },
-      "from": {
-        "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
-        "type": "string"
-      },
-      "to": {
-        "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
-        "type": "string"
-      }
-    }
-  },
-  "ConsoleSandboxController_transactions_Response": {
-    "description": "A page of a member's history, newest first. Pass `nextCursor` back as `cursor` for the next page.",
-    "type": "object",
-    "properties": {
-      "items": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/LoyaltyTransactionDto"
-        }
-      },
-      "nextCursor": {
-        "type": [
-          "null",
-          "string"
-        ]
-      }
-    },
-    "required": [
-      "items",
-      "nextCursor"
     ]
   },
   "ConsoleVoucherBatchesController_activate_Body": {
@@ -6745,10 +6683,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "memberId": {
-        "type": "string"
-      },
-      "campaignId": {
-        "description": "One campaign's transactions: the earns it boosted (OCT-340).",
         "type": "string"
       },
       "from": {
@@ -8674,29 +8608,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
-  "Partial_Record_import_C_octap_OctaP_Core_program_ts_sdks_packages_contracts_dist_program_terms_with_resolution_mode_import_ProgramTermWarningCode_string": {
-    "type": "object",
-    "properties": {
-      "EARN_RATE_HIGH": {
-        "type": "string"
-      },
-      "TOP_LEVEL_EARN_RATE_HIGH": {
-        "type": "string"
-      },
-      "POINT_EXPIRY_SHORT": {
-        "type": "string"
-      },
-      "BUDGET_UNDER_A_WEEK": {
-        "type": "string"
-      },
-      "BUDGET_OVER_3_MONTHS": {
-        "type": "string"
-      },
-      "BUDGET_CAP_OVER_24_MONTHS": {
-        "type": "string"
-      }
-    }
-  },
   "PaymentTransferAction": {
     "description": "What a System Admin did to a transfer (OCT-330 part 3).",
     "enum": [
@@ -9119,7 +9030,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               },
               "flagReasons": {
                 "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
-                "$ref": "#/components/schemas/Partial_Record_import_C_octap_OctaP_Core_program_ts_sdks_packages_contracts_dist_program_terms_with_resolution_mode_import_ProgramTermWarningCode_string"
+                "$ref": "#/components/schemas/ProgramFlagReasons"
               }
             }
           },
@@ -9434,21 +9345,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "provisionedAt",
       "status"
     ]
-  },
-  "PlatformLicenseOrdersController_listPending_Query": {
-    "description": "`GET /v1/platform/license-orders`: one organization's pending orders, or every one's.",
-    "type": "object",
-    "properties": {
-      "organizationId": {
-        "type": "string"
-      }
-    }
-  },
-  "PlatformLicenseOrdersController_listPending_Response": {
-    "type": "array",
-    "items": {
-      "$ref": "#/components/schemas/LicenseOrderDto"
-    }
   },
   "PlatformLicensePlansController_create_Body": {
     "description": "`POST /v1/platform/license-plans`.",
@@ -11991,140 +11887,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "MEMBERS_LAPSING",
       "REVERSALS_HIGH",
       "VOUCHERS_EXPIRING"
-    ],
-    "type": "string"
-  },
-  "PublicReceiptsController_transaction_Response": {
-    "type": "object",
-    "properties": {
-      "kind": {
-        "type": "string",
-        "const": "TRANSACTION"
-      },
-      "issuer": {
-        "$ref": "#/components/schemas/ReceiptIssuer"
-      },
-      "chain": {
-        "$ref": "#/components/schemas/ReceiptChain"
-      },
-      "transactionType": {
-        "$ref": "#/components/schemas/LoyaltyTxType"
-      },
-      "step": {
-        "$ref": "#/components/schemas/ReceiptStep"
-      }
-    },
-    "required": [
-      "chain",
-      "issuer",
-      "kind",
-      "step",
-      "transactionType"
-    ]
-  },
-  "PublicReceiptsController_voucher_Response": {
-    "type": "object",
-    "properties": {
-      "kind": {
-        "type": "string",
-        "const": "VOUCHER"
-      },
-      "issuer": {
-        "$ref": "#/components/schemas/ReceiptIssuer"
-      },
-      "chain": {
-        "$ref": "#/components/schemas/ReceiptChain"
-      },
-      "voucher": {
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "discountType": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "discountValue": {
-            "type": [
-              "null",
-              "number"
-            ]
-          },
-          "status": {
-            "$ref": "#/components/schemas/ReceiptVoucherStatus"
-          },
-          "expiresAt": {
-            "description": "The customer's own deadline; null for none.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "termsObjectId": {
-            "description": "The frozen `VoucherTerms` object; null until the terms were published.",
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "description",
-          "discountType",
-          "discountValue",
-          "expiresAt",
-          "status",
-          "termsObjectId",
-          "title"
-        ]
-      },
-      "steps": {
-        "description": "Oldest first: issued (claimed or granted), used, cancelled.",
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/ReceiptStep"
-        }
-      }
-    },
-    "required": [
-      "chain",
-      "issuer",
-      "kind",
-      "steps",
-      "voucher"
-    ]
-  },
-  "ReceiptStepKind": {
-    "enum": [
-      "POINTS_ADJUSTED",
-      "POINTS_EARNED",
-      "POINTS_EXPIRED",
-      "POINTS_RETURNED",
-      "POINTS_SPENT",
-      "POINTS_TAKEN_BACK",
-      "VOUCHER_CANCELLED",
-      "VOUCHER_CLAIMED",
-      "VOUCHER_GRANTED",
-      "VOUCHER_USED"
-    ],
-    "type": "string"
-  },
-  "ReceiptVoucherStatus": {
-    "enum": [
-      "AVAILABLE",
-      "CANCELLED",
-      "EXPIRED",
-      "IN_USE",
-      "USED"
     ],
     "type": "string"
   },
@@ -17121,106 +16883,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     ]
   },
-  "ReceiptChain": {
-    "description": "Where to check the receipt on the chain yourself.",
+  "ProgramFlagReasons": {
+    "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
     "type": "object",
     "properties": {
-      "network": {
-        "enum": [
-          "mainnet",
-          "testnet"
-        ],
+      "EARN_RATE_HIGH": {
         "type": "string"
       },
-      "creditAccountId": {
-        "description": "The customer's `CreditAccount` with this business; null before it exists.",
-        "type": [
-          "null",
-          "string"
-        ]
-      }
-    },
-    "required": [
-      "creditAccountId",
-      "network"
-    ]
-  },
-  "ReceiptIssuer": {
-    "description": "The business that issued the points or voucher.",
-    "type": "object",
-    "properties": {
-      "name": {
+      "TOP_LEVEL_EARN_RATE_HIGH": {
         "type": "string"
       },
-      "logoUrl": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "verifiedBusiness": {
-        "description": "True only once the business's identity was checked. Never guessed.",
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "logoUrl",
-      "name",
-      "verifiedBusiness"
-    ]
-  },
-  "ReceiptStep": {
-    "description": "One step of a receipt.",
-    "type": "object",
-    "properties": {
-      "kind": {
-        "$ref": "#/components/schemas/ReceiptStepKind"
-      },
-      "points": {
-        "description": "Points moved by this step, never negative: `kind` says which way. Null when none moved.",
-        "type": [
-          "null",
-          "number"
-        ]
-      },
-      "signedBy": {
-        "description": "Null for a step nobody signs, such as an expiry the chain applies by its own clock.",
-        "anyOf": [
-          {
-            "enum": [
-              "CUSTOMER",
-              "OCTAP_FOR_BUSINESS"
-            ],
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
-      "at": {
-        "description": "When the step happened in OctaP.",
+      "POINT_EXPIRY_SHORT": {
         "type": "string"
       },
-      "ledger": {
-        "description": "Its write to the chain; null when nothing goes to the chain for it.",
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/LedgerRecord"
-          },
-          {
-            "type": "null"
-          }
-        ]
+      "BUDGET_UNDER_A_WEEK": {
+        "type": "string"
+      },
+      "BUDGET_OVER_3_MONTHS": {
+        "type": "string"
+      },
+      "BUDGET_CAP_OVER_24_MONTHS": {
+        "type": "string"
       }
-    },
-    "required": [
-      "at",
-      "kind",
-      "ledger",
-      "points",
-      "signedBy"
-    ]
+    }
   },
   "LatencyPercentiles": {
     "type": "object",

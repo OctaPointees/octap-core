@@ -79,98 +79,6 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
-    "/v1/public/receipts/vouchers/{serialCode}": {
-      "get": {
-        "operationId": "PublicReceiptsController_voucher",
-        "parameters": [
-          {
-            "name": "serialCode",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublicReceiptsController_voucher_Response"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Request rejected. `message` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Public Receipts"
-        ],
-        "security": [],
-        "x-octap-auth": {
-          "kind": "public",
-          "rateLimited": true
-        },
-        "description": "**Auth:** none (public), rate limited per client IP."
-      }
-    },
-    "/v1/public/receipts/transactions/{token}": {
-      "get": {
-        "operationId": "PublicReceiptsController_transaction",
-        "parameters": [
-          {
-            "name": "token",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublicReceiptsController_transaction_Response"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Request rejected. `message` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Public Receipts"
-        ],
-        "security": [],
-        "x-octap-auth": {
-          "kind": "public",
-          "rateLimited": true
-        },
-        "description": "**Auth:** none (public), rate limited per client IP."
-      }
-    },
     "/.well-known/oauth-authorization-server": {
       "get": {
         "operationId": "McpOAuthController_metadata",
@@ -1660,56 +1568,6 @@
         },
         "tags": [
           "Platform Licenses"
-        ],
-        "security": [
-          {
-            "consoleSession": []
-          }
-        ],
-        "x-octap-auth": {
-          "kind": "console",
-          "platformAdminOnly": true
-        },
-        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
-      }
-    },
-    "/v1/platform/license-orders": {
-      "get": {
-        "operationId": "PlatformLicenseOrdersController_listPending",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformLicenseOrdersController_listPending_Response"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Request rejected. `message` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Platform License Orders"
         ],
         "security": [
           {
@@ -4231,15 +4089,6 @@
             "name": "memberId",
             "in": "query",
             "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "campaignId",
-            "in": "query",
-            "required": false,
-            "description": "One campaign's transactions: the earns it boosted (OCT-340).",
             "schema": {
               "type": "string"
             }
@@ -7838,186 +7687,6 @@
         },
         "tags": [
           "Console Api Credentials"
-        ],
-        "security": [
-          {
-            "consoleSession": []
-          }
-        ],
-        "x-octap-auth": {
-          "kind": "console",
-          "platformAdminOnly": false
-        },
-        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
-      }
-    },
-    "/v1/console/organizations/{organizationId}/sandbox/transactions": {
-      "get": {
-        "operationId": "ConsoleSandboxController_transactions",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "type",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "ADJUSTMENT",
-                "EARN",
-                "EXPIRY",
-                "REDEEM",
-                "REVERSAL",
-                "TRANSFER"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "CONFIRMED",
-                "FAILED",
-                "PENDING",
-                "REVERSED"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "memberId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": false,
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConsoleSandboxController_transactions_Response"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Request rejected. `message` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Console Sandbox"
-        ],
-        "security": [
-          {
-            "consoleSession": []
-          }
-        ],
-        "x-octap-auth": {
-          "kind": "console",
-          "platformAdminOnly": false
-        },
-        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
-      }
-    },
-    "/v1/console/organizations/{organizationId}/sandbox/members/{memberId}/balance": {
-      "get": {
-        "operationId": "ConsoleSandboxController_balance",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "memberId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConsoleSandboxController_balance_Response"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Request rejected. `message` says why.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "Console Sandbox"
         ],
         "security": [
           {
@@ -12515,15 +12184,6 @@
             }
           },
           {
-            "name": "campaignId",
-            "in": "query",
-            "required": false,
-            "description": "One campaign's transactions: the earns it boosted (OCT-340).",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "from",
             "in": "query",
             "required": false,
@@ -16015,9 +15675,6 @@
       "name": "Platform Ledger"
     },
     {
-      "name": "Platform License Orders"
-    },
-    {
       "name": "Platform License Plans"
     },
     {
@@ -16052,9 +15709,6 @@
     },
     {
       "name": "Public Exports"
-    },
-    {
-      "name": "Public Receipts"
     },
     {
       "name": "Rewards"
@@ -17493,7 +17147,7 @@
                   },
                   "flagReasons": {
                     "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
-                    "$ref": "#/components/schemas/Partial_Record_import_C_octap_OctaP_Core_program_ts_sdks_packages_contracts_dist_program_terms_with_resolution_mode_import_ProgramTermWarningCode_string"
+                    "$ref": "#/components/schemas/ProgramFlagReasons"
                   }
                 }
               },
@@ -18505,10 +18159,6 @@
           "memberId": {
             "type": "string"
           },
-          "campaignId": {
-            "description": "One campaign's transactions: the earns it boosted (OCT-340).",
-            "type": "string"
-          },
           "from": {
             "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
             "type": "string"
@@ -18710,8 +18360,77 @@
         ]
       },
       "ConsoleLicenseOrdersController_place_Response": {
-        "$ref": "#/components/schemas/LicenseOrderDto",
-        "description": "An order and how to pay it. The amount is always the plan's monthly price times the term."
+        "description": "An order and how to pay it. The amount is always the plan's monthly price times the term.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "planId": {
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/LicenseTier"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "termMonths": {
+            "type": "number"
+          },
+          "amountVnd": {
+            "type": "number"
+          },
+          "paymentCode": {
+            "description": "Put it in the transfer content as is: that is how the payment is matched to this order.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LicenseOrderState"
+          },
+          "qrUrl": {
+            "description": "VietQR image for exactly `amountVnd`, with `paymentCode` as the transfer content.",
+            "type": "string"
+          },
+          "bankAccount": {
+            "type": "string"
+          },
+          "bankCode": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "paidAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amountVnd",
+          "bankAccount",
+          "bankCode",
+          "createdAt",
+          "expiresAt",
+          "id",
+          "organizationId",
+          "paidAt",
+          "paymentCode",
+          "planId",
+          "planName",
+          "qrUrl",
+          "state",
+          "termMonths",
+          "tier"
+        ]
       },
       "ConsoleLicensePlansController_list_Response": {
         "type": "array",
@@ -21202,68 +20921,6 @@
       "ConsoleRewardsController_withdraw_Response": {
         "$ref": "#/components/schemas/VoucherDto"
       },
-      "ConsoleSandboxController_balance_Response": {
-        "type": "object",
-        "properties": {
-          "isSandbox": {
-            "description": "Present, and true, only on what a sandbox key made or reads (OCT-297).",
-            "const": true,
-            "type": "boolean"
-          },
-          "organizationEndUserId": {
-            "type": "string"
-          },
-          "confirmedBalance": {
-            "type": "number"
-          },
-          "pendingEarn": {
-            "type": "number"
-          },
-          "pendingRedemption": {
-            "type": "number"
-          },
-          "lifetimeEarned": {
-            "type": "number"
-          },
-          "lifetimeRedeemed": {
-            "type": "number"
-          },
-          "asOfCheckpoint": {
-            "description": "Last Sui checkpoint the indexer has projected; null until the indexer has seen any event.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "observedAt": {
-            "description": "When this snapshot was read (ISO 8601).",
-            "type": "string"
-          },
-          "stale": {
-            "description": "True while `pendingEarn`/`pendingRedemption` is nonzero: part of this balance can still change.",
-            "type": "boolean"
-          },
-          "creditAccountId": {
-            "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it.",
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "asOfCheckpoint",
-          "confirmedBalance",
-          "creditAccountId",
-          "lifetimeEarned",
-          "lifetimeRedeemed",
-          "observedAt",
-          "organizationEndUserId",
-          "pendingEarn",
-          "pendingRedemption",
-          "stale"
-        ]
-      },
       "ConsoleSandboxController_earn_Body": {
         "type": "object",
         "properties": {
@@ -21448,71 +21105,6 @@
           "balancesCleared",
           "isSandbox",
           "transactionsCleared"
-        ]
-      },
-      "ConsoleSandboxController_transactions_Query": {
-        "description": "The console's sandbox history. As `OrganizationTransactionQueryDto`, less `campaignId`: a sandbox row keeps none.",
-        "type": "object",
-        "properties": {
-          "limit": {
-            "type": "string"
-          },
-          "cursor": {
-            "type": "string"
-          },
-          "type": {
-            "enum": [
-              "ADJUSTMENT",
-              "EARN",
-              "EXPIRY",
-              "REDEEM",
-              "REVERSAL",
-              "TRANSFER"
-            ],
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "CONFIRMED",
-              "FAILED",
-              "PENDING",
-              "REVERSED"
-            ],
-            "type": "string"
-          },
-          "memberId": {
-            "type": "string"
-          },
-          "from": {
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
-            "type": "string"
-          },
-          "to": {
-            "description": "ISO 8601 date-time with an offset or Z: only transactions created before it.",
-            "type": "string"
-          }
-        }
-      },
-      "ConsoleSandboxController_transactions_Response": {
-        "description": "A page of a member's history, newest first. Pass `nextCursor` back as `cursor` for the next page.",
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LoyaltyTransactionDto"
-            }
-          },
-          "nextCursor": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor"
         ]
       },
       "ConsoleVoucherBatchesController_activate_Body": {
@@ -22831,10 +22423,6 @@
             "type": "string"
           },
           "memberId": {
-            "type": "string"
-          },
-          "campaignId": {
-            "description": "One campaign's transactions: the earns it boosted (OCT-340).",
             "type": "string"
           },
           "from": {
@@ -24760,29 +24348,6 @@
         ],
         "type": "string"
       },
-      "Partial_Record_import_C_octap_OctaP_Core_program_ts_sdks_packages_contracts_dist_program_terms_with_resolution_mode_import_ProgramTermWarningCode_string": {
-        "type": "object",
-        "properties": {
-          "EARN_RATE_HIGH": {
-            "type": "string"
-          },
-          "TOP_LEVEL_EARN_RATE_HIGH": {
-            "type": "string"
-          },
-          "POINT_EXPIRY_SHORT": {
-            "type": "string"
-          },
-          "BUDGET_UNDER_A_WEEK": {
-            "type": "string"
-          },
-          "BUDGET_OVER_3_MONTHS": {
-            "type": "string"
-          },
-          "BUDGET_CAP_OVER_24_MONTHS": {
-            "type": "string"
-          }
-        }
-      },
       "PaymentTransferAction": {
         "description": "What a System Admin did to a transfer (OCT-330 part 3).",
         "enum": [
@@ -25205,7 +24770,7 @@
                   },
                   "flagReasons": {
                     "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
-                    "$ref": "#/components/schemas/Partial_Record_import_C_octap_OctaP_Core_program_ts_sdks_packages_contracts_dist_program_terms_with_resolution_mode_import_ProgramTermWarningCode_string"
+                    "$ref": "#/components/schemas/ProgramFlagReasons"
                   }
                 }
               },
@@ -25520,21 +25085,6 @@
           "provisionedAt",
           "status"
         ]
-      },
-      "PlatformLicenseOrdersController_listPending_Query": {
-        "description": "`GET /v1/platform/license-orders`: one organization's pending orders, or every one's.",
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string"
-          }
-        }
-      },
-      "PlatformLicenseOrdersController_listPending_Response": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/LicenseOrderDto"
-        }
       },
       "PlatformLicensePlansController_create_Body": {
         "description": "`POST /v1/platform/license-plans`.",
@@ -28077,140 +27627,6 @@
           "MEMBERS_LAPSING",
           "REVERSALS_HIGH",
           "VOUCHERS_EXPIRING"
-        ],
-        "type": "string"
-      },
-      "PublicReceiptsController_transaction_Response": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "TRANSACTION"
-          },
-          "issuer": {
-            "$ref": "#/components/schemas/ReceiptIssuer"
-          },
-          "chain": {
-            "$ref": "#/components/schemas/ReceiptChain"
-          },
-          "transactionType": {
-            "$ref": "#/components/schemas/LoyaltyTxType"
-          },
-          "step": {
-            "$ref": "#/components/schemas/ReceiptStep"
-          }
-        },
-        "required": [
-          "chain",
-          "issuer",
-          "kind",
-          "step",
-          "transactionType"
-        ]
-      },
-      "PublicReceiptsController_voucher_Response": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "const": "VOUCHER"
-          },
-          "issuer": {
-            "$ref": "#/components/schemas/ReceiptIssuer"
-          },
-          "chain": {
-            "$ref": "#/components/schemas/ReceiptChain"
-          },
-          "voucher": {
-            "type": "object",
-            "properties": {
-              "title": {
-                "type": "string"
-              },
-              "description": {
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "discountType": {
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "discountValue": {
-                "type": [
-                  "null",
-                  "number"
-                ]
-              },
-              "status": {
-                "$ref": "#/components/schemas/ReceiptVoucherStatus"
-              },
-              "expiresAt": {
-                "description": "The customer's own deadline; null for none.",
-                "type": [
-                  "null",
-                  "string"
-                ]
-              },
-              "termsObjectId": {
-                "description": "The frozen `VoucherTerms` object; null until the terms were published.",
-                "type": [
-                  "null",
-                  "string"
-                ]
-              }
-            },
-            "required": [
-              "description",
-              "discountType",
-              "discountValue",
-              "expiresAt",
-              "status",
-              "termsObjectId",
-              "title"
-            ]
-          },
-          "steps": {
-            "description": "Oldest first: issued (claimed or granted), used, cancelled.",
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ReceiptStep"
-            }
-          }
-        },
-        "required": [
-          "chain",
-          "issuer",
-          "kind",
-          "steps",
-          "voucher"
-        ]
-      },
-      "ReceiptStepKind": {
-        "enum": [
-          "POINTS_ADJUSTED",
-          "POINTS_EARNED",
-          "POINTS_EXPIRED",
-          "POINTS_RETURNED",
-          "POINTS_SPENT",
-          "POINTS_TAKEN_BACK",
-          "VOUCHER_CANCELLED",
-          "VOUCHER_CLAIMED",
-          "VOUCHER_GRANTED",
-          "VOUCHER_USED"
-        ],
-        "type": "string"
-      },
-      "ReceiptVoucherStatus": {
-        "enum": [
-          "AVAILABLE",
-          "CANCELLED",
-          "EXPIRED",
-          "IN_USE",
-          "USED"
         ],
         "type": "string"
       },
@@ -33207,106 +32623,29 @@
           }
         ]
       },
-      "ReceiptChain": {
-        "description": "Where to check the receipt on the chain yourself.",
+      "ProgramFlagReasons": {
+        "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
         "type": "object",
         "properties": {
-          "network": {
-            "enum": [
-              "mainnet",
-              "testnet"
-            ],
+          "EARN_RATE_HIGH": {
             "type": "string"
           },
-          "creditAccountId": {
-            "description": "The customer's `CreditAccount` with this business; null before it exists.",
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        },
-        "required": [
-          "creditAccountId",
-          "network"
-        ]
-      },
-      "ReceiptIssuer": {
-        "description": "The business that issued the points or voucher.",
-        "type": "object",
-        "properties": {
-          "name": {
+          "TOP_LEVEL_EARN_RATE_HIGH": {
             "type": "string"
           },
-          "logoUrl": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "verifiedBusiness": {
-            "description": "True only once the business's identity was checked. Never guessed.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "logoUrl",
-          "name",
-          "verifiedBusiness"
-        ]
-      },
-      "ReceiptStep": {
-        "description": "One step of a receipt.",
-        "type": "object",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/ReceiptStepKind"
-          },
-          "points": {
-            "description": "Points moved by this step, never negative: `kind` says which way. Null when none moved.",
-            "type": [
-              "null",
-              "number"
-            ]
-          },
-          "signedBy": {
-            "description": "Null for a step nobody signs, such as an expiry the chain applies by its own clock.",
-            "anyOf": [
-              {
-                "enum": [
-                  "CUSTOMER",
-                  "OCTAP_FOR_BUSINESS"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "at": {
-            "description": "When the step happened in OctaP.",
+          "POINT_EXPIRY_SHORT": {
             "type": "string"
           },
-          "ledger": {
-            "description": "Its write to the chain; null when nothing goes to the chain for it.",
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LedgerRecord"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "BUDGET_UNDER_A_WEEK": {
+            "type": "string"
+          },
+          "BUDGET_OVER_3_MONTHS": {
+            "type": "string"
+          },
+          "BUDGET_CAP_OVER_24_MONTHS": {
+            "type": "string"
           }
-        },
-        "required": [
-          "at",
-          "kind",
-          "ledger",
-          "points",
-          "signedBy"
-        ]
+        }
       },
       "LatencyPercentiles": {
         "type": "object",

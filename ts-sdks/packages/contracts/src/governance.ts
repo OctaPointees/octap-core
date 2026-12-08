@@ -1,5 +1,5 @@
 import type { OrganizationIdentityInput, OrganizationType } from './console.js';
-import type { ProgramTermWarningCode } from './program-terms.js';
+import type { ProgramFlagReasons } from './program-terms.js';
 
 export type GovernanceRequestType =
   | 'UPDATE_PROFILE'
@@ -66,7 +66,7 @@ export interface GovernanceProposal {
     budgetCap?: number;
     expectedMonthlySales?: number;
     /** The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code. */
-    flagReasons?: Partial<Record<ProgramTermWarningCode, string>>;
+    flagReasons?: ProgramFlagReasons;
   } & IdentityChangePayload;
   /**
    * The organization's slug, typed exactly by the Owner, for a change that applies without review: an

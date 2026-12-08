@@ -69,6 +69,9 @@ export type ProgramTermWarningCode =
   | 'BUDGET_OVER_3_MONTHS'
   | 'BUDGET_CAP_OVER_24_MONTHS';
 
+/** The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code. */
+export type ProgramFlagReasons = { [Code in ProgramTermWarningCode]?: string };
+
 export interface ProgramTermBlock {
   term: ProgramTerm;
   code: ProgramTermBlockCode;
