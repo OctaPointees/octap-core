@@ -273,6 +273,15 @@ describe('LedgerEvidenceService: vouchers', () => {
     });
   });
 
+  it("carries the reason a copy was given, which OctaP keeps and the chain doesn't", async () => {
+    const given = setup({
+      ledgerRecords: { voucherOwnership: async () => ownershipRow({ reason: 'Birthday treat' }) },
+    });
+    expect(await given.service.voucherOwnership(ORG, MEMBER, 'own-1')).toMatchObject({ reason: 'Birthday treat' });
+    const claimed = setup({ ledgerRecords: { voucherOwnership: async () => ownershipRow({}) } });
+    expect(await claimed.service.voucherOwnership(ORG, MEMBER, 'own-1')).toMatchObject({ reason: null });
+  });
+
   it("refuses a voucher that isn't this member's, and a console user without access", async () => {
     const missing = setup({ ledgerRecords: { voucherOwnership: async () => null } });
     await expect(missing.service.voucherOwnership(ORG, MEMBER, 'own-1')).rejects.toBeInstanceOf(NotFoundException);
