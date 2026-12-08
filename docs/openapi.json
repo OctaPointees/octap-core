@@ -1581,6 +1581,40 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
+    "/v1/platform/license-orders": {
+      "get": {
+        "operationId": "PlatformLicenseOrdersController_listPending",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success."
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform License Orders"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
     "/v1/platform/organizations/{organizationId}/license": {
       "get": {
         "operationId": "PlatformOrganizationLicenseController_read",
@@ -15673,6 +15707,9 @@
     },
     {
       "name": "Platform Ledger"
+    },
+    {
+      "name": "Platform License Orders"
     },
     {
       "name": "Platform License Plans"

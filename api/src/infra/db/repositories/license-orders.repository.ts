@@ -98,6 +98,25 @@ export class LicenseOrdersRepository {
     );
   }
 
+  /**
+   * Orders still waiting for payment, expired ones included (a transfer can pay one late), newest
+   * first, across organizations or for one: what a System Admin picks from to pay an order with a
+   * transfer that matched none. Read as the connection's own role, like the other platform reads.
+   */
+  listPendingForPlatform(organizationId?: string, limit = 200): Promise<LicenseOrder[]> {
+    return this.db
+      .select()
+      .from(licenseOrders)
+      .where(
+        and(
+          eq(licenseOrders.status, 'PENDING'),
+          organizationId ? eq(licenseOrders.organizationId, organizationId) : undefined,
+        ),
+      )
+      .orderBy(desc(licenseOrders.createdAt))
+      .limit(limit);
+  }
+
   /** One of the organization's orders; another organization's is `undefined`. */
   async find(organizationId: string, orderId: string, db: DrizzleDb = this.db): Promise<LicenseOrder | undefined> {
     return withTenant(db, organizationId, async (tx) => {

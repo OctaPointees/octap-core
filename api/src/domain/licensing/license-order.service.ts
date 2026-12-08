@@ -109,6 +109,16 @@ export class LicenseOrderService {
     return (await this.orders.list(organizationId)).map((order) => toOrderDto(order, now, bank));
   }
 
+  /**
+   * For the System Admin: the orders still waiting for payment, expired ones included, across
+   * organizations or for one. A transfer whose code matched no order pays one of these by hand.
+   */
+  async listPendingForPlatform(organizationId?: string): Promise<LicenseOrderDto[]> {
+    const bank = bankAccount();
+    const now = new Date();
+    return (await this.orders.listPendingForPlatform(organizationId)).map((order) => toOrderDto(order, now, bank));
+  }
+
   async get(userId: string, organizationId: string, orderId: string): Promise<LicenseOrderDto> {
     const bank = bankAccount();
     await this.asOwner(() => this.access.withOwnerAccess(userId, organizationId, async () => undefined));

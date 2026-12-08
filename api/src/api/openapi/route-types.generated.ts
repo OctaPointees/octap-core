@@ -23,7 +23,7 @@ import type { ConsoleExportJobsController } from '../rest/export-jobs.controller
 import type { HealthController, PlatformHealthController } from '../rest/health.controller.js';
 import type { CustomerPhoneController, CustomerVerificationController, IdentityController } from '../rest/identity.controller.js';
 import type { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from '../rest/issuance-budget.controller.js';
-import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicensePlansController, PlatformLicensesController, PlatformOrganizationLicenseController } from '../rest/licenses.controller.js';
+import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicenseOrdersController, PlatformLicensePlansController, PlatformLicensesController, PlatformOrganizationLicenseController } from '../rest/licenses.controller.js';
 import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController, ConsoleMcpTokenController, McpOAuthController } from '../rest/mcp-oauth.controller.js';
 import type { MembersApiController, MembersController } from '../rest/members.controller.js';
 import type { ConsoleMembershipController, MembershipController, MyMembershipController } from '../rest/membership.controller.js';
@@ -260,6 +260,8 @@ export type PlatformOrganizationLicenseController_read_Response = Awaited<Return
 export type PlatformOrganizationLicenseController_history_Response = Awaited<ReturnType<PlatformOrganizationLicenseController['history']>>;
 export type PlatformOrganizationLicenseController_renew_Response = Awaited<ReturnType<PlatformOrganizationLicenseController['renew']>>;
 export type PlatformOrganizationLicenseController_renew_Body = Parameters<PlatformOrganizationLicenseController['renew']>[1];
+export type PlatformLicenseOrdersController_listPending_Response = Awaited<ReturnType<PlatformLicenseOrdersController['listPending']>>;
+export type PlatformLicenseOrdersController_listPending_Query = Parameters<PlatformLicenseOrdersController['listPending']>[0];
 export type ConsoleLicenseOrdersController_place_Response = Awaited<ReturnType<ConsoleLicenseOrdersController['place']>>;
 export type ConsoleLicenseOrdersController_place_Body = Parameters<ConsoleLicenseOrdersController['place']>[2];
 export type ConsoleLicenseOrdersController_list_Response = Awaited<ReturnType<ConsoleLicenseOrdersController['list']>>;

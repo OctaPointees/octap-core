@@ -42,7 +42,7 @@ describe('license orders (OCT-330, part 1)', () => {
     plans = await seedLicensePlans(ctx.db);
     orgId = (await seedOrganization(ctx.db)).id;
     otherOrgId = (await seedOrganization(ctx.db)).id;
-    for (const actor of ['owner', 'developer', 'outsider', 'other']) {
+    for (const actor of ['owner', 'developer', 'outsider', 'other', 'admin']) {
       const id = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor })).body.user.id;
       if (actor === 'owner' || actor === 'developer')
         await ctx.db.insert(schema.organizationMemberships).values({
@@ -50,6 +50,11 @@ describe('license orders (OCT-330, part 1)', () => {
           systemUserId: id,
           role: actor === 'owner' ? 'OWNER' : 'BUSINESS_DEVELOPER',
         });
+      if (actor === 'admin')
+        await ctx.db
+          .update(schema.systemUsers)
+          .set({ systemRole: 'SYSTEM_ADMIN' })
+          .where(eq(schema.systemUsers.id, id));
       if (actor === 'other')
         await ctx.db
           .insert(schema.organizationMemberships)
@@ -216,6 +221,79 @@ describe('license orders (OCT-330, part 1)', () => {
         .where(and(eq(schema.licenseOrders.id, order.id))),
     );
     expect(visible).toEqual([]);
+  });
+
+  describe('the orders waiting for payment, for the System Admin', () => {
+    const pending = (query = '', actor = 'admin') =>
+      ctx.http().get(`/v1/platform/license-orders${query}`).set(bearer(actor));
+    const ids = (body: { id: string }[]) => body.map((order) => order.id);
+    const setOrder = (id: string, values: Partial<typeof schema.licenseOrders.$inferInsert>) =>
+      ctx.db.update(schema.licenseOrders).set(values).where(eq(schema.licenseOrders.id, id));
+
+    it('is for the System Admin only', async () => {
+      await place({ planId: plans.STARTER.id, termMonths: 3 }).expect(201);
+      for (const actor of ['owner', 'developer', 'outsider', 'other']) await pending('', actor).expect(403);
+      await ctx.http().get('/v1/platform/license-orders').expect(401);
+    });
+
+    it("lists every organization's pending orders, expired ones too, newest first, and nothing paid or canceled", async () => {
+      const paid = (await place({ planId: plans.STARTER.id, termMonths: 3 }).expect(201)).body;
+      await setOrder(paid.id, { status: 'PAID', paidAt: new Date() });
+      const canceled = (await place({ planId: plans.STARTER.id, termMonths: 6 }).expect(201)).body;
+      await setOrder(canceled.id, { status: 'CANCELED' });
+      const expired = (await place({ planId: plans.GROWTH.id, termMonths: 3 }).expect(201)).body;
+      await setOrder(expired.id, { expiresAt: new Date(Date.now() - 1000), createdAt: new Date(Date.now() - HOUR) });
+      const other = (await place({ planId: plans.STARTER.id, termMonths: 3 }, 'other', otherOrgId).expect(201)).body;
+
+      const res = await pending().expect(200);
+      expect(ids(res.body)).toEqual([other.id, expired.id]);
+      expect(res.body[0]).toMatchObject({
+        organizationId: otherOrgId,
+        planName: 'Starter',
+        termMonths: 3,
+        amountVnd: 2_970_000,
+        paymentCode: other.paymentCode,
+        state: 'PENDING',
+      });
+      expect(res.body[1]).toMatchObject({ organizationId: orgId, state: 'EXPIRED' });
+    });
+
+    it('narrows to one organization, and an unknown one has none', async () => {
+      const mine = (await place({ planId: plans.STARTER.id, termMonths: 3 }).expect(201)).body;
+      await place({ planId: plans.STARTER.id, termMonths: 3 }, 'other', otherOrgId).expect(201);
+      expect(ids((await pending(`?organizationId=${orgId}`).expect(200)).body)).toEqual([mine.id]);
+      expect((await pending('?organizationId=00000000-0000-4000-8000-000000000000').expect(200)).body).toEqual([]);
+    });
+
+    it('lists at most 200', async () => {
+      const first = (await place({ planId: plans.STARTER.id, termMonths: 3 }).expect(201)).body;
+      const [row] = await ctx.db.select().from(schema.licenseOrders).where(eq(schema.licenseOrders.id, first.id));
+      await ctx.db.insert(schema.licenseOrders).values(
+        Array.from({ length: 200 }, (_, i) => ({
+          planId: row.planId,
+          tier: row.tier,
+          planName: row.planName,
+          termMonths: row.termMonths,
+          amountVnd: row.amountVnd,
+          monthlyPriceVnd: row.monthlyPriceVnd,
+          entitlements: row.entitlements,
+          expiresAt: row.expiresAt,
+          createdById: row.createdById,
+          organizationId: otherOrgId,
+          paymentCode: `OCTAP9${String(i).padStart(7, '0')}`,
+          createdAt: new Date(Date.now() - (i + 1) * 1000),
+        })),
+      );
+      const res = await pending().expect(200);
+      expect(res.body).toHaveLength(200);
+      expect(res.body[0].id).toBe(first.id);
+    });
+
+    it('refuses an unknown parameter or an organizationId that is not an id', async () => {
+      await pending('?organizationId=abc').expect(400);
+      await pending('?status=PAID').expect(400);
+      await pending(`?organizationId=${orgId}&foo=1`).expect(400);
+    });
   });
 
   it('answers 503 until the bank account is configured', async () => {
