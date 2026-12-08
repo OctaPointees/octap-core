@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.4
+
+Additive.
+
+### Added
+
+- Trace by one key: `TraceResult`, `Trace`, `TraceWrite`, `TraceSubject`, `TraceChoice`, `TraceQuery`,
+  `TraceKeyKind`, `TraceStep`, `TraceRequestAbsent`, `TraceDeliveriesAbsent`, `TRACE_KEY_MAX_LENGTH`, for
+  the console's `GET /v1/console/organizations/{id}/trace?key=`. A request id, transaction id, voucher
+  copy id, serial, Sui digest or order reference, followed from its API call to the chain and its
+  webhooks.
+
 ## 0.6.3
 
 Docs only: no type changed.

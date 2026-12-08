@@ -5613,6 +5613,89 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "ConsoleTraceController_trace_Query": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "description": "A request id, transaction id, voucher copy id, serial, Sui digest or order reference.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "key"
+    ]
+  },
+  "ConsoleTraceController_trace_Response": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "NOT_FOUND"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "status"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "CHOOSE"
+          },
+          "key": {
+            "type": "string"
+          },
+          "matchedAs": {
+            "$ref": "#/components/schemas/TraceKeyKind"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceChoice"
+            }
+          }
+        },
+        "required": [
+          "choices",
+          "key",
+          "matchedAs",
+          "status"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "FOUND"
+          },
+          "key": {
+            "type": "string"
+          },
+          "matchedAs": {
+            "$ref": "#/components/schemas/TraceKeyKind"
+          },
+          "trace": {
+            "$ref": "#/components/schemas/Trace"
+          }
+        },
+        "required": [
+          "key",
+          "matchedAs",
+          "status",
+          "trace"
+        ]
+      }
+    ]
+  },
   "ConsoleVoucherBatchesController_activate_Body": {
     "type": "object",
     "properties": {
@@ -13391,6 +13474,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "TraceKeyKind": {
+    "description": "What the key turned out to be.",
+    "enum": [
+      "digest",
+      "orderReference",
+      "requestId",
+      "serial",
+      "transactionId",
+      "voucherCopyId"
+    ],
+    "type": "string"
+  },
+  "TraceStep": {
+    "description": "One write to the chain. A transaction has one, named after its type (`earn`, `redeem`,\n`reversal`…). A voucher copy has one per thing done to it: `claim` (paid with points) or `grant`\n(free), then `use`, and `refund` for a paid claim given back.",
+    "enum": [
+      "adjustment",
+      "claim",
+      "earn",
+      "expiry",
+      "grant",
+      "redeem",
+      "refund",
+      "reversal",
+      "transfer",
+      "use"
+    ],
+    "type": "string"
+  },
   "VoucherApprovalStatus": {
     "enum": [
       "APPROVED",
@@ -13701,6 +13812,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "EXPIRED",
       "PAUSED",
       "PENDING_APPROVAL"
+    ],
+    "type": "string"
+  },
+  "WebhookDeliveryStatus": {
+    "enum": [
+      "DEAD_LETTER",
+      "DELIVERED",
+      "PENDING"
     ],
     "type": "string"
   },
@@ -19760,6 +19879,347 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherId",
       "voucherOwnershipId",
       "voucherTitle"
+    ]
+  },
+  "Trace": {
+    "type": "object",
+    "properties": {
+      "subject": {
+        "$ref": "#/components/schemas/TraceSubject"
+      },
+      "transaction": {
+        "description": "Set when the subject is a transaction.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceTransaction"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "voucherCopy": {
+        "description": "Set when the subject is a voucher copy.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceVoucherCopy"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ledger": {
+        "description": "The chain writes, in the order they happened.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TraceWrite"
+        }
+      },
+      "deliveries": {
+        "description": "Every delivery of every event about the subject, oldest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TraceDelivery"
+        }
+      },
+      "deliveriesAbsent": {
+        "anyOf": [
+          {
+            "const": "NO_ENDPOINT",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "deliveries",
+      "deliveriesAbsent",
+      "ledger",
+      "subject",
+      "transaction",
+      "voucherCopy"
+    ]
+  },
+  "TraceChoice": {
+    "description": "One of several facts a key matched, newest first.",
+    "type": "object",
+    "properties": {
+      "subject": {
+        "$ref": "#/components/schemas/TraceSubject"
+      },
+      "at": {
+        "type": "string"
+      },
+      "summary": {
+        "description": "A one-line description, e.g. \"Earn of 400 points\".",
+        "type": "string"
+      }
+    },
+    "required": [
+      "at",
+      "subject",
+      "summary"
+    ]
+  },
+  "TraceDelivery": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "endpointId": {
+        "type": "string"
+      },
+      "eventType": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/WebhookDeliveryStatus"
+      },
+      "attemptCount": {
+        "type": "number"
+      },
+      "lastResponseStatus": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "attemptCount",
+      "createdAt",
+      "endpointId",
+      "eventType",
+      "id",
+      "lastResponseStatus",
+      "status"
+    ]
+  },
+  "TraceRequest": {
+    "description": "The API call behind a write, from the request log.",
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string"
+      },
+      "method": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      },
+      "statusCode": {
+        "type": "number"
+      },
+      "latencyMs": {
+        "type": "number"
+      },
+      "credential": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "keyPrefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "keyPrefix",
+          "name"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "createdAt",
+      "credential",
+      "latencyMs",
+      "method",
+      "path",
+      "requestId",
+      "statusCode"
+    ]
+  },
+  "TraceSubject": {
+    "description": "The fact a trace follows: a points transaction, or one member's copy of a voucher.",
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "transaction"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "voucherCopy"
+          },
+          "id": {
+            "type": "string"
+          },
+          "voucherId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "voucherId"
+        ]
+      }
+    ]
+  },
+  "TraceTransaction": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "transactionType": {
+        "$ref": "#/components/schemas/LoyaltyTxType"
+      },
+      "pointsAmount": {
+        "type": "number"
+      },
+      "status": {
+        "$ref": "#/components/schemas/LoyaltyTxStatus"
+      },
+      "receiptReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "createdAt",
+      "id",
+      "organizationEndUserId",
+      "pointsAmount",
+      "receiptReference",
+      "status",
+      "transactionType"
+    ]
+  },
+  "TraceVoucherCopy": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "voucherTitle": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/VoucherOwnershipStatus"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "claimedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "claimedAt",
+      "id",
+      "organizationEndUserId",
+      "serialCode",
+      "status",
+      "voucherId",
+      "voucherTitle"
+    ]
+  },
+  "TraceWrite": {
+    "type": "object",
+    "properties": {
+      "step": {
+        "$ref": "#/components/schemas/TraceStep"
+      },
+      "record": {
+        "description": "Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued).",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "request": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceRequest"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "requestAbsent": {
+        "description": "Set exactly when `request` is null.",
+        "anyOf": [
+          {
+            "enum": [
+              "CONSOLE",
+              "EXPIRED",
+              "NOT_LOGGED",
+              "PORTAL",
+              "WORKER"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "record",
+      "request",
+      "requestAbsent",
+      "step"
     ]
   },
   "VoucherPlanIssue": {

@@ -533,6 +533,13 @@
       "when": 1796761352164,
       "tag": "0075_program_rule_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796764461190,
+      "tag": "0076_trace_lookup_indexes",
+      "breakpoints": true
     }
   ]
 }

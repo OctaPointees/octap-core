@@ -1,0 +1,28 @@
+import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req, UseGuards } from '@nestjs/common';
+import type { TraceResult } from '@octap/contracts';
+import { TraceService } from '#domain/developer/trace.service.js';
+import { Public } from '#infra/auth/public.decorator.js';
+import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
+import type { TraceQueryDto } from '../dto/console.dto.js';
+
+/**
+ * Trace by one key (T-C4), for the organization's Owner and Business Developers: a request id,
+ * transaction id, voucher copy id, serial, Sui digest or order reference, followed from its API
+ * call to the chain and its webhooks. See `TraceService`.
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@Controller('v1/console/organizations/:organizationId/trace')
+export class ConsoleTraceController {
+  constructor(private readonly traces: TraceService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  trace(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: TraceQueryDto,
+  ): Promise<TraceResult> {
+    return this.traces.trace(req.consoleIdentity.user.id, orgId, query);
+  }
+}

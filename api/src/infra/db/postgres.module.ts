@@ -35,6 +35,7 @@ import { PaymentTransfersRepository } from './repositories/payment-transfers.rep
 import { EvidenceRepository } from './repositories/evidence.repository.js';
 import { LedgerRecordsRepository } from './repositories/ledger-records.repository.js';
 import { VoucherCopiesRepository } from './repositories/voucher-copies.repository.js';
+import { TraceRepository } from './repositories/trace.repository.js';
 import { ProgramAnalyticsRepository } from './repositories/program-analytics.repository.js';
 import { ExportsRepository } from './repositories/exports.repository.js';
 import { ExportJobsRepository } from './repositories/export-jobs.repository.js';
@@ -82,6 +83,7 @@ const repositories = [
   ExportsRepository,
   ExportJobsRepository,
   MemberInsightsRepository,
+  TraceRepository,
 ];
 
 @Module({

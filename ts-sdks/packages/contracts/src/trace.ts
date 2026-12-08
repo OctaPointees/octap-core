@@ -1,0 +1,123 @@
+import type { LedgerRecord } from './ledger.js';
+import type { LoyaltyTxStatus, LoyaltyTxType } from './loyalty.js';
+import type { VoucherOwnershipStatus } from './rewards.js';
+import type { WebhookDeliveryStatus } from './webhooks.js';
+
+/**
+ * Trace by one key (T-C4): one business fact followed from the API call that made it to the chain
+ * and to its webhooks. `GET /v1/console/organizations/{organizationId}/trace?key=`, for the
+ * organization's Owner and Business Developers. Read-only, and only ever within the caller's
+ * organization: another organization's key gets the same `NOT_FOUND` as a key nobody has.
+ */
+
+/** The longest key the trace takes. */
+export const TRACE_KEY_MAX_LENGTH = 200;
+
+/** What the key turned out to be. */
+export type TraceKeyKind = 'requestId' | 'transactionId' | 'voucherCopyId' | 'serial' | 'digest' | 'orderReference';
+
+/** The fact a trace follows: a points transaction, or one member's copy of a voucher. */
+export type TraceSubject = { type: 'transaction'; id: string } | { type: 'voucherCopy'; id: string; voucherId: string };
+
+/**
+ * One write to the chain. A transaction has one, named after its type (`earn`, `redeem`,
+ * `reversal`…). A voucher copy has one per thing done to it: `claim` (paid with points) or `grant`
+ * (free), then `use`, and `refund` for a paid claim given back.
+ */
+export type TraceStep =
+  'earn' | 'redeem' | 'reversal' | 'transfer' | 'expiry' | 'adjustment' | 'claim' | 'grant' | 'use' | 'refund';
+
+/**
+ * Why a write has no API call to show:
+ * - `CONSOLE`: someone did it in the console, not through the API.
+ * - `PORTAL`: the member did it themselves, in the member portal.
+ * - `WORKER`: OctaP did it by itself (an expiry, a scheduled job).
+ * - `EXPIRED`: an API call made it, but the request log keeps calls for 30 days only.
+ * - `NOT_LOGGED`: nothing recorded which call made it (no audit row links it, or the call's log
+ *   write failed).
+ */
+export type TraceRequestAbsent = 'CONSOLE' | 'PORTAL' | 'WORKER' | 'EXPIRED' | 'NOT_LOGGED';
+
+/** Why a fact has no webhook deliveries: no endpoint took its events when it happened. */
+export type TraceDeliveriesAbsent = 'NO_ENDPOINT';
+
+/** The API call behind a write, from the request log. */
+export interface TraceRequest {
+  requestId: string;
+  method: string;
+  path: string;
+  statusCode: number;
+  latencyMs: number;
+  credential: { id: string; name: string; keyPrefix: string };
+  createdAt: string;
+}
+
+export interface TraceWrite {
+  step: TraceStep;
+  /** Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued). */
+  record: LedgerRecord | null;
+  request: TraceRequest | null;
+  /** Set exactly when `request` is null. */
+  requestAbsent: TraceRequestAbsent | null;
+}
+
+export interface TraceTransaction {
+  id: string;
+  organizationEndUserId: string;
+  transactionType: LoyaltyTxType;
+  pointsAmount: number;
+  status: LoyaltyTxStatus;
+  receiptReference: string | null;
+  createdAt: string;
+}
+
+export interface TraceVoucherCopy {
+  id: string;
+  voucherId: string;
+  voucherTitle: string;
+  serialCode: string;
+  status: VoucherOwnershipStatus;
+  organizationEndUserId: string;
+  claimedAt: string;
+}
+
+export interface TraceDelivery {
+  id: string;
+  endpointId: string;
+  eventType: string;
+  status: WebhookDeliveryStatus;
+  attemptCount: number;
+  lastResponseStatus: number | null;
+  createdAt: string;
+}
+
+export interface Trace {
+  subject: TraceSubject;
+  /** Set when the subject is a transaction. */
+  transaction: TraceTransaction | null;
+  /** Set when the subject is a voucher copy. */
+  voucherCopy: TraceVoucherCopy | null;
+  /** The chain writes, in the order they happened. */
+  ledger: TraceWrite[];
+  /** Every delivery of every event about the subject, oldest first. */
+  deliveries: TraceDelivery[];
+  deliveriesAbsent: TraceDeliveriesAbsent | null;
+}
+
+/** One of several facts a key matched, newest first. */
+export interface TraceChoice {
+  subject: TraceSubject;
+  at: string;
+  /** A one-line description, e.g. "Earn of 400 points". */
+  summary: string;
+}
+
+export type TraceResult =
+  | { status: 'NOT_FOUND'; key: string }
+  | { status: 'CHOOSE'; key: string; matchedAs: TraceKeyKind; choices: TraceChoice[] }
+  | { status: 'FOUND'; key: string; matchedAs: TraceKeyKind; trace: Trace };
+
+export interface TraceQuery {
+  /** A request id, transaction id, voucher copy id, serial, Sui digest or order reference. */
+  key: string;
+}
