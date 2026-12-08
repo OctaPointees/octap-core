@@ -110,6 +110,11 @@ export default defineConfig({
             },
             { label: 'Manage vouchers', translations: { vi: 'Quản lý voucher' }, slug: 'guides/manage-vouchers' },
             { label: 'Receive webhooks', translations: { vi: 'Nhận webhook' }, slug: 'guides/receive-webhooks' },
+            {
+              label: 'Verify a sealed day',
+              translations: { vi: 'Kiểm tra một ngày đã niêm phong' },
+              slug: 'guides/verify-a-sealed-day',
+            },
           ],
         },
         {
