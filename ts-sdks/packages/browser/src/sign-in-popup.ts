@@ -20,13 +20,14 @@ const CLOSED_GRACE_MS = 1_000;
 /**
  * Opens Core's sign-in page and waits for its result. The page posts only to the origin the
  * organization allowed; here, a message counts only when it comes from that window and from Core's
- * origin. Must run in a click handler, or the browser blocks the window.
+ * origin (`coreOrigin`). Must run in a click handler, or the browser blocks the window: the window
+ * opens at once, and goes to `url` once it is known (the signing key is made first).
  */
-export function openSignInPopup(url: URL, signal?: AbortSignal): Promise<unknown> {
+export function openSignInPopup(url: Promise<URL>, coreOrigin: string, signal?: AbortSignal): Promise<unknown> {
   if (typeof window === 'undefined' || typeof window.open !== 'function') {
     return Promise.reject(new OctapAuthError('provider-unavailable', 'Sign-in needs a browser.'));
   }
-  const popup = window.open(url.toString(), 'octap-sign-in', WINDOW_FEATURES);
+  const popup = window.open('', 'octap-sign-in', WINDOW_FEATURES);
   if (!popup) {
     return Promise.reject(
       new OctapAuthError('popup-blocked', 'The browser blocked the sign-in window. Sign in from a button click.'),
@@ -50,7 +51,7 @@ export function openSignInPopup(url: URL, signal?: AbortSignal): Promise<unknown
       }
     };
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== popup || event.origin !== url.origin) return;
+      if (event.source !== popup || event.origin !== coreOrigin) return;
       const data = event.data as { type?: unknown; result?: unknown; error?: { status?: unknown; message?: unknown } };
       if (data?.type !== MESSAGE_TYPE) return;
       if (data.error) {
@@ -79,5 +80,14 @@ export function openSignInPopup(url: URL, signal?: AbortSignal): Promise<unknown
     }, SIGN_IN_TIMEOUT_MS);
     window.addEventListener('message', onMessage);
     signal?.addEventListener('abort', onAbort, { once: true });
+    url.then(
+      (target) => {
+        if (!popup.closed) popup.location.replace(target.toString());
+      },
+      (err: unknown) => {
+        close();
+        finish(() => reject(err));
+      },
+    );
   });
 }

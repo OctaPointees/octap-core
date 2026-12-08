@@ -66,7 +66,7 @@ export function expirationOf(transactionBytes: string): bigint | null {
 
 type ReservedHold = Awaited<ReturnType<CreditsRepository['reservePosRedemption']>>;
 
-const reserveKey = (digest: string): string => `pos-redeem:reserve:${digest}`;
+export const reserveKey = (digest: string): string => `pos-redeem:reserve:${digest}`;
 const idemKey = (organizationId: string, idempotencyKey: string): string =>
   `pos-redeem:idem:${organizationId}:${idempotencyKey}`;
 

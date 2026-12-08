@@ -1,0 +1,79 @@
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { messageWithIntent } from '@mysten/sui/cryptography';
+import { TransactionDataBuilder } from '@mysten/sui/transactions';
+import { blake2b } from '@noble/hashes/blake2.js';
+import type { Redis } from 'ioredis';
+import type { SignerApproval } from '@octap/contracts';
+import { reserveKey } from '#domain/credits/pos-redemption.service.js';
+import { useKey } from '#domain/rewards/voucher-use.service.js';
+import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
+import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+/** Far above any redemption or voucher use Core sponsors. */
+const MAX_TRANSACTION_CHARS = 65_536;
+/** Kept a week, so detection (T-L2) can read a store's refusals day by day. */
+const REFUSALS_TTL_SECONDS = 8 * 24 * 60 * 60;
+
+export const refusalsKey = (organizationId: string, day: string) => `signer:refused:${organizationId}:${day}`;
+
+/**
+ * The Core-hosted signing frame (trust.md §9.3, decided 2026-12-09). It decides which websites may
+ * embed an organization's frame, and approves a signature only for a transaction Core built and
+ * sponsored for that organization that still waits for the customer: a POS redemption or voucher
+ * claim, or a voucher use. Package, functions, objects and gas were all fixed when Core built it.
+ */
+@Injectable()
+export class SignerService {
+  private readonly logger = new Logger(SignerService.name);
+
+  constructor(
+    private readonly repo: IdentityRepository,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+  ) {}
+
+  /**
+   * The websites that may embed this organization's frame: its own sign-in websites, less any
+   * another organization lists too. Empty for an unknown or inactive organization.
+   */
+  async frameOrigins(organizationId: unknown): Promise<string[]> {
+    if (typeof organizationId !== 'string' || !UUID.test(organizationId)) return [];
+    const organization = await this.repo.findSignInOrganization(organizationId);
+    if (organization?.status !== 'ACTIVE') return [];
+    const shared = await this.repo.findSignInOriginsListedElsewhere(organizationId, organization.signInOrigins);
+    return organization.signInOrigins.filter((origin) => !shared.has(origin));
+  }
+
+  async approve(organizationId: unknown, transactionBytes: unknown, now = new Date()): Promise<SignerApproval> {
+    if (typeof organizationId !== 'string' || !UUID.test(organizationId))
+      throw new BadRequestException('organizationId must be an organization id');
+    if (
+      typeof transactionBytes !== 'string' ||
+      transactionBytes.length > MAX_TRANSACTION_CHARS ||
+      !BASE64.test(transactionBytes)
+    )
+      throw new BadRequestException('transactionBytes must be base64 transaction bytes');
+    const bytes = Buffer.from(transactionBytes, 'base64');
+    const digest = TransactionDataBuilder.getDigestFromBytes(bytes);
+    const raw = (await this.redis.get(reserveKey(digest))) ?? (await this.redis.get(useKey(digest)));
+    const pending = raw ? (JSON.parse(raw) as { organizationId?: string; transactionBytes?: string }) : null;
+    const approved =
+      pending?.organizationId === organizationId &&
+      typeof pending.transactionBytes === 'string' &&
+      Buffer.from(pending.transactionBytes, 'base64').equals(bytes);
+    if (!approved) {
+      await this.countRefusal(organizationId, now);
+      this.logger.warn({ organizationId, digest }, 'signing frame refused a transaction');
+      throw new ForbiddenException('OctaP did not prepare this transaction for this store.');
+    }
+    const signingDigest = blake2b(messageWithIntent('TransactionData', bytes), { dkLen: 32 });
+    return { signingDigest: Buffer.from(signingDigest).toString('base64') };
+  }
+
+  /** Counted per organization and day, for detection (T-L2) to alert on a store that keeps trying. */
+  private async countRefusal(organizationId: string, now: Date) {
+    const key = refusalsKey(organizationId, now.toISOString().slice(0, 10));
+    await this.redis.multi().incr(key).expire(key, REFUSALS_TTL_SECONDS).exec();
+  }
+}

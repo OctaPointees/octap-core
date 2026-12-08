@@ -189,6 +189,24 @@ export class IdentityRepository {
     return row;
   }
 
+  /** Which of `origins` another organization also lists: left over from before one website, one organization. */
+  async findSignInOriginsListedElsewhere(organizationId: string, origins: string[]): Promise<Set<string>> {
+    if (!origins.length) return new Set();
+    const rows = await this.db
+      .select({ origins: organizations.signInOrigins })
+      .from(organizations)
+      .where(
+        and(
+          ne(organizations.id, organizationId),
+          sql`${organizations.signInOrigins} && array[${sql.join(
+            origins.map((origin) => sql`${origin}`),
+            sql`, `,
+          )}]::text[]`,
+        ),
+      );
+    return new Set(rows.flatMap((row) => row.origins.filter((origin) => origins.includes(origin))));
+  }
+
   async findOrganizationStatus(organizationId: string) {
     const [row] = await this.db
       .select({ status: organizations.status })

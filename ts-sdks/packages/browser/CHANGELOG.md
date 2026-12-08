@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0
+
+Needs a Core with the signing frame (`GET /v1/identity/signer`). Upgrade, and if your site sends a
+Content Security Policy, allow OctaP's API in `frame-src`. Customers signed in with 0.3 sign in again
+once.
+
+### Changed
+
+- The customer's signing key now lives in a hidden frame on OctaP's origin, never in your page. It is
+  a P-256 browser key that cannot be exported, and the frame signs only a transaction OctaP prepared
+  for your organization: a key made on your site can't be used at another store. Signing asks OctaP
+  first, so each signature makes one extra request.
+- `sessionStorage` (or memory) now keeps the key's public half instead of its private half.
+- Sign-out, and a new sign-in, delete the old key from the frame.
+
+### Added
+
+- Error codes `signing-refused` (OctaP did not prepare this transaction for your store) and
+  `signer-unavailable` (the frame did not load or answer, as on a page that isn't one of your sign-in
+  origins).
+
 ## 0.3.0
 
 No change needed on your page: the new methods are additions. Needs a Core with OCT-280.

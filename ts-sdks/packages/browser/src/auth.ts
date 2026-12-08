@@ -1,4 +1,4 @@
-import { Ed25519Keypair } from '@mysten/sui/keypairs/ed25519';
+import { getZkLoginSignature } from '@mysten/sui/zklogin';
 import { CoreApi, normalizeBaseUrl, type RequestOptions } from './core-api.js';
 import { OctapAuthError } from './errors.js';
 import {
@@ -9,7 +9,8 @@ import {
   type StoredSession,
 } from './session-store.js';
 import { openSignInPopup, type SignInResult } from './sign-in-popup.js';
-import { isZkProof, signWithZkLogin, tokenExpiry } from './zklogin-signer.js';
+import { SignerFrame, type SignerReply } from './signer-frame.js';
+import { checkSender, isZkProof, tokenExpiry } from './zklogin-signer.js';
 
 /** OctaP's API. Set `apiBaseUrl` only to reach another Core, such as one running locally. */
 export const DEFAULT_API_BASE_URL = 'https://api.octap.biz';
@@ -19,9 +20,10 @@ export interface OctapAuthOptions {
   /** Defaults to `https://api.octap.biz`. */
   apiBaseUrl?: string;
   /**
-   * Where the signing key, proof and customer token are kept until they expire or sign-out. `session`
+   * Where the customer, proof and customer token are kept until they expire or sign-out. `session`
    * (the default) survives a reload in this tab; `memory` does not. Any script running on your page
-   * can read a `session` value, so an XSS flaw exposes it until it expires.
+   * can read a `session` value, so an XSS flaw exposes the customer token until it expires. The
+   * signing key is never here: it lives in OctaP's signing frame.
    */
   persistence?: Persistence;
   timeoutMs?: number;
@@ -120,8 +122,11 @@ function isSignInResult(value: unknown): value is SignInResult {
 /**
  * Customer sign-in and signing for one organization. Sign-in happens on OctaP's own page, in a
  * popup: Google's token never reaches this page or your backend. What comes back is the customer, a
- * proof for a signing key that never leaves this page, and a customer token your backend checks with
- * `@octap/sdk`'s `verifyCustomer`. That token is valid for this organization only.
+ * proof for their signing key, and a customer token your backend checks with `@octap/sdk`'s
+ * `verifyCustomer`. That token is valid for this organization only.
+ *
+ * The signing key lives in a hidden frame on OctaP's origin, not in this page, and signs only
+ * transactions OctaP prepared for this organization. Allow it in your CSP: `frame-src` for the API.
  *
  * Your page's origin must be one of the organization's sign-in origins (console, Developer settings).
  */
@@ -130,6 +135,7 @@ export class OctapAuth {
   private readonly apiBaseUrl: string;
   private readonly store: SessionStore;
   private readonly organizationId: string;
+  private readonly signer: SignerFrame;
   private readonly listeners = new Set<AuthStateListener>();
   private session: StoredSession | null;
   private button?: { element: HTMLElement; options: RenderOptions };
@@ -144,6 +150,7 @@ export class OctapAuth {
     this.apiBaseUrl = normalizeBaseUrl(options.apiBaseUrl ?? DEFAULT_API_BASE_URL);
     this.api = new CoreApi(this.apiBaseUrl, fetchFn, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
     this.organizationId = options.organizationId;
+    this.signer = new SignerFrame(this.apiBaseUrl, options.organizationId);
     this.store = createSessionStore(options.persistence ?? 'session', {
       apiBaseUrl: this.apiBaseUrl,
       organizationId: options.organizationId,
@@ -180,25 +187,38 @@ export class OctapAuth {
   signIn(options: { signal?: AbortSignal } = {}): Promise<OctapUser> {
     if (this.signingIn) return this.signingIn;
     const generation = this.signInGeneration;
-    const keypair = new Ed25519Keypair();
-    const url = new URL(`${this.apiBaseUrl}/v1/identity/sign-in`);
-    url.searchParams.set('organizationId', this.organizationId);
-    url.searchParams.set('origin', typeof location === 'undefined' ? '' : location.origin);
-    url.searchParams.set('ephemeralPublicKey', keypair.getPublicKey().toSuiPublicKey());
+    // The key is made in OctaP's frame; the window opens now, in the click, and loads once it is.
+    const publicKey = this.signer.request('createKey').then((reply) => {
+      if (!reply.ok || typeof reply.publicKey !== 'string') throw signerError(reply);
+      return reply.publicKey;
+    });
+    const url = publicKey.then((key) => {
+      const target = new URL(`${this.apiBaseUrl}/v1/identity/sign-in`);
+      target.searchParams.set('organizationId', this.organizationId);
+      target.searchParams.set('origin', typeof location === 'undefined' ? '' : location.origin);
+      target.searchParams.set('ephemeralPublicKey', key);
+      return target;
+    });
+    // Without a window to load it in, nothing waits for the URL.
+    url.catch(() => undefined);
 
-    const attempt = openSignInPopup(url, options.signal)
-      .then((result) => {
+    const attempt = openSignInPopup(url, new URL(this.apiBaseUrl).origin, options.signal)
+      .then(async (result) => {
         if (!isSignInResult(result)) {
           throw new OctapAuthError('invalid-response', 'OctaP returned an incomplete sign-in.', { body: result });
         }
+        const key = await publicKey;
+        const activated = await this.signer.request('activate', { publicKey: key, expiresAt: result.signer.expiresAt });
+        if (!activated.ok) throw signerError(activated);
         if (generation !== this.signInGeneration) {
           throw new OctapAuthError('sign-in-canceled', 'The customer signed out while signing in.');
         }
+        const previous = this.session?.signer.publicKey;
         const session: StoredSession = {
           user: { ...result.user },
           token: result.customerToken,
           signer: {
-            secretKey: keypair.getSecretKey(),
+            publicKey: key,
             maxEpoch: result.signer.maxEpoch,
             expiresAt: result.signer.expiresAt,
             proof: result.signer.proof,
@@ -206,10 +226,19 @@ export class OctapAuth {
         };
         this.session = session;
         this.store.save(session);
+        if (previous && previous !== key) this.forgetKey(previous);
         this.scheduleExpiry();
         this.renderButton();
         this.notify();
         return session.user;
+      })
+      .catch((err: unknown) => {
+        // A key made for a sign-in that did not finish is of no use to anyone.
+        publicKey.then(
+          (key) => this.forgetKey(key),
+          () => undefined,
+        );
+        throw err;
       })
       .finally(() => {
         if (this.signingIn === attempt) this.signingIn = undefined;
@@ -244,7 +273,18 @@ export class OctapAuth {
   /** Lower-level signing: returns the zkLogin signature over base64 transaction bytes. */
   async signTransaction(transactionBytes: string): Promise<string> {
     const session = this.requireSession();
-    return signWithZkLogin(session.signer, session.user.suiAddress, transactionBytes);
+    checkSender(transactionBytes, session.user.suiAddress);
+    const reply = await this.signer.request('sign', { publicKey: session.signer.publicKey, transactionBytes });
+    if (!reply.ok) {
+      if (reply.error === 'no-key') {
+        if (this.session === session) this.endSession();
+        throw new OctapAuthError('session-expired', 'The signing session cannot be used. Sign in again.');
+      }
+      throw signerError(reply);
+    }
+    if (typeof reply.signature !== 'string') throw signerError({ ok: false, error: 'invalid' });
+    const { proof, maxEpoch } = session.signer;
+    return getZkLoginSignature({ inputs: proof, maxEpoch, userSignature: reply.signature });
   }
 
   /**
@@ -352,6 +392,7 @@ export class OctapAuth {
 
   private endSession(): void {
     const hadSession = this.session !== null;
+    if (this.session) this.forgetKey(this.session.signer.publicKey);
     this.signInGeneration++;
     this.store.clear();
     this.session = null;
@@ -373,6 +414,12 @@ export class OctapAuth {
       },
       Math.min(Math.max(remaining, 0), MAX_TIMER_MS),
     );
+  }
+
+  /** Best effort: an unreachable frame drops the key at its session's end anyway. */
+  private forgetKey(publicKey: string): void {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    this.signer.request('forget', { publicKey }).catch(() => undefined);
   }
 
   private notify(): void {
@@ -417,6 +464,16 @@ export class OctapAuth {
     });
     element.replaceChildren(button);
   }
+}
+
+function signerError(reply: SignerReply): OctapAuthError {
+  if (!reply.ok && reply.error === 'refused') {
+    return new OctapAuthError('signing-refused', reply.message ?? 'OctaP refused to sign this transaction.');
+  }
+  return new OctapAuthError(
+    'signer-unavailable',
+    !reply.ok && reply.message ? reply.message : "OctaP's signer could not complete this request.",
+  );
 }
 
 export function createOctapAuth(options: OctapAuthOptions): OctapAuth {

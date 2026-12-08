@@ -15,6 +15,13 @@ export type OctapAuthErrorCode =
   | 'wrong-account'
   /** The claim has nothing to sign, such as a free reward that is already AVAILABLE. */
   | 'invalid-claim'
+  /** OctaP's signer refused: this transaction is not one OctaP prepared for this store. */
+  | 'signing-refused'
+  /**
+   * OctaP's signer could not load or answer. Check that this page's origin is one of the
+   * organization's sign-in origins, and that your CSP allows framing OctaP's API (`frame-src`).
+   */
+  | 'signer-unavailable'
   /** Finalize may have reached the chain. Read the claim's state; do not sign again with a new key. */
   | 'outcome-unknown'
   /** The server answered with an error; see `status` and `body`. */

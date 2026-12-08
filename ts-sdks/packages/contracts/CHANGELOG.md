@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.3
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- `SignerApproval`: what `POST /v1/identity/signer/approve` answers OctaP's signing frame, the digest
+  its session key signs.
+
 ## 0.5.2
 
 Additive only: no type was removed or narrowed.
