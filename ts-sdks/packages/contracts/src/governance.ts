@@ -35,8 +35,8 @@ export interface GovernanceProposal {
    *   `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request
    *   only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of
    *   `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in
-   *   `flagReasons`, keyed by its code. `expiryDays` (30–1096) is still accepted in place of
-   *   `expiryMonths` from older consoles.
+   *   `flagReasons`, keyed by its code. `expiryDays` is still accepted in place of `expiryMonths`
+   *   from older consoles: it counts as the nearest whole number of months, through the same bands.
    * - `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs
    *   no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and
    *   refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still

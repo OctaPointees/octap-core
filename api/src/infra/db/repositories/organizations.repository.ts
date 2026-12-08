@@ -248,7 +248,12 @@ export class OrganizationsRepository {
     const reason = message ?? 'The change was not applied.';
     switch (operation.commandType) {
       case ORGANIZATION_PROVISION_COMMAND:
-        if (outcome === 'SUBMITTED')
+        if (outcome === 'SUBMITTED') {
+          // The expiry as the program was set up: an older console's days were counted in months.
+          const [program] = await tx
+            .select({ expiryMs: programs.expiryMs })
+            .from(programs)
+            .where(eq(programs.organizationId, organizationId));
           await recordEvent(
             tx,
             {
@@ -258,15 +263,15 @@ export class OrganizationsRepository {
                 changeRequestId,
                 earnBps: number('earnBps'),
                 pointValueVnd: payload.pointValueVnd === undefined ? 1 : number('pointValueVnd'),
-                // Months (or null: never) from a current console; days only from an older one.
-                expiryMonths: payload.expiryMonths === undefined ? null : (payload.expiryMonths as number | null),
-                expiryDays: payload.expiryDays === undefined ? null : number('expiryDays'),
+                ...(program
+                  ? describeExpiryMs(program.expiryMs)
+                  : { expiryMonths: (payload.expiryMonths as number | null | undefined) ?? null, expiryDays: null }),
                 initialBudget: number('totalBudget'),
               },
             },
             { audit: 'always' },
           );
-        else
+        } else
           await recordEvent(
             tx,
             {

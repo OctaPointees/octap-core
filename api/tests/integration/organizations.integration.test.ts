@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { MONTH_MS } from '@octap/contracts';
 import { createTestApp } from './support/app.js';
 import { eventsOfType, resetDb, schema, seedOrganization, seedLicensePlans } from './support/db.js';
 import {
@@ -221,6 +222,12 @@ describe('organization management and program set-up through change requests', (
       { ...terms, expiryDays: 0 },
       { ...terms, expiryDays: 29 },
       { ...terms, expiryDays: 3651 },
+      // Older consoles' days count as the nearest whole months, through the same bands: 30 days is
+      // 1 month (refused), 180 days is 6 months (needs a reason), 1200 days is 39 months (refused).
+      { ...terms, expiryDays: 30 },
+      { ...terms, expiryDays: 180 },
+      { ...terms, expiryDays: 1200 },
+      { ...terms, expiryDays: 365.5 },
       { ...terms, expiryDays: undefined, expiryMonths: 5 },
       { ...terms, expiryDays: undefined, expiryMonths: 37 },
       { ...terms, expiryMonths: 12 },
@@ -241,6 +248,11 @@ describe('organization management and program set-up through change requests', (
     ])
       await propose(bad).expect(400);
     expect(await ctx.db.select().from(schema.organizationChangeRequests)).toEqual([]);
+  });
+  it("counts an older console's expiryDays as whole months, through the same bands", async () => {
+    await propose({ ...terms, expiryDays: 180, flagReasons: { POINT_EXPIRY_SHORT: 'Seasonal shop' } }).expect(201);
+    const [request] = await ctx.db.select().from(schema.organizationChangeRequests);
+    expect(request.payload).toMatchObject({ expiryDays: 180 });
   });
   it('enforces platform permissions and exposes only Google-bound owner choices', async () => {
     await ctx.http().get('/v1/platform/organizations').set('Authorization', auth('owner')).expect(403);
@@ -328,7 +340,8 @@ describe('organization management and program set-up through change requests', (
     expect(worker.provision).toHaveBeenCalledOnce();
     expect(worker.provision).toHaveBeenCalledWith({
       earnBps: 100,
-      expiryMs: 365 * 86400000,
+      // 365 days from an older console are 12 months.
+      expiryMs: 12 * MONTH_MS,
       totalBudget: 10000,
       shardCount: 2,
       issuerRecipient: '0xrecipient',
@@ -339,8 +352,8 @@ describe('organization management and program set-up through change requests', (
       earnBps: 100,
       pointValueVnd: 1,
       pendingPointValue: null,
-      expiryMonths: null,
-      expiryDays: 365,
+      expiryMonths: 12,
+      expiryDays: null,
       initialBudget: 10000,
       budgetCap: 10000,
       policyVersion: 1,
@@ -367,8 +380,8 @@ describe('organization management and program set-up through change requests', (
         changeRequestId: requestId,
         earnBps: 100,
         pointValueVnd: 1,
-        expiryMonths: null,
-        expiryDays: 365,
+        expiryMonths: 12,
+        expiryDays: null,
         initialBudget: 10000,
       },
     ]);
