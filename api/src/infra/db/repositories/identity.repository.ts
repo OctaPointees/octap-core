@@ -209,6 +209,8 @@ export class IdentityRepository {
       .where(
         and(
           ne(organizations.id, organizationId),
+          // An archived organization's websites are free again (T4).
+          ne(organizations.status, 'ARCHIVED'),
           sql`${organizations.signInOrigins} && array[${sql.join(
             origins.map((origin) => sql`${origin}`),
             sql`, `,

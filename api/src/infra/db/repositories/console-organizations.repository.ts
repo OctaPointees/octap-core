@@ -502,6 +502,9 @@ export class ConsoleOrganizationsRepository {
           .where(
             and(
               ne(organizations.id, organizationId),
+              // An archived organization is gone for good: its websites are free again (T4). A
+              // suspended one may come back, so it keeps them.
+              ne(organizations.status, 'ARCHIVED'),
               sql`${organizations.signInOrigins} && array[${sql.join(
                 websites.map((entry) => sql`${entry}`),
                 sql`, `,

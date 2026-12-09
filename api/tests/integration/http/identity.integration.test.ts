@@ -848,6 +848,25 @@ describe('sign-in origins in the console', () => {
     await ctx.http().put(path()).set(as('owner')).send({ origins: [] }).expect(200);
   });
 
+  // T4: an archived organization is gone for good, so its websites are free for the store's next
+  // organization. A suspended one may come back, so it keeps them.
+  it("frees the websites of an archived organization, and keeps a suspended one's", async () => {
+    await seedOrganization(ctx.db, { name: 'Old shop', signInOrigins: ['https://moved.example'], status: 'ARCHIVED' });
+    await seedOrganization(ctx.db, { name: 'Paused', signInOrigins: ['https://paused.example'], status: 'SUSPENDED' });
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ origins: [SHOP, 'https://moved.example'] })
+      .expect(200);
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ origins: [SHOP, 'https://paused.example'] })
+      .expect(409);
+  });
+
   // Decided 2026-12-09 (Hiếu): every developer's own machine is http://localhost:3000, so local
   // addresses are exempt; only a real website belongs to one organization.
   it("lets several organizations list a developer's own machine", async () => {

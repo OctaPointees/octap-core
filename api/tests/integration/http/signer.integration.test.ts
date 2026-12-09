@@ -137,6 +137,12 @@ describe('the signing frame page', () => {
     expect(csp).toContain(`frame-ancestors ${SHOP} http://localhost:3000;`);
   });
 
+  it('keeps a website an archived organization still lists (T4)', async () => {
+    await seedOrganization(ctx.db, { name: 'Old shop', signInOrigins: [SHOP], status: 'ARCHIVED' });
+    const csp = (await page(orgId).expect(200)).headers['content-security-policy'] as string;
+    expect(csp).toContain(`frame-ancestors ${SHOP} http://localhost:3000;`);
+  });
+
   it('leaves out a website two organizations list, until one of them removes it', async () => {
     await seedOrganization(ctx.db, { name: 'Copycat', signInOrigins: [SHOP] });
     const csp = (await page(orgId).expect(200)).headers['content-security-policy'] as string;
@@ -168,9 +174,13 @@ describe('approving a signature', () => {
     expect(res.body.message).not.toContain('Tea House');
   });
 
-  it('refuses a transaction Core never sponsored, such as one the store pays gas for itself', async () => {
-    const tx = await sponsoredBytes(4, `0x${'b'.repeat(64)}`);
-    await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(403);
+  it('refuses the same call with the store paying gas for itself instead of OctaP (T9)', async () => {
+    const sponsored = await sponsoredBytes(4);
+    await pending('redeem', sponsored.digest, orgId, sponsored.base64);
+    const selfPaid = await sponsoredBytes(4, `0x${'b'.repeat(64)}`);
+    await approve({ organizationId: orgId, transactionBytes: selfPaid.base64 }).expect(403);
+    // The sponsored one, waiting under its own digest, is still approved.
+    await approve({ organizationId: orgId, transactionBytes: sponsored.base64 }).expect(200);
   });
 
   it('refuses bytes that differ from what Core sponsored under that digest', async () => {

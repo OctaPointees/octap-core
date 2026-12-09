@@ -1,7 +1,7 @@
 import { signerFrame, type SignerFrameConfig } from './signer-frame.script.js';
 
 /** JSON inside a `<script>` must not be able to close the tag. */
-const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\u003c');
+const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
 
 /**
  * The signing frame's page: one inline script, nothing else. No outside script, style or font, and
