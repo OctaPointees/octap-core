@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Links to the Business console (`serve-http`, `OCTAP_CONSOLE_URL`): every successful answer ends with an
+  "OctaP console links" text block, the members, vouchers, batches and campaigns it names and the page the
+  read comes from, and the session instructions ask the model to pass them on. The value and output schema
+  of each tool are unchanged. Not for the dashboard assistant, which runs inside the console. Unset, nothing
+  is added.
+- `confirm_change` answers with `nextStep` (read a voucher or batch again before calling it live) and
+  `batch` (the batch an import or a batch action made or changed).
+
 ## 0.5.0
 
 Needs `@octap/sdk` 0.8.0 or later, and a Core with the console sandbox routes for the sandbox tools.

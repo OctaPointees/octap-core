@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { consoleCoreClient } from '../src/console-client.js';
-import { createHttpHandler } from '../src/http.js';
+import { CONSOLE_LINKS_INSTRUCTION, createHttpHandler } from '../src/http.js';
 import { createServer } from '../src/server.js';
 
 const CORE = 'https://core.test';
@@ -1146,5 +1146,47 @@ describe('membership levels (OCT-425)', () => {
     } finally {
       await client.close();
     }
+  });
+});
+
+describe('console links (serve-http)', () => {
+  const CONSOLE = 'https://dash.octap.test';
+  const linked = () => createHttpHandler({ apiUrl: CORE, publicUrl: PUBLIC, oauthMetadata, consoleUrl: CONSOLE });
+  const answer = async (serve: Promise<(request: Request) => Promise<Response>>, token: string) => {
+    const client = await connect(await serve, token);
+    try {
+      const outcome = await client.callTool({ name: 'find_member', arguments: { query: 'Lan' } });
+      expect(outcome.isError).toBeFalsy();
+      return {
+        texts: (outcome.content as Array<{ text: string }>).map((item) => item.text),
+        instructions: client.getInstructions() ?? '',
+      };
+    } finally {
+      await client.close();
+    }
+  };
+
+  it('links what a host reads to the console page that shows it, and tells the model to pass the links on', async () => {
+    fakeCore();
+    const { texts, instructions } = await answer(linked(), GOOD);
+    expect(texts).toHaveLength(2);
+    expect(JSON.parse(texts[0]!).members[0]).toEqual(expect.objectContaining({ displayName: 'Lan Nguyen' }));
+    expect(texts[1]).toContain(`${CONSOLE}/organizations/${ORG}/members?open=`);
+    expect(texts[1]).toContain(`- Members page: ${CONSOLE}/organizations/${ORG}/members`);
+    expect(instructions).toContain(CONSOLE_LINKS_INSTRUCTION);
+  });
+
+  it('gives the dashboard assistant no links: it runs inside the console', async () => {
+    fakeCore();
+    const { texts, instructions } = await answer(linked(), ASSISTANT);
+    expect(texts).toHaveLength(1);
+    expect(instructions).not.toContain(CONSOLE_LINKS_INSTRUCTION);
+  });
+
+  it('adds nothing when the console URL is not set', async () => {
+    fakeCore();
+    const { texts, instructions } = await answer(handler(), GOOD);
+    expect(texts).toHaveLength(1);
+    expect(instructions).not.toContain(CONSOLE_LINKS_INSTRUCTION);
   });
 });

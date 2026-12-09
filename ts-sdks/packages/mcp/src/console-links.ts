@@ -1,0 +1,174 @@
+import type { McpServer } from '@modelcontextprotocol/server';
+
+/**
+ * Links from a tool's answer to the page of the OctaP console that shows the same thing, so an MCP
+ * host's user can open it with one click (a member, a voucher, a batch, a campaign, or the page a read
+ * comes from). The console opens `/organizations/<organization id>/…` and moves it to the
+ * organization's slug itself, so a link never needs the slug and keeps working after it changes.
+ *
+ * The links are an extra text block after the tool's own content: the tool's value and its output
+ * schema stay exactly as they are, so a host that checks the schema is unaffected.
+ */
+export interface ConsoleLinksOptions {
+  /** The console's base URL, e.g. `https://dash.octap.biz`. */
+  consoleUrl: string;
+  /** The organization the session is signed in to. */
+  organizationId: string;
+}
+
+export interface ConsoleLink {
+  label: string;
+  url: string;
+}
+
+/** At most this many links to single records per answer; the page link comes on top. */
+export const MAX_RECORD_LINKS = 10;
+
+/** The heading of the links block, so a test or a host can find it. */
+export const CONSOLE_LINKS_HEADING = 'OctaP console links';
+
+/** The console page each read comes from. Tools that are not listed get record links only. */
+const PAGE_OF: Readonly<Record<string, { path: string; label: string }>> = {
+  find_member: { path: 'members', label: 'Members' },
+  get_member: { path: 'members', label: 'Members' },
+  get_members: { path: 'members', label: 'Members' },
+  get_member_balance: { path: 'members', label: 'Members' },
+  list_member_transactions: { path: 'members', label: 'Members' },
+  list_member_vouchers: { path: 'members', label: 'Members' },
+  top_members: { path: 'members', label: 'Members' },
+  list_member_segment: { path: 'members', label: 'Members' },
+  list_vouchers: { path: 'vouchers', label: 'Vouchers' },
+  get_voucher: { path: 'vouchers', label: 'Vouchers' },
+  get_voucher_performance: { path: 'vouchers', label: 'Vouchers' },
+  preview_voucher_plan: { path: 'vouchers', label: 'Vouchers' },
+  list_voucher_batches: { path: 'vouchers/imports', label: 'Voucher imports' },
+  get_voucher_batch: { path: 'vouchers/imports', label: 'Voucher imports' },
+  list_campaigns: { path: 'campaigns', label: 'Campaigns' },
+  get_campaign: { path: 'campaigns', label: 'Campaigns' },
+  get_campaign_performance: { path: 'campaigns', label: 'Campaigns' },
+  list_transactions: { path: 'transactions', label: 'Transactions' },
+  get_program_insights: { path: 'insights', label: 'Insights' },
+  get_program_analytics: { path: 'insights', label: 'Insights' },
+  get_member_segments: { path: 'insights', label: 'Insights' },
+  get_member_summary: { path: 'insights', label: 'Insights' },
+  get_membership: { path: 'membership', label: 'Membership levels' },
+  get_member_level: { path: 'membership', label: 'Membership levels' },
+  search_request_logs: { path: 'request-log', label: 'Request log' },
+  get_request_log: { path: 'request-log', label: 'Request log' },
+  get_api_errors: { path: 'request-log', label: 'Request log' },
+  get_api_usage: { path: 'request-log', label: 'Request log' },
+  list_api_keys: { path: 'api-keys', label: 'API keys' },
+  list_webhook_endpoints: { path: 'webhooks', label: 'Webhooks' },
+  list_webhook_deliveries: { path: 'webhooks', label: 'Webhooks' },
+  get_audit_log: { path: 'audit', label: 'Audit log' },
+  list_mcp_tool_calls: { path: 'mcp-apps', label: 'Connected MCP apps' },
+  get_connection: { path: 'mcp-apps', label: 'Connected MCP apps' },
+  list_staff: { path: 'team', label: 'Team' },
+  list_invitations: { path: 'team', label: 'Team' },
+  get_organization: { path: 'settings', label: 'Settings' },
+  get_refund_policy: { path: 'settings', label: 'Settings' },
+  get_refund_policy_history: { path: 'settings', label: 'Settings' },
+  get_export: { path: 'exports', label: 'Exports' },
+  export_csv: { path: 'exports', label: 'Exports' },
+};
+
+/** A record's id field, the page that opens it, and what it is called. */
+const RECORDS: ReadonlyArray<{
+  key: string;
+  noun: string;
+  path: (id: string) => string;
+  names: readonly string[];
+}> = [
+  { key: 'memberId', noun: 'Member', path: (id) => `members?open=${id}`, names: ['displayName', 'name'] },
+  { key: 'voucherId', noun: 'Voucher', path: (id) => `vouchers?open=${id}`, names: ['title', 'code'] },
+  { key: 'batchId', noun: 'Voucher import', path: (id) => `vouchers/imports/${id}`, names: ['name'] },
+  { key: 'campaignId', noun: 'Campaign', path: (id) => `campaigns/${id}`, names: ['name'] },
+];
+
+/** Ids are uuids or similar opaque tokens; anything else is not linked. */
+const SAFE_ID = /^[A-Za-z0-9_-]{1,100}$/;
+
+function pageUrl(options: ConsoleLinksOptions, path: string): string {
+  const base = options.consoleUrl.replace(/\/+$/, '');
+  return `${base}/organizations/${encodeURIComponent(options.organizationId)}/${path}`;
+}
+
+/**
+ * The console links for one tool answer: up to `MAX_RECORD_LINKS` records it names (in the order they
+ * appear, each once), then the page the read comes from. An answer that names nothing linkable, from
+ * a tool with no page, has none.
+ */
+export function consoleLinksFor(tool: string, value: unknown, options: ConsoleLinksOptions): ConsoleLink[] {
+  const links: ConsoleLink[] = [];
+  const seen = new Set<string>();
+  const visit = (item: unknown, depth: number): void => {
+    if (links.length >= MAX_RECORD_LINKS || depth > 6 || !item || typeof item !== 'object') return;
+    if (Array.isArray(item)) {
+      for (const entry of item) visit(entry, depth + 1);
+      return;
+    }
+    const record = item as Record<string, unknown>;
+    for (const kind of RECORDS) {
+      const id = record[kind.key];
+      if (typeof id !== 'string' || !SAFE_ID.test(id) || seen.has(`${kind.key}:${id}`)) continue;
+      // A record is the object whose own id this is; a reference to it from another record (a
+      // transaction's memberId) is linked too, under its id when it carries no name.
+      seen.add(`${kind.key}:${id}`);
+      const name = kind.names.map((field) => record[field]).find((field) => typeof field === 'string' && field);
+      links.push({
+        label: name ? `${kind.noun} "${String(name)}"` : `${kind.noun} ${id}`,
+        url: pageUrl(options, kind.path(id)),
+      });
+      if (links.length >= MAX_RECORD_LINKS) return;
+    }
+    for (const field of Object.values(record)) visit(field, depth + 1);
+  };
+  visit(value, 0);
+  const page = PAGE_OF[tool];
+  if (page) links.push({ label: `${page.label} page`, url: pageUrl(options, page.path) });
+  return links;
+}
+
+/** The text block appended to a tool's content. */
+export function consoleLinksText(links: readonly ConsoleLink[]): string {
+  return [
+    `${CONSOLE_LINKS_HEADING} (give the user the ones that help, as clickable links):`,
+    ...links.map((link) => `- ${link.label}: ${link.url}`),
+  ].join('\n');
+}
+
+interface ToolAnswer {
+  isError?: boolean;
+  content?: Array<{ type: string; text?: string }>;
+  structuredContent?: unknown;
+}
+
+/** The value a successful answer carries: its structured content, or the JSON of its first text. */
+function valueOf(answer: ToolAnswer): unknown {
+  if (answer.structuredContent !== undefined) return answer.structuredContent;
+  const first = answer.content?.[0];
+  if (first?.type !== 'text' || typeof first.text !== 'string') return undefined;
+  try {
+    return JSON.parse(first.text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Adds console links to every successful answer of every tool registered on `server` after this
+ * call. An error answer is left as it is. Apply it before any tool is registered, like
+ * `namingToolCalls`.
+ */
+export function withConsoleLinks(server: McpServer, options: ConsoleLinksOptions): McpServer {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  server.registerTool = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) =>
+    register(name, config, async (...args: unknown[]) => {
+      const answer = (await handler(...args)) as ToolAnswer;
+      if (!answer || answer.isError || !Array.isArray(answer.content)) return answer;
+      const links = consoleLinksFor(name, valueOf(answer), options);
+      if (links.length === 0) return answer;
+      return { ...answer, content: [...answer.content, { type: 'text', text: consoleLinksText(links) }] };
+    })) as unknown as McpServer['registerTool'];
+  return server;
+}

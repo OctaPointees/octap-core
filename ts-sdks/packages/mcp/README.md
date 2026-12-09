@@ -110,6 +110,14 @@ Locally: run Core on `http://localhost:3000` with `MCP_OAUTH_ISSUER_URL=http://l
 `OCTAP_API_URL=http://localhost:3000 octap-mcp serve-http` and connect MCP Inspector to
 `http://localhost:4100/mcp`.
 
+**Links to the console.** With `OCTAP_CONSOLE_URL` set to the Business console (`https://dash.octap.biz`
+on staging, `http://localhost:4000` locally), every successful answer ends with an extra text block,
+"OctaP console links": each member, voucher, batch and campaign it names (up to 10), then the console page
+the read comes from (Members, Vouchers, Request log, Webhooks…). Links use the organization id
+(`/organizations/<id>/members?open=<memberId>`); the console moves them to the organization's slug. The
+answer's value and output schema don't change, and the session instructions ask the model to pass the links
+on. The dashboard assistant gets none: it runs inside the console. Unset, nothing is added.
+
 ## Programmatic Usage
 
 For applications that embed MCP within their own server or session lifecycle:
@@ -204,7 +212,9 @@ exact request, bound to the user, organization and MCP host, and the tool return
 a `confirmationId`. Nothing changes yet. **`confirm_change`** makes the change once the user agreed.
 The id works once, for that request only, within 5 minutes; a retry with the same id returns the
 first result instead of changing anything twice. Core checks the persona again on the write, and
-records it in the audit log as the user, like a change from the Console.
+records it in the audit log as the user, like a change from the Console. Its answer has a `nextStep` (a
+voucher still publishing on-chain is live only once a read shows `PUBLISHED`; a batch is read with
+`get_voucher_batch`) and, for a batch import or action, the `batch` it made or changed.
 
 The dashboard assistant (client `octap-dashboard-assistant`) gets the write tools but never
 `confirm_change`: the user confirms its changes in the console chat (OCT-422). Its write tools, their

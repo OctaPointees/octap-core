@@ -244,6 +244,10 @@ const APPLIED = z.object({
     .array(z.object({ code: nullableString, result: z.string(), reason: nullableString }))
     .nullable()
     .describe("Each voucher's result when the change was to a batch: created, conflict, error, activated, failed…"),
+  batch: z
+    .object({ batchId: z.string(), name: nullableString })
+    .nullable()
+    .describe('The batch, when the change imported one or acted on one'),
   sandbox: z
     .object({
       transactionId: nullableString,
@@ -256,6 +260,7 @@ const APPLIED = z.object({
     })
     .nullable()
     .describe('The result when the change was to the sandbox: test points only, nothing real moved'),
+  nextStep: z.string().describe('What to do before telling the user it is done'),
 });
 
 /**
@@ -1255,24 +1260,48 @@ export function registerWriteTools(
           const signal = combineSignal(extra);
           const change = await core.getChange(args.confirmationId, { signal });
           const answer = await core.applyChange(change, { signal });
-          return result(
-            'confirm_change',
-            {
-              done: true,
-              summary: change.summary,
-              voucher: isVoucher(answer) && !isCampaign(answer) ? voucherDetailOf(answer) : null,
-              campaign: campaignIn(answer),
-              outcomes: outcomesOf(answer),
-              sandbox: sandboxOf(answer),
-            },
-            true,
-          );
+          const applied = {
+            done: true as const,
+            summary: change.summary,
+            voucher: isVoucher(answer) && !isCampaign(answer) ? voucherDetailOf(answer) : null,
+            campaign: campaignIn(answer),
+            outcomes: outcomesOf(answer),
+            batch: batchIn(answer),
+            sandbox: sandboxOf(answer),
+          };
+          return result('confirm_change', { ...applied, nextStep: nextStepAfter(applied) }, true);
         } catch (error) {
           return writeError('confirm_change', error);
         }
       },
     );
   }
+}
+
+/**
+ * What the model should do after a change, so it never calls something live before it is: a voucher
+ * or a batch publishes on-chain after Core answers, and only a read shows when it is done.
+ */
+export function nextStepAfter(applied: {
+  voucher: { publishStatus?: string | null } | null;
+  campaign: unknown;
+  outcomes: unknown[] | null;
+  sandbox: unknown;
+}): string {
+  if (applied.sandbox) return 'Tell the user the result. These are test points only; nothing real moved.';
+  if (applied.outcomes)
+    return (
+      "Tell the user each voucher's result. Activated vouchers publish on-chain a few at a time: read the batch " +
+      'with get_voucher_batch before saying they are live.'
+    );
+  if (applied.voucher?.publishStatus === 'PUBLISHING')
+    return (
+      'The voucher is being published on-chain. Read it with get_voucher in a few seconds, and say it is live ' +
+      'only once publishStatus is PUBLISHED.'
+    );
+  if (applied.voucher) return 'Tell the user what changed. Read it with get_voucher if they ask to check it.';
+  if (applied.campaign) return 'Tell the user what changed. Read it with get_campaign if they ask to check it.';
+  return 'Tell the user what changed. Read it again with the matching read tool before calling it done.';
 }
 
 const TRANSITION_FROM: Record<string, readonly string[]> = {
@@ -1301,6 +1330,14 @@ function pendingApproval(voucher: VoucherDto): string {
   if (voucher.status !== 'PENDING_APPROVAL' || voucher.approval?.status !== 'PENDING' || !voucher.approval.id)
     throw new WriteInputError(`Voucher "${voucher.title}" is ${voucher.status}, not waiting for approval.`);
   return voucher.approval.id;
+}
+
+/** The batch a batch import or a batch action answered with. */
+function batchIn(answer: unknown): { batchId: string; name: string | null } | null {
+  const batch = (answer as { batch?: { id?: unknown; name?: unknown } | null } | null)?.batch;
+  return batch && typeof batch.id === 'string'
+    ? { batchId: batch.id, name: typeof batch.name === 'string' ? batch.name : null }
+    : null;
 }
 
 /** Each voucher's result, from a batch import (`items`) or a batch action (`vouchers`). */

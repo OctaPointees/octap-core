@@ -33,6 +33,10 @@ export const MCP_WRITE_SCOPE = 'mcp:write';
  * Core's mcp-auth). That assistant sends tool results to OpenAI, so its tools never return a contact.
  */
 export const DASHBOARD_ASSISTANT_CLIENT_ID = 'octap-dashboard-assistant';
+/** Added to the session instructions when answers carry console links. */
+export const CONSOLE_LINKS_INSTRUCTION =
+  'Answers may end with OctaP console links; when you talk about a member, voucher, batch, campaign or ' +
+  'page, give the user its link so they can open it in the console.';
 
 export interface HttpServerOptions {
   /** Core's base URL, which is also the OAuth authorization server. */
@@ -41,6 +45,12 @@ export interface HttpServerOptions {
   publicUrl: string;
   /** Core's RFC 8414 metadata. Fetched from Core when omitted. */
   oauthMetadata?: OAuthMetadata;
+  /**
+   * The OctaP console's base URL, e.g. `https://dash.octap.biz`. When set, every answer links to the
+   * console page that shows the same thing (`console-links.ts`), for every host but the dashboard
+   * assistant, which runs inside the console already.
+   */
+  consoleUrl?: string;
   /**
    * Options passed to every per-request `createServer` call, except the Core client and the
    * instructions. `tools` can only narrow the persona's tool set, never widen it.
@@ -147,6 +157,8 @@ export async function createHttpHandler(options: HttpServerOptions) {
     const narrowed = options.server?.tools;
     const narrowedPrompts = options.server?.prompts;
     const project = options.server?.project;
+    const links = options.consoleUrl && !assistant;
+    const instructions = instructionsForPersona(extra.persona, extra.canWrite === true, assistant ? 'user' : 'tool');
     return createServer({
       ...options.server,
       ...(assistant
@@ -154,8 +166,9 @@ export async function createHttpHandler(options: HttpServerOptions) {
         : {}),
       tools: narrowed ? personaTools.filter((tool) => narrowed.includes(tool)) : personaTools,
       prompts: narrowedPrompts ? personaPrompts.filter((prompt) => narrowedPrompts.includes(prompt)) : personaPrompts,
-      instructions: instructionsForPersona(extra.persona, extra.canWrite === true, assistant ? 'user' : 'tool'),
+      instructions: links ? `${instructions} ${CONSOLE_LINKS_INSTRUCTION}` : instructions,
       ...(assistant ? { confirmedBy: 'user' as const } : {}),
+      ...(links ? { consoleLinks: { consoleUrl: options.consoleUrl!, organizationId: extra.organizationId } } : {}),
       client: consoleCoreClient(options.apiUrl, authInfo.token, extra.organizationId),
     });
   });

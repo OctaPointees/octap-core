@@ -20,6 +20,7 @@ import {
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
 import { MemberBindingError, namingToolCalls, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
 import { registerResources } from './resources.js';
+import { withConsoleLinks, type ConsoleLinksOptions } from './console-links.js';
 import { DOCS_TOOLS, docPages, registerDocs, type DocsToolName } from './docs.js';
 import { registerExportTools, type ExportReads } from './export-tools.js';
 import {
@@ -162,6 +163,11 @@ export interface CreateServerOptions {
    * `user`, only the user, from a card the host shows, and the write tools say so (OCT-422).
    */
   confirmedBy?: ConfirmedBy;
+  /**
+   * Adds links to the OctaP console to every successful answer (`console-links.ts`): the records it
+   * names and the page it comes from. The answer's value and output schema do not change.
+   */
+  consoleLinks?: ConsoleLinksOptions;
 }
 
 export function coreClient(): OctaPointClient {
@@ -170,12 +176,13 @@ export function coreClient(): OctaPointClient {
 }
 
 export function createServer(options: CreateServerOptions = {}) {
-  const server = namingToolCalls(
+  const named = namingToolCalls(
     new McpServer(
       { name: 'octap', version: packageJson.version },
       options.instructions ? { instructions: options.instructions } : undefined,
     ),
   );
+  const server = options.consoleLinks ? withConsoleLinks(named, options.consoleLinks) : named;
   const core = options.client ?? coreClient();
   const allowedTools = offeredTools(core, options.tools);
   registerMemberTools(server, core, allowedTools, options.resolveMemberId, options.project);
