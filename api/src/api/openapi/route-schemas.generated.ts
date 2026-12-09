@@ -9079,6 +9079,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "OrganizationEventType": {
     "description": "Every type recorded in an organization's event log: webhook events and internal ones.",
     "enum": [
+      "activity.unrecognised",
       "budget.low",
       "budget.top_up.failed",
       "budget.topped_up",
@@ -9107,6 +9108,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "program.rules.changed",
       "program.rules.failed",
       "program.rules.scheduled",
+      "signer.refused_repeatedly",
       "voucher.activated",
       "voucher.archived",
       "voucher.created",
@@ -12597,7 +12599,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "POINTS_EARNED",
       "POINTS_EXPIRED",
       "POINTS_RETURNED",
+      "POINTS_RETURNED_BY_OCTAP",
       "POINTS_SPENT",
+      "POINTS_SPENT_UNPREPARED",
       "POINTS_TAKEN_BACK",
       "VOUCHER_CANCELLED",
       "VOUCHER_CLAIMED",
@@ -13420,7 +13424,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "organizationId": {},
-      "transactionBytes": {}
+      "transactionBytes": {},
+      "origin": {}
     }
   },
   "SignerController_approve_Response": {

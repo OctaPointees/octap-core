@@ -9,6 +9,7 @@ import { useKey } from '#domain/rewards/voucher-use.service.js';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
 import { isLocalOrigin } from './sign-in-origins.js';
+import { waitingKey } from './signer-waiting.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -16,6 +17,9 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const MAX_TRANSACTION_CHARS = 65_536;
 /** Kept a week, so detection (T-L2) can read a store's refusals day by day. */
 const REFUSALS_TTL_SECONDS = 8 * 24 * 60 * 60;
+
+/** On a store's fifth counted refusal of the day, System Admins hear of it, once (T-L2). */
+export const REFUSALS_ALERT_AT = 5;
 
 export const refusalsKey = (organizationId: string, day: string) => `signer:refused:${organizationId}:${day}`;
 
@@ -48,7 +52,12 @@ export class SignerService {
     return organization.signInOrigins.filter((origin) => !shared.has(origin));
   }
 
-  async approve(organizationId: unknown, transactionBytes: unknown, now = new Date()): Promise<SignerApproval> {
+  async approve(
+    organizationId: unknown,
+    transactionBytes: unknown,
+    origin?: unknown,
+    now = new Date(),
+  ): Promise<SignerApproval> {
     if (typeof organizationId !== 'string' || !UUID.test(organizationId))
       throw new BadRequestException('organizationId must be an organization id');
     if (
@@ -66,17 +75,43 @@ export class SignerService {
       typeof pending.transactionBytes === 'string' &&
       Buffer.from(pending.transactionBytes, 'base64').equals(bytes);
     if (!approved) {
-      await this.countRefusal(organizationId, now);
-      this.logger.warn({ organizationId, digest }, 'signing frame refused a transaction');
+      const counted = await this.countsAgainstStore(organizationId, bytes, origin);
+      if (counted) await this.countRefusal(organizationId, now);
+      this.logger.warn({ organizationId, digest, origin, counted }, 'signing frame refused a transaction');
       throw new ForbiddenException('OctaP did not prepare this transaction for this store.');
     }
     const signingDigest = blake2b(messageWithIntent('TransactionData', bytes), { dkLen: 32 });
     return { signingDigest: Buffer.from(signingDigest).toString('base64') };
   }
 
-  /** Counted per organization and day, for detection (T-L2) to alert on a store that keeps trying. */
+  /**
+   * Whether a refusal says something about the store (T5). The approve route is public, so a
+   * refusal counts only when the frame asked from one of the store's own websites and Core has a
+   * transaction waiting for that same customer there: the store's page had the customer sign
+   * something else. A made-up transaction for a made-up customer counts against nobody.
+   */
+  private async countsAgainstStore(organizationId: string, bytes: Buffer, origin: unknown): Promise<boolean> {
+    if (typeof origin !== 'string') return false;
+    let sender: string | null | undefined;
+    try {
+      sender = TransactionDataBuilder.fromBytes(bytes).sender;
+    } catch {
+      return false;
+    }
+    if (!sender) return false;
+    if (!(await this.redis.exists(waitingKey(organizationId, sender)))) return false;
+    return (await this.frameOrigins(organizationId)).includes(origin);
+  }
+
+  /** Counted per organization and day; the fifth tells System Admins, once that day. */
   private async countRefusal(organizationId: string, now: Date) {
-    const key = refusalsKey(organizationId, now.toISOString().slice(0, 10));
-    await this.redis.multi().incr(key).expire(key, REFUSALS_TTL_SECONDS).exec();
+    const day = now.toISOString().slice(0, 10);
+    const key = refusalsKey(organizationId, day);
+    const [[, refusals]] = (await this.redis.multi().incr(key).expire(key, REFUSALS_TTL_SECONDS).exec()) as [
+      [Error | null, number],
+      unknown,
+    ];
+    if (refusals === REFUSALS_ALERT_AT)
+      await this.repo.recordSignerRefusedRepeatedly(organizationId, { day, refusals });
   }
 }

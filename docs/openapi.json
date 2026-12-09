@@ -26016,6 +26016,7 @@
       "OrganizationEventType": {
         "description": "Every type recorded in an organization's event log: webhook events and internal ones.",
         "enum": [
+          "activity.unrecognised",
           "budget.low",
           "budget.top_up.failed",
           "budget.topped_up",
@@ -26044,6 +26045,7 @@
           "program.rules.changed",
           "program.rules.failed",
           "program.rules.scheduled",
+          "signer.refused_repeatedly",
           "voucher.activated",
           "voucher.archived",
           "voucher.created",
@@ -29534,7 +29536,9 @@
           "POINTS_EARNED",
           "POINTS_EXPIRED",
           "POINTS_RETURNED",
+          "POINTS_RETURNED_BY_OCTAP",
           "POINTS_SPENT",
+          "POINTS_SPENT_UNPREPARED",
           "POINTS_TAKEN_BACK",
           "VOUCHER_CANCELLED",
           "VOUCHER_CLAIMED",
@@ -30357,7 +30361,8 @@
         "type": "object",
         "properties": {
           "organizationId": {},
-          "transactionBytes": {}
+          "transactionBytes": {},
+          "origin": {}
         }
       },
       "SignerController_approve_Response": {

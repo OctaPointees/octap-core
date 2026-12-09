@@ -103,7 +103,7 @@ export function auditTargetOfEvent(
   )
     return { type: 'voucher_ownership', id: id('voucherOwnershipId') };
   if (type.startsWith('voucher.')) return { type: 'voucher', id: id('voucherId') };
-  if (type === 'member.created' || type === 'membership.level.changed')
+  if (type === 'member.created' || type === 'membership.level.changed' || type === 'activity.unrecognised')
     return { type: 'member', id: id('organizationEndUserId') };
   if (type.startsWith('webhook.')) return { type: 'webhook_endpoint', id: id('endpointId') };
   if (type.startsWith('program.') || type.startsWith('budget.top'))

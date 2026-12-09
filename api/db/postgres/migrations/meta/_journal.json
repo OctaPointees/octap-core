@@ -540,6 +540,13 @@
       "when": 1796764461190,
       "tag": "0076_trace_lookup_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796785963568,
+      "tag": "0077_unrecognised_activities",
+      "breakpoints": true
     }
   ]
 }

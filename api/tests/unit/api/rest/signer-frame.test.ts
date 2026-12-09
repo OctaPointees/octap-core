@@ -157,6 +157,7 @@ describe('the signing frame', () => {
       path: '/v1/identity/signer/approve',
       organizationId: ORG,
       transactionBytes: expect.any(String),
+      origin: SHOP,
       credentials: 'omit',
     });
   });

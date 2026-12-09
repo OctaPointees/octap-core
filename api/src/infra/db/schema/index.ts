@@ -22,3 +22,4 @@ export * from './evidence.schema.js';
 export * from './notifications.schema.js';
 export * from './export-jobs.schema.js';
 export * from './one-time-codes.schema.js';
+export * from './unrecognised-activity.schema.js';

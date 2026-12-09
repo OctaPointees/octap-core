@@ -23,6 +23,10 @@ export type ReceiptStepKind =
   | 'POINTS_RETURNED'
   | 'POINTS_EXPIRED'
   | 'POINTS_ADJUSTED'
+  /** Points spent on the customer's account by something OctaP didn't prepare (T-L2). */
+  | 'POINTS_SPENT_UNPREPARED'
+  /** OctaP gave back points taken by something it didn't prepare (T-L2). */
+  | 'POINTS_RETURNED_BY_OCTAP'
   | 'VOUCHER_CLAIMED'
   | 'VOUCHER_GRANTED'
   | 'VOUCHER_USED'

@@ -100,7 +100,7 @@ export class MemberPortalService {
     return {
       items: page.items.map((item): MemberPortalActivity => {
         const detail = details.get(item.id);
-        const step = transactionStep(item, detail?.reversedType ?? null);
+        const step = transactionStep(item, detail?.reversedType ?? null, detail?.unrecognised ?? null);
         const bonus = detail?.levelName && detail.levelBonusPoints > 0;
         return {
           kind: step.kind,
