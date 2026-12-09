@@ -12607,11 +12607,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "string"
   },
   "ReceiptVoucherStatus": {
+    "description": "A voucher copy as the customer sees it. `ISSUING`: claimed or given, not yet confirmed on the\nchain. `IN_USE`: the customer signed a use that is not confirmed yet. Both read \"Verifying…\".",
     "enum": [
       "AVAILABLE",
       "CANCELLED",
       "EXPIRED",
       "IN_USE",
+      "ISSUING",
       "USED"
     ],
     "type": "string"

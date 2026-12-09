@@ -29,6 +29,7 @@ function voucherRow(overrides: Partial<VoucherReceiptRow> = {}): VoucherReceiptR
     organizationEndUserId: 'member-1',
     voucherOwnershipId: 'own-1',
     status: 'AVAILABLE',
+    pendingOperationId: null,
     claimedAt: CLAIMED,
     redeemedAt: null,
     expiresAt: null,
@@ -145,21 +146,32 @@ describe('PublicReceiptsService', () => {
 
   describe('voucher receipts', () => {
     it.each([
-      ['RESERVED', null, 'IN_USE'],
-      ['REDEEMED', null, 'USED'],
-      ['EXPIRED', null, 'EXPIRED'],
-      ['AVAILABLE', new Date('2020-01-01T00:00:00Z'), 'EXPIRED'],
-      ['AVAILABLE', new Date('2999-01-01T00:00:00Z'), 'AVAILABLE'],
-    ] as const)('shows a %s voucher (ends %s) as %s', async (status, expiresAt, shown) => {
-      const { service } = setup({ voucher: voucherRow({ status, expiresAt }) });
-      const receipt = await service.voucher('ip', SERIAL.toLowerCase());
-      expect(receipt.voucher.status).toBe(shown);
-    });
+      // A claim or grant the chain has not confirmed yet.
+      ['RESERVED', 'claim-1', null, 'ISSUING'],
+      // A use the customer signed that the chain has not confirmed yet.
+      ['AVAILABLE', 'use-1', null, 'IN_USE'],
+      ['REDEEMED', null, null, 'USED'],
+      ['EXPIRED', null, null, 'EXPIRED'],
+      ['AVAILABLE', null, new Date('2020-01-01T00:00:00Z'), 'EXPIRED'],
+      ['AVAILABLE', null, new Date('2999-01-01T00:00:00Z'), 'AVAILABLE'],
+    ] as const)(
+      'shows a %s voucher (settling %s, ends %s) as %s',
+      async (status, pendingOperationId, expiresAt, shown) => {
+        const { service } = setup({ voucher: voucherRow({ status, pendingOperationId, expiresAt }) });
+        const receipt = await service.voucher('ip', SERIAL.toLowerCase());
+        expect(receipt.voucher.status).toBe(shown);
+      },
+    );
 
     it('shows a gift, its value and a use the chain has not confirmed yet', async () => {
       const updatedAt = new Date('2026-12-02T00:00:00Z');
       const { service } = setup({
-        voucher: voucherRow({ status: 'RESERVED', discountType: 'FIXED_AMOUNT', discountValue: '50000' }),
+        voucher: voucherRow({
+          status: 'AVAILABLE',
+          pendingOperationId: 'use-1',
+          discountType: 'FIXED_AMOUNT',
+          discountValue: '50000',
+        }),
         ledger: { suiTermsId: '0xterms', grant: null, use: { status: 'QUEUED', suiTxDigest: null, updatedAt } },
       });
       const receipt = await service.voucher('ip', SERIAL);
@@ -180,6 +192,17 @@ describe('PublicReceiptsService', () => {
           ledger: { status: 'PENDING', digest: null, confirmedAt: null },
         },
       ]);
+    });
+
+    it('shows no use for a voucher whose last use ended without landing', async () => {
+      const updatedAt = new Date('2026-12-02T00:00:00Z');
+      const { service } = setup({
+        voucher: voucherRow({ status: 'AVAILABLE', pendingOperationId: null }),
+        ledger: { suiTermsId: '0xterms', grant: null, use: { status: 'FAILED', suiTxDigest: null, updatedAt } },
+      });
+      const receipt = await service.voucher('ip', SERIAL);
+      expect(receipt.voucher.status).toBe('AVAILABLE');
+      expect(receipt.steps.map((step) => step.kind)).toEqual(['VOUCHER_GRANTED']);
     });
 
     it('shows a paid voucher cancelled with its points given back, each with its chain record', async () => {

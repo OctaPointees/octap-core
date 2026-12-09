@@ -181,6 +181,11 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         message: typeof body.message === 'string' ? body.message : 'OctaP refused to sign this transaction.',
       };
     }
+    // A deliberate departure from trust.md T-L3 point 1: the frame signs Core's `signingDigest` as
+    // given, without recomputing it from the bytes or checking their sender. WebCrypto has no
+    // blake2b, and this frame can't import code (it is serialized with `toString`). It is still
+    // safe: Core approves only the exact bytes it built and holds for this organization, and a
+    // digest of a transaction from another sender gives a signature the chain rejects.
     const signature = new Uint8Array(
       await env.crypto.subtle.sign(
         { name: 'ECDSA', hash: 'SHA-256' },

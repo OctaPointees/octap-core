@@ -125,6 +125,22 @@ export class MemberPortalRepository {
       .orderBy(asc(creditBuckets.expiresAtMs));
   }
 
+  /** Of `origins`, the ones more than one organization lists. */
+  async sharedOrigins(origins: string[]): Promise<Set<string>> {
+    const wanted = [...new Set(origins)];
+    if (!wanted.length) return new Set();
+    const rows = await this.db.execute<{ origin: string }>(sql`
+      select origin
+      from (select unnest(${organizations.signInOrigins}) as origin, ${organizations.id} as id from ${organizations}) listed
+      where origin in (${sql.join(
+        wanted.map((origin) => sql`${origin}`),
+        sql`, `,
+      )})
+      group by origin
+      having count(distinct id) > 1`);
+    return new Set(rows.map((row) => row.origin));
+  }
+
   /** What a history line needs beyond the transaction itself: what a reversal undid, and a level's bonus. */
   async lineDetails(transactionIds: string[]) {
     if (!transactionIds.length)
@@ -154,6 +170,7 @@ export class MemberPortalRepository {
         title: vouchers.title,
         description: vouchers.description,
         status: voucherOwnerships.status,
+        pendingOperationId: voucherOwnerships.pendingOperationId,
         expiresAt: voucherOwnerships.expiresAt,
         serialCode: voucherOwnerships.serialCode,
       })

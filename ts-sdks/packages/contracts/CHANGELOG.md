@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.5
+
+A union gains a value: a `switch` over `ReceiptVoucherStatus` that lists every case needs an
+`ISSUING` branch.
+
+### Changed
+
+- `ReceiptVoucherStatus` gains `ISSUING`: a voucher claimed or given that the chain has not confirmed
+  yet. `IN_USE` now means only a use the customer signed that the chain has not confirmed yet (it
+  used to be shown for an unconfirmed claim). A client that switches over the status should handle
+  `ISSUING`; the member portal shows both as "Verifying…".
+- `MemberPortalActivity.orderReference` is set for purchases (`POINTS_EARNED`) only. Other lines
+  carried internal references or a reversal's staff note.
+- `MemberPortalProgram.shop.websiteUrl` is never a local origin, nor one another organization also
+  lists.
+
 ## 0.6.4
 
 Additive.

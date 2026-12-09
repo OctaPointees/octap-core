@@ -9,6 +9,7 @@ import type {
 } from '@octap/contracts';
 import { CreditsService } from '#domain/credits/credits.service.js';
 import { ledgerNetwork, transactionStep, voucherStatusOf } from '#domain/receipts/public-receipts.service.js';
+import { isLocalOrigin } from '#domain/identity/sign-in-origins.js';
 import { signReceiptToken } from '#domain/receipts/receipt-links.js';
 import { MemberPortalRepository } from '#infra/db/repositories/member-portal.repository.js';
 
@@ -49,6 +50,13 @@ export class MemberPortalService {
       this.repo.expiring(ids, nowMs, nowMs + EXPIRING_SOON_DAYS * DAY_MS),
     ]);
     const network = ledgerNetwork();
+    const shared = await this.repo.sharedOrigins(
+      memberships.flatMap((membership) => membership.signInOrigins.filter((origin) => !isLocalOrigin(origin))),
+    );
+    // The shop's own public website: never a local one (stores list localhost for development), nor
+    // one another organization also lists (old data from before one website per organization).
+    const websiteOf = (origins: string[]) =>
+      origins.find((origin) => !isLocalOrigin(origin) && !shared.has(origin)) ?? null;
     const programs = memberships.map((membership): MemberPortalProgram => {
       const open = membership.shopStatus === 'ACTIVE';
       return {
@@ -58,7 +66,7 @@ export class MemberPortalService {
           logoUrl: membership.logoUrl,
           // Verified only once the business's identity check (KYB) reports it; it doesn't exist yet.
           verifiedBusiness: false,
-          websiteUrl: open ? (membership.signInOrigins[0] ?? null) : null,
+          websiteUrl: open ? websiteOf(membership.signInOrigins) : null,
           status: open ? 'ACTIVE' : 'CLOSED',
         },
         points: membership.points,
@@ -99,7 +107,9 @@ export class MemberPortalService {
           points: step.points,
           at: step.at,
           purchaseVnd: item.transactionType === 'EARN' ? (item.purchaseAmount ?? null) : null,
-          orderReference: item.receiptReference ?? null,
+          // Only a purchase's reference is the shop's order number. Elsewhere it is internal (a POS
+          // spend's or a voucher claim's chain reference) or the staff's own note (a reversal's reason).
+          orderReference: item.transactionType === 'EARN' ? (item.receiptReference ?? null) : null,
           levelBonus: bonus ? { levelName: detail.levelName!, points: detail.levelBonusPoints } : null,
           ledger: step.ledger,
           receiptPath: links ? `/r/t/${signReceiptToken(item.id)}` : null,

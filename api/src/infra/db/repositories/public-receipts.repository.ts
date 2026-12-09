@@ -18,6 +18,8 @@ export interface VoucherReceiptRow {
   organizationEndUserId: string;
   voucherOwnershipId: string;
   status: (typeof voucherOwnerships.$inferSelect)['status'];
+  /** The command still settling this copy: a claim or grant while RESERVED, a use while AVAILABLE. */
+  pendingOperationId: string | null;
   claimedAt: Date;
   redeemedAt: Date | null;
   expiresAt: Date | null;
@@ -89,6 +91,7 @@ export class PublicReceiptsRepository {
       organizationEndUserId: ownership.organizationEndUserId,
       voucherOwnershipId: ownership.id,
       status: ownership.status,
+      pendingOperationId: ownership.pendingOperationId,
       claimedAt: ownership.claimedAt,
       redeemedAt: ownership.redeemedAt,
       expiresAt: ownership.expiresAt,
