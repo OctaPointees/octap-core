@@ -4,6 +4,8 @@ import { count, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signCustomerToken } from '#domain/identity/customer-token.js';
 import { MEMBER_PORTAL_AUDIENCE, signMemberPortalToken } from '#domain/identity/member-portal-token.js';
+import { VOUCHER_CLAIM_RESERVE_COMMAND_TYPE } from '#infra/db/repositories/credits.repository.js';
+import { VOUCHER_USE_COMMAND_TYPE } from '#infra/db/repositories/rewards.repository.js';
 import { createTestApp, fakeChainAdapters } from '../support/app.js';
 import { customerToken } from '../support/customer.js';
 import {
@@ -457,7 +459,7 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
       .values({
         tenantId: w.shopOne.id,
         idempotencyKey: `claim-${randomUUID()}`,
-        commandType: 'VOUCHER_CLAIM',
+        commandType: VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
         status: 'PENDING',
       })
       .returning();
@@ -479,7 +481,7 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
       .values({
         tenantId: w.shopOne.id,
         idempotencyKey: `use-${randomUUID()}`,
-        commandType: 'VOUCHER_USE',
+        commandType: VOUCHER_USE_COMMAND_TYPE,
         status: 'PENDING',
         payload: { voucherOwnershipId: w.aVoucher.id, organizationEndUserId: w.memberships.aOne },
       })
