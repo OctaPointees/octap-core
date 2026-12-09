@@ -7,7 +7,7 @@ import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { createTestApp } from '../support/app.js';
-import { resetDb, seedOrganization } from '../support/db.js';
+import { resetDb, schema, seedOrganization } from '../support/db.js';
 
 /**
  * The Core-hosted signing frame (trust.md §9.3, decided 2026-12-09): only the organization's own
@@ -45,6 +45,17 @@ async function sponsoredBytes(seed: number, gasOwner = `0x${'5'.repeat(64)}`) {
   return { base64: toBase64(bytes), digest: TransactionDataBuilder.getDigestFromBytes(bytes) };
 }
 
+/** Core has a transaction waiting for `CUSTOMER` at this organization, as reserving one leaves. */
+const waiting = (organizationId: string) => redis.set(`signer:waiting:${organizationId}:${CUSTOMER}`, '1', 'EX', 600);
+
+const refusals = async (organizationId: string) => {
+  const [key] = await redis.keys(`signer:refused:${organizationId}:*`);
+  return key ? Number(await redis.get(key)) : 0;
+};
+
+const alerts = async () =>
+  (await ctx.db.select().from(schema.organizationEvents)).filter((event) => event.type === 'signer.refused_repeatedly');
+
 const pending = (kind: 'redeem' | 'use', digest: string, organizationId: string, transactionBytes: string) =>
   redis.set(
     kind === 'redeem' ? `pos-redeem:reserve:${digest}` : `voucher-use:reserve:${digest}`,
@@ -71,6 +82,7 @@ beforeEach(async () => {
     ...(await redis.keys('pos-redeem:reserve:*')),
     ...(await redis.keys('voucher-use:reserve:*')),
     ...(await redis.keys('signer:refused:*')),
+    ...(await redis.keys('signer:waiting:*')),
   ];
   if (keys.length) await redis.del(...keys);
   orgId = (await seedOrganization(ctx.db, { name: 'Bean Shop', signInOrigins: [SHOP, 'http://localhost:3000'] })).id;
@@ -125,6 +137,12 @@ describe('the signing frame page', () => {
     expect(csp).toContain(`frame-ancestors ${SHOP} http://localhost:3000;`);
   });
 
+  it('keeps a website an archived organization still lists (T4)', async () => {
+    await seedOrganization(ctx.db, { name: 'Old shop', signInOrigins: [SHOP], status: 'ARCHIVED' });
+    const csp = (await page(orgId).expect(200)).headers['content-security-policy'] as string;
+    expect(csp).toContain(`frame-ancestors ${SHOP} http://localhost:3000;`);
+  });
+
   it('leaves out a website two organizations list, until one of them removes it', async () => {
     await seedOrganization(ctx.db, { name: 'Copycat', signInOrigins: [SHOP] });
     const csp = (await page(orgId).expect(200)).headers['content-security-policy'] as string;
@@ -148,19 +166,21 @@ describe('approving a signature', () => {
     await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
   });
 
-  it("refuses another organization's transaction, and counts the refusal", async () => {
+  it("refuses another organization's transaction, without naming it", async () => {
     const tx = await sponsoredBytes(3);
     await pending('redeem', tx.digest, otherId, tx.base64);
-    const res = await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(403);
+    const res = await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
     expect(res.body.message).toBe('OctaP did not prepare this transaction for this store.');
     expect(res.body.message).not.toContain('Tea House');
-    const [key] = await redis.keys(`signer:refused:${orgId}:*`);
-    expect(await redis.get(key)).toBe('1');
   });
 
-  it('refuses a transaction Core never sponsored, such as one the store pays gas for itself', async () => {
-    const tx = await sponsoredBytes(4, `0x${'b'.repeat(64)}`);
-    await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(403);
+  it('refuses the same call with the store paying gas for itself instead of OctaP (T9)', async () => {
+    const sponsored = await sponsoredBytes(4);
+    await pending('redeem', sponsored.digest, orgId, sponsored.base64);
+    const selfPaid = await sponsoredBytes(4, `0x${'b'.repeat(64)}`);
+    await approve({ organizationId: orgId, transactionBytes: selfPaid.base64 }).expect(403);
+    // The sponsored one, waiting under its own digest, is still approved.
+    await approve({ organizationId: orgId, transactionBytes: sponsored.base64 }).expect(200);
   });
 
   it('refuses bytes that differ from what Core sponsored under that digest', async () => {
@@ -178,10 +198,72 @@ describe('approving a signature', () => {
   });
 
   it('rejects malformed requests without counting them against a store', async () => {
+    await waiting(orgId);
     await approve({ organizationId: 'nope', transactionBytes: 'AAAA' }).expect(400);
     await approve({ organizationId: orgId }).expect(400);
     await approve({ organizationId: orgId, transactionBytes: '***' }).expect(400);
     await approve({ organizationId: orgId, transactionBytes: 'A'.repeat(70_000) }).expect(400);
     expect(await redis.keys('signer:refused:*')).toEqual([]);
+  });
+});
+
+/**
+ * T5: the approve route is public, so a refusal counts against a store only when the store's own
+ * page had a waiting customer sign something else: the frame asked from one of the store's websites,
+ * and Core has a transaction waiting for that same customer there.
+ */
+describe('counting refusals against a store', () => {
+  it("counts a different transaction the store's website asked to sign while Core waits for that customer", async () => {
+    await waiting(orgId);
+    const tx = await sponsoredBytes(20);
+    await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
+    expect(await refusals(orgId)).toBe(1);
+  });
+
+  it('counts nothing for a made-up transaction while no customer is waiting', async () => {
+    const tx = await sponsoredBytes(21);
+    for (let i = 0; i < 6; i++)
+      await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
+    expect(await refusals(orgId)).toBe(0);
+    expect(await alerts()).toEqual([]);
+  });
+
+  it("counts nothing without one of the store's own websites", async () => {
+    await waiting(orgId);
+    const tx = await sponsoredBytes(22);
+    await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(403);
+    await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: OTHER }).expect(403);
+    await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: 42 }).expect(403);
+    expect(await refusals(orgId)).toBe(0);
+  });
+
+  it('counts nothing while the customer waits at another store', async () => {
+    await waiting(otherId);
+    const tx = await sponsoredBytes(23);
+    await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
+    expect(await refusals(orgId)).toBe(0);
+  });
+
+  it('tells System Admins on the fifth counted refusal of the day, once', async () => {
+    await waiting(orgId);
+    for (let i = 0; i < 7; i++) {
+      const tx = await sponsoredBytes(30 + i);
+      await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
+    }
+    expect(await refusals(orgId)).toBe(7);
+    const sent = await alerts();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      organizationId: orgId,
+      payload: { day: new Date().toISOString().slice(0, 10), refusals: 5 },
+    });
+  });
+
+  it('never counts a signature it approves', async () => {
+    await waiting(orgId);
+    const tx = await sponsoredBytes(40);
+    await pending('redeem', tx.digest, orgId, tx.base64);
+    await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(200);
+    expect(await refusals(orgId)).toBe(0);
   });
 });

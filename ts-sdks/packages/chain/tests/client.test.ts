@@ -460,6 +460,23 @@ describe('digest-first submission (OCT-52)', () => {
     await expect(c.findTransaction('D500')).rejects.toBe(boom);
   });
 
+  it('findTransaction names who sent a transaction and who paid its gas', async () => {
+    const c = client();
+    const read = vi.spyOn(c.rpc.core, 'getTransaction').mockResolvedValueOnce({
+      $kind: 'Transaction',
+      Transaction: {
+        digest: 'D2',
+        status: { success: true },
+        events: [],
+        transaction: { sender: '0xc', gasData: { owner: '0x5' } },
+      },
+    } as never);
+    await expect(c.findTransaction('D2')).resolves.toMatchObject({ sender: '0xc', gasOwner: '0x5' });
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ include: expect.objectContaining({ transaction: true }) }),
+    );
+  });
+
   it('normalizes a Move abort into a structured moveAbort next to its message', async () => {
     const c = client();
     vi.spyOn(c.rpc.core, 'waitForTransaction').mockResolvedValue({

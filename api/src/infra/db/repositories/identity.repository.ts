@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { SignerRefusedRepeatedlyEventData } from '@octap/contracts';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 import { requestLevelCheck } from './membership.repository.js';
-import { recordEvent } from './events.repository.js';
+import { recordEvent, recordInternalEvent } from './events.repository.js';
 import { withTenant } from '../rls.js';
 
 /** Eligibility changed after the service's early check, so nothing was written. */
@@ -176,6 +177,13 @@ export class IdentityRepository {
   }
 
   /** What the hosted sign-in needs to know about an organization (OCT-394). */
+  /** `signer.refused_repeatedly` (T-L2), for System Admins: the signing frame keeps refusing this store. */
+  async recordSignerRefusedRepeatedly(organizationId: string, payload: SignerRefusedRepeatedlyEventData) {
+    await withTenant(this.db, organizationId, (tx) =>
+      recordInternalEvent(tx, { organizationId, type: 'signer.refused_repeatedly', payload }),
+    );
+  }
+
   async findSignInOrganization(organizationId: string) {
     const [row] = await this.db
       .select({
@@ -201,6 +209,8 @@ export class IdentityRepository {
       .where(
         and(
           ne(organizations.id, organizationId),
+          // An archived organization's websites are free again (T4).
+          ne(organizations.status, 'ARCHIVED'),
           sql`${organizations.signInOrigins} && array[${sql.join(
             origins.map((origin) => sql`${origin}`),
             sql`, `,

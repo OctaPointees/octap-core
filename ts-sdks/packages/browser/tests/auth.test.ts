@@ -847,7 +847,7 @@ describe('signing', () => {
     await signIn(auth, browser);
     const bytes = await transactionBytes();
     await auth.signTransaction(bytes);
-    expect(browser.approvals).toEqual([{ organizationId: ORG, transactionBytes: bytes }]);
+    expect(browser.approvals).toEqual([{ organizationId: ORG, transactionBytes: bytes, origin: SHOP }]);
     expect(browser.frames.map((frame) => frame.src.toString())).toEqual([
       `${CORE}/v1/identity/signer?organizationId=${ORG}`,
     ]);

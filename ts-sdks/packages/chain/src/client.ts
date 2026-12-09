@@ -232,6 +232,10 @@ export interface SubmittedChainTransaction {
   /** Set when a failure was a Move `abort`: where it aborted and with which code. */
   moveAbort?: ChainMoveAbort;
   events: Array<{ type: string; parsedJson: unknown }>;
+  /** Who signed it as sender, when the transaction itself was read (`findTransaction`). */
+  sender?: string | null;
+  /** Who paid its gas: OctaP's sponsor for what Core prepared, the sender when not sponsored. */
+  gasOwner?: string | null;
 }
 
 /** A Move abort, structured (`errorMessage` carries the same thing as display text). */
@@ -306,7 +310,17 @@ function normalizeResult(response: CoreTransactionResult): SubmittedChainTransac
     errorMessage: result.status.success ? undefined : result.status.error.message,
     ...(moveAbort ? { moveAbort } : {}),
     events: (result.events ?? []).map((event) => ({ type: event.eventType, parsedJson: event.json })),
+    ...signersOf(result),
   };
+}
+
+/** Sender and gas owner, when the read included the transaction data. */
+function signersOf(result: object): Pick<SubmittedChainTransaction, 'sender' | 'gasOwner'> {
+  const data = (result as { transaction?: { sender?: string | null; gasData?: { owner?: string | null } } })
+    .transaction;
+  if (!data) return {};
+  const sender = data.sender ?? null;
+  return { sender, gasOwner: data.gasData?.owner ?? sender };
 }
 
 /** The first value of `field` on any event of `result` whose type ends in `::<eventSuffix>`. */
@@ -721,7 +735,9 @@ export class OctapChainClient {
   /** One lookup, no polling: the transaction's outcome, or null if the chain has no such digest (yet). */
   async findTransaction(digest: string): Promise<SubmittedChainTransaction | null> {
     try {
-      return normalizeResult(await this.rpc.core.getTransaction({ digest, include: { effects: true, events: true } }));
+      return normalizeResult(
+        await this.rpc.core.getTransaction({ digest, include: { effects: true, events: true, transaction: true } }),
+      );
     } catch (err: unknown) {
       if (err instanceof TransactionError && err.reason === 'notFound') {
         return null;

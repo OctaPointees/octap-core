@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.6
+
+Unions gain values: a `switch` that lists every case of `ReceiptStepKind`, `WebhookEventType` or
+`InternalEventType` needs the new ones.
+
+### Added
+
+- Webhook event `activity.unrecognised` (`ActivityUnrecognisedEventData`): a customer's account spent
+  points, claimed a voucher or used one with a transaction OctaP didn't prepare. OctaP gives back what
+  was taken on its own (the points, or a replacement copy of the voucher). Ids, plus the `sender`
+  and the `gasOwner` that paid for the transaction, for follow-up.
+- Receipt step kinds `POINTS_SPENT_UNPREPARED` (signed by the customer, not prepared by OctaP) and
+  `POINTS_RETURNED_BY_OCTAP` (OctaP giving those points back).
+- Internal event `signer.refused_repeatedly` (`SignerRefusedRepeatedlyEventData`), for System Admins:
+  on the fifth refusal in a day, the signing frame was asked by one of the business's own websites to
+  sign something other than the transaction Core had waiting for that customer.
+- Notification rules for both: `activity.unrecognised` warns the Owner and System Admins,
+  `signer.refused_repeatedly` warns System Admins.
+
 ## 0.6.5
 
 A union gains a value: a `switch` over `ReceiptVoucherStatus` that lists every case needs an

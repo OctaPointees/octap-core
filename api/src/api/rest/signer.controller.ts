@@ -50,7 +50,9 @@ export class SignerController {
   @Post('approve')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  approve(@Body() body: { organizationId?: unknown; transactionBytes?: unknown } | undefined): Promise<SignerApproval> {
-    return this.signer.approve(body?.organizationId, body?.transactionBytes);
+  approve(
+    @Body() body: { organizationId?: unknown; transactionBytes?: unknown; origin?: unknown } | undefined,
+  ): Promise<SignerApproval> {
+    return this.signer.approve(body?.organizationId, body?.transactionBytes, body?.origin);
   }
 }

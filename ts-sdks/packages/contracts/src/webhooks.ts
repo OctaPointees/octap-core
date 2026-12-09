@@ -156,6 +156,7 @@ export type WebhookEventType =
   | 'credits.earn.failed'
   | 'credits.redemption.confirmed'
   | 'credits.reversed'
+  | 'activity.unrecognised'
   | 'voucher.granted'
   | 'voucher.redeemed'
   | 'voucher.created'
@@ -453,6 +454,28 @@ export interface ReversalEventData {
 }
 
 /**
+ * `activity.unrecognised` (T-L2): a customer's account spent points, claimed a voucher or used one,
+ * signed by the customer but not prepared by OctaP, so not by this business's OctaP integration.
+ * OctaP gives back what was taken on its own: the points (`SPEND`, `CLAIM`), or a replacement copy
+ * of the voucher (`USE`). Ids only, like every event.
+ */
+export interface ActivityUnrecognisedEventData {
+  unrecognisedActivityId: string;
+  kind: 'SPEND' | 'CLAIM' | 'USE';
+  organizationEndUserId: string;
+  /** Points taken; 0 for a `USE`. */
+  pointsAmount: number;
+  /** The voucher copy that was used (`USE`). */
+  voucherOwnershipId: string | null;
+  /** The transaction that did it. */
+  digest: string;
+  /** The address that signed it: the customer's own. */
+  sender: string;
+  /** The address that paid its gas: whoever submitted it, to follow up. Null if it couldn't be read. */
+  gasOwner: string | null;
+}
+
+/**
  * `voucher.granted`: the chain recorded a voucher given without spending points, through a grant,
  * a free claim or a reissue. A paid claim reports through `credits.redemption.confirmed` instead.
  */
@@ -579,6 +602,7 @@ export type WebhookEvent =
   | WebhookEventOf<'credits.earn.failed', CreditsEarnFailedEventData>
   | WebhookEventOf<'credits.redemption.confirmed', CreditsChainConfirmedEventData>
   | WebhookEventOf<'credits.reversed', ReversalEventData>
+  | WebhookEventOf<'activity.unrecognised', ActivityUnrecognisedEventData>
   | WebhookEventOf<'voucher.granted', VoucherGrantedEventData>
   | WebhookEventOf<'voucher.redeemed', VoucherRedeemedEventData>
   | WebhookEventOf<'voucher.created', VoucherLifecycleEventData>
@@ -621,6 +645,7 @@ export const WEBHOOK_EVENT_TYPES = [
   'credits.redemption.confirmed',
   'credits.redemption.failed',
   'credits.reversed',
+  'activity.unrecognised',
   'voucher.granted',
   'voucher.redeemed',
   'voucher.created',
