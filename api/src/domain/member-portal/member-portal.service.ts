@@ -91,10 +91,14 @@ export class MemberPortalService {
     query: { before?: unknown; limit?: unknown },
   ): Promise<MemberPortalActivityResponse> {
     const membership = await this.membershipOf(endUserId, membershipId);
-    const page = await this.credits.listTransactions(membership.organizationId, membershipId, {
-      limit: query.limit,
-      cursor: query.before,
-    });
+    // A purchase too small to earn a point isn't listed (P5): the customer gained nothing, and the
+    // shop still has the order.
+    const page = await this.credits.listTransactions(
+      membership.organizationId,
+      membershipId,
+      { limit: query.limit, cursor: query.before },
+      { hideZeroEarns: true },
+    );
     const details = await this.repo.lineDetails(page.items.map((item) => item.id));
     const links = receiptLinksOn();
     return {

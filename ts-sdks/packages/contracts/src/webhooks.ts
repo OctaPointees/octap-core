@@ -469,6 +469,10 @@ export interface ActivityUnrecognisedEventData {
   voucherOwnershipId: string | null;
   /** The transaction that did it. */
   digest: string;
+  /** The address that signed it: the customer's own. */
+  sender: string;
+  /** The address that paid its gas: whoever submitted it, to follow up. Null if it couldn't be read. */
+  gasOwner: string | null;
 }
 
 /**

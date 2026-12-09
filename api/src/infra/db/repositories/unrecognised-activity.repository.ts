@@ -22,6 +22,8 @@ export interface UnrecognisedSighting {
   pointsAmount: number;
   voucherOwnershipId: string | null;
   sender: string;
+  /** Who paid its gas, from the transaction itself. */
+  gasOwner: string | null;
 }
 
 /** How long a claimed row stays the worker's before another may try it. */
@@ -78,6 +80,7 @@ export class UnrecognisedActivityRepository {
         pointsAmount: sighting.pointsAmount,
         voucherOwnershipId: sighting.voucherOwnershipId,
         sender: sighting.sender,
+        gasOwner: sighting.gasOwner,
       })
       .onConflictDoNothing({ target: [unrecognisedActivities.digest, unrecognisedActivities.eventIndex] })
       .returning();
@@ -125,6 +128,8 @@ export class UnrecognisedActivityRepository {
             pointsAmount: activity.pointsAmount,
             voucherOwnershipId: activity.voucherOwnershipId,
             digest: activity.digest,
+            sender: activity.sender,
+            gasOwner: activity.gasOwner,
           },
         },
         { audit: 'always' },

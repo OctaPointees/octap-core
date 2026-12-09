@@ -1661,8 +1661,21 @@ export class CreditsRepository {
     limit: number,
     cursor?: string,
     range: TransactionWindow = {},
+    options: { hideZeroEarns?: boolean } = {},
   ) {
-    return this.transactionPage(organizationId, organizationEndUserId, windowOf(range), limit, cursor);
+    return this.transactionPage(
+      organizationId,
+      organizationEndUserId,
+      [
+        ...windowOf(range),
+        // P5: a purchase too small to earn a point gave the customer nothing to show.
+        options.hideZeroEarns
+          ? sql`not (${loyaltyTransactions.transactionType} = 'EARN' and ${loyaltyTransactions.pointsAmount} = 0)`
+          : undefined,
+      ],
+      limit,
+      cursor,
+    );
   }
 
   /**

@@ -74,6 +74,7 @@ export class CreditsService {
     organizationId: string,
     organizationEndUserId: string,
     query: { limit?: unknown; cursor?: unknown; from?: unknown; to?: unknown } = {},
+    options: { hideZeroEarns?: boolean } = {},
   ): Promise<LoyaltyTransactionPage> {
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
@@ -88,6 +89,7 @@ export class CreditsService {
       limit,
       cursor,
       range,
+      options,
     );
     if (!page) throw new BadRequestException('Invalid cursor');
     return { items: page.rows.map(toPageItem), nextCursor: page.nextCursor };

@@ -98,6 +98,9 @@ const voucherUsed = (reference: string, digest = 'ROGUE-USE'): CreditAccountEven
   eventIndex: 0,
 });
 
+/** Who paid gas for the rogue transactions: the address a System Admin follows up. */
+const GAS_PAYER = '0xgaspayer';
+
 /** The indexer over one page of events; `claimed` lists the digests whose transaction also claimed a voucher. */
 function indexer(events: CreditAccountEvent[], claimed: string[] = []) {
   return new CheckpointIndexerProcessor(
@@ -106,13 +109,17 @@ function indexer(events: CreditAccountEvent[], claimed: string[] = []) {
     ctx.app.get(OperationsRepository),
     stub<SuiTransactionBuilderClient>({
       listCreditAccountEvents: async () => ({ events, hasNextPage: false, startCursor: 'C1', endCursor: 'C1' }),
-      findTransaction: async (digest: string) =>
-        fakeChainResult({
+      // The rogue transaction: the customer signed, someone else's address paid its gas.
+      findTransaction: async (digest: string) => ({
+        ...fakeChainResult({
           digest,
           events: claimed.includes(digest)
             ? [{ type: '0xpkg::credit_account::VoucherClaimed', parsedJson: { reference: b64('rogue-claim') } }]
             : [],
         }),
+        sender: '0xcustomer',
+        gasOwner: GAS_PAYER,
+      }),
     }),
     ctx.app.get(RewardsRepository),
     ctx.app.get(UnrecognisedActivityRepository),
@@ -229,6 +236,7 @@ describe('finding activity OctaP did not prepare', () => {
       reference: 'shop-own-order-7',
       pointsAmount: 350,
       sender: '0xcustomer',
+      gasOwner: GAS_PAYER,
       refundStatus: 'PENDING',
       voucherOwnershipId: null,
     });
@@ -252,6 +260,8 @@ describe('finding activity OctaP did not prepare', () => {
       pointsAmount: 350,
       voucherOwnershipId: null,
       digest: 'ROGUE-1',
+      sender: '0xcustomer',
+      gasOwner: GAS_PAYER,
     });
   });
 
@@ -306,7 +316,13 @@ describe('finding activity OctaP did not prepare', () => {
     ]).processNextPage();
 
     expect(await activities()).toMatchObject([
-      { kind: 'USE', voucherOwnershipId: rogue.copy.id, pointsAmount: 0, takenTransactionId: null },
+      {
+        kind: 'USE',
+        voucherOwnershipId: rogue.copy.id,
+        pointsAmount: 0,
+        takenTransactionId: null,
+        gasOwner: GAS_PAYER,
+      },
     ]);
     // The chain marked both used; PostgreSQL follows it either way.
     const copies = await ctx.db.select().from(schema.voucherOwnerships);

@@ -9,6 +9,7 @@ CREATE TABLE "unrecognised_activities" (
 	"points_amount" bigint NOT NULL,
 	"voucher_ownership_id" uuid,
 	"sender" text NOT NULL,
+	"gas_owner" text,
 	"taken_transaction_id" uuid,
 	"refund_status" text DEFAULT 'PENDING' NOT NULL,
 	"refund_attempts" integer DEFAULT 0 NOT NULL,

@@ -1,5 +1,5 @@
 {
-  "id": "c5043d93-3a58-49ad-985d-466eb11e8a6c",
+  "id": "9993895b-56d6-438e-8868-aa5eecefabc5",
   "prevId": "709e3b1b-489b-4462-b147-84b277bf0633",
   "version": "7",
   "dialect": "postgresql",
@@ -8253,6 +8253,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "gas_owner": {
+          "name": "gas_owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "taken_transaction_id": {
           "name": "taken_transaction_id",

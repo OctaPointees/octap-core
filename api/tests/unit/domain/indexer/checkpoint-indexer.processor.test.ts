@@ -1003,14 +1003,20 @@ describe('CheckpointIndexerProcessor.applyEvent', () => {
           getLoyaltyTransactionById: () => expect.fail('nothing to look up'),
         },
         {},
-        { findTransaction: async () => ({ events: [] }) },
+        { findTransaction: async () => ({ events: [], sender: '0xc', gasOwner: '0xgas' }) },
         {},
         { record },
       );
       expect(await indexer.applyEvent(redeemedEvent(reference), tx)).toBe('confirmed');
       expect(record).toHaveBeenCalledWith(
         tx,
-        expect.objectContaining({ organizationId: 'org-1', organizationEndUserId: 'user-1', kind: 'SPEND' }),
+        expect.objectContaining({
+          organizationId: 'org-1',
+          organizationEndUserId: 'user-1',
+          kind: 'SPEND',
+          sender: '0xc',
+          gasOwner: '0xgas',
+        }),
       );
     });
 
@@ -1244,14 +1250,20 @@ describe('CheckpointIndexerProcessor voucher events', () => {
       {},
       creditsRepo,
       {},
-      {},
+      { findTransaction: async () => ({ events: [], sender: '0xc', gasOwner: '0xgas' }) },
       { findOwnershipWithVoucher: found, confirmVoucherUse: async () => ({ key: null }) },
       { isPreparedUse: async () => false, record },
     ).applyEvent(event('VoucherUsed'), tx);
     expect(outcome).toBe('confirmed');
     expect(record).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ kind: 'USE', voucherOwnershipId: voucherId, organizationId: 'org-1' }),
+      expect.objectContaining({
+        kind: 'USE',
+        voucherOwnershipId: voucherId,
+        organizationId: 'org-1',
+        sender: '0xc',
+        gasOwner: '0xgas',
+      }),
     );
   });
 

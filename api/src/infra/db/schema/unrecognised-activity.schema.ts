@@ -48,6 +48,11 @@ export const unrecognisedActivities = pgTable(
     voucherOwnershipId: uuid('voucher_ownership_id'),
     /** Who signed it: the customer's own address. */
     sender: text('sender').notNull(),
+    /**
+     * Who paid its gas, read from the transaction itself: the address a System Admin follows up.
+     * The sender when nobody sponsored it; null only if the transaction couldn't name one.
+     */
+    gasOwner: text('gas_owner'),
     /** The −N history line recorded when it was found (SPEND, CLAIM). */
     takenTransactionId: uuid('taken_transaction_id'),
     refundStatus: text('refund_status').$type<UnrecognisedRefundStatus>().default('PENDING').notNull(),

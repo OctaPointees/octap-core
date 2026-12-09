@@ -538,10 +538,17 @@ export class CheckpointIndexerProcessor {
         reference: voucherClaimReference(voucherOwnershipId),
         pointsAmount: 0,
         voucherOwnershipId,
-        sender: event.sender,
+        ...(await this.signersOf(event)),
       });
     }
     return 'confirmed';
+  }
+
+  /** Who signed and who paid gas for an event's transaction, read once from the transaction (T-L2). */
+  private async signersOf(event: CreditAccountEvent): Promise<{ sender: string; gasOwner: string | null }> {
+    const transaction = await this.sui.findTransaction(event.transactionDigest);
+    if (!transaction) throw new Error(`${event.transactionDigest} is not readable yet`);
+    return { sender: transaction.sender ?? event.sender, gasOwner: transaction.gasOwner ?? null };
   }
 
   /**
@@ -577,7 +584,8 @@ export class CheckpointIndexerProcessor {
       reference: onChainReference,
       pointsAmount: amount,
       voucherOwnershipId: null,
-      sender: event.sender,
+      sender: transaction.sender ?? event.sender,
+      gasOwner: transaction.gasOwner ?? null,
     });
     return recorded ? 'confirmed' : 'skipped';
   }
