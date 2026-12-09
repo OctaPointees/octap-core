@@ -1,0 +1,8 @@
+# Direct dependencies. requirements.txt pins every package (pip freeze from the built image).
+fastapi
+uvicorn
+python-multipart
+mediapipe
+onnxruntime
+pytesseract
+numpy

@@ -104,6 +104,15 @@ jobs:
 
   # infra/ (OCT-316): formatting and a validate of each root module, without AWS credentials or a
   # backend. PRs that touch infra/ are also planned against the account (infra-plan.yml).
+  # The eKYC service (ekyc/): its image builds with its models (checksums in ekyc/models.lock) and
+  # its tests pass inside it. Not deployed by this workflow yet: infra/deploy-ekyc.sh.
+  ekyc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the eKYC image and run its tests
+        run: docker build --target test ekyc
+
   terraform:
     runs-on: ubuntu-latest
     steps:

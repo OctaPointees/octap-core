@@ -1,0 +1,8 @@
+# The models the image is built with: sha256, file name, URL pinned to a commit. The build fails if a
+# download doesn't match its checksum. Licences: THIRD_PARTY_NOTICES.md.
+8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4 face_detection_yunet_2023mar.onnx https://github.com/opencv/opencv_zoo/raw/f12e12798e8314f7c074a6656816c048dcc95b7a/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79 face_recognition_sface_2021dec.onnx https://github.com/opencv/opencv_zoo/raw/ba91a3b91d00d76e86540d4013f944bd6b514e39/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
+64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0 2.7_80x80_MiniFASNetV2.pth https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/raw/f679b7c96ad407d1114182847d3e0c20619a76d0/resources/anti_spoof_models/2.7_80x80_MiniFASNetV2.pth
+84ee1d37d96894d5e82de5a57df044ef80a58be2b218b5ed7cdfd875ec2f5990 4_0_0_80x80_MiniFASNetV1SE.pth https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/raw/f679b7c96ad407d1114182847d3e0c20619a76d0/resources/anti_spoof_models/4_0_0_80x80_MiniFASNetV1SE.pth
+e498c4ec5e1ddfaba62b941a126c19d65aa564999f3309661fe43ee8bf38acd7 MiniFASNet.py https://raw.githubusercontent.com/minivision-ai/Silent-Face-Anti-Spoofing/f679b7c96ad407d1114182847d3e0c20619a76d0/src/model_lib/MiniFASNet.py

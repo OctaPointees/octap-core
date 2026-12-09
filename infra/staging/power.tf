@@ -7,7 +7,11 @@
 locals {
   # Each service's normal task count. The services start with it (desired_count) and the Lambda
   # restores it; Terraform ignores later changes, so an apply doesn't undo a stop.
-  service_counts = { api = 1, mcp = 1, worker = 1, "org-worker" = 1 }
+  service_counts = merge(
+    { api = 1, mcp = 1, worker = 1, "org-worker" = 1 },
+    # The eKYC service (ekyc.tf), once it exists.
+    var.ekyc_enabled ? { ekyc = 1 } : {},
+  )
   power_function = "${var.name}-power"
 }
 
@@ -56,6 +60,7 @@ data "aws_iam_policy_document" "power" {
     resources = concat(
       [aws_ecs_service.api.id, aws_ecs_service.mcp.id],
       [for service in aws_ecs_service.worker : service.id],
+      aws_ecs_service.ekyc[*].id,
     )
   }
 
