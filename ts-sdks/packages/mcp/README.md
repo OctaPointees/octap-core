@@ -116,9 +116,9 @@ on staging, `http://localhost:4000` locally), every successful answer carries a 
 member, voucher, batch and campaign it names (up to 10), then the console page the read comes from (Members,
 Vouchers, Request log, Webhooks…), as `{ label, url }`. Links use the organization id
 (`/organizations/<id>/members?open=<memberId>`); the console moves them to the organization's slug. The field
-is in the structured content and the JSON text alike, and each output schema declares it, because a host
-such as Claude Code gives the model only the structured content. The session instructions ask the model to
-pass the links on. The dashboard assistant gets none: it runs inside the console. Unset, nothing changes.
+is in the structured content only, declared on each output schema: Claude Code gives the model the structured
+content, while a host that draws MCP Apps gives it to the OctaP card and gives its model the text, which has no
+links to repeat under the card. The dashboard assistant gets none: it runs inside the console. Unset, nothing changes.
 
 ## Programmatic Usage
 

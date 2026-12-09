@@ -9,9 +9,10 @@ import { WRITE_TOOLS } from './write-tools.js';
  * comes from). The console opens `/organizations/<organization id>/…` and moves it to the
  * organization's slug itself, so a link never needs the slug and keeps working after it changes.
  *
- * The links are a `consoleLinks` field of the answer: in the structured content, whose output schema
- * gains that one optional field, and in the JSON text. A field, not an extra text block, because a host
- * such as Claude Code gives the model only the structured content when a tool has an output schema.
+ * The links are a `consoleLinks` field of the answer's structured content, whose output schema gains that
+ * one optional field: a host such as Claude Code gives the model the structured content, and a host that
+ * draws MCP Apps gives it to the OctaP card, which shows the links as buttons, while its model reads the
+ * text, which has no links to repeat.
  */
 export interface ConsoleLinksOptions {
   /** The console's base URL, e.g. `https://dash.octap.biz`. */
@@ -35,7 +36,7 @@ export const CONSOLE_LINKS_FIELD = 'consoleLinks';
 export const CONSOLE_LINKS_SCHEMA = z
   .array(z.object({ label: z.string(), url: z.string() }))
   .optional()
-  .describe('Pages of the OctaP console that show this answer; give the user the ones that help, as links');
+  .describe('Pages of the OctaP console that show the records this answer names');
 
 /** The console page each read comes from. Tools that are not listed get record links only. */
 const PAGE_OF: Readonly<Record<string, { path: string; label: string }>> = {
@@ -188,14 +189,15 @@ export function withConsoleLinks(server: McpServer, options: ConsoleLinksOptions
       const links = consoleLinksFor(name, value, options);
       if (links.length === 0) return answer;
       const linked = { ...(value as Record<string, unknown>), [CONSOLE_LINKS_FIELD]: links };
+      // The structured content only. A host that draws MCP Apps gives it to the card, not to the model
+      // (the model reads the text), so the model has no link to repeat under the card; a host without
+      // MCP Apps, such as Claude Code, gives the model the structured content, links included. An
+      // answer with no structured content gets them in its JSON text.
+      if (answer.structuredContent !== undefined) return { ...answer, structuredContent: linked };
       const [first, ...rest] = answer.content;
-      const text =
-        first?.type === 'text' ? [{ ...first, text: JSON.stringify(linked, null, 2) }, ...rest] : answer.content;
-      return {
-        ...answer,
-        content: text,
-        ...(answer.structuredContent !== undefined ? { structuredContent: linked } : {}),
-      };
+      return first?.type === 'text'
+        ? { ...answer, content: [{ ...first, text: JSON.stringify(linked, null, 2) }, ...rest] }
+        : answer;
     });
   }) as unknown as McpServer['registerTool'];
   return server;

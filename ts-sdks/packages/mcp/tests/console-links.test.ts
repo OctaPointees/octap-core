@@ -158,9 +158,12 @@ describe('console links on confirm_change', () => {
       batch: null,
       nextStep: expect.stringContaining('only once publishStatus is PUBLISHED'),
     });
-    // The links are a field of the value itself, in the structured content and in its JSON text alike.
+    // The links are a field of the structured content only: an MCP Apps host's model reads the text, which
+    // has none to repeat under the card.
     expect(texts(applied)).toHaveLength(1);
-    expect(JSON.parse(texts(applied)[0]!)).toEqual(applied.structuredContent);
+    const { [CONSOLE_LINKS_FIELD]: links, ...rest } = applied.structuredContent as Record<string, unknown>;
+    expect(links).toBeDefined();
+    expect(JSON.parse(texts(applied)[0]!)).toEqual(rest);
     expect((applied.structuredContent as Record<string, unknown>)[CONSOLE_LINKS_FIELD]).toContainEqual({
       label: 'Voucher "Free coffee"',
       url: page(`vouchers?open=${VOUCHER}`),

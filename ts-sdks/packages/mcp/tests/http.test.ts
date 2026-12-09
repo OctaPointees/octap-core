@@ -1190,7 +1190,9 @@ describe('console links (serve-http)', () => {
         { label: 'Members page', url: `${CONSOLE}/organizations/${ORG}/members` },
       ]),
     );
-    expect(JSON.parse(texts[0]!)).toEqual(structured);
+    const { consoleLinks, ...rest } = structured;
+    expect(consoleLinks).toBeDefined();
+    expect(JSON.parse(texts[0]!)).toEqual(rest);
     expect(instructions).toContain(CONSOLE_LINKS_INSTRUCTION);
   });
 
