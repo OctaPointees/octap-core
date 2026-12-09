@@ -55,12 +55,14 @@ export class VoucherCopiesRepository {
       let after: SQL | undefined;
       if (filter.cursor) {
         const [anchor] = await tx
-          .select({ claimedAt: voucherOwnerships.claimedAt, id: voucherOwnerships.id })
+          // As text, so the anchor keeps its microseconds: a JS Date would cut them to milliseconds
+          // and skip every copy claimed later within the same millisecond.
+          .select({ claimedAt: sql<string>`${voucherOwnerships.claimedAt}::text`, id: voucherOwnerships.id })
           .from(voucherOwnerships)
           .where(and(eq(voucherOwnerships.id, filter.cursor), eq(voucherOwnerships.voucherId, voucherId)));
         // Not a copy of this voucher: nothing comes after it.
         if (!anchor) return [];
-        after = sql`(${voucherOwnerships.claimedAt}, ${voucherOwnerships.id}) < (${anchor.claimedAt.toISOString()}::timestamptz, ${anchor.id}::uuid)`;
+        after = sql`(${voucherOwnerships.claimedAt}, ${voucherOwnerships.id}) < (${anchor.claimedAt}::timestamptz, ${anchor.id}::uuid)`;
       }
       const page = await tx
         .select({
@@ -209,13 +211,17 @@ export class VoucherCopiesRepository {
           redeemed: n(sql`${o.status} = 'REDEEMED'`),
           expired: n(sql`${o.status} = 'EXPIRED' or (${overdue})`),
           cancelled: n(sql`${o.status} = 'CANCELLED'`),
-          paid: n(sql`${o.loyaltyTransactionId} is not null and ${o.status} <> 'CANCELLED'`),
+          // A refund of a used or expired copy leaves the copy as it is and reverses its payment.
+          paid: n(
+            sql`${o.loyaltyTransactionId} is not null and ${o.status} <> 'CANCELLED' and ${loyaltyTransactions.status} is distinct from 'REVERSED'`,
+          ),
           expiringSoon: n(
             sql`${o.status} = 'AVAILABLE' and ${o.expiresAt} > now() and ${o.expiresAt} <= now() + ${EXPIRING_SOON}`,
           ),
         })
         .from(o)
         .innerJoin(vouchers, eq(vouchers.id, o.voucherId))
+        .leftJoin(loyaltyTransactions, eq(loyaltyTransactions.id, o.loyaltyTransactionId))
         .where(and(eq(vouchers.organizationId, organizationId), inArray(o.voucherId, voucherIds)))
         .groupBy(o.voucherId),
     );

@@ -393,6 +393,40 @@ describe('a retried give', () => {
     expect(only.organizationEndUserId).toBe(alice);
   });
 
+  it('refuses the same key with another reason, and keeps the first reason', async () => {
+    const coffee = await voucher();
+    const payload = body(alice, { reason: 'Birthday' });
+    await give('owner', coffee.id, payload).expect(201);
+    await refused(409, 'owner', coffee.id, { ...payload, reason: 'Late order' });
+    const [only] = await copiesOf(coffee.id);
+    expect(only.giveReason).toBe('Birthday');
+    expect(await gives()).toHaveLength(1);
+  });
+
+  it("never hands an API grant's copy to a give that reuses its key, nor the other way round", async () => {
+    const coffee = await voucher({ perMemberLimit: 5 });
+    const grantKey = nextKey();
+    await ctx
+      .http()
+      .post(`/v1/rewards/vouchers/${coffee.id}/grant`)
+      .set(writer)
+      .send({ organizationEndUserId: alice, idempotencyKey: grantKey })
+      .expect(201);
+    await refused(409, 'owner', coffee.id, body(alice, { idempotencyKey: grantKey }));
+
+    const payload = body(alice);
+    await give('owner', coffee.id, payload).expect(201);
+    await ctx
+      .http()
+      .post(`/v1/rewards/vouchers/${coffee.id}/grant`)
+      .set(writer)
+      .send({ organizationEndUserId: alice, idempotencyKey: payload.idempotencyKey })
+      .expect(409);
+
+    expect(await copiesOf(coffee.id)).toHaveLength(2);
+    expect(await gives()).toHaveLength(1);
+  });
+
   it('lets a refused give be retried with its key once the voucher can be given', async () => {
     const coffee = await voucher();
     await setVoucher(coffee.id, { status: 'PAUSED' });
