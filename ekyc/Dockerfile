@@ -28,7 +28,8 @@ COPY app /app/app
 ENV EKYC_MODELS_DIR=/app/models \
     PYTHONUNBUFFERED=1 \
     OMP_NUM_THREADS=2 \
-    MPLCONFIGDIR=/tmp/matplotlib
+    MPLCONFIGDIR=/tmp/matplotlib \
+    OPENCV_IO_MAX_IMAGE_PIXELS=40000000
 USER ekyc
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=3 \

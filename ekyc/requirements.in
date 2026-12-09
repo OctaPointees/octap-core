@@ -6,3 +6,4 @@ mediapipe
 onnxruntime
 pytesseract
 numpy
+pillow
