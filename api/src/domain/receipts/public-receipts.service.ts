@@ -146,17 +146,24 @@ function issuerOf(row: ReceiptIssuerRow): ReceiptIssuer {
   return { name: row.name, logoUrl: row.logoUrl, verifiedBusiness: false };
 }
 
-/** What the customer sees of a voucher's state: one rule for receipts and the member portal. */
-export function voucherStatusOf(row: Pick<VoucherReceiptRow, 'status' | 'expiresAt'>): ReceiptVoucherStatus {
+/**
+ * What the customer sees of a voucher's state: one rule for receipts and the member portal. A
+ * RESERVED copy is a claim or grant the chain has not confirmed; an AVAILABLE one with a command
+ * still settling it is a use the customer signed that the chain has not confirmed.
+ */
+export function voucherStatusOf(
+  row: Pick<VoucherReceiptRow, 'status' | 'expiresAt' | 'pendingOperationId'>,
+): ReceiptVoucherStatus {
   switch (row.status) {
     case 'RESERVED':
-      return 'IN_USE';
+      return 'ISSUING';
     case 'REDEEMED':
       return 'USED';
     case 'EXPIRED':
     case 'CANCELLED':
       return row.status;
     case 'AVAILABLE':
+      if (row.pendingOperationId) return 'IN_USE';
       return row.expiresAt && row.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : 'AVAILABLE';
   }
 }
@@ -187,7 +194,8 @@ function voucherSteps(row: VoucherReceiptRow, ledger: VoucherLedger): ReceiptSte
           ledger: ledger?.grant ? ledgerRecordOfCommand(ledger.grant) : null,
         },
   );
-  if (ledger?.use && (row.status === 'RESERVED' || row.status === 'REDEEMED')) {
+  // Used, or a use on its way: the latest use command is the one settling this copy.
+  if (ledger?.use && (row.status === 'REDEEMED' || (row.status === 'AVAILABLE' && row.pendingOperationId))) {
     steps.push({
       kind: 'VOUCHER_USED',
       points: null,

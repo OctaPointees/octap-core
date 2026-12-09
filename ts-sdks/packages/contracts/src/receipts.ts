@@ -56,7 +56,11 @@ export interface ReceiptChain {
   creditAccountId: string | null;
 }
 
-export type ReceiptVoucherStatus = 'AVAILABLE' | 'IN_USE' | 'USED' | 'EXPIRED' | 'CANCELLED';
+/**
+ * A voucher copy as the customer sees it. `ISSUING`: claimed or given, not yet confirmed on the
+ * chain. `IN_USE`: the customer signed a use that is not confirmed yet. Both read "Verifying…".
+ */
+export type ReceiptVoucherStatus = 'ISSUING' | 'AVAILABLE' | 'IN_USE' | 'USED' | 'EXPIRED' | 'CANCELLED';
 
 export interface VoucherReceipt {
   kind: 'VOUCHER';

@@ -399,6 +399,107 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     expect(two.shop).toMatchObject({ status: 'CLOSED', websiteUrl: null });
   });
 
+  it("shows the shop's order number on a purchase only: never a reversal's reason or an internal reference", async () => {
+    const line = (values: Partial<typeof schema.loyaltyTransactions.$inferInsert>) =>
+      insertLoyaltyTransaction(ctx.db, {
+        organizationId: w.shopOne.id,
+        organizationEndUserId: w.memberships.aOne,
+        status: 'CONFIRMED',
+        pointsAmount: 10,
+        idempotencyKey: `line-${randomUUID()}`,
+        ...values,
+      } as typeof schema.loyaltyTransactions.$inferInsert);
+    const earn = await line({ transactionType: 'EARN', purchaseAmount: 10_000, receiptReference: 'A-1029' });
+    await line({
+      transactionType: 'REVERSAL',
+      receiptReference: 'customer was rude, undo',
+      reversesTransactionId: earn.id,
+    });
+    await line({ transactionType: 'REDEEM', receiptReference: `pos-redeem-${randomUUID()}:${'a'.repeat(64)}` });
+    await line({ transactionType: 'REDEEM', receiptReference: `voucher-claim-${randomUUID()}` });
+    await line({ transactionType: 'ADJUSTMENT', receiptReference: 'staff note' });
+
+    const { items } = (await me(`/programs/${w.memberships.aOne}/activity`).expect(200)).body;
+    const text = JSON.stringify(items);
+    for (const leaked of ['customer was rude', 'pos-redeem-', 'voucher-claim-', 'staff note'])
+      expect(text).not.toContain(leaked);
+    expect(
+      items
+        .filter((item: { orderReference: string | null }) => item.orderReference)
+        .map((item: { orderReference: string }) => item.orderReference)
+        .sort(),
+    ).toEqual(['A-1029', 'ORDER-aOne']);
+  });
+
+  it("links a shop's real website: never a local one, nor one another shop also lists", async () => {
+    const setOrigins = (id: string, signInOrigins: string[]) =>
+      ctx.db.update(schema.organizations).set({ signInOrigins }).where(eq(schema.organizations.id, id));
+    const website = async () =>
+      (await me('/programs').expect(200)).body.programs.find(
+        (p: { membershipId: string }) => p.membershipId === w.memberships.aOne,
+      ).shop.websiteUrl;
+
+    await setOrigins(w.shopOne.id, ['http://localhost:3000', 'http://127.0.0.1:5173', 'https://sang.example']);
+    expect(await website()).toBe('https://sang.example');
+
+    await setOrigins(w.shopOne.id, ['http://localhost:3000']);
+    expect(await website()).toBeNull();
+
+    // Old data from before one website per organization: shared, so it names neither shop.
+    await setOrigins(w.shopOne.id, ['https://shared.example', 'https://sang.example']);
+    await setOrigins(w.shopTwo.id, ['https://shared.example']);
+    expect(await website()).toBe('https://sang.example');
+  });
+
+  it('says a voucher is still being issued, or that its use is on its way, as the chain has not caught up', async () => {
+    const [claim] = await ctx.db
+      .insert(schema.operations)
+      .values({
+        tenantId: w.shopOne.id,
+        idempotencyKey: `claim-${randomUUID()}`,
+        commandType: 'VOUCHER_CLAIM',
+        status: 'PENDING',
+      })
+      .returning();
+    await ctx.db
+      .update(schema.voucherOwnerships)
+      .set({ status: 'RESERVED', pendingOperationId: claim.id })
+      .where(eq(schema.voucherOwnerships.id, w.aVoucher.id));
+    const status = async () =>
+      (await me('/vouchers').expect(200)).body.vouchers.find(
+        (v: { serialCode: string }) => v.serialCode === w.aVoucher.serialCode,
+      ).status;
+    expect(await status()).toBe('ISSUING');
+    expect(
+      (await ctx.http().get(`/v1/public/receipts/vouchers/${w.aVoucher.serialCode}`).expect(200)).body.voucher.status,
+    ).toBe('ISSUING');
+
+    const [use] = await ctx.db
+      .insert(schema.operations)
+      .values({
+        tenantId: w.shopOne.id,
+        idempotencyKey: `use-${randomUUID()}`,
+        commandType: 'VOUCHER_USE',
+        status: 'PENDING',
+        payload: { voucherOwnershipId: w.aVoucher.id, organizationEndUserId: w.memberships.aOne },
+      })
+      .returning();
+    await ctx.db
+      .update(schema.voucherOwnerships)
+      .set({ status: 'AVAILABLE', pendingOperationId: use.id })
+      .where(eq(schema.voucherOwnerships.id, w.aVoucher.id));
+    expect(await status()).toBe('IN_USE');
+    const receipt = (await ctx.http().get(`/v1/public/receipts/vouchers/${w.aVoucher.serialCode}`).expect(200)).body;
+    expect(receipt.voucher.status).toBe('IN_USE');
+    expect(receipt.steps.map((step: { kind: string }) => step.kind)).toContain('VOUCHER_USED');
+
+    await ctx.db
+      .update(schema.voucherOwnerships)
+      .set({ pendingOperationId: null })
+      .where(eq(schema.voucherOwnerships.id, w.aVoucher.id));
+    expect(await status()).toBe('AVAILABLE');
+  });
+
   it('offers no way to earn, spend, claim or enrol through the portal', async () => {
     const token = portalToken(w.a.id);
     for (const [method, path] of [
