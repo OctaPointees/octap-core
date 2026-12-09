@@ -1,0 +1,358 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+import { TraceService } from '#domain/developer/trace.service.js';
+import {
+  ConsoleAccessError,
+  type ConsoleOrganizationsRepository,
+} from '#infra/db/repositories/console-organizations.repository.js';
+import type { LedgerRecordsRepository } from '#infra/db/repositories/ledger-records.repository.js';
+import type {
+  TraceAuditRow,
+  TraceCallRow,
+  TraceRepository,
+  TraceTransactionRow,
+  TraceVoucherCopyRow,
+} from '#infra/db/repositories/trace.repository.js';
+import { stub } from '../../../helpers/stub.js';
+
+const ORG = '11111111-1111-4111-8111-111111111111';
+const USER = '44444444-4444-4444-8444-444444444444';
+const TX = '22222222-2222-4222-8222-222222222222';
+const COPY = '33333333-3333-4333-8333-333333333333';
+const REQ = '55555555-5555-4555-8555-555555555555';
+const AT = new Date('2026-12-09T03:00:00Z');
+const DAY = 86_400_000;
+
+const earn: TraceTransactionRow = {
+  id: TX,
+  organizationEndUserId: 'm-1',
+  transactionType: 'EARN',
+  pointsAmount: 1_200,
+  status: 'CONFIRMED',
+  receiptReference: 'A-1029',
+  createdAt: AT,
+  digest: 'D1',
+  confirmedAt: AT,
+  mirror: null,
+};
+
+const copyRow = (overrides: Partial<TraceVoucherCopyRow> = {}): TraceVoucherCopyRow => ({
+  id: COPY,
+  voucherId: 'v-1',
+  voucherTitle: 'Free latte',
+  serialCode: 'LATTE-1',
+  status: 'AVAILABLE',
+  organizationEndUserId: 'm-1',
+  claimedAt: AT,
+  claimTransactionId: null,
+  refundTransactionId: null,
+  ...overrides,
+});
+
+const audit = (overrides: Partial<TraceAuditRow> = {}): TraceAuditRow => ({
+  action: 'credits.earned',
+  targetType: 'loyalty_transaction',
+  targetId: TX,
+  actorType: 'CREDENTIAL',
+  requestId: REQ,
+  eventId: 'ev-1',
+  occurredAt: new Date(),
+  ...overrides,
+});
+
+const call: TraceCallRow = {
+  requestId: REQ,
+  method: 'POST',
+  path: '/v1/credits/earn',
+  statusCode: 201,
+  latencyMs: 90,
+  credentialId: 'key-1',
+  credentialName: 'Till',
+  credentialKeyPrefix: 'octap_live_ab',
+  createdAt: AT,
+};
+
+const none = async () => [];
+
+function service(
+  repo: Partial<Record<keyof TraceRepository, unknown>>,
+  options: { denied?: boolean; ledger?: unknown } = {},
+) {
+  const withAccess = vi.fn(async () => {
+    if (options.denied) throw new ConsoleAccessError();
+  });
+  return new TraceService(
+    stub<ConsoleOrganizationsRepository>({ withAccess }),
+    stub<TraceRepository>({
+      subjectsOfRequest: none,
+      subjectsOfTransactionId: none,
+      subjectsOfVoucherCopyId: none,
+      subjectsOfSerial: none,
+      subjectsOfDigest: none,
+      subjectsOfOrderReference: none,
+      audits: none,
+      calls: none,
+      deliveries: none,
+      ...repo,
+    }),
+    stub<LedgerRecordsRepository>({ voucherOwnership: async () => options.ledger ?? null }),
+  );
+}
+
+describe('TraceService', () => {
+  it('takes only a key, trimmed, at most 200 characters', async () => {
+    const trace = service({});
+    await expect(trace.trace(USER, ORG, {})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(trace.trace(USER, ORG, { key: 5 })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(trace.trace(USER, ORG, { key: '  ' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(trace.trace(USER, ORG, { key: 'x'.repeat(201) })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(trace.trace(USER, ORG, { key: 'A-1', limit: '5' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(await trace.trace(USER, ORG, { key: '  A-1  ' })).toEqual({ status: 'NOT_FOUND', key: 'A-1' });
+  });
+
+  it('maps a refused member to 403 and passes other errors through', async () => {
+    await expect(service({}, { denied: true }).trace(USER, ORG, { key: 'A-1' })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    const broken = new TraceService(
+      stub<ConsoleOrganizationsRepository>({
+        withAccess: async () => {
+          throw new Error('db down');
+        },
+      }),
+      stub<TraceRepository>({}),
+      stub<LedgerRecordsRepository>({}),
+    );
+    await expect(broken.trace(USER, ORG, { key: 'A-1' })).rejects.toThrow('db down');
+  });
+
+  it('tries a UUID as a request, a transaction, then a voucher copy; anything else as a serial, a digest, then an order', async () => {
+    const order: string[] = [];
+    const record = (name: string) => async () => {
+      order.push(name);
+      return [];
+    };
+    const trace = service({
+      subjectsOfRequest: record('request'),
+      subjectsOfTransactionId: record('transaction'),
+      subjectsOfVoucherCopyId: record('copy'),
+      subjectsOfSerial: record('serial'),
+      subjectsOfDigest: record('digest'),
+      subjectsOfOrderReference: record('order'),
+    });
+    await trace.trace(USER, ORG, { key: TX });
+    await trace.trace(USER, ORG, { key: 'A-1029' });
+    expect(order).toEqual(['request', 'transaction', 'copy', 'serial', 'digest', 'order']);
+  });
+
+  it('lists several matches to choose from, each with a summary, and drops one that is gone', async () => {
+    const result = await service({
+      subjectsOfOrderReference: async () => [
+        { type: 'transaction', id: TX },
+        { type: 'voucherCopy', id: COPY, voucherId: 'v-1' },
+        { type: 'transaction', id: 'gone' },
+      ],
+      transaction: async (_org: string, id: string) => (id === TX ? earn : null),
+      voucherCopy: async () => copyRow(),
+    }).trace(USER, ORG, { key: 'A-1029' });
+    expect(result).toEqual({
+      status: 'CHOOSE',
+      key: 'A-1029',
+      matchedAs: 'orderReference',
+      choices: [
+        { subject: { type: 'transaction', id: TX }, at: AT.toISOString(), summary: 'Earn of 1,200 points' },
+        {
+          subject: { type: 'voucherCopy', id: COPY, voucherId: 'v-1' },
+          at: AT.toISOString(),
+          summary: 'Free latte · LATTE-1',
+        },
+      ],
+    });
+  });
+
+  it('answers NOT_FOUND when the one match is gone by the time it is read', async () => {
+    const gone = service({
+      subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => null,
+    });
+    expect(await gone.trace(USER, ORG, { key: TX })).toEqual({ status: 'NOT_FOUND', key: TX });
+    const goneCopy = service({
+      subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+      voucherCopy: async () => null,
+    });
+    expect(await goneCopy.trace(USER, ORG, { key: COPY })).toEqual({ status: 'NOT_FOUND', key: COPY });
+  });
+
+  it("follows a transaction to its call, its record and its event's deliveries", async () => {
+    const result = await service({
+      subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => earn,
+      audits: async () => [audit()],
+      calls: async () => [call],
+      deliveries: async () => [
+        {
+          id: 'd-1',
+          endpointId: 'ep-1',
+          eventType: 'credits.earned',
+          status: 'DELIVERED',
+          attemptCount: 1,
+          lastResponseStatus: 200,
+          createdAt: AT,
+        },
+      ],
+    }).trace(USER, ORG, { key: TX });
+    expect(result).toMatchObject({
+      status: 'FOUND',
+      matchedAs: 'transactionId',
+      trace: {
+        transaction: { id: TX, receiptReference: 'A-1029', createdAt: AT.toISOString() },
+        voucherCopy: null,
+        ledger: [
+          {
+            step: 'earn',
+            record: { status: 'CONFIRMED', digest: 'D1', confirmedAt: AT.toISOString() },
+            request: { requestId: REQ, credential: { id: 'key-1', name: 'Till', keyPrefix: 'octap_live_ab' } },
+            requestAbsent: null,
+          },
+        ],
+        deliveries: [{ id: 'd-1', createdAt: AT.toISOString() }],
+        deliveriesAbsent: null,
+      },
+    });
+  });
+
+  it('says why a write has no call, from who made it and when', async () => {
+    const reason = async (rows: TraceAuditRow[], tx: Partial<TraceTransactionRow> = {}) => {
+      const result = await service({
+        subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+        transaction: async () => ({ ...earn, ...tx }),
+        audits: async () => rows,
+      }).trace(USER, ORG, { key: TX });
+      if (result.status !== 'FOUND') throw new Error('not found');
+      return result.trace;
+    };
+    expect((await reason([])).ledger[0].requestAbsent).toBe('NOT_LOGGED');
+    expect((await reason([audit({ actorType: 'USER' })])).ledger[0].requestAbsent).toBe('CONSOLE');
+    expect((await reason([audit({ actorType: 'MEMBER' })])).ledger[0].requestAbsent).toBe('PORTAL');
+    expect((await reason([audit({ actorType: 'SYSTEM', requestId: null })])).ledger[0].requestAbsent).toBe('WORKER');
+    expect((await reason([audit({ occurredAt: new Date(Date.now() - 40 * DAY) })])).ledger[0].requestAbsent).toBe(
+      'EXPIRED',
+    );
+    expect((await reason([audit()])).ledger[0].requestAbsent).toBe('NOT_LOGGED');
+    expect((await reason([audit({ requestId: null })])).ledger[0].requestAbsent).toBe('NOT_LOGGED');
+    // No event, so no deliveries: no endpoint took it.
+    const quiet = await reason([audit({ eventId: null })]);
+    expect(quiet.deliveries).toEqual([]);
+    expect(quiet.deliveriesAbsent).toBe('NO_ENDPOINT');
+    // An unconfirmed earn, and a reversal waiting on its mirror.
+    expect((await reason([], { digest: null, confirmedAt: null, status: 'PENDING' })).ledger[0].record).toEqual({
+      status: 'PENDING',
+      digest: null,
+      confirmedAt: null,
+    });
+    const reversal = await reason([], {
+      transactionType: 'REVERSAL',
+      digest: null,
+      confirmedAt: null,
+      mirror: { status: 'PENDING', suiTxDigest: 'M1', updatedAt: AT },
+    });
+    expect(reversal.ledger[0]).toMatchObject({ step: 'reversal', record: { status: 'PENDING', digest: 'M1' } });
+  });
+
+  it("follows a paid voucher copy's claim, use and refund, each to its own call", async () => {
+    const useCall = { ...call, requestId: 'req-use', path: '/v1/vouchers/redeem' };
+    const result = await service(
+      {
+        subjectsOfSerial: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+        voucherCopy: async () =>
+          copyRow({ claimTransactionId: 'claim-tx', refundTransactionId: 'refund-tx', status: 'CANCELLED' }),
+        audits: async () => [
+          audit({ action: 'voucher.granted', targetType: 'voucher_ownership', targetId: COPY }),
+          audit({ action: 'voucher.redeemed', targetType: 'voucher_ownership', targetId: COPY, requestId: 'req-old' }),
+          audit({ action: 'voucher.redeemed', targetType: 'voucher_ownership', targetId: COPY, requestId: 'req-use' }),
+          audit({
+            action: 'credits.reversed',
+            targetType: 'loyalty_transaction',
+            targetId: 'refund-tx',
+            actorType: 'USER',
+          }),
+        ],
+        calls: async () => [call, useCall],
+      },
+      {
+        ledger: {
+          claim: { transactionType: 'REDEEM', status: 'CONFIRMED', digest: 'C1', confirmedAt: AT },
+          grant: null,
+          use: { status: 'SUBMITTED', suiTxDigest: 'U1', updatedAt: AT },
+          refund: {
+            transactionType: 'REVERSAL',
+            status: 'CONFIRMED',
+            digest: null,
+            confirmedAt: null,
+            mirror: { status: 'FAILED', suiTxDigest: null, updatedAt: AT },
+          },
+        },
+      },
+    ).trace(USER, ORG, { key: 'LATTE-1' });
+    if (result.status !== 'FOUND') throw new Error('not found');
+    expect(result.matchedAs).toBe('serial');
+    expect(result.trace.transaction).toBeNull();
+    expect(result.trace.voucherCopy).toMatchObject({ id: COPY, voucherTitle: 'Free latte', status: 'CANCELLED' });
+    expect(
+      result.trace.ledger.map((write) => [
+        write.step,
+        write.record?.status,
+        write.request?.requestId ?? write.requestAbsent,
+      ]),
+    ).toEqual([
+      ['claim', 'CONFIRMED', REQ],
+      ['use', 'CONFIRMED', 'req-use'],
+      ['refund', 'FAILED', 'CONSOLE'],
+    ]);
+  });
+
+  it("falls back to the claim transaction's own audit row, and shows a free grant", async () => {
+    const claimOnly = await service(
+      {
+        subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+        voucherCopy: async () => copyRow({ claimTransactionId: 'claim-tx' }),
+        audits: async () => [audit({ targetId: 'claim-tx', actorType: 'SYSTEM', requestId: null })],
+      },
+      { ledger: { claim: null, grant: null, use: null, refund: null } },
+    ).trace(USER, ORG, { key: COPY });
+    if (claimOnly.status !== 'FOUND') throw new Error('not found');
+    expect(claimOnly.trace.ledger).toEqual([{ step: 'claim', record: null, request: null, requestAbsent: 'WORKER' }]);
+
+    const granted = await service(
+      {
+        subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+        voucherCopy: async () => copyRow(),
+      },
+      {
+        ledger: {
+          claim: null,
+          grant: { status: 'PENDING', suiTxDigest: null, updatedAt: AT },
+          use: null,
+          refund: null,
+        },
+      },
+    ).trace(USER, ORG, { key: COPY });
+    if (granted.status !== 'FOUND') throw new Error('not found');
+    expect(granted.trace.ledger).toEqual([
+      {
+        step: 'grant',
+        record: { status: 'PENDING', digest: null, confirmedAt: null },
+        request: null,
+        requestAbsent: 'NOT_LOGGED',
+      },
+    ]);
+
+    // The member's voucher read as gone from the ledger side: the grant is still listed, unrecorded.
+    const noLedger = await service({
+      subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+      voucherCopy: async () => copyRow(),
+    }).trace(USER, ORG, { key: COPY });
+    if (noLedger.status !== 'FOUND') throw new Error('not found');
+    expect(noLedger.trace.ledger.map((write) => [write.step, write.record])).toEqual([['grant', null]]);
+  });
+});
