@@ -451,6 +451,13 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     await setOrigins(w.shopOne.id, ['https://shared.example', 'https://sang.example']);
     await setOrigins(w.shopTwo.id, ['https://shared.example']);
     expect(await website()).toBe('https://sang.example');
+
+    // An archived organization's websites are free again (T4): the one left listing it is named.
+    await ctx.db
+      .update(schema.organizations)
+      .set({ status: 'ARCHIVED' })
+      .where(eq(schema.organizations.id, w.shopTwo.id));
+    expect(await website()).toBe('https://shared.example');
   });
 
   it('says a voucher is still being issued, or that its use is on its way, as the chain has not caught up', async () => {
@@ -500,6 +507,7 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
       .set({ pendingOperationId: null })
       .where(eq(schema.voucherOwnerships.id, w.aVoucher.id));
     expect(await status()).toBe('AVAILABLE');
+  });
 
   // P5 (decided 2026-12-09): a purchase too small to earn a point gave the customer nothing.
   it('leaves a purchase that earned 0 points out of the history, and keeps paging past it', async () => {

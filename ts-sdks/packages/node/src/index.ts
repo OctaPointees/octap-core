@@ -108,5 +108,6 @@ export type {
   CreditsEarnFailedEventData,
   EarnFailureCode,
   BudgetLowEventData,
+  ActivityUnrecognisedEventData,
   VerifyCustomerResponse,
 } from '@octap/contracts';

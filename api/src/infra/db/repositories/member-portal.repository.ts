@@ -126,13 +126,17 @@ export class MemberPortalRepository {
       .orderBy(asc(creditBuckets.expiresAtMs));
   }
 
-  /** Of `origins`, the ones more than one organization lists. */
+  /** Of `origins`, the ones more than one organization lists. An archived organization's don't count (T4). */
   async sharedOrigins(origins: string[]): Promise<Set<string>> {
     const wanted = [...new Set(origins)];
     if (!wanted.length) return new Set();
     const rows = await this.db.execute<{ origin: string }>(sql`
       select origin
-      from (select unnest(${organizations.signInOrigins}) as origin, ${organizations.id} as id from ${organizations}) listed
+      from (
+        select unnest(${organizations.signInOrigins}) as origin, ${organizations.id} as id
+        from ${organizations}
+        where ${organizations.status} <> 'ARCHIVED'
+      ) listed
       where origin in (${sql.join(
         wanted.map((origin) => sql`${origin}`),
         sql`, `,

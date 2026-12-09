@@ -35,6 +35,7 @@ Endpoint nhận mọi loại event trừ khi Owner đã chọn một số loại
 | [`voucher.member_expiring`](#vouchermember_expiring) | Voucher chưa dùng của một khách sẽ hết hạn trong 3 ngày | Kiểm tra mỗi phút, mỗi voucher một lần |
 | [`voucher.granted`](#vouchergranted) | Chain ghi nhận voucher được tặng, claim miễn phí hoặc reissue | Xếp hàng đúng một lần cho mỗi voucher |
 | [`voucher.redeemed`](#voucherredeemed) | Khách hàng đã ký và chain đánh dấu voucher đã dùng | Xếp hàng đúng một lần cho mỗi voucher |
+| [`activity.unrecognised`](#activityunrecognised) | Tài khoản của khách tiêu điểm, nhận hoặc dùng voucher bằng một giao dịch OctaP không chuẩn bị | Xếp hàng khi chain ghi nhận, một lần cho mỗi event của giao dịch |
 | [`budget.low`](#budgetlow) | Ngân sách phát hành vượt mức đã dùng 80% hoặc 95% | Kiểm tra vài phút một lần, mỗi lần vượt gửi một event |
 | [`license.usage_threshold`](#licenseusage_threshold) | Số giao dịch trong tháng license chạm 80% hoặc 100% hạn mức của license | Xếp hàng cùng giao dịch, mỗi mốc một lần mỗi tháng license |
 | [`license.expiry_notice`](#licenseexpiry_notice) | License còn 30, 7 hoặc 1 ngày là hết hạn, vào thời gian ân hạn, hoặc đã hết hạn | Kiểm tra 15 phút một lần, mỗi mốc gửi một lần |
@@ -137,6 +138,21 @@ Hãy giao quyền lợi khi nhận sự kiện này. Không có điểm nào tha
 | `orderReference` | `string \| null` | `orderReference` đã gửi cùng `prepareVoucherUse`, hoặc null |
 
 Nhiều voucher dùng với một chữ ký sẽ gửi mỗi voucher một event, có chung `blockchainDigest` và `orderReference`. Hãy chờ đủ mọi voucher của đơn hàng rồi mới trao ưu đãi.
+
+## activity.unrecognised
+
+Tài khoản của khách đã tiêu điểm, nhận hoặc dùng voucher bằng một giao dịch OctaP không chuẩn bị. Chỉ khoá của chính khách mới ký được, nên đã có ai đó khiến khách ký ngoài trang thanh toán của bạn. OctaP ghi lại, trừ khỏi số dư đúng như chain đã trừ, rồi tự trả lại phần đã bị lấy: số điểm, hoặc một bản voucher mới. Đừng trao ưu đãi cho giao dịch này. Owner của bạn và System Admin của OctaP cũng được báo.
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `unrecognisedActivityId` | `string` | |
+| `kind` | `'SPEND' \| 'CLAIM' \| 'USE'` | |
+| `organizationEndUserId` | `string` | |
+| `pointsAmount` | `number` | Số điểm bị lấy; `0` với `USE` |
+| `voucherOwnershipId` | `string \| null` | Bản voucher đã bị dùng (`USE`) |
+| `digest` | `string` | Giao dịch đã làm việc đó |
+| `sender` | `string` | Địa chỉ đã ký: của chính khách |
+| `gasOwner` | `string \| null` | Địa chỉ đã trả phí giao dịch: bên đã gửi nó. Null nếu không đọc được |
 
 ## voucher.member_expired
 

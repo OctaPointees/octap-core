@@ -35,6 +35,7 @@ An endpoint receives every type unless the Owner chose some. To read events your
 | [`voucher.member_expiring`](#vouchermember_expiring) | A customer's unused voucher expires within 3 days | Checked every minute, once per voucher |
 | [`voucher.granted`](#vouchergranted) | The chain recorded a grant, free claim or reissue | Exactly one per voucher is queued |
 | [`voucher.redeemed`](#voucherredeemed) | The customer signed and the chain marked a voucher used | Exactly one per voucher is queued |
+| [`activity.unrecognised`](#activityunrecognised) | A customer's account spent points, claimed a voucher or used one in a transaction OctaP didn't prepare | Queued when the chain shows it, once per transaction event |
 | [`budget.low`](#budgetlow) | The issuance budget crossed 80% or 95% used | Checked every few minutes, one per crossing |
 | [`license.usage_threshold`](#licenseusage_threshold) | This license month's transactions reached 80% or 100% of the license's limit | Queued with the transaction, once per threshold and license month |
 | [`license.expiry_notice`](#licenseexpiry_notice) | Your license is 30, 7 or 1 days from its end, entered its grace period, or expired | Checked every 15 minutes, one per step |
@@ -137,6 +138,21 @@ Deliver the benefit on this event. No points move here. A paid claim already sen
 | `orderReference` | `string \| null` | The `orderReference` sent with `prepareVoucherUse`, or null |
 
 Several vouchers used with one signature send one event each, with the same `blockchainDigest` and `orderReference`. Wait for every voucher of the order before you deliver its benefit.
+
+## activity.unrecognised
+
+A customer's account spent points, claimed a voucher or used one in a transaction that OctaP didn't prepare. Only the customer's own key can sign one, so someone got the customer to sign it outside your checkout. OctaP records it, takes it off the balance the way the chain did, and gives back what was taken on its own: the points, or a new copy of the voucher. Don't deliver a benefit for it. Your Owner and OctaP's System Admins are told as well.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `unrecognisedActivityId` | `string` | |
+| `kind` | `'SPEND' \| 'CLAIM' \| 'USE'` | |
+| `organizationEndUserId` | `string` | |
+| `pointsAmount` | `number` | Points taken; `0` for a `USE` |
+| `voucherOwnershipId` | `string \| null` | The voucher copy that was used (`USE`) |
+| `digest` | `string` | The transaction that did it |
+| `sender` | `string` | The address that signed it: the customer's own |
+| `gasOwner` | `string \| null` | The address that paid for the transaction: whoever submitted it. Null if it couldn't be read |
 
 ## voucher.member_expired
 
