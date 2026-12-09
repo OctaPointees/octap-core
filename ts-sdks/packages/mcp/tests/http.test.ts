@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { consoleCoreClient } from '../src/console-client.js';
-import { createHttpHandler } from '../src/http.js';
+import { CARD_INSTRUCTION, CONSOLE_LINKS_INSTRUCTION, createHttpHandler } from '../src/http.js';
 import { createServer } from '../src/server.js';
 
 const CORE = 'https://core.test';
@@ -213,7 +213,8 @@ function fakeCore() {
         joinedAt: '2026-10-01T00:00:00.000Z',
         balance: { organizationEndUserId: MEMBER, confirmedBalance: 42 },
       });
-    if (url === `${org}/members?q=Lan&limit=20`)
+    // A search by name or by email: Core matches it, whatever the model then sees of the email.
+    if (url === `${org}/members?q=Lan&limit=20` || url === `${org}/members?q=lan%40example.test&limit=20`)
       return Response.json({
         items: [
           {
@@ -696,7 +697,7 @@ describe('read tools on existing console routes (OCT-294)', () => {
         {
           memberId: MEMBER,
           displayName: 'Lan Nguyen',
-          email: 'lan@example.test',
+          email: '[hidden]',
           phoneNumber: null,
           status: 'ACTIVE',
           posId: 'POS-77',
@@ -825,7 +826,7 @@ describe('read tools on existing console routes (OCT-294)', () => {
     ]);
     const invitations = await call(GOOD, 'list_invitations');
     expect(structured(invitations).invitations).toEqual([
-      expect.objectContaining({ email: 'dev@example.test', status: 'PENDING' }),
+      expect.objectContaining({ email: '[hidden]', status: 'PENDING' }),
     ]);
     expect(JSON.stringify(invitations)).not.toContain('invite-token');
   });
@@ -883,12 +884,23 @@ describe('contacts for the dashboard assistant', () => {
     }
   });
 
-  it('leaves contacts as they are for any other host', async () => {
+  it('hides them from every other host too, keeping the output schema, and still finds by email', async () => {
     fakeCore();
     const member = await call(GOOD, 'get_member', { memberId: MEMBER });
-    expect(member.value.member).toEqual(
-      expect.objectContaining({ email: 'lan@example.test', phoneNumber: '+84900000001' }),
-    );
+    expect(member.value.member).toEqual(expect.objectContaining({ email: '[hidden]', phoneNumber: '[hidden]' }));
+    expect(member.text).not.toMatch(/lan@example\.test|\+84900000001/);
+    const client = await connect(await handler(), GOOD);
+    try {
+      const schema = (await client.listTools()).tools.find((t) => t.name === 'get_member')?.outputSchema;
+      expect(schema).toBeDefined();
+      const found = await client.callTool({ name: 'find_member', arguments: { query: 'lan@example.test' } });
+      expect(found.structuredContent).toMatchObject({
+        members: [expect.objectContaining({ displayName: 'Lan Nguyen' })],
+      });
+      expect(client.getInstructions()).toContain('never shown to you');
+    } finally {
+      await client.close();
+    }
   });
 });
 
@@ -1146,5 +1158,81 @@ describe('membership levels (OCT-425)', () => {
     } finally {
       await client.close();
     }
+  });
+});
+
+describe('console links (serve-http)', () => {
+  const CONSOLE = 'https://dash.octap.test';
+  const linked = () => createHttpHandler({ apiUrl: CORE, publicUrl: PUBLIC, oauthMetadata, consoleUrl: CONSOLE });
+  const answer = async (serve: Promise<(request: Request) => Promise<Response>>, token: string) => {
+    const client = await connect(await serve, token);
+    try {
+      const outcome = await client.callTool({ name: 'find_member', arguments: { query: 'Lan' } });
+      expect(outcome.isError).toBeFalsy();
+      return {
+        texts: (outcome.content as Array<{ text: string }>).map((item) => item.text),
+        structured: outcome.structuredContent as Record<string, unknown>,
+        instructions: client.getInstructions() ?? '',
+      };
+    } finally {
+      await client.close();
+    }
+  };
+
+  it('links what a host reads to the console page that shows it, and tells the model to pass the links on', async () => {
+    fakeCore();
+    const { texts, structured, instructions } = await answer(linked(), GOOD);
+    expect(texts).toHaveLength(1);
+    expect(structured.members).toEqual([expect.objectContaining({ displayName: 'Lan Nguyen' })]);
+    expect(structured.consoleLinks).toEqual(
+      expect.arrayContaining([
+        { label: 'Member "Lan Nguyen"', url: expect.stringContaining(`${CONSOLE}/organizations/${ORG}/members?open=`) },
+        { label: 'Members page', url: `${CONSOLE}/organizations/${ORG}/members` },
+      ]),
+    );
+    const { consoleLinks, ...rest } = structured;
+    expect(consoleLinks).toBeDefined();
+    expect(JSON.parse(texts[0]!)).toEqual(rest);
+    expect(instructions).toContain(CONSOLE_LINKS_INSTRUCTION);
+  });
+
+  it('tells a host that draws MCP Apps not to repeat the links the card shows', async () => {
+    fakeCore();
+    const client = new Client(
+      { name: 'app-host', version: '1.0.0' },
+      {
+        capabilities: {
+          extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+        } as never,
+      },
+    );
+    const serve = await linked();
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${PUBLIC}/mcp`), {
+        fetch: (input, init) => serve(new Request(input, init)),
+        requestInit: { headers: { Authorization: `Bearer ${GOOD}` } },
+      }),
+    );
+    try {
+      const instructions = client.getInstructions() ?? '';
+      expect(instructions).toContain(CARD_INSTRUCTION);
+      expect(instructions).not.toContain(CONSOLE_LINKS_INSTRUCTION);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('gives the dashboard assistant no links: it runs inside the console', async () => {
+    fakeCore();
+    const { structured, instructions } = await answer(linked(), ASSISTANT);
+    expect(structured ?? {}).not.toHaveProperty('consoleLinks');
+    expect(instructions).not.toContain(CONSOLE_LINKS_INSTRUCTION);
+  });
+
+  it('adds nothing when the console URL is not set', async () => {
+    fakeCore();
+    const { structured, instructions } = await answer(handler(), GOOD);
+    expect(structured).not.toHaveProperty('consoleLinks');
+    expect(instructions).not.toContain(CONSOLE_LINKS_INSTRUCTION);
   });
 });

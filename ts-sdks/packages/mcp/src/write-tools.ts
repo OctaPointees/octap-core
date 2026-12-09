@@ -12,6 +12,7 @@ import {
   type CampaignView,
   type ConsoleReads,
 } from './console-tools.js';
+import { changeView } from './change-view.js';
 import { combineSignal, isOctaApiError, nullableNumber, nullableString, result, type ToolExtra } from './tool-kit.js';
 
 interface RequestOptions {
@@ -24,6 +25,8 @@ export interface ChangeInput {
   path: string;
   body: Record<string, unknown>;
   summary: string;
+  /** The record a change edits, as it is now: the card reads the offer the body leaves as it is. Not sent to Core. */
+  current?: Record<string, unknown>;
 }
 
 /**
@@ -153,12 +156,94 @@ const DATE = z
   .datetime({ offset: true })
   .describe('ISO 8601 with a time zone, e.g. 2026-12-31T23:59:59+07:00');
 
-/** The fields a merchant sets on a voucher. `terms` is left out: it goes on-chain for good. */
+/**
+ * What a voucher gives, beyond `discountType`: the same `octap.benefit.v1` terms the console's voucher form
+ * writes (the kind, a minimum order, a cap, the item…), so a voucher made here reads and works like one made
+ * there, and a store applies its minimum order and cap. The terms go on-chain when the voucher is activated
+ * and never change afterwards; `offerFields` builds them from these fields only, never from free-form JSON.
+ */
+export const BENEFIT_KINDS = [
+  'PERCENT_OFF',
+  'AMOUNT_OFF',
+  'FREE_ITEM',
+  'BUY_X_GET_Y',
+  'FREE_SHIPPING',
+  'FIXED_PRICE',
+  'CUSTOM',
+] as const;
+export type BenefitKind = (typeof BENEFIT_KINDS)[number];
+/** Marks terms written in this shape (the console's `BENEFIT_SCHEMA`). */
+export const BENEFIT_SCHEMA = 'octap.benefit.v1';
+/** The kinds Core stores as `discountType`; the others live in the terms only. */
+const DISCOUNT_OF: Partial<Record<BenefitKind, 'PERCENTAGE' | 'FIXED_AMOUNT' | 'FREE_ITEM'>> = {
+  PERCENT_OFF: 'PERCENTAGE',
+  AMOUNT_OFF: 'FIXED_AMOUNT',
+  FREE_ITEM: 'FREE_ITEM',
+};
+const KIND_OF_DISCOUNT: Record<string, BenefitKind> = {
+  PERCENTAGE: 'PERCENT_OFF',
+  FIXED_AMOUNT: 'AMOUNT_OFF',
+  FREE_ITEM: 'FREE_ITEM',
+};
+/** The terms fields each kind uses besides `minOrderVnd` and `appliesTo`, which every kind may have. */
+const KIND_FIELDS: Record<BenefitKind, readonly string[]> = {
+  PERCENT_OFF: ['maxDiscountVnd'],
+  AMOUNT_OFF: [],
+  FREE_ITEM: ['item'],
+  BUY_X_GET_Y: ['item', 'buyQuantity', 'getQuantity'],
+  FREE_SHIPPING: ['maxDiscountVnd'],
+  FIXED_PRICE: ['item', 'priceVnd'],
+  CUSTOM: ['benefit'],
+};
+const VND = z.number().int().min(1).max(1_000_000_000_000);
+
+const OFFER_FIELDS = {
+  kind: z
+    .enum(BENEFIT_KINDS)
+    .optional()
+    .describe(
+      'What it gives, as in the console: PERCENT_OFF, AMOUNT_OFF or FREE_ITEM (the same as discountType), or ' +
+        'BUY_X_GET_Y, FREE_SHIPPING, FIXED_PRICE or CUSTOM (leave discountType out for these). Defaults from ' +
+        'discountType. Keep the kind the user asked for; CUSTOM is for a reward none of the others describe',
+    ),
+  minOrderVnd: VND.optional().describe('The smallest order, in VND, it can be used on'),
+  maxDiscountVnd: VND.optional().describe('The most it takes off, in VND: PERCENT_OFF and FREE_SHIPPING only'),
+  appliesTo: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('What it applies to, e.g. "Drinks only". The store applies it at checkout'),
+  item: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('FREE_ITEM: the free item; BUY_X_GET_Y: the item bought and given; FIXED_PRICE: what the price is for'),
+  buyQuantity: z.number().int().min(1).max(1000).optional().describe('BUY_X_GET_Y: how many to buy (default 1)'),
+  getQuantity: z.number().int().min(1).max(1000).optional().describe('BUY_X_GET_Y: how many given free (default 1)'),
+  priceVnd: VND.optional().describe('FIXED_PRICE: the special price, in VND'),
+  benefit: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe('CUSTOM: what the member gets, in your words, e.g. "A private tasting for two"'),
+};
+const OFFER_KEYS = Object.keys(OFFER_FIELDS) as Array<keyof typeof OFFER_FIELDS>;
+
+/** The fields a merchant sets on a voucher. The terms are built from the offer fields (`offerFields`). */
 const VOUCHER_FIELDS = {
   title: z.string().trim().min(1).max(200).describe('What customers see, e.g. "10% off any drink"'),
   description: z.string().trim().max(2000).optional(),
   pointsCost: z.number().int().min(0).describe('Points a member spends to claim it; 0 for a free reward'),
-  discountType: z.enum(['PERCENTAGE', 'FIXED_AMOUNT', 'FREE_ITEM']),
+  discountType: z
+    .enum(['PERCENTAGE', 'FIXED_AMOUNT', 'FREE_ITEM'])
+    .optional()
+    .describe('Required unless kind is BUY_X_GET_Y, FREE_SHIPPING, FIXED_PRICE or CUSTOM'),
   discountValue: z
     .string()
     .trim()
@@ -173,7 +258,10 @@ const VOUCHER_FIELDS = {
     .min(1)
     .nullable()
     .optional()
-    .describe('How many can be issued in all; null is no limit'),
+    .describe(
+      'How many times this one voucher can be claimed in all ("quantity 100"); null is no limit. Not a ' +
+        'number of vouchers: "5 vouchers" is a batch (import_vouchers)',
+    ),
   perMemberLimit: z
     .number()
     .int()
@@ -191,6 +279,7 @@ const VOUCHER_FIELDS = {
     .nullable()
     .optional()
     .describe("Days each customer's voucher stays usable after they get it; null: until expiresAt"),
+  ...OFFER_FIELDS,
 };
 
 const CAMPAIGN_ID = z.string().uuid().describe('From list_campaigns');
@@ -233,6 +322,12 @@ const PREPARED = z.object({
   summary: z.string().describe('Show this to the user, word for word, and ask whether to go ahead'),
   expiresAt: z.string().describe('The confirmation expires then (5 minutes); prepare it again after'),
   nextStep: z.string(),
+  title: z.string().optional().describe('The action, for a card that shows the change'),
+  details: z
+    .array(z.object({ label: z.string(), value: z.string() }))
+    .nullable()
+    .optional()
+    .describe('The fields of the change as labelled rows, for a card that shows it'),
 });
 
 const APPLIED = z.object({
@@ -244,6 +339,10 @@ const APPLIED = z.object({
     .array(z.object({ code: nullableString, result: z.string(), reason: nullableString }))
     .nullable()
     .describe("Each voucher's result when the change was to a batch: created, conflict, error, activated, failed…"),
+  batch: z
+    .object({ batchId: z.string(), name: nullableString })
+    .nullable()
+    .describe('The batch, when the change imported one or acted on one'),
   sandbox: z
     .object({
       transactionId: nullableString,
@@ -256,6 +355,7 @@ const APPLIED = z.object({
     })
     .nullable()
     .describe('The result when the change was to the sandbox: test points only, nothing real moved'),
+  nextStep: z.string().describe('What to do before telling the user it is done'),
 });
 
 /**
@@ -311,7 +411,8 @@ export function registerWriteTools(
       async (args: Args, extra: ToolExtra) => {
         try {
           const signal = combineSignal(extra);
-          const change = await core.prepareChange(await build(args, signal), { signal });
+          const { current, ...input } = await build(args, signal);
+          const change = await core.prepareChange(input, { signal });
           return result(
             name,
             {
@@ -319,6 +420,7 @@ export function registerWriteTools(
               summary: change.summary,
               expiresAt: change.expiresAt,
               nextStep: NEXT_STEP[confirmedBy],
+              ...changeView({ ...input, current }),
             },
             true,
           );
@@ -337,7 +439,11 @@ export function registerWriteTools(
   ): Promise<ChangeInput> => {
     const voucher = await core.consoleVoucher(voucherId, { signal });
     const { suffix, ...change } = describe(voucher);
-    return { ...change, path: core.organizationPath(`/vouchers/${encodeURIComponent(voucherId)}${suffix ?? ''}`) };
+    return {
+      ...change,
+      path: core.organizationPath(`/vouchers/${encodeURIComponent(voucherId)}${suffix ?? ''}`),
+      current: voucher as unknown as Record<string, unknown>,
+    };
   };
 
   // --- Campaigns (OCT-340) ----------------------------------------------------------------------
@@ -360,12 +466,19 @@ export function registerWriteTools(
   prepare(
     'create_voucher',
     'Create a new voucher as a DRAFT: customers cannot see or claim it until it is activated (or, for a ' +
-      'Business Developer, submitted and approved by an Owner). It can join a campaign that is not over.',
+      'Business Developer, submitted and approved by an Owner). It can join a campaign that is not over. Any ' +
+      'kind the console offers: a discount (discountType), a free item, buy X get Y, free delivery, a special ' +
+      'price or a custom reward (kind), with a minimum order, a cap and what it applies to. Use the kind the ' +
+      'user asked for: if it needs a field they did not give (a special price, an item), ask them for it; never ' +
+      'switch to another kind, such as CUSTOM, to do without it, since the terms go on-chain for good. One ' +
+      'voucher only: when the user asks for a number of vouchers ("5 vouchers", "30 codes"), use ' +
+      'import_vouchers instead, even with one code given (it is the prefix: X-001, X-002, …). A quantity of ' +
+      'one voucher ("quantity 100") is totalSupply.',
     CREATE_INPUT,
     async (args, signal) => ({
       method: 'POST',
       path: core.organizationPath('/vouchers'),
-      body: definedOnly({ ...args, status: 'DRAFT' }),
+      body: definedOnly({ ...offerFields(args), status: 'DRAFT' }),
       summary: `Create a draft voucher ${describeFields(args)}.${await joinable(args.campaignId, signal)}`,
     }),
   );
@@ -373,12 +486,14 @@ export function registerWriteTools(
   prepare(
     'update_voucher',
     "Change a voucher's fields. A Business Developer can change drafts only. Once a voucher is live, its " +
-      'terms are fixed on-chain; only supply, per-member limit and dates may still change.',
+      'terms are fixed on-chain; only supply, per-member limit and dates may still change. The offer fields ' +
+      '(kind, minimum order, cap, item…) change the terms of a draft; a discount voucher cannot become a ' +
+      'kind without a discountType: create a new one.',
     UPDATE_INPUT,
     async (args, signal) =>
       voucherChange(args.voucherId, signal, (voucher) => ({
         method: 'PATCH',
-        body: definedOnly(args.changes),
+        body: definedOnly(offerFields(args.changes, voucher)),
         summary: `Change voucher ${voucherLabel(voucher)}: ${describeFields(args.changes)}.`,
       })),
   );
@@ -412,7 +527,7 @@ export function registerWriteTools(
   prepare(
     'activate_voucher',
     'Make a voucher live: publish a draft (its terms go on-chain and cannot change afterwards), or resume a ' +
-      'paused one. An Owner may; Core refuses a Business Developer where approval is required.',
+      'paused one. An Owner may; a Business Developer uses submit_voucher instead where approval is required.',
     VOUCHER_ONLY,
     async (args, signal) => {
       const voucher = await core.consoleVoucher(args.voucherId, { signal });
@@ -426,6 +541,19 @@ export function registerWriteTools(
               'it should not go live.',
           );
       }
+      // A Business Developer (no approve_voucher) can't publish a draft while approval is on: Core refuses it
+      // on confirm (403). Saying so now, with the tool that does work, spares the user a confirmation that fails.
+      if (
+        voucher.status === 'DRAFT' &&
+        !allowed.has('approve_voucher') &&
+        allowed.has('submit_voucher') &&
+        typeof core.getOrganization === 'function' &&
+        (await core.getOrganization({ signal })).voucherApprovalRequired
+      )
+        throw new WriteInputError(
+          `This organization requires an Owner's approval to publish a voucher. Prepare submit_voucher for ` +
+            `${voucherLabel(voucher)} instead: an Owner then approves it, and it goes live.`,
+        );
       return {
         method: 'PATCH',
         path: core.organizationPath(`/vouchers/${encodeURIComponent(args.voucherId)}`),
@@ -495,8 +623,9 @@ export function registerWriteTools(
 
   prepare(
     'import_vouchers',
-    'Import up to 100 vouchers as one draft batch, e.g. from a list the user pasted. Every voucher is a ' +
-      'draft until the batch is activated. A code that already exists is reported, not overwritten (only a ' +
+    'Import up to 100 vouchers as one draft batch, e.g. from a list the user pasted, or whenever the user ' +
+      'asks for a number of vouchers ("5 vouchers … code X"): give each its own code, X-001, X-002, … from ' +
+      'the one they gave, and say so. Every voucher is a draft until the batch is activated. A code that already exists is reported, not overwritten (only a ' +
       'draft of an archived batch is replaced).',
     z
       .object({
@@ -512,7 +641,14 @@ export function registerWriteTools(
       path: core.organizationPath('/voucher-batches'),
       body: definedOnly({
         name: args.name,
-        items: args.items.map((item) => definedOnly(item)),
+        items: args.items.map((item) => {
+          try {
+            return definedOnly(offerFields(item));
+          } catch (error) {
+            if (error instanceof WriteInputError) throw new WriteInputError(`${item.code}: ${error.message}`);
+            throw error;
+          }
+        }),
         campaignId: args.campaignId,
       }),
       summary:
@@ -522,7 +658,9 @@ export function registerWriteTools(
           500,
           '; ',
         ) +
-        '. A code that already exists is reported and left as it is.' +
+        '.' +
+        batchOffer(args.items) +
+        ' A code that already exists is reported and left as it is.' +
         (await joinable(args.campaignId, signal)).replace(' It joins', ' The new vouchers join'),
     }),
   );
@@ -1253,26 +1391,56 @@ export function registerWriteTools(
       async (args: { confirmationId: string }, extra: ToolExtra) => {
         try {
           const signal = combineSignal(extra);
-          const change = await core.getChange(args.confirmationId, { signal });
+          const change = await core.getChange(args.confirmationId, { signal }).catch((error: unknown) => {
+            // No pending change with this id: it expired, was cancelled, or was made already, which happens
+            // when the user pressed Confirm on the OctaP card (MCP Apps hosts) and the model was not told.
+            if (isOctaApiError(error) && (error.statusCode === 404 || error.statusCode === 409))
+              throw new WriteInputError(GONE_CONFIRMATION);
+            throw error;
+          });
           const answer = await core.applyChange(change, { signal });
-          return result(
-            'confirm_change',
-            {
-              done: true,
-              summary: change.summary,
-              voucher: isVoucher(answer) && !isCampaign(answer) ? voucherDetailOf(answer) : null,
-              campaign: campaignIn(answer),
-              outcomes: outcomesOf(answer),
-              sandbox: sandboxOf(answer),
-            },
-            true,
-          );
+          const applied = {
+            done: true as const,
+            summary: change.summary,
+            voucher: isVoucher(answer) && !isCampaign(answer) ? voucherDetailOf(answer) : null,
+            campaign: campaignIn(answer),
+            outcomes: outcomesOf(answer),
+            batch: batchIn(answer),
+            sandbox: sandboxOf(answer),
+          };
+          return result('confirm_change', { ...applied, nextStep: nextStepAfter(applied) }, true);
         } catch (error) {
           return writeError('confirm_change', error);
         }
       },
     );
   }
+}
+
+/**
+ * What the model should do after a change, so it never calls something live before it is: a voucher
+ * or a batch publishes on-chain after Core answers, and only a read shows when it is done.
+ */
+export function nextStepAfter(applied: {
+  voucher: { publishStatus?: string | null } | null;
+  campaign: unknown;
+  outcomes: unknown[] | null;
+  sandbox: unknown;
+}): string {
+  if (applied.sandbox) return 'Tell the user the result. These are test points only; nothing real moved.';
+  if (applied.outcomes)
+    return (
+      "Tell the user each voucher's result. Activated vouchers publish on-chain a few at a time: read the batch " +
+      'with get_voucher_batch before saying they are live.'
+    );
+  if (applied.voucher?.publishStatus === 'PUBLISHING')
+    return (
+      'The voucher is being published on-chain. Read it with get_voucher in a few seconds, and say it is live ' +
+      'only once publishStatus is PUBLISHED.'
+    );
+  if (applied.voucher) return 'Tell the user what changed. Read it with get_voucher if they ask to check it.';
+  if (applied.campaign) return 'Tell the user what changed. Read it with get_campaign if they ask to check it.';
+  return 'Tell the user what changed. Read it again with the matching read tool before calling it done.';
 }
 
 const TRANSITION_FROM: Record<string, readonly string[]> = {
@@ -1301,6 +1469,14 @@ function pendingApproval(voucher: VoucherDto): string {
   if (voucher.status !== 'PENDING_APPROVAL' || voucher.approval?.status !== 'PENDING' || !voucher.approval.id)
     throw new WriteInputError(`Voucher "${voucher.title}" is ${voucher.status}, not waiting for approval.`);
   return voucher.approval.id;
+}
+
+/** The batch a batch import or a batch action answered with. */
+function batchIn(answer: unknown): { batchId: string; name: string | null } | null {
+  const batch = (answer as { batch?: { id?: unknown; name?: unknown } | null } | null)?.batch;
+  return batch && typeof batch.id === 'string'
+    ? { batchId: batch.id, name: typeof batch.name === 'string' ? batch.name : null }
+    : null;
 }
 
 /** Each voucher's result, from a batch import (`items`) or a batch action (`vouchers`). */
@@ -1392,7 +1568,104 @@ const FIELD_LABELS: Record<string, string> = {
   startsAt: 'starts',
   expiresAt: 'claims close',
   validForDays: 'valid for days after issue',
+  kind: 'kind',
+  minOrderVnd: 'minimum order (VND)',
+  maxDiscountVnd: 'at most off (VND)',
+  appliesTo: 'applies to',
+  item: 'item',
+  buyQuantity: 'buy',
+  getQuantity: 'get free',
+  priceVnd: 'special price (VND)',
+  benefit: 'what the member gets',
 };
+
+/**
+ * The Core fields of a voucher create or change: `discountType` and `terms` from the offer fields, the
+ * way the console's form builds them. Terms are written only when an offer field is given (or the
+ * discount type of a voucher that has terms changes); a change merges into the voucher's own terms.
+ * Refuses, with a message the model can act on, what the console's form would refuse.
+ */
+export function offerFields<Fields extends Record<string, unknown>>(
+  fields: Fields,
+  existing?: Pick<VoucherDto, 'discountType' | 'terms'>,
+): Record<string, unknown> {
+  const rest: Record<string, unknown> = Object.fromEntries(
+    Object.entries(fields).filter(([key]) => !(OFFER_KEYS as string[]).includes(key)),
+  );
+  const offered = OFFER_KEYS.filter((key) => fields[key] !== undefined);
+  const ownTerms =
+    existing?.terms && (existing.terms as { schema?: unknown }).schema === BENEFIT_SCHEMA ? existing.terms : null;
+  if (offered.length === 0 && !(ownTerms && rest.discountType !== undefined)) {
+    if (!existing && rest.discountType === undefined)
+      throw new WriteInputError(
+        'Say what the voucher gives: a discountType (PERCENTAGE, FIXED_AMOUNT or FREE_ITEM), or a kind such as ' +
+          'BUY_X_GET_Y, FREE_SHIPPING, FIXED_PRICE or CUSTOM.',
+      );
+    return rest;
+  }
+
+  const given = fields.kind as BenefitKind | undefined;
+  const discountType = rest.discountType as string | undefined;
+  const kind =
+    given ??
+    (discountType ? KIND_OF_DISCOUNT[discountType] : undefined) ??
+    ((ownTerms as { kind?: BenefitKind } | null)?.kind &&
+    BENEFIT_KINDS.includes((ownTerms as { kind: BenefitKind }).kind)
+      ? (ownTerms as { kind: BenefitKind }).kind
+      : undefined) ??
+    (existing?.discountType ? KIND_OF_DISCOUNT[existing.discountType] : undefined);
+  if (!kind) throw new WriteInputError('Say which kind of voucher it is (kind), or give its discountType.');
+
+  const wanted = DISCOUNT_OF[kind];
+  if (wanted) {
+    if (discountType && discountType !== wanted)
+      throw new WriteInputError(`A ${kind} voucher has discountType ${wanted}, not ${discountType}.`);
+    if (!existing || (existing.discountType ?? null) !== wanted) rest.discountType = wanted;
+  } else {
+    if (discountType) throw new WriteInputError(`A ${kind} voucher has no discountType: leave it out.`);
+    if (existing?.discountType)
+      throw new WriteInputError(
+        `This voucher is a ${existing.discountType} discount, and Core cannot take that away: create a new voucher ` +
+          `for a ${kind} reward instead.`,
+      );
+  }
+
+  const allowed = new Set(['minOrderVnd', 'appliesTo', ...KIND_FIELDS[kind]]);
+  const wrong = offered.filter((key) => key !== 'kind' && !allowed.has(key));
+  if (wrong.length > 0)
+    throw new WriteInputError(
+      `${wrong.join(', ')} ${wrong.length === 1 ? 'does' : 'do'} not apply to a ${kind} voucher.`,
+    );
+
+  // The voucher's own terms first, keeping only what still applies to the kind; then what changed.
+  const terms: Record<string, unknown> = { schema: BENEFIT_SCHEMA, kind };
+  for (const key of allowed) {
+    const value = fields[key] !== undefined ? fields[key] : (ownTerms as Record<string, unknown> | null)?.[key];
+    if (value !== undefined && value !== null) terms[key] = value;
+  }
+  if (kind === 'BUY_X_GET_Y') {
+    terms.buyQuantity ??= 1;
+    terms.getQuantity ??= 1;
+  }
+  // Only what is still missing, so the model asks for exactly that.
+  const needs: Partial<Record<BenefitKind, Array<[string, string]>>> = {
+    BUY_X_GET_Y: [['item', 'item (what is bought and given)']],
+    FIXED_PRICE: [
+      ['item', 'item (what the price is for)'],
+      ['priceVnd', 'priceVnd (the special price)'],
+    ],
+    CUSTOM: [['benefit', 'benefit (what the member gets)']],
+  };
+  const missing = (needs[kind] ?? [])
+    .filter(([key]) => !terms[key])
+    .map(([, label]) => label)
+    .join(' and ');
+  if (missing)
+    throw new WriteInputError(
+      `A ${kind} voucher needs ${missing}. Ask the user for it; do not change the kind to do without it.`,
+    );
+  return { ...rest, terms };
+}
 
 /** The fields as the user should read them: every value, so nothing is changed unseen. */
 function describeFields(fields: Record<string, unknown>): string {
@@ -1402,8 +1675,29 @@ function describeFields(fields: Record<string, unknown>): string {
     .join('; ');
 }
 
+/** The offer of a batch's vouchers for its summary: the one they share, so the user confirms what goes on-chain. */
+function batchOffer(items: Array<Record<string, unknown>>): string {
+  const offerOf = (item: Record<string, unknown>) =>
+    describeFields(
+      Object.fromEntries(
+        Object.entries(item).filter(
+          ([key]) => key === 'discountType' || key === 'discountValue' || (OFFER_KEYS as string[]).includes(key),
+        ),
+      ),
+    );
+  const offers = [...new Set(items.map(offerOf))];
+  if (offers.length === 1) return offers[0] ? ` Each: ${offers[0]}.` : '';
+  return ' Their offers differ: check each voucher once it is imported.';
+}
+
 /** A request the tool itself refuses before asking Core, with a message the model can act on. */
 class WriteInputError extends Error {}
+
+/** What `confirm_change` says when the change is no longer pending (exported for the tests). */
+export const GONE_CONFIRMATION =
+  'This change is no longer waiting for confirmation: it expired, was cancelled, or was already made (the ' +
+  'user may have pressed Confirm on the OctaP card). Read the record first (list_vouchers with its code, ' +
+  'get_voucher_batch, list_campaigns) and tell the user what you find; prepare it again only if it was not made.';
 
 /**
  * A bounded, model-safe error for a write. Unlike a read, a refused change needs its reason to be

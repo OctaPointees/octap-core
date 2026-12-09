@@ -6,7 +6,8 @@ const USAGE = `Usage:
   octap-mcp setup --path    Print where the config file lives
   octap-mcp serve-http      Serve remote MCP over HTTP; users sign in with their console Google account
                             Env: OCTAP_API_URL (Core), OCTAP_MCP_PUBLIC_URL (this server's public URL),
-                            OCTAP_MCP_PORT (default 4100), OCTAP_MCP_HOST (default 127.0.0.1)
+                            OCTAP_MCP_PORT (default 4100), OCTAP_MCP_HOST (default 127.0.0.1),
+                            OCTAP_CONSOLE_URL (optional: the console, to link answers to its pages)
 `;
 
 const [command, ...args] = process.argv.slice(2);
@@ -29,10 +30,14 @@ if (command === 'setup') {
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('OCTAP_MCP_PORT must be a port number');
     const host = process.env.OCTAP_MCP_HOST?.trim() || '127.0.0.1';
     const publicUrl = process.env.OCTAP_MCP_PUBLIC_URL?.trim() || `http://localhost:${port}`;
-    const handler = await createHttpHandler({ apiUrl, publicUrl });
+    const consoleUrl = process.env.OCTAP_CONSOLE_URL?.trim() || undefined;
+    if (consoleUrl && !/^https?:$/.test(safeProtocol(consoleUrl)))
+      throw new Error('OCTAP_CONSOLE_URL must be an http(s) URL, e.g. https://dash.octap.biz');
+    const handler = await createHttpHandler({ apiUrl, publicUrl, ...(consoleUrl ? { consoleUrl } : {}) });
     await listen(handler, port, host);
     console.error(
-      `Octap MCP server at ${new URL('/mcp', publicUrl)} (listening on ${host}:${port}), signing in through ${apiUrl}`,
+      `Octap MCP server at ${new URL('/mcp', publicUrl)} (listening on ${host}:${port}), signing in through ${apiUrl}` +
+        (consoleUrl ? `, linking to the console at ${consoleUrl}` : ''),
     );
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'MCP HTTP server failed to start');
@@ -63,5 +68,14 @@ if (command === 'setup') {
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'MCP server failed to start');
     process.exit(1);
+  }
+}
+
+/** The URL's protocol, or '' when it is not a URL. */
+function safeProtocol(value: string): string {
+  try {
+    return new URL(value).protocol;
+  } catch {
+    return '';
   }
 }
