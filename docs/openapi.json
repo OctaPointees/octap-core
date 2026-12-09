@@ -36171,7 +36171,7 @@
             "type": "number"
           },
           "paid": {
-            "description": "Copies bought with points and not cancelled: `paid × pointsCost` is the points it took in.",
+            "description": "Copies bought with points, not cancelled and not refunded: `paid × pointsCost` is the points it took in.",
             "type": "number"
           },
           "expiringSoon": {
@@ -36273,7 +36273,7 @@
             ]
           },
           "pointsPaid": {
-            "description": "Points the member paid for it, 0 for every other way.",
+            "description": "Points the member paid when they got it, 0 for every other way. A later refund doesn't change it:\nthe copy's ledger evidence shows the refund, and `VoucherCopyCounts.paid` leaves refunded copies out.",
             "type": "number"
           },
           "orderReference": {
