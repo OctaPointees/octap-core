@@ -48,6 +48,10 @@ export const auditLog = pgTable(
     index('audit_log_org_occurred_idx').on(t.organizationId, t.occurredAt, t.sequence),
     index('audit_log_org_actor_idx').on(t.organizationId, t.actorType, t.actorId, t.occurredAt),
     index('audit_log_org_target_idx').on(t.organizationId, t.targetType, t.targetId),
+    /** Trace by request id (T-C4): what one API call wrote. */
+    index('audit_log_org_request_idx')
+      .on(t.organizationId, t.requestId)
+      .where(sql`${t.requestId} is not null`),
     check('audit_log_actor', sql`(${t.actorType} = 'SYSTEM') = (${t.actorId} is null)`),
     pgPolicy('tenant_read_audit_log', { for: 'select', to: authenticatedRole, using: tenant(t.organizationId) }),
     pgPolicy('tenant_insert_audit_log', { for: 'insert', to: authenticatedRole, withCheck: tenant(t.organizationId) }),

@@ -1,0 +1,3 @@
+CREATE INDEX "loyalty_tx_org_receipt_idx" ON "loyalty_transactions" USING btree ("organization_id","receipt_reference") WHERE "loyalty_transactions"."receipt_reference" is not null;--> statement-breakpoint
+CREATE INDEX "operations_tenant_digest_idx" ON "operations" USING btree ("tenant_id","sui_tx_digest") WHERE "operations"."sui_tx_digest" is not null;--> statement-breakpoint
+CREATE INDEX "audit_log_org_request_idx" ON "audit_log" USING btree ("organization_id","request_id") WHERE "audit_log"."request_id" is not null;

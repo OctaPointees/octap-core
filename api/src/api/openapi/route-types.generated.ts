@@ -16,6 +16,7 @@ import type { ConsoleRefundPolicyController } from '../rest/console-refund-polic
 import type { ConsoleRequestLogsController } from '../rest/console-request-logs.controller.js';
 import type { ConsoleRewardsController } from '../rest/console-rewards.controller.js';
 import type { ConsoleSandboxController } from '../rest/console-sandbox.controller.js';
+import type { ConsoleTraceController } from '../rest/console-trace.controller.js';
 import type { ConsoleVoucherBatchesController } from '../rest/console-voucher-batches.controller.js';
 import type { ConsoleWebhooksController } from '../rest/console-webhooks.controller.js';
 import type { CreditsController } from '../rest/credits.controller.js';
@@ -190,6 +191,8 @@ export type ConsoleSandboxController_earn_Body = Parameters<ConsoleSandboxContro
 export type ConsoleSandboxController_redeem_Response = Awaited<ReturnType<ConsoleSandboxController['redeem']>>;
 export type ConsoleSandboxController_redeem_Body = Parameters<ConsoleSandboxController['redeem']>[3];
 export type ConsoleSandboxController_reset_Response = Awaited<ReturnType<ConsoleSandboxController['reset']>>;
+export type ConsoleTraceController_trace_Response = Awaited<ReturnType<ConsoleTraceController['trace']>>;
+export type ConsoleTraceController_trace_Query = Parameters<ConsoleTraceController['trace']>[2];
 export type ConsoleVoucherBatchesController_create_Response = Awaited<ReturnType<ConsoleVoucherBatchesController['create']>>;
 export type ConsoleVoucherBatchesController_create_Body = Parameters<ConsoleVoucherBatchesController['create']>[2];
 export type ConsoleVoucherBatchesController_list_Response = Awaited<ReturnType<ConsoleVoucherBatchesController['list']>>;

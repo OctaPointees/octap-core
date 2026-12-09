@@ -50,6 +50,10 @@ export const operations = pgTable(
     index('operations_voucher_copies_idx')
       .using('gin', sql`(${t.payload} -> 'voucherOwnershipIds')`)
       .where(sql`${t.commandType} = 'VOUCHER_USE_RESERVE'`),
+    /** Trace by a Sui digest the chain has not confirmed yet (T-C4). */
+    index('operations_tenant_digest_idx')
+      .on(t.tenantId, t.suiTxDigest)
+      .where(sql`${t.suiTxDigest} is not null`),
     pgPolicy('tenant_isolation_operations', {
       for: 'all',
       to: authenticatedRole,

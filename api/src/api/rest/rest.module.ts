@@ -51,6 +51,7 @@ import { ConsoleAuditLogController } from './console-audit-log.controller.js';
 import { ConsoleEvidenceController } from './console-evidence.controller.js';
 import { ConsoleAssistantController } from './console-assistant.controller.js';
 import { ConsoleRequestLogsController } from './console-request-logs.controller.js';
+import { ConsoleTraceController } from './console-trace.controller.js';
 import {
   ConsoleLicenseController,
   ConsoleLicenseOrdersController,
@@ -129,6 +130,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleApiCredentialsController,
     ConsoleSandboxController,
     ConsoleRequestLogsController,
+    ConsoleTraceController,
     PlatformObservabilityController,
     PlatformTestMessagesController,
     ConsoleNotificationsController,
