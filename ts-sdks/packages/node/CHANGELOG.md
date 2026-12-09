@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.5
+
+Additive only. Needs `@octap/contracts` 0.6.6 or later.
+
+### Added
+
+- Webhook `activity.unrecognised` and its type `ActivityUnrecognisedEventData`: a customer's account spent points,
+  claimed a voucher or used one in a transaction OctaP didn't prepare. OctaP gives back what was taken on its own;
+  don't deliver a benefit for it.
+
 ## 0.8.4
 
 Additive only. Needs `@octap/contracts` 0.6.0 or later.

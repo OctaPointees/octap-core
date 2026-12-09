@@ -6,8 +6,10 @@ import {
   VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
   parsePosRedemptionReference,
   parseVoucherClaimReference,
+  voucherClaimReference,
 } from '#infra/db/repositories/credits.repository.js';
 import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
+import { UnrecognisedActivityRepository } from '#infra/db/repositories/unrecognised-activity.repository.js';
 import {
   RewardsRepository,
   VOUCHER_GRANT_COMMAND_TYPE,
@@ -98,9 +100,14 @@ function isUniqueViolation(err: unknown): boolean {
  * Only reconciles: a `CreditEarned`/`CreditRedeemed` whose loyalty transaction is still PENDING
  * (including one whose operation went UNKNOWN after a worker crash, OCT-43) is confirmed through
  * the same `confirmEarnOnChain`/`confirmPosRedemptionOnChain` the synchronous paths use. Anything
- * already resolved is skipped. Events never create loyalty transactions — an on-chain effect with
- * no PG command behind it is not something this projection invents a row for. (`CreditExpired`
- * runs the same expiry sweep balance reads do, which may record an EXPIRY row; see `applyExpired`.)
+ * already resolved is skipped. (`CreditExpired` runs the same expiry sweep balance reads do, which
+ * may record an EXPIRY row; see `applyExpired`.)
+ *
+ * A spend, claim or voucher use with no OctaP record at all is activity OctaP didn't prepare (T-L2):
+ * the customer signed it, but not through OctaP. It is recorded once per event, with an ADJUSTMENT
+ * that takes the points off as the chain did, and given back by `UnrecognisedRefundProcessor`. A
+ * record in any state, even one OctaP gave up on, makes it OctaP's: a late real transaction keeps
+ * the handling below.
  *
  * Sui only emits events for transactions that executed successfully (an aborted transaction's
  * events are discarded with the rest of its effects), so an event here is already proof of a
@@ -116,6 +123,7 @@ export class CheckpointIndexerProcessor {
     private readonly operationsRepo: OperationsRepository,
     private readonly sui: SuiTransactionBuilderClient,
     private readonly rewardsRepo: RewardsRepository,
+    private readonly unrecognised: UnrecognisedActivityRepository,
   ) {}
 
   /** Processes at most one page; returns whether another page is available right away. */
@@ -424,7 +432,7 @@ export class CheckpointIndexerProcessor {
     const posTransactionId = parsePosRedemptionReference(reference);
     const id = claimId ?? posTransactionId;
     if (!id || !UUID_PATTERN.test(id)) {
-      return 'skipped';
+      return this.recordUnrecognisedSpend(event, tx, organizationEndUserId, amount, reference);
     }
     const loyaltyTx = claimId
       ? await this.creditsRepo.findVoucherClaimTransaction(id)
@@ -435,7 +443,7 @@ export class CheckpointIndexerProcessor {
       loyaltyTx.receiptReference !== reference ||
       loyaltyTx.organizationEndUserId !== organizationEndUserId
     ) {
-      return 'skipped';
+      return this.recordUnrecognisedSpend(event, tx, organizationEndUserId, amount, reference);
     }
     if (loyaltyTx.status === 'CONFIRMED') {
       await this.settleOperation(loyaltyTx, event, tx);
@@ -517,8 +525,69 @@ export class CheckpointIndexerProcessor {
     }
     if (settled.key) {
       await this.operationsRepo.markSubmittedFromChain({ ...settled.key, suiTxDigest: event.transactionDigest }, tx);
+    } else if (
+      event.name === 'VoucherUsed' &&
+      !(await this.unrecognised.isPreparedUse(tx, voucher.voucher.organizationId, voucherOwnershipId))
+    ) {
+      await this.unrecognised.record(tx, {
+        organizationId: voucher.voucher.organizationId,
+        organizationEndUserId: account.organizationEndUserId,
+        kind: 'USE',
+        digest: event.transactionDigest,
+        eventIndex: event.eventIndex,
+        reference: voucherClaimReference(voucherOwnershipId),
+        pointsAmount: 0,
+        voucherOwnershipId,
+        ...(await this.signersOf(event)),
+      });
     }
     return 'confirmed';
+  }
+
+  /** Who signed and who paid gas for an event's transaction, read once from the transaction (T-L2). */
+  private async signersOf(event: CreditAccountEvent): Promise<{ sender: string; gasOwner: string | null }> {
+    const transaction = await this.sui.findTransaction(event.transactionDigest);
+    if (!transaction) throw new Error(`${event.transactionDigest} is not readable yet`);
+    return { sender: transaction.sender ?? event.sender, gasOwner: transaction.gasOwner ?? null };
+  }
+
+  /**
+   * A `CreditRedeemed` with no OctaP redemption behind it (T-L2). A claim when the same transaction
+   * also claimed a voucher under this reference, otherwise a spend.
+   */
+  private async recordUnrecognisedSpend(
+    event: CreditAccountEvent,
+    tx: DrizzleDb,
+    organizationEndUserId: string,
+    amount: number,
+    reference: string | null,
+  ): Promise<EventOutcome> {
+    const organizationId = await this.creditsRepo.findMemberOrganizationId(organizationEndUserId);
+    if (!organizationId || amount <= 0) return 'skipped';
+    const onChainReference = reference ?? String(event.json?.reference ?? '');
+    const transaction = await this.sui.findTransaction(event.transactionDigest);
+    if (!transaction) throw new Error(`${event.transactionDigest} is not readable yet`);
+    const claimed = transaction.events.some(
+      (e) =>
+        e.type.endsWith('::VoucherClaimed') &&
+        decodeBytesField((e.parsedJson as Record<string, unknown> | null)?.reference) === onChainReference,
+    );
+    this.logger.warn(
+      `${event.name} ${event.transactionDigest}#${event.eventIndex} on member ${organizationEndUserId} was not prepared by OctaP`,
+    );
+    const recorded = await this.unrecognised.record(tx, {
+      organizationId,
+      organizationEndUserId,
+      kind: claimed ? 'CLAIM' : 'SPEND',
+      digest: event.transactionDigest,
+      eventIndex: event.eventIndex,
+      reference: onChainReference,
+      pointsAmount: amount,
+      voucherOwnershipId: null,
+      sender: transaction.sender ?? event.sender,
+      gasOwner: transaction.gasOwner ?? null,
+    });
+    return recorded ? 'confirmed' : 'skipped';
   }
 
   /**

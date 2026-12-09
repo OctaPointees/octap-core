@@ -12,6 +12,8 @@ import { WebhookDeliveryWorker } from './domain/webhooks/webhook-delivery.worker
 import { WebhookDeliveryProcessor } from './domain/webhooks/webhook-delivery.processor.js';
 import { CheckpointIndexerWorker } from './domain/indexer/checkpoint-indexer.worker.js';
 import { CheckpointIndexerProcessor } from './domain/indexer/checkpoint-indexer.processor.js';
+import { UnrecognisedRefundProcessor } from './domain/indexer/unrecognised-refund.processor.js';
+import { UnrecognisedRefundWorker } from './domain/indexer/unrecognised-refund.worker.js';
 import { ProgramsService } from './domain/programs/programs.service.js';
 import { OrganizationProvisioningWorker } from './domain/organizations/provisioning.worker.js';
 import { OrganizationProvisioningProcessor } from './domain/organizations/provisioning.processor.js';
@@ -62,6 +64,8 @@ const EVERYTHING_ELSE: Provider[] = [
   EventRetentionWorker,
   CheckpointIndexerWorker,
   CheckpointIndexerProcessor,
+  UnrecognisedRefundWorker,
+  UnrecognisedRefundProcessor,
   RequestLogRetentionWorker,
   OneTimeCodeRetentionWorker,
   McpToolCallRetentionWorker,

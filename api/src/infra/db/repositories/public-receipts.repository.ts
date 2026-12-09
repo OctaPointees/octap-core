@@ -5,6 +5,7 @@ import type { LoyaltyTxType } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
+import { unrecognisedSide } from './unrecognised-side.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 
 export interface ReceiptIssuerRow {
@@ -40,6 +41,8 @@ export interface TransactionReceiptRow {
   creditAccountId: string | null;
   /** On a reversal: what it reversed. */
   reversedType: LoyaltyTxType | null;
+  /** The side of an unrecognised activity this line is (T-L2), from its metadata. */
+  unrecognised: 'TAKEN' | 'RETURNED' | null;
 }
 
 /**
@@ -115,6 +118,7 @@ export class PublicReceiptsRepository {
         organizationEndUserId: loyaltyTransactions.organizationEndUserId,
         creditAccountId: creditOwnerships.suiCreditAccountId,
         reversedType: reversed.transactionType,
+        unrecognised: unrecognisedSide,
       })
       .from(loyaltyTransactions)
       .innerJoin(organizations, eq(organizations.id, loyaltyTransactions.organizationId))
@@ -128,6 +132,7 @@ export class PublicReceiptsRepository {
       organizationEndUserId: row.organizationEndUserId,
       creditAccountId: row.creditAccountId ?? null,
       reversedType: row.reversedType ?? null,
+      unrecognised: row.unrecognised ?? null,
     };
   }
 }

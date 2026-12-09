@@ -8,6 +8,7 @@ import { creditBuckets, creditOwnerships, loyaltyTransactions } from '../schema/
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { membershipCustomerLevels, membershipLevels } from '../schema/membership.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
+import { unrecognisedSide } from './unrecognised-side.js';
 import { programs } from '../schema/programs.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 
@@ -125,13 +126,17 @@ export class MemberPortalRepository {
       .orderBy(asc(creditBuckets.expiresAtMs));
   }
 
-  /** Of `origins`, the ones more than one organization lists. */
+  /** Of `origins`, the ones more than one organization lists. An archived organization's don't count (T4). */
   async sharedOrigins(origins: string[]): Promise<Set<string>> {
     const wanted = [...new Set(origins)];
     if (!wanted.length) return new Set();
     const rows = await this.db.execute<{ origin: string }>(sql`
       select origin
-      from (select unnest(${organizations.signInOrigins}) as origin, ${organizations.id} as id from ${organizations}) listed
+      from (
+        select unnest(${organizations.signInOrigins}) as origin, ${organizations.id} as id
+        from ${organizations}
+        where ${organizations.status} <> 'ARCHIVED'
+      ) listed
       where origin in (${sql.join(
         wanted.map((origin) => sql`${origin}`),
         sql`, `,
@@ -141,18 +146,27 @@ export class MemberPortalRepository {
     return new Set(rows.map((row) => row.origin));
   }
 
-  /** What a history line needs beyond the transaction itself: what a reversal undid, and a level's bonus. */
+  /**
+   * What a history line needs beyond the transaction itself: what a reversal undid, which side of an
+   * unrecognised activity an adjustment is, and a level's bonus.
+   */
   async lineDetails(transactionIds: string[]) {
     if (!transactionIds.length)
       return new Map<
         string,
-        { reversedType: LoyaltyTxType | null; levelName: string | null; levelBonusPoints: number }
+        {
+          reversedType: LoyaltyTxType | null;
+          unrecognised: 'TAKEN' | 'RETURNED' | null;
+          levelName: string | null;
+          levelBonusPoints: number;
+        }
       >();
     const reversed = alias(loyaltyTransactions, 'reversed');
     const rows = await this.db
       .select({
         id: loyaltyTransactions.id,
         reversedType: reversed.transactionType,
+        unrecognised: unrecognisedSide,
         levelName: loyaltyTransactions.levelName,
         levelBonusPoints: loyaltyTransactions.levelBonusPoints,
       })

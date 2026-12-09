@@ -154,7 +154,7 @@ describe('CreditsService.listTransactions', () => {
 
     const result = await service(repo).listTransactions('org-1', 'user-1', { limit: '10', cursor: MEMBER_CURSOR });
 
-    expect(listTransactionPageByMember).toHaveBeenCalledWith('org-1', 'user-1', 10, MEMBER_CURSOR, {});
+    expect(listTransactionPageByMember).toHaveBeenCalledWith('org-1', 'user-1', 10, MEMBER_CURSOR, {}, {});
     expect(result.nextCursor).toBe('tx-2');
     expect(result.items[0]).toEqual({
       id: 'tx-1',
@@ -244,7 +244,7 @@ describe('CreditsService.listTransactions', () => {
     });
 
     expect(await service(repo).listTransactions('org-1', 'user-1')).toEqual({ items: [], nextCursor: null });
-    expect(listTransactionPageByMember).toHaveBeenCalledWith('org-1', 'user-1', 25, undefined, {});
+    expect(listTransactionPageByMember).toHaveBeenCalledWith('org-1', 'user-1', 25, undefined, {}, {});
   });
 
   it('rejects a bad limit or cursor before reading, and a cursor from another member', async () => {

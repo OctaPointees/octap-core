@@ -19,6 +19,7 @@ import { RESERVE_TTL_SECONDS, expirationOf } from '../credits/pos-redemption.ser
 import { toHttpError } from './rewards.service.js';
 import { SponsoredTransactionService } from '../identity/sponsored-transaction.service.js';
 import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
+import { markWaiting } from '#domain/identity/signer-waiting.js';
 
 interface CachedUse {
   organizationId: string;
@@ -190,6 +191,7 @@ export class VoucherUseService {
       orderReference: orderReference ?? null,
     };
     await this.redis.set(useKey(sponsored.digest), JSON.stringify(entry), 'EX', RESERVE_TTL_SECONDS);
+    await markWaiting(this.redis, organizationId, beneficiaryAddress, RESERVE_TTL_SECONDS);
     await this.redis.set(
       useIdemKey(organizationId, request.idempotencyKey),
       sponsored.digest,

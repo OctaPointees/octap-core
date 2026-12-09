@@ -451,6 +451,13 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     await setOrigins(w.shopOne.id, ['https://shared.example', 'https://sang.example']);
     await setOrigins(w.shopTwo.id, ['https://shared.example']);
     expect(await website()).toBe('https://sang.example');
+
+    // An archived organization's websites are free again (T4): the one left listing it is named.
+    await ctx.db
+      .update(schema.organizations)
+      .set({ status: 'ARCHIVED' })
+      .where(eq(schema.organizations.id, w.shopTwo.id));
+    expect(await website()).toBe('https://shared.example');
   });
 
   it('says a voucher is still being issued, or that its use is on its way, as the chain has not caught up', async () => {
@@ -500,6 +507,28 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
       .set({ pendingOperationId: null })
       .where(eq(schema.voucherOwnerships.id, w.aVoucher.id));
     expect(await status()).toBe('AVAILABLE');
+  });
+
+  // P5 (decided 2026-12-09): a purchase too small to earn a point gave the customer nothing.
+  it('leaves a purchase that earned 0 points out of the history, and keeps paging past it', async () => {
+    const before = (await me(`/programs/${w.memberships.aOne}/activity`).expect(200)).body.items.length;
+    await insertLoyaltyTransaction(ctx.db, {
+      organizationId: w.shopOne.id,
+      organizationEndUserId: w.memberships.aOne,
+      transactionType: 'EARN',
+      status: 'CONFIRMED',
+      pointsAmount: 0,
+      purchaseAmount: 500,
+      receiptReference: 'ORDER-tiny',
+      idempotencyKey: 'tiny',
+    } as typeof schema.loyaltyTransactions.$inferInsert);
+    const { items } = (await me(`/programs/${w.memberships.aOne}/activity`).expect(200)).body;
+    expect(items).toHaveLength(before);
+    expect(JSON.stringify(items)).not.toContain('ORDER-tiny');
+    // Page by page, it never shows up either.
+    const first = (await me(`/programs/${w.memberships.aOne}/activity?limit=1`).expect(200)).body;
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0].points).not.toBe(0);
   });
 
   it('offers no way to earn, spend, claim or enrol through the portal', async () => {
