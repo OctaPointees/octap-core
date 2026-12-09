@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.1
+
+Additive only: no type was removed or narrowed.
+
+### Added
+
+- `MemberPortalProgram.chain` (`ReceiptChain`): the network and the customer's own `CreditAccount` id
+  at that shop, so the member portal's "Double-check this balance" can read the public record from
+  the customer's browser.
+
 ## 0.6.0
 
 One constant removed: `UNFAVOURABLE_CHANGE_NOTICE_DAYS` (0.5.0), replaced by the program's own notice

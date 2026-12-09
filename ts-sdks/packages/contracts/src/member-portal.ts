@@ -1,5 +1,5 @@
 import type { LedgerRecord } from './ledger.js';
-import type { ReceiptStepKind, ReceiptVoucherStatus } from './receipts.js';
+import type { ReceiptChain, ReceiptStepKind, ReceiptVoucherStatus } from './receipts.js';
 
 /**
  * The member portal: one customer's own points and vouchers at every shop that uses OctaP, read
@@ -58,6 +58,11 @@ export interface MemberPortalProgram {
   sharesPhone: boolean;
   /** The latest points change or voucher here: shops are listed by it, newest first. */
   lastActivityAt: string;
+  /**
+   * Where this customer's points at this shop sit in the public record, so their own browser can
+   * read it and "Double-check this balance" without asking OctaP. Only ever this customer's own.
+   */
+  chain: ReceiptChain;
 }
 
 export interface MemberPortalProgramsResponse {

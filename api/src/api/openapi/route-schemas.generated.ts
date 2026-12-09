@@ -16805,9 +16805,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "lastActivityAt": {
         "description": "The latest points change or voucher here: shops are listed by it, newest first.",
         "type": "string"
+      },
+      "chain": {
+        "$ref": "#/components/schemas/ReceiptChain",
+        "description": "Where this customer's points at this shop sit in the public record, so their own browser can\nread it and \"Double-check this balance\" without asking OctaP. Only ever this customer's own."
       }
     },
     "required": [
+      "chain",
       "expiring",
       "lastActivityAt",
       "levelName",

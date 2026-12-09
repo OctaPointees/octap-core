@@ -8,7 +8,7 @@ import type {
   MemberPortalVouchersResponse,
 } from '@octap/contracts';
 import { CreditsService } from '#domain/credits/credits.service.js';
-import { transactionStep, voucherStatusOf } from '#domain/receipts/public-receipts.service.js';
+import { ledgerNetwork, transactionStep, voucherStatusOf } from '#domain/receipts/public-receipts.service.js';
 import { signReceiptToken } from '#domain/receipts/receipt-links.js';
 import { MemberPortalRepository } from '#infra/db/repositories/member-portal.repository.js';
 
@@ -48,6 +48,7 @@ export class MemberPortalService {
       this.repo.lastActivity(ids),
       this.repo.expiring(ids, nowMs, nowMs + EXPIRING_SOON_DAYS * DAY_MS),
     ]);
+    const network = ledgerNetwork();
     const programs = memberships.map((membership): MemberPortalProgram => {
       const open = membership.shopStatus === 'ACTIVE';
       return {
@@ -69,6 +70,7 @@ export class MemberPortalService {
           .map((bucket) => ({ points: bucket.points, expiresAt: new Date(bucket.expiresAtMs).toISOString() })),
         sharesPhone: membership.sharesPhone,
         lastActivityAt: (lastActivity.get(membership.membershipId) ?? membership.joinedAt).toISOString(),
+        chain: { network, creditAccountId: membership.creditAccountId },
       };
     });
     programs.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));

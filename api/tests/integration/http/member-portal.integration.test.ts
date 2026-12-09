@@ -158,6 +158,32 @@ describe('member A never sees member B', () => {
     expect(JSON.stringify(programs)).not.toContain('999');
   });
 
+  it("gives each of A's shops A's own public-record account, and never B's, on any route", async () => {
+    const { programs } = (await me('/programs').expect(200)).body;
+    expect(
+      Object.fromEntries(
+        programs.map((p: { membershipId: string; chain: { network: string; creditAccountId: string | null } }) => [
+          p.membershipId,
+          p.chain,
+        ]),
+      ),
+    ).toEqual({
+      [w.memberships.aOne]: { network: 'testnet', creditAccountId: '0xaccount-aOne' },
+      [w.memberships.aTwo]: { network: 'testnet', creditAccountId: '0xaccount-aTwo' },
+    });
+    for (const path of ['', '/programs', `/programs/${w.memberships.aOne}/activity`, '/vouchers']) {
+      const text = JSON.stringify((await me(path).expect(200)).body);
+      for (const other of ['0xaccount-bOne', '0xaccount-bTwo'])
+        expect(text, `${path} leaks ${other}`).not.toContain(other);
+    }
+    // B, at the very same shops, gets only B's own accounts.
+    const forB = (await me('/programs', w.b.id).expect(200)).body.programs;
+    expect(forB.map((p: { chain: { creditAccountId: string } }) => p.chain.creditAccountId).sort()).toEqual([
+      '0xaccount-bOne',
+      '0xaccount-bTwo',
+    ]);
+  });
+
   it("answers B's membership and an unknown one with the same 404", async () => {
     const forB = NOT_FOUND(await me(`/programs/${w.memberships.bOne}/activity`));
     const unknown = NOT_FOUND(await me(`/programs/${randomUUID()}/activity`));
