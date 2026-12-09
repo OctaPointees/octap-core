@@ -1,5 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
+import { CARD_TOOL_META } from './console-app.js';
+import { WRITE_TOOLS } from './write-tools.js';
 
 /**
  * Links from a tool's answer to the page of the OctaP console that shows the same thing, so an MCP
@@ -169,10 +171,15 @@ export function withConsoleLinks(server: McpServer, options: ConsoleLinksOptions
     handler: (...args: unknown[]) => unknown,
   ) => {
     const schema = config?.outputSchema as { extend?: (shape: Record<string, unknown>) => unknown } | undefined;
-    const declared =
+    const extended =
       schema && typeof schema.extend === 'function'
         ? { ...config, outputSchema: schema.extend({ [CONSOLE_LINKS_FIELD]: CONSOLE_LINKS_SCHEMA }) }
         : config;
+    // The tools whose answers the OctaP card (`console-app.ts`) has something for: console links, or a
+    // change to confirm. Hosts with MCP Apps draw it; the others ignore `_meta.ui`.
+    const card = name in PAGE_OF || (WRITE_TOOLS as string[]).includes(name);
+    const existing = (config as { _meta?: Record<string, unknown> })._meta;
+    const declared = card ? { ...extended, _meta: { ...existing, ...CARD_TOOL_META } } : extended;
     return register(name, declared, async (...args: unknown[]) => {
       const answer = (await handler(...args)) as ToolAnswer;
       if (!answer || answer.isError || !Array.isArray(answer.content)) return answer;

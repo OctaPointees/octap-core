@@ -4,6 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { OctaApiError, type VoucherDto } from '@octap/sdk';
 import type { PreparedChange } from '../src/console-client.js';
 import { CONSOLE_LINKS_FIELD, MAX_RECORD_LINKS, consoleLinksFor } from '../src/console-links.js';
+import { CARD_MIME_TYPE, CARD_URI } from '../src/console-app.js';
 import { toolsForPersona } from '../src/personas.js';
 import { createServer, type ChangeInput, type CoreClientLike } from '../src/server.js';
 import { nextStepAfter } from '../src/write-tools.js';
@@ -203,5 +204,38 @@ describe('console links on confirm_change', () => {
     const refused = await linked.callTool({ name: 'confirm_change', arguments: { confirmationId: 'nope' } });
     expect(refused.isError).toBe(true);
     expect(JSON.stringify(refused.content)).not.toContain(CONSOLE_LINKS_FIELD);
+  });
+});
+
+describe('the OctaP card (MCP App)', () => {
+  it('links the tools with links or a change to confirm to the card, only while links are on', async () => {
+    const meta = async (withLinks: boolean) =>
+      Object.fromEntries(
+        (await (await connect(fakeCore(voucher()), withLinks)).listTools()).tools.map((t) => [t.name, t._meta]),
+      );
+    const on = await meta(true);
+    for (const tool of ['create_voucher', 'confirm_change', 'activate_voucher'])
+      expect(on[tool]).toMatchObject({ ui: { resourceUri: CARD_URI }, 'ui/resourceUri': CARD_URI });
+    const off = await meta(false);
+    expect(off.create_voucher?.ui).toBeUndefined();
+  });
+
+  it('serves the card as an MCP App page with no outside resource', async () => {
+    const mcp = await connect(fakeCore(voucher()), true);
+    const read = await mcp.readResource({ uri: CARD_URI });
+    const page = read.contents[0] as { mimeType: string; text: string };
+    expect(page.mimeType).toBe(CARD_MIME_TYPE);
+    for (const method of [
+      'ui/initialize',
+      'ui/notifications/initialized',
+      'ui/notifications/tool-result',
+      'ui/open-link',
+    ])
+      expect(page.text).toContain(method);
+    expect(page.text).toContain("name: 'confirm_change'");
+    expect(page.text).not.toMatch(/<script[^>]+src=|<link[^>]+href=|https?:\/\//);
+    expect(page.text).not.toContain('innerHTML');
+    const plain = await connect(fakeCore(voucher()), false);
+    expect((await plain.listResources()).resources.some((r) => r.uri === CARD_URI)).toBe(false);
   });
 });

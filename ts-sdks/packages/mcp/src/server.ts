@@ -21,6 +21,7 @@ import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf 
 import { MemberBindingError, namingToolCalls, registerRead, type Projection, type ToolExtra } from './tool-kit.js';
 import { registerResources } from './resources.js';
 import { withConsoleLinks, type ConsoleLinksOptions } from './console-links.js';
+import { registerConsoleCard } from './console-app.js';
 import { DOCS_TOOLS, docPages, registerDocs, type DocsToolName } from './docs.js';
 import { registerExportTools, type ExportReads } from './export-tools.js';
 import {
@@ -183,6 +184,8 @@ export function createServer(options: CreateServerOptions = {}) {
     ),
   );
   const server = options.consoleLinks ? withConsoleLinks(named, options.consoleLinks) : named;
+  // The OctaP card (an MCP App) shows those links as buttons, and a prepared change with Confirm.
+  if (options.consoleLinks) registerConsoleCard(server);
   const core = options.client ?? coreClient();
   const allowedTools = offeredTools(core, options.tools);
   registerMemberTools(server, core, allowedTools, options.resolveMemberId, options.project);

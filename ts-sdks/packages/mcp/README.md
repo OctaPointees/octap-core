@@ -256,6 +256,13 @@ the user to press Confirm on the card, and never mentions a tool it doesn't have
 | `reset_sandbox`                                                                              | Deletes every test balance and sandbox transaction; audited as `sandbox.reset`                          | ✅                     | ✅                                        |
 | `confirm_change`                                                                             | Makes a prepared change (the only tool that writes)                                                     | ✅                     | ✅                                        |
 
+**The OctaP card (MCP App).** With console links on, the tools whose answers carry links or a change to confirm
+are linked (`_meta.ui.resourceUri`) to `ui://octap/card`, an MCP App (`text/html;profile=mcp-app`, spec
+2026-01-26) that hosts such as Claude and Claude Desktop draw in the chat: a button per console link, which
+opens that page (`ui/open-link`), and for a prepared change its summary with Confirm, which calls
+`confirm_change` as the user's own click, and Cancel. It is plain HTML and JavaScript with no outside resource;
+hosts without MCP Apps (Claude Code, most IDEs) ignore it and show the answer as text.
+
 **Voucher offers.** `create_voucher`, `update_voucher` and each `import_vouchers` item take the console form's
 offer: `discountType` (`PERCENTAGE`, `FIXED_AMOUNT`, `FREE_ITEM`), or `kind` `BUY_X_GET_Y`, `FREE_SHIPPING`,
 `FIXED_PRICE` or `CUSTOM`, with `minOrderVnd`, `maxDiscountVnd` (percent off and free delivery), `appliesTo`,
