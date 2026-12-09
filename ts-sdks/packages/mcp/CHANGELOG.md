@@ -8,8 +8,11 @@
   `consoleLinks` field (declared on its output schema): the members, vouchers, batches and campaigns it names
   and the page the read comes from; the session instructions ask the model to pass them on. Not for the
   dashboard assistant, which runs inside the console. Unset, nothing changes.
+- Contacts hidden from every host over `serve-http` (until now, only from the dashboard assistant): every
+  read tool shows `email` and `phoneNumber` as `[hidden]`, keeping its output schema. `find_member` still finds
+  by email or phone; the user sees the contact in the console.
 - The OctaP card, an MCP App (`ui://octap/card`) for hosts that draw them (Claude, Claude Desktop): buttons
-  that open the console pages an answer links to, and Confirm/Cancel for a prepared change. Offered with the
+  that open the console pages an answer links to, a card per member, and Confirm/Cancel for a prepared change. Offered with the
   console links only.
 - Voucher offers on `create_voucher`, `update_voucher` and `import_vouchers`: `kind` (also `BUY_X_GET_Y`,
   `FREE_SHIPPING`, `FIXED_PRICE`, `CUSTOM`), `minOrderVnd`, `maxDiscountVnd`, `appliesTo`, `item`,

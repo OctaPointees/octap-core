@@ -38,6 +38,14 @@ export const CARD_HTML = `<!doctype html>
   .ok { color:var(--ok); font-weight:600; margin-bottom:6px; }
   .err { color:var(--err); margin:6px 0; }
   .url { font-size:12px; color:var(--muted); word-break:break-all; }
+  .people { display:flex; flex-direction:column; gap:6px; margin-bottom:10px; }
+  .person { display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
+  .person:hover { border-color:var(--accent); }
+  .avatar { width:30px; height:30px; border-radius:50%; background:var(--accent); color:var(--accent-fg); display:flex; align-items:center; justify-content:center; font-weight:700; flex:none; }
+  .who { display:flex; flex-direction:column; min-width:0; flex:1; }
+  .who b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .who span { color:var(--muted); font-size:12px; }
+  .go { color:var(--accent); font-size:12px; flex:none; }
 </style>
 </head>
 <body>
@@ -76,6 +84,33 @@ export const CARD_HTML = `<!doctype html>
       row.appendChild(b);
     });
     parent.appendChild(row);
+  }
+  function openLink(url, parent) {
+    request('ui/open-link', { url: url }).catch(function () { parent.appendChild(el('div', 'url', url)); resize(); });
+  }
+  // The members an answer is about, each as a card that opens them in the console: a member's contact is
+  // never shown to the model, so the console is where the user sees it.
+  function memberCards(value, links) {
+    var members = Array.isArray(value.members) ? value.members : value.member && typeof value.member === 'object' ? [value.member] : [];
+    var used = {};
+    var list = el('div', 'people');
+    members.forEach(function (m) {
+      if (!m || !m.memberId) return;
+      var link = (links || []).filter(function (l) { return l.url.indexOf('open=' + m.memberId) !== -1; })[0];
+      if (!link) return;
+      used[link.url] = true;
+      var name = m.displayName || m.name || 'Member';
+      var card = el('button', 'person');
+      card.appendChild(el('span', 'avatar', name.trim().charAt(0).toUpperCase() || '?'));
+      var who = el('span', 'who'); who.appendChild(el('b', '', name));
+      var details = [m.level && m.level.name, m.status].filter(Boolean).join(' · ');
+      if (details) who.appendChild(el('span', '', details));
+      card.appendChild(who); card.appendChild(el('span', 'go', 'Open in console ›'));
+      card.onclick = function () { openLink(link.url, root); };
+      list.appendChild(card);
+    });
+    if (list.childNodes.length) root.appendChild(list);
+    return (links || []).filter(function (l) { return !used[l.url]; });
   }
   function render(value) {
     root.textContent = '';
@@ -122,7 +157,7 @@ export const CARD_HTML = `<!doctype html>
       if (!value.consoleLinks || !value.consoleLinks.length) { resize(); return; }
       head.appendChild(el('span', '', 'OctaP console'));
       root.appendChild(head);
-      linkButtons(value.consoleLinks, root);
+      linkButtons(memberCards(value, value.consoleLinks), root);
     }
     resize();
   }

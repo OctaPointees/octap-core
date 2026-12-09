@@ -256,6 +256,13 @@ the user to press Confirm on the card, and never mentions a tool it doesn't have
 | `reset_sandbox`                                                                              | Deletes every test balance and sandbox transaction; audited as `sandbox.reset`                          | ✅                     | ✅                                        |
 | `confirm_change`                                                                             | Makes a prepared change (the only tool that writes)                                                     | ✅                     | ✅                                        |
 
+**Contacts are hidden from every host.** Over `serve-http`, the read tools' answers show every customer's and
+staff member's `email` and `phoneNumber` (and any email inside another string) as `[hidden]`, for every MCP
+host, not only the dashboard assistant; the output schemas stay as they are. `find_member` still finds a
+customer by email or phone, since Core matches it. To see a contact, the user opens the member in the console
+(`consoleLinks`, or the member cards of the OctaP card). Write tools' summaries are left as they are: they
+repeat what the user typed.
+
 **The OctaP card (MCP App).** With console links on, the tools whose answers carry links or a change to confirm
 are linked (`_meta.ui.resourceUri`) to `ui://octap/card`, an MCP App (`text/html;profile=mcp-app`, spec
 2026-01-26) that hosts such as Claude and Claude Desktop draw in the chat: a button per console link, which

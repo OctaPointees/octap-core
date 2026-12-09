@@ -36,7 +36,13 @@ export const DASHBOARD_ASSISTANT_CLIENT_ID = 'octap-dashboard-assistant';
 /** Added to the session instructions when answers carry console links. */
 export const CONSOLE_LINKS_INSTRUCTION =
   'Answers may carry consoleLinks, pages of the OctaP console; when you talk about a member, voucher, ' +
-  'batch, campaign or page, give the user its link so they can open it in the console.';
+  'batch, campaign or page, give the user its link so they can open it in the console, as a Markdown link ' +
+  'named after it, e.g. [Lan Nguyen](url).';
+/** Every host: contacts are hidden from the model (`hidden-contacts.ts`). */
+export const HIDDEN_CONTACTS_INSTRUCTION =
+  'Email addresses and phone numbers are never shown to you: tools show them as [hidden]. You can still find ' +
+  'a customer by email or phone with find_member. If the user asks for a contact, say you do not see contact ' +
+  'details and give them the member to open in the console.';
 
 export interface HttpServerOptions {
   /** Core's base URL, which is also the OAuth authorization server. */
@@ -166,9 +172,13 @@ export async function createHttpHandler(options: HttpServerOptions) {
         : {}),
       tools: narrowed ? personaTools.filter((tool) => narrowed.includes(tool)) : personaTools,
       prompts: narrowedPrompts ? personaPrompts.filter((prompt) => narrowedPrompts.includes(prompt)) : personaPrompts,
-      instructions: links ? `${instructions} ${CONSOLE_LINKS_INSTRUCTION}` : instructions,
+      instructions: [instructions, HIDDEN_CONTACTS_INSTRUCTION, ...(links ? [CONSOLE_LINKS_INSTRUCTION] : [])].join(
+        ' ',
+      ),
       ...(assistant ? { confirmedBy: 'user' as const } : {}),
       ...(links ? { consoleLinks: { consoleUrl: options.consoleUrl!, organizationId: extra.organizationId } } : {}),
+      // No host's model sees a customer's or a staff member's email or phone: they open the console for it.
+      hideContacts: true,
       client: consoleCoreClient(options.apiUrl, authInfo.token, extra.organizationId),
     });
   });

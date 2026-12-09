@@ -22,6 +22,7 @@ import { MemberBindingError, namingToolCalls, registerRead, type Projection, typ
 import { registerResources } from './resources.js';
 import { withConsoleLinks, type ConsoleLinksOptions } from './console-links.js';
 import { registerConsoleCard } from './console-app.js';
+import { withHiddenContacts } from './hidden-contacts.js';
 import { DOCS_TOOLS, docPages, registerDocs, type DocsToolName } from './docs.js';
 import { registerExportTools, type ExportReads } from './export-tools.js';
 import {
@@ -169,6 +170,11 @@ export interface CreateServerOptions {
    * names and the page it comes from. The answer's value and output schema do not change.
    */
   consoleLinks?: ConsoleLinksOptions;
+  /**
+   * Hides every email and phone number from the read tools' answers (`hidden-contacts.ts`), keeping
+   * their output schemas. `serve-http` sets it for every host.
+   */
+  hideContacts?: boolean;
 }
 
 export function coreClient(): OctaPointClient {
@@ -183,7 +189,8 @@ export function createServer(options: CreateServerOptions = {}) {
       options.instructions ? { instructions: options.instructions } : undefined,
     ),
   );
-  const server = options.consoleLinks ? withConsoleLinks(named, options.consoleLinks) : named;
+  const hidden = options.hideContacts ? withHiddenContacts(named) : named;
+  const server = options.consoleLinks ? withConsoleLinks(hidden, options.consoleLinks) : hidden;
   // The OctaP card (an MCP App) shows those links as buttons, and a prepared change with Confirm.
   if (options.consoleLinks) registerConsoleCard(server);
   const core = options.client ?? coreClient();
