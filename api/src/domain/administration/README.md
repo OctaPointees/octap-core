@@ -72,6 +72,15 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   cap moved since then, or when top-ups since the proposal funded the program past the new cap;
   otherwise it updates `programs.budget_cap` in the same transaction. A decrease needs the Owner's
   confirmation (below) and applies on submission through the same checks. No worker and no chain call.
+  An Owner may also raise the cap without review by proving it is them (step-up): `POST
+  /v1/console/organizations/:id/change-requests/cap-raise-code` sends a `CAP_RAISE` one-time code to
+  their own sign-in email (Owner only, 403 otherwise; the OTP limits apply), and the increase carries
+  it as `verificationCode`. A wrong, expired or used code is a 400 and nothing is recorded. The raise
+  applies on submission, recorded as "Applied without review: raised by the Owner after email
+  verification", within two bounds: at most `SELF_SERVE_CAP_RAISE_FACTOR` (2) times the current cap
+  (400 past it), and one such raise per program in 24 hours (409). A larger or second raise goes
+  without a code, to a System Admin. `verificationCode` is refused on anything but an Owner's cap
+  increase, and together with `confirmation`.
 
 Owner confirmation (OCT-407): an `UPDATE_EARN_RATE` and a cap decrease carry `confirmation`, the
 organization's slug typed exactly, beside `payload`; without it they are a 400 and nothing is recorded.

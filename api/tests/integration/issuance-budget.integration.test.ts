@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { IssuanceBudgetService } from '#domain/credits/issuance-budget.service.js';
 import { BudgetTopUpProcessor } from '#domain/organizations/budget-top-up.processor.js';
 import type { ProgramsService } from '#domain/programs/programs.service.js';
@@ -9,7 +9,13 @@ import {
   ORGANIZATION_BUDGET_TOP_UP_COMMAND,
   OrganizationsRepository,
 } from '#infra/db/repositories/organizations.repository.js';
-import { OWNER_CONFIRMED_REASON, WITHIN_CAP_REASON } from '#infra/db/repositories/governance.repository.js';
+import {
+  OWNER_CONFIRMED_REASON,
+  OWNER_VERIFIED_REASON,
+  WITHIN_CAP_REASON,
+} from '#infra/db/repositories/governance.repository.js';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { NotFoundException } from '@nestjs/common';
 import { stub } from '../helpers/stub.js';
 import { createTestApp } from './support/app.js';
@@ -376,6 +382,110 @@ describe('issuance budget', () => {
         .expect(400);
       expect(body.body.message).toContain('only for');
       expect(await topUpOperations()).toEqual([]);
+    });
+
+    describe('raised by the Owner after email verification', () => {
+      const saved = { delivery: process.env.OTP_DELIVERY, key: process.env.OTP_CODE_KEY };
+      const askCode = (actor = 'owner') =>
+        ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/change-requests/cap-raise-code`)
+          .set('Authorization', session(actor));
+      /** The code mock delivery kept for the last one sent, with the resend wait cleared for the next. */
+      const sentCode = async () => {
+        const [message] = await ctx.db
+          .select({ code: schema.testMessages.code })
+          .from(schema.testMessages)
+          .orderBy(desc(schema.testMessages.createdAt))
+          .limit(1);
+        const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+        const keys = await redis.keys('otp:*');
+        if (keys.length) await redis.del(...keys);
+        return message.code;
+      };
+      const raise = (budgetCap: number, verificationCode: string, requestType = 'PROGRAM_CAP_CHANGE') =>
+        ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/change-requests`)
+          .set('Authorization', session('owner'))
+          .send({ requestType, payload: { budgetCap }, reason: 'Tết campaign', verificationCode });
+      beforeEach(async () => {
+        process.env.OTP_DELIVERY = 'mock';
+        process.env.OTP_CODE_KEY = Buffer.alloc(32, 7).toString('base64');
+        const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+        const keys = await redis.keys('otp:*');
+        if (keys.length) await redis.del(...keys);
+      });
+      afterEach(() => {
+        for (const [name, value] of [
+          ['OTP_DELIVERY', saved.delivery],
+          ['OTP_CODE_KEY', saved.key],
+        ] as const)
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+      });
+
+      it('sends the code to the Owner only, at their own sign-in email', async () => {
+        await askCode('developer').expect(403);
+        await askCode('outsider').expect(403);
+        const sent = await askCode().expect(201);
+        expect(sent.body).toMatchObject({ sentTo: 'o***@example.com' });
+        const [target] = await ctx.db.select().from(schema.oneTimeCodes);
+        expect(target).toMatchObject({ channel: 'EMAIL', destination: 'owner@example.com', purpose: 'CAP_RAISE' });
+      });
+
+      it('raises the cap at once with the right code, which works once', async () => {
+        await askCode().expect(201);
+        const code = await sentCode();
+        const wrong = code === '000000' ? '111111' : '000000';
+        expect((await raise(5_000_000, wrong).expect(400)).body.message).toContain('wrong or has expired');
+        expect(await cap()).toBe(3_000_000);
+
+        const raised = await raise(5_000_000, code).expect(201);
+        expect(raised.body).toMatchObject({
+          status: 'APPROVED',
+          reviewedById: null,
+          reason: OWNER_VERIFIED_REASON,
+          payload: { budgetCap: 5_000_000, expectedBudgetCap: 3_000_000 },
+        });
+        expect(await cap()).toBe(5_000_000);
+        await propose(4_000_000).expect(201);
+        // Used: the same code raises nothing more.
+        await raise(6_000_000, code).expect(400);
+        expect(await cap()).toBe(5_000_000);
+      });
+
+      it('bounds a raise without review: twice the cap at most, once a day', async () => {
+        await askCode().expect(201);
+        expect((await raise(6_000_001, await sentCode()).expect(400)).body.message).toContain('at most 6000000');
+        await askCode().expect(201);
+        await raise(6_000_000, await sentCode()).expect(201);
+        await askCode().expect(201);
+        expect((await raise(7_000_000, await sentCode()).expect(409)).body.message).toContain('last 24 hours');
+        expect(await cap()).toBe(6_000_000);
+        // A larger raise still goes to a System Admin, without a code.
+        expect((await proposeCap(20_000_000).expect(201)).body).toMatchObject({ status: 'PENDING' });
+      });
+
+      it('accepts a code only on a cap increase, never with the slug', async () => {
+        await askCode().expect(201);
+        const code = await sentCode();
+        expect((await raise(2_000_000, code).expect(400)).body.message).toContain('only for raising');
+        expect((await raise(1, code, 'BUDGET_TOP_UP').expect(400)).body.message).toContain('only for an Owner');
+        await ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/change-requests`)
+          .set('Authorization', session('owner'))
+          .send({
+            requestType: 'PROGRAM_CAP_CHANGE',
+            payload: { budgetCap: 4_000_000 },
+            reason: 'x',
+            confirmation: slug,
+            verificationCode: code,
+          })
+          .expect(400);
+        expect(await cap()).toBe(3_000_000);
+      });
     });
 
     it('refuses an approval when the cap moved since the proposal, or the program is gone', async () => {

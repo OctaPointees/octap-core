@@ -7,6 +7,7 @@ import type {
   GovernanceProposal,
   GovernanceRequestType,
 } from '@octap/contracts';
+import { SELF_SERVE_CAP_RAISE_FACTOR, SELF_SERVE_CAP_RAISE_INTERVAL_MS } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
   organizationChangeRequests,
@@ -63,6 +64,12 @@ export const WITHIN_CAP_REASON = 'Applied without review: within the approved bu
  * increase and an ownership transfer still wait for a System Admin.
  */
 export const OWNER_CONFIRMED_REASON = 'Applied without review: confirmed by the Owner';
+/**
+ * The decision recorded on a cap increase the Owner raised themselves, after proving it is them with
+ * a code sent to their own sign-in email: the business knows its own budget better than a reviewer,
+ * and the code guards against a taken-over session, which a typed slug does not.
+ */
+export const OWNER_VERIFIED_REASON = 'Applied without review: raised by the Owner after email verification';
 type Organization = typeof organizations.$inferSelect;
 const reviewer = alias(systemUsers, 'reviewer');
 
@@ -433,6 +440,34 @@ export class GovernanceRepository {
     if (open) throw new ConsoleConflictError('This organization already has a budget cap change waiting for review');
     return { expectedBudgetCap: program.budgetCap };
   }
+  /**
+   * The bounds of a raise the Owner applies themselves: at most `SELF_SERVE_CAP_RAISE_FACTOR` times the
+   * current cap, and one a day, so a taken-over session that got past the code can't double the cap
+   * again and again. Past them the Owner sends the raise without a code, for a System Admin.
+   */
+  private async assertSelfServeRaise(tx: Tx, orgId: string, current: number, budgetCap: number) {
+    const most = current * SELF_SERVE_CAP_RAISE_FACTOR;
+    if (budgetCap > most)
+      throw new ConsoleValidationError(
+        `Without review the budget cap can rise to at most ${most} points; send a larger raise without a code for a System Admin to review`,
+      );
+    const [recent] = await tx
+      .select({ id: organizationChangeRequests.id })
+      .from(organizationChangeRequests)
+      .where(
+        and(
+          eq(organizationChangeRequests.organizationId, orgId),
+          eq(organizationChangeRequests.requestType, 'PROGRAM_CAP_CHANGE'),
+          eq(organizationChangeRequests.reason, OWNER_VERIFIED_REASON),
+          gt(organizationChangeRequests.createdAt, new Date(Date.now() - SELF_SERVE_CAP_RAISE_INTERVAL_MS)),
+        ),
+      )
+      .limit(1);
+    if (recent)
+      throw new ConsoleConflictError(
+        'The budget cap was already raised without review in the last 24 hours; send this raise without a code for a System Admin to review',
+      );
+  }
   /** A cap never goes below what the program is already funded with: nothing is taken back from the chain. */
   private async assertCapCovers(
     tx: Tx,
@@ -532,7 +567,17 @@ export class GovernanceRepository {
         .onConflictDoUpdate({ target: organizationIdentityDetails.organizationId, set: details });
     }
   }
-  async propose(actor: string, orgId: string, input: GovernanceProposal, platform: boolean) {
+  /**
+   * `ownerVerified`: the caller already checked the Owner's step-up code (`CAP_RAISE`), so a cap
+   * increase within the self-serve bounds applies without review.
+   */
+  async propose(
+    actor: string,
+    orgId: string,
+    input: GovernanceProposal,
+    platform: boolean,
+    { ownerVerified = false }: { ownerVerified?: boolean } = {},
+  ) {
     const action = async (tx: Tx) => {
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId)).for('update');
       if (!org) throw new ConsoleNotFoundError('Organization not found');
@@ -571,6 +616,11 @@ export class GovernanceRepository {
           : undefined;
       // A top-up within the cap a System Admin already approved needs no second decision. An earn-rate
       // change or a cap decrease needs none either, once the Owner typed the organization's slug.
+      const capRaise = capChange !== undefined && input.payload.budgetCap! > capChange.expectedBudgetCap;
+      if (ownerVerified && !capRaise)
+        throw new ConsoleValidationError('A verification code is only for raising the budget cap');
+      if (ownerVerified)
+        await this.assertSelfServeRaise(tx, orgId, capChange!.expectedBudgetCap, input.payload.budgetCap!);
       const ownerConfirmed =
         input.requestType === 'UPDATE_EARN_RATE' ||
         ruleChange !== undefined ||
@@ -580,7 +630,13 @@ export class GovernanceRepository {
           "This change applies without review: set confirmation to the organization's slug, typed exactly",
         );
       const autoApproval =
-        input.requestType === 'BUDGET_TOP_UP' ? WITHIN_CAP_REASON : ownerConfirmed ? OWNER_CONFIRMED_REASON : undefined;
+        input.requestType === 'BUDGET_TOP_UP'
+          ? WITHIN_CAP_REASON
+          : ownerConfirmed
+            ? OWNER_CONFIRMED_REASON
+            : ownerVerified
+              ? OWNER_VERIFIED_REASON
+              : undefined;
       const payload = {
         ...(identity ?? input.payload),
         ...earnRate,

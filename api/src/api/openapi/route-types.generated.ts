@@ -43,6 +43,7 @@ import type { EventsController, WebhooksController } from '../rest/webhooks.cont
 
 export type ConsoleChangeRequestsController_propose_Response = Awaited<ReturnType<ConsoleChangeRequestsController['propose']>>;
 export type ConsoleChangeRequestsController_propose_Body = Parameters<ConsoleChangeRequestsController['propose']>[2];
+export type ConsoleChangeRequestsController_capRaiseCode_Response = Awaited<ReturnType<ConsoleChangeRequestsController['capRaiseCode']>>;
 export type ConsoleChangeRequestsController_list_Response = Awaited<ReturnType<ConsoleChangeRequestsController['list']>>;
 export type ConsoleChangeRequestsController_list_Query = Parameters<ConsoleChangeRequestsController['list']>[2];
 export type PlatformChangeRequestsController_list_Response = Awaited<ReturnType<PlatformChangeRequestsController['list']>>;

@@ -7,8 +7,11 @@
 
 export type OneTimeCodeChannel = 'SMS' | 'EMAIL';
 
-/** What a code is for. `TEST` is a code a System Admin sends from the test-message page. */
-export type OneTimeCodePurpose = 'TEST' | 'PHONE_VERIFY';
+/**
+ * What a code is for. `TEST` is a code a System Admin sends from the test-message page; `CAP_RAISE`
+ * is the code an Owner gets at their own sign-in email to raise the budget cap without review.
+ */
+export type OneTimeCodePurpose = 'TEST' | 'PHONE_VERIFY' | 'CAP_RAISE';
 
 /** How long a code is valid. */
 export const ONE_TIME_CODE_TTL_MS = 5 * 60 * 1000;

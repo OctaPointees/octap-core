@@ -53,8 +53,11 @@ export interface GovernanceProposal {
    *   ended UNKNOWN, another is a 409.
    * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never
    *   below what the program is already funded with. No chain call. A decrease needs no review once
-   *   `confirmation` holds the organization's slug, and applies at once; an increase waits for a
-   *   System Admin, since the cap is what lets top-ups skip review.
+   *   `confirmation` holds the organization's slug, and applies at once. An increase waits for a
+   *   System Admin, since the cap is what lets top-ups skip review, unless the Owner proves it is
+   *   them: `verificationCode`, the code sent to their own sign-in email
+   *   (`POST …/change-requests/cap-raise-code`), applies an increase at once, up to
+   *   `SELF_SERVE_CAP_RAISE_FACTOR` times the current cap and once a day.
    *
    * Changes after launch are versions of the program's rules (`ProgramRules`), each with an effective
    * date: a change good for members applies at once, one that gives them less is announced first and
@@ -97,6 +100,27 @@ export interface GovernanceProposal {
    * transfer still wait for a System Admin. Only those request types accept it.
    */
   confirmation?: string;
+  /**
+   * The 6-digit code sent to the Owner's own sign-in email (`CAP_RAISE`), for a `PROGRAM_CAP_CHANGE`
+   * that raises the cap without review. A wrong, expired or used code is a 400 and nothing is
+   * recorded. Only that request type accepts it, and only for an increase.
+   */
+  verificationCode?: string;
+}
+
+/**
+ * How far one verified, self-serve raise may take the budget cap: at most this many times the
+ * current cap. Past it, the Owner sends the change without a code and a System Admin reviews it.
+ */
+export const SELF_SERVE_CAP_RAISE_FACTOR = 2;
+/** The time between two self-serve raises of the same program's cap. */
+export const SELF_SERVE_CAP_RAISE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** Where the code to raise the cap went: the Owner's sign-in email, masked. */
+export interface CapRaiseCode {
+  sentTo: string;
+  expiresAt: string;
+  resendAfter: string;
 }
 export interface GovernanceRequest {
   id: string;
