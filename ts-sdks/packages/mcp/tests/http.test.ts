@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { consoleCoreClient } from '../src/console-client.js';
-import { CONSOLE_LINKS_INSTRUCTION, createHttpHandler } from '../src/http.js';
+import { CARD_INSTRUCTION, CONSOLE_LINKS_INSTRUCTION, createHttpHandler } from '../src/http.js';
 import { createServer } from '../src/server.js';
 
 const CORE = 'https://core.test';
@@ -1192,6 +1192,32 @@ describe('console links (serve-http)', () => {
     );
     expect(JSON.parse(texts[0]!)).toEqual(structured);
     expect(instructions).toContain(CONSOLE_LINKS_INSTRUCTION);
+  });
+
+  it('tells a host that draws MCP Apps not to repeat the links the card shows', async () => {
+    fakeCore();
+    const client = new Client(
+      { name: 'app-host', version: '1.0.0' },
+      {
+        capabilities: {
+          extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+        } as never,
+      },
+    );
+    const serve = await linked();
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${PUBLIC}/mcp`), {
+        fetch: (input, init) => serve(new Request(input, init)),
+        requestInit: { headers: { Authorization: `Bearer ${GOOD}` } },
+      }),
+    );
+    try {
+      const instructions = client.getInstructions() ?? '';
+      expect(instructions).toContain(CARD_INSTRUCTION);
+      expect(instructions).not.toContain(CONSOLE_LINKS_INSTRUCTION);
+    } finally {
+      await client.close();
+    }
   });
 
   it('gives the dashboard assistant no links: it runs inside the console', async () => {

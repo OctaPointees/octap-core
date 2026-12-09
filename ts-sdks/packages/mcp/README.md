@@ -268,7 +268,10 @@ are linked (`_meta.ui.resourceUri`) to `ui://octap/card`, an MCP App (`text/html
 2026-01-26) that hosts such as Claude and Claude Desktop draw in the chat: a button per console link, which
 opens that page (`ui/open-link`), and for a prepared change its summary with Confirm, which calls
 `confirm_change` as the user's own click, and Cancel. It is plain HTML and JavaScript with no outside resource;
-hosts without MCP Apps (Claude Code, most IDEs) ignore it and show the answer as text.
+hosts without MCP Apps (Claude Code, most IDEs) ignore it and show the answer as text. The card shows only
+what the answer is about: a card per member, a button per other record, and a page link only when no record is
+named. A host that declares `io.modelcontextprotocol/ui` at `initialize` gets instructions not to repeat the
+links in the text; any other host is asked to link each name where it first appears.
 
 **Voucher offers.** `create_voucher`, `update_voucher` and each `import_vouchers` item take the console form's
 offer: `discountType` (`PERCENTAGE`, `FIXED_AMOUNT`, `FREE_ITEM`), or `kind` `BUY_X_GET_Y`, `FREE_SHIPPING`,

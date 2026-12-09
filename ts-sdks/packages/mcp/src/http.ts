@@ -33,16 +33,25 @@ export const MCP_WRITE_SCOPE = 'mcp:write';
  * Core's mcp-auth). That assistant sends tool results to OpenAI, so its tools never return a contact.
  */
 export const DASHBOARD_ASSISTANT_CLIENT_ID = 'octap-dashboard-assistant';
-/** Added to the session instructions when answers carry console links. */
+/** Added to the session instructions when answers carry console links and the host shows no card. */
 export const CONSOLE_LINKS_INSTRUCTION =
-  'Answers may carry consoleLinks, pages of the OctaP console; when you talk about a member, voucher, ' +
-  'batch, campaign or page, give the user its link so they can open it in the console, as a Markdown link ' +
-  'named after it, e.g. [Lan Nguyen](url).';
+  'Answers may carry consoleLinks, pages of the OctaP console. When you mention a member, voucher, batch or ' +
+  'campaign, write its name as a Markdown link to its page where it first appears, e.g. [Lan Nguyen](url). ' +
+  'Do not add a separate sentence or list of console links.';
+/**
+ * Instead, for a host that draws MCP Apps: the OctaP card under the answer already has a button for each
+ * record, so links in the text would only repeat it.
+ */
+export const CARD_INSTRUCTION =
+  'This app shows an OctaP card under each answer with a button for every member, voucher, batch or campaign ' +
+  'it names, which opens it in the console. Do not write console links or "open in the console" sentences.';
+/** The extension a host declares when it draws MCP Apps (`io.modelcontextprotocol/ui`). */
+export const MCP_APPS_EXTENSION = 'io.modelcontextprotocol/ui';
 /** Every host: contacts are hidden from the model (`hidden-contacts.ts`). */
 export const HIDDEN_CONTACTS_INSTRUCTION =
   'Email addresses and phone numbers are never shown to you: tools show them as [hidden]. You can still find ' +
   'a customer by email or phone with find_member. If the user asks for a contact, say you do not see contact ' +
-  'details and give them the member to open in the console.';
+  'details and that they can see them on the member in the console.';
 
 export interface HttpServerOptions {
   /** Core's base URL, which is also the OAuth authorization server. */
@@ -71,6 +80,8 @@ export interface OctapAuthExtra extends Record<string, unknown> {
   userId: string;
   /** The user allowed this connection to make changes (`mcp:write`, OCT-314). */
   canWrite: boolean;
+  /** This request initializes a host that draws MCP Apps (the OctaP card), so the instructions say so. */
+  showsCard?: boolean;
 }
 
 /**
@@ -172,9 +183,11 @@ export async function createHttpHandler(options: HttpServerOptions) {
         : {}),
       tools: narrowed ? personaTools.filter((tool) => narrowed.includes(tool)) : personaTools,
       prompts: narrowedPrompts ? personaPrompts.filter((prompt) => narrowedPrompts.includes(prompt)) : personaPrompts,
-      instructions: [instructions, HIDDEN_CONTACTS_INSTRUCTION, ...(links ? [CONSOLE_LINKS_INSTRUCTION] : [])].join(
-        ' ',
-      ),
+      instructions: [
+        instructions,
+        HIDDEN_CONTACTS_INSTRUCTION,
+        ...(links ? [extra.showsCard ? CARD_INSTRUCTION : CONSOLE_LINKS_INSTRUCTION] : []),
+      ].join(' '),
       ...(assistant ? { confirmedBy: 'user' as const } : {}),
       ...(links ? { consoleLinks: { consoleUrl: options.consoleUrl!, organizationId: extra.organizationId } } : {}),
       // No host's model sees a customer's or a staff member's email or phone: they open the console for it.
@@ -193,7 +206,10 @@ export async function createHttpHandler(options: HttpServerOptions) {
     if (new URL(request.url).pathname !== MCP_PATH) return new Response('Not found', { status: 404 });
     const auth = await gate(request);
     if (auth instanceof Response) return auth;
-    return mcp.fetch(request, { authInfo: auth });
+    // Instructions go out once, with the answer to `initialize`: say there whether the host draws the card.
+    const showsCard = await initializesAppHost(request);
+    const authInfo = showsCard ? { ...auth, extra: { ...auth.extra, showsCard: true } } : auth;
+    return mcp.fetch(request, { authInfo });
   };
 }
 
@@ -246,6 +262,21 @@ async function writeResponse(response: Response, res: ServerResponse) {
   const body = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream);
   res.on('close', () => body.destroy());
   body.pipe(res);
+}
+
+/** Whether the request initializes a host that declares MCP Apps (`io.modelcontextprotocol/ui`). */
+async function initializesAppHost(request: Request): Promise<boolean> {
+  if (request.method !== 'POST') return false;
+  try {
+    const body = (await request.clone().json()) as unknown;
+    const messages = Array.isArray(body) ? body : [body];
+    return messages.some((message) => {
+      const m = message as { method?: string; params?: { capabilities?: { extensions?: Record<string, unknown> } } };
+      return m?.method === 'initialize' && !!m.params?.capabilities?.extensions?.[MCP_APPS_EXTENSION];
+    });
+  } catch {
+    return false;
+  }
 }
 
 function isLoopback(url: URL) {

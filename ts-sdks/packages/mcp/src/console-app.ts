@@ -157,7 +157,12 @@ export const CARD_HTML = `<!doctype html>
       if (!value.consoleLinks || !value.consoleLinks.length) { resize(); return; }
       head.appendChild(el('span', '', 'OctaP console'));
       root.appendChild(head);
-      linkButtons(memberCards(value, value.consoleLinks), root);
+      // Only what the answer is about: a card per member, a button per other record. A page link (Members
+      // page…) shows only when the answer names no record.
+      var rest = memberCards(value, value.consoleLinks);
+      var shownMembers = rest.length < value.consoleLinks.length;
+      var records = rest.filter(function (l) { return !/ page$/.test(l.label); });
+      linkButtons(shownMembers || records.length ? records : rest, root);
     }
     resize();
   }
