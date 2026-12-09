@@ -57,17 +57,20 @@ beforeEach(async () => {
   memberId = (await seedMember(ctx.db, orgId, { suiAddress: '0xcustomer' })).memberId;
   ownershipId = (await setOwnership(ctx.db, memberId, { confirmedBalance: 500, suiCreditAccountId: '0xaccount' })).id;
   // 300 points expire soon and 200 later: a spend takes the soonest first, as `redeem` does.
-  const earn = await insertLoyaltyTransaction(ctx.db, {
-    organizationId: orgId,
-    organizationEndUserId: memberId,
-    transactionType: 'EARN',
-    status: 'CONFIRMED',
-    pointsAmount: 500,
-    idempotencyKey: 'earn-seed',
-  } as typeof schema.loyaltyTransactions.$inferInsert);
+  // One lot per earn, as Core records them.
+  const earn = (points: number, key: string) =>
+    insertLoyaltyTransaction(ctx.db, {
+      organizationId: orgId,
+      organizationEndUserId: memberId,
+      transactionType: 'EARN',
+      status: 'CONFIRMED',
+      pointsAmount: points,
+      idempotencyKey: key,
+    } as typeof schema.loyaltyTransactions.$inferInsert);
+  const [soon, later] = [await earn(300, 'earn-seed-soon'), await earn(200, 'earn-seed-later')];
   await ctx.db.insert(schema.creditBuckets).values([
-    { creditOwnershipId: ownershipId, earnTransactionId: earn.id, amount: 300, remaining: 300, expiresAtMs: SOON },
-    { creditOwnershipId: ownershipId, earnTransactionId: earn.id, amount: 200, remaining: 200, expiresAtMs: LATER },
+    { creditOwnershipId: ownershipId, earnTransactionId: soon.id, amount: 300, remaining: 300, expiresAtMs: SOON },
+    { creditOwnershipId: ownershipId, earnTransactionId: later.id, amount: 200, remaining: 200, expiresAtMs: LATER },
   ]);
   await ctx.app.get(IndexerRepository).initCursor(CREDIT_ACCOUNT_STREAM, 'C0', '1');
 });
