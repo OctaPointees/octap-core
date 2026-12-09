@@ -54,8 +54,8 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    `db_password_version` and apply. If an apply fails halfway, bump `db_password_version` again:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
-3. **The other secrets** (`CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `OPENAI_API_KEY`,
-   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `OTP_CODE_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`, `WALRUS_CONSOLE_API_KEY`; what each one is: `.env.example`):
+3. **The other secrets** (`CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `MEMBER_PORTAL_TOKEN_SIGNING_KEY`, `OPENAI_API_KEY`,
+   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `OTP_CODE_KEY`, `RECEIPT_LINK_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`, `WALRUS_CONSOLE_API_KEY`; what each one is: `.env.example`):
 
    ```sh
    aws secretsmanager put-secret-value --secret-id octap-staging/<NAME> --secret-string '<value>'
@@ -302,6 +302,35 @@ Google client and no origin of their own. Two settings:
   Then add `CUSTOMER_TOKEN_SIGNING_KEY` to `api_feature_secrets` and apply.
 
 Until both are set, the sign-in page and `verifyCustomer` answer 503.
+
+## The member portal at me.octap.biz
+
+Customers see their points, history and vouchers at `https://me.octap.biz`, and public receipts
+(`/r/<serial>`, `/r/t/<token>`) live there too. The site is octap-web's `apps/member`, a static
+build hosted like the consoles; this API only needs to know it:
+
+- `MEMBER_PORTAL_ORIGINS`: Terraform sets it to `https://me.${domain}`. Core's sign-in popup sends
+  a portal session only to these origins. Its API calls carry a bearer token, so CORS needs nothing
+  more.
+- `MEMBER_PORTAL_TOKEN_SIGNING_KEY`, 32 random bytes in base64. It signs portal sessions; changing
+  it signs every member out of the portal.
+- `RECEIPT_LINK_KEY`, 32 random bytes in base64. It signs the `/r/t/<token>` receipt links;
+  changing it breaks every link already shared.
+
+  Both are new secrets: this PR's `secrets.tf` change only creates them empty, so apply once
+  first (merge, then apply) before setting their values, or `put-secret-value` fails with
+  `ResourceNotFoundException`:
+
+  ```sh
+  aws secretsmanager put-secret-value --secret-id octap-staging/MEMBER_PORTAL_TOKEN_SIGNING_KEY --secret-string "$(openssl rand -base64 32)"
+  aws secretsmanager put-secret-value --secret-id octap-staging/RECEIPT_LINK_KEY                --secret-string "$(openssl rand -base64 32)"
+  ```
+
+  Then add both to `api_feature_secrets` in `terraform.tfvars`, update the `TF_VAR_API_FEATURE_SECRETS`
+  repository variable to match (`infra-plan.yml` reads it; otherwise its plan comment shows both
+  being removed), and apply again.
+
+Until the signing key is set, portal sign-in answers 503; until the receipt key is set, history lines carry no receipt link and `/r/t/<token>` pages answer 503.
 
 ## One-time codes (OCT-423)
 
