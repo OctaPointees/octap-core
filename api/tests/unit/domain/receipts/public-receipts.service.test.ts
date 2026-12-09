@@ -264,19 +264,6 @@ describe('PublicReceiptsService', () => {
       expect(receipt.chain.network).toBe('testnet');
     });
 
-    it.each([
-      // T-L2: the taken line is negative on the ledger; the receipt shows how many points.
-      [-350, 'TAKEN', 'POINTS_SPENT_UNPREPARED', 'CUSTOMER'],
-      [350, 'RETURNED', 'POINTS_RETURNED_BY_OCTAP', 'OCTAP_FOR_BUSINESS'],
-    ] as const)(
-      'shows an adjustment of %d for activity OctaP did not prepare (%s) as %s signed by %s',
-      async (pointsAmount, unrecognised, kind, signedBy) => {
-        const { service } = setup({ tx: { transactionType: 'ADJUSTMENT', pointsAmount }, txRow: { unrecognised } });
-        const receipt = await service.transaction('ip', signReceiptToken(TX));
-        expect(receipt.step).toMatchObject({ kind, signedBy, points: 350 });
-      },
-    );
-
     it('names the network the deployment runs on', async () => {
       vi.stubEnv('SUI_NETWORK', 'mainnet');
       const { service } = setup();

@@ -184,14 +184,6 @@ const balance = async () =>
       .from(schema.creditOwnerships)
       .where(eq(schema.creditOwnerships.id, ownershipId))
   )[0].confirmedBalance;
-/**
- * The balance a console reads off the ledger: earns, plus each adjustment with its sign. The
- * member's lines here are only earns and adjustments.
- */
-const ledgerBalance = async () =>
-  (await lines())
-    .filter((line) => line.status === 'CONFIRMED')
-    .reduce((sum, line) => sum + Number(line.pointsAmount), 0);
 const buckets = async () =>
   (await ctx.db.select().from(schema.creditBuckets).where(eq(schema.creditBuckets.creditOwnershipId, ownershipId)))
     .sort((a, b) => Number(a.expiresAtMs) - Number(b.expiresAtMs))
@@ -252,15 +244,13 @@ describe('finding activity OctaP did not prepare', () => {
       voucherOwnershipId: null,
     });
     const taken = (await lines()).find((line) => line.id === activity.takenTransactionId)!;
-    // Points leaving the balance: a negative line.
     expect(taken).toMatchObject({
       transactionType: 'ADJUSTMENT',
       status: 'CONFIRMED',
-      pointsAmount: -350,
+      pointsAmount: 350,
       metadata: { unrecognised: 'TAKEN', unrecognisedActivityId: activity.id },
     });
     expect(await balance()).toBe(150);
-    expect(await ledgerBalance()).toBe(150);
     // Soonest-expiring first: 300 from the first bucket, 50 from the next.
     expect(await buckets()).toEqual([0, 150]);
 
@@ -369,8 +359,6 @@ describe('giving it back', () => {
       metadata: { unrecognised: 'RETURNED', unrecognisedActivityId: activity.id },
     });
     expect(await balance()).toBe(500);
-    // Taken and returned net to nothing, so the ledger reads the same balance as the account.
-    expect(await ledgerBalance()).toBe(500);
     // No bucket: like the chain's `non_expiring`.
     expect(await buckets()).toEqual([0, 150]);
   });

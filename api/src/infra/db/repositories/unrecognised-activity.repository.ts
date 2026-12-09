@@ -64,7 +64,7 @@ export class UnrecognisedActivityRepository {
   /**
    * Records it on the indexer's page transaction, once per on-chain event: a replayed page finds
    * the row and changes nothing. A spend or claim also takes the points off the recorded balance
-   * as the chain did (nearest expiry first), as a confirmed negative ADJUSTMENT line. The business is told
+   * as the chain did (nearest expiry first), as a confirmed ADJUSTMENT line. The business is told
    * (`activity.unrecognised`, audited). Returns null when the event was already recorded.
    */
   async record(tx: DrizzleDb, sighting: UnrecognisedSighting): Promise<UnrecognisedActivity | null> {
@@ -106,8 +106,7 @@ export class UnrecognisedActivityRepository {
                 organizationId: activity.organizationId,
                 organizationEndUserId: activity.organizationEndUserId,
                 transactionType: 'ADJUSTMENT',
-                // An adjustment carries its sign: these points left the balance.
-                pointsAmount: -activity.pointsAmount,
+                pointsAmount: activity.pointsAmount,
                 idempotencyKey: `unrecognised:${activity.id}:taken`,
                 status: 'CONFIRMED',
                 metadata: { unrecognised: 'TAKEN', unrecognisedActivityId: activity.id, digest: activity.digest },

@@ -16,17 +16,15 @@ export type InternalEventType =
 
 /**
  * `signer.refused_repeatedly` (T-L2): one of this business's websites asked OctaP's signing frame
- * to sign something other than the transaction Core had waiting for the customer, for `customers`
- * different customers today. Sent when the fifth customer is refused, once a day per business, for
- * System Admins only; nothing was signed. A refusal counts only when it came from the business's
- * own website while Core had a transaction waiting for that customer there, and each customer
- * counts once a day however often they retry.
+ * `refusals` times today to sign something other than the transaction Core had waiting for that
+ * customer. Sent on the fifth such refusal, once a day per business, for System Admins only;
+ * nothing was signed. Refusals nobody can tie to a waiting customer and the business's own website
+ * are not counted, so nobody can raise this against another business.
  */
 export interface SignerRefusedRepeatedlyEventData {
   /** The day, `YYYY-MM-DD` in UTC. */
   day: string;
-  /** Different customers refused that day, so far. */
-  customers: number;
+  refusals: number;
 }
 
 /**
