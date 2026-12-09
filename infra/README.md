@@ -319,6 +319,43 @@ Then add `OTP_CODE_KEY` to `api_feature_secrets` and apply: Terraform then also 
 up. Changing the key only makes the codes already sent stop working. Core refuses mock delivery on
 mainnet.
 
+## The eKYC service (ekyc/)
+
+`ekyc.tf`: the CCCD and face checks (`ekyc/README.md`), an ECS service with no load balancer.
+Core's tasks reach it at `terraform output ekyc_url` (`http://ekyc.octap-staging.internal:8080`,
+a Cloud Map private name); its security group accepts that port from them only. 1 vCPU, 2 GB.
+Its own image, in the `octap-ekyc` repository, released on its own with `infra/deploy-ekyc.sh`
+(Core's pipeline only builds and tests it). Off until `ekyc_enabled = true`. The first time:
+
+1. **Apply** with it still off: creates the repository, the secret, the security group and the
+   private namespace.
+2. **The key**, a random value Core will send as its bearer:
+
+   ```sh
+   aws secretsmanager put-secret-value --secret-id octap-staging/EKYC_SERVICE_KEY --secret-string "$(openssl rand -base64 32)"
+   ```
+
+3. **An image**, tagged with its commit (the push needs the same Docker login as Core's, see
+   "Database, Redis and secrets"):
+
+   ```sh
+   REPO=$(terraform output -raw ekyc_repository_url); TAG=$(git rev-parse --short HEAD)
+   docker build --platform linux/amd64 --provenance=false -t "$REPO:$TAG" ../../ekyc && docker push "$REPO:$TAG"
+   ```
+
+4. **Turn it on** with `ekyc_enabled = true` in `terraform.tfvars` and apply. The service starts
+   on the seeded tag (`unset` unless you set `ekyc_image_tag` before step 1), which can't pull:
+5. **Deploy the image**: `IMAGE_TAG=<TAG> AWS_REGION=ap-southeast-2 infra/deploy-ekyc.sh`. It
+   writes the tag to `/octap-staging/ekyc-image-tag`, which Terraform reads from then on (it never
+   overwrites it, so `ekyc_image_tag` after step 1 changes nothing).
+
+Later releases: push a new image, then `IMAGE_TAG=<tag> AWS_REGION=ap-southeast-2 infra/deploy-ekyc.sh`.
+The power switch stops and starts it with the rest of staging.
+
+Check it: `aws ecs describe-services --cluster octap-staging --services ekyc --query 'services[0].[runningCount,desiredCount]'`
+and `MSYS_NO_PATHCONV=1 aws logs tail /octap/staging/ekyc --since 15m`. It has no public address, so
+test it from a task in the VPC, or locally with Docker (`ekyc/README.md`). Core doesn't call it yet.
+
 ## Deploys (OCT-322)
 
 A push to `main` deploys that commit, once every check in `.github/workflows/check.yml` passes (its

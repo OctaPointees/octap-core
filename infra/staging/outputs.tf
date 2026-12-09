@@ -85,3 +85,12 @@ output "exports_bucket" {
   description = "The private bucket background CSV exports are written to (OCT-402)."
   value       = aws_s3_bucket.exports.bucket
 }
+
+output "ekyc_url" {
+  description = "Where Core's tasks reach the eKYC service, inside the VPC."
+  value       = local.ekyc_url
+}
+
+output "ekyc_repository_url" {
+  value = aws_ecr_repository.ekyc.repository_url
+}

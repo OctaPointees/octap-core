@@ -209,3 +209,18 @@ variable "discord_allowed_role_id" {
     error_message = "A Discord role id (17 to 20 digits), or empty."
   }
 }
+
+variable "ekyc_enabled" {
+  description = <<-EOT
+    Runs the eKYC service (ekyc.tf). Turn it on only once an image is in the octap-ekyc repository,
+    `ekyc_image_tag` names it, and EKYC_SERVICE_KEY has a value (infra/README.md).
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "ekyc_image_tag" {
+  description = "The first octap-ekyc image the service runs: only seeds /<name>/ekyc-image-tag. After that infra/deploy-ekyc.sh sets it."
+  type        = string
+  default     = "unset"
+}

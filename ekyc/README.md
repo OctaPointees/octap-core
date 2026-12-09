@@ -1,0 +1,134 @@
+# OctaP eKYC service
+
+Checks that the person setting up an organization is who their CCCD says, for the onboarding flow's
+verification step: it reads the card, checks that a live person is in front of the camera, and
+compares them with the card's portrait. Python (FastAPI), CPU only, runs on staging's ECS cluster
+(`infra/staging/ekyc.tf`).
+
+**Only Core calls it.** It has no public address: apps send their photos to Core, Core sends them
+here inside the VPC, and Core alone decides what the result means for the organization and stores
+it. This service keeps nothing: images are processed in memory and dropped with the response, and
+its logs carry no image, ID number or name.
+
+Core does not call it yet. That's the next step: onboarding/eKYC routes, a verification status on
+organizations, and the manual review queue (see "What Core must do").
+
+## How a verification works
+
+1. **Challenge.** Core asks for one (`POST /v1/liveness/challenges`) and shows the person its
+   actions: always `neutral` (look at the camera) first, then 3 of `turn_left`, `turn_right`,
+   `eyes_closed`, `smile` in a random order. The app takes one photo per action.
+2. **Card.** The app photographs the front and the back of the CCCD.
+3. **Verify.** Core sends the challenge's token, the photos in the challenge's order, both sides of the
+   card and what the person typed (`expectedNationalId`, `expectedFullName`) to
+   `POST /v1/verifications`. The service:
+   - reads the card: the **QR code** (`ID|old CMND|name|birth date|sex|address|issue date`), then the
+     back's **MRZ** (only fields whose ICAO check digit passes), then **Vietnamese OCR** of the front if
+     neither could be read. When the QR code and the MRZ disagree, it says so;
+   - checks each photo: exactly one face, sharp and lit enough, the requested action done (turns are the
+     person's own left and right; send `mirrored=true` if the app flipped the photos like a mirror),
+     and the same person as in the neutral photo;
+   - runs **passive anti-spoofing** (two MiniFASNet models on the full photo) on the photos facing
+     the camera: a printed photo, a screen or a mask scores low;
+   - compares the neutral photo with the **card's portrait** (SFace cosine similarity).
+4. **Result.** `status` is `passed`, `review` or `failed`, with `reasons`:
+
+| Reason | Status | Meaning |
+| --- | --- | --- |
+| `challenge_invalid`, `challenge_expired` | failed | Token forged, changed, or older than 5 minutes |
+| `frames_mismatch` | failed | Not one photo per action |
+| `no_face`, `multiple_faces` | failed | A photo with no face, or more than one |
+| `action_not_performed` | failed | A photo doesn't show its action (also: the same photo sent for every action) |
+| `different_person_in_frames` | failed | Someone else in one of the photos |
+| `spoof_suspected` | failed | Passive anti-spoofing below `EKYC_LIVE_THRESHOLD` |
+| `face_mismatch` | failed | Selfie and portrait below `EKYC_FACE_REVIEW_THRESHOLD` |
+| `national_id_mismatch` | failed | The card's ID isn't `expectedNationalId` |
+| `face_match_uncertain` | review | Between the review and the match thresholds |
+| `portrait_not_found` | review | No face found on the card's front |
+| `id_unreadable`, `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired` | review | The card couldn't be read reliably, or has expired |
+| `name_mismatch`, `name_unreadable` | review | The card's name isn't `expectedFullName` (compared without diacritics) |
+
+`review` is for the manual review in the onboarding flow: a System Admin looks at the documents.
+
+## API
+
+Every route but `/health` needs `Authorization: Bearer <EKYC_SERVICE_KEY>` (401 otherwise). Errors
+are `{ "error": code, "message": text }`. Images: JPEG, PNG or WebP, up to 8 MB, at least 160 px a
+side; larger ones are scaled down to 1600 px.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `GET /health` | | `{ "status": "ok" }` once the models are loaded |
+| `POST /v1/liveness/challenges` | | `{ challengeId, actions, expiresAt, token }` |
+| `POST /v1/selfie/check` | multipart `image`, `mirrored?` | `{ ok, faceFound, issues, liveScore, pose }`: feedback before the real capture |
+| `POST /v1/id-cards/read` | multipart `front`, `back` | `{ idCard, portraitFound }` |
+| `POST /v1/verifications` | multipart `token`, `frames` (repeated, in order), `front`, `back`, `mirrored?`, `expectedNationalId?`, `expectedFullName?` | `{ status, reasons, challengeId, liveness, faceMatch, idCard }` |
+
+`idCard` is `{ nationalId, fullName, dateOfBirth, sex, expiryDate, issueDate, address, sources,
+conflicts }` (dates ISO 8601, `sex` `M`/`F`, `sources` among `qr`, `mrz`, `ocr`).
+
+A challenge token can be sent again until it expires. **Core must make it single use**: record each
+`challengeId` it accepted and refuse one it has seen.
+
+## What Core must do
+
+- Keep `EKYC_SERVICE_KEY` (the same secret) and call `local.ekyc_url` (`terraform output ekyc_url`).
+- Own the flow: issue the challenge, collect the photos, call `/v1/verifications`, refuse a reused
+  `challengeId`, and store the outcome and reasons on the organization. Store the photos only if the
+  manual review needs them, encrypted, with a retention limit: they are biometric data.
+- Compare the card with the organization: a company passes only if the person is its legal
+  representative (`expectedFullName` = the representative, `expectedNationalId` = their CCCD); a
+  household business passes once its owner passes eKYC. Send `review` and `failed` to manual review.
+- One CCCD per account: compare `idCard.nationalId` with the CCCDs already used (an HMAC of it, since
+  stored CCCDs are encrypted with a random IV).
+
+## Running it
+
+```sh
+docker build --target test ekyc                 # builds and runs the tests (the build fails if one does)
+docker build -t octap-ekyc ekyc
+docker run --rm -p 8080:8080 -e EKYC_SERVICE_KEY=dev-key octap-ekyc
+curl localhost:8080/health
+```
+
+The image downloads its models while building (`models.lock`: URLs pinned to commits, sha256
+checked) and exports MiniFASNet to ONNX in a build stage, so it carries no PyTorch.
+`requirements.txt` pins every package; to change one, edit `requirements.in` and freeze again in
+`python:3.12-slim-bookworm`.
+
+Deploying to staging: `infra/README.md`, "The eKYC service".
+
+## Settings
+
+| Variable | Default | |
+| --- | --- | --- |
+| `EKYC_SERVICE_KEY` | (required) | The bearer Core sends; also signs challenges. Without it every route but `/health` answers 503 |
+| `EKYC_FACE_MATCH_THRESHOLD` | 0.363 | SFace similarity for a match (OpenCV's published threshold) |
+| `EKYC_FACE_REVIEW_THRESHOLD` | 0.30 | Below it: `face_mismatch`; between it and the match: `face_match_uncertain` |
+| `EKYC_SAME_PERSON_THRESHOLD` | 0.30 | Every liveness photo against the neutral one |
+| `EKYC_LIVE_THRESHOLD` | 0.60 | Passive anti-spoofing: lowest "real" probability accepted |
+| `EKYC_TURN_THRESHOLD` | 0.25 | Nose offset from the eyes' middle, as a share of the eye distance, for a turn |
+| `EKYC_NEUTRAL_THRESHOLD` | 0.12 | Largest offset still facing the camera |
+| `EKYC_EYES_CLOSED_THRESHOLD`, `EKYC_SMILE_THRESHOLD` | 0.50 | MediaPipe blendshape scores |
+| `EKYC_CHALLENGE_TTL_SECONDS` | 300 | How long a challenge is valid |
+| `EKYC_CHALLENGE_ACTIONS` | 3 | Actions after `neutral` (1 to 4) |
+| `EKYC_MAX_IMAGE_BYTES`, `EKYC_MAX_IMAGE_SIDE` | 8 MB, 1600 | Upload limit, downscaling |
+
+## Known limits
+
+- **Thresholds are defaults, not tuned.** They need a set of real captures (phones, light, real and
+  spoofed attempts) before production.
+- **Liveness uses still photos**, one per action, not video. A prepared set of photos of the person
+  doing each action would pass the action check; the passive anti-spoofing and the random order are
+  what stand against it. A video stream with timing checks would be stronger.
+- **Plain OCR is weak.** Cards read by OCR alone go to review. Cards without QR or MRZ (the old
+  12-digit cards without a chip) usually end up there.
+- **No document authenticity check**: it doesn't detect a forged card or check the chip (NFC).
+- One request at a time per task (the models aren't thread safe); ECS adds tasks for more.
+
+## Reference
+
+`FivesFromF/help_me_ai_face_poc` was read as a reference only; no code is copied from it. This
+service differs where that proof of concept had gaps: 1:1 matching against the card instead of 1:N
+search, active liveness, anti-spoofing on the full photo, card reading, and an internal API.
+Model licences: `THIRD_PARTY_NOTICES.md`.

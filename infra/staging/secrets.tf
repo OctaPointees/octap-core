@@ -6,6 +6,7 @@ locals {
   secret_names = toset([
     "CUSTOMER_TOKEN_SIGNING_KEY",
     "DATABASE_URL",
+    "EKYC_SERVICE_KEY",
     "ENOKI_API_KEY",
     "MCP_OAUTH_SIGNING_KEY",
     "OPENAI_API_KEY",

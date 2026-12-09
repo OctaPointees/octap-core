@@ -1,4 +1,4 @@
-# Start, stop and status for staging (OCT-355): a Lambda (power/index.mjs) that scales the four
+# Start, stop and status for staging (OCT-355): a Lambda (power/index.mjs) that scales the
 # services to 0 and stops RDS, and brings them back. Stopped, staging bills only Redis, the load
 # balancer, the tunnel host if on, and storage. Its role reaches only these services, this database
 # and two parameters, so neither the Discord slash command (OCT-356) nor a teammate needs AWS credentials
@@ -7,7 +7,11 @@
 locals {
   # Each service's normal task count. The services start with it (desired_count) and the Lambda
   # restores it; Terraform ignores later changes, so an apply doesn't undo a stop.
-  service_counts = { api = 1, mcp = 1, worker = 1, "org-worker" = 1 }
+  service_counts = merge(
+    { api = 1, mcp = 1, worker = 1, "org-worker" = 1 },
+    # The eKYC service (ekyc.tf), once it exists.
+    var.ekyc_enabled ? { ekyc = 1 } : {},
+  )
   power_function = "${var.name}-power"
 }
 
@@ -56,6 +60,7 @@ data "aws_iam_policy_document" "power" {
     resources = concat(
       [aws_ecs_service.api.id, aws_ecs_service.mcp.id],
       [for service in aws_ecs_service.worker : service.id],
+      aws_ecs_service.ekyc[*].id,
     )
   }
 
