@@ -20,6 +20,7 @@ import { stub } from '../../../helpers/stub.js';
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const TX = '11111111-2222-4333-8444-555555555555';
 const SERIAL = 'SANG20-0123456789ABCDEF';
+const DIGEST = '7xQmVNcPd3HsWdzEcQ6u1x2wMbF1gFJvRzZ7mU3cXsyA';
 const CLAIMED = new Date('2026-12-01T00:00:00Z');
 const issuer = { organizationId: 'org-1', name: 'Sáng Coffee', logoUrl: null };
 
@@ -61,6 +62,7 @@ function setup(
     ledger?: unknown;
     txRow?: Partial<TransactionReceiptRow> | null;
     tx?: Partial<LoyaltyTransactionDto>;
+    digest?: Awaited<ReturnType<PublicReceiptsRepository['subjectOfDigest']>>;
   } = {},
 ) {
   const redis = fakeRedis();
@@ -70,13 +72,14 @@ function setup(
       ? null
       : { issuer, organizationEndUserId: 'member-1', creditAccountId: null, reversedType: null, ...options.txRow },
   );
+  const subjectOfDigest = vi.fn(async () => options.digest ?? null);
   const service = new PublicReceiptsService(
     redis,
-    stub<PublicReceiptsRepository>({ voucherBySerial, transactionById }),
+    stub<PublicReceiptsRepository>({ voucherBySerial, transactionById, subjectOfDigest }),
     stub<LedgerRecordsRepository>({ voucherOwnership: vi.fn(async () => options.ledger ?? null) }),
     stub<CreditsService>({ getOrganizationTransaction: vi.fn(async () => transaction(options.tx ?? {})) }),
   );
-  return { service, redis, voucherBySerial, transactionById };
+  return { service, redis, voucherBySerial, transactionById, subjectOfDigest };
 }
 
 describe('PublicReceiptsService', () => {
@@ -269,6 +272,47 @@ describe('PublicReceiptsService', () => {
       const { service } = setup();
       const receipt = await service.transaction('ip', signReceiptToken(TX));
       expect(receipt.chain.network).toBe('mainnet');
+    });
+  });
+
+  describe('receipts by Sui digest', () => {
+    it('opens the voucher a digest issued, used or paid for', async () => {
+      const { service, subjectOfDigest, voucherBySerial } = setup({ digest: { kind: 'voucher', serialCode: SERIAL } });
+      const receipt = await service.chain('ip', ` ${DIGEST} `);
+      expect(subjectOfDigest).toHaveBeenCalledWith(DIGEST);
+      expect(voucherBySerial).toHaveBeenCalledWith(SERIAL);
+      expect(receipt).toMatchObject({ kind: 'VOUCHER', voucher: { title: 'Free drink' } });
+    });
+
+    it('opens the points change a digest records, with no signed link', async () => {
+      const { service, transactionById } = setup({
+        digest: { kind: 'transaction', transactionId: TX },
+        tx: { transactionType: 'EARN', pointsAmount: 40 },
+      });
+      const receipt = await service.chain('ip', DIGEST);
+      expect(transactionById).toHaveBeenCalledWith(TX);
+      expect(receipt).toMatchObject({ kind: 'TRANSACTION', step: { kind: 'POINTS_EARNED', points: 40 } });
+    });
+
+    it('refuses what is not a digest without reading the database, and counts it as a miss', async () => {
+      const { service, redis, subjectOfDigest } = setup();
+      for (const value of ['', 'not a digest', '0OIl'.repeat(11), `${DIGEST}/../x`])
+        await expect(service.chain('ip', value)).rejects.toBeInstanceOf(NotFoundException);
+      expect(subjectOfDigest).not.toHaveBeenCalled();
+      expect(redis.store.get('receipt-misses:ip')).toBe('4');
+    });
+
+    it('answers a digest OctaP never sent like a malformed one, and one whose record is gone too', async () => {
+      await expect(setup().service.chain('ip', DIGEST)).rejects.toThrow('No receipt matches this link');
+      const gone = setup({ digest: { kind: 'voucher', serialCode: SERIAL }, voucher: null });
+      await expect(gone.service.chain('ip', DIGEST)).rejects.toBeInstanceOf(NotFoundException);
+      expect(gone.redis.store.get('receipt-misses:ip')).toBe('1');
+    });
+
+    it('locks a client out after too many misses', async () => {
+      const { service, redis } = setup({ digest: { kind: 'voucher', serialCode: SERIAL } });
+      redis.store.set('receipt-misses:ip', String(RECEIPT_MISSES_ALLOWED));
+      await expect(service.chain('ip', DIGEST)).rejects.toMatchObject({ status: HttpStatus.TOO_MANY_REQUESTS });
     });
   });
 });

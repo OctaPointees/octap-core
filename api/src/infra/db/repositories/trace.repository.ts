@@ -438,7 +438,8 @@ export class TraceRepository {
 }
 
 /** The voucher copies a command acts on: one, or several for a use of several vouchers. */
-function copiesOfCommand(payload: unknown): string[] {
+/** The voucher copies a command acts on: a grant's or a use's (`voucherOwnershipId(s)` in its payload). */
+export function copiesOfCommand(payload: unknown): string[] {
   const fields = (payload ?? {}) as Record<string, unknown>;
   const one = typeof fields.voucherOwnershipId === 'string' ? [fields.voucherOwnershipId] : [];
   const many = Array.isArray(fields.voucherOwnershipIds)

@@ -34,6 +34,9 @@ import { transactionIdOfReceiptToken } from './receipt-links.js';
 /** A voucher's serial: its code, a hyphen, 16 random hex digits (`RewardsRepository`). */
 const SERIAL = /^[A-Z0-9_-]{1,100}-[0-9A-F]{16}$/;
 
+/** A Sui transaction digest: 32 bytes in base58. */
+const DIGEST = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
 /** Lookups that found nothing, per client, before it is refused for a while. */
 export const RECEIPT_MISSES_ALLOWED = 20;
 export const RECEIPT_MISS_WINDOW_SECONDS = 600;
@@ -41,7 +44,8 @@ export const RECEIPT_MISS_WINDOW_SECONDS = 600;
 const NOT_FOUND = 'No receipt matches this link';
 
 /**
- * Public receipts (no sign-in): one voucher by its serial, or one points change by a signed link.
+ * Public receipts (no sign-in): one voucher by its serial, one points change by a signed link, or
+ * either by the Sui digest that records it (`/verify/<digest>` on the member portal).
  * Only what the receipt page shows leaves here. The chain details it carries are public on Sui
  * already, and the page checks them there itself.
  *
@@ -67,8 +71,37 @@ export class PublicReceiptsService {
   async voucher(client: string, serialCode: string): Promise<VoucherReceipt> {
     await this.refuseLockedOut(client);
     const serial = serialCode.trim().toUpperCase();
-    const row = SERIAL.test(serial) ? await this.receipts.voucherBySerial(serial) : null;
-    if (!row) return this.miss(client);
+    const receipt = SERIAL.test(serial) ? await this.voucherReceipt(serial) : null;
+    return receipt ?? this.miss(client);
+  }
+
+  async transaction(client: string, token: string): Promise<TransactionReceipt> {
+    await this.refuseLockedOut(client);
+    const transactionId = transactionIdOfReceiptToken(token);
+    const receipt = transactionId ? await this.transactionReceipt(transactionId) : null;
+    return receipt ?? this.miss(client);
+  }
+
+  /**
+   * The receipt of whatever a Sui digest records: the voucher it issued, used or paid for, or the
+   * points change. A digest is public on the chain, so this opens a receipt to anyone who reads one
+   * there; misses count like a serial's.
+   */
+  async chain(client: string, digest: string): Promise<VoucherReceipt | TransactionReceipt> {
+    await this.refuseLockedOut(client);
+    const value = digest.trim();
+    const subject = DIGEST.test(value) ? await this.receipts.subjectOfDigest(value) : null;
+    const receipt = !subject
+      ? null
+      : subject.kind === 'voucher'
+        ? await this.voucherReceipt(subject.serialCode)
+        : await this.transactionReceipt(subject.transactionId);
+    return receipt ?? this.miss(client);
+  }
+
+  private async voucherReceipt(serial: string): Promise<VoucherReceipt | null> {
+    const row = await this.receipts.voucherBySerial(serial);
+    if (!row) return null;
     const ledger = await this.ledgerRecords.voucherOwnership(
       row.issuer.organizationId,
       row.organizationEndUserId,
@@ -91,11 +124,9 @@ export class PublicReceiptsService {
     };
   }
 
-  async transaction(client: string, token: string): Promise<TransactionReceipt> {
-    await this.refuseLockedOut(client);
-    const transactionId = transactionIdOfReceiptToken(token);
-    const row = transactionId ? await this.receipts.transactionById(transactionId) : null;
-    if (!transactionId || !row) return this.miss(client);
+  private async transactionReceipt(transactionId: string): Promise<TransactionReceipt | null> {
+    const row = await this.receipts.transactionById(transactionId);
+    if (!row) return null;
     const transaction = await this.credits.getOrganizationTransaction(row.issuer.organizationId, transactionId);
     return {
       kind: 'TRANSACTION',

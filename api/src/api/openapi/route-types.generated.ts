@@ -405,6 +405,7 @@ export type PlatformTestMessagesController_verifyTestCode_Response = Awaited<Ret
 export type PlatformTestMessagesController_verifyTestCode_Body = Parameters<PlatformTestMessagesController['verifyTestCode']>[0];
 export type PublicReceiptsController_voucher_Response = Awaited<ReturnType<PublicReceiptsController['voucher']>>;
 export type PublicReceiptsController_transaction_Response = Awaited<ReturnType<PublicReceiptsController['transaction']>>;
+export type PublicReceiptsController_chain_Response = Awaited<ReturnType<PublicReceiptsController['chain']>>;
 export type RewardsController_getRefundPolicy_Response = Awaited<ReturnType<RewardsController['getRefundPolicy']>>;
 export type RewardsController_getRefundPolicyHistory_Response = Awaited<ReturnType<RewardsController['getRefundPolicyHistory']>>;
 export type RewardsController_getRefundPolicyHistory_Query = { "limit"?: Parameters<RewardsController['getRefundPolicyHistory']>[1]; "beforeVersion"?: Parameters<RewardsController['getRefundPolicyHistory']>[2] };

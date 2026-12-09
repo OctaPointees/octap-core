@@ -297,4 +297,75 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
     await clearMisses();
     await ctx.http().get(`/v1/public/receipts/vouchers/${SERIAL}`).expect(200);
   });
+  it('opens the same receipts by the Sui digest that records them, for /verify on the member portal', async () => {
+    const CLAIM = '4kq5QhsuXc7Z5bFeZsiTu6yMJNbGE9j6fQyXpEqV3wDn';
+    const USE = '9Lmx2nUeZzT3DvRpMrp8yw1H6tKc5fHQbVnoGy4sAkBX';
+    const EARN = 'HdP3vXyT7wqM2RzGKc9sbN5eLmF8aJ6tQ1uYpXo4iVjZ';
+    const coffee = await voucher();
+    const claim = await insertLoyaltyTransaction(ctx.db, {
+      organizationId: orgId,
+      organizationEndUserId: alice,
+      transactionType: 'REDEEM',
+      pointsAmount: 50,
+      idempotencyKey: `claim-${randomUUID()}`,
+      status: 'CONFIRMED',
+      blockchainTransactionId: (await chainTx(CLAIM)).id,
+    });
+    const [owned] = await ctx.db
+      .insert(schema.voucherOwnerships)
+      .values({
+        voucherId: coffee.id,
+        organizationEndUserId: alice,
+        loyaltyTransactionId: claim.id,
+        serialCode: SERIAL,
+        status: 'AVAILABLE',
+        claimedAt: AT,
+      })
+      .returning();
+    // A use the chain has not confirmed yet: its digest still opens the voucher, still settling.
+    await command({
+      commandType: 'VOUCHER_USE_RESERVE',
+      status: 'SUBMITTED',
+      suiTxDigest: USE,
+      payload: { voucherOwnershipId: owned.id },
+    });
+    await ctx.db
+      .update(schema.voucherOwnerships)
+      .set({ pendingOperationId: randomUUID() })
+      .where(eq(schema.voucherOwnerships.id, owned.id));
+    const earn = await insertLoyaltyTransaction(ctx.db, {
+      organizationId: orgId,
+      organizationEndUserId: alice,
+      transactionType: 'EARN',
+      pointsAmount: 400,
+      receiptReference: 'ORDER-A-1029',
+      idempotencyKey: `earn-${randomUUID()}`,
+      status: 'CONFIRMED',
+      blockchainTransactionId: (await chainTx(EARN)).id,
+      createdAt: AT,
+    });
+
+    const byClaim = (await ctx.http().get(`/v1/public/receipts/chain/${CLAIM}`).expect(200)).body;
+    const bySerial = (await ctx.http().get(`/v1/public/receipts/vouchers/${SERIAL}`).expect(200)).body;
+    expect(byClaim).toEqual(bySerial);
+    expect(JSON.stringify(byClaim)).not.toContain(SERIAL);
+
+    const byUse = (await ctx.http().get(`/v1/public/receipts/chain/${USE}`).expect(200)).body;
+    expect(byUse.voucher.status).toBe('IN_USE');
+
+    const byEarn = await ctx.http().get(`/v1/public/receipts/chain/${EARN}`).expect(200);
+    expect(byEarn.headers['cache-control']).toBe('no-store');
+    const bySignedLink = (
+      await ctx
+        .http()
+        .get(`/v1/public/receipts/transactions/${signReceiptToken(earn.id)}`)
+        .expect(200)
+    ).body;
+    expect(byEarn.body).toEqual(bySignedLink);
+    for (const secret of ['ORDER-A-1029', alice, orgId, earn.id])
+      expect(JSON.stringify(byEarn.body)).not.toContain(secret);
+
+    await ctx.http().get('/v1/public/receipts/chain/5XgVcN8aUhJ2mKfQwTzRb7sYeP3dL9nC6vA1oHxGiMtE').expect(404);
+    await ctx.http().get('/v1/public/receipts/chain/not-a-digest').expect(404);
+  });
 });

@@ -1,11 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { LoyaltyTxType } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
+import { blockchainTransactions, creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
+import { operations } from '../schema/operations.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
+import { reversalMirrorKey } from './credits.repository.js';
+import { copiesOfCommand } from './trace.repository.js';
 
 export interface ReceiptIssuerRow {
   organizationId: string;
@@ -41,6 +44,9 @@ export interface TransactionReceiptRow {
   /** On a reversal: what it reversed. */
   reversedType: LoyaltyTxType | null;
 }
+
+/** What a Sui digest is the record of: a voucher copy (by its serial) or a points change. */
+export type DigestSubjectRow = { kind: 'voucher'; serialCode: string } | { kind: 'transaction'; transactionId: string };
 
 /**
  * Public receipts: finds the business behind a serial or a transaction id before anything is read
@@ -129,5 +135,49 @@ export class PublicReceiptsRepository {
       creditAccountId: row.creditAccountId ?? null,
       reversedType: row.reversedType ?? null,
     };
+  }
+  /**
+   * The receipt a Sui digest belongs to. A confirmed points change is found by its own record; one
+   * that paid for a voucher is that voucher's claim, so it opens the voucher. Otherwise the digest
+   * of a command OctaP sent for a business (a voucher grant or use, a reversal's mirror), which may
+   * not be confirmed yet: its receipt then says the record is still on its way.
+   */
+  async subjectOfDigest(digest: string): Promise<DigestSubjectRow | null> {
+    const [confirmed] = await this.db
+      .select({ transactionId: loyaltyTransactions.id, serialCode: voucherOwnerships.serialCode })
+      .from(loyaltyTransactions)
+      .innerJoin(blockchainTransactions, eq(blockchainTransactions.id, loyaltyTransactions.blockchainTransactionId))
+      .leftJoin(voucherOwnerships, eq(voucherOwnerships.loyaltyTransactionId, loyaltyTransactions.id))
+      .where(eq(blockchainTransactions.digest, digest))
+      .orderBy(asc(loyaltyTransactions.createdAt), asc(loyaltyTransactions.id))
+      .limit(1);
+    if (confirmed)
+      return confirmed.serialCode
+        ? { kind: 'voucher', serialCode: confirmed.serialCode }
+        : { kind: 'transaction', transactionId: confirmed.transactionId };
+
+    const [command] = await this.db
+      .select({ idempotencyKey: operations.idempotencyKey, payload: operations.payload })
+      .from(operations)
+      .where(eq(operations.suiTxDigest, digest))
+      .orderBy(asc(operations.createdAt))
+      .limit(1);
+    if (!command) return null;
+    const [copyId] = copiesOfCommand(command.payload);
+    if (copyId) {
+      const [copy] = await this.db
+        .select({ serialCode: voucherOwnerships.serialCode })
+        .from(voucherOwnerships)
+        .where(eq(voucherOwnerships.id, copyId))
+        .limit(1);
+      if (copy) return { kind: 'voucher', serialCode: copy.serialCode };
+    }
+    const payload = (command.payload ?? {}) as Record<string, unknown>;
+    const mirrorPrefix = reversalMirrorKey('');
+    const transactionId =
+      (typeof payload.loyaltyTransactionId === 'string' && payload.loyaltyTransactionId) ||
+      (typeof payload.reversalTransactionId === 'string' && payload.reversalTransactionId) ||
+      (command.idempotencyKey.startsWith(mirrorPrefix) ? command.idempotencyKey.slice(mirrorPrefix.length) : null);
+    return transactionId ? { kind: 'transaction', transactionId } : null;
   }
 }

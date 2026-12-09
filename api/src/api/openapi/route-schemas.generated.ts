@@ -12482,6 +12482,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "PublicReceiptsController_chain_Response": {
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/VoucherReceipt"
+      },
+      {
+        "$ref": "#/components/schemas/TransactionReceipt"
+      }
+    ]
+  },
   "PublicReceiptsController_transaction_Response": {
     "type": "object",
     "properties": {
@@ -18207,6 +18217,115 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "ledger",
       "points",
       "signedBy"
+    ]
+  },
+  "TransactionReceipt": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "const": "TRANSACTION"
+      },
+      "issuer": {
+        "$ref": "#/components/schemas/ReceiptIssuer"
+      },
+      "chain": {
+        "$ref": "#/components/schemas/ReceiptChain"
+      },
+      "transactionType": {
+        "$ref": "#/components/schemas/LoyaltyTxType"
+      },
+      "step": {
+        "$ref": "#/components/schemas/ReceiptStep"
+      }
+    },
+    "required": [
+      "chain",
+      "issuer",
+      "kind",
+      "step",
+      "transactionType"
+    ]
+  },
+  "VoucherReceipt": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "const": "VOUCHER"
+      },
+      "issuer": {
+        "$ref": "#/components/schemas/ReceiptIssuer"
+      },
+      "chain": {
+        "$ref": "#/components/schemas/ReceiptChain"
+      },
+      "voucher": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discountType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discountValue": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReceiptVoucherStatus"
+          },
+          "expiresAt": {
+            "description": "The customer's own deadline; null for none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "termsObjectId": {
+            "description": "The frozen `VoucherTerms` object; null until the terms were published.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "description",
+          "discountType",
+          "discountValue",
+          "expiresAt",
+          "status",
+          "termsObjectId",
+          "title"
+        ]
+      },
+      "steps": {
+        "description": "Oldest first: issued (claimed or granted), used, cancelled.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ReceiptStep"
+        }
+      }
+    },
+    "required": [
+      "chain",
+      "issuer",
+      "kind",
+      "steps",
+      "voucher"
     ]
   },
   "LatencyPercentiles": {
