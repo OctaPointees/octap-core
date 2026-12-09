@@ -265,6 +265,34 @@ describe('license orders (OCT-330, part 1)', () => {
       expect((await pending('?organizationId=00000000-0000-4000-8000-000000000000').expect(200)).body).toEqual([]);
     });
 
+    it("records a read of one organization's orders in its audit log, and nothing for the list across all", async () => {
+      const reads = (organizationId: string) =>
+        ctx.db
+          .select()
+          .from(schema.auditLog)
+          .where(
+            and(
+              eq(schema.auditLog.organizationId, organizationId),
+              eq(schema.auditLog.action, 'platform.license_orders.read'),
+            ),
+          );
+      await place({ planId: plans.STARTER.id, termMonths: 3 }).expect(201);
+      await pending().expect(200);
+      await pending('?organizationId=00000000-0000-4000-8000-000000000000').expect(200);
+      expect(await reads(orgId)).toEqual([]);
+
+      await pending(`?organizationId=${orgId}`).expect(200);
+      const [read, ...rest] = await reads(orgId);
+      expect(rest).toEqual([]);
+      expect(read).toMatchObject({
+        actorType: 'USER',
+        targetType: 'organization',
+        targetId: orgId,
+        changes: { view: 'license_orders' },
+      });
+      expect(await reads(otherOrgId)).toEqual([]);
+    });
+
     it('lists at most 200', async () => {
       const first = (await place({ planId: plans.STARTER.id, termMonths: 3 }).expect(201)).body;
       const [row] = await ctx.db.select().from(schema.licenseOrders).where(eq(schema.licenseOrders.id, first.id));

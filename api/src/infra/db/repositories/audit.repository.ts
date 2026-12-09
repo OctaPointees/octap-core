@@ -66,7 +66,7 @@ export async function recordChangeRequestAudit(
 
 /**
  * Records that the current caller, a System Admin, read one of the organization's own records (its
- * audit log, request log or license history), so the organization sees in its audit log that OctaP looked (OCT-352).
+ * audit log, request log, license history or license orders), so the organization sees in its audit log that OctaP looked (OCT-352).
  * `changes` says what was read (the view and filters), never the data itself.
  */
 export async function recordPlatformRead(
@@ -76,7 +76,8 @@ export async function recordPlatformRead(
     | 'platform.audit_log.read'
     | 'platform.request_log.read'
     | 'platform.notifications.read'
-    | 'platform.license_history.read',
+    | 'platform.license_history.read'
+    | 'platform.license_orders.read',
   changes: Record<string, unknown>,
 ): Promise<void> {
   await recordAudit(tx, { organizationId, action, targetType: 'organization', targetId: organizationId, changes });
