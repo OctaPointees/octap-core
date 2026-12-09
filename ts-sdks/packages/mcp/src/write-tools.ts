@@ -153,12 +153,93 @@ const DATE = z
   .datetime({ offset: true })
   .describe('ISO 8601 with a time zone, e.g. 2026-12-31T23:59:59+07:00');
 
-/** The fields a merchant sets on a voucher. `terms` is left out: it goes on-chain for good. */
+/**
+ * What a voucher gives, beyond `discountType`: the same `octap.benefit.v1` terms the console's voucher form
+ * writes (the kind, a minimum order, a cap, the item…), so a voucher made here reads and works like one made
+ * there, and a store applies its minimum order and cap. The terms go on-chain when the voucher is activated
+ * and never change afterwards; `offerFields` builds them from these fields only, never from free-form JSON.
+ */
+export const BENEFIT_KINDS = [
+  'PERCENT_OFF',
+  'AMOUNT_OFF',
+  'FREE_ITEM',
+  'BUY_X_GET_Y',
+  'FREE_SHIPPING',
+  'FIXED_PRICE',
+  'CUSTOM',
+] as const;
+export type BenefitKind = (typeof BENEFIT_KINDS)[number];
+/** Marks terms written in this shape (the console's `BENEFIT_SCHEMA`). */
+export const BENEFIT_SCHEMA = 'octap.benefit.v1';
+/** The kinds Core stores as `discountType`; the others live in the terms only. */
+const DISCOUNT_OF: Partial<Record<BenefitKind, 'PERCENTAGE' | 'FIXED_AMOUNT' | 'FREE_ITEM'>> = {
+  PERCENT_OFF: 'PERCENTAGE',
+  AMOUNT_OFF: 'FIXED_AMOUNT',
+  FREE_ITEM: 'FREE_ITEM',
+};
+const KIND_OF_DISCOUNT: Record<string, BenefitKind> = {
+  PERCENTAGE: 'PERCENT_OFF',
+  FIXED_AMOUNT: 'AMOUNT_OFF',
+  FREE_ITEM: 'FREE_ITEM',
+};
+/** The terms fields each kind uses besides `minOrderVnd` and `appliesTo`, which every kind may have. */
+const KIND_FIELDS: Record<BenefitKind, readonly string[]> = {
+  PERCENT_OFF: ['maxDiscountVnd'],
+  AMOUNT_OFF: [],
+  FREE_ITEM: ['item'],
+  BUY_X_GET_Y: ['item', 'buyQuantity', 'getQuantity'],
+  FREE_SHIPPING: ['maxDiscountVnd'],
+  FIXED_PRICE: ['item', 'priceVnd'],
+  CUSTOM: ['benefit'],
+};
+const VND = z.number().int().min(1).max(1_000_000_000_000);
+
+const OFFER_FIELDS = {
+  kind: z
+    .enum(BENEFIT_KINDS)
+    .optional()
+    .describe(
+      'What it gives, as in the console: PERCENT_OFF, AMOUNT_OFF or FREE_ITEM (the same as discountType), or ' +
+        'BUY_X_GET_Y, FREE_SHIPPING, FIXED_PRICE or CUSTOM (leave discountType out for these). Defaults from discountType',
+    ),
+  minOrderVnd: VND.optional().describe('The smallest order, in VND, it can be used on'),
+  maxDiscountVnd: VND.optional().describe('The most it takes off, in VND: PERCENT_OFF and FREE_SHIPPING only'),
+  appliesTo: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('What it applies to, e.g. "Drinks only". The store applies it at checkout'),
+  item: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('FREE_ITEM: the free item; BUY_X_GET_Y: the item bought and given; FIXED_PRICE: what the price is for'),
+  buyQuantity: z.number().int().min(1).max(1000).optional().describe('BUY_X_GET_Y: how many to buy (default 1)'),
+  getQuantity: z.number().int().min(1).max(1000).optional().describe('BUY_X_GET_Y: how many given free (default 1)'),
+  priceVnd: VND.optional().describe('FIXED_PRICE: the special price, in VND'),
+  benefit: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe('CUSTOM: what the member gets, in your words, e.g. "A private tasting for two"'),
+};
+const OFFER_KEYS = Object.keys(OFFER_FIELDS) as Array<keyof typeof OFFER_FIELDS>;
+
+/** The fields a merchant sets on a voucher. The terms are built from the offer fields (`offerFields`). */
 const VOUCHER_FIELDS = {
   title: z.string().trim().min(1).max(200).describe('What customers see, e.g. "10% off any drink"'),
   description: z.string().trim().max(2000).optional(),
   pointsCost: z.number().int().min(0).describe('Points a member spends to claim it; 0 for a free reward'),
-  discountType: z.enum(['PERCENTAGE', 'FIXED_AMOUNT', 'FREE_ITEM']),
+  discountType: z
+    .enum(['PERCENTAGE', 'FIXED_AMOUNT', 'FREE_ITEM'])
+    .optional()
+    .describe('Required unless kind is BUY_X_GET_Y, FREE_SHIPPING, FIXED_PRICE or CUSTOM'),
   discountValue: z
     .string()
     .trim()
@@ -191,6 +272,7 @@ const VOUCHER_FIELDS = {
     .nullable()
     .optional()
     .describe("Days each customer's voucher stays usable after they get it; null: until expiresAt"),
+  ...OFFER_FIELDS,
 };
 
 const CAMPAIGN_ID = z.string().uuid().describe('From list_campaigns');
@@ -365,12 +447,14 @@ export function registerWriteTools(
   prepare(
     'create_voucher',
     'Create a new voucher as a DRAFT: customers cannot see or claim it until it is activated (or, for a ' +
-      'Business Developer, submitted and approved by an Owner). It can join a campaign that is not over.',
+      'Business Developer, submitted and approved by an Owner). It can join a campaign that is not over. Any ' +
+      'kind the console offers: a discount (discountType), a free item, buy X get Y, free delivery, a special ' +
+      'price or a custom reward (kind), with a minimum order, a cap and what it applies to.',
     CREATE_INPUT,
     async (args, signal) => ({
       method: 'POST',
       path: core.organizationPath('/vouchers'),
-      body: definedOnly({ ...args, status: 'DRAFT' }),
+      body: definedOnly({ ...offerFields(args), status: 'DRAFT' }),
       summary: `Create a draft voucher ${describeFields(args)}.${await joinable(args.campaignId, signal)}`,
     }),
   );
@@ -378,12 +462,14 @@ export function registerWriteTools(
   prepare(
     'update_voucher',
     "Change a voucher's fields. A Business Developer can change drafts only. Once a voucher is live, its " +
-      'terms are fixed on-chain; only supply, per-member limit and dates may still change.',
+      'terms are fixed on-chain; only supply, per-member limit and dates may still change. The offer fields ' +
+      '(kind, minimum order, cap, item…) change the terms of a draft; a discount voucher cannot become a ' +
+      'kind without a discountType: create a new one.',
     UPDATE_INPUT,
     async (args, signal) =>
       voucherChange(args.voucherId, signal, (voucher) => ({
         method: 'PATCH',
-        body: definedOnly(args.changes),
+        body: definedOnly(offerFields(args.changes, voucher)),
         summary: `Change voucher ${voucherLabel(voucher)}: ${describeFields(args.changes)}.`,
       })),
   );
@@ -517,7 +603,14 @@ export function registerWriteTools(
       path: core.organizationPath('/voucher-batches'),
       body: definedOnly({
         name: args.name,
-        items: args.items.map((item) => definedOnly(item)),
+        items: args.items.map((item) => {
+          try {
+            return definedOnly(offerFields(item));
+          } catch (error) {
+            if (error instanceof WriteInputError) throw new WriteInputError(`${item.code}: ${error.message}`);
+            throw error;
+          }
+        }),
         campaignId: args.campaignId,
       }),
       summary:
@@ -1429,7 +1522,96 @@ const FIELD_LABELS: Record<string, string> = {
   startsAt: 'starts',
   expiresAt: 'claims close',
   validForDays: 'valid for days after issue',
+  kind: 'kind',
+  minOrderVnd: 'minimum order (VND)',
+  maxDiscountVnd: 'at most off (VND)',
+  appliesTo: 'applies to',
+  item: 'item',
+  buyQuantity: 'buy',
+  getQuantity: 'get free',
+  priceVnd: 'special price (VND)',
+  benefit: 'what the member gets',
 };
+
+/**
+ * The Core fields of a voucher create or change: `discountType` and `terms` from the offer fields, the
+ * way the console's form builds them. Terms are written only when an offer field is given (or the
+ * discount type of a voucher that has terms changes); a change merges into the voucher's own terms.
+ * Refuses, with a message the model can act on, what the console's form would refuse.
+ */
+export function offerFields<Fields extends Record<string, unknown>>(
+  fields: Fields,
+  existing?: Pick<VoucherDto, 'discountType' | 'terms'>,
+): Record<string, unknown> {
+  const rest: Record<string, unknown> = Object.fromEntries(
+    Object.entries(fields).filter(([key]) => !(OFFER_KEYS as string[]).includes(key)),
+  );
+  const offered = OFFER_KEYS.filter((key) => fields[key] !== undefined);
+  const ownTerms =
+    existing?.terms && (existing.terms as { schema?: unknown }).schema === BENEFIT_SCHEMA ? existing.terms : null;
+  if (offered.length === 0 && !(ownTerms && rest.discountType !== undefined)) {
+    if (!existing && rest.discountType === undefined)
+      throw new WriteInputError(
+        'Say what the voucher gives: a discountType (PERCENTAGE, FIXED_AMOUNT or FREE_ITEM), or a kind such as ' +
+          'BUY_X_GET_Y, FREE_SHIPPING, FIXED_PRICE or CUSTOM.',
+      );
+    return rest;
+  }
+
+  const given = fields.kind as BenefitKind | undefined;
+  const discountType = rest.discountType as string | undefined;
+  const kind =
+    given ??
+    (discountType ? KIND_OF_DISCOUNT[discountType] : undefined) ??
+    ((ownTerms as { kind?: BenefitKind } | null)?.kind &&
+    BENEFIT_KINDS.includes((ownTerms as { kind: BenefitKind }).kind)
+      ? (ownTerms as { kind: BenefitKind }).kind
+      : undefined) ??
+    (existing?.discountType ? KIND_OF_DISCOUNT[existing.discountType] : undefined);
+  if (!kind) throw new WriteInputError('Say which kind of voucher it is (kind), or give its discountType.');
+
+  const wanted = DISCOUNT_OF[kind];
+  if (wanted) {
+    if (discountType && discountType !== wanted)
+      throw new WriteInputError(`A ${kind} voucher has discountType ${wanted}, not ${discountType}.`);
+    if (!existing || (existing.discountType ?? null) !== wanted) rest.discountType = wanted;
+  } else {
+    if (discountType) throw new WriteInputError(`A ${kind} voucher has no discountType: leave it out.`);
+    if (existing?.discountType)
+      throw new WriteInputError(
+        `This voucher is a ${existing.discountType} discount, and Core cannot take that away: create a new voucher ` +
+          `for a ${kind} reward instead.`,
+      );
+  }
+
+  const allowed = new Set(['minOrderVnd', 'appliesTo', ...KIND_FIELDS[kind]]);
+  const wrong = offered.filter((key) => key !== 'kind' && !allowed.has(key));
+  if (wrong.length > 0)
+    throw new WriteInputError(
+      `${wrong.join(', ')} ${wrong.length === 1 ? 'does' : 'do'} not apply to a ${kind} voucher.`,
+    );
+
+  // The voucher's own terms first, keeping only what still applies to the kind; then what changed.
+  const terms: Record<string, unknown> = { schema: BENEFIT_SCHEMA, kind };
+  for (const key of allowed) {
+    const value = fields[key] !== undefined ? fields[key] : (ownTerms as Record<string, unknown> | null)?.[key];
+    if (value !== undefined && value !== null) terms[key] = value;
+  }
+  if (kind === 'BUY_X_GET_Y') {
+    terms.buyQuantity ??= 1;
+    terms.getQuantity ??= 1;
+  }
+  const missing =
+    kind === 'BUY_X_GET_Y' && !terms.item
+      ? 'item (what is bought and given)'
+      : kind === 'FIXED_PRICE' && (!terms.item || !terms.priceVnd)
+        ? 'item and priceVnd'
+        : kind === 'CUSTOM' && !terms.benefit
+          ? 'benefit (what the member gets)'
+          : null;
+  if (missing) throw new WriteInputError(`A ${kind} voucher needs ${missing}.`);
+  return { ...rest, terms };
+}
 
 /** The fields as the user should read them: every value, so nothing is changed unseen. */
 function describeFields(fields: Record<string, unknown>): string {
