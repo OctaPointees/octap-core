@@ -13,6 +13,7 @@ import {
   seedMember,
   seedOrganization,
   seedProgram,
+  setOwnership,
 } from '../support/db.js';
 
 const ACTORS = ['owner', 'developer', 'staff', 'outsider', 'otherOwner'] as const;
@@ -423,6 +424,8 @@ describe('trace: one key followed to the chain', () => {
     });
 
     it('follows a real API grant and use: each call by its request id, and the webhooks the worker sent', async () => {
+      // Alice's points account is open on the chain, as after her first earn: a use needs it.
+      await setOwnership(ctx.db, alice, { confirmedBalance: 0, suiCreditAccountId: '0xalice' });
       const writer = {
         authorization: `Bearer ${(await seedCredential(ctx.db, orgId, { scopes: ['read', 'write'] })).rawKey}`,
       };
