@@ -13,6 +13,8 @@
   `buyQuantity`, `getQuantity`, `priceVnd` and `benefit`, sent as the same `octap.benefit.v1` terms the
   console's voucher form writes. `discountType` is now optional for the four kinds without one. A plain
   discount is sent as before.
+- `activate_voucher` tells a Business Developer to use `submit_voucher` when the organization requires
+  approval, before preparing a change Core would refuse on confirm.
 - `confirm_change` answers with `nextStep` (read a voucher or batch again before calling it live) and
   `batch` (the batch an import or a batch action made or changed).
 

@@ -134,9 +134,9 @@ function fakeCore(current: Partial<VoucherDto> = {}) {
   return { client, prepareChange };
 }
 
-async function connect(client: CoreClientLike) {
+async function connect(client: CoreClientLike, persona = 'BUSINESS_OWNER') {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const server = createServer({ client, tools: toolsForPersona('BUSINESS_OWNER', true) });
+  const server = createServer({ client, tools: toolsForPersona(persona, true) });
   const mcp = new Client({ name: 'test', version: '1.0.0' }, { capabilities: {} });
   await server.connect(serverTransport);
   await mcp.connect(clientTransport);
@@ -211,5 +211,32 @@ describe('voucher tools with the offer fields', () => {
     expect(prepareChange.mock.calls[0]![0].body).toEqual({
       terms: { schema: BENEFIT_SCHEMA, kind: 'PERCENT_OFF', minOrderVnd: 150000, maxDiscountVnd: 50000 },
     });
+  });
+});
+
+describe('activating a draft while approval is on', () => {
+  const withApproval = (required: boolean) => {
+    const core = fakeCore({ updatedAt: '2026-11-27T00:00:00.000Z' });
+    (core.client as Record<string, unknown>).getOrganization = vi.fn(async () => ({
+      voucherApprovalRequired: required,
+    }));
+    return core;
+  };
+  const activate = (mcp: Client) =>
+    mcp.callTool({ name: 'activate_voucher', arguments: { voucherId: '11111111-1111-4111-8111-111111111111' } });
+
+  it('points a Business Developer at submit_voucher before anything is prepared', async () => {
+    const { client, prepareChange } = withApproval(true);
+    const answer = await activate(await connect(client, 'BUSINESS_DEVELOPER'));
+    expect(answer.isError).toBe(true);
+    expect(JSON.stringify(answer.content)).toContain('Prepare submit_voucher');
+    expect(prepareChange).not.toHaveBeenCalled();
+  });
+
+  it('prepares it for an Owner, and for a Developer when approval is off', async () => {
+    const owner = withApproval(true);
+    expect((await activate(await connect(owner.client))).isError).toBeFalsy();
+    const developer = withApproval(false);
+    expect((await activate(await connect(developer.client, 'BUSINESS_DEVELOPER'))).isError).toBeFalsy();
   });
 });

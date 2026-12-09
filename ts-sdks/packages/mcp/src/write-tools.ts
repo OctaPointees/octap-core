@@ -503,7 +503,7 @@ export function registerWriteTools(
   prepare(
     'activate_voucher',
     'Make a voucher live: publish a draft (its terms go on-chain and cannot change afterwards), or resume a ' +
-      'paused one. An Owner may; Core refuses a Business Developer where approval is required.',
+      'paused one. An Owner may; a Business Developer uses submit_voucher instead where approval is required.',
     VOUCHER_ONLY,
     async (args, signal) => {
       const voucher = await core.consoleVoucher(args.voucherId, { signal });
@@ -517,6 +517,19 @@ export function registerWriteTools(
               'it should not go live.',
           );
       }
+      // A Business Developer (no approve_voucher) can't publish a draft while approval is on: Core refuses it
+      // on confirm (403). Saying so now, with the tool that does work, spares the user a confirmation that fails.
+      if (
+        voucher.status === 'DRAFT' &&
+        !allowed.has('approve_voucher') &&
+        allowed.has('submit_voucher') &&
+        typeof core.getOrganization === 'function' &&
+        (await core.getOrganization({ signal })).voucherApprovalRequired
+      )
+        throw new WriteInputError(
+          `This organization requires an Owner's approval to publish a voucher. Prepare submit_voucher for ` +
+            `${voucherLabel(voucher)} instead: an Owner then approves it, and it goes live.`,
+        );
       return {
         method: 'PATCH',
         path: core.organizationPath(`/vouchers/${encodeURIComponent(args.voucherId)}`),
