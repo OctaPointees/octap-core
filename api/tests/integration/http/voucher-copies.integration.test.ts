@@ -326,6 +326,30 @@ describe('a voucher’s copies (C1)', () => {
     expect(idsOf((await keyCopies(seeded.id).expect(200)).body)).toHaveLength(4);
   });
 
+  it('skips no copy claimed within the same millisecond as the end of a page', async () => {
+    const seeded = await rawVoucher();
+    const a = await copy(seeded.id, alice);
+    const b = await copy(seeded.id, bob);
+    const c = await copy(seeded.id, alice);
+    // Microseconds apart, inside one millisecond: a cursor cut to milliseconds would lose b and c.
+    for (const [row, at] of [
+      [a, '2026-11-01 10:00:00.123789+00'],
+      [b, '2026-11-01 10:00:00.123456+00'],
+      [c, '2026-11-01 10:00:00.123001+00'],
+    ] as const)
+      await ctx.db.execute(sql`update voucher_ownerships set claimed_at = ${at}::timestamptz where id = ${row.id}`);
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const query: Record<string, string> = cursor ? { limit: '1', cursor } : { limit: '1' };
+      const page = (await keyCopies(seeded.id).query(query).expect(200)).body;
+      seen.push(...idsOf(page));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(seen).toEqual([a.id, b.id, c.id]);
+  });
+
   it('filters by a list of statuses and by a serial prefix, ignoring case', async () => {
     const seeded = await rawVoucher();
     const ready = await copy(seeded.id, alice, { serialCode: 'COFFEE-AB12' });
@@ -474,7 +498,7 @@ describe('copy counts on the catalog (C2)', () => {
   it('counts every copy by status, paid claims not cancelled, and copies expiring within 7 days', async () => {
     const seeded = await rawVoucher();
     const empty = await rawVoucher();
-    const paidTx = async () =>
+    const paidTx = async (status: 'CONFIRMED' | 'REVERSED' = 'CONFIRMED') =>
       (
         await insertLoyaltyTransaction(ctx.db, {
           organizationId: orgId,
@@ -482,7 +506,7 @@ describe('copy counts on the catalog (C2)', () => {
           transactionType: 'REDEEM',
           pointsAmount: 50,
           idempotencyKey: `claim-${randomUUID()}`,
-          status: 'CONFIRMED',
+          status,
         })
       ).id;
     await copy(seeded.id, alice, { status: 'RESERVED' });
@@ -495,11 +519,17 @@ describe('copy counts on the catalog (C2)', () => {
     await copy(seeded.id, bob, { expiresAt: new Date(Date.now() - 60_000) });
     // A refunded paid claim is not a paid copy.
     await copy(seeded.id, alice, { status: 'CANCELLED', loyaltyTransactionId: await paidTx() });
+    // A used copy refunded afterwards stays used, and its points went back: not a paid copy either.
+    await copy(seeded.id, bob, {
+      status: 'REDEEMED',
+      redeemedAt: new Date(),
+      loyaltyTransactionId: await paidTx('REVERSED'),
+    });
     // Another organization's copies never count.
     const theirs = await rawVoucher(otherOrgId);
     await copy(theirs.id, stranger);
 
-    const expected = { reserved: 1, available: 3, redeemed: 1, expired: 2, cancelled: 1, paid: 2, expiringSoon: 1 };
+    const expected = { reserved: 1, available: 3, redeemed: 2, expired: 2, cancelled: 1, paid: 2, expiringSoon: 1 };
     const listed = (await ctx.http().get('/v1/rewards/vouchers').set(reader).expect(200)).body as Array<{
       id: string;
       copyCounts: unknown;

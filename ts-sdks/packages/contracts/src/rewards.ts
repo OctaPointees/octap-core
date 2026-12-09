@@ -200,7 +200,7 @@ export interface VoucherCopyCounts {
   redeemed: number;
   expired: number;
   cancelled: number;
-  /** Copies bought with points and not cancelled: `paid × pointsCost` is the points it took in. */
+  /** Copies bought with points, not cancelled and not refunded: `paid × pointsCost` is the points it took in. */
   paid: number;
   /** Available copies whose deadline falls within the next 7 days. */
   expiringSoon: number;
@@ -401,7 +401,10 @@ export interface VoucherCopyDto {
   member: { id: string; externalMemberId: string | null; displayName: string | null };
   /** `null` for a copy of a free voucher issued before this was recorded: a grant and a free claim looked alike. */
   issuedVia: VoucherCopyIssuedVia | null;
-  /** Points the member paid for it, 0 for every other way. */
+  /**
+   * Points the member paid when they got it, 0 for every other way. A later refund doesn't change it:
+   * the copy's ledger evidence shows the refund, and `VoucherCopyCounts.paid` leaves refunded copies out.
+   */
   pointsPaid: number;
   /** The business's order on the use, `null` if unused or used without one. */
   orderReference: string | null;

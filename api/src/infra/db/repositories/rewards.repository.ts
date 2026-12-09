@@ -756,6 +756,11 @@ export class RewardsRepository {
         idempotencyKey,
         commandType: VOUCHER_CLAIM_COMMAND_TYPE,
         payload: { voucherId, memberId, ...(options.grant ? { grant: true } : {}) },
+        // A console give is told apart from an API grant, and from a give with another reason, so
+        // reusing its key for either answers 409 instead of handing back a copy without that reason.
+        ...(options.reason !== undefined
+          ? { intent: { voucherId, memberId, grant: true, channel: 'console', reason: options.reason } }
+          : {}),
       });
       if (!isNew) return this.resumeClaim(tx, organizationId, operation);
 

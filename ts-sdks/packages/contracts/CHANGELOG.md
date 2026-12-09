@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.3
+
+Docs only: no type changed.
+
+### Changed
+
+- `VoucherCopyCounts.paid` leaves out refunded copies, so `paid × pointsCost` is the points the voucher
+  took in after refunds.
+- `VoucherCopy.pointsPaid` says that a later refund doesn't change it.
+
 ## 0.6.2
 
 Additive only: no type was removed or narrowed. `OpenItemKind` gains a value: a `switch` over it that
