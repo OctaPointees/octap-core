@@ -12,6 +12,7 @@ import {
   type CampaignView,
   type ConsoleReads,
 } from './console-tools.js';
+import { changeView } from './change-view.js';
 import { combineSignal, isOctaApiError, nullableNumber, nullableString, result, type ToolExtra } from './tool-kit.js';
 
 interface RequestOptions {
@@ -315,6 +316,12 @@ const PREPARED = z.object({
   summary: z.string().describe('Show this to the user, word for word, and ask whether to go ahead'),
   expiresAt: z.string().describe('The confirmation expires then (5 minutes); prepare it again after'),
   nextStep: z.string(),
+  title: z.string().optional().describe('The action, for a card that shows the change'),
+  details: z
+    .array(z.object({ label: z.string(), value: z.string() }))
+    .nullable()
+    .optional()
+    .describe('The fields of the change as labelled rows, for a card that shows it'),
 });
 
 const APPLIED = z.object({
@@ -398,7 +405,8 @@ export function registerWriteTools(
       async (args: Args, extra: ToolExtra) => {
         try {
           const signal = combineSignal(extra);
-          const change = await core.prepareChange(await build(args, signal), { signal });
+          const input = await build(args, signal);
+          const change = await core.prepareChange(input, { signal });
           return result(
             name,
             {
@@ -406,6 +414,7 @@ export function registerWriteTools(
               summary: change.summary,
               expiresAt: change.expiresAt,
               nextStep: NEXT_STEP[confirmedBy],
+              ...changeView(input),
             },
             true,
           );

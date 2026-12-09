@@ -38,6 +38,9 @@ export const CARD_HTML = `<!doctype html>
   .ok { color:var(--ok); font-weight:600; margin-bottom:6px; }
   .err { color:var(--err); margin:6px 0; }
   .url { font-size:12px; color:var(--muted); word-break:break-all; }
+  .rows { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:10px; }
+  .rows dt { color:var(--muted); }
+  .rows dd { margin:0; font-weight:500; overflow-wrap:anywhere; }
   .people { display:flex; flex-direction:column; gap:6px; margin-bottom:10px; }
   .person { display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:8px 10px; border:1px solid var(--line); border-radius:8px; }
   .person:hover { border-color:var(--accent); }
@@ -112,14 +115,20 @@ export const CARD_HTML = `<!doctype html>
     if (list.childNodes.length) root.appendChild(list);
     return (links || []).filter(function (l) { return !used[l.url]; });
   }
+  function rows(list) {
+    var dl = el('dl', 'rows');
+    list.forEach(function (row) { dl.appendChild(el('dt', '', row.label)); dl.appendChild(el('dd', '', row.value)); });
+    root.appendChild(dl);
+  }
   function render(value) {
     root.textContent = '';
     if (!value) return;
     var head = el('div', 'head'); head.appendChild(el('span', 'dot'));
     if (value.confirmationId && value.summary) {
-      head.appendChild(el('span', '', 'OctaP · change to confirm'));
+      head.appendChild(el('span', '', value.title || 'Change to confirm'));
       root.appendChild(head);
-      root.appendChild(el('div', 'summary', value.summary));
+      if (value.details && value.details.length) rows(value.details);
+      else root.appendChild(el('div', 'summary', value.summary));
       root.appendChild(el('div', 'note', 'Nothing has changed yet. Confirm makes this change in OctaP.'));
       var row = el('div', 'row'), ok = el('button', 'primary', 'Confirm'), no = el('button', '', 'Cancel');
       ok.onclick = function () {
@@ -144,15 +153,27 @@ export const CARD_HTML = `<!doctype html>
       };
       row.appendChild(ok); row.appendChild(no); root.appendChild(row);
     } else if (value.done === true) {
-      head.appendChild(el('span', '', 'OctaP · change made'));
+      head.appendChild(el('span', '', 'Done'));
       root.appendChild(head);
-      root.appendChild(el('div', 'ok', value.summary || 'Done.'));
+      var made = [];
+      if (value.voucher) {
+        made.push({ label: 'Voucher', value: value.voucher.title + (value.voucher.code ? ' (' + value.voucher.code + ')' : '') });
+        made.push({ label: 'Status', value: value.voucher.status === 'DRAFT' && value.voucher.publishStatus === 'PUBLISHING' ? 'Publishing' : String(value.voucher.status || '').replace(/_/g, ' ') });
+      } else if (value.campaign) {
+        made.push({ label: 'Campaign', value: value.campaign.name });
+        made.push({ label: 'Status', value: String(value.campaign.status || '') });
+      } else if (value.batch) {
+        made.push({ label: 'Batch', value: value.batch.name || 'Voucher import' });
+      }
+      root.appendChild(el('div', 'ok', '✓ The change is made.'));
+      if (made.length) rows(made);
+      else root.appendChild(el('div', 'note', value.summary || ''));
       // nextStep is for the model; the user is told only what is still on its way.
       if (value.voucher && value.voucher.publishStatus === 'PUBLISHING')
         root.appendChild(el('div', 'note', 'Publishing on-chain: it goes live in a few seconds.'));
       else if (value.outcomes && value.outcomes.length)
         root.appendChild(el('div', 'note', value.outcomes.length + ' voucher(s) in this batch.'));
-      linkButtons(value.consoleLinks, root);
+      linkButtons((value.consoleLinks || []).map(function (l) { return { label: 'in console ›', url: l.url }; }).slice(0, 1), root);
     } else {
       if (!value.consoleLinks || !value.consoleLinks.length) { resize(); return; }
       head.appendChild(el('span', '', 'OctaP console'));
