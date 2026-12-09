@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import * as z from 'zod/v4';
 
 /**
  * Links from a tool's answer to the page of the OctaP console that shows the same thing, so an MCP
@@ -6,8 +7,9 @@ import type { McpServer } from '@modelcontextprotocol/server';
  * comes from). The console opens `/organizations/<organization id>/…` and moves it to the
  * organization's slug itself, so a link never needs the slug and keeps working after it changes.
  *
- * The links are an extra text block after the tool's own content: the tool's value and its output
- * schema stay exactly as they are, so a host that checks the schema is unaffected.
+ * The links are a `consoleLinks` field of the answer: in the structured content, whose output schema
+ * gains that one optional field, and in the JSON text. A field, not an extra text block, because a host
+ * such as Claude Code gives the model only the structured content when a tool has an output schema.
  */
 export interface ConsoleLinksOptions {
   /** The console's base URL, e.g. `https://dash.octap.biz`. */
@@ -24,8 +26,14 @@ export interface ConsoleLink {
 /** At most this many links to single records per answer; the page link comes on top. */
 export const MAX_RECORD_LINKS = 10;
 
-/** The heading of the links block, so a test or a host can find it. */
-export const CONSOLE_LINKS_HEADING = 'OctaP console links';
+/** The field the links are in. */
+export const CONSOLE_LINKS_FIELD = 'consoleLinks';
+
+/** The links field, declared on every output schema while console links are on. */
+export const CONSOLE_LINKS_SCHEMA = z
+  .array(z.object({ label: z.string(), url: z.string() }))
+  .optional()
+  .describe('Pages of the OctaP console that show this answer; give the user the ones that help, as links');
 
 /** The console page each read comes from. Tools that are not listed get record links only. */
 const PAGE_OF: Readonly<Record<string, { path: string; label: string }>> = {
@@ -129,14 +137,6 @@ export function consoleLinksFor(tool: string, value: unknown, options: ConsoleLi
   return links;
 }
 
-/** The text block appended to a tool's content. */
-export function consoleLinksText(links: readonly ConsoleLink[]): string {
-  return [
-    `${CONSOLE_LINKS_HEADING} (give the user the ones that help, as clickable links):`,
-    ...links.map((link) => `- ${link.label}: ${link.url}`),
-  ].join('\n');
-}
-
 interface ToolAnswer {
   isError?: boolean;
   content?: Array<{ type: string; text?: string }>;
@@ -157,18 +157,39 @@ function valueOf(answer: ToolAnswer): unknown {
 
 /**
  * Adds console links to every successful answer of every tool registered on `server` after this
- * call. An error answer is left as it is. Apply it before any tool is registered, like
- * `namingToolCalls`.
+ * call: a `consoleLinks` field in its structured content and its JSON text, declared on its output
+ * schema. An error answer, or an answer that is not a JSON object, is left as it is. Apply it before
+ * any tool is registered, like `namingToolCalls`.
  */
 export function withConsoleLinks(server: McpServer, options: ConsoleLinksOptions): McpServer {
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
-  server.registerTool = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) =>
-    register(name, config, async (...args: unknown[]) => {
+  server.registerTool = ((
+    name: string,
+    config: { outputSchema?: unknown },
+    handler: (...args: unknown[]) => unknown,
+  ) => {
+    const schema = config?.outputSchema as { extend?: (shape: Record<string, unknown>) => unknown } | undefined;
+    const declared =
+      schema && typeof schema.extend === 'function'
+        ? { ...config, outputSchema: schema.extend({ [CONSOLE_LINKS_FIELD]: CONSOLE_LINKS_SCHEMA }) }
+        : config;
+    return register(name, declared, async (...args: unknown[]) => {
       const answer = (await handler(...args)) as ToolAnswer;
       if (!answer || answer.isError || !Array.isArray(answer.content)) return answer;
-      const links = consoleLinksFor(name, valueOf(answer), options);
+      const value = valueOf(answer);
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return answer;
+      const links = consoleLinksFor(name, value, options);
       if (links.length === 0) return answer;
-      return { ...answer, content: [...answer.content, { type: 'text', text: consoleLinksText(links) }] };
-    })) as unknown as McpServer['registerTool'];
+      const linked = { ...(value as Record<string, unknown>), [CONSOLE_LINKS_FIELD]: links };
+      const [first, ...rest] = answer.content;
+      const text =
+        first?.type === 'text' ? [{ ...first, text: JSON.stringify(linked, null, 2) }, ...rest] : answer.content;
+      return {
+        ...answer,
+        content: text,
+        ...(answer.structuredContent !== undefined ? { structuredContent: linked } : {}),
+      };
+    });
+  }) as unknown as McpServer['registerTool'];
   return server;
 }

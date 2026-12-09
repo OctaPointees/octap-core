@@ -35,8 +35,8 @@ export const MCP_WRITE_SCOPE = 'mcp:write';
 export const DASHBOARD_ASSISTANT_CLIENT_ID = 'octap-dashboard-assistant';
 /** Added to the session instructions when answers carry console links. */
 export const CONSOLE_LINKS_INSTRUCTION =
-  'Answers may end with OctaP console links; when you talk about a member, voucher, batch, campaign or ' +
-  'page, give the user its link so they can open it in the console.';
+  'Answers may carry consoleLinks, pages of the OctaP console; when you talk about a member, voucher, ' +
+  'batch, campaign or page, give the user its link so they can open it in the console.';
 
 export interface HttpServerOptions {
   /** Core's base URL, which is also the OAuth authorization server. */

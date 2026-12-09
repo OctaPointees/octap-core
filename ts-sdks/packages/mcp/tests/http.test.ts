@@ -1159,6 +1159,7 @@ describe('console links (serve-http)', () => {
       expect(outcome.isError).toBeFalsy();
       return {
         texts: (outcome.content as Array<{ text: string }>).map((item) => item.text),
+        structured: outcome.structuredContent as Record<string, unknown>,
         instructions: client.getInstructions() ?? '',
       };
     } finally {
@@ -1168,25 +1169,30 @@ describe('console links (serve-http)', () => {
 
   it('links what a host reads to the console page that shows it, and tells the model to pass the links on', async () => {
     fakeCore();
-    const { texts, instructions } = await answer(linked(), GOOD);
-    expect(texts).toHaveLength(2);
-    expect(JSON.parse(texts[0]!).members[0]).toEqual(expect.objectContaining({ displayName: 'Lan Nguyen' }));
-    expect(texts[1]).toContain(`${CONSOLE}/organizations/${ORG}/members?open=`);
-    expect(texts[1]).toContain(`- Members page: ${CONSOLE}/organizations/${ORG}/members`);
+    const { texts, structured, instructions } = await answer(linked(), GOOD);
+    expect(texts).toHaveLength(1);
+    expect(structured.members).toEqual([expect.objectContaining({ displayName: 'Lan Nguyen' })]);
+    expect(structured.consoleLinks).toEqual(
+      expect.arrayContaining([
+        { label: 'Member "Lan Nguyen"', url: expect.stringContaining(`${CONSOLE}/organizations/${ORG}/members?open=`) },
+        { label: 'Members page', url: `${CONSOLE}/organizations/${ORG}/members` },
+      ]),
+    );
+    expect(JSON.parse(texts[0]!)).toEqual(structured);
     expect(instructions).toContain(CONSOLE_LINKS_INSTRUCTION);
   });
 
   it('gives the dashboard assistant no links: it runs inside the console', async () => {
     fakeCore();
-    const { texts, instructions } = await answer(linked(), ASSISTANT);
-    expect(texts).toHaveLength(1);
+    const { structured, instructions } = await answer(linked(), ASSISTANT);
+    expect(structured ?? {}).not.toHaveProperty('consoleLinks');
     expect(instructions).not.toContain(CONSOLE_LINKS_INSTRUCTION);
   });
 
   it('adds nothing when the console URL is not set', async () => {
     fakeCore();
-    const { texts, instructions } = await answer(handler(), GOOD);
-    expect(texts).toHaveLength(1);
+    const { structured, instructions } = await answer(handler(), GOOD);
+    expect(structured).not.toHaveProperty('consoleLinks');
     expect(instructions).not.toContain(CONSOLE_LINKS_INSTRUCTION);
   });
 });

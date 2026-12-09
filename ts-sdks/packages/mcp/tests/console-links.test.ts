@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { OctaApiError, type VoucherDto } from '@octap/sdk';
 import type { PreparedChange } from '../src/console-client.js';
-import { CONSOLE_LINKS_HEADING, MAX_RECORD_LINKS, consoleLinksFor, consoleLinksText } from '../src/console-links.js';
+import { CONSOLE_LINKS_FIELD, MAX_RECORD_LINKS, consoleLinksFor } from '../src/console-links.js';
 import { toolsForPersona } from '../src/personas.js';
 import { createServer, type ChangeInput, type CoreClientLike } from '../src/server.js';
 import { nextStepAfter } from '../src/write-tools.js';
@@ -67,12 +67,6 @@ describe('consoleLinksFor', () => {
   it('never puts an id that is not a plain token into a link', () => {
     const links = consoleLinksFor('get_voucher', { voucherId: 'x"/../../evil?y=1', title: 'Bad' }, options);
     expect(links).toEqual([{ label: 'Vouchers page', url: page('vouchers') }]);
-  });
-
-  it('writes the links as a block the model can pass on', () => {
-    const text = consoleLinksText([{ label: 'Members page', url: page('members') }]);
-    expect(text.startsWith(CONSOLE_LINKS_HEADING)).toBe(true);
-    expect(text).toContain(`- Members page: ${page('members')}`);
   });
 });
 
@@ -163,9 +157,13 @@ describe('console links on confirm_change', () => {
       batch: null,
       nextStep: expect.stringContaining('only once publishStatus is PUBLISHED'),
     });
-    const [json, links] = texts(applied);
-    expect(JSON.parse(json!)).toEqual(applied.structuredContent);
-    expect(links).toContain(`- Voucher "Free coffee": ${page(`vouchers?open=${VOUCHER}`)}`);
+    // The links are a field of the value itself, in the structured content and in its JSON text alike.
+    expect(texts(applied)).toHaveLength(1);
+    expect(JSON.parse(texts(applied)[0]!)).toEqual(applied.structuredContent);
+    expect((applied.structuredContent as Record<string, unknown>)[CONSOLE_LINKS_FIELD]).toContainEqual({
+      label: 'Voucher "Free coffee"',
+      url: page(`vouchers?open=${VOUCHER}`),
+    });
   });
 
   it('links the batch an import made', async () => {
@@ -181,18 +179,29 @@ describe('console links on confirm_change', () => {
     expect(prepared.isError, JSON.stringify(prepared.content)).toBeFalsy();
     const applied = await mcp.callTool({ name: 'confirm_change', arguments: { confirmationId: 'c1' } });
     expect(applied.structuredContent).toMatchObject({ batch: { batchId: BATCH, name: 'Tet 2027' } });
-    expect(texts(applied).at(-1)).toContain(`- Voucher import "Tet 2027": ${page(`vouchers/imports/${BATCH}`)}`);
+    expect((applied.structuredContent as Record<string, unknown>)[CONSOLE_LINKS_FIELD]).toContainEqual({
+      label: 'Voucher import "Tet 2027"',
+      url: page(`vouchers/imports/${BATCH}`),
+    });
+  });
+
+  it('declares the links field on the output schema only while links are on', async () => {
+    const schemaOf = async (withLinks: boolean) =>
+      (await (await connect(fakeCore(voucher()), withLinks)).listTools()).tools.find((t) => t.name === 'confirm_change')
+        ?.outputSchema as { properties?: Record<string, unknown> };
+    expect((await schemaOf(true)).properties).toHaveProperty(CONSOLE_LINKS_FIELD);
+    expect((await schemaOf(false)).properties).not.toHaveProperty(CONSOLE_LINKS_FIELD);
   });
 
   it('adds nothing without console links, and nothing to an error', async () => {
     const plain = await connect(fakeCore(voucher()), false);
     await plain.callTool({ name: 'activate_voucher', arguments: { voucherId: VOUCHER } });
     const applied = await plain.callTool({ name: 'confirm_change', arguments: { confirmationId: 'c1' } });
-    expect(texts(applied)).toHaveLength(1);
+    expect(applied.structuredContent).not.toHaveProperty(CONSOLE_LINKS_FIELD);
 
     const linked = await connect(fakeCore(voucher()), true);
     const refused = await linked.callTool({ name: 'confirm_change', arguments: { confirmationId: 'nope' } });
     expect(refused.isError).toBe(true);
-    expect(JSON.stringify(refused.content)).not.toContain(CONSOLE_LINKS_HEADING);
+    expect(JSON.stringify(refused.content)).not.toContain(CONSOLE_LINKS_FIELD);
   });
 });

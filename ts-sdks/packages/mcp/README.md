@@ -112,12 +112,13 @@ Locally: run Core on `http://localhost:3000` with `MCP_OAUTH_ISSUER_URL=http://l
 `http://localhost:4100/mcp`.
 
 **Links to the console.** With `OCTAP_CONSOLE_URL` set to the Business console (`https://dash.octap.biz`
-on staging, `http://localhost:4000` locally), every successful answer ends with an extra text block,
-"OctaP console links": each member, voucher, batch and campaign it names (up to 10), then the console page
-the read comes from (Members, Vouchers, Request log, Webhooks…). Links use the organization id
-(`/organizations/<id>/members?open=<memberId>`); the console moves them to the organization's slug. The
-answer's value and output schema don't change, and the session instructions ask the model to pass the links
-on. The dashboard assistant gets none: it runs inside the console. Unset, nothing is added.
+on staging, `http://localhost:4000` locally), every successful answer carries a `consoleLinks` field: each
+member, voucher, batch and campaign it names (up to 10), then the console page the read comes from (Members,
+Vouchers, Request log, Webhooks…), as `{ label, url }`. Links use the organization id
+(`/organizations/<id>/members?open=<memberId>`); the console moves them to the organization's slug. The field
+is in the structured content and the JSON text alike, and each output schema declares it, because a host
+such as Claude Code gives the model only the structured content. The session instructions ask the model to
+pass the links on. The dashboard assistant gets none: it runs inside the console. Unset, nothing changes.
 
 ## Programmatic Usage
 

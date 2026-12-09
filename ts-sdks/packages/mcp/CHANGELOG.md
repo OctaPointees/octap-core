@@ -4,11 +4,10 @@
 
 ### Added
 
-- Links to the Business console (`serve-http`, `OCTAP_CONSOLE_URL`): every successful answer ends with an
-  "OctaP console links" text block, the members, vouchers, batches and campaigns it names and the page the
-  read comes from, and the session instructions ask the model to pass them on. The value and output schema
-  of each tool are unchanged. Not for the dashboard assistant, which runs inside the console. Unset, nothing
-  is added.
+- Links to the Business console (`serve-http`, `OCTAP_CONSOLE_URL`): every successful answer carries a
+  `consoleLinks` field (declared on its output schema): the members, vouchers, batches and campaigns it names
+  and the page the read comes from; the session instructions ask the model to pass them on. Not for the
+  dashboard assistant, which runs inside the console. Unset, nothing changes.
 - Voucher offers on `create_voucher`, `update_voucher` and `import_vouchers`: `kind` (also `BUY_X_GET_Y`,
   `FREE_SHIPPING`, `FIXED_PRICE`, `CUSTOM`), `minOrderVnd`, `maxDiscountVnd`, `appliesTo`, `item`,
   `buyQuantity`, `getQuantity`, `priceVnd` and `benefit`, sent as the same `octap.benefit.v1` terms the

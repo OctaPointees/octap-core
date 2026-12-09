@@ -620,7 +620,9 @@ export function registerWriteTools(
           500,
           '; ',
         ) +
-        '. A code that already exists is reported and left as it is.' +
+        '.' +
+        batchOffer(args.items) +
+        ' A code that already exists is reported and left as it is.' +
         (await joinable(args.campaignId, signal)).replace(' It joins', ' The new vouchers join'),
     }),
   );
@@ -1601,14 +1603,19 @@ export function offerFields<Fields extends Record<string, unknown>>(
     terms.buyQuantity ??= 1;
     terms.getQuantity ??= 1;
   }
-  const missing =
-    kind === 'BUY_X_GET_Y' && !terms.item
-      ? 'item (what is bought and given)'
-      : kind === 'FIXED_PRICE' && (!terms.item || !terms.priceVnd)
-        ? 'item and priceVnd'
-        : kind === 'CUSTOM' && !terms.benefit
-          ? 'benefit (what the member gets)'
-          : null;
+  // Only what is still missing, so the model asks for exactly that.
+  const needs: Partial<Record<BenefitKind, Array<[string, string]>>> = {
+    BUY_X_GET_Y: [['item', 'item (what is bought and given)']],
+    FIXED_PRICE: [
+      ['item', 'item (what the price is for)'],
+      ['priceVnd', 'priceVnd (the special price)'],
+    ],
+    CUSTOM: [['benefit', 'benefit (what the member gets)']],
+  };
+  const missing = (needs[kind] ?? [])
+    .filter(([key]) => !terms[key])
+    .map(([, label]) => label)
+    .join(' and ');
   if (missing) throw new WriteInputError(`A ${kind} voucher needs ${missing}.`);
   return { ...rest, terms };
 }
@@ -1619,6 +1626,21 @@ function describeFields(fields: Record<string, unknown>): string {
     .filter(([key, value]) => value !== undefined && key in FIELD_LABELS)
     .map(([key, value]) => `${FIELD_LABELS[key]}: ${value === null ? 'none (no limit)' : String(value)}`)
     .join('; ');
+}
+
+/** The offer of a batch's vouchers for its summary: the one they share, so the user confirms what goes on-chain. */
+function batchOffer(items: Array<Record<string, unknown>>): string {
+  const offerOf = (item: Record<string, unknown>) =>
+    describeFields(
+      Object.fromEntries(
+        Object.entries(item).filter(
+          ([key]) => key === 'discountType' || key === 'discountValue' || (OFFER_KEYS as string[]).includes(key),
+        ),
+      ),
+    );
+  const offers = [...new Set(items.map(offerOf))];
+  if (offers.length === 1) return offers[0] ? ` Each: ${offers[0]}.` : '';
+  return ' Their offers differ: check each voucher once it is imported.';
 }
 
 /** A request the tool itself refuses before asking Core, with a message the model can act on. */

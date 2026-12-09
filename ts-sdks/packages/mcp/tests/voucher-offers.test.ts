@@ -74,7 +74,8 @@ describe('offerFields: the terms the console form writes', () => {
     expect(refused({ discountType: 'FIXED_AMOUNT', discountValue: '1', maxDiscountVnd: 5 })).toThrow(
       /maxDiscountVnd does not apply to a AMOUNT_OFF voucher/,
     );
-    expect(refused({ kind: 'FIXED_PRICE', item: 'Combo' })).toThrow(/needs item and priceVnd/);
+    expect(refused({ kind: 'FIXED_PRICE', item: 'Combo' })).toThrow(/needs priceVnd \(the special price\)\.$/);
+    expect(refused({ kind: 'FIXED_PRICE' })).toThrow(/needs item \(what the price is for\) and priceVnd/);
     expect(refused({ kind: 'BUY_X_GET_Y' })).toThrow(/needs item/);
     expect(refused({ kind: 'CUSTOM' })).toThrow(/needs benefit/);
   });
@@ -165,7 +166,7 @@ describe('voucher tools with the offer fields', () => {
     const mcp = await connect(client);
     const wrong = await mcp.callTool({ name: 'create_voucher', arguments: { ...base, kind: 'FIXED_PRICE' } });
     expect(wrong.isError).toBe(true);
-    expect(JSON.stringify(wrong.content)).toContain('needs item and priceVnd');
+    expect(JSON.stringify(wrong.content)).toContain('needs item (what the price is for) and priceVnd');
 
     const batch = await mcp.callTool({
       name: 'import_vouchers',
@@ -179,6 +180,22 @@ describe('voucher tools with the offer fields', () => {
     expect(batch.isError).toBe(true);
     expect(JSON.stringify(batch.content)).toContain('BAD-2: A CUSTOM voucher needs benefit');
     expect(prepareChange).not.toHaveBeenCalled();
+  });
+
+  it("says the offer a batch's vouchers share in its summary", async () => {
+    const { client, prepareChange } = fakeCore();
+    const mcp = await connect(client);
+    const item = (code: string) => ({
+      ...base,
+      code,
+      discountType: 'PERCENTAGE',
+      discountValue: '10',
+      maxDiscountVnd: 40000,
+    });
+    await mcp.callTool({ name: 'import_vouchers', arguments: { items: [item('B-1'), item('B-2')] } });
+    expect(prepareChange.mock.calls[0]![0].summary).toContain(
+      'Each: discount type: PERCENTAGE; discount value: 10; at most off (VND): 40000.',
+    );
   });
 
   it("changes a draft's terms from the voucher's own", async () => {
