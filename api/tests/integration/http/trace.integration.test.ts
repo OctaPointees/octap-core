@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drainRequestLogWrites } from '#domain/developer/request-log.middleware.js';
+import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
 import { createTestApp } from '../support/app.js';
 import {
   insertLoyaltyTransaction,
@@ -75,14 +76,13 @@ describe('trace: one key followed to the chain', () => {
     return { tx, digest: chainTx.digest };
   }
 
-  /** The audit row an outbox event leaves for its target, with the call that made it. */
+  /** The audit row a write leaves for its target, with the call that made it. */
   async function audited(
     organizationId: string,
     action: string,
     target: { type: string; id: string },
     actor: { type: 'USER' | 'CREDENTIAL' | 'SYSTEM' | 'MEMBER'; id: string | null; requestId?: string | null },
     occurredAt = new Date(),
-    eventId?: string,
   ) {
     await ctx.db.insert(schema.auditLog).values({
       organizationId,
@@ -92,7 +92,7 @@ describe('trace: one key followed to the chain', () => {
       targetType: target.type,
       targetId: target.id,
       requestId: actor.requestId ?? null,
-      changes: eventId ? { eventId } : {},
+      changes: {},
       occurredAt,
     });
   }
@@ -251,14 +251,12 @@ describe('trace: one key followed to the chain', () => {
         .insert(schema.webhookDeliveries)
         .values({ organizationId: orgId, endpointId: endpoint.id, eventId: event.id, status: 'DELIVERED' })
         .returning();
-      // The audit row the event left: an API key's write whose call was never linked.
+      // The audit row the earn left: an API key's write whose call was never linked.
       await audited(
         orgId,
         'credits.earned',
         { type: 'loyalty_transaction', id: tx.id },
         { type: 'CREDENTIAL', id: (await seedCredential(ctx.db, orgId)).credential.id, requestId: null },
-        new Date(),
-        event.id,
       );
 
       const byId = (await trace(tx.id).expect(200)).body;
@@ -311,6 +309,17 @@ describe('trace: one key followed to the chain', () => {
       const body = (await trace(tx.id).expect(200)).body;
       expect(body.trace.deliveries).toEqual([]);
       expect(body.trace.deliveriesAbsent).toBe('NO_ENDPOINT');
+    });
+
+    it("finds a store's order number that is a UUID, when no id matches it", async () => {
+      const order = randomUUID();
+      const { tx } = await confirmedEarn(orgId, alice, { receiptReference: order });
+      const body = (await trace(order).expect(200)).body;
+      expect(body).toMatchObject({ status: 'FOUND', matchedAs: 'orderReference', trace: { subject: { id: tx.id } } });
+      expect((await trace(order, 'otherOwner', otherOrgId).expect(200)).body).toEqual({
+        status: 'NOT_FOUND',
+        key: order,
+      });
     });
 
     it('lists the facts an order reference matches instead of guessing', async () => {
@@ -375,8 +384,8 @@ describe('trace: one key followed to the chain', () => {
       const claimCall = await loggedCall(orgId, key.id, '/v1/vouchers/claim');
       const useCall = await loggedCall(orgId, key.id, '/v1/vouchers/redeem');
       const target = { type: 'voucher_ownership', id: copy.id };
-      await audited(orgId, 'voucher.granted', target, { type: 'CREDENTIAL', id: key.id, requestId: claimCall });
-      await audited(orgId, 'voucher.redeemed', target, { type: 'CREDENTIAL', id: key.id, requestId: useCall });
+      await audited(orgId, 'voucher.claim.accepted', target, { type: 'CREDENTIAL', id: key.id, requestId: claimCall });
+      await audited(orgId, 'voucher.use.accepted', target, { type: 'CREDENTIAL', id: key.id, requestId: useCall });
 
       const body = (await trace('LATTE-0123456789ABCDEF').expect(200)).body;
       expect(body).toMatchObject({ status: 'FOUND', matchedAs: 'serial' });
@@ -411,6 +420,90 @@ describe('trace: one key followed to the chain', () => {
         matchedAs: 'transactionId',
         trace: { subject: body.trace.subject },
       });
+    });
+
+    it('follows a real API grant and use: each call by its request id, and the webhooks the worker sent', async () => {
+      const writer = {
+        authorization: `Bearer ${(await seedCredential(ctx.db, orgId, { scopes: ['read', 'write'] })).rawKey}`,
+      };
+      const [endpoint] = await ctx.db
+        .insert(schema.webhookEndpoints)
+        .values({ organizationId: orgId, url: 'https://hooks.example.com', secret: 's' })
+        .returning();
+      const rewards = ctx.app.get(RewardsRepository);
+      const created = (
+        await ctx
+          .http()
+          .post('/v1/rewards/vouchers')
+          .set(writer)
+          .send({ code: 'LATTE', title: 'Free latte', discountType: 'FREE_ITEM', pointsCost: 50 })
+          .expect(201)
+      ).body as { id: string };
+      await rewards.markVoucherPublished(created.id, `0xterms-${created.id}`);
+
+      // The API grant: accepted in the call, issued later by the worker, which has no call of its own.
+      const granted = await ctx
+        .http()
+        .post(`/v1/rewards/vouchers/${created.id}/grant`)
+        .set(writer)
+        .send({ organizationEndUserId: alice, idempotencyKey: 'grant-1' })
+        .expect(201);
+      const grantCall = granted.headers['x-request-id'];
+      const copyId = granted.body.voucherOwnershipId as string;
+      await rewards.confirmVoucherGrant({ voucherOwnershipId: copyId, digest: 'GrantDigest', issuedAt: new Date() });
+      await ctx.db
+        .update(schema.operations)
+        .set({ status: 'SUBMITTED', suiTxDigest: 'GrantDigest' })
+        .where(sql`${schema.operations.payload} ->> 'voucherOwnershipId' = ${copyId}`);
+
+      // The use at the till: accepted in the call, confirmed later from the chain.
+      const used = await ctx
+        .http()
+        .post('/v1/rewards/vouchers/use')
+        .set(writer)
+        .send({ serialCode: granted.body.serialCode, idempotencyKey: 'use-1', orderReference: 'A-1029' })
+        .expect(201);
+      const useCall = used.headers['x-request-id'];
+      await ctx
+        .http()
+        .post('/v1/rewards/vouchers/use/finalize')
+        .send({ digest: used.body.digest, signature: 'customer' })
+        .expect(201);
+      await rewards.confirmVoucherUse({ voucherOwnershipId: copyId, digest: used.body.digest });
+      await drainRequestLogWrites();
+
+      const body = (await trace(grantCall).expect(200)).body;
+      expect(body).toMatchObject({ status: 'FOUND', matchedAs: 'requestId' });
+      expect(body.trace.subject).toEqual({ type: 'voucherCopy', id: copyId, voucherId: created.id });
+      expect(
+        body.trace.ledger.map(
+          (step: { step: string; request: { requestId: string } | null; requestAbsent: string | null }) => [
+            step.step,
+            step.request?.requestId ?? step.requestAbsent,
+          ],
+        ),
+      ).toEqual([
+        ['grant', grantCall],
+        ['use', useCall],
+      ]);
+      // The worker's grant and the chain's use each reached the endpoint.
+      expect(body.trace.deliveries.map((delivery: { eventType: string }) => delivery.eventType)).toEqual([
+        'voucher.granted',
+        'voucher.redeemed',
+      ]);
+      expect(
+        body.trace.deliveries.every((delivery: { endpointId: string }) => delivery.endpointId === endpoint.id),
+      ).toBe(true);
+      expect(body.trace.deliveriesAbsent).toBeNull();
+
+      expect((await trace(useCall).expect(200)).body).toMatchObject({
+        status: 'FOUND',
+        matchedAs: 'requestId',
+        trace: { subject: body.trace.subject },
+      });
+      // Another organization sees none of it.
+      for (const key of [grantCall, useCall, copyId, granted.body.serialCode])
+        expect((await trace(key, 'otherOwner', otherOrgId).expect(200)).body).toEqual({ status: 'NOT_FOUND', key });
     });
   });
 });

@@ -24,6 +24,7 @@ import {
   TraceRepository,
   type TraceAuditRow,
   type TraceCallRow,
+  type TraceIds,
   type TraceSubjectRow,
   type TraceTransactionRow,
 } from '#infra/db/repositories/trace.repository.js';
@@ -32,6 +33,14 @@ const DAY_MS = 86_400_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Lookup = (organizationId: string, key: string) => Promise<TraceSubjectRow[]>;
+
+/**
+ * The audit rows that say a voucher copy was asked for, in the call that asked: a claim or an API
+ * grant, a give from the console, a reissue. The copy's own events come later, from the worker or
+ * the chain, with no call of their own.
+ */
+const ISSUE_ACCEPTED = ['voucher.claim.accepted', 'voucher.grant.accepted', 'voucher.given', 'voucher.reissued'];
+const USE_ACCEPTED = 'voucher.use.accepted';
 
 /** A write in the making: its step and record, and the audit row of the call that asked for it. */
 interface Step {
@@ -48,8 +57,9 @@ interface Step {
  * business's order reference; the first kind that matches wins. Several matches (an order
  * reference shared by two transactions) are listed for the caller to choose from, never guessed.
  *
- * Each write's call comes from the audit row its event left (`requestId`, actor), so a write the
- * request log no longer holds, or that no API call made, says why instead of showing nothing.
+ * Each write's call comes from the audit row written when it was accepted (`requestId`, actor), so
+ * a write the request log no longer holds, or that no API call made, says why instead of showing
+ * nothing. Webhooks are found by what each event is about, whoever recorded it.
  * Reads only the caller's organization: another organization's key gets the same `NOT_FOUND` as a
  * key nobody has, so the answer never tells that a key exists elsewhere.
  */
@@ -87,6 +97,8 @@ export class TraceService {
           ['requestId', (org, k) => this.repo.subjectsOfRequest(org, k)],
           ['transactionId', (org, k) => this.repo.subjectsOfTransactionId(org, k)],
           ['voucherCopyId', (org, k) => this.repo.subjectsOfVoucherCopyId(org, k)],
+          // A store may number its orders with UUIDs.
+          ['orderReference', (org, k) => this.repo.subjectsOfOrderReference(org, k)],
         ]
       : [
           ['serial', (org, k) => this.repo.subjectsOfSerial(org, k)],
@@ -113,7 +125,8 @@ export class TraceService {
     if (subject.type === 'transaction') {
       const row = await this.repo.transaction(organizationId, subject.id);
       if (!row) return null;
-      const audits = await this.repo.audits(organizationId, [{ type: 'loyalty_transaction', id: row.id }]);
+      const ids: TraceIds = { transactionIds: [row.id], copyIds: [] };
+      const audits = await this.repo.audits(organizationId, ids);
       const record = ledgerRecordOfTransaction(
         row,
         row.digest ? { digest: row.digest, confirmedAt: row.confirmedAt } : null,
@@ -132,21 +145,22 @@ export class TraceService {
           createdAt: row.createdAt.toISOString(),
         },
         voucherCopy: null,
-        ...(await this.finish(organizationId, steps, audits)),
+        ...(await this.finish(organizationId, steps, ids)),
       };
     }
 
     const copy = await this.repo.voucherCopy(organizationId, subject.id);
     if (!copy) return null;
     const ledger = await this.ledger.voucherOwnership(organizationId, copy.organizationEndUserId, copy.id);
-    const targets = [{ type: 'voucher_ownership', id: copy.id }];
-    if (copy.claimTransactionId) targets.push({ type: 'loyalty_transaction', id: copy.claimTransactionId });
-    if (copy.refundTransactionId) targets.push({ type: 'loyalty_transaction', id: copy.refundTransactionId });
-    const audits = await this.repo.audits(organizationId, targets);
-    const onCopy = (action: string) =>
-      audits.filter((audit) => audit.targetType === 'voucher_ownership' && audit.action === action);
-    const onTransaction = (id: string | null) =>
-      audits.find((audit) => audit.targetType === 'loyalty_transaction' && audit.targetId === id);
+    const ids: TraceIds = {
+      transactionIds: [copy.claimTransactionId, copy.refundTransactionId].filter((id): id is string => id !== null),
+      copyIds: [copy.id],
+    };
+    const audits = await this.repo.audits(organizationId, ids);
+    const onCopy = (actions: string[]) =>
+      audits.filter((audit) => audit.copyId === copy.id && actions.includes(audit.action));
+    const onTransaction = (id: string | null) => audits.find((audit) => id !== null && audit.transactionId === id);
+    const issued = onCopy(ISSUE_ACCEPTED)[0];
 
     const chain = (row: { digest: string | null; confirmedAt: Date | null }) =>
       row.digest ? { digest: row.digest, confirmedAt: row.confirmedAt } : null;
@@ -155,16 +169,17 @@ export class TraceService {
         ? {
             step: 'claim',
             record: ledger?.claim ? ledgerRecordOfTransaction(ledger.claim, chain(ledger.claim), null) : null,
-            audit: onCopy('voucher.granted')[0] ?? onTransaction(copy.claimTransactionId),
+            audit: issued,
           }
         : {
             step: 'grant',
             record: ledger?.grant ? ledgerRecordOfCommand(ledger.grant) : null,
-            audit: onCopy('voucher.granted')[0],
+            audit: issued,
           },
     ];
+    // The latest use asked for: an earlier attempt may have been replaced.
     if (ledger?.use)
-      steps.push({ step: 'use', record: ledgerRecordOfCommand(ledger.use), audit: onCopy('voucher.redeemed').at(-1) });
+      steps.push({ step: 'use', record: ledgerRecordOfCommand(ledger.use), audit: onCopy([USE_ACCEPTED]).at(-1) });
     if (ledger?.refund)
       steps.push({
         step: 'refund',
@@ -183,15 +198,15 @@ export class TraceService {
         organizationEndUserId: copy.organizationEndUserId,
         claimedAt: copy.claimedAt.toISOString(),
       },
-      ...(await this.finish(organizationId, steps, audits)),
+      ...(await this.finish(organizationId, steps, ids)),
     };
   }
 
-  /** Each step's call (or why it has none), and every webhook delivery of the subject's events. */
+  /** Each step's call (or why it has none), and every webhook delivery of an event about the subject. */
   private async finish(
     organizationId: string,
     steps: Step[],
-    audits: TraceAuditRow[],
+    ids: TraceIds,
   ): Promise<Pick<Trace, 'ledger' | 'deliveries' | 'deliveriesAbsent'>> {
     const requestIds = steps
       .map(({ audit }) => (audit?.actorType === 'CREDENTIAL' ? audit.requestId : null))
@@ -199,8 +214,7 @@ export class TraceService {
     const calls = new Map(
       (await this.repo.calls(organizationId, [...new Set(requestIds)])).map((call) => [call.requestId, call]),
     );
-    const eventIds = [...new Set(audits.map((audit) => audit.eventId).filter((id): id is string => id !== null))];
-    const deliveries: TraceDelivery[] = (await this.repo.deliveries(organizationId, eventIds)).map((row) => ({
+    const deliveries: TraceDelivery[] = (await this.repo.deliveries(organizationId, ids)).map((row) => ({
       ...row,
       createdAt: row.createdAt.toISOString(),
     }));

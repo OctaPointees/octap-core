@@ -46,7 +46,7 @@ import { asOwnRole, withTenant } from '../rls.js';
 import { tenantOf, withTenantOf } from './tenant-lookup.js';
 import { takeLicenseTransaction } from './license-enforcement.js';
 import { expireDueVouchers, noticeExpiringVouchers, type ExpiredVouchers, type ExpiryScope } from './voucher-expiry.js';
-import { outsideRequestContext } from '#observability/request-context.js';
+import { hasRequestActor, outsideRequestContext } from '#observability/request-context.js';
 
 /** Rows of each kind one expiry pass writes in a transaction. */
 export const VOUCHER_EXPIRY_BATCH_SIZE = 500;
@@ -791,6 +791,16 @@ export class RewardsRepository {
           targetId: voucherId,
           changes: { voucherOwnershipId: ownership.id, organizationEndUserId: memberId },
         });
+      // A claim or an API grant, in the call that asked for it: the copy's own events come later
+      // from the worker, with no call, so this row is what ties the copy to its call (Trace).
+      else if (hasRequestActor())
+        await recordAudit(tx, {
+          organizationId,
+          action: options.grant ? 'voucher.grant.accepted' : 'voucher.claim.accepted',
+          targetType: 'voucher_ownership',
+          targetId: ownership.id,
+          changes: { voucherId },
+        });
       return this.queueClaimCommand(tx, operation.id, ownership, pointsCost);
     });
   }
@@ -1331,6 +1341,16 @@ export class RewardsRepository {
         .update(voucherOwnerships)
         .set({ pendingOperationId: operation.id, updatedAt: new Date() })
         .where(inArray(voucherOwnerships.id, ids));
+      // Each copy's use, in the call that asked for it: the chain confirms it later, with no call.
+      if (hasRequestActor())
+        for (const { ownership, voucher } of items)
+          await recordAudit(tx, {
+            organizationId: params.organizationId,
+            action: 'voucher.use.accepted',
+            targetType: 'voucher_ownership',
+            targetId: ownership.id,
+            changes: { voucherId: voucher.id },
+          });
       return { items, operation, isNew };
     });
   }
