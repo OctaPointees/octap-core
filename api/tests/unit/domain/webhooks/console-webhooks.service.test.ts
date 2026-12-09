@@ -53,6 +53,15 @@ describe('ConsoleWebhooksService', () => {
     expect(deliveries.replay).toHaveBeenCalledWith('org', 'dl', 'tx');
   });
 
+  it('checks access before it reads the deliveries query: a non-member gets 403, never 400', async () => {
+    await expect(setup('denied').service.listDeliveries('user', 'org', { status: 'LOST' })).rejects.toMatchObject({
+      status: 403,
+    });
+    const { service, deliveries } = setup();
+    await expect(service.listDeliveries('user', 'org', { status: 'LOST' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(deliveries.list).not.toHaveBeenCalled();
+  });
+
   it('runs registering and every endpoint change inside the Owner check, on its transaction', async () => {
     const { service, withOwnerAccess, withEditorAccess, endpoints } = setup();
     await service.registerEndpoint('user', 'org', { url: 'https://x', description: 'pos' });

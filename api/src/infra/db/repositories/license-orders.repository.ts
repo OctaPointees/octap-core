@@ -103,8 +103,8 @@ export class LicenseOrdersRepository {
    * first, across organizations or for one: what a System Admin picks from to pay an order with a
    * transfer that matched none. Read as the connection's own role, like the other platform reads.
    */
-  listPendingForPlatform(organizationId?: string, limit = 200): Promise<LicenseOrder[]> {
-    return this.db
+  listPendingForPlatform(organizationId?: string, limit = 200, db: DrizzleDb = this.db): Promise<LicenseOrder[]> {
+    return db
       .select()
       .from(licenseOrders)
       .where(

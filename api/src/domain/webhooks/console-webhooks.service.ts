@@ -142,10 +142,12 @@ export class ConsoleWebhooksService {
     return this.developer(userId, orgId, (tx) => this.endpoints.sendTest(orgId, endpointId, message, tx));
   }
 
-  /** The deliveries, optionally narrowed by `?endpointId=`, `?eventType=`, `?status=` and `?limit=` (D-14). */
+  /**
+   * The deliveries, optionally narrowed by `?endpointId=`, `?eventType=`, `?status=` and `?limit=` (D-14).
+   * Access first: a non-member is refused whatever the query says.
+   */
   listDeliveries(userId: string, orgId: string, query: Record<string, unknown> = {}) {
-    const filter = readDeliveryQuery(query);
-    return this.developer(userId, orgId, (tx) => this.deliveries.list(orgId, filter, tx));
+    return this.developer(userId, orgId, (tx) => this.deliveries.list(orgId, readDeliveryQuery(query), tx));
   }
 
   /** Re-queues an endpoint's DEAD_LETTER deliveries since a time (OCT-429): like replaying each one. */

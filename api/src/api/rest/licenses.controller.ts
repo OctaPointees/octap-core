@@ -196,14 +196,14 @@ export class PlatformLicenseOrdersController {
   constructor(private readonly orders: LicenseOrderService) {}
   @Get()
   @Header('Cache-Control', 'no-store')
-  listPending(@Query() query: PlatformLicenseOrderQueryDto): Promise<LicenseOrderDto[]> {
+  listPending(@Req() req: ConsoleRequest, @Query() query: PlatformLicenseOrderQueryDto): Promise<LicenseOrderDto[]> {
     const raw = query as Record<string, unknown>;
     const unknown = Object.keys(raw).filter((key) => key !== 'organizationId');
     if (unknown.length) throw new BadRequestException(`Unknown query parameter: ${unknown.join(', ')}`);
     const organizationId = raw.organizationId;
     if (organizationId !== undefined && (typeof organizationId !== 'string' || !UUID.test(organizationId)))
       throw new BadRequestException('organizationId must be an organization id');
-    return this.orders.listPendingForPlatform(organizationId as string | undefined);
+    return this.orders.listPendingForPlatform(req.consoleIdentity.user.id, organizationId as string | undefined);
   }
 }
 

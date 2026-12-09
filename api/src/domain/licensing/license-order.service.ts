@@ -7,8 +7,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { LicenseOrderDto } from '@octap/contracts';
+import { recordPlatformRead } from '#infra/db/repositories/audit.repository.js';
 import {
   ConsoleAccessError,
+  ConsoleNotFoundError,
   ConsoleOrganizationsRepository,
 } from '#infra/db/repositories/console-organizations.repository.js';
 import { LicensesRepository } from '#infra/db/repositories/licenses.repository.js';
@@ -113,10 +115,28 @@ export class LicenseOrderService {
    * For the System Admin: the orders still waiting for payment, expired ones included, across
    * organizations or for one. A transfer whose code matched no order pays one of these by hand.
    */
-  async listPendingForPlatform(organizationId?: string): Promise<LicenseOrderDto[]> {
+  /**
+   * Narrowed to one organization, it reads that organization's own billing records, so it is recorded
+   * in its audit log as `platform.license_orders.read` (OCT-352). An organization that doesn't exist
+   * has no orders, and nothing to record.
+   */
+  async listPendingForPlatform(userId: string, organizationId?: string): Promise<LicenseOrderDto[]> {
     const bank = bankAccount();
     const now = new Date();
-    return (await this.orders.listPendingForPlatform(organizationId)).map((order) => toOrderDto(order, now, bank));
+    const toDtos = (orders: Awaited<ReturnType<LicenseOrdersRepository['listPendingForPlatform']>>) =>
+      orders.map((order) => toOrderDto(order, now, bank));
+    if (!organizationId) return toDtos(await this.orders.listPendingForPlatform());
+    try {
+      return await this.access.withPlatformAdmin(userId, organizationId, async (tx) => {
+        const orders = await this.orders.listPendingForPlatform(organizationId, undefined, tx);
+        await recordPlatformRead(tx, organizationId, 'platform.license_orders.read', { view: 'license_orders' });
+        return toDtos(orders);
+      });
+    } catch (error) {
+      if (error instanceof ConsoleNotFoundError) return [];
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      throw error;
+    }
   }
 
   async get(userId: string, organizationId: string, orderId: string): Promise<LicenseOrderDto> {
