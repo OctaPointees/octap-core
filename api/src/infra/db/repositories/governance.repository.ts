@@ -52,6 +52,8 @@ const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
   PROVISION_PROGRAM: 'program-provision-',
   BUDGET_TOP_UP: 'budget-top-up-',
   UPDATE_EARN_RATE: 'earn-rate-change-',
+  // An expiry change rotates the policy as an earn-rate change does, under the same key.
+  UPDATE_POINT_EXPIRY: 'earn-rate-change-',
 };
 /** The decision recorded on a top-up that applied without review, because it fit within the approved cap. */
 export const WITHIN_CAP_REASON = 'Applied without review: within the approved budget cap';

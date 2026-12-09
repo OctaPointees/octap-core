@@ -314,7 +314,8 @@ export async function applyDueRuleChanges(db: DrizzleDb, now = new Date()): Prom
       await tx.update(programRuleChanges).set({ status: 'APPLYING' }).where(eq(programRuleChanges.id, row.id));
       await queuePolicyRotation(tx, program, {
         ...(row.change === 'EARN_RATE' ? { earnBps: row.earnBps! } : { expiryMs: row.expiryMs! }),
-        changeRequestId: null,
+        // Under its request's key, which is free: nothing was queued when it was scheduled.
+        changeRequestId: row.changeRequestId,
         ruleChangeId: row.id,
       });
       return 1;

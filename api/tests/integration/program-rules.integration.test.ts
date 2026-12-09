@@ -322,6 +322,39 @@ describe('program rules after launch', () => {
     expect(Number((await program()).expiryMs)).toBe(36 * MONTH_MS);
   });
 
+  it('each change request shows its chain step: an expiry change, and a change applied on its date', async () => {
+    const requests = async () =>
+      (await ctx.http().get(`/v1/console/organizations/${orgId}/change-requests`).set(as('owner')).expect(200)).body
+        .items as { id: string; command: { status: string } | null }[];
+    const commandOf = async (id: string) => (await requests()).find((request) => request.id === id)?.command;
+
+    // A longer expiry rotates at once. When the chain step fails, the Owner sees it failed.
+    const longer = (await propose('UPDATE_POINT_EXPIRY', { expiryMonths: 36 }).expect(201)).body.id;
+    expect(await commandOf(longer)).toMatchObject({ status: 'PENDING' });
+    await ctx.db.update(schema.programs).set({ policyVersion: 5 }).where(eq(schema.programs.organizationId, orgId));
+    await rotate();
+    expect(await commandOf(longer)).toMatchObject({ status: 'FAILED' });
+    await ctx.db.update(schema.programs).set({ policyVersion: 1 }).where(eq(schema.programs.organizationId, orgId));
+
+    // A lower rate waits N days; on its date it is applied under its own request.
+    const lower = (await propose('UPDATE_EARN_RATE', { earnBps: 200 }).expect(201)).body.id;
+    expect(await commandOf(lower)).toBeNull();
+    await programs().applyDueRuleChanges(new Date(Date.parse((await rules()).upcoming[0].effectiveAt)));
+    expect(await commandOf(lower)).toMatchObject({ status: 'PENDING' });
+    expect((await rotations()).map((op) => op.idempotencyKey)).toContain(`earn-rate-change-${lower}`);
+    await rotate();
+    expect(await commandOf(lower)).toMatchObject({ status: 'SUBMITTED' });
+    expect((await eventsOfType(ctx.db, 'program.earn_rate.changed')).map((e) => e.payload)).toMatchObject([
+      { changeRequestId: lower, earnBps: 200 },
+    ]);
+
+    // A shorter expiry, applied on its date, too.
+    const shorter = (await propose('UPDATE_POINT_EXPIRY', { expiryMonths: 12 }).expect(201)).body.id;
+    await programs().applyDueRuleChanges(new Date(Date.parse((await rules()).upcoming[0].effectiveAt)));
+    await rotate();
+    expect(await commandOf(shorter)).toMatchObject({ status: 'SUBMITTED' });
+  });
+
   it('notice period: 30–90 days, longer at once, shorter after the current N, announced dates never move', async () => {
     for (const noticeDays of [29, 91, 30.5, '45']) await propose('UPDATE_NOTICE_PERIOD', { noticeDays }).expect(400);
     await propose('UPDATE_NOTICE_PERIOD', { noticeDays: 30 }).expect(400); // already in force
