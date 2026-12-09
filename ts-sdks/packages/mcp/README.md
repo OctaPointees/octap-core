@@ -118,7 +118,9 @@ Vouchers, Request log, Webhooks…), as `{ label, url }`. Links use the organiza
 (`/organizations/<id>/members?open=<memberId>`); the console moves them to the organization's slug. The field
 is in the structured content only, declared on each output schema: Claude Code gives the model the structured
 content, while a host that draws MCP Apps gives it to the OctaP card and gives its model the text, which has no
-links to repeat under the card. The dashboard assistant gets none: it runs inside the console. Unset, nothing changes.
+links to repeat under the card. A record is linked when the answer names it; a bare id inside a list (a
+transaction's `memberId`) is not. The dashboard assistant gets none: it runs inside the console. Unset, there
+are no links and no card; contacts are hidden either way.
 
 ## Programmatic Usage
 

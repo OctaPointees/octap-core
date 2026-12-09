@@ -47,7 +47,7 @@ function titleOf(method: string, path: string, body: Record<string, unknown>, su
 /** The offer a voucher makes, as the voucher form words it: "30.000 ₫ off, orders from 150.000 ₫". */
 export function offerOf(body: Record<string, unknown>): string | null {
   const terms = (body.terms ?? {}) as Record<string, unknown>;
-  const value = body.discountValue;
+  const value = body.discountValue ?? undefined;
   const has = (key: string) => terms[key] !== undefined && terms[key] !== null;
   const kind =
     (typeof terms.kind === 'string' && terms.kind) ||
@@ -57,11 +57,11 @@ export function offerOf(body: Record<string, unknown>): string | null {
   const parts: string[] = [];
   switch (kind) {
     case 'PERCENT_OFF':
-      parts.push(value !== undefined ? `${Number(value)}% off` : 'Percent off');
+      parts.push(value != null ? `${Number(value)}% off` : 'Percent off');
       if (has('maxDiscountVnd')) parts.push(`up to ${vnd(terms.maxDiscountVnd)}`);
       break;
     case 'AMOUNT_OFF':
-      parts.push(value !== undefined ? `${vnd(value)} off` : 'Amount off');
+      parts.push(value != null ? `${vnd(value)} off` : 'Amount off');
       break;
     case 'FREE_ITEM':
       parts.push(`Free ${typeof terms.item === 'string' ? terms.item : 'item'}`);
@@ -93,13 +93,22 @@ export function offerOf(body: Record<string, unknown>): string | null {
 const when = (value: unknown) => String(value).replace('T', ' ').slice(0, 16);
 
 /** A voucher's fields as rows, in the order a person reads them; only the fields the request sets. */
-function voucherRows(body: Record<string, unknown>, creating: boolean) {
+function voucherRows(body: Record<string, unknown>, creating: boolean, current?: Record<string, unknown>) {
   const rows: Array<{ label: string; value: string }> = [];
   const add = (label: string, value: string | null) => value !== null && rows.push({ label, value });
   if (typeof body.code === 'string') add('Code', body.code);
   if (typeof body.title === 'string') add('Title', body.title);
+  // A change to some offer fields reads with the rest of the voucher's offer as it is now: "30.000 ₫ off,
+  // orders from 150.000 ₫", not "Amount off, orders from 150.000 ₫".
   if (body.terms !== undefined || body.discountType !== undefined || body.discountValue !== undefined)
-    add('Offer', offerOf(body));
+    add(
+      'Offer',
+      offerOf({
+        discountType: body.discountType ?? current?.discountType,
+        discountValue: body.discountValue ?? current?.discountValue,
+        terms: body.terms ?? current?.terms,
+      }),
+    );
   if (body.pointsCost !== undefined)
     add('Points to claim', Number(body.pointsCost) === 0 ? 'Free' : `${count.format(Number(body.pointsCost))} points`);
   if (body.totalSupply !== undefined || creating)
@@ -137,13 +146,14 @@ export function changeView(change: {
   path: string;
   body: Record<string, unknown>;
   summary: string;
+  current?: Record<string, unknown>;
 }): ChangeView {
   const title = titleOf(change.method, change.path, change.body, change.summary);
   const voucherPath = /\/vouchers(\/[^/]+)?$/.test(change.path);
   const rows = Array.isArray(change.body.items)
     ? batchRows(change.body)
     : voucherPath
-      ? voucherRows(change.body, change.method === 'POST')
+      ? voucherRows(change.body, change.method === 'POST', change.current)
       : [];
   return { title, details: rows.length > 0 ? rows : null };
 }

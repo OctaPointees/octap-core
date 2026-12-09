@@ -193,3 +193,21 @@ describe('changeView: the rest of the rows and titles', () => {
     ).toBeNull();
   });
 });
+
+describe('changeView: a change to part of an offer', () => {
+  it('reads the rest of the offer from the voucher as it is now', () => {
+    const view = changeView({
+      method: 'PATCH',
+      path: '/v1/console/organizations/org-a/vouchers/v1',
+      summary: 'Change voucher …',
+      body: { terms: { schema: 'octap.benefit.v1', kind: 'AMOUNT_OFF', minOrderVnd: 150000 } },
+      current: { discountType: 'FIXED_AMOUNT', discountValue: '30000.00', terms: null },
+    });
+    expect(view.details?.[0]?.value.replace(/\s/g, ' ')).toBe('30.000 ₫ off, orders from 150.000 ₫');
+  });
+
+  it('never reads a missing amount as zero', () => {
+    expect(offerOf({ discountType: 'FIXED_AMOUNT', discountValue: null })).toBe('Amount off');
+    expect(offerOf({ discountType: 'PERCENTAGE', discountValue: null })).toBe('Percent off');
+  });
+});

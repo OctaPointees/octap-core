@@ -236,6 +236,8 @@ describe('MCP write tools (OCT-314)', () => {
       summary: expect.stringContaining('Resume voucher'),
     });
     expect(await call('pause_voucher', {})).toMatchObject({ method: 'PATCH', body: { status: 'PAUSED' } });
+    // The voucher as it is now is read for the card only; Core gets the change alone.
+    for (const [sent] of vi.mocked(writes.prepareChange).mock.calls) expect(sent).not.toHaveProperty('current');
 
     const draft = fakeCore(voucher());
     const fresh = await connect(draft.client, 'BUSINESS_OWNER', true);

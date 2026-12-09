@@ -25,6 +25,8 @@ export interface ChangeInput {
   path: string;
   body: Record<string, unknown>;
   summary: string;
+  /** The record a change edits, as it is now: the card reads the offer the body leaves as it is. Not sent to Core. */
+  current?: Record<string, unknown>;
 }
 
 /**
@@ -409,7 +411,7 @@ export function registerWriteTools(
       async (args: Args, extra: ToolExtra) => {
         try {
           const signal = combineSignal(extra);
-          const input = await build(args, signal);
+          const { current, ...input } = await build(args, signal);
           const change = await core.prepareChange(input, { signal });
           return result(
             name,
@@ -418,7 +420,7 @@ export function registerWriteTools(
               summary: change.summary,
               expiresAt: change.expiresAt,
               nextStep: NEXT_STEP[confirmedBy],
-              ...changeView(input),
+              ...changeView({ ...input, current }),
             },
             true,
           );
@@ -437,7 +439,11 @@ export function registerWriteTools(
   ): Promise<ChangeInput> => {
     const voucher = await core.consoleVoucher(voucherId, { signal });
     const { suffix, ...change } = describe(voucher);
-    return { ...change, path: core.organizationPath(`/vouchers/${encodeURIComponent(voucherId)}${suffix ?? ''}`) };
+    return {
+      ...change,
+      path: core.organizationPath(`/vouchers/${encodeURIComponent(voucherId)}${suffix ?? ''}`),
+      current: voucher as unknown as Record<string, unknown>,
+    };
   };
 
   // --- Campaigns (OCT-340) ----------------------------------------------------------------------
@@ -1687,17 +1693,17 @@ function batchOffer(items: Array<Record<string, unknown>>): string {
 /** A request the tool itself refuses before asking Core, with a message the model can act on. */
 class WriteInputError extends Error {}
 
-/**
- * A bounded, model-safe error for a write. Unlike a read, a refused change needs its reason to be
- * fixed, so Core's own message is passed on for a 400 or 409: Core writes those for the merchant, and
- * they never hold a secret.
- */
 /** What `confirm_change` says when the change is no longer pending (exported for the tests). */
 export const GONE_CONFIRMATION =
   'This change is no longer waiting for confirmation: it expired, was cancelled, or was already made (the ' +
   'user may have pressed Confirm on the OctaP card). Read the record first (list_vouchers with its code, ' +
   'get_voucher_batch, list_campaigns) and tell the user what you find; prepare it again only if it was not made.';
 
+/**
+ * A bounded, model-safe error for a write. Unlike a read, a refused change needs its reason to be
+ * fixed, so Core's own message is passed on for a 400 or 409: Core writes those for the merchant, and
+ * they never hold a secret.
+ */
 function writeError(tool: string, error: unknown) {
   const text = (message: string) => ({ isError: true as const, content: [{ type: 'text' as const, text: message }] });
   if (error instanceof WriteInputError) return text(error.message);

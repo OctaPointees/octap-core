@@ -32,7 +32,17 @@ describe('consoleLinksFor', () => {
     expect(links).toEqual([
       { label: 'Member "Lan Nguyen"', url: page(`members?open=${MEMBER}`) },
       { label: 'Voucher "Free coffee"', url: page(`vouchers?open=${VOUCHER}`) },
-      { label: `Campaign ${CAMPAIGN}`, url: page(`campaigns/${CAMPAIGN}`) },
+      { label: 'Members page', url: page('members') },
+    ]);
+  });
+
+  it('skips a bare id inside a list, but links the record an answer is about even without a name', () => {
+    const transactions = Array.from({ length: 12 }, (_, i) => ({ transactionId: `t${i}`, memberId: `member-${i}` }));
+    expect(consoleLinksFor('list_transactions', { transactions }, options)).toEqual([
+      { label: 'Transactions page', url: page('transactions') },
+    ]);
+    expect(consoleLinksFor('get_member_balance', { memberId: MEMBER, balance: 120 }, options)).toEqual([
+      { label: 'This member', url: page(`members?open=${MEMBER}`) },
       { label: 'Members page', url: page('members') },
     ]);
   });

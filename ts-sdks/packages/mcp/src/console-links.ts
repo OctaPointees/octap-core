@@ -122,12 +122,14 @@ export function consoleLinksFor(tool: string, value: unknown, options: ConsoleLi
     for (const kind of RECORDS) {
       const id = record[kind.key];
       if (typeof id !== 'string' || !SAFE_ID.test(id) || seen.has(`${kind.key}:${id}`)) continue;
-      // A record is the object whose own id this is; a reference to it from another record (a
-      // transaction's memberId) is linked too, under its id when it carries no name.
-      seen.add(`${kind.key}:${id}`);
       const name = kind.names.map((field) => record[field]).find((field) => typeof field === 'string' && field);
+      // A record with no name is linked only when it is what the answer is about (its id at the top, as in
+      // get_member_balance); a bare reference inside a list (a transaction's memberId) is not, or a list of
+      // transactions would give ten "Member <uuid>" buttons.
+      if (!name && depth > 0) continue;
+      seen.add(`${kind.key}:${id}`);
       links.push({
-        label: name ? `${kind.noun} "${String(name)}"` : `${kind.noun} ${id}`,
+        label: name ? `${kind.noun} "${String(name)}"` : `This ${kind.noun.toLowerCase()}`,
         url: pageUrl(options, kind.path(id)),
       });
       if (links.length >= MAX_RECORD_LINKS) return;
@@ -160,7 +162,7 @@ function valueOf(answer: ToolAnswer): unknown {
 
 /**
  * Adds console links to every successful answer of every tool registered on `server` after this
- * call: a `consoleLinks` field in its structured content and its JSON text, declared on its output
+ * call: a `consoleLinks` field in its structured content (in its JSON text only when it has none), declared on its output
  * schema. An error answer, or an answer that is not a JSON object, is left as it is. Apply it before
  * any tool is registered, like `namingToolCalls`.
  */
