@@ -256,7 +256,10 @@ const VOUCHER_FIELDS = {
     .min(1)
     .nullable()
     .optional()
-    .describe('How many can be issued in all; null is no limit'),
+    .describe(
+      'How many times this one voucher can be claimed in all ("quantity 100"); null is no limit. Not a ' +
+        'number of vouchers: "5 vouchers" is a batch (import_vouchers)',
+    ),
   perMemberLimit: z
     .number()
     .int()
@@ -461,7 +464,10 @@ export function registerWriteTools(
       'kind the console offers: a discount (discountType), a free item, buy X get Y, free delivery, a special ' +
       'price or a custom reward (kind), with a minimum order, a cap and what it applies to. Use the kind the ' +
       'user asked for: if it needs a field they did not give (a special price, an item), ask them for it; never ' +
-      'switch to another kind, such as CUSTOM, to do without it, since the terms go on-chain for good.',
+      'switch to another kind, such as CUSTOM, to do without it, since the terms go on-chain for good. One ' +
+      'voucher only: when the user asks for a number of vouchers ("5 vouchers", "30 codes"), use ' +
+      'import_vouchers instead, even with one code given (it is the prefix: X-001, X-002, …). A quantity of ' +
+      'one voucher ("quantity 100") is totalSupply.',
     CREATE_INPUT,
     async (args, signal) => ({
       method: 'POST',
@@ -611,8 +617,9 @@ export function registerWriteTools(
 
   prepare(
     'import_vouchers',
-    'Import up to 100 vouchers as one draft batch, e.g. from a list the user pasted. Every voucher is a ' +
-      'draft until the batch is activated. A code that already exists is reported, not overwritten (only a ' +
+    'Import up to 100 vouchers as one draft batch, e.g. from a list the user pasted, or whenever the user ' +
+      'asks for a number of vouchers ("5 vouchers … code X"): give each its own code, X-001, X-002, … from ' +
+      'the one they gave, and say so. Every voucher is a draft until the batch is activated. A code that already exists is reported, not overwritten (only a ' +
       'draft of an archived batch is replaced).',
     z
       .object({
