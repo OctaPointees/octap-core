@@ -1,13 +1,5 @@
 # Changelog
 
-## 0.6.7
-
-### Changed
-
-- `SignerRefusedRepeatedlyEventData.refusals` is now `customers`: the alert counts different customers
-  refused in a day, not refusals, so one signed-in customer retrying can't raise it. It is sent when
-  the fifth customer is refused.
-
 ## 0.6.6
 
 Unions gain values: a `switch` that lists every case of `ReceiptStepKind`, `WebhookEventType` or

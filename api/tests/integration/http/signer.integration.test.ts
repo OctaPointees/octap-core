@@ -24,9 +24,9 @@ let orgId: string;
 let otherId: string;
 
 /** Sponsored-shaped bytes: the customer sends, OctaP's sponsor pays. Built offline. */
-async function sponsoredBytes(seed: number, gasOwner = `0x${'5'.repeat(64)}`, sender = CUSTOMER) {
+async function sponsoredBytes(seed: number, gasOwner = `0x${'5'.repeat(64)}`) {
   const tx = new Transaction();
-  tx.setSender(sender);
+  tx.setSender(CUSTOMER);
   tx.setGasOwner(gasOwner);
   tx.setGasPrice(1000);
   tx.setGasBudget(10_000_000);
@@ -46,16 +46,11 @@ async function sponsoredBytes(seed: number, gasOwner = `0x${'5'.repeat(64)}`, se
 }
 
 /** Core has a transaction waiting for `CUSTOMER` at this organization, as reserving one leaves. */
-const waiting = (organizationId: string, customer = CUSTOMER) =>
-  redis.set(`signer:waiting:${organizationId}:${customer}`, '1', 'EX', 600);
+const waiting = (organizationId: string) => redis.set(`signer:waiting:${organizationId}:${CUSTOMER}`, '1', 'EX', 600);
 
-/** A customer's address, `0x…` from one hex digit. */
-const customer = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
-
-/** How many different customers had a refusal counted against this store today. */
 const refusals = async (organizationId: string) => {
   const [key] = await redis.keys(`signer:refused:${organizationId}:*`);
-  return key ? redis.scard(key) : 0;
+  return key ? Number(await redis.get(key)) : 0;
 };
 
 const alerts = async () =>
@@ -249,21 +244,10 @@ describe('counting refusals against a store', () => {
     expect(await refusals(orgId)).toBe(0);
   });
 
-  it('counts one customer once a day, however often, so one signed-in customer cannot raise the alert', async () => {
+  it('tells System Admins on the fifth counted refusal of the day, once', async () => {
     await waiting(orgId);
     for (let i = 0; i < 7; i++) {
       const tx = await sponsoredBytes(30 + i);
-      await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
-    }
-    expect(await refusals(orgId)).toBe(1);
-    expect(await alerts()).toEqual([]);
-  });
-
-  it('tells System Admins when a fifth different customer is refused in a day, once', async () => {
-    for (let i = 1; i <= 7; i++) {
-      await waiting(orgId, customer(i));
-      const tx = await sponsoredBytes(50 + i, undefined, customer(i));
-      await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
       await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
     }
     expect(await refusals(orgId)).toBe(7);
@@ -271,7 +255,7 @@ describe('counting refusals against a store', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
       organizationId: orgId,
-      payload: { day: new Date().toISOString().slice(0, 10), customers: 5 },
+      payload: { day: new Date().toISOString().slice(0, 10), refusals: 5 },
     });
   });
 

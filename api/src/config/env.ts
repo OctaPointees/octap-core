@@ -163,7 +163,6 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'CONSOLE_EVENTS_POLL_INTERVAL_MS', kind: positive, readBy: API },
   { name: 'CONSOLE_EVENTS_HEARTBEAT_MS', kind: positive, readBy: API },
   { name: 'INDEXER_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
-  { name: 'UNRECOGNISED_REFUND_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'INDEXER_PAGE_SIZE', kind: positive, readBy: WORKER },
   { name: 'INDEXER_MAX_PAGES_PER_POLL', kind: positive, readBy: WORKER },
   { name: 'SUI_TRUSTED_HISTORY_MS', kind: positive, readBy: WORKER },

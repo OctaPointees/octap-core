@@ -176,6 +176,7 @@ export class IdentityRepository {
     return this.db.query.endUsers.findFirst({ where: eq(endUsers.id, endUserId) });
   }
 
+  /** What the hosted sign-in needs to know about an organization (OCT-394). */
   /** `signer.refused_repeatedly` (T-L2), for System Admins: the signing frame keeps refusing this store. */
   async recordSignerRefusedRepeatedly(organizationId: string, payload: SignerRefusedRepeatedlyEventData) {
     await withTenant(this.db, organizationId, (tx) =>
@@ -183,7 +184,6 @@ export class IdentityRepository {
     );
   }
 
-  /** What the hosted sign-in needs to know about an organization (OCT-394). */
   async findSignInOrganization(organizationId: string) {
     const [row] = await this.db
       .select({
