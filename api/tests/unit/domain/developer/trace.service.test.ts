@@ -51,14 +51,15 @@ const copyRow = (overrides: Partial<TraceVoucherCopyRow> = {}): TraceVoucherCopy
 
 const audit = (overrides: Partial<TraceAuditRow> = {}): TraceAuditRow => ({
   action: 'credits.earned',
-  targetType: 'loyalty_transaction',
-  targetId: TX,
+  transactionId: TX,
+  copyId: null,
   actorType: 'CREDENTIAL',
   requestId: REQ,
-  eventId: 'ev-1',
   occurredAt: new Date(),
   ...overrides,
 });
+const onCopy = (action: string, overrides: Partial<TraceAuditRow> = {}) =>
+  audit({ action, transactionId: null, copyId: COPY, ...overrides });
 
 const call: TraceCallRow = {
   requestId: REQ,
@@ -126,7 +127,7 @@ describe('TraceService', () => {
     await expect(broken.trace(USER, ORG, { key: 'A-1' })).rejects.toThrow('db down');
   });
 
-  it('tries a UUID as a request, a transaction, then a voucher copy; anything else as a serial, a digest, then an order', async () => {
+  it('tries a UUID as a request, a transaction, a voucher copy, then an order; anything else as a serial, a digest, then an order', async () => {
     const order: string[] = [];
     const record = (name: string) => async () => {
       order.push(name);
@@ -142,7 +143,15 @@ describe('TraceService', () => {
     });
     await trace.trace(USER, ORG, { key: TX });
     await trace.trace(USER, ORG, { key: 'A-1029' });
-    expect(order).toEqual(['request', 'transaction', 'copy', 'serial', 'digest', 'order']);
+    expect(order).toEqual(['request', 'transaction', 'copy', 'order', 'serial', 'digest', 'order']);
+  });
+
+  it("finds a store's UUID order number as an order reference when no id matches it", async () => {
+    const result = await service({
+      subjectsOfOrderReference: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => earn,
+    }).trace(USER, ORG, { key: TX });
+    expect(result).toMatchObject({ status: 'FOUND', matchedAs: 'orderReference' });
   });
 
   it('lists several matches to choose from, each with a summary, and drops one that is gone', async () => {
@@ -183,24 +192,27 @@ describe('TraceService', () => {
     expect(await goneCopy.trace(USER, ORG, { key: COPY })).toEqual({ status: 'NOT_FOUND', key: COPY });
   });
 
-  it("follows a transaction to its call, its record and its event's deliveries", async () => {
+  it('follows a transaction to its call, its record and the deliveries of every event about it', async () => {
+    const deliveries = vi.fn(async () => [
+      {
+        id: 'd-1',
+        endpointId: 'ep-1',
+        eventType: 'credits.earned',
+        status: 'DELIVERED' as const,
+        attemptCount: 1,
+        lastResponseStatus: 200,
+        createdAt: AT,
+      },
+    ]);
     const result = await service({
       subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
       transaction: async () => earn,
       audits: async () => [audit()],
       calls: async () => [call],
-      deliveries: async () => [
-        {
-          id: 'd-1',
-          endpointId: 'ep-1',
-          eventType: 'credits.earned',
-          status: 'DELIVERED',
-          attemptCount: 1,
-          lastResponseStatus: 200,
-          createdAt: AT,
-        },
-      ],
+      deliveries,
     }).trace(USER, ORG, { key: TX });
+    // Found by what the events are about, not by an audit row: a worker's event leaves none.
+    expect(deliveries).toHaveBeenCalledWith(ORG, { transactionIds: [TX], copyIds: [] });
     expect(result).toMatchObject({
       status: 'FOUND',
       matchedAs: 'transactionId',
@@ -240,8 +252,8 @@ describe('TraceService', () => {
     );
     expect((await reason([audit()])).ledger[0].requestAbsent).toBe('NOT_LOGGED');
     expect((await reason([audit({ requestId: null })])).ledger[0].requestAbsent).toBe('NOT_LOGGED');
-    // No event, so no deliveries: no endpoint took it.
-    const quiet = await reason([audit({ eventId: null })]);
+    // Nothing delivered: no endpoint took its events.
+    const quiet = await reason([audit()]);
     expect(quiet.deliveries).toEqual([]);
     expect(quiet.deliveriesAbsent).toBe('NO_ENDPOINT');
     // An unconfirmed earn, and a reversal waiting on its mirror.
@@ -261,23 +273,21 @@ describe('TraceService', () => {
 
   it("follows a paid voucher copy's claim, use and refund, each to its own call", async () => {
     const useCall = { ...call, requestId: 'req-use', path: '/v1/vouchers/redeem' };
+    const deliveries = vi.fn(none);
     const result = await service(
       {
         subjectsOfSerial: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
         voucherCopy: async () =>
           copyRow({ claimTransactionId: 'claim-tx', refundTransactionId: 'refund-tx', status: 'CANCELLED' }),
         audits: async () => [
-          audit({ action: 'voucher.granted', targetType: 'voucher_ownership', targetId: COPY }),
-          audit({ action: 'voucher.redeemed', targetType: 'voucher_ownership', targetId: COPY, requestId: 'req-old' }),
-          audit({ action: 'voucher.redeemed', targetType: 'voucher_ownership', targetId: COPY, requestId: 'req-use' }),
-          audit({
-            action: 'credits.reversed',
-            targetType: 'loyalty_transaction',
-            targetId: 'refund-tx',
-            actorType: 'USER',
-          }),
+          onCopy('voucher.claim.accepted'),
+          // A use whose attempt was replaced, then the one that went through.
+          onCopy('voucher.use.accepted', { requestId: 'req-old' }),
+          onCopy('voucher.use.accepted', { requestId: 'req-use' }),
+          audit({ action: 'credits.reversed', transactionId: 'refund-tx', actorType: 'USER' }),
         ],
         calls: async () => [call, useCall],
+        deliveries,
       },
       {
         ledger: {
@@ -309,43 +319,57 @@ describe('TraceService', () => {
       ['use', 'CONFIRMED', 'req-use'],
       ['refund', 'FAILED', 'CONSOLE'],
     ]);
+    expect(deliveries).toHaveBeenCalledWith(ORG, { transactionIds: ['claim-tx', 'refund-tx'], copyIds: [COPY] });
   });
 
-  it("falls back to the claim transaction's own audit row, and shows a free grant", async () => {
-    const claimOnly = await service(
-      {
-        subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
-        voucherCopy: async () => copyRow({ claimTransactionId: 'claim-tx' }),
-        audits: async () => [audit({ targetId: 'claim-tx', actorType: 'SYSTEM', requestId: null })],
-      },
-      { ledger: { claim: null, grant: null, use: null, refund: null } },
-    ).trace(USER, ORG, { key: COPY });
-    if (claimOnly.status !== 'FOUND') throw new Error('not found');
-    expect(claimOnly.trace.ledger).toEqual([{ step: 'claim', record: null, request: null, requestAbsent: 'WORKER' }]);
-
-    const granted = await service(
-      {
-        subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
-        voucherCopy: async () => copyRow(),
-      },
-      {
-        ledger: {
-          claim: null,
-          grant: { status: 'PENDING', suiTxDigest: null, updatedAt: AT },
-          use: null,
-          refund: null,
+  it("takes a grant's call from its acceptance: an API grant, a console give or a reissue", async () => {
+    const grant = async (rows: TraceAuditRow[]) => {
+      const result = await service(
+        {
+          subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+          voucherCopy: async () => copyRow(),
+          audits: async () => rows,
+          calls: async () => [{ ...call, path: '/v1/rewards/vouchers/v-1/grant' }],
         },
-      },
-    ).trace(USER, ORG, { key: COPY });
-    if (granted.status !== 'FOUND') throw new Error('not found');
-    expect(granted.trace.ledger).toEqual([
+        {
+          ledger: {
+            claim: null,
+            grant: { status: 'PENDING', suiTxDigest: null, updatedAt: AT },
+            use: null,
+            refund: null,
+          },
+        },
+      ).trace(USER, ORG, { key: COPY });
+      if (result.status !== 'FOUND') throw new Error('not found');
+      return result.trace.ledger;
+    };
+    expect(await grant([onCopy('voucher.grant.accepted')])).toEqual([
       {
         step: 'grant',
         record: { status: 'PENDING', digest: null, confirmedAt: null },
-        request: null,
-        requestAbsent: 'NOT_LOGGED',
+        request: expect.objectContaining({ requestId: REQ, path: '/v1/rewards/vouchers/v-1/grant' }),
+        requestAbsent: null,
       },
     ]);
+    expect((await grant([onCopy('voucher.given', { actorType: 'USER' })]))[0].requestAbsent).toBe('CONSOLE');
+    expect((await grant([onCopy('voucher.reissued', { actorType: 'USER' })]))[0].requestAbsent).toBe('CONSOLE');
+    // An event the worker recorded is not the grant's call.
+    expect((await grant([onCopy('voucher.granted', { actorType: 'SYSTEM', requestId: null })]))[0].requestAbsent).toBe(
+      'NOT_LOGGED',
+    );
+  });
+
+  it("says a member's claim came from their portal, and lists a grant with no ledger record", async () => {
+    const claimed = await service(
+      {
+        subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+        voucherCopy: async () => copyRow({ claimTransactionId: 'claim-tx' }),
+        audits: async () => [onCopy('voucher.claim.accepted', { actorType: 'MEMBER', requestId: null })],
+      },
+      { ledger: { claim: null, grant: null, use: null, refund: null } },
+    ).trace(USER, ORG, { key: COPY });
+    if (claimed.status !== 'FOUND') throw new Error('not found');
+    expect(claimed.trace.ledger).toEqual([{ step: 'claim', record: null, request: null, requestAbsent: 'PORTAL' }]);
 
     // The member's voucher read as gone from the ledger side: the grant is still listed, unrecorded.
     const noLedger = await service({
@@ -353,6 +377,8 @@ describe('TraceService', () => {
       voucherCopy: async () => copyRow(),
     }).trace(USER, ORG, { key: COPY });
     if (noLedger.status !== 'FOUND') throw new Error('not found');
-    expect(noLedger.trace.ledger.map((write) => [write.step, write.record])).toEqual([['grant', null]]);
+    expect(noLedger.trace.ledger.map((write) => [write.step, write.record, write.requestAbsent])).toEqual([
+      ['grant', null, 'NOT_LOGGED'],
+    ]);
   });
 });

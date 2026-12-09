@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { auditLog } from '../schema/audit.schema.js';
@@ -11,6 +11,7 @@ import { apiRequestLogs } from '../schema/request-logs.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { webhookDeliveries } from '../schema/webhooks.schema.js';
 import { reversalMirrorKey } from './credits.repository.js';
+import { VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
 import type { CommandProgressRow } from './ledger-records.repository.js';
 
 /** A fact the trace can follow. */
@@ -45,14 +46,22 @@ export interface TraceVoucherCopyRow {
   refundTransactionId: string | null;
 }
 
-/** An audit row about a subject: who did it, in which call, and the event it recorded. */
+/** What a trace's facts are: transactions and voucher copies, by id. */
+export interface TraceIds {
+  transactionIds: string[];
+  copyIds: string[];
+}
+
+/**
+ * An audit row about a subject: what was done, by whom and in which call. `copyId` is the voucher
+ * copy it is about, also for a console give, whose row is about the voucher and names the copy.
+ */
 export interface TraceAuditRow {
   action: string;
-  targetType: string;
-  targetId: string | null;
+  transactionId: string | null;
+  copyId: string | null;
   actorType: (typeof auditLog.$inferSelect)['actorType'];
   requestId: string | null;
-  eventId: string | null;
   occurredAt: Date;
 }
 
@@ -155,15 +164,17 @@ export class TraceRepository {
         transactions.push(...text('loyaltyTransactionId'), ...text('reversalTransactionId'));
         if (command.idempotencyKey.startsWith(reversalMirrorKey('')))
           transactions.push(command.idempotencyKey.slice(reversalMirrorKey('').length));
-        copies.push(...text('voucherOwnershipId'));
-        if (Array.isArray(payload.voucherOwnershipIds))
-          copies.push(...payload.voucherOwnershipIds.filter((id): id is string => typeof id === 'string'));
+        copies.push(...copiesOfCommand(payload));
       }
       return this.subjects(tx, organizationId, transactions, copies);
     });
   }
 
-  /** The business's own order number, on a transaction: several facts may share it. */
+  /**
+   * The business's own order number: on a transaction (`receiptReference`), and on a voucher use
+   * (`orderReference`), which is not a transaction. An order paid partly with a voucher and earning
+   * on the rest has both, so the caller chooses between them.
+   */
   async subjectsOfOrderReference(organizationId: string, reference: string): Promise<TraceSubjectRow[]> {
     return this.tenant(organizationId, async (tx) => {
       const rows = await tx
@@ -177,11 +188,23 @@ export class TraceRepository {
         )
         .orderBy(desc(loyaltyTransactions.createdAt), desc(loyaltyTransactions.id))
         .limit(MAX_MATCHES);
+      const uses = await tx
+        .select({ payload: operations.payload })
+        .from(operations)
+        .where(
+          and(
+            eq(operations.tenantId, organizationId),
+            eq(operations.commandType, VOUCHER_USE_COMMAND_TYPE),
+            sql`${operations.payload} ->> 'orderReference' = ${reference}`,
+          ),
+        )
+        .orderBy(desc(operations.createdAt))
+        .limit(MAX_MATCHES);
       return this.subjects(
         tx,
         organizationId,
         rows.map((row) => row.id),
-        [],
+        uses.flatMap(({ payload }) => copiesOfCommand(payload)),
       );
     });
   }
@@ -243,9 +266,21 @@ export class TraceRepository {
     });
   }
 
-  /** Every audit row about these targets, oldest first. */
-  async audits(organizationId: string, targets: Array<{ type: string; id: string }>): Promise<TraceAuditRow[]> {
-    if (!targets.length) return [];
+  /** Every audit row about these transactions and voucher copies, oldest first. */
+  async audits(organizationId: string, ids: TraceIds): Promise<TraceAuditRow[]> {
+    const about: SQL[] = [];
+    if (ids.transactionIds.length)
+      about.push(and(eq(auditLog.targetType, 'loyalty_transaction'), inArray(auditLog.targetId, ids.transactionIds))!);
+    if (ids.copyIds.length) {
+      about.push(and(eq(auditLog.targetType, 'voucher_ownership'), inArray(auditLog.targetId, ids.copyIds))!);
+      about.push(
+        and(
+          eq(auditLog.action, 'voucher.given'),
+          inArray(sql<string>`${auditLog.changes} ->> 'voucherOwnershipId'`, ids.copyIds),
+        )!,
+      );
+    }
+    if (!about.length) return [];
     return this.tenant(organizationId, async (tx) => {
       const rows = await tx
         .select({
@@ -258,16 +293,20 @@ export class TraceRepository {
           occurredAt: auditLog.occurredAt,
         })
         .from(auditLog)
-        .where(
-          and(
-            eq(auditLog.organizationId, organizationId),
-            or(...targets.map((target) => and(eq(auditLog.targetType, target.type), eq(auditLog.targetId, target.id)))),
-          ),
-        )
+        .where(and(eq(auditLog.organizationId, organizationId), or(...about)))
         .orderBy(asc(auditLog.sequence));
-      return rows.map(({ changes, ...row }) => {
-        const eventId = (changes as Record<string, unknown> | null)?.eventId;
-        return { ...row, eventId: typeof eventId === 'string' ? eventId : null };
+      return rows.map(({ targetType, targetId, changes, ...row }) => {
+        const given = (changes as Record<string, unknown> | null)?.voucherOwnershipId;
+        return {
+          ...row,
+          transactionId: targetType === 'loyalty_transaction' ? targetId : null,
+          copyId:
+            targetType === 'voucher_ownership'
+              ? targetId
+              : row.action === 'voucher.given' && typeof given === 'string'
+                ? given
+                : null,
+        };
       });
     });
   }
@@ -293,9 +332,21 @@ export class TraceRepository {
     );
   }
 
-  /** Every delivery of these events, oldest first. */
-  async deliveries(organizationId: string, eventIds: string[]): Promise<TraceDeliveryRow[]> {
-    if (!eventIds.length) return [];
+  /**
+   * Every webhook delivery of an event about these transactions or copies, oldest first. Found by
+   * what each event's payload names, so an event a worker or the chain recorded counts too: those
+   * leave no audit row.
+   */
+  async deliveries(organizationId: string, ids: TraceIds): Promise<TraceDeliveryRow[]> {
+    const payload = (key: string) => sql<string>`${organizationEvents.payload} ->> ${key}`;
+    const about: SQL[] = [];
+    if (ids.transactionIds.length)
+      about.push(
+        inArray(payload('transactionId'), ids.transactionIds),
+        inArray(payload('reversalTransactionId'), ids.transactionIds),
+      );
+    if (ids.copyIds.length) about.push(inArray(payload('voucherOwnershipId'), ids.copyIds));
+    if (!about.length) return [];
     return this.tenant(organizationId, (tx) =>
       tx
         .select({
@@ -309,7 +360,13 @@ export class TraceRepository {
         })
         .from(webhookDeliveries)
         .innerJoin(organizationEvents, eq(organizationEvents.id, webhookDeliveries.eventId))
-        .where(and(eq(webhookDeliveries.organizationId, organizationId), inArray(webhookDeliveries.eventId, eventIds)))
+        .where(
+          and(
+            eq(webhookDeliveries.organizationId, organizationId),
+            eq(organizationEvents.organizationId, organizationId),
+            or(...about),
+          ),
+        )
         .orderBy(asc(organizationEvents.sequence), asc(webhookDeliveries.createdAt)),
     );
   }
@@ -341,16 +398,22 @@ export class TraceRepository {
             inArray(loyaltyTransactions.id, uniqueTransactions),
           ),
         );
+      const paidFor = (transaction: (typeof transactions)[number]) =>
+        transaction.type === 'REVERSAL' ? transaction.reverses : transaction.id;
+      const payments = transactions.map(paidFor).filter((id): id is string => id !== null);
+      const copyOf = new Map(
+        payments.length
+          ? (
+              await tx
+                .select({ id: voucherOwnerships.id, paidBy: voucherOwnerships.loyaltyTransactionId })
+                .from(voucherOwnerships)
+                .where(inArray(voucherOwnerships.loyaltyTransactionId, payments))
+            ).map((copy) => [copy.paidBy, copy.id])
+          : [],
+      );
       for (const transaction of transactions) {
-        const paidFor = transaction.type === 'REVERSAL' ? transaction.reverses : transaction.id;
-        const [copy] = paidFor
-          ? await tx
-              .select({ id: voucherOwnerships.id })
-              .from(voucherOwnerships)
-              .where(eq(voucherOwnerships.loyaltyTransactionId, paidFor))
-              .limit(1)
-          : [];
-        if (copy) copyIds = [...copyIds, copy.id];
+        const copy = copyOf.get(paidFor(transaction));
+        if (copy) copyIds = [...copyIds, copy];
         else found.push({ type: 'transaction', id: transaction.id, at: transaction.createdAt });
       }
     }
@@ -372,6 +435,16 @@ export class TraceRepository {
           : { type: 'voucherCopy', id: match.id, voucherId: match.voucherId },
       );
   }
+}
+
+/** The voucher copies a command acts on: one, or several for a use of several vouchers. */
+function copiesOfCommand(payload: unknown): string[] {
+  const fields = (payload ?? {}) as Record<string, unknown>;
+  const one = typeof fields.voucherOwnershipId === 'string' ? [fields.voucherOwnershipId] : [];
+  const many = Array.isArray(fields.voucherOwnershipIds)
+    ? fields.voucherOwnershipIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  return [...one, ...many];
 }
 
 async function mirrorOf(tx: DrizzleDb, organizationId: string, reversalId: string) {
