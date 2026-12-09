@@ -1,4 +1,4 @@
-# Start, stop and status for staging (OCT-355): a Lambda (power/index.mjs) that scales the four
+# Start, stop and status for staging (OCT-355): a Lambda (power/index.mjs) that scales the
 # services to 0 and stops RDS, and brings them back. Stopped, staging bills only Redis, the load
 # balancer, the tunnel host if on, and storage. Its role reaches only these services, this database
 # and two parameters, so neither the Discord slash command (OCT-356) nor a teammate needs AWS credentials
