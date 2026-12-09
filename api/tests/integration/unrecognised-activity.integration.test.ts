@@ -10,7 +10,7 @@ import { IndexerRepository, CREDIT_ACCOUNT_STREAM } from '#infra/db/repositories
 import { MemberPortalRepository } from '#infra/db/repositories/member-portal.repository.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { PublicReceiptsRepository } from '#infra/db/repositories/public-receipts.repository.js';
-import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
+import { RewardsRepository, VOUCHER_USE_COMMAND_TYPE } from '#infra/db/repositories/rewards.repository.js';
 import { UnrecognisedActivityRepository } from '#infra/db/repositories/unrecognised-activity.repository.js';
 import type { SuiClientService } from '#infra/clients/sui/sui.client.js';
 import type { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
@@ -217,7 +217,7 @@ async function usedVoucher(withCommand?: 'FAILED' | 'SUBMITTED') {
     await ctx.db.insert(schema.operations).values({
       tenantId: orgId,
       idempotencyKey: `use-${randomUUID()}`,
-      commandType: 'VOUCHER_USE',
+      commandType: VOUCHER_USE_COMMAND_TYPE,
       status: withCommand,
       payload: { voucherOwnershipId: copy.id, organizationEndUserId: memberId },
     });
