@@ -317,12 +317,18 @@ build hosted like the consoles; this API only needs to know it:
 - `RECEIPT_LINK_KEY`, 32 random bytes in base64. It signs the `/r/t/<token>` receipt links;
   changing it breaks every link already shared.
 
+  Both are new secrets: this PR's `secrets.tf` change only creates them empty, so apply once
+  first (merge, then apply) before setting their values, or `put-secret-value` fails with
+  `ResourceNotFoundException`:
+
   ```sh
   aws secretsmanager put-secret-value --secret-id octap-staging/MEMBER_PORTAL_TOKEN_SIGNING_KEY --secret-string "$(openssl rand -base64 32)"
   aws secretsmanager put-secret-value --secret-id octap-staging/RECEIPT_LINK_KEY                --secret-string "$(openssl rand -base64 32)"
   ```
 
-  Then add both to `api_feature_secrets` and apply.
+  Then add both to `api_feature_secrets` in `terraform.tfvars`, update the `TF_VAR_API_FEATURE_SECRETS`
+  repository variable to match (`infra-plan.yml` reads it; otherwise its plan comment shows both
+  being removed), and apply again.
 
 Until the signing key is set, portal sign-in answers 503; until the receipt key is set, history lines carry no receipt link and `/r/t/<token>` pages answer 503.
 
