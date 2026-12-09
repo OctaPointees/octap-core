@@ -201,7 +201,8 @@ const OFFER_FIELDS = {
     .optional()
     .describe(
       'What it gives, as in the console: PERCENT_OFF, AMOUNT_OFF or FREE_ITEM (the same as discountType), or ' +
-        'BUY_X_GET_Y, FREE_SHIPPING, FIXED_PRICE or CUSTOM (leave discountType out for these). Defaults from discountType',
+        'BUY_X_GET_Y, FREE_SHIPPING, FIXED_PRICE or CUSTOM (leave discountType out for these). Defaults from ' +
+        'discountType. Keep the kind the user asked for; CUSTOM is for a reward none of the others describe',
     ),
   minOrderVnd: VND.optional().describe('The smallest order, in VND, it can be used on'),
   maxDiscountVnd: VND.optional().describe('The most it takes off, in VND: PERCENT_OFF and FREE_SHIPPING only'),
@@ -458,7 +459,9 @@ export function registerWriteTools(
     'Create a new voucher as a DRAFT: customers cannot see or claim it until it is activated (or, for a ' +
       'Business Developer, submitted and approved by an Owner). It can join a campaign that is not over. Any ' +
       'kind the console offers: a discount (discountType), a free item, buy X get Y, free delivery, a special ' +
-      'price or a custom reward (kind), with a minimum order, a cap and what it applies to.',
+      'price or a custom reward (kind), with a minimum order, a cap and what it applies to. Use the kind the ' +
+      'user asked for: if it needs a field they did not give (a special price, an item), ask them for it; never ' +
+      'switch to another kind, such as CUSTOM, to do without it, since the terms go on-chain for good.',
     CREATE_INPUT,
     async (args, signal) => ({
       method: 'POST',
@@ -1638,7 +1641,10 @@ export function offerFields<Fields extends Record<string, unknown>>(
     .filter(([key]) => !terms[key])
     .map(([, label]) => label)
     .join(' and ');
-  if (missing) throw new WriteInputError(`A ${kind} voucher needs ${missing}.`);
+  if (missing)
+    throw new WriteInputError(
+      `A ${kind} voucher needs ${missing}. Ask the user for it; do not change the kind to do without it.`,
+    );
   return { ...rest, terms };
 }
 

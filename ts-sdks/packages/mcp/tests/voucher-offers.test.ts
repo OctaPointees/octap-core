@@ -74,7 +74,9 @@ describe('offerFields: the terms the console form writes', () => {
     expect(refused({ discountType: 'FIXED_AMOUNT', discountValue: '1', maxDiscountVnd: 5 })).toThrow(
       /maxDiscountVnd does not apply to a AMOUNT_OFF voucher/,
     );
-    expect(refused({ kind: 'FIXED_PRICE', item: 'Combo' })).toThrow(/needs priceVnd \(the special price\)\.$/);
+    expect(refused({ kind: 'FIXED_PRICE', item: 'Combo' })).toThrow(
+      /needs priceVnd \(the special price\)\. Ask the user for it; do not change the kind/,
+    );
     expect(refused({ kind: 'FIXED_PRICE' })).toThrow(/needs item \(what the price is for\) and priceVnd/);
     expect(refused({ kind: 'BUY_X_GET_Y' })).toThrow(/needs item/);
     expect(refused({ kind: 'CUSTOM' })).toThrow(/needs benefit/);
