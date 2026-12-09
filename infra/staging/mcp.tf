@@ -137,6 +137,8 @@ resource "aws_ecs_task_definition" "mcp" {
       { name = "OCTAP_MCP_PUBLIC_URL", value = local.mcp_public_url },
       { name = "OCTAP_MCP_HOST", value = "0.0.0.0" },
       { name = "OCTAP_MCP_PORT", value = tostring(local.mcp_port) },
+      # Answers link to the Business console's pages (the same origin `CONSOLE_ORIGINS` names in api.tf).
+      { name = "OCTAP_CONSOLE_URL", value = "https://dash.${var.domain}" },
     ]
     logConfiguration = {
       logDriver = "awslogs"
