@@ -44,7 +44,10 @@ export const CONSOLE_LINKS_INSTRUCTION =
  */
 export const CARD_INSTRUCTION =
   'This app shows an OctaP card under each answer with a button for every member, voucher, batch or campaign ' +
-  'it names, which opens it in the console. Do not write console links or "open in the console" sentences.';
+  'it names, which opens it in the console. Do not write console links or "open in the console" sentences. ' +
+  'The card also has Confirm and Cancel buttons for a prepared change: the user may press one there instead of ' +
+  'answering you, and you may not be told. So never say a prepared change was not made, and never prepare it ' +
+  'again, without reading it first (list_vouchers with its code, get_voucher_batch, list_campaigns).';
 /** The extension a host declares when it draws MCP Apps (`io.modelcontextprotocol/ui`). */
 export const MCP_APPS_EXTENSION = 'io.modelcontextprotocol/ui';
 /** Every host: contacts are hidden from the model (`hidden-contacts.ts`). */

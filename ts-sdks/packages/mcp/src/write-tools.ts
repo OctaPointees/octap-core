@@ -1385,7 +1385,13 @@ export function registerWriteTools(
       async (args: { confirmationId: string }, extra: ToolExtra) => {
         try {
           const signal = combineSignal(extra);
-          const change = await core.getChange(args.confirmationId, { signal });
+          const change = await core.getChange(args.confirmationId, { signal }).catch((error: unknown) => {
+            // No pending change with this id: it expired, was cancelled, or was made already, which happens
+            // when the user pressed Confirm on the OctaP card (MCP Apps hosts) and the model was not told.
+            if (isOctaApiError(error) && (error.statusCode === 404 || error.statusCode === 409))
+              throw new WriteInputError(GONE_CONFIRMATION);
+            throw error;
+          });
           const answer = await core.applyChange(change, { signal });
           const applied = {
             done: true as const,
@@ -1686,6 +1692,12 @@ class WriteInputError extends Error {}
  * fixed, so Core's own message is passed on for a 400 or 409: Core writes those for the merchant, and
  * they never hold a secret.
  */
+/** What `confirm_change` says when the change is no longer pending (exported for the tests). */
+export const GONE_CONFIRMATION =
+  'This change is no longer waiting for confirmation: it expired, was cancelled, or was already made (the ' +
+  'user may have pressed Confirm on the OctaP card). Read the record first (list_vouchers with its code, ' +
+  'get_voucher_batch, list_campaigns) and tell the user what you find; prepare it again only if it was not made.';
+
 function writeError(tool: string, error: unknown) {
   const text = (message: string) => ({ isError: true as const, content: [{ type: 'text' as const, text: message }] });
   if (error instanceof WriteInputError) return text(error.message);

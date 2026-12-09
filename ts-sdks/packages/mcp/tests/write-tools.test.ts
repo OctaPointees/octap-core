@@ -5,6 +5,7 @@ import { OctaApiError, type VoucherDto } from '@octap/sdk';
 import type { PreparedChange } from '../src/console-client.js';
 import { toolsForPersona } from '../src/personas.js';
 import { createServer, type ChangeInput, type ConsoleWrites, type CoreClientLike } from '../src/server.js';
+import { GONE_CONFIRMATION } from '../src/write-tools.js';
 
 const ORG = '/v1/console/organizations/org-a';
 const VOUCHER_ID = '11111111-1111-4111-8111-111111111111';
@@ -130,6 +131,15 @@ describe('MCP write tools (OCT-314)', () => {
       expect.objectContaining({ confirmationId: 'c1', method: 'POST' }),
       expect.anything(),
     );
+
+    // Gone (made already, e.g. with the card's Confirm button, expired or cancelled): read before preparing again.
+    vi.mocked(writes.getChange).mockRejectedValueOnce(
+      new OctaApiError(404, 'Not Found', { message: 'No pending change' }),
+    );
+    const gone = await mcp.callTool({ name: 'confirm_change', arguments: { confirmationId: 'c1' } });
+    expect(gone.isError).toBe(true);
+    expect((gone.content as Array<{ text: string }>)[0]!.text).toBe(GONE_CONFIRMATION);
+    expect(writes.applyChange).toHaveBeenCalledTimes(1);
   });
 
   it('tells a model whose user confirms on a card to ask for the button, never to call confirm_change (OCT-422)', async () => {
@@ -196,7 +206,7 @@ describe('MCP write tools (OCT-314)', () => {
     expect(JSON.stringify(refused.content)).toContain('Only the Owner can approve vouchers');
 
     const unknown = await mcp.callTool({ name: 'confirm_change', arguments: { confirmationId: 'nope' } });
-    expect(JSON.stringify(unknown.content)).toContain('Prepare it again');
+    expect(JSON.stringify(unknown.content)).toContain('Read the record first');
   });
 
   it('prepares each voucher change against the right route, with a summary naming the voucher', async () => {
