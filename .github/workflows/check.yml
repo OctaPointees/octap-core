@@ -102,11 +102,29 @@ jobs:
           docker logs api
           exit 1
 
+  # Whether ekyc/ changed, so the ekyc job below only builds and pulls its models (from pytorch.org,
+  # GitHub and Google storage) when there's something in ekyc/ to actually test. It isn't a required
+  # check, so skipping it on an unrelated PR doesn't need the skip-as-success pattern.
+  ekyc-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ekyc: ${{ steps.filter.outputs.ekyc }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            ekyc:
+              - 'ekyc/**'
+
   # infra/ (OCT-316): formatting and a validate of each root module, without AWS credentials or a
   # backend. PRs that touch infra/ are also planned against the account (infra-plan.yml).
   # The eKYC service (ekyc/): its image builds with its models (checksums in ekyc/models.lock) and
   # its tests pass inside it. Not deployed by this workflow yet: infra/deploy-ekyc.sh.
   ekyc:
+    needs: ekyc-changes
+    if: needs.ekyc-changes.outputs.ekyc == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
