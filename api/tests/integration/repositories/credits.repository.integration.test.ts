@@ -259,6 +259,34 @@ describe('earn', () => {
     expect(await getOwnership(db, memberId)).toMatchObject({ confirmedBalance: 500, pendingEarn: 0 });
     expect(await eventsOfType(db, 'credits.earned')).toHaveLength(1);
   });
+  it('a 0-point earn retried with another receipt, metadata or campaign is a conflict, as a normal earn is', async () => {
+    const params = {
+      organizationId: orgId,
+      organizationEndUserId: memberId,
+      purchaseAmount: 500,
+      idempotencyKey: 'tiny-2',
+      receiptReference: 'B-1',
+      metadata: { store: 'Q1', till: 2 },
+    };
+    const first = await repo.recordNoPointsEarn(params);
+    // The same request, with its metadata keys in another order, is the same request.
+    expect((await repo.recordNoPointsEarn({ ...params, metadata: { till: 2, store: 'Q1' } })).transaction.id).toBe(
+      first.transaction.id,
+    );
+    for (const changed of [
+      { receiptReference: 'B-2' },
+      { receiptReference: undefined },
+      { metadata: { store: 'Q2', till: 2 } },
+      { metadata: undefined },
+      { campaignId: '00000000-0000-4000-8000-000000000001' },
+    ])
+      await expect(repo.recordNoPointsEarn({ ...params, ...changed })).rejects.toBeInstanceOf(
+        OperationPayloadConflictError,
+      );
+    expect(
+      await db.select().from(schema.loyaltyTransactions).where(eq(schema.loyaltyTransactions.idempotencyKey, 'tiny-2')),
+    ).toHaveLength(1);
+  });
   it('confirmEarnOnChain moves the hold into the confirmed balance at the chain’s amount and records a bucket', async () => {
     const { transaction } = await repo.recordEarnTransaction({
       organizationId: orgId,

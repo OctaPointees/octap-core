@@ -629,7 +629,11 @@ export class CreditsRepository {
           existing.transactionType !== 'EARN' ||
           existing.pointsAmount !== 0 ||
           existing.organizationEndUserId !== params.organizationEndUserId ||
-          existing.purchaseAmount !== params.purchaseAmount
+          existing.purchaseAmount !== params.purchaseAmount ||
+          // What a normal earn's intent hash also covers, so a changed request conflicts here too.
+          (existing.receiptReference ?? null) !== (params.receiptReference ?? null) ||
+          canonicalJson(existing.metadata ?? {}) !== canonicalJson(params.metadata ?? {}) ||
+          (existing.campaignId ?? null) !== (params.campaignId ?? null)
         )
           throw new OperationPayloadConflictError(params.idempotencyKey);
         return { transaction: existing, newBalance: await balanceOf(outer, params.organizationEndUserId) };

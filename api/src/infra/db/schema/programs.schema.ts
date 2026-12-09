@@ -87,7 +87,7 @@ export const programs = pgTable(
  * PROGRAM RULE CHANGE: one version of a program's rules (`ProgramRules`). Version 1 (`SET_UP`) is
  * written when the program goes live; every later change by the Owner adds the next version, with
  * the value it changes and when it takes effect. A change good for members takes effect at once; one
- * that gives them less waits for its notice (`UNFAVOURABLE_CHANGE_NOTICE_DAYS`) as `SCHEDULED`, and
+ * that gives them less waits the program's notice period (`notice_days`) as `SCHEDULED`, and
  * the organization worker applies it on its date. A change of the same kind made before then
  * replaces it (`CANCELLED`).
  *
