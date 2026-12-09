@@ -423,6 +423,72 @@ describe('trace: one key followed to the chain', () => {
       });
     });
 
+    it("finds an order's voucher use and its earn by the order number, and lets the user choose", async () => {
+      await setOwnership(ctx.db, alice, { confirmedBalance: 0, suiCreditAccountId: '0xalice' });
+      const writer = {
+        authorization: `Bearer ${(await seedCredential(ctx.db, orgId, { scopes: ['read', 'write'] })).rawKey}`,
+      };
+      const rewards = ctx.app.get(RewardsRepository);
+      const created = (
+        await ctx
+          .http()
+          .post('/v1/rewards/vouchers')
+          .set(writer)
+          .send({ code: 'MOCHA', title: 'Free mocha', discountType: 'FREE_ITEM', pointsCost: 50 })
+          .expect(201)
+      ).body as { id: string };
+      await rewards.markVoucherPublished(created.id, `0xterms-${created.id}`);
+      const granted = await ctx
+        .http()
+        .post(`/v1/rewards/vouchers/${created.id}/grant`)
+        .set(writer)
+        .send({ organizationEndUserId: alice, idempotencyKey: 'grant-order' })
+        .expect(201);
+      await rewards.confirmVoucherGrant({
+        voucherOwnershipId: granted.body.voucherOwnershipId,
+        digest: 'OrderGrantDigest',
+        issuedAt: new Date(),
+      });
+      // The store's order: the customer pays part of it with the voucher, then earns on the rest.
+      const order = randomUUID();
+      await ctx
+        .http()
+        .post('/v1/rewards/vouchers/use')
+        .set(writer)
+        .send({ serialCode: granted.body.serialCode, idempotencyKey: 'use-order', orderReference: order })
+        .expect(201);
+      const earned = await ctx
+        .http()
+        .post('/v1/credits/earn')
+        .set(writer)
+        .send({
+          organizationEndUserId: alice,
+          purchaseAmount: 80_000,
+          idempotencyKey: 'earn-order',
+          receiptReference: order,
+        })
+        .expect(201);
+
+      const body = (await trace(order).expect(200)).body;
+      expect(body).toMatchObject({ status: 'CHOOSE', key: order, matchedAs: 'orderReference' });
+      expect(
+        body.choices.map((choice: { subject: { type: string; id: string } }) => [
+          choice.subject.type,
+          choice.subject.id,
+        ]),
+      ).toEqual(
+        expect.arrayContaining([
+          ['transaction', earned.body.transactionId],
+          ['voucherCopy', granted.body.voucherOwnershipId],
+        ]),
+      );
+      expect(body.choices).toHaveLength(2);
+      expect((await trace(order, 'otherOwner', otherOrgId).expect(200)).body).toEqual({
+        status: 'NOT_FOUND',
+        key: order,
+      });
+    });
+
     it('follows a real API grant and use: each call by its request id, and the webhooks the worker sent', async () => {
       // Alice's points account is open on the chain, as after her first earn: a use needs it.
       await setOwnership(ctx.db, alice, { confirmedBalance: 0, suiCreditAccountId: '0xalice' });

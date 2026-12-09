@@ -11,6 +11,7 @@ import { apiRequestLogs } from '../schema/request-logs.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { webhookDeliveries } from '../schema/webhooks.schema.js';
 import { reversalMirrorKey } from './credits.repository.js';
+import { VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
 import type { CommandProgressRow } from './ledger-records.repository.js';
 
 /** A fact the trace can follow. */
@@ -163,15 +164,17 @@ export class TraceRepository {
         transactions.push(...text('loyaltyTransactionId'), ...text('reversalTransactionId'));
         if (command.idempotencyKey.startsWith(reversalMirrorKey('')))
           transactions.push(command.idempotencyKey.slice(reversalMirrorKey('').length));
-        copies.push(...text('voucherOwnershipId'));
-        if (Array.isArray(payload.voucherOwnershipIds))
-          copies.push(...payload.voucherOwnershipIds.filter((id): id is string => typeof id === 'string'));
+        copies.push(...copiesOfCommand(payload));
       }
       return this.subjects(tx, organizationId, transactions, copies);
     });
   }
 
-  /** The business's own order number, on a transaction: several facts may share it. */
+  /**
+   * The business's own order number: on a transaction (`receiptReference`), and on a voucher use
+   * (`orderReference`), which is not a transaction. An order paid partly with a voucher and earning
+   * on the rest has both, so the caller chooses between them.
+   */
   async subjectsOfOrderReference(organizationId: string, reference: string): Promise<TraceSubjectRow[]> {
     return this.tenant(organizationId, async (tx) => {
       const rows = await tx
@@ -185,11 +188,23 @@ export class TraceRepository {
         )
         .orderBy(desc(loyaltyTransactions.createdAt), desc(loyaltyTransactions.id))
         .limit(MAX_MATCHES);
+      const uses = await tx
+        .select({ payload: operations.payload })
+        .from(operations)
+        .where(
+          and(
+            eq(operations.tenantId, organizationId),
+            eq(operations.commandType, VOUCHER_USE_COMMAND_TYPE),
+            sql`${operations.payload} ->> 'orderReference' = ${reference}`,
+          ),
+        )
+        .orderBy(desc(operations.createdAt))
+        .limit(MAX_MATCHES);
       return this.subjects(
         tx,
         organizationId,
         rows.map((row) => row.id),
-        [],
+        uses.flatMap(({ payload }) => copiesOfCommand(payload)),
       );
     });
   }
@@ -420,6 +435,16 @@ export class TraceRepository {
           : { type: 'voucherCopy', id: match.id, voucherId: match.voucherId },
       );
   }
+}
+
+/** The voucher copies a command acts on: one, or several for a use of several vouchers. */
+function copiesOfCommand(payload: unknown): string[] {
+  const fields = (payload ?? {}) as Record<string, unknown>;
+  const one = typeof fields.voucherOwnershipId === 'string' ? [fields.voucherOwnershipId] : [];
+  const many = Array.isArray(fields.voucherOwnershipIds)
+    ? fields.voucherOwnershipIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  return [...one, ...many];
 }
 
 async function mirrorOf(tx: DrizzleDb, organizationId: string, reversalId: string) {
