@@ -27,10 +27,11 @@ from starlette.concurrency import run_in_threadpool
 from app import challenge as challenges
 from app import pipeline
 from app.antispoof import AntiSpoof
+from app.body_limit import BodyLimit
 from app.config import load_settings
 from app.errors import ApiError
 from app.faces import FaceEngine
-from app.images import decode_image
+from app.images import decode_image, read_upload
 from app.landmarks import LandmarkEngine
 
 MAX_FRAMES = 6
@@ -70,6 +71,11 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="OctaP eKYC", version="0.1.0", lifespan=lifespan, docs_url=None, redoc_url=None)
+
+# The largest request: a verification's frames plus the card's two sides, with room for the form fields.
+# Added before the access log so that a refused request is still logged.
+MAX_BODY_BYTES = (MAX_FRAMES + 2) * settings.max_image_bytes + 1024 * 1024
+app.add_middleware(BodyLimit, max_bytes=MAX_BODY_BYTES)
 
 
 @app.exception_handler(ApiError)
@@ -114,7 +120,8 @@ def engines() -> pipeline.Engines:
 
 
 async def read_image(upload: UploadFile, field: str, mirrored: bool = False):
-    image = decode_image(await upload.read(), field, settings.max_image_bytes, settings.max_image_side)
+    data = await read_upload(upload, field, settings.max_image_bytes)
+    image = decode_image(data, field, settings.max_image_bytes, settings.max_image_side)
     return pipeline.mirror(image) if mirrored else image
 
 
