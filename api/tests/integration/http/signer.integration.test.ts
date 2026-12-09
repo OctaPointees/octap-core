@@ -24,9 +24,9 @@ let orgId: string;
 let otherId: string;
 
 /** Sponsored-shaped bytes: the customer sends, OctaP's sponsor pays. Built offline. */
-async function sponsoredBytes(seed: number, gasOwner = `0x${'5'.repeat(64)}`) {
+async function sponsoredBytes(seed: number, gasOwner = `0x${'5'.repeat(64)}`, sender = CUSTOMER) {
   const tx = new Transaction();
-  tx.setSender(CUSTOMER);
+  tx.setSender(sender);
   tx.setGasOwner(gasOwner);
   tx.setGasPrice(1000);
   tx.setGasBudget(10_000_000);
@@ -46,11 +46,16 @@ async function sponsoredBytes(seed: number, gasOwner = `0x${'5'.repeat(64)}`) {
 }
 
 /** Core has a transaction waiting for `CUSTOMER` at this organization, as reserving one leaves. */
-const waiting = (organizationId: string) => redis.set(`signer:waiting:${organizationId}:${CUSTOMER}`, '1', 'EX', 600);
+const waiting = (organizationId: string, customer = CUSTOMER) =>
+  redis.set(`signer:waiting:${organizationId}:${customer}`, '1', 'EX', 600);
 
+/** A customer's address, `0x…` from one hex digit. */
+const customer = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
+
+/** How many different customers had a refusal counted against this store today. */
 const refusals = async (organizationId: string) => {
-  const [key] = await redis.keys(`signer:refused:${organizationId}:*`);
-  return key ? Number(await redis.get(key)) : 0;
+  const [key] = await redis.keys(`signer:refused-customers:${organizationId}:*`);
+  return key ? redis.scard(key) : 0;
 };
 
 const alerts = async () =>
@@ -82,6 +87,7 @@ beforeEach(async () => {
     ...(await redis.keys('pos-redeem:reserve:*')),
     ...(await redis.keys('voucher-use:reserve:*')),
     ...(await redis.keys('signer:refused:*')),
+    ...(await redis.keys('signer:refused-customers:*')),
     ...(await redis.keys('signer:waiting:*')),
   ];
   if (keys.length) await redis.del(...keys);
@@ -203,7 +209,7 @@ describe('approving a signature', () => {
     await approve({ organizationId: orgId }).expect(400);
     await approve({ organizationId: orgId, transactionBytes: '***' }).expect(400);
     await approve({ organizationId: orgId, transactionBytes: 'A'.repeat(70_000) }).expect(400);
-    expect(await redis.keys('signer:refused:*')).toEqual([]);
+    expect(await redis.keys('signer:refused-customers:*')).toEqual([]);
   });
 });
 
@@ -244,10 +250,21 @@ describe('counting refusals against a store', () => {
     expect(await refusals(orgId)).toBe(0);
   });
 
-  it('tells System Admins on the fifth counted refusal of the day, once', async () => {
+  it('counts one customer once a day, however often, so one signed-in customer cannot raise the alert', async () => {
     await waiting(orgId);
     for (let i = 0; i < 7; i++) {
       const tx = await sponsoredBytes(30 + i);
+      await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
+    }
+    expect(await refusals(orgId)).toBe(1);
+    expect(await alerts()).toEqual([]);
+  });
+
+  it('tells System Admins when a fifth different customer is refused in a day, once', async () => {
+    for (let i = 1; i <= 7; i++) {
+      await waiting(orgId, customer(i));
+      const tx = await sponsoredBytes(50 + i, undefined, customer(i));
+      await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
       await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
     }
     expect(await refusals(orgId)).toBe(7);
@@ -255,8 +272,18 @@ describe('counting refusals against a store', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({
       organizationId: orgId,
-      payload: { day: new Date().toISOString().slice(0, 10), refusals: 5 },
+      payload: { day: new Date().toISOString().slice(0, 10), customers: 5 },
     });
+  });
+
+  it('keeps counting on a day the previous release already counted refusals under its own key', async () => {
+    // The previous release kept a plain number per store and day; the set must not collide with it.
+    const today = new Date().toISOString().slice(0, 10);
+    await redis.set(`signer:refused:${orgId}:${today}`, '3', 'EX', 600);
+    await waiting(orgId);
+    const tx = await sponsoredBytes(60);
+    await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(403);
+    expect(await refusals(orgId)).toBe(1);
   });
 
   it('never counts a signature it approves', async () => {
