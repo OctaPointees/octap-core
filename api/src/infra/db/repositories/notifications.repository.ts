@@ -8,6 +8,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   lte,
   max,
@@ -21,7 +22,8 @@ import { NOTIFICATION_GROUP_WINDOW_MINUTES, type GovernanceRequestType, type Ope
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationEvents } from '../schema/events.schema.js';
 import { notificationReadMarks } from '../schema/notifications.schema.js';
-import { organizationChangeRequests } from '../schema/auth.schema.js';
+import { organizationChangeRequests, organizationMemberships } from '../schema/auth.schema.js';
+import { campaigns } from '../schema/campaigns.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { licenseOrders, paymentTransfers } from '../schema/licensing.schema.js';
 import { voucherApprovalRequests, vouchers } from '../schema/rewards.schema.js';
@@ -291,6 +293,51 @@ export class NotificationsRepository {
       organizationId,
       ...row,
       createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  /**
+   * Campaigns a Business Developer drafted that only the Owner can activate, oldest first. The
+   * Owner's own drafts wait for no one, and a draft whose window passed can only be archived. A
+   * draft whose creator's account is gone still waits.
+   */
+  async pendingCampaignApprovals(tx: DrizzleDb, organizationId: string, now: Date): Promise<OpenItem[]> {
+    // On the caller's connection: the tenant role sees only the reader's own membership.
+    const owners = (
+      await tx
+        .select({ id: organizationMemberships.systemUserId })
+        .from(organizationMemberships)
+        .where(
+          and(eq(organizationMemberships.organizationId, organizationId), eq(organizationMemberships.role, 'OWNER')),
+        )
+    ).map((row) => row.id);
+    const rows = await withTenant(tx, organizationId, (db) =>
+      db
+        .select({
+          id: campaigns.id,
+          createdAt: campaigns.createdAt,
+          campaignName: campaigns.name,
+          startsAt: campaigns.startsAt,
+          endsAt: campaigns.endsAt,
+        })
+        .from(campaigns)
+        .where(
+          and(
+            eq(campaigns.organizationId, organizationId),
+            eq(campaigns.status, 'DRAFT'),
+            gt(campaigns.endsAt, now),
+            or(isNull(campaigns.createdByUserId), notInArray(campaigns.createdByUserId, owners)),
+          ),
+        )
+        .orderBy(asc(campaigns.createdAt)),
+    );
+    return rows.map((row) => ({
+      kind: 'campaignApproval' as const,
+      organizationId,
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      startsAt: row.startsAt.toISOString(),
+      endsAt: row.endsAt.toISOString(),
     }));
   }
 

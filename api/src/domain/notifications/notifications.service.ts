@@ -230,6 +230,7 @@ export class NotificationsService {
       const now = new Date();
       items.push(
         ...(await this.notifications.pendingVoucherApprovals(tx, organizationId)),
+        ...(await this.notifications.pendingCampaignApprovals(tx, organizationId, now)),
         ...(await this.notifications.underpaidOrders(tx, organizationId, now)),
       );
       const license = await this.licenses.current(organizationId, now, tx);
