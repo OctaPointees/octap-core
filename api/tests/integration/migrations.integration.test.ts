@@ -417,3 +417,28 @@ describe('0072_voucher_copy_issued_via', () => {
     });
   });
 });
+
+describe('0075_program_rule_changes', () => {
+  it('backfills a version-1 SET_UP row for every ACTIVE program, and none for one still PROVISIONING', async () => {
+    await withDatabaseAt(74, async (client) => {
+      const [active] =
+        await client`insert into organizations (slug, name) values (${randomUUID()}, 'Active org') returning id`;
+      const [provisioning] =
+        await client`insert into organizations (slug, name) values (${randomUUID()}, 'Provisioning org') returning id`;
+      const insertProgram = async (organizationId: string, status: string) =>
+        (
+          await client`insert into programs
+            (organization_id, status, policy_version, earn_bps, expiry_ms, shard_count, total_budget, budget_cap)
+            values (${organizationId}, ${status}, 1, 100, 15552000000, 0, 0, 0) returning id`
+        )[0].id as string;
+      await insertProgram(active.id, 'ACTIVE');
+      await insertProgram(provisioning.id, 'PROVISIONING');
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const rows = await client`select organization_id, version, change, status from program_rule_changes`;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ organization_id: active.id, version: 1, change: 'SET_UP', status: 'APPLIED' });
+    });
+  });
+});
