@@ -174,9 +174,9 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   },
   // A System Admin's announcement (OCT-396): for every member, as urgent as the admin marked it.
   'platform.announcement': { console: { audience: 'MEMBER', severity: (data) => data.severity } },
-  // The first transaction of a license month refused (OCT-346): the business is turning customers away.
   // A business's website keeps asking OctaP's signing frame for something OctaP didn't prepare (T-L2).
   'signer.refused_repeatedly': { platform: { severity: always('WARNING') } },
+  // The first transaction of a license month refused (OCT-346): the business is turning customers away.
   'license.limit_refused': {
     console: { audience: 'OWNER', severity: always('ACTION') },
     platform: { severity: always('WARNING') },

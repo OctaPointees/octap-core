@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { messageWithIntent } from '@mysten/sui/cryptography';
 import { TransactionDataBuilder } from '@mysten/sui/transactions';
+import { normalizeSuiAddress } from '@mysten/sui/utils';
 import { blake2b } from '@noble/hashes/blake2.js';
 import type { Redis } from 'ioredis';
 import type { SignerApproval } from '@octap/contracts';
@@ -18,7 +19,10 @@ const MAX_TRANSACTION_CHARS = 65_536;
 /** Kept a week, so detection (T-L2) can read a store's refusals day by day. */
 const REFUSALS_TTL_SECONDS = 8 * 24 * 60 * 60;
 
-/** On a store's fifth counted refusal of the day, System Admins hear of it, once (T-L2). */
+/**
+ * When a fifth different customer has a refusal counted against a store in one day, System Admins
+ * hear of it, once (T-L2). Customers, not refusals: one signed-in customer retrying can't raise it.
+ */
 export const REFUSALS_ALERT_AT = 5;
 
 export const refusalsKey = (organizationId: string, day: string) => `signer:refused:${organizationId}:${day}`;
@@ -75,9 +79,9 @@ export class SignerService {
       typeof pending.transactionBytes === 'string' &&
       Buffer.from(pending.transactionBytes, 'base64').equals(bytes);
     if (!approved) {
-      const counted = await this.countsAgainstStore(organizationId, bytes, origin);
-      if (counted) await this.countRefusal(organizationId, now);
-      this.logger.warn({ organizationId, digest, origin, counted }, 'signing frame refused a transaction');
+      const customer = await this.countsAgainstStore(organizationId, bytes, origin);
+      if (customer) await this.countRefusal(organizationId, customer, now);
+      this.logger.warn({ organizationId, digest, origin, counted: !!customer }, 'signing frame refused a transaction');
       throw new ForbiddenException('OctaP did not prepare this transaction for this store.');
     }
     const signingDigest = blake2b(messageWithIntent('TransactionData', bytes), { dkLen: 32 });
@@ -88,30 +92,36 @@ export class SignerService {
    * Whether a refusal says something about the store (T5). The approve route is public, so a
    * refusal counts only when the frame asked from one of the store's own websites and Core has a
    * transaction waiting for that same customer there: the store's page had the customer sign
-   * something else. A made-up transaction for a made-up customer counts against nobody.
+   * something else. A made-up transaction for a made-up customer counts against nobody. Returns
+   * that customer's address when it counts, else null.
    */
-  private async countsAgainstStore(organizationId: string, bytes: Buffer, origin: unknown): Promise<boolean> {
-    if (typeof origin !== 'string') return false;
+  private async countsAgainstStore(organizationId: string, bytes: Buffer, origin: unknown): Promise<string | null> {
+    if (typeof origin !== 'string') return null;
     let sender: string | null | undefined;
     try {
       sender = TransactionDataBuilder.fromBytes(bytes).sender;
     } catch {
-      return false;
+      return null;
     }
-    if (!sender) return false;
-    if (!(await this.redis.exists(waitingKey(organizationId, sender)))) return false;
-    return (await this.frameOrigins(organizationId)).includes(origin);
+    if (!sender) return null;
+    if (!(await this.redis.exists(waitingKey(organizationId, sender)))) return null;
+    return (await this.frameOrigins(organizationId)).includes(origin) ? normalizeSuiAddress(sender) : null;
   }
 
-  /** Counted per organization and day; the fifth tells System Admins, once that day. */
-  private async countRefusal(organizationId: string, now: Date) {
+  /**
+   * Counted per organization and day as a set of customers; the customer that makes it five tells
+   * System Admins, once that day.
+   */
+  private async countRefusal(organizationId: string, customer: string, now: Date) {
     const day = now.toISOString().slice(0, 10);
     const key = refusalsKey(organizationId, day);
-    const [[, refusals]] = (await this.redis.multi().incr(key).expire(key, REFUSALS_TTL_SECONDS).exec()) as [
-      [Error | null, number],
-      unknown,
-    ];
-    if (refusals === REFUSALS_ALERT_AT)
-      await this.repo.recordSignerRefusedRepeatedly(organizationId, { day, refusals });
+    const [[, added], [, customers]] = (await this.redis
+      .multi()
+      .sadd(key, customer)
+      .scard(key)
+      .expire(key, REFUSALS_TTL_SECONDS)
+      .exec()) as [[Error | null, number], [Error | null, number], unknown];
+    if (added === 1 && customers === REFUSALS_ALERT_AT)
+      await this.repo.recordSignerRefusedRepeatedly(organizationId, { day, customers });
   }
 }
