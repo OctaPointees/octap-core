@@ -95,8 +95,6 @@ resource "aws_service_discovery_service" "ekyc" {
       ttl  = 10
     }
   }
-  # ECS reports the container health check, so an unhealthy task leaves DNS.
-  health_check_custom_config {}
 }
 
 # --- The service: no task role (it calls no AWS API), one secret.

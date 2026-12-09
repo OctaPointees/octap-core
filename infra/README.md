@@ -343,12 +343,11 @@ Its own image, in the `octap-ekyc` repository, released on its own with `infra/d
    docker build --platform linux/amd64 --provenance=false -t "$REPO:$TAG" ../../ekyc && docker push "$REPO:$TAG"
    ```
 
-4. **Turn it on** in `terraform.tfvars` and apply:
-
-   ```hcl
-   ekyc_enabled   = true
-   ekyc_image_tag = "<TAG>"
-   ```
+4. **Turn it on** with `ekyc_enabled = true` in `terraform.tfvars` and apply. The service starts
+   on the seeded tag (`unset` unless you set `ekyc_image_tag` before step 1), which can't pull:
+5. **Deploy the image**: `IMAGE_TAG=<TAG> AWS_REGION=ap-southeast-2 infra/deploy-ekyc.sh`. It
+   writes the tag to `/octap-staging/ekyc-image-tag`, which Terraform reads from then on (it never
+   overwrites it, so `ekyc_image_tag` after step 1 changes nothing).
 
 Later releases: push a new image, then `IMAGE_TAG=<tag> AWS_REGION=ap-southeast-2 infra/deploy-ekyc.sh`.
 The power switch stops and starts it with the rest of staging.
