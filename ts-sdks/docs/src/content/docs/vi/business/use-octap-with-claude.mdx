@@ -1,0 +1,162 @@
+---
+title: Dùng OctaP với Claude
+description: Hỏi Claude về chương trình loyalty và tạo voucher để bạn xác nhận, trong Claude app hoặc Claude Code.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+:::note[Cần có]
+Gói có MCP (Trial, Growth hoặc Enterprise, không phải Starter), vai trò Owner hoặc Business Developer, và tài khoản Google bạn dùng trên console.
+:::
+
+## Chọn nơi dùng
+
+**Claude app** (bản web tại [claude.ai](https://claude.ai), hoặc Claude Desktop) và **Claude Code** đều kết nối tới cùng một server OctaP. Dùng một trong hai, hoặc cả hai.
+
+```text
+┌────── OctaP MCP server (mcp.octap.biz) ──────┐
+│ members, vouchers, campaigns, reports, logs  │
+└───────▲─────────────────────────────▲────────┘
+        │ connector                   │ plugin
+        │                             │
+ Claude app (web, desktop)        Claude Code
+```
+
+|                   | Claude app                               | Claude Code                                    |
+| ----------------- | ---------------------------------------- | ---------------------------------------------- |
+| **Phù hợp với**   | Owner và team kinh doanh                 | Developer, hoặc người quen làm việc trên terminal |
+| **Cài bằng**      | Một connector: dán một URL               | Plugin OctaP: hai lệnh                         |
+| **Khi thay đổi**  | Nút **Confirm** và **Cancel** trên thẻ   | Claude Code hỏi lại trước mỗi thay đổi         |
+| **Thêm**          | Thẻ thành viên mở thẳng trang console    | Các lệnh `/octap:…`                            |
+
+## Cài trên Claude app
+
+<Steps>
+
+1. **Thêm connector.** Trong Claude app, vào **Settings → Connectors → Add custom connector**. Với gói Claude Team hoặc Enterprise, có thể admin phải cho phép custom connector trước.
+
+2. **Nhập server.** Đặt tên `OctaP`, dán URL này rồi bấm **Add**:
+
+   ```text
+   https://mcp.octap.biz/mcp
+   ```
+
+3. **Đăng nhập.** Bấm **Connect**. Trên trang của OctaP, đăng nhập bằng Google và chọn tổ chức. Chọn **Also allow it to make changes** nếu muốn Claude soạn voucher, rồi bấm **Allow**.
+
+4. **Bật lên.** Trong một chat mới, mở menu **+** và kiểm tra **OctaP** đang bật.
+
+</Steps>
+
+Claude Desktop dùng chung connector với bản web. Thoát hẳn rồi mở lại để nạp OctaP.
+
+:::tip
+Kiểm tra kết nối bằng câu hỏi: `Mình đang kết nối với tổ chức OctaP nào?`
+:::
+
+## Cài trên Claude Code
+
+<Steps>
+
+1. **Cài Claude Code** và đăng nhập. Trên Windows, cài [Git for Windows](https://git-scm.com/download/win) trước.
+
+2. **Cài plugin.** Trong Claude Code, chạy:
+
+   ```text
+   /plugin marketplace add OctaPointees/octap-claude-plugin
+   /plugin install octap@octap
+   ```
+
+   Chọn **Install for you (user scope)**, rồi mở lại Claude Code.
+
+3. **Đăng nhập.** Gõ `/mcp`, chọn **plugin:octap:octap**, rồi **Authenticate**. Đăng nhập giống như trên Claude app.
+
+4. **Kiểm tra.** Gõ `/octap:connect-check`.
+
+</Steps>
+
+:::caution
+Nếu trước đây đã thêm OctaP bằng `claude mcp add`, hãy gỡ bằng `claude mcp remove octap`. Nếu không, mỗi tool sẽ hiện hai lần.
+:::
+
+### Các lệnh
+
+Lệnh chỉ là lối tắt. Hỏi bằng lời thường cũng được.
+
+| Lệnh                       | Tác dụng                                                     |
+| -------------------------- | ------------------------------------------------------------ |
+| `/octap:connect-check`     | Cho biết tổ chức, vai trò, và có được phép thay đổi không   |
+| `/octap:vouchers`          | Tạo, sửa và kích hoạt voucher, lô voucher và campaign        |
+| `/octap:owner-report`      | Viết báo cáo ngắn về điểm, thành viên, voucher và ngân sách  |
+| `/octap:debug-integration` | Giải thích lỗi API và webhook từ nhật ký request             |
+| `/octap:safe-changes`      | Quy tắc xác nhận Claude tuân theo. Tự chạy, không cần gõ     |
+
+Cập nhật plugin: `claude plugin update octap@octap`. Gỡ plugin: `/plugin uninstall octap@octap`.
+
+## Có thể hỏi gì
+
+| Mục đích            | Ví dụ                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| Xem kết quả         | “Chương trình 7 ngày qua thế nào?”                                                   |
+| Tìm vấn đề          | “Voucher nào không ai dùng?”                                                         |
+| Tìm khách hàng      | “Tìm thành viên Lan Nguyễn”                                                          |
+| Tạo một voucher     | “Tạo voucher giảm 30.000đ cho đơn từ 150.000đ, 1.500 điểm, mã SALE30K”               |
+| Tạo nhiều voucher   | “Tạo 5 voucher giảm 10% tối đa 40.000đ, 800 điểm mỗi cái, mã B10”                    |
+| Kích hoạt           | “Kích hoạt voucher SALE30K”                                                          |
+| Lên kế hoạch khuyến mãi | “Gợi ý một campaign từ hoạt động tháng trước, soạn dạng nháp”                    |
+| Sửa lỗi tích hợp    | “Vì sao các lệnh gọi API của cửa hàng bị lỗi hôm nay?”                               |
+
+### Cách hiểu yêu cầu tạo voucher
+
+| Bạn nói                           | OctaP tạo                                    |
+| --------------------------------- | -------------------------------------------- |
+| "5 voucher, mã B10"               | Một lô 5 voucher: B10-001 đến B10-005        |
+| "số lượng 100"                    | Một voucher cho 100 thành viên nhận          |
+| "miễn phí giao hàng tối đa 20.000đ" | Voucher miễn phí giao hàng có mức tối đa   |
+| "combo giá đặc biệt"              | Claude hỏi giá trước khi soạn                |
+
+Dùng được mọi loại trong form voucher của console: giảm tiền hoặc giảm %, tặng món, mua X tặng Y, miễn phí giao hàng, giá đặc biệt và quà tùy chỉnh.
+
+## Xác nhận thay đổi
+
+<Steps>
+
+1. **Claude soạn thay đổi.** Bạn thấy chi tiết trên thẻ, hoặc dạng tóm tắt trong Claude Code.
+
+2. **Bạn xác nhận.** Bấm **Confirm**, hoặc đồng ý rồi cho phép trong Claude Code. Yêu cầu hết hạn sau 5 phút.
+
+3. **OctaP thực hiện.** Voucher mới ở dạng nháp: khách chưa thấy cho tới khi bạn kích hoạt.
+
+</Steps>
+
+:::danger[Kích hoạt là không hoàn tác được]
+Kích hoạt voucher sẽ ghi điều khoản lên blockchain. Sau đó không sửa được nữa.
+:::
+
+Nếu tổ chức bật duyệt, voucher của Business Developer được gửi cho Owner duyệt thay vì kích hoạt ngay.
+
+## Đăng nhập và quyền
+
+| Mục            | Cách hoạt động                                               |
+| -------------- | ------------------------------------------------------------ |
+| **Thời hạn**   | Một giờ. Sau đó kết nối lại.                                 |
+| **Tổ chức**    | Mỗi kết nối một tổ chức. Đăng nhập lại để đổi.               |
+| **Thay đổi**   | Chỉ khi bạn đã chọn **Also allow it to make changes**.       |
+| **Đăng xuất**  | Trên console, ở trang **Connected MCP apps**.                |
+
+## Quyền riêng tư
+
+- Claude không bao giờ thấy email hay số điện thoại. Chúng hiện là `[hidden]`, nhưng Claude vẫn tìm được khách theo chúng.
+- Những gì khác Claude đọc được sẽ gửi tới Anthropic, theo điều khoản tài khoản Claude của bạn.
+
+## Xử lý sự cố
+
+| Vấn đề                                          | Cách xử lý                                                              |
+| ----------------------------------------------- | ----------------------------------------------------------------------- |
+| Không thấy tool OctaP trong chat                | Bật OctaP trong menu **+**, hoặc gõ `/mcp` trong Claude Code            |
+| "The sign-in expired"                           | Kết nối lại. Mỗi lần đăng nhập có hiệu lực một giờ                      |
+| "The license doesn't allow this"                | Gói chưa có MCP. Owner có thể nâng cấp ở **Plan & Billing**             |
+| "Allowed to read only"                          | Đăng nhập lại và chọn **Also allow it to make changes**                 |
+| Thay đổi bị từ chối                             | Vai trò của bạn không được làm việc này. Nhờ Owner                      |
+| Claude nói thay đổi chưa được tạo dù đã Confirm | Bảo Claude kiểm tra lại. Nó sẽ đọc dữ liệu                              |
+
+Muốn tự chạy MCP server, xem [Kết nối MCP host](/vi/mcp/connect-an-mcp-host/).

@@ -26,7 +26,7 @@ OctaP chạy sẵn server tại `https://mcp.octap.biz/mcp`. Bạn đăng nhập
   Sau đó `/mcp` → `plugin:octap:octap` → **Authenticate**.
 - **MCP host khác** hỗ trợ remote HTTP server có OAuth: thêm `https://mcp.octap.biz/mcp`.
 
-Email và số điện thoại không bao giờ tới ứng dụng AI (hiện là `[hidden]`), nhưng `find_member` vẫn tìm được khách theo chúng. Câu trả lời gắn link tới trang console của thành viên, voucher, lô và campaign được nhắc tới. Console liệt kê mọi ứng dụng đang đăng nhập bằng tài khoản của bạn ở **Connected MCP apps**. [OctaP guide](https://guide.internal.octap.biz/#/business/use-octap-with-claude) hướng dẫn từng bước cho team kinh doanh.
+Email và số điện thoại không bao giờ tới ứng dụng AI (hiện là `[hidden]`), nhưng `find_member` vẫn tìm được khách theo chúng. Câu trả lời gắn link tới trang console của thành viên, voucher, lô và campaign được nhắc tới. Console liệt kê mọi ứng dụng đang đăng nhập bằng tài khoản của bạn ở **Connected MCP apps**. [Dùng OctaP với Claude](/vi/business/use-octap-with-claude/) hướng dẫn từng bước cho team kinh doanh.
 
 Phần còn lại của trang này dành cho việc tự chạy server.
 

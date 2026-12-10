@@ -26,7 +26,7 @@ OctaP runs the server for you at `https://mcp.octap.biz/mcp`. You sign in with t
   Then `/mcp` → `plugin:octap:octap` → **Authenticate**.
 - **Any other MCP host** that supports remote HTTP servers with OAuth: add `https://mcp.octap.biz/mcp`.
 
-Email addresses and phone numbers never reach the AI app (they read `[hidden]`), but `find_member` still finds a customer by them. Answers link the members, vouchers, batches and campaigns they name to their console pages. The console lists every app signed in as you under **Connected MCP apps**. The [OctaP guide](https://guide.internal.octap.biz/#/business/use-octap-with-claude) walks a business team through it.
+Email addresses and phone numbers never reach the AI app (they read `[hidden]`), but `find_member` still finds a customer by them. Answers link the members, vouchers, batches and campaigns they name to their console pages. The console lists every app signed in as you under **Connected MCP apps**. [Use OctaP with Claude](/business/use-octap-with-claude/) walks a business team through it, step by step.
 
 The rest of this page is for running the server yourself.
 
