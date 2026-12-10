@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   HttpException,
   Inject,
   Injectable,
@@ -14,12 +15,19 @@ import type {
   McpConnection,
   McpConnectionList,
   McpConnectionsSignedOut,
+  McpTeamConnection,
+  McpTeamConnectionList,
   McpTokenIntrospection,
   OrganizationPersona,
 } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
 import { LicensesRepository } from '#infra/db/repositories/licenses.repository.js';
+import {
+  ConsoleOrganizationsRepository,
+  type McpSettingsRow,
+} from '#infra/db/repositories/console-organizations.repository.js';
+import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import {
   ConsoleUsersRepository,
   GoogleAccountLinkRequiredError,
@@ -37,6 +45,9 @@ const SUPPORTED_SCOPES = [MCP_SCOPE, MCP_WRITE_SCOPE];
 export const AUTHORIZATION_REQUEST_TTL_SECONDS = 600;
 export const AUTHORIZATION_CODE_TTL_SECONDS = 60;
 export const ACCESS_TOKEN_TTL_SECONDS = 3600;
+/** What an Owner's "MCP off" answers, at sign-in and on every use of a token (OCT-437). */
+export const MCP_DISABLED_MESSAGE =
+  'MCP is turned off for this organization. An Owner can turn it on in the OctaP dashboard.';
 /** Long enough for one assistant turn; revoked as soon as the turn ends. */
 export const ASSISTANT_TOKEN_TTL_SECONDS = 600;
 /** The client id on assistant tokens, so they can be told apart from an MCP host's. */
@@ -144,6 +155,7 @@ export class McpOAuthService {
     private readonly google: GoogleIdentityClient,
     private readonly users: ConsoleUsersRepository,
     private readonly licenses: LicensesRepository,
+    private readonly organizations: ConsoleOrganizationsRepository,
   ) {}
 
   /** RFC 8414 metadata. The issuer is the Core origin MCP hosts reach. */
@@ -355,13 +367,16 @@ export class McpOAuthService {
     };
     const tokenHash = hash(token);
     const userKey = this.userKey(record.userId);
-    // The user's index of live connections (OCT-305): the token's hash, scored by its expiry. The
-    // set lives as long as its newest token.
+    const organizationKey = this.organizationKey(record.organizationId);
+    // The user's index of live connections (OCT-305) and the organization's (OCT-437): the token's
+    // hash, scored by its expiry. Each set lives as long as its newest token.
     await this.redis
       .multi()
       .set(this.key('token', tokenHash), JSON.stringify(stored), 'EX', ACCESS_TOKEN_TTL_SECONDS)
       .zadd(userKey, expiresAt, tokenHash)
       .expire(userKey, ACCESS_TOKEN_TTL_SECONDS)
+      .zadd(organizationKey, expiresAt, tokenHash)
+      .expire(organizationKey, ACCESS_TOKEN_TTL_SECONDS)
       .exec();
     return {
       access_token: token,
@@ -412,12 +427,13 @@ export class McpOAuthService {
   async listConnections(userId: string, organizationId?: string): Promise<McpConnectionList> {
     const live = await this.liveTokens(userId);
     const memberships = live.length ? await this.users.memberships(userId) : [];
+    const settings = await this.settingsOf(live.map(({ record }) => record.organizationId));
     const rows: Array<{ signedInMs: number; item: McpConnection }> = [];
     for (const { tokenHash, record } of live) {
       const organization = memberships.find(
         (candidate) => candidate.organizationId === record.organizationId && candidate.persona === record.persona,
       );
-      if (!organization) {
+      if (!organization || !settings.get(record.organizationId)?.enabled) {
         await this.dropToken(tokenHash, userId);
         continue;
       }
@@ -431,7 +447,7 @@ export class McpOAuthService {
           clientName: this.clientName(record.clientId),
           organization: { id: organization.organizationId, name: organization.name },
           persona: record.persona,
-          canMakeChanges: grantedScopes(record).includes(MCP_WRITE_SCOPE),
+          canMakeChanges: grantedScopes(record, settings.get(record.organizationId)).includes(MCP_WRITE_SCOPE),
           signedInAt: new Date(signedInMs).toISOString(),
           expiresAt: new Date(record.expiresAt * 1000).toISOString(),
         },
@@ -439,6 +455,101 @@ export class McpOAuthService {
     }
     rows.sort((a, b) => b.signedInMs - a.signedInMs);
     return { items: rows.map((row) => row.item) };
+  }
+
+  /**
+   * Every live MCP connection in the organization, whoever signed in (OCT-437). Owner only. A
+   * connection whose user lost the membership or persona is ended here, as `authenticate` would.
+   * Connections from before OCT-437 aren't in the organization's index; they expire within the hour.
+   */
+  async listOrganizationConnections(ownerId: string, organizationId: string): Promise<McpTeamConnectionList> {
+    await this.requireOwner(ownerId, organizationId);
+    const live = await this.liveTokensOf(
+      this.organizationKey(organizationId),
+      (record) => record.organizationId === organizationId,
+    );
+    const settings = await this.organizations.mcpAccess(organizationId);
+    const people = new Map<string, { label: string | null; personas: OrganizationPersona[] }>();
+    for (const userId of new Set(live.map(({ record }) => record.userId))) {
+      const user = await this.users.findById(userId);
+      const personas = user
+        ? (await this.users.memberships(userId))
+            .filter((candidate) => candidate.organizationId === organizationId)
+            .map((candidate) => candidate.persona)
+        : [];
+      people.set(userId, { label: user ? user.fullName || user.email : null, personas });
+    }
+    const rows: Array<{ signedInMs: number; item: McpTeamConnection }> = [];
+    for (const { tokenHash, record } of live) {
+      const person = people.get(record.userId);
+      if (!person?.personas.includes(record.persona) || !settings?.enabled) {
+        await this.dropToken(tokenHash);
+        continue;
+      }
+      const signedInMs = record.issuedAtMs ?? (record.expiresAt - ACCESS_TOKEN_TTL_SECONDS) * 1000;
+      rows.push({
+        signedInMs,
+        item: {
+          id: this.connectionId(tokenHash),
+          clientName: this.clientName(record.clientId),
+          user: { id: record.userId, label: person.label },
+          persona: record.persona,
+          canMakeChanges: grantedScopes(record, settings).includes(MCP_WRITE_SCOPE),
+          signedInAt: new Date(signedInMs).toISOString(),
+          expiresAt: new Date(record.expiresAt * 1000).toISOString(),
+        },
+      });
+    }
+    rows.sort((a, b) => b.signedInMs - a.signedInMs);
+    return { items: rows.map((row) => row.item) };
+  }
+
+  /** An Owner signs out one connection in their organization, anyone's. An ended one is a 404. */
+  async signOutOrganizationConnection(ownerId: string, organizationId: string, connectionId: string): Promise<void> {
+    await this.requireOwner(ownerId, organizationId);
+    const match = (
+      await this.liveTokensOf(
+        this.organizationKey(organizationId),
+        (record) => record.organizationId === organizationId,
+      )
+    ).find(({ tokenHash }) => safeEqual(this.connectionId(tokenHash), connectionId));
+    if (!match) throw new NotFoundException('No such MCP connection. It may have ended already.');
+    await this.dropToken(match.tokenHash, match.record.userId);
+  }
+
+  /**
+   * Ends every indexed connection to the organization: an Owner turned MCP off (OCT-437). Returns how
+   * many. Tokens issued before the organization index are refused by `authenticate` instead.
+   */
+  async signOutOrganization(organizationId: string): Promise<number> {
+    const key = this.organizationKey(organizationId);
+    const live = await this.liveTokensOf(key, (record) => record.organizationId === organizationId);
+    for (const { tokenHash, record } of live) await this.dropToken(tokenHash, record.userId);
+    await this.redis.del(key);
+    return live.length;
+  }
+
+  /** The name to show for an OAuth client id: the dashboard assistant's own, or what the host registered. */
+  clientNameOf(clientId: string): string {
+    return clientId === ASSISTANT_CLIENT_ID ? 'Dashboard assistant' : this.clientName(clientId);
+  }
+
+  /** Throws 403 unless the user is the active Owner of the active organization. */
+  private async requireOwner(userId: string, organizationId: string) {
+    try {
+      await this.organizations.withOwnerAccess(userId, organizationId, async () => undefined);
+    } catch (error) {
+      if (error instanceof ConsoleAccessError)
+        throw new ForbiddenException('Only the active Owner of an active organization can manage its MCP connections');
+      throw error;
+    }
+  }
+
+  /** Each organization's MCP settings, once per organization. */
+  private async settingsOf(organizationIds: string[]): Promise<Map<string, McpSettingsRow | null>> {
+    const settings = new Map<string, McpSettingsRow | null>();
+    for (const id of new Set(organizationIds)) settings.set(id, await this.organizations.mcpAccess(id));
+    return settings;
   }
 
   /** Signs out one of the user's connections. Another user's id, or an ended one, is a 404. */
@@ -462,11 +573,18 @@ export class McpOAuthService {
    * The user's indexed tokens that still exist and haven't expired. Prunes the index of the rest:
    * expired ones by score, revoked or vanished ones by their missing token key.
    */
-  private async liveTokens(userId: string): Promise<Array<{ tokenHash: string; record: AccessTokenRecord }>> {
-    const userKey = this.userKey(userId);
+  private liveTokens(userId: string): Promise<Array<{ tokenHash: string; record: AccessTokenRecord }>> {
+    return this.liveTokensOf(this.userKey(userId), (record) => record.userId === userId);
+  }
+
+  /** `liveTokens` for any index: a user's or an organization's (OCT-437). */
+  private async liveTokensOf(
+    indexKey: string,
+    belongs: (record: AccessTokenRecord) => boolean,
+  ): Promise<Array<{ tokenHash: string; record: AccessTokenRecord }>> {
     const now = Math.floor(Date.now() / 1000);
-    await this.redis.zremrangebyscore(userKey, '-inf', String(now));
-    const hashes = await this.redis.zrange(userKey, '0', '-1');
+    await this.redis.zremrangebyscore(indexKey, '-inf', String(now));
+    const hashes = await this.redis.zrange(indexKey, '0', '-1');
     if (hashes.length === 0) return [];
     const raws = await this.redis.mget(hashes.map((tokenHash) => this.key('token', tokenHash)));
     const live: Array<{ tokenHash: string; record: AccessTokenRecord }> = [];
@@ -474,18 +592,20 @@ export class McpOAuthService {
     hashes.forEach((tokenHash, index) => {
       const raw = raws[index];
       const record = raw ? (JSON.parse(raw) as AccessTokenRecord) : null;
-      if (record && record.userId === userId && record.expiresAt > now) live.push({ tokenHash, record });
+      if (record && belongs(record) && record.expiresAt > now) live.push({ tokenHash, record });
       else gone.push(tokenHash);
     });
-    if (gone.length) await this.redis.zrem(userKey, ...gone);
+    if (gone.length) await this.redis.zrem(indexKey, ...gone);
     return live;
   }
 
-  /** Ends a token: deletes it and removes it from its user's index. */
+  /** Ends a token: deletes it and removes it from its user's and its organization's index. */
   private async dropToken(tokenHash: string, userId?: string): Promise<void> {
     const raw = await this.redis.getdel(this.key('token', tokenHash));
-    const owner = userId ?? (raw ? (JSON.parse(raw) as AccessTokenRecord).userId : undefined);
+    const record = raw ? (JSON.parse(raw) as AccessTokenRecord) : undefined;
+    const owner = userId ?? record?.userId;
     if (owner) await this.redis.zrem(this.userKey(owner), tokenHash);
+    if (record) await this.redis.zrem(this.organizationKey(record.organizationId), tokenHash);
   }
 
   /** An opaque id for a connection: never the token's hash, which is its Redis key. */
@@ -523,6 +643,16 @@ export class McpOAuthService {
       record.organizationId,
       record.clientId === ASSISTANT_CLIENT_ID ? 'assistant' : 'mcp',
     );
+    // The Owner's MCP settings (OCT-437), also on every use: "off" ends the token, "read only" takes
+    // `mcp:write` away from it. The dashboard assistant is Core's own and follows neither.
+    let settings: McpSettingsRow | undefined;
+    if (record.clientId !== ASSISTANT_CLIENT_ID) {
+      settings = (await this.organizations.mcpAccess(record.organizationId)) ?? undefined;
+      if (!settings?.enabled) {
+        await this.dropToken(hash(token), record.userId);
+        throw new ForbiddenException(MCP_DISABLED_MESSAGE);
+      }
+    }
     return {
       identity: {
         user: {
@@ -538,7 +668,7 @@ export class McpOAuthService {
       token: {
         active: true,
         clientId: record.clientId,
-        scopes: grantedScopes(record),
+        scopes: grantedScopes(record, settings),
         userId: user.id,
         organizationId: record.organizationId,
         persona: record.persona,
@@ -556,6 +686,9 @@ export class McpOAuthService {
   ): Promise<AuthorizationStep> {
     // Only an organization whose license includes MCP gets a code (OCT-329), before it is spent.
     await this.licenses.requireFeature(organization.organizationId, 'mcp');
+    // The Owner's MCP settings (OCT-437): off refuses the organization, read only drops `mcp:write`.
+    const settings = await this.organizations.mcpAccess(organization.organizationId);
+    if (!settings?.enabled) throw new ForbiddenException(MCP_DISABLED_MESSAGE);
     // Single use: a pending request issues at most one code.
     if ((await this.redis.del(this.key('request', requestId))) === 0)
       throw new NotFoundException('This sign-in expired. Start again from your MCP client.');
@@ -568,7 +701,7 @@ export class McpOAuthService {
       organizationId: organization.organizationId,
       persona: organization.persona,
       resource: pending.resource,
-      scopes: pending.scopes,
+      scopes: settings.writesEnabled ? pending.scopes : [MCP_SCOPE],
     };
     await this.redis.set(this.key('code', hash(code)), JSON.stringify(record), 'EX', AUTHORIZATION_CODE_TTL_SECONDS);
     const redirect = new URL(pending.redirectUri);
@@ -609,6 +742,11 @@ export class McpOAuthService {
     return `mcp-oauth:user:${userId}`;
   }
 
+  /** An organization's live connections (OCT-437), like `userKey`. */
+  private organizationKey(organizationId: string) {
+    return `mcp-oauth:org:${organizationId}`;
+  }
+
   private issuer() {
     const issuer = process.env.MCP_OAUTH_ISSUER_URL?.trim().replace(/\/+$/, '');
     if (!issuer) throw new ServiceUnavailableException('MCP sign-in is not configured');
@@ -628,9 +766,13 @@ export class McpOAuthService {
   }
 }
 
-/** A record's scopes; one written before OCT-314 has none and is read-only. */
-function grantedScopes(record: Grant): string[] {
-  return record.scopes?.includes(MCP_WRITE_SCOPE) ? [MCP_SCOPE, MCP_WRITE_SCOPE] : [MCP_SCOPE];
+/**
+ * A record's scopes; one written before OCT-314 has none and is read-only. An organization whose
+ * Owner turned MCP writes off (OCT-437) makes every connection read-only.
+ */
+function grantedScopes(record: Grant, settings?: McpSettingsRow | null): string[] {
+  const writable = record.scopes?.includes(MCP_WRITE_SCOPE) && settings?.writesEnabled !== false;
+  return writable ? [MCP_SCOPE, MCP_WRITE_SCOPE] : [MCP_SCOPE];
 }
 
 function safeEqual(a: string, b: string) {

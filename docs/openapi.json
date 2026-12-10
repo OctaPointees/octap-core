@@ -5340,6 +5340,288 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/console/organizations/{organizationId}/mcp-tool-calls/summary": {
+      "get": {
+        "operationId": "ConsoleMcpToolCallsController_mcpToolCallSummary",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpToolCallsController_mcpToolCallSummary_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Tool Calls"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp-settings": {
+      "get": {
+        "operationId": "ConsoleMcpSettingsController_getMcpSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_getMcpSettings_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      },
+      "put": {
+        "operationId": "ConsoleMcpSettingsController_updateMcpSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_updateMcpSettings_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleMcpSettingsController_updateMcpSettings_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp/connections": {
+      "get": {
+        "operationId": "ConsoleMcpSettingsController_listTeamMcpConnections",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_listTeamMcpConnections_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp/connections/{connectionId}": {
+      "delete": {
+        "operationId": "ConsoleMcpSettingsController_signOutTeamMcpConnection",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "connectionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_signOutTeamMcpConnection_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
     "/v1/console/organizations/{organizationId}/evidence": {
       "get": {
         "operationId": "ConsoleEvidenceController_list",
@@ -16782,6 +17064,9 @@
       "name": "Console Mcp Connections"
     },
     {
+      "name": "Console Mcp Settings"
+    },
+    {
       "name": "Console Mcp Token"
     },
     {
@@ -19777,6 +20062,83 @@
           "signedOut"
         ]
       },
+      "ConsoleMcpSettingsController_getMcpSettings_Response": {
+        "description": "Whether MCP hosts may use the organization (OCT-437):\n`GET`/`PUT /v1/console/organizations/{organizationId}/mcp-settings`. Owners change them, never with\nan MCP token. The dashboard assistant is Core's own and ignores both.",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "description": "Off: sign-in refuses the organization, and every connection to it is signed out.",
+            "type": "boolean"
+          },
+          "writesEnabled": {
+            "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "writesEnabled"
+        ]
+      },
+      "ConsoleMcpSettingsController_listTeamMcpConnections_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpTeamConnection"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConsoleMcpSettingsController_signOutTeamMcpConnection_Response": {
+        "description": "`DELETE /v1/console/mcp/connections` (all of the user's) or `…/{connectionId}` (one): how many were signed out.",
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "signedOut"
+        ]
+      },
+      "ConsoleMcpSettingsController_updateMcpSettings_Body": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "writesEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConsoleMcpSettingsController_updateMcpSettings_Response": {
+        "description": "`McpSettings` after a change, and how many connections the change signed out.",
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "number"
+          },
+          "enabled": {
+            "description": "Off: sign-in refuses the organization, and every connection to it is signed out.",
+            "type": "boolean"
+          },
+          "writesEnabled": {
+            "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "signedOut",
+          "writesEnabled"
+        ]
+      },
       "ConsoleMcpTokenController_token_Response": {
         "description": "`GET /v1/console/mcp/token`: what an MCP access token is bound to, for the MCP server (an OAuth\nresource server) to check on every request. Answered only for a live token; any other is a 401.",
         "type": "object",
@@ -19878,6 +20240,113 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "ConsoleMcpToolCallsController_mcpToolCallSummary_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleMcpToolCallsController_mcpToolCallSummary_Response": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "ISO 8601, as used.",
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/McpToolCallCounts"
+          },
+          "days": {
+            "description": "One entry per UTC day with calls, oldest first. `day` is `YYYY-MM-DD`.",
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/McpToolCallCounts"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "day": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "day"
+                  ]
+                }
+              ]
+            }
+          },
+          "tools": {
+            "description": "The 10 most used tools, most used first.",
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/McpToolCallCounts"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tool"
+                  ]
+                }
+              ]
+            }
+          },
+          "users": {
+            "description": "Everyone who made a call, most calls first. `label` as in `McpToolCallEntry.user`.",
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/McpToolCallCounts"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "days",
+          "from",
+          "to",
+          "tools",
+          "totals",
+          "users"
         ]
       },
       "ConsoleMembershipController_memberLevelHistory_Query": {
@@ -33725,6 +34194,85 @@
           "signedInAt"
         ]
       },
+      "McpTeamConnection": {
+        "description": "One live MCP connection in an organization, whoever signed in (OCT-437):\n`GET /v1/console/organizations/{organizationId}/mcp/connections`, Owner only.",
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          },
+          "expiresAt": {
+            "description": "ISO 8601. The host has to sign in again after this.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
+            "type": "string"
+          },
+          "clientName": {
+            "description": "The name the host registered with, e.g. \"Claude Code\". Chosen by the host, so shown as given.",
+            "type": "string"
+          },
+          "persona": {
+            "$ref": "#/components/schemas/OrganizationPersona"
+          },
+          "canMakeChanges": {
+            "description": "Whether the connection may make changes (`mcp:write`), not only read.",
+            "type": "boolean"
+          },
+          "signedInAt": {
+            "description": "ISO 8601.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "canMakeChanges",
+          "clientName",
+          "expiresAt",
+          "id",
+          "persona",
+          "signedInAt",
+          "user"
+        ]
+      },
+      "McpToolCallCounts": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "success": {
+            "type": "number"
+          },
+          "denied": {
+            "type": "number"
+          },
+          "error": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "denied",
+          "error",
+          "success",
+          "total"
+        ]
+      },
       "McpToolCallEntry": {
         "type": "object",
         "properties": {
@@ -33757,6 +34305,10 @@
           },
           "clientId": {
             "description": "The MCP host's OAuth client id, or `octap-dashboard-assistant` for the dashboard assistant.",
+            "type": "string"
+          },
+          "clientName": {
+            "description": "The name the host registered with, e.g. \"Claude Code\" (OCT-437); \"Dashboard assistant\" for the\nassistant, \"MCP client\" when the client id no longer verifies. Chosen by the host: show as text.",
             "type": "string"
           },
           "persona": {
@@ -33831,6 +34383,7 @@
         "required": [
           "callId",
           "clientId",
+          "clientName",
           "durationMs",
           "httpStatus",
           "occurredAt",

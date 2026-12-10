@@ -89,6 +89,12 @@ const applicationFields = {
   nationalIdLast4: organizationIdentityDetails.nationalIdLast4,
 };
 
+/** An organization's MCP settings (OCT-437). */
+export interface McpSettingsRow {
+  enabled: boolean;
+  writesEnabled: boolean;
+}
+
 @Injectable()
 export class ConsoleOrganizationsRepository {
   constructor(
@@ -467,6 +473,55 @@ export class ConsoleOrganizationsRepository {
         changes,
       });
     });
+  }
+  /** Whether MCP hosts may use the organization (OCT-437). Owner or Business Developer. */
+  async mcpSettings(userId: string, organizationId: string): Promise<McpSettingsRow> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, false, false);
+      return { enabled: org.mcpEnabled, writesEnabled: org.mcpWritesEnabled };
+    });
+  }
+  /** Owner only. Records the change in the audit log; returns the settings as they now are. */
+  async setMcpSettings(
+    userId: string,
+    organizationId: string,
+    input: Partial<McpSettingsRow>,
+  ): Promise<McpSettingsRow> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, true);
+      const next = {
+        enabled: input.enabled ?? org.mcpEnabled,
+        writesEnabled: input.writesEnabled ?? org.mcpWritesEnabled,
+      };
+      const changes: Record<string, { from: boolean; to: boolean }> = {};
+      if (next.enabled !== org.mcpEnabled) changes.enabled = { from: org.mcpEnabled, to: next.enabled };
+      if (next.writesEnabled !== org.mcpWritesEnabled)
+        changes.writesEnabled = { from: org.mcpWritesEnabled, to: next.writesEnabled };
+      if (Object.keys(changes).length === 0) return next;
+      await tx
+        .update(organizations)
+        .set({ mcpEnabled: next.enabled, mcpWritesEnabled: next.writesEnabled, updatedAt: new Date() })
+        .where(eq(organizations.id, organizationId));
+      await recordAudit(tx, {
+        organizationId,
+        action: 'organization.mcp_settings_updated',
+        targetType: 'organization',
+        targetId: organizationId,
+        changes,
+      });
+      return next;
+    });
+  }
+  /**
+   * The MCP settings of any organization, for MCP sign-in and every MCP token use: no membership
+   * check, the caller already has one. `null` for an unknown organization.
+   */
+  async mcpAccess(organizationId: string): Promise<McpSettingsRow | null> {
+    const [org] = await this.db
+      .select({ enabled: organizations.mcpEnabled, writesEnabled: organizations.mcpWritesEnabled })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    return org ?? null;
   }
   /** The origins allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */
   async signInOrigins(userId: string, organizationId: string): Promise<string[]> {

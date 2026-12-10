@@ -85,3 +85,38 @@ export interface McpConnectionListQuery {
   /** Only this organization's connections. */
   organizationId?: string;
 }
+
+/**
+ * Whether MCP hosts may use the organization (OCT-437):
+ * `GET`/`PUT /v1/console/organizations/{organizationId}/mcp-settings`. Owners change them, never with
+ * an MCP token. The dashboard assistant is Core's own and ignores both.
+ */
+export interface McpSettings {
+  /** Off: sign-in refuses the organization, and every connection to it is signed out. */
+  enabled: boolean;
+  /** Off: every connection is read-only; tokens already out lose `mcp:write` on their next use. */
+  writesEnabled: boolean;
+}
+
+/** `PUT …/mcp-settings`: one or both. */
+export interface McpSettingsInput {
+  enabled?: boolean;
+  writesEnabled?: boolean;
+}
+
+/** `McpSettings` after a change, and how many connections the change signed out. */
+export interface McpSettingsUpdated extends McpSettings {
+  signedOut: number;
+}
+
+/**
+ * One live MCP connection in an organization, whoever signed in (OCT-437):
+ * `GET /v1/console/organizations/{organizationId}/mcp/connections`, Owner only.
+ */
+export interface McpTeamConnection extends Omit<McpConnection, 'organization'> {
+  user: { id: string; label: string | null };
+}
+
+export interface McpTeamConnectionList {
+  items: McpTeamConnection[];
+}

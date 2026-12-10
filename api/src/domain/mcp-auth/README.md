@@ -74,6 +74,26 @@ The index drops a token on revoke, on membership loss, on expiry and on sign-out
 reach these routes. Dashboard assistant tokens are not indexed: Core revokes them after each turn.
 Tokens issued before OCT-305 aren't listed; they expire within the hour.
 
+## Owner controls (OCT-437)
+
+- **Settings.** `organizations.mcp_enabled` and `mcp_writes_enabled` (both default true), read with
+  `GET .../mcp-settings` (Owner or Business Developer) and changed with `PUT .../mcp-settings` (Owner,
+  audited `organization.mcp_settings_updated`). Neither route opts in to MCP writes, so an MCP token
+  can't change them.
+- **Applied on every use.** `issueCode` refuses an organization with MCP off (403) and drops
+  `mcp:write` from the code while writes are off. `authenticate` reads the settings too: MCP off ends
+  the token (403, then 401); writes off answers `mcp:write`-less scopes, so the MCP server stops
+  offering write tools and the guard refuses writes, until the Owner turns writes back on. The dashboard
+  assistant's tokens follow neither setting.
+- **The organization's index.** `exchangeCode` also indexes each token under its organization
+  (`mcp-oauth:org:<organizationId>`), like the user's. Turning MCP off signs out every token in it.
+  `GET .../mcp/connections` lists them for the Owner with who signed in, and `DELETE
+  .../mcp/connections/:connectionId` signs out anyone's; an MCP token can't list them. Tokens issued
+  before OCT-437 aren't in the index; `authenticate` still refuses them when MCP is off.
+- **Tool-call summary.** `GET .../mcp-tool-calls/summary?from&to` (Owner, 30 days by default, at most
+  92): counts by outcome in all, per UTC day, for the 10 most used tools and per person. Each tool-call
+  entry now carries `clientName`.
+
 ## Configuration
 
 `MCP_OAUTH_ISSUER_URL` (Core's public origin, no path) and `MCP_OAUTH_SIGNING_KEY` (32-byte base64);

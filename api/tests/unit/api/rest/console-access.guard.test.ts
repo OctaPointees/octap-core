@@ -49,7 +49,7 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
     [MCP_WRITE_TARGET_KEY]: options.writable ? { type: 'voucher', resultId: 'id' } : undefined,
   };
   // The real header parsing, with the write faked.
-  const toolCalls = new McpToolCallsService({ record: vi.fn() } as never, {} as never);
+  const toolCalls = new McpToolCallsService({ record: vi.fn() } as never, {} as never, {} as never);
   const record = vi.spyOn(toolCalls, 'record').mockResolvedValue(undefined);
   const reflector = { getAllAndOverride: vi.fn((key: string) => metadata[key]) };
   const guard = new ConsoleAccessGuard(

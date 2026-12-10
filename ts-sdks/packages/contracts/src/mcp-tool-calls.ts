@@ -36,6 +36,11 @@ export interface McpToolCallEntry {
   };
   /** The MCP host's OAuth client id, or `octap-dashboard-assistant` for the dashboard assistant. */
   clientId: string;
+  /**
+   * The name the host registered with, e.g. "Claude Code" (OCT-437); "Dashboard assistant" for the
+   * assistant, "MCP client" when the client id no longer verifies. Chosen by the host: show as text.
+   */
+  clientName: string;
   /** The persona the token was issued for. */
   persona: OrganizationPersona;
   tool: string;
@@ -75,4 +80,33 @@ export interface McpToolCallQuery {
 export interface McpToolCallPage {
   items: McpToolCallEntry[];
   nextCursor: string | null;
+}
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/mcp-tool-calls/summary` (OCT-437), Owner only: how
+ * much MCP is used and how often it fails, over `from`–`to` (default: the last 30 days, at most 92).
+ */
+export interface McpToolCallSummaryQuery {
+  from?: string;
+  to?: string;
+}
+
+export interface McpToolCallCounts {
+  total: number;
+  success: number;
+  denied: number;
+  error: number;
+}
+
+export interface McpToolCallSummary {
+  /** ISO 8601, as used. */
+  from: string;
+  to: string;
+  totals: McpToolCallCounts;
+  /** One entry per UTC day with calls, oldest first. `day` is `YYYY-MM-DD`. */
+  days: Array<McpToolCallCounts & { day: string }>;
+  /** The 10 most used tools, most used first. */
+  tools: Array<McpToolCallCounts & { tool: string }>;
+  /** Everyone who made a call, most calls first. `label` as in `McpToolCallEntry.user`. */
+  users: Array<McpToolCallCounts & { id: string; label: string | null }>;
 }

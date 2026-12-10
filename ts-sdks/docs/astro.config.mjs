@@ -122,6 +122,11 @@ export default defineConfig({
           translations: { vi: 'Trợ lý AI (MCP)' },
           items: [
             {
+              label: 'Use OctaP from your AI app',
+              translations: { vi: 'Dùng OctaP từ ứng dụng AI' },
+              slug: 'mcp/use-octap-from-your-ai-app',
+            },
+            {
               label: 'Connect an MCP host',
               translations: { vi: 'Kết nối MCP host' },
               slug: 'mcp/connect-an-mcp-host',
