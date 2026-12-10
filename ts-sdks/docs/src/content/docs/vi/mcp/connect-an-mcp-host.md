@@ -1,6 +1,6 @@
 ---
 title: Kết nối MCP host
-description: Cho phép trợ lý AI đọc dữ liệu thành viên, voucher, ngân sách và vận hành trên OctaP qua @octap/mcp (stdio hoặc remote HTTP).
+description: Cho phép ứng dụng AI như Claude đọc dữ liệu organization OctaP và soạn thay đổi để bạn xác nhận, qua MCP server OctaP lưu trữ sẵn hoặc @octap/mcp tự chạy.
 ---
 
 `@octap/mcp` là một [Model Context Protocol](https://modelcontextprotocol.io) server. Nó giúp trợ lý AI (*MCP host*, như Claude Desktop, Cursor hoặc Antigravity) trả lời các câu hỏi như "số dư của thành viên này là bao nhiêu?" hoặc "có voucher nào đang chờ duyệt không?" bằng cách gọi OctaP Core API thay bạn.
@@ -11,12 +11,31 @@ Trang này mô tả `@octap/mcp` được xây dựng từ repository `octap-cor
 Mọi tool trong `@octap/mcp` chỉ đọc, trừ khi người dùng đăng nhập qua `serve-http` chọn **Also allow it to make changes**. Khi đó cũng chỉ thực hiện các thay đổi thường ngày (voucher và lô, thành viên, đổi tên/thu hồi API key, chính sách hoàn, cài đặt, webhook endpoint), và mỗi thay đổi đều được hiển thị cho người dùng xác nhận trước. Server không bao giờ phát, tiêu hay đảo điểm, không giữ khóa Sui và không chạm trực tiếp vào database.
 :::
 
+## Dùng server OctaP lưu trữ sẵn (không cần cài)
+
+OctaP chạy sẵn server tại `https://mcp.octap.biz/mcp`. Bạn đăng nhập bằng tài khoản Google dùng trên console, chọn organization, và chọn **Also allow it to make changes** nếu muốn ứng dụng được soạn thay đổi. Mỗi lần đăng nhập có hiệu lực một giờ.
+
+- **claude.ai và Claude Desktop:** **Settings → Connectors → Add custom connector**, URL `https://mcp.octap.biz/mcp`, rồi **Connect**. Câu trả lời kèm thẻ OctaP: thẻ thành viên mở đúng hồ sơ trên console, và nút **Confirm** / **Cancel** cho thay đổi đã soạn.
+- **Claude Code:** cài plugin OctaP. Plugin kết nối tới cùng server và thêm các lệnh `/octap:…` (`connect-check`, `vouchers`, `owner-report`, `debug-integration`, `safe-changes`):
+
+  ```
+  /plugin marketplace add OctaPointees/octap-claude-plugin
+  /plugin install octap@octap
+  ```
+
+  Sau đó `/mcp` → `plugin:octap:octap` → **Authenticate**.
+- **MCP host khác** hỗ trợ remote HTTP server có OAuth: thêm `https://mcp.octap.biz/mcp`.
+
+Email và số điện thoại không bao giờ tới ứng dụng AI (hiện là `[hidden]`), nhưng `find_member` vẫn tìm được khách theo chúng. Câu trả lời gắn link tới trang console của thành viên, voucher, lô và campaign được nhắc tới. Console liệt kê mọi ứng dụng đang đăng nhập bằng tài khoản của bạn ở **Connected MCP apps**. [OctaP guide](https://guide.internal.octap.biz/#/business/use-octap-with-claude) hướng dẫn từng bước cho team kinh doanh.
+
+Phần còn lại của trang này dành cho việc tự chạy server.
+
 ## Chọn cách kết nối
 
 | Chế độ | Xác thực | Tools | Phù hợp cho |
 | --- | --- | --- | --- |
 | **Local stdio** (`octap-mcp`) | API key của organization (scope `read`) | 3 tool thành viên | Developer hoặc support chạy trên máy cá nhân với API key |
-| **Remote HTTP** (`octap-mcp serve-http`) | Google OAuth qua Console (token 1 giờ) | 13 tool (Developer) hoặc 19 tool (Owner) + prompts | Nhân sự đăng nhập bằng đúng tài khoản & vai trò Console của mình |
+| **Remote HTTP** (`octap-mcp serve-http`) | Google OAuth qua Console (token 1 giờ) | Các tool console theo vai trò đăng nhập (Developer hoặc Owner), kèm tool ghi khi được cho phép, + prompts | Nhân sự đăng nhập bằng đúng tài khoản & vai trò Console của mình |
 | **Nhúng qua code** (`createServer()`) | `http.authInfo` đã xác thực + `resolveMemberId` | Tập tool thu hẹp (vd: số dư & giao dịch) | Chatbot cho khách hàng cuối trong backend của bạn |
 
 ---
