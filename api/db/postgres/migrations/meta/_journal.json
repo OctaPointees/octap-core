@@ -547,6 +547,13 @@
       "when": 1796791903231,
       "tag": "0077_unrecognised_activities",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796877175943,
+      "tag": "0078_event_subject_indexes",
+      "breakpoints": true
     }
   ]
 }

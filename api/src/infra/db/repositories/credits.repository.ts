@@ -23,6 +23,9 @@ import {
   OperationPayloadConflictError,
 } from './operations.repository.js';
 import { recordEvent } from './events.repository.js';
+import { recordAudit } from './audit.repository.js';
+import { auditLog } from '../schema/audit.schema.js';
+import { hasRequestActor } from '#observability/request-context.js';
 import { requestLevelCheck } from './membership.repository.js';
 import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
 import { asOwnRole, withRls, withTenant } from '../rls.js';
@@ -603,7 +606,8 @@ export class CreditsRepository {
   /**
    * Records a purchase too small to earn a whole point as what it is: an EARN of 0 points, CONFIRMED at
    * once, with no chain command (the chain refuses a 0-point earn), no balance change, no event and no
-   * license transaction. The same key and purchase returns the original; a different one is a conflict.
+   * license transaction. Its audit row is its own, `credits.earn.accepted`, in the call that recorded
+   * it. The same key and purchase returns the original; a different one is a conflict.
    */
   async recordNoPointsEarn(params: {
     organizationId: string;
@@ -658,6 +662,16 @@ export class CreditsRepository {
             levelMultiplierBps: params.level?.multiplierBps ?? null,
           })
           .returning();
+        // No event to audit it, so its own row: who recorded the purchase, in which call. A retry
+        // returns above, so it is recorded once.
+        if (hasRequestActor())
+          await recordAudit(tx, {
+            organizationId: params.organizationId,
+            action: 'credits.earn.accepted',
+            targetType: 'loyalty_transaction',
+            targetId: transaction.id,
+            changes: { pointsAmount: 0 },
+          });
         return { transaction, newBalance: await balanceOf(tx, params.organizationEndUserId) };
       });
     });
@@ -1265,6 +1279,17 @@ export class CreditsRepository {
         .update(creditOwnerships)
         .set({ pendingRedemption: Number(ownership.pendingRedemption) + params.pointsAmount, updatedAt: new Date() })
         .where(eq(creditOwnerships.id, ownership.id));
+      // The redemption in the call that opened it: its confirmation comes later, from the member's
+      // signed finalize, with no caller, so this row is what ties it to the key and the call (Trace,
+      // a key's transactions). A retry returns above, so it is recorded once.
+      if (hasRequestActor())
+        await recordAudit(tx, {
+          organizationId: params.organizationId,
+          action: 'credits.redemption.accepted',
+          targetType: 'loyalty_transaction',
+          targetId: transaction.id,
+          changes: { pointsAmount: params.pointsAmount },
+        });
       // Counted against the license month last, to hold its counter's row briefly (OCT-329).
       await takeLicenseTransaction(tx, params.organizationId, transaction.createdAt);
 
@@ -1680,7 +1705,7 @@ export class CreditsRepository {
 
   /**
    * The organization's whole points history, newest first (OCT-334), narrowed by type, status,
-   * member or the campaign that boosted it. `null` for a cursor that is not one of the organization's (or that member's)
+   * member, the campaign that boosted it or the API key that wrote it (`credentialsWrites`). `null` for a cursor that is not one of the organization's (or that member's)
    * transactions. The type and status filters do not apply to the cursor: a row that changed
    * status after it ended a page (a PENDING earn the worker confirmed) still anchors the next one.
    * `from` (included) and `to` (excluded) keep the rows created in that window.
@@ -1692,6 +1717,7 @@ export class CreditsRepository {
       status?: (typeof loyaltyTransactions.$inferSelect)['status'];
       memberId?: string;
       campaignId?: string;
+      credentialId?: string;
     } & TransactionWindow,
     limit: number,
     cursor?: string,
@@ -1703,6 +1729,7 @@ export class CreditsRepository {
         filters.type ? eq(loyaltyTransactions.transactionType, filters.type) : undefined,
         filters.status ? eq(loyaltyTransactions.status, filters.status) : undefined,
         filters.campaignId ? eq(loyaltyTransactions.campaignId, filters.campaignId) : undefined,
+        filters.credentialId ? credentialsWrites(organizationId, filters.credentialId) : undefined,
         ...windowOf(filters),
       ],
       limit,
@@ -1813,6 +1840,33 @@ function transactionsWithLedger(tx: DrizzleDb) {
         eq(operations.idempotencyKey, sql`${REVERSAL_MIRROR_KEY_PREFIX} || ${loyaltyTransactions.id}::text`),
       ),
     );
+}
+
+/**
+ * The transactions one API key wrote, from the audit rows its calls left (actor `CREDENTIAL`):
+ * those about a transaction (an earn, a redemption it opened, a reversal), and the points a voucher
+ * claim of its took (the claim's row is about the copy, which names its transaction). Both read the
+ * audit log's `(organization, actor)` index; the audit row of another organization never matches.
+ */
+function credentialsWrites(organizationId: string, credentialId: string): SQL {
+  const byKey = and(
+    eq(auditLog.organizationId, organizationId),
+    eq(auditLog.actorType, 'CREDENTIAL'),
+    eq(auditLog.actorId, credentialId),
+  );
+  return or(
+    inArray(
+      loyaltyTransactions.id,
+      sql`(select ${auditLog.targetId}::uuid from ${auditLog} where ${and(byKey, eq(auditLog.targetType, 'loyalty_transaction'))})`,
+    ),
+    inArray(
+      loyaltyTransactions.id,
+      sql`(select ${voucherOwnerships.loyaltyTransactionId} from ${voucherOwnerships} where ${inArray(
+        voucherOwnerships.id,
+        sql`(select ${auditLog.targetId}::uuid from ${auditLog} where ${and(byKey, eq(auditLog.action, 'voucher.claim.accepted'))})`,
+      )})`,
+    ),
+  )!;
 }
 
 /** A time window on `created_at`: `from` included, `to` excluded. */

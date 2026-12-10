@@ -24,6 +24,7 @@ import {
   TraceRepository,
   type TraceAuditRow,
   type TraceCallRow,
+  type TraceCredentialRow,
   type TraceIds,
   type TraceSubjectRow,
   type TraceTransactionRow,
@@ -214,12 +215,20 @@ export class TraceService {
     const calls = new Map(
       (await this.repo.calls(organizationId, [...new Set(requestIds)])).map((call) => [call.requestId, call]),
     );
+    // A call past the request log still names its key, from the audit row (kept for good).
+    const now = Date.now();
+    const expiredKeys = steps
+      .map(({ audit }) => (expired(audit, calls, now) ? audit!.actorId : null))
+      .filter((id): id is string => id !== null);
+    const credentials = new Map(
+      (await this.repo.credentials(organizationId, [...new Set(expiredKeys)])).map((key) => [key.id, key]),
+    );
     const deliveries: TraceDelivery[] = (await this.repo.deliveries(organizationId, ids)).map((row) => ({
       ...row,
       createdAt: row.createdAt.toISOString(),
     }));
     return {
-      ledger: steps.map((step) => write(step, calls)),
+      ledger: steps.map((step) => write(step, calls, credentials, now)),
       deliveries,
       deliveriesAbsent: deliveries.length ? null : 'NO_ENDPOINT',
     };
@@ -236,18 +245,53 @@ export class TraceService {
   }
 }
 
-function write({ step, record, audit }: Step, calls: Map<string, TraceCallRow>, now = Date.now()): TraceWrite {
-  const call = audit?.actorType === 'CREDENTIAL' && audit.requestId ? calls.get(audit.requestId) : undefined;
-  if (call) return { step, record, request: toRequest(call), requestAbsent: null };
-  return { step, record, request: null, requestAbsent: whyNoCall(audit, now) };
+function callOf(audit: TraceAuditRow | undefined, calls: Map<string, TraceCallRow>) {
+  return audit?.actorType === 'CREDENTIAL' && audit.requestId ? calls.get(audit.requestId) : undefined;
 }
 
-function whyNoCall(audit: TraceAuditRow | undefined, now: number): TraceRequestAbsent {
+/** An API key's call the request log no longer holds: older than its retention. */
+function expired(audit: TraceAuditRow | undefined, calls: Map<string, TraceCallRow>, now: number): boolean {
+  return (
+    !callOf(audit, calls) &&
+    audit?.actorType === 'CREDENTIAL' &&
+    !!audit.requestId &&
+    audit.occurredAt.getTime() < now - REQUEST_LOG_RETENTION_DAYS * DAY_MS
+  );
+}
+
+function write(
+  { step, record, audit }: Step,
+  calls: Map<string, TraceCallRow>,
+  credentials: Map<string, TraceCredentialRow>,
+  now: number,
+): TraceWrite {
+  const call = callOf(audit, calls);
+  if (call) return { step, record, request: toRequest(call), requestAbsent: null, expiredRequest: null };
+  if (expired(audit, calls, now)) {
+    const key = audit!.actorId ? credentials.get(audit!.actorId) : undefined;
+    return {
+      step,
+      record,
+      request: null,
+      requestAbsent: 'EXPIRED',
+      expiredRequest: key
+        ? {
+            requestId: audit!.requestId!,
+            credential: { id: key.id, name: key.name, keyPrefix: key.keyPrefix },
+            occurredAt: audit!.occurredAt.toISOString(),
+          }
+        : null,
+    };
+  }
+  return { step, record, request: null, requestAbsent: whyNoCall(audit), expiredRequest: null };
+}
+
+/** Why a write that isn't a key's expired call has none to show. */
+function whyNoCall(audit: TraceAuditRow | undefined): TraceRequestAbsent {
   if (!audit) return 'NOT_LOGGED';
   if (audit.actorType === 'USER') return 'CONSOLE';
   if (audit.actorType === 'MEMBER') return 'PORTAL';
   if (audit.actorType === 'SYSTEM') return 'WORKER';
-  if (audit.requestId && audit.occurredAt.getTime() < now - REQUEST_LOG_RETENTION_DAYS * DAY_MS) return 'EXPIRED';
   return 'NOT_LOGGED';
 }
 

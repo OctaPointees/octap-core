@@ -4,6 +4,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { drainRequestLogWrites } from '#domain/developer/request-log.middleware.js';
 import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
+import { deliveriesQuery } from '#infra/db/repositories/trace.repository.js';
 import { createTestApp } from '../support/app.js';
 import {
   insertLoyaltyTransaction,
@@ -19,6 +20,11 @@ import {
 const ACTORS = ['owner', 'developer', 'staff', 'outsider', 'otherOwner'] as const;
 type Actor = (typeof ACTORS)[number];
 const DAY = 86_400_000;
+
+/** A query with its parameters written in, for `explain`: the values here are UUIDs and literals. */
+function inline(text: string, params: unknown[]): string {
+  return text.replace(/\$(\d+)/g, (_, n: string) => `'${String(params[Number(n) - 1]).replaceAll("'", "''")}'`);
+}
 
 /**
  * Trace by one key (T-C4): one business fact followed from its API call to the chain and its
@@ -300,9 +306,48 @@ describe('trace: one key followed to the chain', () => {
         request: null,
         requestAbsent: 'NOT_LOGGED',
       });
-      expect(
-        await absent({ type: 'CREDENTIAL', id: key.id, requestId: randomUUID() }, new Date(Date.now() - 40 * DAY)),
-      ).toMatchObject({ request: null, requestAbsent: 'EXPIRED' });
+      // Past the request log, the audit row still names the key and the request, also once the key
+      // is revoked: only the HTTP details are gone.
+      const requestId = randomUUID();
+      const old = new Date(Date.now() - 40 * DAY);
+      await ctx.db.update(schema.apiCredentials).set({ status: 'REVOKED' }).where(eq(schema.apiCredentials.id, key.id));
+      expect(await absent({ type: 'CREDENTIAL', id: key.id, requestId }, old)).toEqual({
+        step: 'earn',
+        record: expect.objectContaining({ status: 'CONFIRMED' }),
+        request: null,
+        requestAbsent: 'EXPIRED',
+        expiredRequest: {
+          requestId,
+          credential: { id: key.id, name: key.name, keyPrefix: key.keyPrefix },
+          occurredAt: old.toISOString(),
+        },
+      });
+      expect(await absent({ type: 'SYSTEM', id: null }, old)).toMatchObject({ expiredRequest: null });
+    });
+
+    it("finds a fact's webhooks through the events' indexes, not a scan of every payload", async () => {
+      // Enough of the organization's events that reading them all would cost more than the index.
+      await ctx.db.insert(schema.organizationEvents).values(
+        Array.from({ length: 500 }, (_, n) => ({
+          organizationId: orgId,
+          type: n % 2 ? 'credits.earned' : 'voucher.granted',
+          payload: n % 2 ? { transactionId: randomUUID() } : { voucherOwnershipId: randomUUID() },
+        })),
+      );
+      await ctx.db.execute(sql`analyze organization_events`);
+      const id = randomUUID();
+      const query = deliveriesQuery(ctx.db, orgId, { transactionIds: [id], copyIds: [randomUUID()] })!.toSQL();
+      const plan = await ctx.db.transaction(async (tx) => {
+        await tx.execute(sql`set local enable_seqscan = off`);
+        return tx.execute(sql.raw(`explain ${inline(query.sql, query.params)}`));
+      });
+      const text = JSON.stringify(plan);
+      for (const index of [
+        'organization_events_org_transaction_idx',
+        'organization_events_org_reversal_idx',
+        'organization_events_org_voucher_copy_idx',
+      ])
+        expect(text).toContain(index);
     });
 
     it('says no endpoint takes its events when nothing was delivered', async () => {

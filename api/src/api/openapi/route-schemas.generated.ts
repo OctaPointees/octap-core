@@ -2465,6 +2465,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "One campaign's transactions: the earns it boosted (OCT-340).",
         "type": "string"
       },
+      "credentialId": {
+        "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+        "type": "string"
+      },
       "from": {
         "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
         "type": "string"
@@ -7038,6 +7042,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "campaignId": {
         "description": "One campaign's transactions: the earns it boosted (OCT-340).",
+        "type": "string"
+      },
+      "credentialId": {
+        "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
         "type": "string"
       },
       "from": {
@@ -20010,6 +20018,42 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "TraceExpiredRequest": {
+    "description": "An API call past the request log's 30 days: which key made it, in which request, and when. The\naudit log keeps these for good; only the HTTP details (path, status, latency) are gone. The key\nis named even when it has been revoked since.",
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string"
+      },
+      "credential": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "keyPrefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "keyPrefix",
+          "name"
+        ]
+      },
+      "occurredAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "credential",
+      "occurredAt",
+      "requestId"
+    ]
+  },
   "TraceRequest": {
     "description": "The API call behind a write, from the request log.",
     "type": "object",
@@ -20220,9 +20264,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "type": "null"
           }
         ]
+      },
+      "expiredRequest": {
+        "description": "Set exactly when `requestAbsent` is `EXPIRED`.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceExpiredRequest"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
+      "expiredRequest",
       "record",
       "request",
       "requestAbsent",

@@ -61,8 +61,17 @@ export interface TraceAuditRow {
   transactionId: string | null;
   copyId: string | null;
   actorType: (typeof auditLog.$inferSelect)['actorType'];
+  /** The API key for `CREDENTIAL`, the user for `USER`, the member for `MEMBER`; null for `SYSTEM`. */
+  actorId: string | null;
   requestId: string | null;
   occurredAt: Date;
+}
+
+/** An API key as a trace names it, revoked or not. */
+export interface TraceCredentialRow {
+  id: string;
+  name: string;
+  keyPrefix: string;
 }
 
 export interface TraceCallRow {
@@ -86,6 +95,46 @@ export interface TraceDeliveryRow {
   lastResponseStatus: number | null;
   createdAt: Date;
 }
+
+/**
+ * The webhook deliveries of every event about these transactions or copies, oldest first; null when
+ * there are no ids. Exported so a test can read its plan.
+ */
+export function deliveriesQuery(tx: DrizzleDb, organizationId: string, ids: TraceIds) {
+  const payload = (key: EventSubjectKey) => sql<string>`${organizationEvents.payload} ->> ${sql.raw(`'${key}'`)}`;
+  const about: SQL[] = [];
+  if (ids.transactionIds.length)
+    about.push(
+      inArray(payload('transactionId'), ids.transactionIds),
+      inArray(payload('reversalTransactionId'), ids.transactionIds),
+    );
+  if (ids.copyIds.length) about.push(inArray(payload('voucherOwnershipId'), ids.copyIds));
+  if (!about.length) return null;
+  return tx
+    .select({
+      id: webhookDeliveries.id,
+      endpointId: webhookDeliveries.endpointId,
+      eventType: organizationEvents.type,
+      status: webhookDeliveries.status,
+      attemptCount: webhookDeliveries.attemptCount,
+      lastResponseStatus: webhookDeliveries.lastResponseStatus,
+      createdAt: webhookDeliveries.createdAt,
+    })
+    .from(webhookDeliveries)
+    .innerJoin(organizationEvents, eq(organizationEvents.id, webhookDeliveries.eventId))
+    .where(
+      and(
+        eq(webhookDeliveries.organizationId, organizationId),
+        eq(organizationEvents.organizationId, organizationId),
+        or(...about),
+      ),
+    )
+    .orderBy(asc(organizationEvents.sequence), asc(webhookDeliveries.createdAt));
+}
+
+/** The payload keys an event names its subject by, each with its own index on `organization_events`. */
+export const EVENT_SUBJECT_KEYS = ['transactionId', 'reversalTransactionId', 'voucherOwnershipId'] as const;
+type EventSubjectKey = (typeof EVENT_SUBJECT_KEYS)[number];
 
 /** The longest list of matches a key returns before the console asks the user to choose. */
 const MAX_MATCHES = 20;
@@ -288,6 +337,7 @@ export class TraceRepository {
           targetType: auditLog.targetType,
           targetId: auditLog.targetId,
           actorType: auditLog.actorType,
+          actorId: auditLog.actorId,
           requestId: auditLog.requestId,
           changes: auditLog.changes,
           occurredAt: auditLog.occurredAt,
@@ -333,42 +383,29 @@ export class TraceRepository {
   }
 
   /**
-   * Every webhook delivery of an event about these transactions or copies, oldest first. Found by
-   * what each event's payload names, so an event a worker or the chain recorded counts too: those
-   * leave no audit row.
+   * The organization's API keys by id, revoked ones included: a write past the request log still
+   * names the key that made it, from its audit row.
    */
-  async deliveries(organizationId: string, ids: TraceIds): Promise<TraceDeliveryRow[]> {
-    const payload = (key: string) => sql<string>`${organizationEvents.payload} ->> ${key}`;
-    const about: SQL[] = [];
-    if (ids.transactionIds.length)
-      about.push(
-        inArray(payload('transactionId'), ids.transactionIds),
-        inArray(payload('reversalTransactionId'), ids.transactionIds),
-      );
-    if (ids.copyIds.length) about.push(inArray(payload('voucherOwnershipId'), ids.copyIds));
-    if (!about.length) return [];
+  async credentials(organizationId: string, ids: string[]): Promise<TraceCredentialRow[]> {
+    if (!ids.length) return [];
     return this.tenant(organizationId, (tx) =>
       tx
-        .select({
-          id: webhookDeliveries.id,
-          endpointId: webhookDeliveries.endpointId,
-          eventType: organizationEvents.type,
-          status: webhookDeliveries.status,
-          attemptCount: webhookDeliveries.attemptCount,
-          lastResponseStatus: webhookDeliveries.lastResponseStatus,
-          createdAt: webhookDeliveries.createdAt,
-        })
-        .from(webhookDeliveries)
-        .innerJoin(organizationEvents, eq(organizationEvents.id, webhookDeliveries.eventId))
-        .where(
-          and(
-            eq(webhookDeliveries.organizationId, organizationId),
-            eq(organizationEvents.organizationId, organizationId),
-            or(...about),
-          ),
-        )
-        .orderBy(asc(organizationEvents.sequence), asc(webhookDeliveries.createdAt)),
+        .select({ id: apiCredentials.id, name: apiCredentials.name, keyPrefix: apiCredentials.keyPrefix })
+        .from(apiCredentials)
+        .where(and(eq(apiCredentials.organizationId, organizationId), inArray(apiCredentials.id, ids))),
     );
+  }
+
+  /**
+   * Every webhook delivery of an event about these transactions or copies, oldest first. Found by
+   * what each event's payload names, so an event a worker or the chain recorded counts too: those
+   * leave no audit row. Each key is read through its own expression index on
+   * `organization_events` (`events.schema.ts`), which the key must match as written there: a
+   * literal, never a bound parameter.
+   */
+  async deliveries(organizationId: string, ids: TraceIds): Promise<TraceDeliveryRow[]> {
+    if (!ids.transactionIds.length && !ids.copyIds.length) return [];
+    return this.tenant(organizationId, async (tx) => (await deliveriesQuery(tx, organizationId, ids)) ?? []);
   }
 
   /**

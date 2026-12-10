@@ -105,6 +105,11 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
     ).body;
     expect(next.items.map((item: { id: string }) => item.id)).toEqual([first.id]);
     await ctx.http().get('/v1/credits/transactions').query({ type: 'GIFT' }).set(key).expect(400);
+    // A key that wrote none of them (these were seeded, not written through the API) lists nothing.
+    const byKey = await ctx.http().get('/v1/credits/transactions').query({ credentialId: randomUUID() }).set(key);
+    expect(byKey.status).toBe(200);
+    expect(byKey.body.items).toEqual([]);
+    await ctx.http().get('/v1/credits/transactions').query({ credentialId: 'nope' }).set(key).expect(400);
 
     expect((await console_('developer', '/transactions').expect(200)).body.items).toHaveLength(2);
     await console_('stranger', '/transactions').expect(403);

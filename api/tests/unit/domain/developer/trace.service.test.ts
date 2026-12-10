@@ -54,6 +54,7 @@ const audit = (overrides: Partial<TraceAuditRow> = {}): TraceAuditRow => ({
   transactionId: TX,
   copyId: null,
   actorType: 'CREDENTIAL',
+  actorId: 'key-1',
   requestId: REQ,
   occurredAt: new Date(),
   ...overrides,
@@ -93,6 +94,7 @@ function service(
       subjectsOfOrderReference: none,
       audits: none,
       calls: none,
+      credentials: none,
       deliveries: none,
       ...repo,
     }),
@@ -271,6 +273,49 @@ describe('TraceService', () => {
     expect(reversal.ledger[0]).toMatchObject({ step: 'reversal', record: { status: 'PENDING', digest: 'M1' } });
   });
 
+  it('still names the key and the request of a call past the request log, without its HTTP details', async () => {
+    const credentials = vi.fn(async () => [{ id: 'key-1', name: 'Till', keyPrefix: 'octap_live_ab' }]);
+    const old = new Date(Date.now() - 40 * DAY);
+    const result = await service({
+      subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => earn,
+      audits: async () => [audit({ occurredAt: old })],
+      credentials,
+    }).trace(USER, ORG, { key: TX });
+    if (result.status !== 'FOUND') throw new Error('not found');
+    expect(credentials).toHaveBeenCalledWith(ORG, ['key-1']);
+    expect(result.trace.ledger[0]).toEqual({
+      step: 'earn',
+      record: { status: 'CONFIRMED', digest: 'D1', confirmedAt: AT.toISOString() },
+      request: null,
+      requestAbsent: 'EXPIRED',
+      expiredRequest: {
+        requestId: REQ,
+        credential: { id: 'key-1', name: 'Till', keyPrefix: 'octap_live_ab' },
+        occurredAt: old.toISOString(),
+      },
+    });
+
+    // A call still in the log, or one no key made, has none.
+    const logged = await service({
+      subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => earn,
+      audits: async () => [audit()],
+      calls: async () => [call],
+      credentials,
+    }).trace(USER, ORG, { key: TX });
+    if (logged.status !== 'FOUND') throw new Error('not found');
+    expect(logged.trace.ledger[0].expiredRequest).toBeNull();
+    const console = await service({
+      subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => earn,
+      audits: async () => [audit({ actorType: 'USER', actorId: USER, occurredAt: old })],
+      credentials,
+    }).trace(USER, ORG, { key: TX });
+    if (console.status !== 'FOUND') throw new Error('not found');
+    expect(console.trace.ledger[0]).toMatchObject({ requestAbsent: 'CONSOLE', expiredRequest: null });
+  });
+
   it("follows a paid voucher copy's claim, use and refund, each to its own call", async () => {
     const useCall = { ...call, requestId: 'req-use', path: '/v1/vouchers/redeem' };
     const deliveries = vi.fn(none);
@@ -349,6 +394,7 @@ describe('TraceService', () => {
         record: { status: 'PENDING', digest: null, confirmedAt: null },
         request: expect.objectContaining({ requestId: REQ, path: '/v1/rewards/vouchers/v-1/grant' }),
         requestAbsent: null,
+        expiredRequest: null,
       },
     ]);
     expect((await grant([onCopy('voucher.given', { actorType: 'USER' })]))[0].requestAbsent).toBe('CONSOLE');
@@ -369,7 +415,9 @@ describe('TraceService', () => {
       { ledger: { claim: null, grant: null, use: null, refund: null } },
     ).trace(USER, ORG, { key: COPY });
     if (claimed.status !== 'FOUND') throw new Error('not found');
-    expect(claimed.trace.ledger).toEqual([{ step: 'claim', record: null, request: null, requestAbsent: 'PORTAL' }]);
+    expect(claimed.trace.ledger).toEqual([
+      { step: 'claim', record: null, request: null, requestAbsent: 'PORTAL', expiredRequest: null },
+    ]);
 
     // The member's voucher read as gone from the ledger side: the grant is still listed, unrecorded.
     const noLedger = await service({

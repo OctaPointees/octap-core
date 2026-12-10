@@ -52,6 +52,17 @@ export interface TraceRequest {
   createdAt: string;
 }
 
+/**
+ * An API call past the request log's 30 days: which key made it, in which request, and when. The
+ * audit log keeps these for good; only the HTTP details (path, status, latency) are gone. The key
+ * is named even when it has been revoked since.
+ */
+export interface TraceExpiredRequest {
+  requestId: string;
+  credential: { id: string; name: string; keyPrefix: string };
+  occurredAt: string;
+}
+
 export interface TraceWrite {
   step: TraceStep;
   /** Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued). */
@@ -59,6 +70,8 @@ export interface TraceWrite {
   request: TraceRequest | null;
   /** Set exactly when `request` is null. */
   requestAbsent: TraceRequestAbsent | null;
+  /** Set exactly when `requestAbsent` is `EXPIRED`. */
+  expiredRequest: TraceExpiredRequest | null;
 }
 
 export interface TraceTransaction {
