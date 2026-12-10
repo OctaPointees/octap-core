@@ -70,7 +70,10 @@ export interface TraceWrite {
   request: TraceRequest | null;
   /** Set exactly when `request` is null. */
   requestAbsent: TraceRequestAbsent | null;
-  /** Set exactly when `requestAbsent` is `EXPIRED`. */
+  /**
+   * Set when `requestAbsent` is `EXPIRED` and the key's record is found (Core never deletes a key,
+   * only revokes it). Null otherwise.
+   */
   expiredRequest: TraceExpiredRequest | null;
 }
 

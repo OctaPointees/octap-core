@@ -20266,7 +20266,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "expiredRequest": {
-        "description": "Set exactly when `requestAbsent` is `EXPIRED`.",
+        "description": "Set when `requestAbsent` is `EXPIRED` and the key's record is found (Core never deletes a key,\nonly revokes it). Null otherwise.",
         "anyOf": [
           {
             "$ref": "#/components/schemas/TraceExpiredRequest"

@@ -11,7 +11,8 @@ Additive only.
   another key's transaction). Read from the audit log, so a revoked key keeps its history.
 - `TraceWrite.expiredRequest` (`TraceExpiredRequest`): for a write whose API call is past the
   request log's 30 days (`requestAbsent: 'EXPIRED'`), the key that made it (id, name, key prefix,
-  revoked or not), the request id and when. Only the HTTP details are gone. `null` otherwise.
+  revoked or not), the request id and when. Only the HTTP details are gone. `null` otherwise,
+  or if the key's record can't be found (Core never deletes a key, only revokes it).
 
 ## 0.6.7
 
