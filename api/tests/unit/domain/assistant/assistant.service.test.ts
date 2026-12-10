@@ -27,6 +27,7 @@ const identity = (persona: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER' = 'BUSINESS_O
   organizations: [
     { organizationId: ORG, name: 'Coffee', slug: 'coffee', persona, organizationType: null, representativeName: null },
   ],
+  suspendedOrganizations: [],
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 

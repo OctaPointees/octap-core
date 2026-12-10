@@ -1,5 +1,6 @@
 import type { OrganizationIdentityInput, OrganizationType } from './console.js';
 import type { ProgramFlagReasons } from './program-terms.js';
+import type { OrganizationSuspensionReason } from './system-users.js';
 
 export type GovernanceRequestType =
   | 'UPDATE_PROFILE'
@@ -170,6 +171,19 @@ export interface ConsoleChangeRequest {
 export interface ConsoleChangeRequestPage {
   items: ConsoleChangeRequest[];
   nextCursor: string | null;
+}
+/** Body of `POST /v1/platform/organizations/:id/suspend`: OctaP suspends at once (OCT-439). */
+export interface OrganizationSuspendInput {
+  reasonCode: OrganizationSuspensionReason;
+  /** For OctaP's own record and audit, 1–1000 characters. Never shown to the organization. */
+  reason: string;
+  /** For the organization's team, up to 1000 characters; omit or leave empty for none. */
+  notice?: string;
+}
+/** Body of `POST /v1/platform/organizations/:id/reinstate`. */
+export interface OrganizationReinstateInput {
+  /** 1–1000 characters. */
+  reason: string;
 }
 /** Body of an approve or reject decision. */
 export interface ReviewDecisionInput {

@@ -27,6 +27,9 @@ import { outsideRequestContext, setRequestActor } from '#observability/request-c
  * Also enforces any `@Scopes(...)` and a per-credential rate limit. Routes marked `@Public()`
  * (customer-device endpoints) skip all of it.
  */
+
+/** The `code` of a 403 to a key whose organization OctaP suspended (OCT-439). */
+export const ORGANIZATION_SUSPENDED = 'ORGANIZATION_SUSPENDED';
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
   private readonly logger = new Logger(ApiKeyGuard.name);
@@ -61,6 +64,14 @@ export class ApiKeyGuard implements CanActivate {
       throw new UnauthorizedException('API credential has expired');
     }
 
+    if (credential.organizationStatus === 'SUSPENDED')
+      // A code an integration can branch on, apart from a bad key (OCT-439). It works again on reinstatement.
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        code: ORGANIZATION_SUSPENDED,
+        message: 'OctaP has suspended this organization; its Owner can see why in the console',
+      });
     if (credential.organizationStatus !== 'ACTIVE') throw new ForbiddenException('Organization is not active');
 
     const claimedOrgId = request.headers['x-organization-id'];
