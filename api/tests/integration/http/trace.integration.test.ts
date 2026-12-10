@@ -274,6 +274,7 @@ describe('trace: one key followed to the chain', () => {
           record: { status: 'CONFIRMED', digest, confirmedAt: expect.any(String) },
           request: null,
           requestAbsent: 'NOT_LOGGED',
+          expiredRequest: null,
         },
       ]);
       expect(byId.trace.deliveries).toEqual([
