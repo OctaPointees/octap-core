@@ -15,7 +15,7 @@ Every tool in `@octap/mcp` is read-only unless a user signed in over `serve-http
 
 OctaP runs the server for you at `https://mcp.octap.biz/mcp`. You sign in with the Google account you use on the console, choose the organization, and tick **Also allow it to make changes** if the app may prepare changes. A sign-in lasts one hour.
 
-- **claude.ai and Claude Desktop:** **Settings → Connectors → Add custom connector**, URL `https://mcp.octap.biz/mcp`, then **Connect**. Answers come with an OctaP card: a member card that opens the member in the console, and **Confirm** / **Cancel** buttons for a prepared change.
+- **The Claude app** (claude.ai and Claude Desktop): **Settings → Connectors → Add custom connector**, URL `https://mcp.octap.biz/mcp`, then **Connect**. Answers come with an OctaP card: a member card that opens the member in the console, and **Confirm** / **Cancel** buttons for a prepared change.
 - **Claude Code:** install the OctaP plugin, which connects to the same server and adds `/octap:…` commands (`connect-check`, `vouchers`, `owner-report`, `debug-integration`, `safe-changes`):
 
   ```

@@ -15,7 +15,7 @@ Mọi tool trong `@octap/mcp` chỉ đọc, trừ khi người dùng đăng nh�
 
 OctaP chạy sẵn server tại `https://mcp.octap.biz/mcp`. Bạn đăng nhập bằng tài khoản Google dùng trên console, chọn organization, và chọn **Also allow it to make changes** nếu muốn ứng dụng được soạn thay đổi. Mỗi lần đăng nhập có hiệu lực một giờ.
 
-- **claude.ai và Claude Desktop:** **Settings → Connectors → Add custom connector**, URL `https://mcp.octap.biz/mcp`, rồi **Connect**. Câu trả lời kèm thẻ OctaP: thẻ thành viên mở đúng hồ sơ trên console, và nút **Confirm** / **Cancel** cho thay đổi đã soạn.
+- **Claude app** (claude.ai và Claude Desktop): **Settings → Connectors → Add custom connector**, URL `https://mcp.octap.biz/mcp`, rồi **Connect**. Câu trả lời kèm thẻ OctaP: thẻ thành viên mở đúng hồ sơ trên console, và nút **Confirm** / **Cancel** cho thay đổi đã soạn.
 - **Claude Code:** cài plugin OctaP. Plugin kết nối tới cùng server và thêm các lệnh `/octap:…` (`connect-check`, `vouchers`, `owner-report`, `debug-integration`, `safe-changes`):
 
   ```
