@@ -59,7 +59,7 @@ signature, which only your page can make.
 | `GET /v1/credits/members/:id/balance`, `/transactions` | `getBalance`, `listTransactions(memberId, { limit, cursor, from, to })` |
 | `GET /v1/credits/budget` | `getIssuanceBudget` |
 | `GET /v1/license` | `getLicense` |
-| `GET /v1/credits/transactions` | `listOrganizationTransactions({ type, status, memberId, from, to, limit, cursor })` |
+| `GET /v1/credits/transactions` | `listOrganizationTransactions({ type, status, memberId, campaignId, credentialId, from, to, limit, cursor })` |
 | `GET /v1/credits/program` | `getProgram` |
 | `GET /v1/credits/members/:id/reconciliation` | `getBalanceReconciliation` |
 | `GET /v1/rewards/refund-policy`, `GET .../history` | `getVoucherRefundPolicy`, `listVoucherRefundPolicyHistory` |

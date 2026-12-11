@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.8
+
+Additive only.
+
+### Added
+
+- `OrganizationTransactionQuery.credentialId`: only what one API key wrote: its earns, the
+  redemptions it opened, the points its voucher claims took, and the reversals it made (also of
+  another key's transaction). Read from the audit log, so a revoked key keeps its history.
+- `TraceWrite.expiredRequest` (`TraceExpiredRequest`): for a write whose API call is past the
+  request log's 30 days (`requestAbsent: 'EXPIRED'`), the key that made it (id, name, key prefix,
+  revoked or not), the request id and when. Only the HTTP details are gone. `null` otherwise,
+  or if the key's record can't be found (Core never deletes a key, only revokes it).
+
 ## 0.6.7
 
 Breaking for anyone reading `refusals` on `signer.refused_repeatedly`: the field is renamed.

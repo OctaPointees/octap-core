@@ -27,6 +27,14 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
   - `voucher.updated` (field names only; a status change is its own `voucher.*` event)
   - `voucher.reissued` (target: the new voucher; `changes`: the used voucher and the catalog entry,
     never the reason, OCT-263)
+  - `credits.redemption.accepted` (target: the REDEEM transaction; `changes`: the points): an API
+    key opened a POS redemption. Its confirmation comes from the member's signed finalize, which has
+    no caller, so this row is what ties the redemption to the key and the call.
+  - `credits.earn.accepted` (target: the EARN; `changes`: `pointsAmount: 0`): a purchase too small
+    to earn a point. It records no event, so it gets its own row.
+  - `voucher.claim.accepted` / `voucher.grant.accepted` / `voucher.use.accepted` (target: the copy):
+    the call that asked for a claim, an API grant or a use; the copy's own events come later from
+    the worker.
   - `voucher.given` (target: the voucher; `changes`: the new copy and the member, by id): the Owner
     gave a member a copy from the console. The reason stays on the copy (`give_reason`), never here.
   - `staff.suspended` / `restored`

@@ -4645,6 +4645,15 @@
             }
           },
           {
+            "name": "credentialId",
+            "in": "query",
+            "required": false,
+            "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "required": false,
@@ -13229,6 +13238,15 @@
             }
           },
           {
+            "name": "credentialId",
+            "in": "query",
+            "required": false,
+            "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "required": false,
@@ -19402,6 +19420,10 @@
             "description": "One campaign's transactions: the earns it boosted (OCT-340).",
             "type": "string"
           },
+          "credentialId": {
+            "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+            "type": "string"
+          },
           "from": {
             "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
             "type": "string"
@@ -23975,6 +23997,10 @@
           },
           "campaignId": {
             "description": "One campaign's transactions: the earns it boosted (OCT-340).",
+            "type": "string"
+          },
+          "credentialId": {
+            "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
             "type": "string"
           },
           "from": {
@@ -36947,6 +36973,42 @@
           "status"
         ]
       },
+      "TraceExpiredRequest": {
+        "description": "An API call past the request log's 30 days: which key made it, in which request, and when. The\naudit log keeps these for good; only the HTTP details (path, status, latency) are gone. The key\nis named even when it has been revoked since.",
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "credential": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "keyPrefix": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "keyPrefix",
+              "name"
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "credential",
+          "occurredAt",
+          "requestId"
+        ]
+      },
       "TraceRequest": {
         "description": "The API call behind a write, from the request log.",
         "type": "object",
@@ -37157,9 +37219,21 @@
                 "type": "null"
               }
             ]
+          },
+          "expiredRequest": {
+            "description": "Set when `requestAbsent` is `EXPIRED` and the key's record is found (Core never deletes a key,\nonly revokes it). Null otherwise.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceExpiredRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
+          "expiredRequest",
           "record",
           "request",
           "requestAbsent",
