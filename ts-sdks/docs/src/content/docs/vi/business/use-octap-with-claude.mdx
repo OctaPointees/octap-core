@@ -92,6 +92,40 @@ Lệnh chỉ là lối tắt. Hỏi bằng lời thường cũng được.
 
 Cập nhật plugin: `claude plugin update octap@octap`. Gỡ plugin: `/plugin uninstall octap@octap`.
 
+## Ứng dụng AI khác
+
+Cursor và VS Code kết nối tới cùng server. Chúng không có các lệnh `/octap:…`, nhưng bạn vẫn hỏi bằng lời thường được.
+
+### Cursor
+
+Thêm vào `~/.cursor/mcp.json`, hoặc `.cursor/mcp.json` trong project:
+
+```json
+{
+  "mcpServers": {
+    "octap": { "url": "https://mcp.octap.biz/mcp" }
+  }
+}
+```
+
+Mở **Settings → MCP** và chọn **Login** cạnh octap.
+
+### VS Code (GitHub Copilot)
+
+Thêm vào `.vscode/mcp.json` trong project:
+
+```json
+{
+  "servers": {
+    "octap": { "type": "http", "url": "https://mcp.octap.biz/mcp" }
+  }
+}
+```
+
+Chọn **Start** phía trên server trong file đó, rồi đăng nhập khi VS Code hỏi.
+
+Console có các bước này kèm nút sao chép, ở **Connected MCP apps → Set up**.
+
 ## Có thể hỏi gì
 
 | Mục đích            | Ví dụ                                                                                |
@@ -141,7 +175,23 @@ Nếu tổ chức bật duyệt, voucher của Business Developer được gửi
 | **Thời hạn**   | Một giờ. Sau đó kết nối lại.                                 |
 | **Tổ chức**    | Mỗi kết nối một tổ chức. Đăng nhập lại để đổi.               |
 | **Thay đổi**   | Chỉ khi bạn đã chọn **Also allow it to make changes**.       |
-| **Đăng xuất**  | Trên console, ở trang **Connected MCP apps**.                |
+| **Đăng xuất**  | Trên console, ở trang **Connected MCP apps**. Owner đăng xuất được kết nối của bất kỳ ai. |
+
+## Dành cho Owner: quản lý MCP của tổ chức
+
+Mở **Menu tài khoản → Connected MCP apps** trên dashboard.
+
+| Tab | Bạn làm được gì |
+| --- | --- |
+| **My apps** | Các kết nối của chính bạn, ở mọi tổ chức. Đăng xuất một hoặc tất cả. |
+| **Team** | Kết nối của mọi người trong tổ chức này. Đăng xuất kết nối của bất kỳ ai. |
+| **Activity** | Mọi lần gọi tool: lúc nào, ai, ứng dụng nào, tool nào, kết quả ra sao. Lọc theo người, tool hoặc kết quả. Phần tóm tắt cho thấy số lần gọi mỗi ngày, tỉ lệ lỗi và các tool dùng nhiều nhất. |
+| **Settings** | Tắt MCP cho tổ chức, hoặc chỉ cho đọc. |
+
+- **Tắt MCP:** mọi kết nối tới tổ chức bị đăng xuất ngay, và không ai đăng nhập được cho tới khi bạn bật lại.
+- **Chỉ đọc:** mọi kết nối mất quyền thay đổi ở request kế tiếp, kể cả kết nối đã được cho phép. Bật lại quyền thay đổi thì các kết nối đó có lại quyền. Kết nối đăng nhập trong lúc đang chỉ đọc thì vẫn chỉ đọc.
+
+Cả hai thiết lập đều được ghi vào audit log. Trợ lý trên dashboard là một phần của OctaP, nên không chịu ảnh hưởng của các thiết lập này.
 
 ## Quyền riêng tư
 
@@ -155,7 +205,8 @@ Nếu tổ chức bật duyệt, voucher của Business Developer được gửi
 | Không thấy tool OctaP trong chat                | Bật OctaP trong menu **+**, hoặc gõ `/mcp` trong Claude Code            |
 | "The sign-in expired"                           | Kết nối lại. Mỗi lần đăng nhập có hiệu lực một giờ                      |
 | "The license doesn't allow this"                | Gói chưa có MCP. Owner có thể nâng cấp ở **Plan & Billing**             |
-| "Allowed to read only"                          | Đăng nhập lại và chọn **Also allow it to make changes**                 |
+| "MCP is turned off for this organization"       | Owner đã tắt MCP. Nhờ Owner bật lại ở **Connected MCP apps → Settings** |
+| "Allowed to read only"                          | Đăng nhập lại và chọn **Also allow it to make changes**. Nếu vẫn lỗi, Owner đang đặt chỉ đọc |
 | Thay đổi bị từ chối                             | Vai trò của bạn không được làm việc này. Nhờ Owner                      |
 | Claude nói thay đổi chưa được tạo dù đã Confirm | Bảo Claude kiểm tra lại. Nó sẽ đọc dữ liệu                              |
 

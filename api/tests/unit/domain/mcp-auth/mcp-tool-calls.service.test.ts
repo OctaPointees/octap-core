@@ -172,6 +172,13 @@ describe('McpToolCallsService.summary (OCT-437)', () => {
     organizations.withOwnerAccess.mockRejectedValueOnce(new ConsoleAccessError('no'));
     await expect(service.summary(UUID, ORG, {})).rejects.toThrow(ForbiddenException);
   });
+
+  it('passes any other error on', async () => {
+    const { service, organizations } = setup();
+    const boom = new Error('database down');
+    organizations.withOwnerAccess.mockRejectedValueOnce(boom);
+    await expect(service.summary(UUID, ORG, {})).rejects.toBe(boom);
+  });
 });
 
 describe('McpToolCallRetentionWorker', () => {

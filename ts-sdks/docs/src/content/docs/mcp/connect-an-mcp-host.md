@@ -5,7 +5,7 @@ description: Let an AI app such as Claude read your OctaP organization and prepa
 
 `@octap/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. It lets an AI assistant (the *MCP host*, such as Claude Desktop, Cursor or Antigravity) answer questions like "what is this member's balance?" or "which vouchers are waiting for approval?" by calling the OctaP Core API for you.
 
-This page describes `@octap/mcp` built from the `octap-core` repository (`ts-sdks/packages/mcp`), for developers. To connect Claude, Cursor or VS Code to OctaP's hosted server as a business user, read [Use OctaP from your AI app](/mcp/use-octap-from-your-ai-app/).
+This page describes `@octap/mcp` built from the `octap-core` repository (`ts-sdks/packages/mcp`), for developers. To connect Claude, Cursor or VS Code to OctaP's hosted server as a business user, read [Use OctaP with Claude](/business/use-octap-with-claude/).
 
 :::caution[Read-only by default]
 Every tool in `@octap/mcp` is read-only unless a user signed in over `serve-http` ticks **Also allow it to make changes**. Even then it only makes everyday changes (vouchers and batches, members, API key names and revocation, the refund policy, settings, webhook endpoints), each one shown to the user and confirmed first. It never earns, redeems or reverses points, never holds Sui keys and never touches the database.

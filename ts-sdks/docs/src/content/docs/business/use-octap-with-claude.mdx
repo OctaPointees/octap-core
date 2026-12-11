@@ -92,6 +92,40 @@ Commands are shortcuts. Asking in plain words works too.
 
 To update the plugin, run `claude plugin update octap@octap`. To remove it, run `/plugin uninstall octap@octap`.
 
+## Other AI apps
+
+Cursor and VS Code connect to the same server. They have no `/octap:…` commands, but you can ask in plain words.
+
+### Cursor
+
+Add this to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "octap": { "url": "https://mcp.octap.biz/mcp" }
+  }
+}
+```
+
+Open **Settings → MCP** and choose **Login** next to octap.
+
+### VS Code (GitHub Copilot)
+
+Add this to `.vscode/mcp.json` in your project:
+
+```json
+{
+  "servers": {
+    "octap": { "type": "http", "url": "https://mcp.octap.biz/mcp" }
+  }
+}
+```
+
+Choose **Start** above the server in that file, then sign in when VS Code asks.
+
+The console shows the same steps with a copy button, under **Connected MCP apps → Set up**.
+
 ## What you can ask
 
 | Goal                 | Example                                                                            |
@@ -141,7 +175,23 @@ When your organization requires approval, a Business Developer's voucher goes to
 | **Duration**     | One hour. Then connect again.                         |
 | **Organization** | One per connection. Sign in again to switch.          |
 | **Changes**      | Only if you ticked **Also allow it to make changes**. |
-| **Sign out**     | In the console, under **Connected MCP apps**.         |
+| **Sign out**     | In the console, under **Connected MCP apps**. An Owner can sign out anyone. |
+
+## For Owners: control MCP for your organization
+
+Open **Account menu → Connected MCP apps** in the dashboard.
+
+| Tab | What you can do |
+| --- | --- |
+| **My apps** | Your own connections, in every organization. Sign one out, or all of them. |
+| **Team** | Everyone's connections in this organization. Sign out anyone's. |
+| **Activity** | Every tool call: when, who, which app, which tool, and the result. Filter by person, tool or result. A summary shows calls per day, the failure rate and the most used tools. |
+| **Settings** | Turn MCP off for the organization, or allow reads only. |
+
+- **MCP off:** every connection to the organization is signed out at once, and nobody can sign in until you turn it back on.
+- **Reads only:** every connection loses the right to make changes on its next request, even one that was allowed to. Turning changes back on gives it back to those connections. Sign-ins made while reads only was on stay read-only.
+
+Both settings are in the audit log. The dashboard assistant is part of OctaP itself, so these settings don't apply to it.
 
 ## Privacy
 
@@ -155,7 +205,8 @@ When your organization requires approval, a Business Developer's voucher goes to
 | No OctaP tools in the chat                 | Turn on OctaP in the **+** menu, or run `/mcp` in Claude Code             |
 | "The sign-in expired"                      | Connect again. Each sign-in lasts one hour                                |
 | "The license doesn't allow this"           | Your plan doesn't include MCP. An Owner can upgrade in **Plan & Billing** |
-| "Allowed to read only"                     | Sign in again and tick **Also allow it to make changes**                  |
+| "MCP is turned off for this organization" | An Owner turned MCP off. Ask them to turn it on in **Connected MCP apps → Settings** |
+| "Allowed to read only"                     | Sign in again and tick **Also allow it to make changes**. If it still fails, an Owner allowed reads only |
 | A change is refused                        | Your role can't make it. Ask an Owner                                     |
 | Claude says a confirmed change wasn't made | Ask it to check again. It reads the record                                |
 
