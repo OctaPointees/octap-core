@@ -1828,6 +1828,7 @@ function transactionsWithLedger(tx: DrizzleDb) {
         status: operations.status,
         suiTxDigest: operations.suiTxDigest,
         updatedAt: operations.updatedAt,
+        confirmedAt: operations.confirmedAt,
       },
     })
     .from(loyaltyTransactions)

@@ -6,6 +6,7 @@ import { organizations } from '../schema/organizations.schema.js';
 import { programs } from '../schema/programs.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { operations } from '../schema/operations.schema.js';
+import { firstConfirmation } from './operations.repository.js';
 import { recordEvent } from './events.repository.js';
 import { parsePendingPointValue, pendingPointValueColumn, settleRuleChange } from './program-rule-changes.js';
 import { ConsoleNotFoundError, requireSystemAdmin } from './console-access.js';
@@ -214,7 +215,13 @@ export class OrganizationsRepository {
     return this.db.transaction(async (tx) => {
       const [settled] = await tx
         .update(operations)
-        .set({ status: outcome, errorMessage, ...(suiTxDigest ? { suiTxDigest } : {}), updatedAt: new Date() })
+        .set({
+          status: outcome,
+          errorMessage,
+          ...(suiTxDigest ? { suiTxDigest } : {}),
+          ...(outcome === 'SUBMITTED' ? { confirmedAt: firstConfirmation } : {}),
+          updatedAt: new Date(),
+        })
         .where(
           and(
             eq(operations.id, operation.id),

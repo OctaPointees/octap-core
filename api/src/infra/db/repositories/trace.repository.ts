@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { blockchainTransactions, loyaltyTransactions } from '../schema/credits.schema.js';
+import { evidencePeriods } from '../schema/evidence.schema.js';
 import { organizationEvents } from '../schema/events.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { apiCredentials } from '../schema/organizations.schema.js';
@@ -72,6 +73,16 @@ export interface TraceCredentialRow {
   id: string;
   name: string;
   keyPrefix: string;
+}
+
+/** An evidence period, as much as Trace names of it. */
+export interface TracePeriodRow {
+  id: string;
+  periodStart: Date;
+  periodEnd: Date;
+  status: 'SEALING' | 'SEALED';
+  /** Null on a period sealed as v1, before vouchers were sealed. */
+  voucherHash: string | null;
 }
 
 export interface TraceCallRow {
@@ -397,6 +408,32 @@ export class TraceRepository {
   }
 
   /**
+   * The organization's evidence periods between `from` and `to`, both included: the ones a
+   * confirmation time in that range falls in. Read through `evidence_periods_org_start_idx`.
+   */
+  async periods(organizationId: string, from: Date, to: Date): Promise<TracePeriodRow[]> {
+    return this.tenant(organizationId, (tx) =>
+      tx
+        .select({
+          id: evidencePeriods.id,
+          periodStart: evidencePeriods.periodStart,
+          periodEnd: evidencePeriods.periodEnd,
+          status: evidencePeriods.status,
+          voucherHash: evidencePeriods.voucherHash,
+        })
+        .from(evidencePeriods)
+        .where(
+          and(
+            eq(evidencePeriods.organizationId, organizationId),
+            lte(evidencePeriods.periodStart, to),
+            gt(evidencePeriods.periodEnd, from),
+          ),
+        )
+        .orderBy(asc(evidencePeriods.periodStart)),
+    );
+  }
+
+  /**
    * Every webhook delivery of an event about these transactions or copies, oldest first. Found by
    * what each event's payload names, so an event a worker or the chain recorded counts too: those
    * leave no audit row. Each key is read through its own expression index on
@@ -486,7 +523,12 @@ function copiesOfCommand(payload: unknown): string[] {
 
 async function mirrorOf(tx: DrizzleDb, organizationId: string, reversalId: string) {
   const [mirror] = await tx
-    .select({ status: operations.status, suiTxDigest: operations.suiTxDigest, updatedAt: operations.updatedAt })
+    .select({
+      status: operations.status,
+      suiTxDigest: operations.suiTxDigest,
+      updatedAt: operations.updatedAt,
+      confirmedAt: operations.confirmedAt,
+    })
     .from(operations)
     .where(and(eq(operations.tenantId, organizationId), eq(operations.idempotencyKey, reversalMirrorKey(reversalId))));
   return mirror ?? null;

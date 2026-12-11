@@ -2,8 +2,8 @@
 
 Checks an Octap audit evidence bundle against its seal on Sui, without trusting Octap.
 
-Octap seals each organization's points ledger and audit log once per period (a UTC day by default), by writing the hash of that
-day's facts on Sui. An Owner downloads a day's evidence bundle from the console
+Octap seals each organization's points ledger, audit log and voucher writes once per period (a UTC day by default), by writing
+the hash of that day's facts on Sui. An Owner downloads a day's evidence bundle from the console
 (`GET /v1/console/organizations/:organizationId/evidence/:periodId/bundle`) and hands the file to an
 auditor. This package recomputes every hash from the facts in the file, reads the seal straight from
 a Sui fullnode, and says whether they agree. It trusts nothing in the file except the facts
@@ -19,7 +19,7 @@ npx @octap/verify bundle.json
 ```text
 ✓ MATCH — <organizationId>, 2026-11-25T00:00:00.000Z → 2026-11-26T00:00:00.000Z
   sealed on-chain at 2026-11-26T00:05:12.000Z
-  1520 ledger facts, 84 audit facts
+  1520 ledger facts, 84 audit facts, 37 voucher facts
   https://suiscan.xyz/testnet/tx/<digest>
 ```
 
@@ -46,13 +46,25 @@ A `MISMATCH` names what disagrees:
 
 | `mismatched` | Meaning |
 | --- | --- |
-| `ledger`, `audit` | That section's facts are not the ones sealed |
+| `ledger`, `audit`, `vouchers` | That section's facts are not the ones sealed |
 | `manifest` | The manifest is not the one sealed: another organization, period or chain link |
 | `seal` | There is no genuine seal at that id |
 
 `verifyRecomputation` checks the recomputation the console's Verify button asks Core for, in the
 same way. `buildManifest`, `manifestHash`, `canonicalJson` and `sha256Hex` are exported, so you can
 rebuild the hashes yourself.
+
+## Formats
+
+A period keeps the format it was sealed in, and both verify:
+
+| Bundle `format` | Manifest `format` | Sections |
+| --- | --- | --- |
+| `octap.evidence/v1` | `octap.evidence.manifest/v1` | `ledger`, `audit` |
+| `octap.evidence/v2` | `octap.evidence.manifest/v2` | `ledger`, `audit`, `vouchers` |
+
+`vouchers` holds one fact per voucher chain write on a member's copy: `GRANT`, `CLAIM`, `USE` (one per
+copy) and `REFUND`, each with its Sui digest and confirmation time.
 
 ## Networks
 

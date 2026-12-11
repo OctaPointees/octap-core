@@ -17,6 +17,8 @@ export interface CommandProgressRow {
   status: string;
   suiTxDigest: string | null;
   updatedAt: Date;
+  /** Set once, when it became SUBMITTED. */
+  confirmedAt?: Date | null;
 }
 
 /** A loyalty transaction with the chain transaction that confirmed it, if any. */
@@ -54,6 +56,7 @@ const progress = {
   status: operations.status,
   suiTxDigest: operations.suiTxDigest,
   updatedAt: operations.updatedAt,
+  confirmedAt: operations.confirmedAt,
 };
 
 /**

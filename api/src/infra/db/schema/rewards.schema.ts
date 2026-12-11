@@ -256,6 +256,10 @@ export const voucherOwnerships = pgTable(
   },
   (t) => [
     uniqueIndex('voucher_ownership_serial_idx').on(t.serialCode),
+    // The copy a points transaction paid for: sealed evidence and the API-key filter look it up.
+    index('voucher_ownership_loyalty_tx_idx')
+      .on(t.loyaltyTransactionId)
+      .where(sql`${t.loyaltyTransactionId} is not null`),
     foreignKey({
       name: 'voucher_ownerships_reissued_from_fk',
       columns: [t.reissuedFromOwnershipId],
