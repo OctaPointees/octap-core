@@ -40,6 +40,8 @@ const SUBJECT_OF: SubjectOf = {
     id: data.transactionId,
     memberId: data.organizationEndUserId,
   }),
+  // The member's balance or vouchers changed; the activity itself has no console screen yet.
+  'activity.unrecognised': (data) => ({ kind: 'member', id: data.organizationEndUserId }),
   'credits.reversed': (data) => ({
     kind: 'loyaltyTransaction',
     id: data.reversalTransactionId,
@@ -103,6 +105,7 @@ const SUBJECT_OF: SubjectOf = {
   'license.upgraded': () => ({ kind: 'license' }),
   'webhook.test': (data) => ({ kind: 'webhookEndpoint', id: data.endpointId }),
   'webhook.endpoint.auto_disabled': (data) => ({ kind: 'webhookEndpoint', id: data.endpointId }),
+  'signer.refused_repeatedly': () => ({ kind: 'program' }),
   'organization.change_request.decided': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
   'license.limit_refused': () => ({ kind: 'license' }),
   'platform.announcement': (data) => ({ kind: 'announcement', id: data.announcementId }),

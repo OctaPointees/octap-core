@@ -4,11 +4,33 @@ import type {
   EvidenceBundle,
   EvidenceLedgerFact,
   EvidenceManifest,
+  EvidenceManifestV1,
   EvidenceSealReference,
+  EvidenceVoucherFact,
 } from '@octap/contracts';
-import { AUDIT_NETWORKS, BUNDLE_FORMAT, MANIFEST_FORMAT, buildManifest, manifestHash } from '@octap/verify';
+import {
+  AUDIT_NETWORKS,
+  BUNDLE_FORMAT,
+  BUNDLE_FORMAT_V2,
+  MANIFEST_FORMAT,
+  MANIFEST_FORMAT_V2,
+  buildManifest,
+  manifestHash,
+} from '@octap/verify';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
-import { EvidenceRepository, type EvidencePeriodRow } from '#infra/db/repositories/evidence.repository.js';
+import {
+  EvidenceRepository,
+  type EvidenceFormat,
+  type EvidencePeriodRow,
+} from '#infra/db/repositories/evidence.repository.js';
+
+/** The format new periods are sealed in. */
+export const CURRENT_EVIDENCE_FORMAT: EvidenceFormat = 'v2';
+
+/** The format a period was sealed in: v1 periods have no vouchers section. */
+export function formatOf(period: Pick<EvidencePeriodRow, 'voucherHash'>): EvidenceFormat {
+  return period.voucherHash === null ? 'v1' : 'v2';
+}
 
 /** How long one evidence period lasts. A day by default; minutes for a demo. */
 export function evidencePeriodMs(): number {
@@ -25,6 +47,8 @@ export interface BuiltPeriod {
   manifestHash: string;
   ledger: EvidenceLedgerFact[];
   audit: EvidenceAuditFact[];
+  /** Null for a v1 period. */
+  vouchers: EvidenceVoucherFact[] | null;
 }
 
 /**
@@ -42,23 +66,38 @@ export class EvidenceBuilder {
     start: Date,
     end: Date,
     previousManifestHash: string | null,
+    format: EvidenceFormat = CURRENT_EVIDENCE_FORMAT,
   ): Promise<BuiltPeriod> {
     const ledger = await this.evidence.ledgerFacts(db, organizationId, start, end);
     const audit = await this.evidence.auditFacts(db, organizationId, start, end);
+    const vouchers = format === 'v2' ? await this.evidence.voucherFacts(db, organizationId, start, end, ledger) : null;
     const manifest = buildManifest({
       organizationId,
       periodStart: start.toISOString(),
       periodEnd: end.toISOString(),
       ledger,
       audit,
+      vouchers: vouchers ?? undefined,
       previousManifestHash,
     });
-    return { manifest, manifestHash: manifestHash(manifest), ledger, audit };
+    return { manifest, manifestHash: manifestHash(manifest), ledger, audit, vouchers };
+  }
+
+  /** A sealed period built again from the database now, in the format it was sealed in. */
+  rebuild(db: DrizzleDb, period: EvidencePeriodRow): Promise<BuiltPeriod> {
+    return this.build(
+      db,
+      period.organizationId,
+      period.periodStart,
+      period.periodEnd,
+      period.previousManifestHash,
+      formatOf(period),
+    );
   }
 
   /** A period's manifest as it was sealed, from the hashes recorded with it. */
   sealedManifest(period: EvidencePeriodRow): EvidenceManifest {
-    return {
+    const v1: EvidenceManifestV1 = {
       format: MANIFEST_FORMAT,
       organizationId: period.organizationId,
       periodStart: period.periodStart.toISOString(),
@@ -66,6 +105,12 @@ export class EvidenceBuilder {
       ledger: { count: period.ledgerCount, sha256: period.ledgerHash },
       audit: { count: period.auditCount, sha256: period.auditHash },
       previousManifestHash: period.previousManifestHash,
+    };
+    if (period.voucherHash === null) return v1;
+    return {
+      ...v1,
+      format: MANIFEST_FORMAT_V2,
+      vouchers: { count: period.voucherCount ?? 0, sha256: period.voucherHash },
     };
   }
 
@@ -88,20 +133,10 @@ export class EvidenceBuilder {
   async bundle(db: DrizzleDb, period: EvidencePeriodRow): Promise<EvidenceBundle> {
     const seal = this.sealReference(period);
     if (!seal) throw new Error(`Evidence period ${period.id} is not sealed yet`);
-    const built = await this.build(
-      db,
-      period.organizationId,
-      period.periodStart,
-      period.periodEnd,
-      period.previousManifestHash,
-    );
-    return {
-      format: BUNDLE_FORMAT,
-      manifest: this.sealedManifest(period),
-      manifestHash: period.manifestHash,
-      seal,
-      ledger: built.ledger,
-      audit: built.audit,
-    };
+    const built = await this.rebuild(db, period);
+    const manifest = this.sealedManifest(period);
+    const common = { manifestHash: period.manifestHash, seal, ledger: built.ledger, audit: built.audit };
+    if (manifest.format === MANIFEST_FORMAT) return { format: BUNDLE_FORMAT, manifest, ...common };
+    return { format: BUNDLE_FORMAT_V2, manifest, ...common, vouchers: built.vouchers ?? [] };
   }
 }

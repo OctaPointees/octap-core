@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import type { EvidenceBundle, EvidenceRecomputation } from '@octap/contracts';
+import type { EvidenceBundle, EvidenceBundleV2, EvidenceRecomputation } from '@octap/contracts';
 import { verifyBundle, verifyRecomputation, type OnChainSeal, type SealReader } from '@octap/verify';
 import { EvidenceBuilder } from '#domain/audit/evidence-builder.service.js';
-import { EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
+import { EvidenceRepository, type EvidenceFormat } from '#infra/db/repositories/evidence.repository.js';
+import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
 import { createTestApp } from '../support/app.js';
 import { resetDb, schema, seedMember, seedOrganization } from '../support/db.js';
 
@@ -16,6 +18,7 @@ const DAY_END = new Date('2026-11-21T00:00:00.000Z');
 describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77)', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let orgId: string;
+  let memberId: string;
   let earnId: string;
   let periodId: string;
   let seal: OnChainSeal;
@@ -35,11 +38,13 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
   const as = (actor: Actor) => ({ Authorization: `Bearer ${actor}` });
   const path = (p: string) => `/v1/console/organizations/${orgId}/evidence${p}`;
 
-  /** Seals the day as the worker would, with the chain stood in by `seal`. */
-  async function sealDay(): Promise<string> {
+  /** Seals the day as the worker would (in `format`, v2 now), with the chain stood in by `seal`. */
+  async function sealDay(format: EvidenceFormat = 'v2'): Promise<string> {
     const builder = ctx.app.get(EvidenceBuilder);
     const repo = ctx.app.get(EvidenceRepository);
-    const built = await builder.build(ctx.db, orgId, DAY_START, DAY_END, null);
+    await ctx.db.delete(schema.evidencePeriods).where(eq(schema.evidencePeriods.organizationId, orgId));
+    const built = await builder.build(ctx.db, orgId, DAY_START, DAY_END, null, format);
+    const vouchers = built.manifest.format === 'octap.evidence.manifest/v2' ? built.manifest.vouchers : null;
     const row = await repo.insert({
       organizationId: orgId,
       periodStart: DAY_START,
@@ -48,6 +53,8 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       ledgerHash: built.manifest.ledger.sha256,
       auditCount: built.manifest.audit.count,
       auditHash: built.manifest.audit.sha256,
+      voucherCount: vouchers?.count ?? null,
+      voucherHash: vouchers?.sha256 ?? null,
       previousManifestHash: null,
       manifestHash: built.manifestHash,
       network: 'testnet',
@@ -85,7 +92,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       { organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' },
       { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
     ]);
-    const { memberId } = await seedMember(ctx.db, orgId);
+    memberId = (await seedMember(ctx.db, orgId)).memberId;
     const at = new Date('2026-11-20T08:00:00.000Z');
     const [chainTx] = await ctx.db
       .insert(schema.blockchainTransactions)
@@ -132,6 +139,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
           periodEnd: DAY_END.toISOString(),
           ledgerCount: 1,
           auditCount: 1,
+          voucherCount: 0,
           status: 'SEALED',
           archiveStatus: 'DISABLED',
         },
@@ -205,6 +213,201 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     expect(await check()).toMatchObject({ result: 'MATCH' });
     await ctx.db.delete(schema.loyaltyTransactions).where(eq(schema.loyaltyTransactions.id, earnId));
     expect(await check()).toMatchObject({ result: 'MISMATCH', mismatched: ['ledger'] });
+  });
+
+  /** A voucher with one member's copy, and a confirmed chain transaction. */
+  async function voucherCopy(paidBy: string | null = null) {
+    const [voucher] = await ctx.db
+      .insert(schema.vouchers)
+      .values({ organizationId: orgId, code: `V-${randomUUID()}`, title: 'Free latte', pointsCost: paidBy ? 50 : 0 })
+      .returning();
+    const [copy] = await ctx.db
+      .insert(schema.voucherOwnerships)
+      .values({
+        voucherId: voucher.id,
+        organizationEndUserId: memberId,
+        loyaltyTransactionId: paidBy,
+        serialCode: `LATTE-${randomUUID()}`,
+        status: 'AVAILABLE',
+      })
+      .returning();
+    return copy;
+  }
+  async function chainTx(at: Date) {
+    const [row] = await ctx.db
+      .insert(schema.blockchainTransactions)
+      .values({ digest: `Dg-${randomUUID()}`, sender: '0x1', status: 'CONFIRMED', confirmedAt: at })
+      .returning();
+    return row;
+  }
+  /** A confirmed command, as the worker leaves it once the chain executed it. */
+  async function confirmedCommand(commandType: string, payload: object) {
+    const [op] = await ctx.db
+      .insert(schema.operations)
+      .values({ tenantId: orgId, idempotencyKey: randomUUID(), commandType, status: 'PENDING', payload })
+      .returning();
+    await ctx.app.get(OperationsRepository).markSubmitted(op.id, `Dg-${randomUUID()}`);
+    const [submitted] = await ctx.db.select().from(schema.operations).where(eq(schema.operations.id, op.id));
+    expect(submitted.confirmedAt).toBeInstanceOf(Date);
+    return submitted;
+  }
+  /** Moves a command's first confirmation into the sealed day. */
+  async function confirmedAt(id: string, at: Date) {
+    await ctx.db.update(schema.operations).set({ confirmedAt: at }).where(eq(schema.operations.id, id));
+  }
+
+  it("seals the day's voucher writes as v2, and names the vouchers once one changes", async () => {
+    const at = (hour: number) => new Date(DAY_START.getTime() + hour * 3_600_000);
+    // A free grant, and a use of it and another copy in one transaction.
+    const granted = await voucherCopy();
+    const other = await voucherCopy();
+    const grant = await confirmedCommand('VOUCHER_GRANT', { voucherOwnershipId: granted.id });
+    const use = await confirmedCommand('VOUCHER_USE_RESERVE', { voucherOwnershipIds: [granted.id, other.id] });
+    await confirmedAt(grant.id, at(9));
+    await confirmedAt(use.id, at(10));
+    // A paid claim, refunded: the refund's mirror landed, which links its chain transaction (OCT-50).
+    const [paid] = await ctx.db
+      .insert(schema.loyaltyTransactions)
+      .values({
+        organizationId: orgId,
+        organizationEndUserId: memberId,
+        blockchainTransactionId: (await chainTx(at(11))).id,
+        transactionType: 'REDEEM',
+        pointsAmount: 50,
+        idempotencyKey: `claim-${randomUUID()}`,
+        status: 'CONFIRMED',
+      })
+      .returning();
+    const claimed = await voucherCopy(paid.id);
+    const [refund] = await ctx.db
+      .insert(schema.loyaltyTransactions)
+      .values({
+        organizationId: orgId,
+        organizationEndUserId: memberId,
+        blockchainTransactionId: (await chainTx(at(12))).id,
+        transactionType: 'REVERSAL',
+        pointsAmount: 50,
+        reversesTransactionId: paid.id,
+        idempotencyKey: `refund-${randomUUID()}`,
+        status: 'CONFIRMED',
+      })
+      .returning();
+    // Confirmed the next day: not this day's.
+    const late = await confirmedCommand('VOUCHER_GRANT', { voucherOwnershipId: (await voucherCopy()).id });
+    await confirmedAt(late.id, DAY_END);
+
+    periodId = await sealDay();
+    const bundle = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/bundle`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceBundleV2;
+    expect(bundle.format).toBe('octap.evidence/v2');
+    expect(bundle.ledger.map((fact) => [fact.id, fact.type])).toEqual([
+      [earnId, 'EARN'],
+      [paid.id, 'REDEEM'],
+      [refund.id, 'REVERSAL'],
+    ]);
+    expect(bundle.ledger[2]).toMatchObject({ reversesTransactionId: paid.id, confirmedAt: at(12).toISOString() });
+    expect(bundle.vouchers.map((fact) => [fact.kind, fact.voucherCopyId, fact.transactionId])).toEqual([
+      ['GRANT', granted.id, null],
+      ...[
+        ['USE', granted.id, null],
+        ['USE', other.id, null],
+      ].sort((a, b) => (String(a[1]) < String(b[1]) ? -1 : 1)),
+      ['CLAIM', claimed.id, paid.id],
+      ['REFUND', claimed.id, refund.id],
+    ]);
+    expect(bundle.vouchers[0]).toMatchObject({
+      voucherId: granted.voucherId,
+      memberId,
+      confirmedAt: at(9).toISOString(),
+    });
+    expect(await verifyBundle(bundle, reader)).toMatchObject({ result: 'MATCH' });
+    const listed = (await ctx.http().get(path('')).set(as('owner')).expect(200)).body;
+    expect(listed.items[0]).toMatchObject({ ledgerCount: 3, voucherCount: 5 });
+
+    const check = async () =>
+      verifyRecomputation(
+        (
+          await ctx
+            .http()
+            .get(path(`/${periodId}/verification`))
+            .set(as('owner'))
+            .expect(200)
+        ).body as EvidenceRecomputation,
+        reader,
+      );
+    // A command touched or settled again later keeps its first confirmation: the day still matches.
+    await ctx.app.get(OperationsRepository).touch(grant.id);
+    await ctx.app.get(OperationsRepository).markSubmitted(grant.id, grant.suiTxDigest!);
+    await ctx.app.get(OperationsRepository).settleFromChain(grant.id, 'SUBMITTED');
+    const [kept] = await ctx.db.select().from(schema.operations).where(eq(schema.operations.id, grant.id));
+    expect(kept.confirmedAt).toEqual(at(9));
+    expect(kept.updatedAt.getTime()).toBeGreaterThan(at(9).getTime());
+    expect(await check()).toMatchObject({ result: 'MATCH' });
+    // A grant gone from the database since sealing is named.
+    await ctx.db.delete(schema.operations).where(eq(schema.operations.id, grant.id));
+    expect(await check()).toMatchObject({ result: 'MISMATCH', mismatched: ['vouchers'] });
+  });
+
+  it('stamps a command settled without a confirmation time, once, at now: after every sealed day', async () => {
+    const [legacy] = await ctx.db
+      .insert(schema.operations)
+      .values({
+        tenantId: orgId,
+        idempotencyKey: randomUUID(),
+        commandType: 'VOUCHER_GRANT',
+        status: 'SUBMITTED',
+        suiTxDigest: 'Dg-legacy',
+        payload: { voucherOwnershipId: (await voucherCopy()).id },
+      })
+      .returning();
+    expect(legacy.confirmedAt).toBeNull();
+    const repo = ctx.app.get(EvidenceRepository);
+    expect(await repo.stampUnconfirmed()).toBe(1);
+    const [stamped] = await ctx.db.select().from(schema.operations).where(eq(schema.operations.id, legacy.id));
+    expect(stamped.confirmedAt!.getTime()).toBeGreaterThan(DAY_END.getTime());
+    expect(await repo.stampUnconfirmed()).toBe(0);
+    // The sealed day is untouched.
+    const recomputation = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/verification`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceRecomputation;
+    expect(await verifyRecomputation(recomputation, reader)).toMatchObject({ result: 'MATCH' });
+  });
+
+  it('keeps a day sealed before vouchers were as v1: it rebuilds and verifies as v1', async () => {
+    const granted = await voucherCopy();
+    const grant = await confirmedCommand('VOUCHER_GRANT', { voucherOwnershipId: granted.id });
+    await confirmedAt(grant.id, new Date(DAY_START.getTime() + 3_600_000));
+    periodId = await sealDay('v1');
+    const listed = (await ctx.http().get(path('')).set(as('owner')).expect(200)).body;
+    expect(listed.items[0]).toMatchObject({ ledgerCount: 1, voucherCount: null });
+    const bundle = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/bundle`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceBundle;
+    expect(bundle).toMatchObject({ format: 'octap.evidence/v1', manifest: { format: 'octap.evidence.manifest/v1' } });
+    expect(bundle).not.toHaveProperty('vouchers');
+    expect(await verifyBundle(bundle, reader)).toMatchObject({ result: 'MATCH' });
+    const recomputation = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/verification`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceRecomputation;
+    expect(recomputation.recomputedManifest.format).toBe('octap.evidence.manifest/v1');
+    expect(await verifyRecomputation(recomputation, reader)).toMatchObject({ result: 'MATCH' });
   });
 
   it('is the Owner’s alone, and another organization’s period is not found', async () => {

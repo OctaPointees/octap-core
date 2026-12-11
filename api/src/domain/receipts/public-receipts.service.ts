@@ -102,7 +102,7 @@ export class PublicReceiptsService {
       issuer: issuerOf(row.issuer),
       chain: { network: this.network, creditAccountId: row.creditAccountId },
       transactionType: transaction.transactionType,
-      step: transactionStep(transaction, row.reversedType),
+      step: transactionStep(transaction, row.reversedType, row.unrecognised),
     };
   }
 
@@ -231,12 +231,27 @@ const STEP_OF_TYPE: Record<Exclude<LoyaltyTxType, 'REVERSAL'>, [ReceiptStepKind,
   ADJUSTMENT: ['POINTS_ADJUSTED', 'OCTAP_FOR_BUSINESS'],
 };
 
+/**
+ * Which side of an unrecognised activity (T-L2) an ADJUSTMENT is: the points it took (`TAKEN`) or
+ * OctaP giving them back (`RETURNED`). Null for any other line.
+ */
+export type UnrecognisedSide = 'TAKEN' | 'RETURNED' | null;
+
 /** One points change as a receipt step: one rule for receipts and the member portal's history. */
-export function transactionStep(transaction: LoyaltyTransactionDto, reversedType: LoyaltyTxType | null): ReceiptStep {
+export function transactionStep(
+  transaction: LoyaltyTransactionDto,
+  reversedType: LoyaltyTxType | null,
+  unrecognised: UnrecognisedSide = null,
+): ReceiptStep {
   const [kind, signedBy]: [ReceiptStepKind, ReceiptSigner | null] =
     transaction.transactionType === 'REVERSAL'
       ? [reversedType === 'EARN' ? 'POINTS_TAKEN_BACK' : 'POINTS_RETURNED', 'OCTAP_FOR_BUSINESS']
-      : STEP_OF_TYPE[transaction.transactionType];
+      : transaction.transactionType === 'ADJUSTMENT' && unrecognised === 'TAKEN'
+        ? // The customer's key signed it, just not through OctaP.
+          ['POINTS_SPENT_UNPREPARED', 'CUSTOMER']
+        : transaction.transactionType === 'ADJUSTMENT' && unrecognised === 'RETURNED'
+          ? ['POINTS_RETURNED_BY_OCTAP', 'OCTAP_FOR_BUSINESS']
+          : STEP_OF_TYPE[transaction.transactionType];
   return {
     kind,
     // An earn still on its way has only its estimate.

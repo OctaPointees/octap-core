@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.6.8
+
+Additive on the wire. One type change: the evidence manifest and bundle types are unions now (see Changed).
+
+### Added
+
+- `OrganizationTransactionQuery.credentialId`: only what one API key wrote: its earns, the
+  redemptions it opened, the points its voucher claims took, and the reversals it made (also of
+  another key's transaction). Read from the audit log, so a revoked key keeps its history.
+- `TraceWrite.expiredRequest` (`TraceExpiredRequest`): for a write whose API call is past the
+  request log's 30 days (`requestAbsent: 'EXPIRED'`), the key that made it (id, name, key prefix,
+  revoked or not), the request id and when. Only the HTTP details are gone. `null` otherwise,
+  or if the key's record can't be found (Core never deletes a key, only revokes it).
+- `TraceWrite.sealedIn` (`TraceSealedIn`): the sealed day a write belongs to, the evidence period
+  (`periodId`, `periodStart`, `periodEnd`, `SEALING` or `SEALED`) its chain confirmation falls in,
+  for a link to `Audit → Sealed records`. `TraceWrite.sealedAbsent` (`TraceSealedAbsent`) says why
+  it is `null`: `NOT_CONFIRMED` (not queued, pending or failed on the chain), `NOT_SEALED_YET` (its
+  day is not sealed yet), or `NOT_IN_LEDGER` (a write that never goes to the chain: an
+  expiry, a 0-point earn, a reversal of what never landed; or a voucher grant or use confirmed on a
+  day sealed as v1, before vouchers were sealed).
+- Evidence format v2: `EvidenceManifestV2` (`octap.evidence.manifest/v2`) adds a `vouchers`
+  section, and `EvidenceBundleV2` (`octap.evidence/v2`) its `vouchers` facts
+  (`EvidenceVoucherFact`, kind `EvidenceVoucherFactKind`: `GRANT`, `CLAIM`, `USE`, `REFUND`). The
+  ledger and audit sections are unchanged. New periods are sealed as v2; periods sealed before keep
+  v1 and still verify.
+- `EvidencePeriodSummary.voucherCount` (and so `EvidencePeriodDetail`): voucher facts sealed, `null`
+  on a v1 period.
+
+### Changed
+
+- `EvidenceManifest` and `EvidenceBundle` are now unions of their v1 and v2 forms
+  (`EvidenceManifestV1`/`EvidenceBundleV1` are the former types). Narrow on `format` to read
+  `vouchers`. Code that only reads the v1 fields compiles unchanged.
+
+## 0.6.7
+
+Breaking for anyone reading `refusals` on `signer.refused_repeatedly`: the field is renamed.
+
+### Changed
+
+- `SignerRefusedRepeatedlyEventData.refusals` is now `customers`: the alert counts different customers
+  refused in a day, not refusals, so one signed-in customer retrying can't raise it. It is sent when
+  the fifth customer is refused.
+
+## 0.6.6
+
+Unions gain values: a `switch` that lists every case of `ReceiptStepKind`, `WebhookEventType` or
+`InternalEventType` needs the new ones.
+
+### Added
+
+- Webhook event `activity.unrecognised` (`ActivityUnrecognisedEventData`): a customer's account spent
+  points, claimed a voucher or used one with a transaction OctaP didn't prepare. OctaP gives back what
+  was taken on its own (the points, or a replacement copy of the voucher). Ids, plus the `sender`
+  and the `gasOwner` that paid for the transaction, for follow-up.
+- Receipt step kinds `POINTS_SPENT_UNPREPARED` (signed by the customer, not prepared by OctaP) and
+  `POINTS_RETURNED_BY_OCTAP` (OctaP giving those points back).
+- Internal event `signer.refused_repeatedly` (`SignerRefusedRepeatedlyEventData`), for System Admins:
+  on the fifth refusal in a day, the signing frame was asked by one of the business's own websites to
+  sign something other than the transaction Core had waiting for that customer.
+- Notification rules for both: `activity.unrecognised` warns the Owner and System Admins,
+  `signer.refused_repeatedly` warns System Admins.
+
 ## 0.6.5
 
 A union gains a value: a `switch` over `ReceiptVoucherStatus` that lists every case needs an

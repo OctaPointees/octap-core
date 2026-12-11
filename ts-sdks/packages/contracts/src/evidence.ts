@@ -1,6 +1,8 @@
 /**
  * Audit evidence (OCT-77). At the end of each period, Core seals each organization's activity on
- * Sui: its confirmed ledger facts and its audit log rows, hashed into a manifest. Anyone holding a
+ * Sui: its confirmed ledger facts, its audit log rows and (from manifest v2) its voucher chain
+ * writes, hashed into a manifest. A period keeps the format it was sealed in: periods sealed
+ * before v2 stay v1 and still verify. Anyone holding a
  * period's bundle can check it against that seal without trusting OctaP (`@octap/verify`).
  *
  * `GET /v1/console/organizations/{organizationId}/evidence…`, Owner only.
@@ -16,6 +18,9 @@ export type EvidenceArchiveStatus = 'PENDING' | 'ARCHIVED' | 'DISABLED' | 'SKIPP
  * One loyalty transaction confirmed on-chain during the period. Only facts that never change once
  * confirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint
  * (filled in later by the indexer).
+ *
+ * The same in v1 and v2. A reversal mirrored on the chain afterwards (OCT-50) is here once its
+ * mirror lands, under the chain transaction linked to it then.
  */
 export interface EvidenceLedgerFact {
   id: string;
@@ -45,6 +50,33 @@ export interface EvidenceAuditFact {
   changes: Record<string, unknown> | null;
 }
 
+/**
+ * What a voucher chain write did to one member's copy:
+ * - `GRANT`: given for free: an API grant, a console give, a reissue, or a member's claim of a
+ *   voucher that costs no points.
+ * - `CLAIM`: claimed with points; `transactionId` is the REDEEM that paid, in the ledger section.
+ * - `USE`: used. A use of several copies in one transaction gives one fact per copy.
+ * - `REFUND`: a paid claim given back; `transactionId` is the REVERSAL, in the ledger section.
+ */
+export type EvidenceVoucherFactKind = 'GRANT' | 'CLAIM' | 'USE' | 'REFUND';
+
+/**
+ * One voucher chain write confirmed during the period (manifest v2), in confirmation order. Only
+ * fields that never change once confirmed: no copy status, no serial.
+ */
+export interface EvidenceVoucherFact {
+  kind: EvidenceVoucherFactKind;
+  voucherCopyId: string;
+  voucherId: string;
+  /** The member's id in the organization. */
+  memberId: string;
+  /** For `CLAIM` and `REFUND`, the points transaction; null for `GRANT` and `USE`. */
+  transactionId: string | null;
+  /** The Sui transaction that carried it. */
+  digest: string;
+  confirmedAt: string;
+}
+
 export interface EvidenceSection {
   count: number;
   /** sha256 (hex) of the section's facts, one canonical JSON line each. */
@@ -52,7 +84,7 @@ export interface EvidenceSection {
 }
 
 /** What is sealed: its sha256 is the seal's `manifest_hash`. */
-export interface EvidenceManifest {
+export interface EvidenceManifestV1 {
   format: 'octap.evidence.manifest/v1';
   organizationId: string;
   periodStart: string;
@@ -62,6 +94,15 @@ export interface EvidenceManifest {
   /** The organization's previous sealed manifest, null on its first. */
   previousManifestHash: string | null;
 }
+
+/** v1 with a section for the period's voucher chain writes. */
+export interface EvidenceManifestV2 extends Omit<EvidenceManifestV1, 'format'> {
+  format: 'octap.evidence.manifest/v2';
+  vouchers: EvidenceSection;
+}
+
+/** A period's manifest, in the format it was sealed in. */
+export type EvidenceManifest = EvidenceManifestV1 | EvidenceManifestV2;
 
 /** Where a period's seal is on Sui. */
 export interface EvidenceSealReference {
@@ -73,14 +114,24 @@ export interface EvidenceSealReference {
 }
 
 /** The file an Owner downloads and hands to an auditor. The same period always gives the same file. */
-export interface EvidenceBundle {
+export interface EvidenceBundleV1 {
   format: 'octap.evidence/v1';
-  manifest: EvidenceManifest;
+  manifest: EvidenceManifestV1;
   manifestHash: string;
   seal: EvidenceSealReference;
   ledger: EvidenceLedgerFact[];
   audit: EvidenceAuditFact[];
 }
+
+/** The file of a period sealed as v2: also its voucher facts. */
+export interface EvidenceBundleV2 extends Omit<EvidenceBundleV1, 'format' | 'manifest'> {
+  format: 'octap.evidence/v2';
+  manifest: EvidenceManifestV2;
+  vouchers: EvidenceVoucherFact[];
+}
+
+/** A period's file, in the format the period was sealed in. */
+export type EvidenceBundle = EvidenceBundleV1 | EvidenceBundleV2;
 
 export interface EvidencePeriodSummary {
   id: string;
@@ -88,6 +139,8 @@ export interface EvidencePeriodSummary {
   periodEnd: string;
   ledgerCount: number;
   auditCount: number;
+  /** Voucher facts sealed; null on a period sealed as v1, before vouchers were sealed. */
+  voucherCount: number | null;
   status: EvidencePeriodStatus;
   archiveStatus: EvidenceArchiveStatus;
 }

@@ -7,6 +7,7 @@ import { ApiCredentialsRepository } from './repositories/api-credentials.reposit
 import { WebhooksRepository } from './repositories/webhooks.repository.js';
 import { IdentityRepository } from './repositories/identity.repository.js';
 import { IndexerRepository } from './repositories/indexer.repository.js';
+import { UnrecognisedActivityRepository } from './repositories/unrecognised-activity.repository.js';
 import { ProgramsRepository } from './repositories/programs.repository.js';
 import { CampaignsRepository } from './repositories/campaigns.repository.js';
 import { VoucherRefundPoliciesRepository } from './repositories/voucher-refund-policies.repository.js';
@@ -59,6 +60,7 @@ const repositories = [
   WebhooksRepository,
   IdentityRepository,
   IndexerRepository,
+  UnrecognisedActivityRepository,
   ProgramsRepository,
   CampaignsRepository,
   OperationalHealthRepository,

@@ -1,16 +1,29 @@
 import type { EvidenceBundle, EvidenceManifest, EvidenceRecomputation } from '@octap/contracts';
-import { BUNDLE_FORMAT, MANIFEST_FORMAT, buildManifest, differingSections, manifestHash } from './manifest.js';
+import {
+  BUNDLE_FORMAT,
+  BUNDLE_FORMAT_V2,
+  MANIFEST_FORMAT,
+  MANIFEST_FORMAT_V2,
+  buildManifest,
+  differingSections,
+  manifestHash,
+  type EvidenceSectionName,
+} from './manifest.js';
 import type { OnChainSeal, SealReader } from './seal.js';
 
 export type VerificationVerdict = 'MATCH' | 'MISMATCH';
 
 /**
  * What disagrees with the seal:
- * - `ledger` / `audit`: that section's facts are not the ones sealed.
+ * - `ledger` / `audit` / `vouchers`: that section's facts are not the ones sealed.
  * - `manifest`: the manifest itself is not the one sealed (another organization, period or chain link).
  * - `seal`: there is no genuine seal at that id.
  */
-export type MismatchedPart = 'ledger' | 'audit' | 'manifest' | 'seal';
+export type MismatchedPart = EvidenceSectionName | 'manifest' | 'seal';
+
+/** How a section is named in a reason. */
+const SECTION_NOUN: Record<EvidenceSectionName, string> = { ledger: 'ledger', audit: 'audit', vouchers: 'voucher' };
+const nounOf = (part: MismatchedPart): string => SECTION_NOUN[part as EvidenceSectionName] ?? part;
 
 export interface VerificationResult {
   result: VerificationVerdict;
@@ -27,8 +40,13 @@ export interface VerificationResult {
  * except the facts themselves, and no package but the one shipped for that network.
  */
 export async function verifyBundle(bundle: EvidenceBundle, reader: SealReader): Promise<VerificationResult> {
-  if (bundle?.format !== BUNDLE_FORMAT || bundle.manifest?.format !== MANIFEST_FORMAT)
-    throw new Error(`Not an Octap evidence bundle (expected format "${BUNDLE_FORMAT}")`);
+  const v1 = bundle?.format === BUNDLE_FORMAT && bundle.manifest?.format === MANIFEST_FORMAT;
+  const v2 =
+    bundle?.format === BUNDLE_FORMAT_V2 &&
+    bundle.manifest?.format === MANIFEST_FORMAT_V2 &&
+    Array.isArray(bundle.vouchers);
+  if (!v1 && !v2)
+    throw new Error(`Not an Octap evidence bundle (expected format "${BUNDLE_FORMAT}" or "${BUNDLE_FORMAT_V2}")`);
   const rebuilt = buildManifest({
     organizationId: bundle.manifest.organizationId,
     periodStart: bundle.manifest.periodStart,
@@ -36,6 +54,7 @@ export async function verifyBundle(bundle: EvidenceBundle, reader: SealReader): 
     previousManifestHash: bundle.manifest.previousManifestHash,
     ledger: bundle.ledger,
     audit: bundle.audit,
+    vouchers: bundle.format === BUNDLE_FORMAT_V2 ? bundle.vouchers : undefined,
   });
   const seal = await reader.readSeal(bundle.seal.sealObjectId);
   if (!seal) return noSeal(bundle.seal.sealObjectId);
@@ -49,7 +68,7 @@ export async function verifyBundle(bundle: EvidenceBundle, reader: SealReader): 
     return mismatch(
       seal,
       parts,
-      parts.map((part) => `The ${part} facts in this file are not the ones sealed`),
+      parts.map((part) => `The ${nounOf(part)} facts in this file are not the ones sealed`),
     );
   }
   return mismatch(seal, ['manifest'], problems.length ? problems : ['This file was not sealed under this seal']);
@@ -83,7 +102,7 @@ export async function verifyRecomputation(
   return mismatch(
     seal,
     mismatched,
-    mismatched.map((part) => `The ${part} data has changed since it was sealed`),
+    mismatched.map((part) => `The ${nounOf(part)} data has changed since it was sealed`),
   );
 }
 

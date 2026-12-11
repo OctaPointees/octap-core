@@ -9,6 +9,7 @@ import type { LedgerRecordsRepository } from '#infra/db/repositories/ledger-reco
 import type {
   TraceAuditRow,
   TraceCallRow,
+  TracePeriodRow,
   TraceRepository,
   TraceTransactionRow,
   TraceVoucherCopyRow,
@@ -54,6 +55,7 @@ const audit = (overrides: Partial<TraceAuditRow> = {}): TraceAuditRow => ({
   transactionId: TX,
   copyId: null,
   actorType: 'CREDENTIAL',
+  actorId: 'key-1',
   requestId: REQ,
   occurredAt: new Date(),
   ...overrides,
@@ -75,6 +77,17 @@ const call: TraceCallRow = {
 
 const none = async () => [];
 
+/** The evidence period of AT's UTC day, sealed with its vouchers (v2). */
+const day: TracePeriodRow = {
+  id: 'period-1',
+  periodStart: new Date('2026-12-09T00:00:00Z'),
+  periodEnd: new Date('2026-12-10T00:00:00Z'),
+  status: 'SEALED',
+  voucherHash: 'ab'.repeat(32),
+};
+/** The same day, sealed before vouchers were (v1). */
+const dayV1: TracePeriodRow = { ...day, voucherHash: null };
+
 function service(
   repo: Partial<Record<keyof TraceRepository, unknown>>,
   options: { denied?: boolean; ledger?: unknown } = {},
@@ -93,6 +106,8 @@ function service(
       subjectsOfOrderReference: none,
       audits: none,
       calls: none,
+      credentials: none,
+      periods: none,
       deliveries: none,
       ...repo,
     }),
@@ -271,6 +286,124 @@ describe('TraceService', () => {
     expect(reversal.ledger[0]).toMatchObject({ step: 'reversal', record: { status: 'PENDING', digest: 'M1' } });
   });
 
+  it('still names the key and the request of a call past the request log, without its HTTP details', async () => {
+    const credentials = vi.fn(async () => [{ id: 'key-1', name: 'Till', keyPrefix: 'octap_live_ab' }]);
+    const old = new Date(Date.now() - 40 * DAY);
+    const result = await service({
+      subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => earn,
+      audits: async () => [audit({ occurredAt: old })],
+      credentials,
+    }).trace(USER, ORG, { key: TX });
+    if (result.status !== 'FOUND') throw new Error('not found');
+    expect(credentials).toHaveBeenCalledWith(ORG, ['key-1']);
+    expect(result.trace.ledger[0]).toEqual({
+      step: 'earn',
+      record: { status: 'CONFIRMED', digest: 'D1', confirmedAt: AT.toISOString() },
+      request: null,
+      requestAbsent: 'EXPIRED',
+      expiredRequest: {
+        requestId: REQ,
+        credential: { id: 'key-1', name: 'Till', keyPrefix: 'octap_live_ab' },
+        occurredAt: old.toISOString(),
+      },
+      sealedIn: null,
+      sealedAbsent: 'NOT_SEALED_YET',
+    });
+
+    // A call still in the log, or one no key made, has none.
+    const logged = await service({
+      subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => earn,
+      audits: async () => [audit()],
+      calls: async () => [call],
+      credentials,
+    }).trace(USER, ORG, { key: TX });
+    if (logged.status !== 'FOUND') throw new Error('not found');
+    expect(logged.trace.ledger[0].expiredRequest).toBeNull();
+    const console = await service({
+      subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+      transaction: async () => earn,
+      audits: async () => [audit({ actorType: 'USER', actorId: USER, occurredAt: old })],
+      credentials,
+    }).trace(USER, ORG, { key: TX });
+    if (console.status !== 'FOUND') throw new Error('not found');
+    expect(console.trace.ledger[0]).toMatchObject({ requestAbsent: 'CONSOLE', expiredRequest: null });
+  });
+
+  it('names the sealed day a confirmed points write belongs to, by its confirmation time', async () => {
+    const sealedIn = async (row: TraceTransactionRow, periods: TracePeriodRow[]) => {
+      const lookup = vi.fn(async () => periods);
+      const result = await service({
+        subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+        transaction: async () => row,
+        periods: lookup,
+      }).trace(USER, ORG, { key: TX });
+      if (result.status !== 'FOUND') throw new Error('not found');
+      const { sealedIn, sealedAbsent } = result.trace.ledger[0];
+      return { sealedIn, sealedAbsent, lookup };
+    };
+
+    const sealed = await sealedIn({ ...earn, createdAt: new Date(AT.getTime() - DAY) }, [day]);
+    // By the chain's confirmation, not when the transaction was created the day before.
+    expect(sealed.lookup).toHaveBeenCalledWith(ORG, AT, AT);
+    expect(sealed).toMatchObject({
+      sealedIn: {
+        periodId: 'period-1',
+        periodStart: '2026-12-09T00:00:00.000Z',
+        periodEnd: '2026-12-10T00:00:00.000Z',
+        status: 'SEALED',
+      },
+      sealedAbsent: null,
+    });
+    expect((await sealedIn(earn, [{ ...day, status: 'SEALING' }])).sealedIn?.status).toBe('SEALING');
+
+    // A period covers [start, end): one ending at the confirmation is the day before.
+    const atMidnight = { ...earn, confirmedAt: day.periodEnd };
+    expect(await sealedIn(atMidnight, [day])).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_SEALED_YET' });
+    expect(
+      (
+        await sealedIn(atMidnight, [
+          day,
+          { ...day, id: 'period-2', periodStart: day.periodEnd, periodEnd: new Date(day.periodEnd.getTime() + DAY) },
+        ])
+      ).sealedIn?.periodId,
+    ).toBe('period-2');
+
+    // Nothing to look up for a write that is not confirmed or has no chain transaction of its own.
+    const pending = await sealedIn({ ...earn, status: 'PENDING', digest: null, confirmedAt: null }, [day]);
+    expect(pending).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_CONFIRMED' });
+    expect(pending.lookup).not.toHaveBeenCalled();
+    const expiry = await sealedIn({ ...earn, transactionType: 'EXPIRY', digest: null, confirmedAt: null }, [day]);
+    expect(expiry).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
+    // Confirmed but never on the chain: a 0-point earn, and a reversal of what never landed (no mirror).
+    const noPoints = await sealedIn({ ...earn, pointsAmount: 0, digest: null, confirmedAt: null }, [day]);
+    expect(noPoints).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
+    expect(noPoints.lookup).not.toHaveBeenCalled();
+    expect(
+      await sealedIn({ ...earn, transactionType: 'REVERSAL', digest: null, confirmedAt: null, mirror: null }, [day]),
+    ).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
+
+    // A reversal mirrored on the chain: sealed by the chain transaction linked once its mirror lands.
+    const mirror = { status: 'SUBMITTED', suiTxDigest: 'M1', updatedAt: AT, confirmedAt: AT };
+    const landed = await sealedIn({ ...earn, transactionType: 'REVERSAL', mirror }, [dayV1]);
+    expect(landed).toMatchObject({ sealedIn: { periodId: 'period-1' }, sealedAbsent: null });
+    const queued = await sealedIn(
+      {
+        ...earn,
+        transactionType: 'REVERSAL',
+        digest: null,
+        confirmedAt: null,
+        mirror: { ...mirror, status: 'PENDING', confirmedAt: null },
+      },
+      [day],
+    );
+    expect(queued).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_CONFIRMED' });
+    expect(queued.lookup).not.toHaveBeenCalled();
+    // A transaction with its own chain transaction is in a day sealed as v1 too.
+    expect((await sealedIn(earn, [dayV1])).sealedIn?.periodId).toBe('period-1');
+  });
+
   it("follows a paid voucher copy's claim, use and refund, each to its own call", async () => {
     const useCall = { ...call, requestId: 'req-use', path: '/v1/vouchers/redeem' };
     const deliveries = vi.fn(none);
@@ -287,13 +420,14 @@ describe('TraceService', () => {
           audit({ action: 'credits.reversed', transactionId: 'refund-tx', actorType: 'USER' }),
         ],
         calls: async () => [call, useCall],
+        periods: async () => [day],
         deliveries,
       },
       {
         ledger: {
           claim: { transactionType: 'REDEEM', status: 'CONFIRMED', digest: 'C1', confirmedAt: AT },
           grant: null,
-          use: { status: 'SUBMITTED', suiTxDigest: 'U1', updatedAt: AT },
+          use: { status: 'SUBMITTED', suiTxDigest: 'U1', updatedAt: AT, confirmedAt: AT },
           refund: {
             transactionType: 'REVERSAL',
             status: 'CONFIRMED',
@@ -320,6 +454,41 @@ describe('TraceService', () => {
       ['refund', 'FAILED', 'CONSOLE'],
     ]);
     expect(deliveries).toHaveBeenCalledWith(ORG, { transactionIds: ['claim-tx', 'refund-tx'], copyIds: [COPY] });
+    // The claim and the use are both in a v2 day; the refund never reached the chain.
+    expect(result.trace.ledger.map((write) => write.sealedIn?.periodId ?? write.sealedAbsent)).toEqual([
+      'period-1',
+      'period-1',
+      'NOT_CONFIRMED',
+    ]);
+  });
+
+  it("finds a voucher command's sealed day by its first confirmation, in a day sealed with vouchers only", async () => {
+    const grantOf = async (grant: object, periods: TracePeriodRow[]) => {
+      const result = await service(
+        {
+          subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+          voucherCopy: async () => copyRow(),
+          periods: async () => periods,
+        },
+        { ledger: { claim: null, grant, use: null, refund: null } },
+      ).trace(USER, ORG, { key: COPY });
+      if (result.status !== 'FOUND') throw new Error('not found');
+      return result.trace.ledger[0];
+    };
+    // Touched two days later: still filed under when it was first confirmed.
+    const confirmed = {
+      status: 'SUBMITTED',
+      suiTxDigest: 'G1',
+      updatedAt: new Date(AT.getTime() + 2 * DAY),
+      confirmedAt: AT,
+    };
+    expect(await grantOf(confirmed, [day])).toMatchObject({
+      record: { status: 'CONFIRMED', confirmedAt: AT.toISOString() },
+      sealedIn: { periodId: 'period-1' },
+      sealedAbsent: null,
+    });
+    expect(await grantOf(confirmed, [dayV1])).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
+    expect(await grantOf(confirmed, [])).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_SEALED_YET' });
   });
 
   it("takes a grant's call from its acceptance: an API grant, a console give or a reissue", async () => {
@@ -349,6 +518,9 @@ describe('TraceService', () => {
         record: { status: 'PENDING', digest: null, confirmedAt: null },
         request: expect.objectContaining({ requestId: REQ, path: '/v1/rewards/vouchers/v-1/grant' }),
         requestAbsent: null,
+        expiredRequest: null,
+        sealedIn: null,
+        sealedAbsent: 'NOT_CONFIRMED',
       },
     ]);
     expect((await grant([onCopy('voucher.given', { actorType: 'USER' })]))[0].requestAbsent).toBe('CONSOLE');
@@ -369,7 +541,18 @@ describe('TraceService', () => {
       { ledger: { claim: null, grant: null, use: null, refund: null } },
     ).trace(USER, ORG, { key: COPY });
     if (claimed.status !== 'FOUND') throw new Error('not found');
-    expect(claimed.trace.ledger).toEqual([{ step: 'claim', record: null, request: null, requestAbsent: 'PORTAL' }]);
+    expect(claimed.trace.ledger).toEqual([
+      {
+        step: 'claim',
+        record: null,
+        request: null,
+        requestAbsent: 'PORTAL',
+        expiredRequest: null,
+        sealedIn: null,
+        // A points transaction with no chain record never reaches the chain.
+        sealedAbsent: 'NOT_IN_LEDGER',
+      },
+    ]);
 
     // The member's voucher read as gone from the ledger side: the grant is still listed, unrecorded.
     const noLedger = await service({
@@ -380,5 +563,7 @@ describe('TraceService', () => {
     expect(noLedger.trace.ledger.map((write) => [write.step, write.record, write.requestAbsent])).toEqual([
       ['grant', null, 'NOT_LOGGED'],
     ]);
+    // A grant not queued yet is sealed once it is confirmed.
+    expect(noLedger.trace.ledger[0].sealedAbsent).toBe('NOT_CONFIRMED');
   });
 });

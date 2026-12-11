@@ -39,6 +39,8 @@ export interface OrganizationTransactionQueryDto {
   memberId?: string;
   /** One campaign's transactions: the earns it boosted (OCT-340). */
   campaignId?: string;
+  /** One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log. */
+  credentialId?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created at or after it. */
   from?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created before it. */

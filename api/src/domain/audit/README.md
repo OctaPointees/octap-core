@@ -27,6 +27,14 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
   - `voucher.updated` (field names only; a status change is its own `voucher.*` event)
   - `voucher.reissued` (target: the new voucher; `changes`: the used voucher and the catalog entry,
     never the reason, OCT-263)
+  - `credits.redemption.accepted` (target: the REDEEM transaction; `changes`: the points): an API
+    key opened a POS redemption. Its confirmation comes from the member's signed finalize, which has
+    no caller, so this row is what ties the redemption to the key and the call.
+  - `credits.earn.accepted` (target: the EARN; `changes`: `pointsAmount: 0`): a purchase too small
+    to earn a point. It records no event, so it gets its own row.
+  - `voucher.claim.accepted` / `voucher.grant.accepted` / `voucher.use.accepted` (target: the copy):
+    the call that asked for a claim, an API grant or a use; the copy's own events come later from
+    the worker.
   - `voucher.given` (target: the voucher; `changes`: the new copy and the member, by id): the Owner
     gave a member a copy from the console. The reason stays on the copy (`give_reason`), never here.
   - `staff.suspended` / `restored`
@@ -94,12 +102,26 @@ receipt went with which chain transaction. Sealing makes any later change to the
   at the boundary. Nobody creates, edits or deletes a period by hand.
 - **What a period holds.** Its `ledger`: loyalty transactions whose Sui transaction was confirmed
   in the period, with fields that never change once confirmed (no status: a reversal is its own fact,
-  in its own period). Its `audit`: the audit log rows written in it. Never sandbox data (separate
+  in its own period). Its `audit`: the audit log rows written in it. From format v2, its `vouchers`:
+  one fact per voucher chain write on a member's copy (`GRANT`, `CLAIM`, `USE` per copy, `REFUND`).
+  A reversal mirrored on the chain (OCT-50) is in the ledger once its mirror lands, under the chain
+  transaction linked to it then. Never sandbox data (separate
   tables), the outbox (trimmed after 30 days) or the request log (kept 30 days).
-  `EvidenceRepository.ledgerFacts` and `auditFacts` are the one definition of both.
+  `EvidenceRepository.ledgerFacts`, `auditFacts` and `voucherFacts` are the one definition of them.
+- **Confirmation time.** A fact is filed under the time OctaP first learned the chain executed it:
+  `blockchain_transactions.confirmed_at` for a transaction with a chain transaction of its own, and
+  `operations.confirmed_at` for a voucher grant or use command. The latter is set once, when the
+  command becomes SUBMITTED, and never moved; `updated_at` is not used, as a retry or a touch moves
+  it. A command settled by code that predates the column (a deploy rolling out) is stamped `now()`
+  by the sealer before it seals, which is after every sealed period. An expiry has no chain transaction (the chain's clock applies it): it is
+  not a sealed fact, and the points it takes were sealed when they were earned.
+- **Formats.** A period keeps the format it was sealed in (`voucher_hash` null means v1), and a bundle
+  or a check rebuilds it in that format, so periods sealed before v2 still verify. New periods are
+  sealed as v2. Rows confirmed before `operations.confirmed_at` existed were backfilled from
+  `updated_at`; that only feeds v2 periods and Trace, never a v1 period.
 - **Manifest.** Each section is hashed (sha256 of one canonical JSON line per fact), and the
-  manifest (organization, period, both sections, the previous period's manifest hash) is hashed
-  again. `@octap/verify` (`ts-sdks/packages/verify`) does the hashing, so Core, the Console and an
+  manifest (format, organization, period, its sections, the previous period's manifest hash) is
+  hashed again. `@octap/verify` (`ts-sdks/packages/verify`) does the hashing, so Core, the Console and an
   auditor compute the same value.
 - **Seal.** `octap_audit::evidence_seal::seal` (`contracts/audit`), signed by the issuer key, which
   holds the package's `SealerCap`. A seal is frozen and stamped by the chain's clock. The package's

@@ -154,7 +154,7 @@ describe('CreditsService.listTransactions', () => {
 
     const result = await service(repo).listTransactions('org-1', 'user-1', { limit: '10', cursor: MEMBER_CURSOR });
 
-    expect(listTransactionPageByMember).toHaveBeenCalledWith('org-1', 'user-1', 10, MEMBER_CURSOR, {});
+    expect(listTransactionPageByMember).toHaveBeenCalledWith('org-1', 'user-1', 10, MEMBER_CURSOR, {}, {});
     expect(result.nextCursor).toBe('tx-2');
     expect(result.items[0]).toEqual({
       id: 'tx-1',
@@ -210,7 +210,7 @@ describe('CreditsService.listTransactions', () => {
     await svc.listOrganizationTransactions('org-1', { type: 'EARN', status: 'CONFIRMED', limit: '5' });
     expect(listTransactionPageByOrganization).toHaveBeenCalledWith(
       'org-1',
-      { type: 'EARN', status: 'CONFIRMED', memberId: undefined, campaignId: undefined },
+      { type: 'EARN', status: 'CONFIRMED', memberId: undefined, campaignId: undefined, credentialId: undefined },
       5,
       undefined,
     );
@@ -218,7 +218,16 @@ describe('CreditsService.listTransactions', () => {
     await svc.listOrganizationTransactions('org-1', { campaignId });
     expect(listTransactionPageByOrganization).toHaveBeenLastCalledWith(
       'org-1',
-      { type: undefined, status: undefined, memberId: undefined, campaignId },
+      { type: undefined, status: undefined, memberId: undefined, campaignId, credentialId: undefined },
+      25,
+      undefined,
+    );
+    // One API key's writes: the earns, redemptions, claims and reversals it made.
+    const credentialId = '0b6f3a2c-8e1d-4c7a-9f5e-2d4b6a8c0e1f';
+    await svc.listOrganizationTransactions('org-1', { credentialId });
+    expect(listTransactionPageByOrganization).toHaveBeenLastCalledWith(
+      'org-1',
+      { type: undefined, status: undefined, memberId: undefined, campaignId: undefined, credentialId },
       25,
       undefined,
     );
@@ -227,6 +236,7 @@ describe('CreditsService.listTransactions', () => {
       { status: 'DONE' },
       { memberId: 'nope' },
       { campaignId: 'nope' },
+      { credentialId: 'nope' },
       { limit: '0' },
       { sort: 'asc' },
     ]) {
@@ -244,7 +254,7 @@ describe('CreditsService.listTransactions', () => {
     });
 
     expect(await service(repo).listTransactions('org-1', 'user-1')).toEqual({ items: [], nextCursor: null });
-    expect(listTransactionPageByMember).toHaveBeenCalledWith('org-1', 'user-1', 25, undefined, {});
+    expect(listTransactionPageByMember).toHaveBeenCalledWith('org-1', 'user-1', 25, undefined, {}, {});
   });
 
   it('rejects a bad limit or cursor before reading, and a cursor from another member', async () => {

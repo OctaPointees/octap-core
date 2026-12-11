@@ -36,6 +36,9 @@ export const evidencePeriods = pgTable(
     ledgerHash: text('ledger_hash').notNull(),
     auditCount: integer('audit_count').notNull(),
     auditHash: text('audit_hash').notNull(),
+    /** The vouchers section (manifest v2): null on a period sealed as v1, before vouchers were sealed. */
+    voucherCount: integer('voucher_count'),
+    voucherHash: text('voucher_hash'),
     /** The organization's previous period's manifest hash, null on its first. */
     previousManifestHash: text('previous_manifest_hash'),
     manifestHash: text('manifest_hash').notNull(),

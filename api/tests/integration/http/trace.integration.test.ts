@@ -4,6 +4,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { drainRequestLogWrites } from '#domain/developer/request-log.middleware.js';
 import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
+import { deliveriesQuery } from '#infra/db/repositories/trace.repository.js';
 import { createTestApp } from '../support/app.js';
 import {
   insertLoyaltyTransaction,
@@ -19,6 +20,11 @@ import {
 const ACTORS = ['owner', 'developer', 'staff', 'outsider', 'otherOwner'] as const;
 type Actor = (typeof ACTORS)[number];
 const DAY = 86_400_000;
+
+/** A query with its parameters written in, for `explain`: the values here are UUIDs and literals. */
+function inline(text: string, params: unknown[]): string {
+  return text.replace(/\$(\d+)/g, (_, n: string) => `'${String(params[Number(n) - 1]).replaceAll("'", "''")}'`);
+}
 
 /**
  * Trace by one key (T-C4): one business fact followed from its API call to the chain and its
@@ -268,6 +274,9 @@ describe('trace: one key followed to the chain', () => {
           record: { status: 'CONFIRMED', digest, confirmedAt: expect.any(String) },
           request: null,
           requestAbsent: 'NOT_LOGGED',
+          expiredRequest: null,
+          sealedIn: null,
+          sealedAbsent: 'NOT_SEALED_YET',
         },
       ]);
       expect(byId.trace.deliveries).toEqual([
@@ -277,6 +286,73 @@ describe('trace: one key followed to the chain', () => {
 
       const byDigest = (await trace(digest).expect(200)).body;
       expect(byDigest).toMatchObject({ status: 'FOUND', matchedAs: 'digest', trace: { subject: byId.trace.subject } });
+    });
+
+    it('names the sealed day a write belongs to by its chain confirmation, within the organization only', async () => {
+      const period = (organizationId: string, start: Date, status: 'SEALING' | 'SEALED') => ({
+        organizationId,
+        periodStart: start,
+        periodEnd: new Date(start.getTime() + DAY),
+        ledgerCount: 1,
+        ledgerHash: 'a'.repeat(64),
+        auditCount: 0,
+        auditHash: 'b'.repeat(64),
+        manifestHash: randomUUID(),
+        status,
+        network: 'testnet',
+      });
+      // Today is the day the fresh earn below is confirmed in, so the test holds across midnight.
+      const freshAt = new Date();
+      const { tx: fresh } = await confirmedEarn(orgId, alice, { at: freshAt });
+      const today = new Date(Math.floor(freshAt.getTime() / DAY) * DAY);
+      const yesterday = new Date(today.getTime() - DAY);
+      const [sealed] = await ctx.db
+        .insert(schema.evidencePeriods)
+        .values([period(orgId, yesterday, 'SEALED'), period(otherOrgId, today, 'SEALED')])
+        .returning();
+      // Created today, but the chain confirmed it yesterday: the sealer files it under yesterday.
+      const { tx: old } = await confirmedEarn(orgId, alice, { at: new Date(yesterday.getTime() + 3_600_000) });
+      await ctx.db
+        .update(schema.loyaltyTransactions)
+        .set({ createdAt: new Date() })
+        .where(eq(schema.loyaltyTransactions.id, old.id));
+      expect((await trace(old.id).expect(200)).body.trace.ledger[0]).toMatchObject({
+        sealedIn: {
+          periodId: sealed.id,
+          periodStart: yesterday.toISOString(),
+          periodEnd: today.toISOString(),
+          status: 'SEALED',
+        },
+        sealedAbsent: null,
+      });
+
+      // Today's period is another organization's: this one's today is not sealed yet.
+      expect((await trace(fresh.id).expect(200)).body.trace.ledger[0]).toMatchObject({
+        sealedIn: null,
+        sealedAbsent: 'NOT_SEALED_YET',
+      });
+      const [sealing] = await ctx.db
+        .insert(schema.evidencePeriods)
+        .values(period(orgId, today, 'SEALING'))
+        .returning();
+      expect((await trace(fresh.id).expect(200)).body.trace.ledger[0].sealedIn).toMatchObject({
+        periodId: sealing.id,
+        status: 'SEALING',
+      });
+
+      // A write the chain has not confirmed is not sealed, whatever its day.
+      const pending = await insertLoyaltyTransaction(ctx.db, {
+        organizationId: orgId,
+        organizationEndUserId: alice,
+        transactionType: 'EARN',
+        pointsAmount: 100,
+        idempotencyKey: `earn-${randomUUID()}`,
+        status: 'PENDING',
+      });
+      expect((await trace(pending.id).expect(200)).body.trace.ledger[0]).toMatchObject({
+        sealedIn: null,
+        sealedAbsent: 'NOT_CONFIRMED',
+      });
     });
 
     it('says why a step has no call: the console, the worker, or a call past the request log', async () => {
@@ -300,9 +376,50 @@ describe('trace: one key followed to the chain', () => {
         request: null,
         requestAbsent: 'NOT_LOGGED',
       });
-      expect(
-        await absent({ type: 'CREDENTIAL', id: key.id, requestId: randomUUID() }, new Date(Date.now() - 40 * DAY)),
-      ).toMatchObject({ request: null, requestAbsent: 'EXPIRED' });
+      // Past the request log, the audit row still names the key and the request, also once the key
+      // is revoked: only the HTTP details are gone.
+      const requestId = randomUUID();
+      const old = new Date(Date.now() - 40 * DAY);
+      await ctx.db.update(schema.apiCredentials).set({ status: 'REVOKED' }).where(eq(schema.apiCredentials.id, key.id));
+      expect(await absent({ type: 'CREDENTIAL', id: key.id, requestId }, old)).toEqual({
+        step: 'earn',
+        record: expect.objectContaining({ status: 'CONFIRMED' }),
+        request: null,
+        requestAbsent: 'EXPIRED',
+        expiredRequest: {
+          requestId,
+          credential: { id: key.id, name: key.name, keyPrefix: key.keyPrefix },
+          occurredAt: old.toISOString(),
+        },
+        sealedIn: null,
+        sealedAbsent: 'NOT_SEALED_YET',
+      });
+      expect(await absent({ type: 'SYSTEM', id: null }, old)).toMatchObject({ expiredRequest: null });
+    });
+
+    it("finds a fact's webhooks through the events' indexes, not a scan of every payload", async () => {
+      // Enough of the organization's events that reading them all would cost more than the index.
+      await ctx.db.insert(schema.organizationEvents).values(
+        Array.from({ length: 500 }, (_, n) => ({
+          organizationId: orgId,
+          type: n % 2 ? 'credits.earned' : 'voucher.granted',
+          payload: n % 2 ? { transactionId: randomUUID() } : { voucherOwnershipId: randomUUID() },
+        })),
+      );
+      await ctx.db.execute(sql`analyze organization_events`);
+      const id = randomUUID();
+      const query = deliveriesQuery(ctx.db, orgId, { transactionIds: [id], copyIds: [randomUUID()] })!.toSQL();
+      const plan = await ctx.db.transaction(async (tx) => {
+        await tx.execute(sql`set local enable_seqscan = off`);
+        return tx.execute(sql.raw(`explain ${inline(query.sql, query.params)}`));
+      });
+      const text = JSON.stringify(plan);
+      for (const index of [
+        'organization_events_org_transaction_idx',
+        'organization_events_org_reversal_idx',
+        'organization_events_org_voucher_copy_idx',
+      ])
+        expect(text).toContain(index);
     });
 
     it('says no endpoint takes its events when nothing was delivered', async () => {

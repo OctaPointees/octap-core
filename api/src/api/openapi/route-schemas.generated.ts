@@ -1552,42 +1552,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleEvidenceController_bundle_Response": {
-    "description": "The file an Owner downloads and hands to an auditor. The same period always gives the same file.",
-    "type": "object",
-    "properties": {
-      "format": {
-        "type": "string",
-        "const": "octap.evidence/v1"
+    "description": "A period's file, in the format the period was sealed in.",
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/EvidenceBundleV1"
       },
-      "manifest": {
-        "$ref": "#/components/schemas/EvidenceManifest"
-      },
-      "manifestHash": {
-        "type": "string"
-      },
-      "seal": {
-        "$ref": "#/components/schemas/EvidenceSealReference"
-      },
-      "ledger": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/EvidenceLedgerFact"
-        }
-      },
-      "audit": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/EvidenceAuditFact"
-        }
+      {
+        "$ref": "#/components/schemas/EvidenceBundleV2"
       }
-    },
-    "required": [
-      "audit",
-      "format",
-      "ledger",
-      "manifest",
-      "manifestHash",
-      "seal"
     ]
   },
   "ConsoleEvidenceController_detail_Response": {
@@ -1653,6 +1625,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "auditCount": {
         "type": "number"
       },
+      "voucherCount": {
+        "description": "Voucher facts sealed; null on a period sealed as v1, before vouchers were sealed.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
       "status": {
         "$ref": "#/components/schemas/EvidencePeriodStatus"
       },
@@ -1671,7 +1650,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "periodStart",
       "previousManifestHash",
       "seal",
-      "status"
+      "status",
+      "voucherCount"
     ]
   },
   "ConsoleEvidenceController_list_Query": {
@@ -2487,6 +2467,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "campaignId": {
         "description": "One campaign's transactions: the earns it boosted (OCT-340).",
+        "type": "string"
+      },
+      "credentialId": {
+        "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
         "type": "string"
       },
       "from": {
@@ -7064,6 +7048,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "One campaign's transactions: the earns it boosted (OCT-340).",
         "type": "string"
       },
+      "credentialId": {
+        "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+        "type": "string"
+      },
       "from": {
         "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
         "type": "string"
@@ -7651,6 +7639,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "enum": [
       "SEALED",
       "SEALING"
+    ],
+    "type": "string"
+  },
+  "EvidenceVoucherFactKind": {
+    "description": "What a voucher chain write did to one member's copy:\n- `GRANT`: given for free: an API grant, a console give, a reissue, or a member's claim of a\n  voucher that costs no points.\n- `CLAIM`: claimed with points; `transactionId` is the REDEEM that paid, in the ledger section.\n- `USE`: used. A use of several copies in one transaction gives one fact per copy.\n- `REFUND`: a paid claim given back; `transactionId` is the REVERSAL, in the ledger section.",
+    "enum": [
+      "CLAIM",
+      "GRANT",
+      "REFUND",
+      "USE"
     ],
     "type": "string"
   },
@@ -9104,6 +9102,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "OrganizationEventType": {
     "description": "Every type recorded in an organization's event log: webhook events and internal ones.",
     "enum": [
+      "activity.unrecognised",
       "budget.low",
       "budget.top_up.failed",
       "budget.topped_up",
@@ -9132,6 +9131,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "program.rules.changed",
       "program.rules.failed",
       "program.rules.scheduled",
+      "signer.refused_repeatedly",
       "voucher.activated",
       "voucher.archived",
       "voucher.created",
@@ -12626,7 +12626,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "POINTS_EARNED",
       "POINTS_EXPIRED",
       "POINTS_RETURNED",
+      "POINTS_RETURNED_BY_OCTAP",
       "POINTS_SPENT",
+      "POINTS_SPENT_UNPREPARED",
       "POINTS_TAKEN_BACK",
       "VOUCHER_CANCELLED",
       "VOUCHER_CLAIMED",
@@ -13449,7 +13451,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "organizationId": {},
-      "transactionBytes": {}
+      "transactionBytes": {},
+      "origin": {}
     }
   },
   "SignerController_approve_Response": {
@@ -14850,8 +14853,93 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "targetType"
     ]
   },
+  "EvidenceBundleV1": {
+    "description": "The file an Owner downloads and hands to an auditor. The same period always gives the same file.",
+    "type": "object",
+    "properties": {
+      "format": {
+        "type": "string",
+        "const": "octap.evidence/v1"
+      },
+      "manifest": {
+        "$ref": "#/components/schemas/EvidenceManifestV1"
+      },
+      "manifestHash": {
+        "type": "string"
+      },
+      "seal": {
+        "$ref": "#/components/schemas/EvidenceSealReference"
+      },
+      "ledger": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceLedgerFact"
+        }
+      },
+      "audit": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceAuditFact"
+        }
+      }
+    },
+    "required": [
+      "audit",
+      "format",
+      "ledger",
+      "manifest",
+      "manifestHash",
+      "seal"
+    ]
+  },
+  "EvidenceBundleV2": {
+    "description": "The file of a period sealed as v2: also its voucher facts.",
+    "type": "object",
+    "properties": {
+      "format": {
+        "type": "string",
+        "const": "octap.evidence/v2"
+      },
+      "manifest": {
+        "$ref": "#/components/schemas/EvidenceManifestV2"
+      },
+      "vouchers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceVoucherFact"
+        }
+      },
+      "ledger": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceLedgerFact"
+        }
+      },
+      "audit": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceAuditFact"
+        }
+      },
+      "manifestHash": {
+        "type": "string"
+      },
+      "seal": {
+        "$ref": "#/components/schemas/EvidenceSealReference"
+      }
+    },
+    "required": [
+      "audit",
+      "format",
+      "ledger",
+      "manifest",
+      "manifestHash",
+      "seal",
+      "vouchers"
+    ]
+  },
   "EvidenceLedgerFact": {
-    "description": "One loyalty transaction confirmed on-chain during the period. Only facts that never change once\nconfirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint\n(filled in later by the indexer).",
+    "description": "One loyalty transaction confirmed on-chain during the period. Only facts that never change once\nconfirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint\n(filled in later by the indexer).\n\nThe same in v1 and v2. A reversal mirrored on the chain afterwards (OCT-50) is here once its\nmirror lands, under the chain transaction linked to it then.",
     "type": "object",
     "properties": {
       "id": {
@@ -14907,6 +14995,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "EvidenceManifest": {
+    "description": "A period's manifest, in the format it was sealed in.",
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/EvidenceManifestV1"
+      },
+      {
+        "$ref": "#/components/schemas/EvidenceManifestV2"
+      }
+    ]
+  },
+  "EvidenceManifestV1": {
     "description": "What is sealed: its sha256 is the seal's `manifest_hash`.",
     "type": "object",
     "properties": {
@@ -14947,6 +15046,51 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "previousManifestHash"
     ]
   },
+  "EvidenceManifestV2": {
+    "description": "v1 with a section for the period's voucher chain writes.",
+    "type": "object",
+    "properties": {
+      "format": {
+        "type": "string",
+        "const": "octap.evidence.manifest/v2"
+      },
+      "vouchers": {
+        "$ref": "#/components/schemas/EvidenceSection"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "periodStart": {
+        "type": "string"
+      },
+      "periodEnd": {
+        "type": "string"
+      },
+      "ledger": {
+        "$ref": "#/components/schemas/EvidenceSection"
+      },
+      "audit": {
+        "$ref": "#/components/schemas/EvidenceSection"
+      },
+      "previousManifestHash": {
+        "description": "The organization's previous sealed manifest, null on its first.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "audit",
+      "format",
+      "ledger",
+      "organizationId",
+      "periodEnd",
+      "periodStart",
+      "previousManifestHash",
+      "vouchers"
+    ]
+  },
   "EvidencePeriodSummary": {
     "type": "object",
     "properties": {
@@ -14965,6 +15109,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "auditCount": {
         "type": "number"
       },
+      "voucherCount": {
+        "description": "Voucher facts sealed; null on a period sealed as v1, before vouchers were sealed.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
       "status": {
         "$ref": "#/components/schemas/EvidencePeriodStatus"
       },
@@ -14979,7 +15130,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "ledgerCount",
       "periodEnd",
       "periodStart",
-      "status"
+      "status",
+      "voucherCount"
     ]
   },
   "EvidenceSealReference": {
@@ -15024,6 +15176,48 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "count",
       "sha256"
+    ]
+  },
+  "EvidenceVoucherFact": {
+    "description": "One voucher chain write confirmed during the period (manifest v2), in confirmation order. Only\nfields that never change once confirmed: no copy status, no serial.",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "$ref": "#/components/schemas/EvidenceVoucherFactKind"
+      },
+      "voucherCopyId": {
+        "type": "string"
+      },
+      "voucherId": {
+        "type": "string"
+      },
+      "memberId": {
+        "description": "The member's id in the organization.",
+        "type": "string"
+      },
+      "transactionId": {
+        "description": "For `CLAIM` and `REFUND`, the points transaction; null for `GRANT` and `USE`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "digest": {
+        "description": "The Sui transaction that carried it.",
+        "type": "string"
+      },
+      "confirmedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "confirmedAt",
+      "digest",
+      "kind",
+      "memberId",
+      "transactionId",
+      "voucherCopyId",
+      "voucherId"
     ]
   },
   "ExportJob": {
@@ -20034,6 +20228,42 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "TraceExpiredRequest": {
+    "description": "An API call past the request log's 30 days: which key made it, in which request, and when. The\naudit log keeps these for good; only the HTTP details (path, status, latency) are gone. The key\nis named even when it has been revoked since.",
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string"
+      },
+      "credential": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "keyPrefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "keyPrefix",
+          "name"
+        ]
+      },
+      "occurredAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "credential",
+      "occurredAt",
+      "requestId"
+    ]
+  },
   "TraceRequest": {
     "description": "The API call behind a write, from the request log.",
     "type": "object",
@@ -20084,6 +20314,30 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "path",
       "requestId",
       "statusCode"
+    ]
+  },
+  "TraceSealedIn": {
+    "description": "The sealed day a write belongs to: the organization's evidence period its chain confirmation\nfalls in (`Audit → Sealed records`). Periods cover `[periodStart, periodEnd)`, a UTC day unless\nthe deployment seals shorter ones. `SEALING` while the seal is on its way to Sui, then `SEALED`.",
+    "type": "object",
+    "properties": {
+      "periodId": {
+        "type": "string"
+      },
+      "periodStart": {
+        "type": "string"
+      },
+      "periodEnd": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/EvidencePeriodStatus"
+      }
+    },
+    "required": [
+      "periodEnd",
+      "periodId",
+      "periodStart",
+      "status"
     ]
   },
   "TraceSubject": {
@@ -20244,12 +20498,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "type": "null"
           }
         ]
+      },
+      "expiredRequest": {
+        "description": "Set when `requestAbsent` is `EXPIRED` and the key's record is found (Core never deletes a key,\nonly revokes it). Null otherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceExpiredRequest"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "sealedIn": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceSealedIn"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "sealedAbsent": {
+        "description": "Set exactly when `sealedIn` is null.",
+        "anyOf": [
+          {
+            "enum": [
+              "NOT_CONFIRMED",
+              "NOT_IN_LEDGER",
+              "NOT_SEALED_YET"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
+      "expiredRequest",
       "record",
       "request",
       "requestAbsent",
+      "sealedAbsent",
+      "sealedIn",
       "step"
     ]
   },

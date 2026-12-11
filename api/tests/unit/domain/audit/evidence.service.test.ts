@@ -19,6 +19,8 @@ function row(overrides: Partial<EvidencePeriodRow> = {}): EvidencePeriodRow {
     ledgerHash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     auditCount: 0,
     auditHash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    voucherCount: null,
+    voucherHash: null,
     previousManifestHash: null,
     manifestHash: 'ab'.repeat(32),
     status: 'SEALED',
@@ -48,6 +50,7 @@ function setup(period: EvidencePeriodRow | null = row(), denied = false) {
     get: vi.fn(async () => period),
     ledgerFacts: vi.fn(async () => []),
     auditFacts: vi.fn(async () => []),
+    voucherFacts: vi.fn(async () => []),
   };
   const organizations = {
     withOwnerAccess: vi.fn(async (_u: string, _o: string, action: (tx: unknown) => Promise<unknown>) => {
@@ -126,6 +129,35 @@ describe('EvidenceService', () => {
     const result = await setup().service.recompute('u', ORG, PERIOD);
     expect(result.sealedManifest.ledger.sha256).toBe(result.recomputedManifest.ledger.sha256);
     expect(result.seal?.sealObjectId).toBe('0xseal');
+  });
+
+  it('keeps a period sealed before vouchers were in v1: no voucher section, count or facts', async () => {
+    const { service, evidence } = setup();
+    const recomputed = await service.recompute('u', ORG, PERIOD);
+    expect(recomputed.sealedManifest.format).toBe('octap.evidence.manifest/v1');
+    expect(recomputed.recomputedManifest.format).toBe('octap.evidence.manifest/v1');
+    expect(evidence.ledgerFacts).toHaveBeenCalled();
+    expect(evidence.voucherFacts).not.toHaveBeenCalled();
+    expect((await service.list('u', ORG, {})).items[0].voucherCount).toBeNull();
+    expect(await service.bundle('u', ORG, PERIOD)).not.toHaveProperty('vouchers');
+  });
+
+  it('rebuilds a v2 period with its voucher facts, and gives them in its bundle', async () => {
+    const empty = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    const { service, evidence } = setup(row({ voucherCount: 0, voucherHash: empty }));
+    const recomputed = await service.recompute('u', ORG, PERIOD);
+    expect(recomputed.sealedManifest).toMatchObject({
+      format: 'octap.evidence.manifest/v2',
+      vouchers: { count: 0, sha256: empty },
+    });
+    expect(recomputed.recomputedManifest).toEqual(recomputed.sealedManifest);
+    expect(evidence.voucherFacts).toHaveBeenCalled();
+    expect((await service.list('u', ORG, {})).items[0].voucherCount).toBe(0);
+    await expect(service.bundle('u', ORG, PERIOD)).resolves.toMatchObject({
+      format: 'octap.evidence/v2',
+      manifest: { format: 'octap.evidence.manifest/v2' },
+      vouchers: [],
+    });
   });
 });
 

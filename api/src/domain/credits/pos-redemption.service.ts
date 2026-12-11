@@ -5,6 +5,7 @@ import { CreditsRepository, requireReceiptReference } from '#infra/db/repositori
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { OperationPayloadConflictError, OperationsRepository } from '#infra/db/repositories/operations.repository.js';
 import { SponsoredTransactionService } from '../identity/sponsored-transaction.service.js';
+import { markWaiting } from '../identity/signer-waiting.js';
 import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
 import { requireProgramConfig } from '../programs/program-config.js';
 import { MemberEligibilityError } from '#infra/db/repositories/member-eligibility.js';
@@ -231,6 +232,7 @@ export class PosRedemptionService {
       transactionBytes: sponsored.transactionBytes,
     };
     await this.redis.set(reserveKey(sponsored.digest), JSON.stringify(entry), 'EX', RESERVE_TTL_SECONDS);
+    await markWaiting(this.redis, organizationId, beneficiaryAddress, RESERVE_TTL_SECONDS);
     await this.redis.set(idemKey(organizationId, request.idempotencyKey), sponsored.digest, 'EX', RESERVE_TTL_SECONDS);
 
     return {

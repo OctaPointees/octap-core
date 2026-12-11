@@ -2,10 +2,44 @@
 
 from __future__ import annotations
 
+import io
+from typing import Protocol
+
 import cv2
 import numpy as np
+from PIL import Image, UnidentifiedImageError
 
 from app.errors import ApiError
+
+FORMATS = ("JPEG", "PNG", "WEBP")
+
+# The most pixels an upload may decode to: a 40 MP phone photo, about 120 MB as BGR. Checked from the
+# file's header before decoding, so a small file that claims a huge size (a decompression bomb) never
+# reaches the decoder. The Dockerfile sets OpenCV's own cap to the same number as a second guard.
+MAX_PIXELS = 40_000_000
+
+
+class Readable(Protocol):
+    async def read(self, size: int = -1) -> bytes: ...
+
+
+async def read_upload(upload: Readable, field: str, max_bytes: int) -> bytes:
+    """Reads at most one byte past the limit, so an oversized part is never held whole in memory."""
+    data = await upload.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ApiError(413, "image_too_large", f"`{field}` is larger than {max_bytes} bytes.")
+    return data
+
+
+def _header_size(data: bytes, field: str) -> tuple[int, int]:
+    try:
+        with Image.open(io.BytesIO(data), formats=FORMATS) as header:
+            return header.size
+    except Image.DecompressionBombError:
+        # Pillow's own bomb guard fires on far larger sizes than MAX_PIXELS; the answer is the same.
+        raise ApiError(413, "image_too_large", f"`{field}` has more than {MAX_PIXELS} pixels.") from None
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
+        raise ApiError(400, "image_unreadable", f"`{field}` is not a JPEG, PNG or WebP image.") from None
 
 
 def decode_image(data: bytes, field: str, max_bytes: int, max_side: int) -> np.ndarray:
@@ -14,7 +48,13 @@ def decode_image(data: bytes, field: str, max_bytes: int, max_side: int) -> np.n
         raise ApiError(400, "image_missing", f"`{field}` is empty.")
     if len(data) > max_bytes:
         raise ApiError(413, "image_too_large", f"`{field}` is larger than {max_bytes} bytes.")
-    image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    width, height = _header_size(data, field)
+    if width * height > MAX_PIXELS:
+        raise ApiError(413, "image_too_large", f"`{field}` has more than {MAX_PIXELS} pixels.")
+    try:
+        image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        image = None
     if image is None:
         raise ApiError(400, "image_unreadable", f"`{field}` is not a JPEG, PNG or WebP image.")
     height, width = image.shape[:2]

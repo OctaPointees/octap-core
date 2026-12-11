@@ -267,6 +267,9 @@ Sign-in happens on Core, which needs two settings:
 
   Then add `MCP_OAUTH_SIGNING_KEY` to `api_feature_secrets` and apply.
 
+Answers link to the Business console (`OCTAP_CONSOLE_URL`, `https://dash.octap.biz`, set by Terraform in
+`staging/mcp.tf`): a new value needs only the `mcp` service to roll.
+
 The server reads Core's sign-in metadata when it starts and exits if Core doesn't publish it yet, so
 the first time, Core goes first: apply the API with the key (`-target=aws_ecs_service.api`), then
 everything.

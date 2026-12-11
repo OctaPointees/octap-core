@@ -10,6 +10,7 @@ import type { IndexerRepository, WaitingChainRow } from '#infra/db/repositories/
 import type { SkippedGap } from '#infra/db/schema/indexer.schema.js';
 import type { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
 import type { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
+import type { UnrecognisedActivityRepository } from '#infra/db/repositories/unrecognised-activity.repository.js';
 import {
   ChainHistoryPrunedError,
   TRUSTED_CHAIN_HISTORY_MS,
@@ -152,6 +153,7 @@ function processor(
   operationsRepo: { [K in keyof OperationsRepository]?: unknown } = {},
   sui: { [K in keyof SuiTransactionBuilderClient]?: unknown } = {},
   rewardsRepo: { [K in keyof RewardsRepository]?: unknown } = {},
+  unrecognised: { [K in keyof UnrecognisedActivityRepository]?: unknown } = {},
 ) {
   return new CheckpointIndexerProcessor(
     indexerRepo as IndexerRepository,
@@ -159,6 +161,11 @@ function processor(
     stub<OperationsRepository>(operationsRepo),
     stub<SuiTransactionBuilderClient>({ latestCheckpoint: async () => HEIGHT, ...sui }),
     stub<RewardsRepository>(rewardsRepo),
+    stub<UnrecognisedActivityRepository>({
+      record: async () => null,
+      isPreparedUse: async () => true,
+      ...unrecognised,
+    }),
   );
 }
 
@@ -986,24 +993,93 @@ describe('CheckpointIndexerProcessor.applyEvent', () => {
       ['a missing reference', undefined],
       ['a bare transaction id', b64(LOYALTY_ID)],
       ['a reference that is not a uuid', b64('pos-redeem-not-a-uuid:benefit-hash')],
-    ])('skips %s', async (_label, reference) => {
+    ])("records %s as spending OctaP didn't prepare (T-L2)", async (_label, reference) => {
+      const record = vi.fn(async () => ({ id: 'unrecognised-1' }));
       const indexer = processor(
         {},
         {
           findCreditOwnershipBySuiAccountId: ownedAccount,
+          findMemberOrganizationId: async () => 'org-1',
           getLoyaltyTransactionById: () => expect.fail('nothing to look up'),
         },
+        {},
+        { findTransaction: async () => ({ events: [], sender: '0xc', gasOwner: '0xgas' }) },
+        {},
+        { record },
       );
-      expect(await indexer.applyEvent(redeemedEvent(reference), tx)).toBe('skipped');
+      expect(await indexer.applyEvent(redeemedEvent(reference), tx)).toBe('confirmed');
+      expect(record).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          organizationId: 'org-1',
+          organizationEndUserId: 'user-1',
+          kind: 'SPEND',
+          sender: '0xc',
+          gasOwner: '0xgas',
+        }),
+      );
+    });
+
+    it("records a claim OctaP didn't prepare when the same transaction claimed a voucher under that reference", async () => {
+      const record = vi.fn(async () => ({ id: 'unrecognised-2' }));
+      const reference = 'made-up-claim';
+      const indexer = processor(
+        {},
+        { findCreditOwnershipBySuiAccountId: ownedAccount, findMemberOrganizationId: async () => 'org-1' },
+        {},
+        {
+          findTransaction: async () => ({
+            events: [{ type: '0xa::voucher::VoucherClaimed', parsedJson: { reference: [...Buffer.from(reference)] } }],
+          }),
+        },
+        {},
+        { record },
+      );
+      expect(await indexer.applyEvent(redeemedEvent(b64(reference)), tx)).toBe('confirmed');
+      expect(record).toHaveBeenCalledWith(tx, expect.objectContaining({ kind: 'CLAIM', reference }));
+    });
+
+    it("records nothing for an account that isn't a member of any organization", async () => {
+      const record = vi.fn();
+      const indexer = processor(
+        {},
+        { findCreditOwnershipBySuiAccountId: ownedAccount, findMemberOrganizationId: async () => null },
+        {},
+        {},
+        {},
+        { record },
+      );
+      expect(await indexer.applyEvent(redeemedEvent(undefined), tx)).toBe('skipped');
+      expect(record).not.toHaveBeenCalled();
     });
 
     it.each([
       ['no such transaction', undefined],
       ['a non-REDEEM transaction', pendingRedeemRow({ transactionType: 'EARN' })],
       ['another member’s transaction', pendingRedeemRow({ organizationEndUserId: 'user-2' })],
+      ['a different benefit', pendingRedeemRow({ receiptReference: `pos-redeem-${LOYALTY_ID}:other-hash` })],
+    ])("records %s as spending OctaP didn't prepare (T-L2)", async (_label, row) => {
+      const record = vi.fn(async () => ({ id: 'unrecognised-3' }));
+      const indexer = processor(
+        {},
+        {
+          findCreditOwnershipBySuiAccountId: ownedAccount,
+          findMemberOrganizationId: async () => 'org-1',
+          getLoyaltyTransactionById: async () => row,
+          confirmPosRedemptionOnChain: () => expect.fail('must not confirm'),
+        },
+        {},
+        { findTransaction: async () => ({ events: [] }) },
+        {},
+        { record },
+      );
+      expect(await indexer.applyEvent(redeemedEvent(b64(POS_REFERENCE)), tx)).toBe('confirmed');
+      expect(record).toHaveBeenCalledWith(tx, expect.objectContaining({ kind: 'SPEND' }));
+    });
+
+    it.each([
       ['a FAILED transaction', pendingRedeemRow({ status: 'FAILED' })],
       ['an amount mismatch', pendingRedeemRow({ pointsAmount: 49 })],
-      ['a different benefit', pendingRedeemRow({ receiptReference: `pos-redeem-${LOYALTY_ID}:other-hash` })],
     ])('skips %s', async (_label, row) => {
       const indexer = processor(
         {},
@@ -1125,7 +1201,11 @@ describe('CheckpointIndexerProcessor voucher events', () => {
   const creditsRepo = {
     findCreditOwnershipBySuiAccountId: async () => ({ organizationEndUserId: 'member-1' }),
   };
-  const found = async () => ({ id: voucherId, organizationEndUserId: 'member-1' });
+  const found = async () => ({
+    id: voucherId,
+    organizationEndUserId: 'member-1',
+    voucher: { organizationId: 'org-1' },
+  });
 
   it('a use follows the chain and settles the command behind it', async () => {
     const confirmVoucherUse = vi.fn(async () => ({ key: { tenantId: 'org-1', idempotencyKey: 'use-1' } }));
@@ -1162,6 +1242,29 @@ describe('CheckpointIndexerProcessor voucher events', () => {
     ).applyEvent(event('VoucherUsed'), tx);
     expect(outcome).toBe('confirmed');
     expect(markSubmittedFromChain).not.toHaveBeenCalled();
+  });
+
+  it("records a use OctaP didn't prepare when no use command names the copy (T-L2)", async () => {
+    const record = vi.fn(async () => ({ id: 'unrecognised-4' }));
+    const outcome = await processor(
+      {},
+      creditsRepo,
+      {},
+      { findTransaction: async () => ({ events: [], sender: '0xc', gasOwner: '0xgas' }) },
+      { findOwnershipWithVoucher: found, confirmVoucherUse: async () => ({ key: null }) },
+      { isPreparedUse: async () => false, record },
+    ).applyEvent(event('VoucherUsed'), tx);
+    expect(outcome).toBe('confirmed');
+    expect(record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        kind: 'USE',
+        voucherOwnershipId: voucherId,
+        organizationId: 'org-1',
+        sender: '0xc',
+        gasOwner: '0xgas',
+      }),
+    );
   });
 
   it('a grant confirms the reserved voucher', async () => {

@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Links to the Business console (`serve-http`, `OCTAP_CONSOLE_URL`): every successful answer carries a
+  `consoleLinks` field (declared on its output schema): the members, vouchers, batches and campaigns it names
+  and the page the read comes from; the session instructions ask the model to pass them on. Not for the
+  dashboard assistant, which runs inside the console. Unset, there are no links and no card; contacts are
+  hidden either way.
+- Contacts hidden from every host over `serve-http` (until now, only from the dashboard assistant): every
+  read tool shows `email` and `phoneNumber` as `[hidden]`, keeping its output schema. `find_member` still finds
+  by email or phone; the user sees the contact in the console.
+- The OctaP card, an MCP App (`ui://octap/card`) for hosts that draw them (Claude, Claude Desktop): buttons
+  that open the console pages an answer links to, a card per member, and Confirm/Cancel for a prepared change. Offered with the
+  console links only.
+- Voucher offers on `create_voucher`, `update_voucher` and `import_vouchers`: `kind` (also `BUY_X_GET_Y`,
+  `FREE_SHIPPING`, `FIXED_PRICE`, `CUSTOM`), `minOrderVnd`, `maxDiscountVnd`, `appliesTo`, `item`,
+  `buyQuantity`, `getQuantity`, `priceVnd` and `benefit`, sent as the same `octap.benefit.v1` terms the
+  console's voucher form writes. `discountType` is now optional for the four kinds without one. A plain
+  discount is sent as before.
+- `activate_voucher` tells a Business Developer to use `submit_voucher` when the organization requires
+  approval, before preparing a change Core would refuse on confirm.
+- `confirm_change` answers with `nextStep` (read a voucher or batch again before calling it live) and
+  `batch` (the batch an import or a batch action made or changed).
+
 ## 0.5.0
 
 Needs `@octap/sdk` 0.8.0 or later, and a Core with the console sandbox routes for the sandbox tools.

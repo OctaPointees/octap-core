@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { EvidenceBundle, EvidenceLedgerFact, EvidenceRecomputation } from '@octap/contracts';
+import type {
+  EvidenceBundle,
+  EvidenceBundleV2,
+  EvidenceLedgerFact,
+  EvidenceRecomputation,
+  EvidenceVoucherFact,
+} from '@octap/contracts';
 import {
   BUNDLE_FORMAT,
+  BUNDLE_FORMAT_V2,
+  MANIFEST_FORMAT,
+  MANIFEST_FORMAT_V2,
   buildManifest,
   canonicalJson,
   encodeSealForTesting,
@@ -172,6 +181,143 @@ describe('verifyRecomputation', () => {
   it('cannot check a period that is not sealed yet', async () => {
     const { recomputation: r, seal } = recomputation();
     await expect(verifyRecomputation({ ...r, seal: null }, readerOf(seal))).rejects.toThrow(/not sealed yet/);
+  });
+});
+
+describe('format v2: voucher facts', () => {
+  const grant: EvidenceVoucherFact = {
+    kind: 'GRANT',
+    voucherCopyId: '33333333-3333-4333-8333-333333333333',
+    voucherId: '44444444-4444-4444-8444-444444444444',
+    memberId: earn.memberId,
+    transactionId: null,
+    digest: 'Dg2',
+    confirmedAt: '2026-11-25T09:00:00.000Z',
+  };
+
+  function v2(): { bundle: EvidenceBundleV2; seal: OnChainSeal } {
+    const manifest = buildManifest({
+      organizationId: ORG,
+      periodStart: START,
+      periodEnd: END,
+      ledger: [earn],
+      audit: [],
+      vouchers: [grant],
+      previousManifestHash: null,
+    });
+    const hash = manifestHash(manifest);
+    return {
+      seal: {
+        sealObjectId: SEAL_ID,
+        organizationId: ORG,
+        periodStartMs: Date.parse(START),
+        periodEndMs: Date.parse(END),
+        manifestHash: hash,
+        previousManifestHash: null,
+        sealedAtMs: Date.parse(END) + 600_000,
+        transactionDigest: 'SealTx',
+      },
+      bundle: {
+        format: BUNDLE_FORMAT_V2,
+        manifest,
+        manifestHash: hash,
+        seal: {
+          network: 'testnet',
+          packageId: '0x1',
+          sealObjectId: SEAL_ID,
+          transactionDigest: 'SealTx',
+          sealedAt: '',
+        },
+        ledger: [earn],
+        audit: [],
+        vouchers: [grant],
+      },
+    };
+  }
+
+  it('builds v2 when given voucher facts, even none, and v1 without', () => {
+    const base = {
+      organizationId: ORG,
+      periodStart: START,
+      periodEnd: END,
+      ledger: [],
+      audit: [],
+      previousManifestHash: null,
+    };
+    expect(buildManifest(base).format).toBe(MANIFEST_FORMAT);
+    expect(buildManifest({ ...base, vouchers: [] })).toMatchObject({
+      format: MANIFEST_FORMAT_V2,
+      vouchers: { count: 0, sha256: sha256Hex('') },
+    });
+    // The same facts hash differently as v1 and v2: a period can't pass for the other format.
+    expect(manifestHash(buildManifest(base))).not.toBe(manifestHash(buildManifest({ ...base, vouchers: [] })));
+  });
+
+  it('matches an untouched v2 bundle, and still matches a v1 one', async () => {
+    const { bundle, seal } = v2();
+    await expect(verifyBundle(bundle, readerOf(seal))).resolves.toMatchObject({ result: 'MATCH' });
+    const old = bundleAndSeal();
+    await expect(verifyBundle(old.bundle, readerOf(old.seal))).resolves.toMatchObject({ result: 'MATCH' });
+  });
+
+  it('names the vouchers when a voucher fact was edited or left out after sealing', async () => {
+    const { bundle, seal } = v2();
+    const edited = { ...bundle, vouchers: [{ ...grant, memberId: 'someone-else' }] };
+    await expect(verifyBundle(edited, readerOf(seal))).resolves.toMatchObject({
+      result: 'MISMATCH',
+      mismatched: ['vouchers'],
+      reasons: ['The voucher facts in this file are not the ones sealed'],
+    });
+    await expect(verifyBundle({ ...bundle, vouchers: [] }, readerOf(seal))).resolves.toMatchObject({
+      mismatched: ['vouchers'],
+    });
+  });
+
+  it('refuses a v2 bundle passed off as v1 without its voucher facts', async () => {
+    const { bundle, seal } = v2();
+    const manifestV1: Record<string, unknown> = { ...bundle.manifest, format: MANIFEST_FORMAT };
+    delete manifestV1.vouchers;
+    const relabelled = {
+      format: BUNDLE_FORMAT,
+      manifest: manifestV1,
+      manifestHash: bundle.manifestHash,
+      seal: bundle.seal,
+      ledger: bundle.ledger,
+      audit: bundle.audit,
+    } as unknown as EvidenceBundle;
+    await expect(verifyBundle(relabelled, readerOf(seal))).resolves.toMatchObject({
+      result: 'MISMATCH',
+      mismatched: ['manifest'],
+    });
+  });
+
+  it('refuses a bundle whose format and manifest format disagree, or a v2 one without voucher facts', async () => {
+    const { bundle, seal } = v2();
+    await expect(verifyBundle({ ...bundle, format: BUNDLE_FORMAT } as never, readerOf(seal))).rejects.toThrow(
+      /Not an Octap evidence bundle/,
+    );
+    const noVouchers: Partial<EvidenceBundleV2> = { ...bundle };
+    delete noVouchers.vouchers;
+    await expect(verifyBundle(noVouchers as never, readerOf(seal))).rejects.toThrow(/Not an Octap evidence bundle/);
+  });
+
+  it("names the vouchers when the database's voucher facts changed since sealing", async () => {
+    const { bundle, seal } = v2();
+    const r: EvidenceRecomputation = {
+      periodId: 'p',
+      sealedManifest: bundle.manifest,
+      recomputedManifest: { ...bundle.manifest, vouchers: { count: 2, sha256: 'f'.repeat(64) } },
+      seal: bundle.seal,
+      computedAt: '',
+    };
+    await expect(verifyRecomputation(r, readerOf(seal))).resolves.toMatchObject({
+      result: 'MISMATCH',
+      mismatched: ['vouchers'],
+      reasons: ['The voucher data has changed since it was sealed'],
+    });
+    await expect(
+      verifyRecomputation({ ...r, recomputedManifest: bundle.manifest }, readerOf(seal)),
+    ).resolves.toMatchObject({ result: 'MATCH' });
   });
 });
 

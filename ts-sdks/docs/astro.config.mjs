@@ -138,6 +138,16 @@ export default defineConfig({
           translations: { vi: 'Hướng dẫn vận hành & nghiệp vụ' },
           items: [
             {
+              label: 'Use OctaP with Claude',
+              translations: { vi: 'Dùng OctaP với Claude' },
+              slug: 'business/use-octap-with-claude',
+            },
+            {
+              label: 'Use the console Assistant',
+              translations: { vi: 'Dùng Assistant trong console' },
+              slug: 'business/use-the-console-assistant',
+            },
+            {
               label: 'Roles and business concepts',
               translations: { vi: 'Vai trò và khái niệm nghiệp vụ' },
               slug: 'business/roles-and-concepts',

@@ -6,6 +6,7 @@ import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import { verifyTransactionSignature } from '@mysten/sui/verify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PENDING_KEY_MS, MAX_KEY_LIFE_MS, signerFrame, type SignerFrameEnv } from '#api/rest/signer-frame.script.js';
+import { renderSignerFramePage } from '#api/rest/signer-frame.page.js';
 
 /**
  * The script of the Core-hosted signing frame (trust.md §9.3). It runs in the frame on OctaP's
@@ -157,6 +158,7 @@ describe('the signing frame', () => {
       path: '/v1/identity/signer/approve',
       organizationId: ORG,
       transactionBytes: expect.any(String),
+      origin: SHOP,
       credentials: 'omit',
     });
   });
@@ -384,5 +386,17 @@ describe("the signing frame's storage and failures", () => {
       ok: false,
       error: 'no-key',
     });
+  });
+});
+
+describe("the signing frame's page", () => {
+  it('escapes < in its config, so nothing in it can close the script (T6)', () => {
+    const html = renderSignerFramePage('nonce-1', {
+      organizationId: '11111111-1111-4111-8111-111111111111',
+      allowedOrigins: ['https://shop.example/</script><script>alert(1)</script>'],
+      approvePath: '/v1/identity/signer/approve',
+    });
+    expect(html.match(/<\/script>/g)).toHaveLength(1);
+    expect(html).toContain('\\u003c/script>');
   });
 });

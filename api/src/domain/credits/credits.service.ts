@@ -74,6 +74,7 @@ export class CreditsService {
     organizationId: string,
     organizationEndUserId: string,
     query: { limit?: unknown; cursor?: unknown; from?: unknown; to?: unknown } = {},
+    options: { hideZeroEarns?: boolean } = {},
   ): Promise<LoyaltyTransactionPage> {
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
@@ -88,6 +89,7 @@ export class CreditsService {
       limit,
       cursor,
       range,
+      options,
     );
     if (!page) throw new BadRequestException('Invalid cursor');
     return { items: page.rows.map(toPageItem), nextCursor: page.nextCursor };
@@ -96,14 +98,15 @@ export class CreditsService {
   /**
    * The organization's whole points history, newest first (OCT-334), for API keys and the console.
    * Same paging rules as a member's history; `type`, `status`, `memberId`, `campaignId` (the earns a
-   * campaign boosted) and the `from`/`to` window narrow it.
+   * campaign boosted), `credentialId` (what one API key wrote) and the `from`/`to` window narrow it.
    */
   async listOrganizationTransactions(
     organizationId: string,
     query: Record<string, unknown> = {},
   ): Promise<LoyaltyTransactionPage> {
     const unknown = Object.keys(query).filter(
-      (key) => !['limit', 'cursor', 'type', 'status', 'memberId', 'campaignId', 'from', 'to'].includes(key),
+      (key) =>
+        !['limit', 'cursor', 'type', 'status', 'memberId', 'campaignId', 'credentialId', 'from', 'to'].includes(key),
     );
     if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
@@ -122,6 +125,11 @@ export class CreditsService {
       (typeof query.campaignId !== 'string' || !UUID_PATTERN.test(query.campaignId))
     )
       throw new BadRequestException('campaignId must be a UUID');
+    if (
+      query.credentialId !== undefined &&
+      (typeof query.credentialId !== 'string' || !UUID_PATTERN.test(query.credentialId))
+    )
+      throw new BadRequestException('credentialId must be a UUID');
     const range = parseTransactionRange(query);
     const page = await this.creditsRepo.listTransactionPageByOrganization(
       organizationId,
@@ -130,6 +138,7 @@ export class CreditsService {
         status: query.status as LoyaltyTxStatus | undefined,
         memberId: query.memberId as string | undefined,
         campaignId: query.campaignId as string | undefined,
+        credentialId: query.credentialId as string | undefined,
         ...range,
       },
       limit,

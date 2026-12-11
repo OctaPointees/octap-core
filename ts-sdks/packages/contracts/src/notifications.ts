@@ -71,6 +71,11 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   },
   'credits.redemption.confirmed': null,
   'credits.reversed': null,
+  // OctaP gives it back on its own; the Owner and System Admins should know it happened.
+  'activity.unrecognised': {
+    console: { audience: 'OWNER', severity: always('WARNING') },
+    platform: { severity: always('WARNING') },
+  },
   'voucher.granted': null,
   'voucher.redeemed': null,
   'voucher.created': null,
@@ -169,6 +174,8 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   },
   // A System Admin's announcement (OCT-396): for every member, as urgent as the admin marked it.
   'platform.announcement': { console: { audience: 'MEMBER', severity: (data) => data.severity } },
+  // A business's website keeps asking OctaP's signing frame for something OctaP didn't prepare (T-L2).
+  'signer.refused_repeatedly': { platform: { severity: always('WARNING') } },
   // The first transaction of a license month refused (OCT-346): the business is turning customers away.
   'license.limit_refused': {
     console: { audience: 'OWNER', severity: always('ACTION') },

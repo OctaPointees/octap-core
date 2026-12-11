@@ -107,7 +107,11 @@ export class MemberPortalController {
     return this.portal.vouchers(req.memberPortal!.endUserId);
   }
 
-  /** Stops this shop seeing the customer's phone number. The portal's only write. */
+  /**
+   * Stops this shop seeing the customer's phone number. The portal's only write. It answers 200 with
+   * the new state, not 204 (T7, a deliberate departure from the test answer): the member app reads a
+   * JSON body from every call. Stopping again when sharing is already off answers the same.
+   */
   @Delete('programs/:membershipId/phone-sharing')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')

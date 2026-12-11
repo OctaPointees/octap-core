@@ -1,0 +1,3 @@
+CREATE INDEX "organization_events_org_transaction_idx" ON "organization_events" USING btree ("organization_id",("payload" ->> 'transactionId'));--> statement-breakpoint
+CREATE INDEX "organization_events_org_reversal_idx" ON "organization_events" USING btree ("organization_id",("payload" ->> 'reversalTransactionId'));--> statement-breakpoint
+CREATE INDEX "organization_events_org_voucher_copy_idx" ON "organization_events" USING btree ("organization_id",("payload" ->> 'voucherOwnershipId'));

@@ -53,8 +53,10 @@ organizations, and the manual review queue (see "What Core must do").
 ## API
 
 Every route but `/health` needs `Authorization: Bearer <EKYC_SERVICE_KEY>` (401 otherwise). Errors
-are `{ "error": code, "message": text }`. Images: JPEG, PNG or WebP, up to 8 MB, at least 160 px a
-side; larger ones are scaled down to 1600 px.
+are `{ "error": code, "message": text }`. Images: JPEG, PNG or WebP, up to 8 MB and 40 megapixels
+(read from the file's header before decoding), at least 160 px a side; larger ones are scaled down to
+1600 px. A request body larger than 8 images plus 1 MB (65 MB at the defaults) is refused with 413
+`request_too_large` before it is read.
 
 | Route | Body | Answer |
 | --- | --- | --- |

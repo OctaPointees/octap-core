@@ -6,8 +6,10 @@ import cv2
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from test_limits import png_header
 
-from app.main import app
+from app.body_limit import BodyLimit
+from app.main import MAX_BODY_BYTES, app
 
 KEY = {"Authorization": "Bearer test-key"}
 NATIONAL_ID = "001099012345"
@@ -67,6 +69,17 @@ def test_unreadable_and_tiny_images(client):
     tiny = png(np.zeros((50, 50, 3), dtype=np.uint8))
     response = client.post("/v1/selfie/check", headers=KEY, files={"image": ("s.png", tiny, "image/png")})
     assert response.json()["error"] == "image_too_small"
+
+
+def test_an_image_bomb_is_refused(client):
+    bomb = png_header(30_000, 30_000)
+    response = client.post("/v1/selfie/check", headers=KEY, files={"image": ("s.png", bomb, "image/png")})
+    assert response.status_code == 413 and response.json()["error"] == "image_too_large"
+
+
+def test_the_request_body_is_capped():
+    limits = [m.kwargs["max_bytes"] for m in app.user_middleware if m.cls is BodyLimit]
+    assert limits == [MAX_BODY_BYTES]
 
 
 def test_id_card_read_from_the_qr_code(client):

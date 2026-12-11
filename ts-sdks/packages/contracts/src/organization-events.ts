@@ -11,7 +11,23 @@ export type InternalEventType =
   | 'organization.change_request.decided'
   | 'license.limit_refused'
   | 'platform.announcement'
-  | 'webhook.endpoint.auto_disabled';
+  | 'webhook.endpoint.auto_disabled'
+  | 'signer.refused_repeatedly';
+
+/**
+ * `signer.refused_repeatedly` (T-L2): one of this business's websites asked OctaP's signing frame
+ * to sign something other than the transaction Core had waiting for the customer, for `customers`
+ * different customers today. Sent when the fifth customer is refused, once a day per business, for
+ * System Admins only; nothing was signed. A refusal counts only when it came from the business's
+ * own website while Core had a transaction waiting for that customer there, and each customer
+ * counts once a day however often they retry.
+ */
+export interface SignerRefusedRepeatedlyEventData {
+  /** The day, `YYYY-MM-DD` in UTC. */
+  day: string;
+  /** Different customers refused that day, so far. */
+  customers: number;
+}
 
 /**
  * `webhook.endpoint.auto_disabled`: OctaP turned a webhook endpoint off because its deliveries kept
@@ -58,6 +74,7 @@ interface InternalEventDataOf {
   'license.limit_refused': LicenseLimitRefusedEventData;
   'platform.announcement': PlatformAnnouncementEventData;
   'webhook.endpoint.auto_disabled': WebhookEndpointAutoDisabledEventData;
+  'signer.refused_repeatedly': SignerRefusedRepeatedlyEventData;
 }
 
 /** Every type recorded in an organization's event log: webhook events and internal ones. */

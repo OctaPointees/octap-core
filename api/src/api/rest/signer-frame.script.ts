@@ -158,7 +158,7 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     return {};
   }
 
-  async function sign(publicKey: unknown, transactionBytes: unknown) {
+  async function sign(publicKey: unknown, transactionBytes: unknown, origin: string) {
     if (typeof transactionBytes !== 'string') return { error: 'invalid' };
     const entry = await liveKey(publicKey);
     if (!entry) return { error: 'no-key' };
@@ -168,7 +168,8 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         method: 'POST',
         credentials: 'omit',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ organizationId: config.organizationId, transactionBytes }),
+        // The website that asked: Core counts a refusal against a store only with it (T5).
+        body: JSON.stringify({ organizationId: config.organizationId, transactionBytes, origin }),
       });
     } catch {
       return { error: 'unavailable', message: 'OctaP could not be reached. Try again.' };
@@ -210,14 +211,18 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     return {};
   }
 
-  async function handle(type: unknown, data: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async function handle(
+    type: unknown,
+    data: Record<string, unknown>,
+    origin: string,
+  ): Promise<Record<string, unknown>> {
     switch (type) {
       case 'createKey':
         return createKey();
       case 'activate':
         return activate(data.publicKey, data.expiresAt);
       case 'sign':
-        return sign(data.publicKey, data.transactionBytes);
+        return sign(data.publicKey, data.transactionBytes, origin);
       case 'forget':
         return forget(data.publicKey);
       default:
@@ -238,7 +243,7 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         : { octapSigner: 1, id: data.id, ok: true, ...rest };
       (event.source as FrameWindow['parent']).postMessage(message, event.origin);
     };
-    handle(data.type, data).then(reply, () => reply({ error: 'failed' }));
+    handle(data.type, data, event.origin).then(reply, () => reply({ error: 'failed' }));
   });
 
   for (const origin of config.allowedOrigins) {

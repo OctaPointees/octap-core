@@ -7,6 +7,7 @@ import { OperationsRepository } from '#infra/db/repositories/operations.reposito
 import { IndexerRepository, CREDIT_ACCOUNT_STREAM } from '#infra/db/repositories/indexer.repository.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
+import { UnrecognisedActivityRepository } from '#infra/db/repositories/unrecognised-activity.repository.js';
 import type { SuiClientService } from '#infra/clients/sui/sui.client.js';
 import type { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
 import { createTestApp } from '../support/app.js';
@@ -196,6 +197,7 @@ describe('earn -> chain confirmation -> balance -> reverse', () => {
         }),
       }),
       ctx.app.get(RewardsRepository),
+      ctx.app.get(UnrecognisedActivityRepository),
     );
 
     expect(await indexer.processNextPage()).toBe(false);
