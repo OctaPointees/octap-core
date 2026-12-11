@@ -302,9 +302,6 @@ function sealAtOf(row: { digest: string | null; confirmedAt: Date | null }): Sea
   return row.digest && row.confirmedAt ? { at: row.confirmedAt, from: 'v1' } : null;
 }
 
-/** Writes that only reach the chain as a voucher command or a points transaction: sealed once confirmed. */
-const SEALED_ONCE_CONFIRMED: TraceStep[] = ['earn', 'redeem', 'reversal', 'claim', 'grant', 'use', 'refund'];
-
 /** A command's seal time: its first confirmation, once the chain executed it. */
 function commandSealAt(command: CommandProgress): SealAt | null {
   return command.status === 'SUBMITTED' && command.suiTxDigest && command.confirmedAt
@@ -317,10 +314,12 @@ function sealed(
   { step, record, sealAt }: Step,
   periods: TracePeriodRow[],
 ): { sealedIn: TraceSealedIn | null; sealedAbsent: TraceSealedAbsent | null } {
-  // Not on the chain yet (or never queued, or failed) where it would be sealed once confirmed.
-  if (record ? record.status !== 'CONFIRMED' : SEALED_ONCE_CONFIRMED.includes(step))
-    return { sealedIn: null, sealedAbsent: 'NOT_CONFIRMED' };
-  if (!record || !sealAt) return { sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' };
+  if (record && record.status !== 'CONFIRMED') return { sealedIn: null, sealedAbsent: 'NOT_CONFIRMED' };
+  // No record: a voucher command not queued yet is sealed once confirmed. A points transaction with
+  // none never goes to the chain (a 0-point earn, an expiry, a reversal of what never landed).
+  if (!record)
+    return { sealedIn: null, sealedAbsent: step === 'grant' || step === 'use' ? 'NOT_CONFIRMED' : 'NOT_IN_LEDGER' };
+  if (!sealAt) return { sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' };
   const at = sealAt.at.getTime();
   const period = periods.find((p) => p.periodStart.getTime() <= at && at < p.periodEnd.getTime());
   if (!period) return { sealedIn: null, sealedAbsent: 'NOT_SEALED_YET' };

@@ -376,6 +376,13 @@ describe('TraceService', () => {
     expect(pending.lookup).not.toHaveBeenCalled();
     const expiry = await sealedIn({ ...earn, transactionType: 'EXPIRY', digest: null, confirmedAt: null }, [day]);
     expect(expiry).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
+    // Confirmed but never on the chain: a 0-point earn, and a reversal of what never landed (no mirror).
+    const noPoints = await sealedIn({ ...earn, pointsAmount: 0, digest: null, confirmedAt: null }, [day]);
+    expect(noPoints).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
+    expect(noPoints.lookup).not.toHaveBeenCalled();
+    expect(
+      await sealedIn({ ...earn, transactionType: 'REVERSAL', digest: null, confirmedAt: null, mirror: null }, [day]),
+    ).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
 
     // A reversal mirrored on the chain: sealed by the chain transaction linked once its mirror lands.
     const mirror = { status: 'SUBMITTED', suiTxDigest: 'M1', updatedAt: AT, confirmedAt: AT };
@@ -542,8 +549,8 @@ describe('TraceService', () => {
         requestAbsent: 'PORTAL',
         expiredRequest: null,
         sealedIn: null,
-        // Not on the chain yet: sealed once it is confirmed.
-        sealedAbsent: 'NOT_CONFIRMED',
+        // A points transaction with no chain record never reaches the chain.
+        sealedAbsent: 'NOT_IN_LEDGER',
       },
     ]);
 
@@ -556,5 +563,7 @@ describe('TraceService', () => {
     expect(noLedger.trace.ledger.map((write) => [write.step, write.record, write.requestAbsent])).toEqual([
       ['grant', null, 'NOT_LOGGED'],
     ]);
+    // A grant not queued yet is sealed once it is confirmed.
+    expect(noLedger.trace.ledger[0].sealedAbsent).toBe('NOT_CONFIRMED');
   });
 });
