@@ -37,7 +37,10 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
   const identity = { authenticate: vi.fn(async () => googleIdentity) };
   const sessions = { authenticate: vi.fn(async () => googleIdentity) };
   const token = options.token ?? mcpToken;
-  const mcp = { authenticate: vi.fn(async () => ({ identity: mcpIdentity, token })) };
+  const mcp = {
+    authenticate: vi.fn(async () => ({ identity: mcpIdentity, token })),
+    clientNameOf: vi.fn(() => 'Claude'),
+  };
   const confirmations = { consume: vi.fn(async () => ({ kind: 'apply', id: 'confirmation' })) };
   const metadata: Record<string, unknown> = {
     [PLATFORM_ADMIN_ONLY_KEY]: platformAdminOnly,

@@ -2,7 +2,8 @@ import { renameSlug, takenSlugs } from './organization-slugs.repository.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, count, eq, gt, inArray, lte, desc, ne, sql } from 'drizzle-orm';
-import { recordAudit, recordChangeRequestAudit } from './audit.repository.js';
+import { recordAudit, recordChangeRequestAudit, type AuditRecord } from './audit.repository.js';
+import { withTenant } from '../rls.js';
 import {
   SLUG_CHANGES_PER_WINDOW,
   SLUG_CHANGE_WINDOW_DAYS,
@@ -528,6 +529,17 @@ export class ConsoleOrganizationsRepository {
       return next;
     });
   }
+  /**
+   * Records audit rows about the organization's MCP connections (OCT-437): a sign-in or a sign-out.
+   * The tokens live in Redis, so these rows are their only lasting trace, and the day's seal holds them.
+   */
+  async recordMcpAudit(organizationId: string, records: AuditRecord[]): Promise<void> {
+    if (!records.length) return;
+    await withTenant(this.db, organizationId, async (tx) => {
+      for (const record of records) await recordAudit(tx, record);
+    });
+  }
+
   /**
    * The MCP settings of any organization, for MCP sign-in and every MCP token use: no membership
    * check, the caller already has one. `null` for an unknown organization.

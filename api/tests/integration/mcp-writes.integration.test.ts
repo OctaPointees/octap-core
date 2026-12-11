@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
+import { EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
 import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedCredential, seedMember, seedOrganization, seedProgram } from './support/db.js';
 
@@ -251,7 +252,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
         .select()
         .from(schema.mcpToolCalls)
         .where(eq(schema.mcpToolCalls.callId, call['X-OctaP-MCP-Call']));
-      return { response, row, confirmationId };
+      return { response, row, confirmationId, callId: call['X-OctaP-MCP-Call'] };
     };
 
     // A create: the id comes from the answer.
@@ -267,6 +268,34 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
       confirmationId: created.confirmationId,
       idempotencyKey: null,
     });
+    // The audit log says an AI app made it (OCT-437): one row for the call, before the change's own,
+    // in the same request and as the same user. It is in the day's sealed record like any audit row.
+    const audit = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.organizationId, ownerOf))
+      .orderBy(schema.auditLog.sequence);
+    const made = audit.filter((entry) => entry.action === 'mcp.tool_call_made');
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({
+      actorType: 'USER',
+      actorId: userId,
+      targetType: 'mcp_tool_call',
+      targetId: created.callId,
+      changes: { tool: 'confirm_change', client: 'Inspector' },
+    });
+    const change = audit.find((entry) => entry.action === 'voucher.created')!;
+    expect(change.requestId).toBe(made[0].requestId);
+    expect(made[0].sequence).toBeLessThan(change.sequence);
+    const facts = await ctx.app
+      .get(EvidenceRepository, { strict: false })
+      .auditFacts(ctx.db, ownerOf, new Date(Date.now() - 3_600_000), new Date(Date.now() + 60_000));
+    expect(facts.map((fact) => fact.action)).toEqual(expect.arrayContaining(['mcp.tool_call_made', 'voucher.created']));
+    // A request outside a tool call (preparing the change) leaves no such row.
+    expect(audit.filter((entry) => entry.action === 'mcp.tool_call_made' && entry.targetId !== created.callId)).toEqual(
+      [],
+    );
+
     // A change to one voucher: the id comes from the route. A failed change still names its target.
     const missing = randomUUID();
     const failed = await confirmChange('patch', `${vouchers(ownerOf)}/${missing}`, { title: 'Tea' });

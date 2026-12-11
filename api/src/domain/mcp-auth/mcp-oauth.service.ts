@@ -4,6 +4,7 @@ import {
   HttpException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -28,6 +29,7 @@ import {
   type McpAccessRow,
 } from '#infra/db/repositories/console-organizations.repository.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import { currentActor, hasRequestActor, type AuditActor } from '#observability/request-context.js';
 import {
   ConsoleUsersRepository,
   GoogleAccountLinkRequiredError,
@@ -127,6 +129,14 @@ interface AuthorizationCodeRecord extends Grant {
   codeChallenge: string;
 }
 
+/**
+ * Why a connection ended, in its `mcp.signed_out` audit row (OCT-437): the user signed it
+ * out (`SELF`), an Owner did (`OWNER`), MCP was turned off (`MCP_OFF`), the person was blocked
+ * (`BLOCKED`), the AI app revoked it (`HOST`), or the person lost the membership or persona
+ * (`ACCESS_LOST`). A token that simply expires leaves no row.
+ */
+export type McpSignOutReason = 'SELF' | 'OWNER' | 'MCP_OFF' | 'BLOCKED' | 'HOST' | 'ACCESS_LOST';
+
 interface AccessTokenRecord extends Grant {
   expiresAt: number;
   /** Milliseconds since the epoch. Absent on tokens issued before OCT-305. */
@@ -153,6 +163,8 @@ const asString = (value: unknown) => (typeof value === 'string' && value.length 
  */
 @Injectable()
 export class McpOAuthService {
+  private readonly logger = new Logger(McpOAuthService.name);
+
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly google: GoogleIdentityClient,
@@ -369,6 +381,17 @@ export class McpOAuthService {
       issuedAtMs,
     };
     const tokenHash = hash(token);
+    // The sign-in's lasting trace, before the token exists: no audit row, no token.
+    await this.organizations.recordMcpAudit(record.organizationId, [
+      {
+        organizationId: record.organizationId,
+        action: 'mcp.signed_in',
+        targetType: 'mcp_connection',
+        targetId: this.connectionId(tokenHash),
+        changes: { client: this.clientName(record.clientId), canWrite: scopes.includes(MCP_WRITE_SCOPE) },
+        actor: { type: 'USER', id: record.userId },
+      },
+    ]);
     const userKey = this.userKey(record.userId);
     const organizationKey = this.organizationKey(record.organizationId);
     // The user's index of live connections (OCT-305) and the organization's (OCT-437): the token's
@@ -417,7 +440,14 @@ export class McpOAuthService {
   /** RFC 7009: always succeeds, whether or not the token existed. */
   async revoke(body: unknown) {
     const token = asString((body as Record<string, unknown> | undefined)?.token);
-    if (token?.startsWith(MCP_TOKEN_PREFIX)) await this.dropToken(hash(token));
+    if (token?.startsWith(MCP_TOKEN_PREFIX)) {
+      // RFC 7009 answers success whatever happens: a failed audit row is logged, not returned.
+      await this.dropToken(hash(token), undefined, 'HOST').catch((error: unknown) =>
+        this.logger.error(
+          `Could not record an MCP sign-out: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+    }
     return {};
   }
 
@@ -440,7 +470,11 @@ export class McpOAuthService {
         (candidate) => candidate.organizationId === record.organizationId && candidate.persona === record.persona,
       );
       if (!organization || !usable(settings.get(record.organizationId))) {
-        await this.dropToken(tokenHash, userId);
+        await this.dropToken(
+          tokenHash,
+          userId,
+          organization ? endReason(settings.get(record.organizationId)) : 'ACCESS_LOST',
+        );
         continue;
       }
       if (organizationId !== undefined && record.organizationId !== organizationId) continue;
@@ -492,7 +526,11 @@ export class McpOAuthService {
     for (const { tokenHash, record } of live) {
       const person = people.get(record.userId);
       if (!person?.personas.includes(record.persona) || !usable(person.settings)) {
-        await this.dropToken(tokenHash);
+        await this.dropToken(
+          tokenHash,
+          undefined,
+          person?.personas.includes(record.persona) ? endReason(person.settings) : 'ACCESS_LOST',
+        );
         continue;
       }
       const signedInMs = record.issuedAtMs ?? (record.expiresAt - ACCESS_TOKEN_TTL_SECONDS) * 1000;
@@ -523,7 +561,7 @@ export class McpOAuthService {
       )
     ).find(({ tokenHash }) => safeEqual(this.connectionId(tokenHash), connectionId));
     if (!match) throw new NotFoundException('No such MCP connection. It may have ended already.');
-    await this.dropToken(match.tokenHash, match.record.userId);
+    await this.dropToken(match.tokenHash, match.record.userId, 'OWNER');
   }
 
   /**
@@ -533,7 +571,7 @@ export class McpOAuthService {
   async signOutOrganization(organizationId: string): Promise<number> {
     const key = this.organizationKey(organizationId);
     const live = await this.liveTokensOf(key, (record) => record.organizationId === organizationId);
-    for (const { tokenHash, record } of live) await this.dropToken(tokenHash, record.userId);
+    for (const { tokenHash, record } of live) await this.dropToken(tokenHash, record.userId, 'MCP_OFF');
     await this.redis.del(key);
     return live.length;
   }
@@ -542,7 +580,7 @@ export class McpOAuthService {
   async signOutPerson(organizationId: string, userId: string): Promise<number> {
     const live = await this.liveTokens(userId);
     const mine = live.filter(({ record }) => record.organizationId === organizationId);
-    for (const { tokenHash } of mine) await this.dropToken(tokenHash, userId);
+    for (const { tokenHash } of mine) await this.dropToken(tokenHash, userId, 'BLOCKED');
     return mine.length;
   }
 
@@ -586,13 +624,13 @@ export class McpOAuthService {
       safeEqual(this.connectionId(tokenHash), connectionId),
     );
     if (!match) throw new NotFoundException('No such MCP connection. It may have ended already.');
-    await this.dropToken(match.tokenHash, userId);
+    await this.dropToken(match.tokenHash, userId, 'SELF');
   }
 
   /** Signs out every connection of the user; the hosts must sign in again. */
   async signOutAllConnections(userId: string): Promise<McpConnectionsSignedOut> {
     const live = await this.liveTokens(userId);
-    for (const { tokenHash } of live) await this.dropToken(tokenHash, userId);
+    for (const { tokenHash } of live) await this.dropToken(tokenHash, userId, 'SELF');
     await this.redis.del(this.userKey(userId));
     return { signedOut: live.length };
   }
@@ -627,13 +665,31 @@ export class McpOAuthService {
     return live;
   }
 
-  /** Ends a token: deletes it and removes it from its user's and its organization's index. */
-  private async dropToken(tokenHash: string, userId?: string): Promise<void> {
+  /**
+   * Ends a token: deletes it and removes it from its user's and its organization's index. A token
+   * that was still there leaves a `mcp.signed_out` audit row saying why (OCT-437), except
+   * the dashboard assistant's, which last one turn and are Core's own. The actor is the request's
+   * caller (the user, or the Owner who signed them out), or the person when there is none (a revoke).
+   */
+  private async dropToken(tokenHash: string, userId: string | undefined, reason: McpSignOutReason): Promise<void> {
     const raw = await this.redis.getdel(this.key('token', tokenHash));
     const record = raw ? (JSON.parse(raw) as AccessTokenRecord) : undefined;
     const owner = userId ?? record?.userId;
     if (owner) await this.redis.zrem(this.userKey(owner), tokenHash);
-    if (record) await this.redis.zrem(this.organizationKey(record.organizationId), tokenHash);
+    if (!record) return;
+    await this.redis.zrem(this.organizationKey(record.organizationId), tokenHash);
+    if (record.clientId === ASSISTANT_CLIENT_ID) return;
+    const actor: AuditActor = hasRequestActor() ? currentActor() : { type: 'USER', id: record.userId };
+    await this.organizations.recordMcpAudit(record.organizationId, [
+      {
+        organizationId: record.organizationId,
+        action: 'mcp.signed_out',
+        targetType: 'mcp_connection',
+        targetId: this.connectionId(tokenHash),
+        changes: { client: this.clientName(record.clientId), userId: record.userId, reason },
+        actor,
+      },
+    ]);
   }
 
   /** An opaque id for a connection: never the token's hash, which is its Redis key. */
@@ -662,7 +718,7 @@ export class McpOAuthService {
         )
       : undefined;
     if (!user || !organization) {
-      await this.dropToken(hash(token), record.userId);
+      await this.dropToken(hash(token), record.userId, 'ACCESS_LOST');
       throw new UnauthorizedException('Your access to this organization changed. Sign in again.');
     }
     // Checked on every use, so a license that loses the feature stops the tokens already out
@@ -678,7 +734,7 @@ export class McpOAuthService {
     if (record.clientId !== ASSISTANT_CLIENT_ID) {
       settings = (await this.organizations.mcpAccess(record.organizationId, record.userId)) ?? undefined;
       if (!usable(settings)) {
-        await this.dropToken(hash(token), record.userId);
+        await this.dropToken(hash(token), record.userId, endReason(settings));
         throw new ForbiddenException(refusal(settings));
       }
     }
@@ -820,6 +876,11 @@ function writable(settings: McpAccessRow | null | undefined, fallback = false): 
 /** Why `usable` said no: MCP off for everyone, or this person blocked. */
 function refusal(settings: McpAccessRow | null | undefined): string {
   return settings?.enabled && settings.person === 'BLOCKED' ? MCP_BLOCKED_MESSAGE : MCP_DISABLED_MESSAGE;
+}
+
+/** Why a connection the settings refuse ends: MCP off for everyone, or this person blocked. */
+function endReason(settings: McpAccessRow | null | undefined): McpSignOutReason {
+  return settings?.enabled && settings.person === 'BLOCKED' ? 'BLOCKED' : 'MCP_OFF';
 }
 
 function safeEqual(a: string, b: string) {

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import type { McpPeopleList, McpTeamConnection, McpToolCallSummary } from '@octap/contracts';
 import { MCP_BLOCKED_MESSAGE, MCP_DISABLED_MESSAGE } from '#domain/mcp-auth/mcp-oauth.service.js';
 import { createTestApp } from './support/app.js';
@@ -196,6 +196,21 @@ describe('MCP controls for Owners (OCT-437)', () => {
     await as('owner').signOut('nope').expect(404);
     await check(theirs).expect(401);
     await check(mine).expect(200);
+
+    // Each sign-in and the sign-out are in the audit log (OCT-437): the tokens themselves live in Redis.
+    const audit = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.organizationId, orgA), like(schema.auditLog.action, 'mcp.signed_%')))
+      .orderBy(schema.auditLog.sequence);
+    expect(audit.map((row) => [row.action, row.actorId, row.changes])).toEqual([
+      ['mcp.signed_in', owner, { client: 'Claude Code', canWrite: false }],
+      ['mcp.signed_in', developer, { client: 'Cursor', canWrite: true }],
+      // Done by the Owner, about the developer's connection.
+      ['mcp.signed_out', owner, { client: 'Cursor', userId: developer, reason: 'OWNER' }],
+    ]);
+    expect(audit[2].targetId).toBe(items[0].id);
+    expect(audit[1].targetId).toBe(items[0].id);
   });
 
   it('blocks one person from MCP without touching anyone else or their dashboard, and is in the audit log', async () => {

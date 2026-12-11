@@ -1,4 +1,4 @@
-import { setRequestActor } from '#observability/request-context.js';
+import { setRequestActor, setRequestMcpCall } from '#observability/request-context.js';
 import {
   applyDecorators,
   CanActivate,
@@ -179,6 +179,7 @@ export class ConsoleAccessGuard implements CanActivate {
       request.mcpToken = token;
       request.mcpCall = call;
       setRequestActor({ type: 'USER', id: identity.user.id });
+      if (call) setRequestMcpCall({ callId: call.id, tool: call.tool, client: this.mcp.clientNameOf(token.clientId) });
       return true;
     }
     request.consoleIdentity = await this.identity.authenticate(credential);

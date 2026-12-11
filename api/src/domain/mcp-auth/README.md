@@ -99,6 +99,14 @@ Tokens issued before OCT-305 aren't listed; they expire within the hour.
   `organization.member_mcp_access_updated`), signs out their tokens when it blocks, and refuses the
   Owner's own. `GET .../mcp-settings` answers `yourAccess`. The dashboard and the dashboard assistant
   are untouched.
+- **In the audit log, so in the seal.** The tokens live in Redis, so each connection leaves audit rows:
+  `mcp.signed_in` (written before the token exists: no row, no token) and `mcp.signed_out` with a
+  `reason` (`SELF`, `OWNER`, `MCP_OFF`, `BLOCKED`, `HOST`, `ACCESS_LOST`; an expiry leaves none), target
+  `mcp_connection` and the same connection id the lists show. In a request an MCP tool call makes, the
+  first audited write of each transaction is preceded by `mcp.tool_call_made` (target the call id,
+  `changes: { tool, client }`), same actor and request id, committed with it (`recordAudit`). The
+  daily evidence seals every audit row, so these too; reads stay in `mcp_tool_calls` only. The dashboard
+  assistant's tokens leave no connection rows.
 - **Tool-call summary.** `GET .../mcp-tool-calls/summary?from&to` (Owner, 30 days by default, at most
   92): counts by outcome in all, per UTC day, for the 10 most used tools and per person. Each tool-call
   entry now carries `clientName`.

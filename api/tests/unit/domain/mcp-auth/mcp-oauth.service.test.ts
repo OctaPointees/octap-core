@@ -111,7 +111,14 @@ function setup(organizations: Organization[] = [org('org-a')]) {
   const settingsOf = (id: string) => mcp.get(id) ?? { enabled: true, writesEnabled: true };
   // Each person's own access there, on top (OCT-437); everyone starts ALLOWED.
   const people = new Map<string, McpPersonAccess>();
+  // The audit rows about connections (OCT-437), as the repository would record them.
+  const audits: Array<{ action: string; targetId?: string | null; changes?: unknown; actor?: unknown }> = [];
+  let failAudit = false;
   const consoleOrganizations = {
+    recordMcpAudit: vi.fn(async (_id: string, records: typeof audits) => {
+      if (failAudit) throw new Error('database down');
+      audits.push(...records);
+    }),
     mcpAccess: vi.fn(async (id: string, userId?: string) => ({
       ...settingsOf(id),
       person: people.get(`${id}:${userId}`) ?? 'ALLOWED',
@@ -162,6 +169,8 @@ function setup(organizations: Organization[] = [org('org-a')]) {
     service,
     store,
     users,
+    audits,
+    failAudits: () => (failAudit = true),
     clientId,
     authorize,
     exchange,
@@ -515,5 +524,92 @@ describe('McpOAuthService team connections (OCT-437)', () => {
     for (const token of [first, second])
       await expect(service.authenticate(token)).rejects.toThrow('invalid or expired');
     expect((await service.listConnections('user-1')).items).toEqual([]);
+  });
+});
+
+describe('audit rows for MCP connections (OCT-437)', () => {
+  it('records each sign-in and each sign-out, with why, and the same connection id the lists show', async () => {
+    const { service, signIn, audits, setMcp } = setup();
+    await signIn(true);
+    expect(audits).toEqual([
+      {
+        organizationId: 'org-a',
+        action: 'mcp.signed_in',
+        targetType: 'mcp_connection',
+        targetId: expect.any(String),
+        changes: { client: 'Inspector', canWrite: true },
+        actor: { type: 'USER', id: 'user-1' },
+      },
+    ]);
+    const [connection] = (await service.listConnections('user-1')).items;
+    expect(audits[0].targetId).toBe(connection.id);
+    await service.signOutConnection('user-1', connection.id);
+    expect(audits[1]).toMatchObject({
+      action: 'mcp.signed_out',
+      targetId: connection.id,
+      changes: { client: 'Inspector', userId: 'user-1', reason: 'SELF' },
+      // No request here: the person.
+      actor: { type: 'USER', id: 'user-1' },
+    });
+
+    await signIn();
+    await signIn();
+    const [one] = (await service.listOrganizationConnections('user-1', 'org-a')).items;
+    await service.signOutOrganizationConnection('user-1', 'org-a', one.id);
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'OWNER' } });
+    await service.signOutOrganization('org-a');
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'MCP_OFF' } });
+
+    const token = await signIn();
+    setMcp('org-a', { enabled: false });
+    await expect(service.authenticate(token)).rejects.toThrow('turned off');
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'MCP_OFF' } });
+    // An ended token leaves nothing more.
+    const count = audits.length;
+    await expect(service.authenticate(token)).rejects.toThrow('invalid or expired');
+    expect(audits).toHaveLength(count);
+  });
+
+  it('says why: blocked, the access lost, or the AI app revoking it', async () => {
+    const { service, signIn, audits, setPerson, setMemberships } = setup();
+    let token = await signIn();
+    setPerson('org-a', 'user-1', 'BLOCKED');
+    await expect(service.authenticate(token)).rejects.toThrow('blocked');
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'BLOCKED' } });
+    setPerson('org-a', 'user-1', 'ALLOWED');
+    await signIn();
+    expect(await service.signOutPerson('org-a', 'user-1')).toBe(1);
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'BLOCKED' } });
+
+    token = await signIn();
+    await service.revoke({ token });
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'HOST' } });
+
+    token = await signIn();
+    setMemberships([]);
+    await expect(service.authenticate(token)).rejects.toThrow('changed');
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'ACCESS_LOST' } });
+  });
+
+  it('gives no token when the sign-in cannot be recorded, and still revokes when the sign-out cannot', async () => {
+    const { service, signIn, failAudits, store } = setup();
+    const token = await signIn();
+    failAudits();
+    await expect(signIn()).rejects.toThrow('database down');
+    await expect(service.revoke({ token })).resolves.toEqual({});
+    await expect(service.authenticate(token)).rejects.toThrow('invalid or expired');
+    expect([...store.keys()].filter((key) => key.includes(':token:'))).toEqual([]);
+  });
+
+  it("never records the dashboard assistant's tokens", async () => {
+    const { service, audits } = setup();
+    const token = await service.issueAssistantToken({
+      userId: 'user-1',
+      organizationId: 'org-a',
+      persona: 'BUSINESS_OWNER',
+      resource: 'http://localhost:4100/mcp',
+    });
+    await service.revoke({ token });
+    expect(audits).toEqual([]);
   });
 });
