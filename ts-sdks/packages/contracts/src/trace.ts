@@ -1,3 +1,4 @@
+import type { EvidencePeriodStatus } from './evidence.js';
 import type { LedgerRecord } from './ledger.js';
 import type { LoyaltyTxStatus, LoyaltyTxType } from './loyalty.js';
 import type { VoucherOwnershipStatus } from './rewards.js';
@@ -63,6 +64,31 @@ export interface TraceExpiredRequest {
   occurredAt: string;
 }
 
+/**
+ * The sealed day a write belongs to: the organization's evidence period its chain confirmation
+ * falls in (`Audit → Sealed records`). Periods cover `[periodStart, periodEnd)`, a UTC day unless
+ * the deployment seals shorter ones. `SEALING` while the seal is on its way to Sui, then `SEALED`.
+ */
+export interface TraceSealedIn {
+  periodId: string;
+  periodStart: string;
+  periodEnd: string;
+  status: EvidencePeriodStatus;
+}
+
+/**
+ * Why a write has no sealed day to show:
+ * - `NOT_CONFIRMED`: its chain write is pending or failed (`record.status`). Only confirmed writes
+ *   are sealed.
+ * - `NOT_SEALED_YET`: confirmed, but its day has not been sealed yet. A day is sealed shortly after
+ *   it ends.
+ * - `NOT_IN_LEDGER`: the sealed ledger holds points transactions with a chain transaction of their
+ *   own, and this write is not one: a voucher grant or use, a reversal or refund mirrored on the
+ *   chain afterwards, or an expiry (the chain's own clock applies it). The audit row of the call
+ *   that asked for it, if any, is sealed with its own day.
+ */
+export type TraceSealedAbsent = 'NOT_CONFIRMED' | 'NOT_SEALED_YET' | 'NOT_IN_LEDGER';
+
 export interface TraceWrite {
   step: TraceStep;
   /** Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued). */
@@ -75,6 +101,9 @@ export interface TraceWrite {
    * only revokes it). Null otherwise.
    */
   expiredRequest: TraceExpiredRequest | null;
+  sealedIn: TraceSealedIn | null;
+  /** Set exactly when `sealedIn` is null. */
+  sealedAbsent: TraceSealedAbsent | null;
 }
 
 export interface TraceTransaction {

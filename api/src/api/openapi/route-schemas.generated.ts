@@ -20106,6 +20106,30 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "statusCode"
     ]
   },
+  "TraceSealedIn": {
+    "description": "The sealed day a write belongs to: the organization's evidence period its chain confirmation\nfalls in (`Audit → Sealed records`). Periods cover `[periodStart, periodEnd)`, a UTC day unless\nthe deployment seals shorter ones. `SEALING` while the seal is on its way to Sui, then `SEALED`.",
+    "type": "object",
+    "properties": {
+      "periodId": {
+        "type": "string"
+      },
+      "periodStart": {
+        "type": "string"
+      },
+      "periodEnd": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/EvidencePeriodStatus"
+      }
+    },
+    "required": [
+      "periodEnd",
+      "periodId",
+      "periodStart",
+      "status"
+    ]
+  },
   "TraceSubject": {
     "description": "The fact a trace follows: a points transaction, or one member's copy of a voucher.",
     "anyOf": [
@@ -20275,6 +20299,32 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "type": "null"
           }
         ]
+      },
+      "sealedIn": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceSealedIn"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "sealedAbsent": {
+        "description": "Set exactly when `sealedIn` is null.",
+        "anyOf": [
+          {
+            "enum": [
+              "NOT_CONFIRMED",
+              "NOT_IN_LEDGER",
+              "NOT_SEALED_YET"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -20282,6 +20332,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "record",
       "request",
       "requestAbsent",
+      "sealedAbsent",
+      "sealedIn",
       "step"
     ]
   },

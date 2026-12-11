@@ -275,6 +275,8 @@ describe('trace: one key followed to the chain', () => {
           request: null,
           requestAbsent: 'NOT_LOGGED',
           expiredRequest: null,
+          sealedIn: null,
+          sealedAbsent: 'NOT_SEALED_YET',
         },
       ]);
       expect(byId.trace.deliveries).toEqual([
@@ -284,6 +286,71 @@ describe('trace: one key followed to the chain', () => {
 
       const byDigest = (await trace(digest).expect(200)).body;
       expect(byDigest).toMatchObject({ status: 'FOUND', matchedAs: 'digest', trace: { subject: byId.trace.subject } });
+    });
+
+    it('names the sealed day a write belongs to by its chain confirmation, within the organization only', async () => {
+      const period = (organizationId: string, start: Date, status: 'SEALING' | 'SEALED') => ({
+        organizationId,
+        periodStart: start,
+        periodEnd: new Date(start.getTime() + DAY),
+        ledgerCount: 1,
+        ledgerHash: 'a'.repeat(64),
+        auditCount: 0,
+        auditHash: 'b'.repeat(64),
+        manifestHash: randomUUID(),
+        status,
+        network: 'testnet',
+      });
+      const today = new Date(Math.floor(Date.now() / DAY) * DAY);
+      const yesterday = new Date(today.getTime() - DAY);
+      const [sealed] = await ctx.db
+        .insert(schema.evidencePeriods)
+        .values([period(orgId, yesterday, 'SEALED'), period(otherOrgId, today, 'SEALED')])
+        .returning();
+      // Created today, but the chain confirmed it yesterday: the sealer files it under yesterday.
+      const { tx: old } = await confirmedEarn(orgId, alice, { at: new Date(yesterday.getTime() + 3_600_000) });
+      await ctx.db
+        .update(schema.loyaltyTransactions)
+        .set({ createdAt: new Date() })
+        .where(eq(schema.loyaltyTransactions.id, old.id));
+      expect((await trace(old.id).expect(200)).body.trace.ledger[0]).toMatchObject({
+        sealedIn: {
+          periodId: sealed.id,
+          periodStart: yesterday.toISOString(),
+          periodEnd: today.toISOString(),
+          status: 'SEALED',
+        },
+        sealedAbsent: null,
+      });
+
+      // Today's period is another organization's: this one's today is not sealed yet.
+      const { tx: fresh } = await confirmedEarn(orgId, alice);
+      expect((await trace(fresh.id).expect(200)).body.trace.ledger[0]).toMatchObject({
+        sealedIn: null,
+        sealedAbsent: 'NOT_SEALED_YET',
+      });
+      const [sealing] = await ctx.db
+        .insert(schema.evidencePeriods)
+        .values(period(orgId, today, 'SEALING'))
+        .returning();
+      expect((await trace(fresh.id).expect(200)).body.trace.ledger[0].sealedIn).toMatchObject({
+        periodId: sealing.id,
+        status: 'SEALING',
+      });
+
+      // A write the chain has not confirmed is not sealed, whatever its day.
+      const pending = await insertLoyaltyTransaction(ctx.db, {
+        organizationId: orgId,
+        organizationEndUserId: alice,
+        transactionType: 'EARN',
+        pointsAmount: 100,
+        idempotencyKey: `earn-${randomUUID()}`,
+        status: 'PENDING',
+      });
+      expect((await trace(pending.id).expect(200)).body.trace.ledger[0]).toMatchObject({
+        sealedIn: null,
+        sealedAbsent: 'NOT_CONFIRMED',
+      });
     });
 
     it('says why a step has no call: the console, the worker, or a call past the request log', async () => {

@@ -13,6 +13,12 @@ Additive only.
   request log's 30 days (`requestAbsent: 'EXPIRED'`), the key that made it (id, name, key prefix,
   revoked or not), the request id and when. Only the HTTP details are gone. `null` otherwise,
   or if the key's record can't be found (Core never deletes a key, only revokes it).
+- `TraceWrite.sealedIn` (`TraceSealedIn`): the sealed day a write belongs to, the evidence period
+  (`periodId`, `periodStart`, `periodEnd`, `SEALING` or `SEALED`) its chain confirmation falls in,
+  for a link to `Audit → Sealed records`. `TraceWrite.sealedAbsent` (`TraceSealedAbsent`) says why
+  it is `null`: `NOT_CONFIRMED` (pending or failed on the chain), `NOT_SEALED_YET` (its day is not
+  sealed yet), or `NOT_IN_LEDGER` (a voucher grant or use, a mirrored reversal or refund, or an
+  expiry: the sealed ledger holds only points transactions with a chain transaction of their own).
 
 ## 0.6.7
 
