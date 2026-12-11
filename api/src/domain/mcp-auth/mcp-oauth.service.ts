@@ -25,7 +25,7 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
 import { LicensesRepository } from '#infra/db/repositories/licenses.repository.js';
 import {
   ConsoleOrganizationsRepository,
-  type McpSettingsRow,
+  type McpAccessRow,
 } from '#infra/db/repositories/console-organizations.repository.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import {
@@ -48,6 +48,9 @@ export const ACCESS_TOKEN_TTL_SECONDS = 3600;
 /** What an Owner's "MCP off" answers, at sign-in and on every use of a token (OCT-437). */
 export const MCP_DISABLED_MESSAGE =
   'MCP is turned off for this organization. An Owner can turn it on in the OctaP dashboard.';
+/** What an Owner blocking one person from MCP answers that person (OCT-437). */
+export const MCP_BLOCKED_MESSAGE =
+  'An Owner blocked you from using MCP in this organization. You can still use the OctaP dashboard.';
 /** Long enough for one assistant turn; revoked as soon as the turn ends. */
 export const ASSISTANT_TOKEN_TTL_SECONDS = 600;
 /** The client id on assistant tokens, so they can be told apart from an MCP host's. */
@@ -427,13 +430,16 @@ export class McpOAuthService {
   async listConnections(userId: string, organizationId?: string): Promise<McpConnectionList> {
     const live = await this.liveTokens(userId);
     const memberships = live.length ? await this.users.memberships(userId) : [];
-    const settings = await this.settingsOf(live.map(({ record }) => record.organizationId));
+    const settings = await this.settingsOf(
+      live.map(({ record }) => record.organizationId),
+      userId,
+    );
     const rows: Array<{ signedInMs: number; item: McpConnection }> = [];
     for (const { tokenHash, record } of live) {
       const organization = memberships.find(
         (candidate) => candidate.organizationId === record.organizationId && candidate.persona === record.persona,
       );
-      if (!organization || !settings.get(record.organizationId)?.enabled) {
+      if (!organization || !usable(settings.get(record.organizationId))) {
         await this.dropToken(tokenHash, userId);
         continue;
       }
@@ -468,8 +474,10 @@ export class McpOAuthService {
       this.organizationKey(organizationId),
       (record) => record.organizationId === organizationId,
     );
-    const settings = await this.organizations.mcpAccess(organizationId);
-    const people = new Map<string, { label: string | null; personas: OrganizationPersona[] }>();
+    const people = new Map<
+      string,
+      { label: string | null; personas: OrganizationPersona[]; settings: McpAccessRow | null }
+    >();
     for (const userId of new Set(live.map(({ record }) => record.userId))) {
       const user = await this.users.findById(userId);
       const personas = user
@@ -477,12 +485,13 @@ export class McpOAuthService {
             .filter((candidate) => candidate.organizationId === organizationId)
             .map((candidate) => candidate.persona)
         : [];
-      people.set(userId, { label: user ? user.fullName || user.email : null, personas });
+      const settings = await this.organizations.mcpAccess(organizationId, userId);
+      people.set(userId, { label: user ? user.fullName || user.email : null, personas, settings });
     }
     const rows: Array<{ signedInMs: number; item: McpTeamConnection }> = [];
     for (const { tokenHash, record } of live) {
       const person = people.get(record.userId);
-      if (!person?.personas.includes(record.persona) || !settings?.enabled) {
+      if (!person?.personas.includes(record.persona) || !usable(person.settings)) {
         await this.dropToken(tokenHash);
         continue;
       }
@@ -494,7 +503,7 @@ export class McpOAuthService {
           clientName: this.clientName(record.clientId),
           user: { id: record.userId, label: person.label },
           persona: record.persona,
-          canMakeChanges: grantedScopes(record, settings).includes(MCP_WRITE_SCOPE),
+          canMakeChanges: grantedScopes(record, person.settings).includes(MCP_WRITE_SCOPE),
           signedInAt: new Date(signedInMs).toISOString(),
           expiresAt: new Date(record.expiresAt * 1000).toISOString(),
         },
@@ -529,6 +538,25 @@ export class McpOAuthService {
     return live.length;
   }
 
+  /** Ends one person's connections to the organization: an Owner blocked them (OCT-437). Returns how many. */
+  async signOutPerson(organizationId: string, userId: string): Promise<number> {
+    const live = await this.liveTokens(userId);
+    const mine = live.filter(({ record }) => record.organizationId === organizationId);
+    for (const { tokenHash } of mine) await this.dropToken(tokenHash, userId);
+    return mine.length;
+  }
+
+  /** How many live connections each person has in the organization, for the Owner's People list. */
+  async connectionCounts(organizationId: string): Promise<Map<string, number>> {
+    const live = await this.liveTokensOf(
+      this.organizationKey(organizationId),
+      (record) => record.organizationId === organizationId,
+    );
+    const counts = new Map<string, number>();
+    for (const { record } of live) counts.set(record.userId, (counts.get(record.userId) ?? 0) + 1);
+    return counts;
+  }
+
   /** The name to show for an OAuth client id: the dashboard assistant's own, or what the host registered. */
   clientNameOf(clientId: string): string {
     return clientId === ASSISTANT_CLIENT_ID ? 'Dashboard assistant' : this.clientName(clientId);
@@ -545,10 +573,10 @@ export class McpOAuthService {
     }
   }
 
-  /** Each organization's MCP settings, once per organization. */
-  private async settingsOf(organizationIds: string[]): Promise<Map<string, McpSettingsRow | null>> {
-    const settings = new Map<string, McpSettingsRow | null>();
-    for (const id of new Set(organizationIds)) settings.set(id, await this.organizations.mcpAccess(id));
+  /** Each organization's MCP settings and the user's own access there, once per organization. */
+  private async settingsOf(organizationIds: string[], userId: string): Promise<Map<string, McpAccessRow | null>> {
+    const settings = new Map<string, McpAccessRow | null>();
+    for (const id of new Set(organizationIds)) settings.set(id, await this.organizations.mcpAccess(id, userId));
     return settings;
   }
 
@@ -645,12 +673,13 @@ export class McpOAuthService {
     );
     // The Owner's MCP settings (OCT-437), also on every use: "off" ends the token, "read only" takes
     // `mcp:write` away from it. The dashboard assistant is Core's own and follows neither.
-    let settings: McpSettingsRow | undefined;
+    // The person's own access (OCT-437) too: "blocked" ends their token, "read only" takes the write.
+    let settings: McpAccessRow | undefined;
     if (record.clientId !== ASSISTANT_CLIENT_ID) {
-      settings = (await this.organizations.mcpAccess(record.organizationId)) ?? undefined;
-      if (!settings?.enabled) {
+      settings = (await this.organizations.mcpAccess(record.organizationId, record.userId)) ?? undefined;
+      if (!usable(settings)) {
         await this.dropToken(hash(token), record.userId);
-        throw new ForbiddenException(MCP_DISABLED_MESSAGE);
+        throw new ForbiddenException(refusal(settings));
       }
     }
     return {
@@ -687,8 +716,9 @@ export class McpOAuthService {
     // Only an organization whose license includes MCP gets a code (OCT-329), before it is spent.
     await this.licenses.requireFeature(organization.organizationId, 'mcp');
     // The Owner's MCP settings (OCT-437): off refuses the organization, read only drops `mcp:write`.
-    const settings = await this.organizations.mcpAccess(organization.organizationId);
-    if (!settings?.enabled) throw new ForbiddenException(MCP_DISABLED_MESSAGE);
+    // So does the person's own access: blocked refuses them, read only drops `mcp:write`.
+    const settings = await this.organizations.mcpAccess(organization.organizationId, userId);
+    if (!usable(settings)) throw new ForbiddenException(refusal(settings));
     // Single use: a pending request issues at most one code.
     if ((await this.redis.del(this.key('request', requestId))) === 0)
       throw new NotFoundException('This sign-in expired. Start again from your MCP client.');
@@ -701,7 +731,7 @@ export class McpOAuthService {
       organizationId: organization.organizationId,
       persona: organization.persona,
       resource: pending.resource,
-      scopes: settings.writesEnabled ? pending.scopes : [MCP_SCOPE],
+      scopes: writable(settings) ? pending.scopes : [MCP_SCOPE],
     };
     await this.redis.set(this.key('code', hash(code)), JSON.stringify(record), 'EX', AUTHORIZATION_CODE_TTL_SECONDS);
     const redirect = new URL(pending.redirectUri);
@@ -768,11 +798,28 @@ export class McpOAuthService {
 
 /**
  * A record's scopes; one written before OCT-314 has none and is read-only. An organization whose
- * Owner turned MCP writes off (OCT-437) makes every connection read-only.
+ * Owner turned MCP writes off, or a person the Owner made read-only (OCT-437), is read-only.
  */
-function grantedScopes(record: Grant, settings?: McpSettingsRow | null): string[] {
-  const writable = record.scopes?.includes(MCP_WRITE_SCOPE) && settings?.writesEnabled !== false;
-  return writable ? [MCP_SCOPE, MCP_WRITE_SCOPE] : [MCP_SCOPE];
+function grantedScopes(record: Grant, settings?: McpAccessRow | null): string[] {
+  return record.scopes?.includes(MCP_WRITE_SCOPE) && writable(settings, true)
+    ? [MCP_SCOPE, MCP_WRITE_SCOPE]
+    : [MCP_SCOPE];
+}
+
+/** MCP may be used: the organization has it on and hasn't blocked the person (OCT-437). */
+function usable(settings: McpAccessRow | null | undefined): settings is McpAccessRow {
+  return Boolean(settings?.enabled) && settings?.person !== 'BLOCKED';
+}
+
+/** Changes are allowed by both the organization and the person's own access. Unknown: `fallback`. */
+function writable(settings: McpAccessRow | null | undefined, fallback = false): boolean {
+  if (!settings) return fallback;
+  return settings.writesEnabled && settings.person === 'ALLOWED';
+}
+
+/** Why `usable` said no: MCP off for everyone, or this person blocked. */
+function refusal(settings: McpAccessRow | null | undefined): string {
+  return settings?.enabled && settings.person === 'BLOCKED' ? MCP_BLOCKED_MESSAGE : MCP_DISABLED_MESSAGE;
 }
 
 function safeEqual(a: string, b: string) {

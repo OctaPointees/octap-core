@@ -5564,6 +5564,124 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/console/organizations/{organizationId}/mcp/people": {
+      "get": {
+        "operationId": "ConsoleMcpSettingsController_listMcpPeople",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_listMcpPeople_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp/people/{userId}": {
+      "put": {
+        "operationId": "ConsoleMcpSettingsController_setMcpPersonAccess",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_setMcpPersonAccess_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleMcpSettingsController_setMcpPersonAccess_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/mcp/connections/{connectionId}": {
       "delete": {
         "operationId": "ConsoleMcpSettingsController_signOutTeamMcpConnection",
@@ -20073,11 +20191,30 @@
           "writesEnabled": {
             "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
             "type": "boolean"
+          },
+          "yourAccess": {
+            "$ref": "#/components/schemas/McpPersonAccess",
+            "description": "The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`)."
           }
         },
         "required": [
           "enabled",
-          "writesEnabled"
+          "writesEnabled",
+          "yourAccess"
+        ]
+      },
+      "ConsoleMcpSettingsController_listMcpPeople_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpPerson"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "ConsoleMcpSettingsController_listTeamMcpConnections_Response": {
@@ -20092,6 +20229,33 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "ConsoleMcpSettingsController_setMcpPersonAccess_Body": {
+        "type": "object",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/McpPersonAccess"
+          }
+        },
+        "required": [
+          "access"
+        ]
+      },
+      "ConsoleMcpSettingsController_setMcpPersonAccess_Response": {
+        "description": "The person's access after a change, and how many of their connections it signed out.",
+        "type": "object",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/McpPersonAccess"
+          },
+          "signedOut": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "access",
+          "signedOut"
         ]
       },
       "ConsoleMcpSettingsController_signOutTeamMcpConnection_Response": {
@@ -20131,12 +20295,17 @@
           "writesEnabled": {
             "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
             "type": "boolean"
+          },
+          "yourAccess": {
+            "$ref": "#/components/schemas/McpPersonAccess",
+            "description": "The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`)."
           }
         },
         "required": [
           "enabled",
           "signedOut",
-          "writesEnabled"
+          "writesEnabled",
+          "yourAccess"
         ]
       },
       "ConsoleMcpTokenController_token_Response": {
@@ -25661,6 +25830,15 @@
           "scope",
           "token_type"
         ]
+      },
+      "McpPersonAccess": {
+        "description": "One person's own MCP access in an organization (OCT-437), on top of the organization's settings:\nthe stricter one applies. `BLOCKED` refuses their MCP sign-in and ends their connections at once;\n`READ_ONLY` takes `mcp:write` from them. Neither touches their dashboard access.",
+        "enum": [
+          "ALLOWED",
+          "BLOCKED",
+          "READ_ONLY"
+        ],
+        "type": "string"
       },
       "McpToolCallOutcome": {
         "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
@@ -34192,6 +34370,42 @@
           "organization",
           "persona",
           "signedInAt"
+        ]
+      },
+      "McpPerson": {
+        "description": "A team member who could use MCP (an active Owner or Business Developer), with their MCP access\nand how many connections they have open: `GET /v1/console/organizations/{organizationId}/mcp/people`,\nOwner only.",
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          },
+          "persona": {
+            "$ref": "#/components/schemas/OrganizationPersona"
+          },
+          "access": {
+            "$ref": "#/components/schemas/McpPersonAccess"
+          },
+          "connections": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "access",
+          "connections",
+          "persona",
+          "user"
         ]
       },
       "McpTeamConnection": {

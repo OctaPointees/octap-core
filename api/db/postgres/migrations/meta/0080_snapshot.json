@@ -1,5 +1,5 @@
 {
-  "id": "fe09abd5-86b4-4427-8302-63ae3993185b",
+  "id": "e4a77dab-12d4-48d7-9e32-da0fa14e55ad",
   "prevId": "888a75e3-e34d-488c-bd6a-92db801858f1",
   "version": "7",
   "dialect": "postgresql",
@@ -364,6 +364,13 @@
           "notNull": true,
           "default": "'ACTIVE'"
         },
+        "mcp_access": {
+          "name": "mcp_access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ALLOWED'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -443,7 +450,12 @@
           "using": "\"organization_memberships\".\"system_user_id\" = (select auth.uid())"
         }
       },
-      "checkConstraints": {},
+      "checkConstraints": {
+        "membership_mcp_access": {
+          "name": "membership_mcp_access",
+          "value": "\"organization_memberships\".\"mcp_access\" in ('ALLOWED', 'READ_ONLY', 'BLOCKED')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.system_users": {

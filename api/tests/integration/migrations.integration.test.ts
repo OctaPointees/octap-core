@@ -89,10 +89,9 @@ describe('0014_system_user_roles', () => {
       const db = drizzle(client, { schema });
       const [org] =
         await client`insert into organizations (slug, name) values (${randomUUID()}, 'Legacy org') returning id`;
-      await db.insert(schema.organizationMemberships).values([
-        { organizationId: org.id, systemUserId: adminId, role: 'OWNER' },
-        { organizationId: org.id, systemUserId: userId, role: 'MANAGER' },
-      ]);
+      // Raw SQL: the table as it stood before 0014, not as today's schema has it (later columns).
+      await client`insert into organization_memberships (organization_id, system_user_id, role) values
+        (${org.id}, ${adminId}, 'OWNER'), (${org.id}, ${userId}, 'MANAGER')`;
 
       await migrate(db, { migrationsFolder: migrations });
 

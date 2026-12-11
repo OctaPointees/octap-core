@@ -11,6 +11,7 @@ import {
   type OrganizationProfileInput,
   type OrganizationSettingsInput,
   type OrganizationSlugChange,
+  type McpPersonAccess,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
@@ -94,6 +95,21 @@ export interface McpSettingsRow {
   enabled: boolean;
   writesEnabled: boolean;
 }
+
+/** The organization's MCP settings and one person's own access there (OCT-437). */
+export interface McpAccessRow extends McpSettingsRow {
+  person: McpPersonAccess;
+}
+
+/** A team member who could use MCP, for the Owner's People list (OCT-437). */
+export interface McpPersonRow {
+  userId: string;
+  label: string;
+  role: 'OWNER' | 'BUSINESS_DEVELOPER';
+  access: McpPersonAccess;
+}
+
+const MCP_ROLES: Array<'OWNER' | 'BUSINESS_DEVELOPER'> = ['OWNER', 'BUSINESS_DEVELOPER'];
 
 @Injectable()
 export class ConsoleOrganizationsRepository {
@@ -475,10 +491,10 @@ export class ConsoleOrganizationsRepository {
     });
   }
   /** Whether MCP hosts may use the organization (OCT-437). Owner or Business Developer. */
-  async mcpSettings(userId: string, organizationId: string): Promise<McpSettingsRow> {
+  async mcpSettings(userId: string, organizationId: string): Promise<McpAccessRow> {
     return this.db.transaction(async (tx) => {
-      const { org } = await this.member(tx, userId, organizationId, false, false);
-      return { enabled: org.mcpEnabled, writesEnabled: org.mcpWritesEnabled };
+      const { org, membership } = await this.member(tx, userId, organizationId, false, false);
+      return { enabled: org.mcpEnabled, writesEnabled: org.mcpWritesEnabled, person: membership.mcpAccess };
     });
   }
   /** Owner only. Records the change in the audit log; returns the settings as they now are. */
@@ -516,12 +532,100 @@ export class ConsoleOrganizationsRepository {
    * The MCP settings of any organization, for MCP sign-in and every MCP token use: no membership
    * check, the caller already has one. `null` for an unknown organization.
    */
-  async mcpAccess(organizationId: string): Promise<McpSettingsRow | null> {
-    const [org] = await this.db
-      .select({ enabled: organizations.mcpEnabled, writesEnabled: organizations.mcpWritesEnabled })
+  async mcpAccess(organizationId: string, userId?: string): Promise<McpAccessRow | null> {
+    const [row] = await this.db
+      .select({
+        enabled: organizations.mcpEnabled,
+        writesEnabled: organizations.mcpWritesEnabled,
+        person: organizationMemberships.mcpAccess,
+      })
       .from(organizations)
+      .leftJoin(
+        organizationMemberships,
+        and(
+          eq(organizationMemberships.organizationId, organizations.id),
+          eq(organizationMemberships.systemUserId, userId ?? sql`null`),
+        ),
+      )
       .where(eq(organizations.id, organizationId));
-    return org ?? null;
+    return row ? { enabled: row.enabled, writesEnabled: row.writesEnabled, person: row.person ?? 'ALLOWED' } : null;
+  }
+  /**
+   * Everyone who could use MCP in the organization (active Owners and Business Developers), with
+   * their own MCP access (OCT-437). Owner only. Owners first, then by name.
+   */
+  async mcpPeople(ownerId: string, organizationId: string): Promise<McpPersonRow[]> {
+    return this.db.transaction(async (tx) => {
+      await this.member(tx, ownerId, organizationId, true, false);
+      const rows = await tx
+        .select({
+          userId: organizationMemberships.systemUserId,
+          fullName: systemUsers.fullName,
+          email: systemUsers.email,
+          role: organizationMemberships.role,
+          access: organizationMemberships.mcpAccess,
+        })
+        .from(organizationMemberships)
+        .innerJoin(systemUsers, eq(systemUsers.id, organizationMemberships.systemUserId))
+        .where(
+          and(
+            eq(organizationMemberships.organizationId, organizationId),
+            eq(organizationMemberships.status, 'ACTIVE'),
+            inArray(organizationMemberships.role, MCP_ROLES),
+          ),
+        );
+      return rows
+        .map((row) => ({
+          userId: row.userId,
+          label: row.fullName || row.email,
+          role: row.role as McpPersonRow['role'],
+          access: row.access,
+        }))
+        .sort((a, b) => (a.role === b.role ? a.label.localeCompare(b.label) : a.role === 'OWNER' ? -1 : 1));
+    });
+  }
+  /**
+   * An Owner sets another person's own MCP access (OCT-437), recorded in the audit log. Not their
+   * own: an Owner can't lock themselves out. A user who isn't an active Owner or Business Developer
+   * here is a `ConsoleNotFoundError`. Returns the access before and after.
+   */
+  async setMcpPersonAccess(
+    ownerId: string,
+    organizationId: string,
+    userId: string,
+    access: McpPersonAccess,
+  ): Promise<{ from: McpPersonAccess; to: McpPersonAccess }> {
+    return this.db.transaction(async (tx) => {
+      await this.member(tx, ownerId, organizationId, true);
+      if (userId === ownerId) throw new ConsoleValidationError('You cannot change your own MCP access');
+      const [membership] = await tx
+        .select()
+        .from(organizationMemberships)
+        .where(
+          and(
+            eq(organizationMemberships.organizationId, organizationId),
+            eq(organizationMemberships.systemUserId, userId),
+            eq(organizationMemberships.status, 'ACTIVE'),
+            inArray(organizationMemberships.role, MCP_ROLES),
+          ),
+        )
+        .for('update');
+      if (!membership) throw new ConsoleNotFoundError('No such Owner or Business Developer in this organization');
+      const from = membership.mcpAccess;
+      if (from === access) return { from, to: access };
+      await tx
+        .update(organizationMemberships)
+        .set({ mcpAccess: access, updatedAt: new Date() })
+        .where(eq(organizationMemberships.id, membership.id));
+      await recordAudit(tx, {
+        organizationId,
+        action: 'organization.member_mcp_access_updated',
+        targetType: 'organization_membership',
+        targetId: membership.id,
+        changes: { userId, access: { from, to: access } },
+      });
+      return { from, to: access };
+    });
   }
   /** The origins allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */
   async signInOrigins(userId: string, organizationId: string): Promise<string[]> {

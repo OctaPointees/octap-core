@@ -90,6 +90,15 @@ Tokens issued before OCT-305 aren't listed; they expire within the hour.
   `GET .../mcp/connections` lists them for the Owner with who signed in, and `DELETE
   .../mcp/connections/:connectionId` signs out anyone's; an MCP token can't list them. Tokens issued
   before OCT-437 aren't in the index; `authenticate` still refuses them when MCP is off.
+- **One person's access.** `organization_memberships.mcp_access` (`ALLOWED` by default, `READ_ONLY`,
+  `BLOCKED`) sits on top of the organization's settings: the stricter applies, in `issueCode` and on
+  every `authenticate`. `BLOCKED` refuses the sign-in and ends the person's tokens in the organization
+  (403 with `MCP_BLOCKED_MESSAGE`, unless MCP is off for everyone); `READ_ONLY` drops `mcp:write` like
+  writes off does. `GET .../mcp/people` (Owner) lists the active Owners and Developers with their access
+  and open connections; `PUT .../mcp/people/:userId` sets it (audited
+  `organization.member_mcp_access_updated`), signs out their tokens when it blocks, and refuses the
+  Owner's own. `GET .../mcp-settings` answers `yourAccess`. The dashboard and the dashboard assistant
+  are untouched.
 - **Tool-call summary.** `GET .../mcp-tool-calls/summary?from&to` (Owner, 30 days by default, at most
   92): counts by outcome in all, per UTC day, for the 10 most used tools and per person. Each tool-call
   entry now carries `clientName`.

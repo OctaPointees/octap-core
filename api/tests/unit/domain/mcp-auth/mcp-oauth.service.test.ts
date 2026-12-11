@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Redis } from 'ioredis';
-import type { ConsoleIdentity } from '@octap/contracts';
+import type { ConsoleIdentity, McpPersonAccess } from '@octap/contracts';
 import {
+  MCP_BLOCKED_MESSAGE,
   MCP_DISABLED_MESSAGE,
   MCP_TOKEN_PREFIX,
   McpOAuthService,
@@ -108,8 +109,13 @@ function setup(organizations: Organization[] = [org('org-a')]) {
   // The Owner's MCP settings per organization (OCT-437); every organization starts with both on.
   const mcp = new Map<string, { enabled: boolean; writesEnabled: boolean }>();
   const settingsOf = (id: string) => mcp.get(id) ?? { enabled: true, writesEnabled: true };
+  // Each person's own access there, on top (OCT-437); everyone starts ALLOWED.
+  const people = new Map<string, McpPersonAccess>();
   const consoleOrganizations = {
-    mcpAccess: vi.fn(async (id: string) => settingsOf(id)),
+    mcpAccess: vi.fn(async (id: string, userId?: string) => ({
+      ...settingsOf(id),
+      person: people.get(`${id}:${userId}`) ?? 'ALLOWED',
+    })),
     withOwnerAccess: vi.fn(async (userId: string, id: string, action: () => Promise<unknown>) => {
       const owner = memberships.some((m) => m.organizationId === id && m.persona === 'BUSINESS_OWNER');
       if (userId !== user.id || !owner) throw new ConsoleAccessError();
@@ -164,6 +170,7 @@ function setup(organizations: Organization[] = [org('org-a')]) {
     setMemberships: (next: Organization[]) => (memberships = next),
     setMcp: (id: string, next: Partial<{ enabled: boolean; writesEnabled: boolean }>) =>
       mcp.set(id, { ...settingsOf(id), ...next }),
+    setPerson: (id: string, userId: string, access: McpPersonAccess) => people.set(`${id}:${userId}`, access),
   };
 }
 
@@ -421,6 +428,52 @@ describe('McpOAuthService organization MCP settings (OCT-437)', () => {
     });
     expect((await service.authenticate(token)).token.scopes).toEqual(['mcp', 'mcp:write']);
     expect(service.clientNameOf('octap-dashboard-assistant')).toBe('Dashboard assistant');
+  });
+});
+
+describe("McpOAuthService a person's own MCP access (OCT-437)", () => {
+  it('refuses a blocked person at sign-in, saying an Owner blocked them', async () => {
+    const { service, authorize, setPerson } = setup();
+    setPerson('org-a', 'user-1', 'BLOCKED');
+    const { requestId } = await authorize();
+    await expect(service.completeGoogleSignIn(requestId, requestId)).rejects.toThrow(MCP_BLOCKED_MESSAGE);
+  });
+
+  it("ends a blocked person's token on its next use", async () => {
+    const { service, signIn, setPerson } = setup();
+    const token = await signIn();
+    setPerson('org-a', 'user-1', 'BLOCKED');
+    await expect(service.authenticate(token)).rejects.toThrow(MCP_BLOCKED_MESSAGE);
+    expect((await service.listConnections('user-1')).items).toEqual([]);
+  });
+
+  it('says MCP is off, not that they are blocked, when it is off for everyone', async () => {
+    const { service, authorize, setPerson, setMcp } = setup();
+    setPerson('org-a', 'user-1', 'BLOCKED');
+    setMcp('org-a', { enabled: false });
+    const { requestId } = await authorize();
+    await expect(service.completeGoogleSignIn(requestId, requestId)).rejects.toThrow(MCP_DISABLED_MESSAGE);
+  });
+
+  it('makes a read-only person read-only, at sign-in and on tokens already out', async () => {
+    const { service, signIn, setPerson } = setup();
+    const before = await signIn(true);
+    setPerson('org-a', 'user-1', 'READ_ONLY');
+    expect((await service.authenticate(before)).token.scopes).toEqual(['mcp']);
+    const during = await signIn(true);
+    setPerson('org-a', 'user-1', 'ALLOWED');
+    expect((await service.authenticate(before)).token.scopes).toEqual(['mcp', 'mcp:write']);
+    expect((await service.authenticate(during)).token.scopes).toEqual(['mcp']);
+  });
+
+  it("counts each person's connections, and signs out only the blocked person's in that organization", async () => {
+    const { service, signIn } = setup();
+    await signIn();
+    await signIn();
+    expect(await service.connectionCounts('org-a')).toEqual(new Map([['user-1', 2]]));
+    expect(await service.signOutPerson('org-b', 'user-1')).toBe(0);
+    expect(await service.signOutPerson('org-a', 'user-1')).toBe(2);
+    expect(await service.connectionCounts('org-a')).toEqual(new Map());
   });
 });
 

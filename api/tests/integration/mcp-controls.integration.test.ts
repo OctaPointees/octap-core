@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import type { McpTeamConnection, McpToolCallSummary } from '@octap/contracts';
-import { MCP_DISABLED_MESSAGE } from '#domain/mcp-auth/mcp-oauth.service.js';
+import type { McpPeopleList, McpTeamConnection, McpToolCallSummary } from '@octap/contracts';
+import { MCP_BLOCKED_MESSAGE, MCP_DISABLED_MESSAGE } from '#domain/mcp-auth/mcp-oauth.service.js';
 import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedOrganization } from './support/db.js';
 
@@ -115,6 +115,14 @@ describe('MCP controls for Owners (OCT-437)', () => {
         .http()
         .delete(`/v1/console/organizations/${orgA}/mcp/connections/${id}`)
         .set('Authorization', `Bearer ${bearer}`),
+    people: () =>
+      ctx.http().get(`/v1/console/organizations/${orgA}/mcp/people`).set('Authorization', `Bearer ${bearer}`),
+    setPerson: (userId: string, body: unknown) =>
+      ctx
+        .http()
+        .put(`/v1/console/organizations/${orgA}/mcp/people/${userId}`)
+        .set('Authorization', `Bearer ${bearer}`)
+        .send(body as object),
     summary: (query: Record<string, string> = {}) =>
       ctx
         .http()
@@ -125,7 +133,11 @@ describe('MCP controls for Owners (OCT-437)', () => {
   const check = (token: string) => ctx.http().get('/v1/console/mcp/token').set('Authorization', `Bearer ${token}`);
 
   it('starts with MCP on and writes allowed; a Developer reads, only the Owner changes', async () => {
-    expect((await as('dev').settings().expect(200)).body).toEqual({ enabled: true, writesEnabled: true });
+    expect((await as('dev').settings().expect(200)).body).toEqual({
+      enabled: true,
+      writesEnabled: true,
+      yourAccess: 'ALLOWED',
+    });
     await as('dev').update({ enabled: false }).expect(403);
     await as('owner').update({}).expect(400);
     await as('owner').update({ enabled: 'no' }).expect(400);
@@ -139,7 +151,7 @@ describe('MCP controls for Owners (OCT-437)', () => {
     const mine = await connect('owner', 'Claude Code');
     const theirs = await connect('dev', 'Cursor');
     const off = await as('owner').update({ enabled: false }).expect(200);
-    expect(off.body).toEqual({ enabled: false, writesEnabled: true, signedOut: 2 });
+    expect(off.body).toEqual({ enabled: false, writesEnabled: true, yourAccess: 'ALLOWED', signedOut: 2 });
     for (const token of [mine, theirs]) await check(token).expect(401);
     expect(await connect('owner', 'Claude Code', { status: 403 })).toBe(MCP_DISABLED_MESSAGE);
     const [audit] = await ctx.db
@@ -184,6 +196,56 @@ describe('MCP controls for Owners (OCT-437)', () => {
     await as('owner').signOut('nope').expect(404);
     await check(theirs).expect(401);
     await check(mine).expect(200);
+  });
+
+  it('blocks one person from MCP without touching anyone else or their dashboard, and is in the audit log', async () => {
+    const mine = await connect('owner', 'Claude Code');
+    const theirs = await connect('dev', 'Cursor');
+    const people = (await as('owner').people().expect(200)).body as McpPeopleList;
+    expect(people.items.map((p) => [p.user.label, p.persona, p.access, p.connections])).toEqual([
+      ['owner', 'BUSINESS_OWNER', 'ALLOWED', 1],
+      ['dev', 'BUSINESS_DEVELOPER', 'ALLOWED', 1],
+    ]);
+    await as('dev').people().expect(403);
+    await as('dev').setPerson(owner, { access: 'BLOCKED' }).expect(403);
+    await as(mine).people().set('X-OctaP-MCP-Tool', 'list_staff').set('X-OctaP-MCP-Call', randomUUID()).expect(403);
+    await as('owner').setPerson(owner, { access: 'BLOCKED' }).expect(400);
+    await as('owner').setPerson(developer, { access: 'SOMETIMES' }).expect(400);
+    await as('owner').setPerson(randomUUID(), { access: 'BLOCKED' }).expect(404);
+
+    await as('owner').setPerson(developer, { access: 'BLOCKED' }).expect(200, { access: 'BLOCKED', signedOut: 1 });
+    await check(theirs).expect(401);
+    await check(mine).expect(200);
+    expect(await connect('dev', 'Cursor', { status: 403 })).toBe(MCP_BLOCKED_MESSAGE);
+    // The dashboard still works for them, and tells them why MCP doesn't.
+    expect((await as('dev').settings().expect(200)).body.yourAccess).toBe('BLOCKED');
+    const [audit] = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(
+        and(
+          eq(schema.auditLog.organizationId, orgA),
+          eq(schema.auditLog.action, 'organization.member_mcp_access_updated'),
+        ),
+      );
+    expect(audit.changes).toEqual({ userId: developer, access: { from: 'ALLOWED', to: 'BLOCKED' } });
+    // Setting the same access again changes nothing and records nothing.
+    await as('owner').setPerson(developer, { access: 'BLOCKED' }).expect(200, { access: 'BLOCKED', signedOut: 0 });
+
+    await as('owner').setPerson(developer, { access: 'READ_ONLY' }).expect(200, { access: 'READ_ONLY', signedOut: 0 });
+    const readOnly = await connect('dev', 'Cursor', { write: true });
+    expect((await check(readOnly).expect(200)).body.scopes).toEqual(['mcp']);
+    await as('owner').setPerson(developer, { access: 'ALLOWED' }).expect(200);
+    expect((await check(readOnly).expect(200)).body.scopes).toEqual(['mcp']);
+    expect((await check(await connect('dev', 'Cursor', { write: true })).expect(200)).body.scopes).toEqual([
+      'mcp',
+      'mcp:write',
+    ]);
+    const audits = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'organization.member_mcp_access_updated'));
+    expect(audits).toHaveLength(3);
   });
 
   it('summarises tool calls by day, tool and person, and names the app on each call', async () => {
