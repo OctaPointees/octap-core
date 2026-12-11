@@ -219,6 +219,12 @@ resource "aws_ecs_task_definition" "api" {
       # api_feature_secrets; until then, codes answer 503. Testnet only: Core refuses mock on mainnet.
       contains(var.api_feature_secrets, "OTP_CODE_KEY") ? [
         { name = "OTP_DELIVERY", value = "mock" },
+      ] : [],
+      # Identity verification (eKYC) of the person behind a new organization: the internal service
+      # (ekyc.tf). Only once it runs and the API has its key; until then verification answers 503 and
+      # new organizations wait for a System Admin.
+      var.ekyc_enabled && contains(var.api_feature_secrets, "EKYC_SERVICE_KEY") ? [
+        { name = "EKYC_URL", value = local.ekyc_url },
     ] : [])
     # A task can't start while a secret it names has no value, so only the ones already set are
     # named here: DATABASE_URL always, the others once filled in (var.api_feature_secrets).

@@ -27,3 +27,38 @@ describe('OrganizationIdentityCipher', () => {
     );
   });
 });
+
+describe('OrganizationIdentityCipher: reading back, looking up and sealing photos', () => {
+  const useKey = () => vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', Buffer.alloc(32, 7).toString('base64'));
+
+  it('decrypts a CCCD only for its own organization', () => {
+    useKey();
+    const cipher = new OrganizationIdentityCipher();
+    const stored = cipher.encrypt('079200001234', 'org-1');
+    expect(cipher.decrypt(stored, 'org-1')).toBe('079200001234');
+    expect(() => cipher.decrypt(stored, 'org-2')).toThrow();
+    expect(() => cipher.decrypt('v2.a.b.c', 'org-1')).toThrow('Unknown CCCD ciphertext');
+    expect(() => cipher.decrypt('v1.only', 'org-1')).toThrow('Unknown CCCD ciphertext');
+  });
+
+  it('looks a CCCD up the same way whatever the organization, and differently under another key', () => {
+    useKey();
+    const cipher = new OrganizationIdentityCipher();
+    const lookup = cipher.lookup('079200001234');
+    expect(cipher.lookup('079200001234')).toBe(lookup);
+    expect(cipher.lookup('079200001235')).not.toBe(lookup);
+    expect(lookup).not.toContain('079200001234');
+    vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', Buffer.alloc(32, 8).toString('base64'));
+    expect(new OrganizationIdentityCipher().lookup('079200001234')).not.toBe(lookup);
+  });
+
+  it('seals photos to one attempt', () => {
+    useKey();
+    const cipher = new OrganizationIdentityCipher();
+    const plain = Buffer.from('photo bytes');
+    const sealed = cipher.sealEvidence(plain, 'attempt-1');
+    expect(sealed.includes(plain)).toBe(false);
+    expect(cipher.openEvidence(sealed, 'attempt-1')).toEqual(plain);
+    expect(() => cipher.openEvidence(sealed, 'attempt-2')).toThrow();
+  });
+});

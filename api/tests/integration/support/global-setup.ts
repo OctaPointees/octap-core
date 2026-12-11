@@ -99,6 +99,19 @@ async function prepareDatabase(databaseUrl: string): Promise<void> {
       revoke delete, truncate on mcp_tool_calls from authenticated;
       revoke insert, update, delete, truncate on evidence_periods from authenticated;
     `);
+    // Test-only: every console user a test signs in starts with a verified phone, as if they had done
+    // that onboarding step, so the many tests that apply for an organization need no phone setup.
+    // Tests of the phone step (console-phone.integration.test.ts) clear it first.
+    await client.unsafe(`
+      create or replace function test_onboarded_phone() returns trigger language plpgsql as $$
+      begin
+        if new.phone_verified_at is null then new.phone_verified_at := now(); end if;
+        return new;
+      end $$;
+      drop trigger if exists test_onboarded_phone on system_users;
+      create trigger test_onboarded_phone before insert on system_users
+        for each row execute function test_onboarded_phone();
+    `);
   } finally {
     await client.end();
   }

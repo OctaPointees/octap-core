@@ -92,6 +92,8 @@ describe('organization management and program set-up through change requests', (
         name: 'Second Tenant',
         slug: 'second-tenant',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         representativeName: 'Owner Person',
         ...overrides,
       });

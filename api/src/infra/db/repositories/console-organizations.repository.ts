@@ -41,6 +41,9 @@ import {
 import { grantTrialLicense } from './licenses.repository.js';
 import { requireLicenseCapacity, requireLicenseFeature } from './license-enforcement.js';
 import { pendingPointValueText } from './program-rule-changes.js';
+import { requireApplicantAllowed } from './onboarding-rules.js';
+import { SYSTEM_ACTOR } from '#observability/request-context.js';
+import { organizationVerificationEvidence } from '../schema/organizations.schema.js';
 export {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -87,7 +90,74 @@ const applicationFields = {
   legalName: organizations.legalName,
   taxId: organizations.taxId,
   nationalIdLast4: organizationIdentityDetails.nationalIdLast4,
+  verificationStatus: organizations.verificationStatus,
+  termsUrl: organizations.termsUrl,
+  description: organizations.description,
 };
+
+type ChangeRequest = typeof organizationChangeRequests.$inferSelect;
+type Organization = typeof organizations.$inferSelect;
+
+/**
+ * Decides a PENDING `CREATE_ORGANIZATION` request on the caller's transaction, with both rows locked
+ * by the caller: approval activates the organization, makes the applicant its Owner and starts the
+ * trial; rejection archives it, frees its slug and drops the photos kept for an eKYC review.
+ * `reviewerId` is the System Admin, or null when eKYC approved it.
+ */
+export async function settleApplication(
+  tx: Tx,
+  request: ChangeRequest,
+  org: Organization,
+  approve: boolean,
+  reviewerId: string | null,
+  reason: string | null,
+) {
+  await tx
+    .update(organizations)
+    .set({
+      status: approve ? 'ACTIVE' : 'ARCHIVED',
+      ...(!approve ? { slug: `rejected-${randomUUID()}` } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(organizations.id, org.id));
+  if (approve) {
+    const initialOwnerId = (request.payload as { initialOwnerId?: string }).initialOwnerId ?? request.requestedById;
+    const owner = await tx.query.systemUsers.findFirst({ where: eq(systemUsers.id, initialOwnerId) });
+    if (!owner?.googleSubject) throw new ConsoleConflictError('Initial Owner must have a verified Google account');
+    await tx
+      .insert(organizationMemberships)
+      .values({ organizationId: org.id, systemUserId: initialOwnerId, role: 'OWNER' });
+    // An approved organization starts on the trial (OCT-329).
+    await grantTrialLicense(tx, org.id);
+  }
+  // A rejected organization's eKYC review has nothing left to decide. An approved one's stays open.
+  if (!approve)
+    await tx
+      .delete(organizationVerificationEvidence)
+      .where(eq(organizationVerificationEvidence.organizationId, org.id));
+  await tx
+    .update(organizationChangeRequests)
+    .set({
+      status: approve ? 'APPROVED' : 'REJECTED',
+      reviewedById: reviewerId,
+      payload: {
+        ...(request.payload as Record<string, unknown>),
+        requestedSlug: requestedSlug(request.payload, org.slug),
+      },
+      reviewedAt: new Date(),
+      reason,
+      updatedAt: new Date(),
+    })
+    .where(eq(organizationChangeRequests.id, request.id));
+  await recordChangeRequestAudit(tx, {
+    organizationId: org.id,
+    changeRequestId: request.id,
+    requestType: 'CREATE_ORGANIZATION',
+    outcome: approve ? 'approved' : 'rejected',
+    reason,
+    ...(reviewerId === null ? { actor: SYSTEM_ACTOR } : {}),
+  });
+}
 
 @Injectable()
 export class ConsoleOrganizationsRepository {
@@ -116,6 +186,18 @@ export class ConsoleOrganizationsRepository {
     return { org, membership };
   }
   private admin = requireSystemAdmin;
+  /**
+   * The Enterprise plan is for companies OctaP verified (eKYC). Throws `ConsoleConflictError` otherwise.
+   * On the caller's transaction, after its access check.
+   */
+  async requireVerifiedCompany(tx: Tx, organizationId: string): Promise<void> {
+    const [org] = await tx
+      .select({ type: organizations.organizationType, verification: organizations.verificationStatus })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    if (org?.type !== 'COMPANY' || org.verification !== 'VERIFIED')
+      throw new ConsoleConflictError('The Enterprise plan is for verified companies: verify the organization first');
+  }
   async apply(userId: string, input: OrganizationApplicationInput, adminActorId?: string) {
     return this.db.transaction(async (tx) => {
       // A slug still redirecting for a renamed organization is taken too (OCT-367); the unique slug
@@ -128,6 +210,13 @@ export class ConsoleOrganizationsRepository {
         if (!owner?.googleSubject) throw new ConsoleValidationError('Initial Owner must first sign in with Google');
       }
       const { nationalId, ...publicDetails } = input;
+      // A System Admin applying for someone skips the phone: it is the person's own step.
+      await requireApplicantAllowed(
+        tx,
+        userId,
+        { taxId: input.taxId, nationalIdLookup: nationalId ? this.identityCipher.lookup(nationalId) : null },
+        !adminActorId,
+      );
       const [org] = await tx
         .insert(organizations)
         .values({ ...publicDetails, status: 'PENDING_APPROVAL' })
@@ -274,45 +363,7 @@ export class ConsoleOrganizationsRepository {
         .for('update');
       if (org.status !== 'PENDING_APPROVAL')
         throw new ConsoleConflictError('Organization is no longer pending approval');
-      await tx
-        .update(organizations)
-        .set({
-          status: approve ? 'ACTIVE' : 'ARCHIVED',
-          ...(!approve ? { slug: `rejected-${randomUUID()}` } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(organizations.id, org.id));
-      if (approve) {
-        const initialOwnerId = (request.payload as { initialOwnerId?: string }).initialOwnerId ?? request.requestedById;
-        const owner = await tx.query.systemUsers.findFirst({ where: eq(systemUsers.id, initialOwnerId) });
-        if (!owner?.googleSubject) throw new ConsoleConflictError('Initial Owner must have a verified Google account');
-        await tx
-          .insert(organizationMemberships)
-          .values({ organizationId: org.id, systemUserId: initialOwnerId, role: 'OWNER' });
-        // An approved organization starts on the trial (OCT-329).
-        await grantTrialLicense(tx, org.id);
-      }
-      await tx
-        .update(organizationChangeRequests)
-        .set({
-          status: approve ? 'APPROVED' : 'REJECTED',
-          reviewedById: userId,
-          payload: {
-            ...(request.payload as Record<string, unknown>),
-            requestedSlug: requestedSlug(request.payload, org.slug),
-          },
-          reviewedAt: new Date(),
-          reason: reason ?? null,
-          updatedAt: new Date(),
-        })
-        .where(eq(organizationChangeRequests.id, requestId));
-      await recordChangeRequestAudit(tx, {
-        organizationId: org.id,
-        changeRequestId: request.id,
-        requestType: 'CREATE_ORGANIZATION',
-        outcome: approve ? 'approved' : 'rejected',
-        reason: reason ?? null,
-      });
+      await settleApplication(tx, request, org, approve, userId, reason ?? null);
       return { organizationId: org.id };
     });
   }
@@ -336,6 +387,9 @@ export class ConsoleOrganizationsRepository {
         organizationType: org.organizationType,
         representativeName: org.representativeName,
         logoUrl: org.logoUrl,
+        termsUrl: org.termsUrl,
+        description: org.description,
+        verificationStatus: org.verificationStatus,
         voucherApprovalRequired: org.voucherApprovalRequired,
         timeZone: org.timeZone,
         currency: org.currency,
@@ -352,6 +406,7 @@ export class ConsoleOrganizationsRepository {
     const details = {
       nationalIdEncrypted: this.identityCipher.encrypt(nationalId, organizationId),
       nationalIdLast4: nationalId.slice(-4),
+      nationalIdLookup: this.identityCipher.lookup(nationalId),
       updatedAt: new Date(),
     };
     await tx
@@ -386,24 +441,20 @@ export class ConsoleOrganizationsRepository {
         throw new ConsoleValidationError(
           `Legal details change through a change request: POST /v1/console/organizations/${organizationId}/change-requests with requestType UPDATE_IDENTITY`,
         );
-      if (display.name === undefined && display.logoUrl === undefined) return;
+      const fields = (['name', 'logoUrl', 'termsUrl', 'description'] as const).filter(
+        (key) => display[key] !== undefined,
+      );
+      if (fields.length === 0) return;
       await tx
         .update(organizations)
-        .set({
-          ...(display.name !== undefined ? { name: display.name } : {}),
-          ...(display.logoUrl !== undefined ? { logoUrl: display.logoUrl } : {}),
-          updatedAt: new Date(),
-        })
+        .set({ ...Object.fromEntries(fields.map((key) => [key, display[key]])), updatedAt: new Date() })
         .where(eq(organizations.id, organizationId));
       await recordAudit(tx, {
         organizationId,
         action: 'organization.profile_updated',
         targetType: 'organization',
         targetId: organizationId,
-        changes: {
-          ...(display.name !== undefined ? { name: { from: org.name, to: display.name } } : {}),
-          ...(display.logoUrl !== undefined ? { logoUrl: { from: org.logoUrl, to: display.logoUrl } } : {}),
-        },
+        changes: Object.fromEntries(fields.map((key) => [key, { from: org[key], to: display[key] }])),
       });
     });
   }

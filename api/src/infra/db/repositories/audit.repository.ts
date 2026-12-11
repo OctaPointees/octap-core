@@ -53,9 +53,12 @@ export async function recordChangeRequestAudit(
     requestType: string;
     outcome: 'proposed' | 'approved' | 'rejected';
     reason: string | null;
+    /** Defaults to the caller; `SYSTEM` when Core decided it (eKYC approved an application). */
+    actor?: AuditActor;
   },
 ): Promise<void> {
   await recordAudit(tx, {
+    ...(params.actor ? { actor: params.actor } : {}),
     organizationId: params.organizationId,
     action: `change_request.${params.outcome}`,
     targetType: 'change_request',

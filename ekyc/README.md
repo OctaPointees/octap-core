@@ -10,8 +10,9 @@ here inside the VPC, and Core alone decides what the result means for the organi
 it. This service keeps nothing: images are processed in memory and dropped with the response, and
 its logs carry no image, ID number or name.
 
-Core does not call it yet. That's the next step: onboarding/eKYC routes, a verification status on
-organizations, and the manual review queue (see "What Core must do").
+Core calls it for business onboarding: the challenge, the photos, a verification status on the
+organization, and the System Admin's review queue (`api/src/domain/identity/README.md`, "Business
+onboarding and eKYC"). "What Core must do" below is what that does.
 
 ## How a verification works
 

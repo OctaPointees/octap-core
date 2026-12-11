@@ -1,5 +1,18 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgPolicy,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 
 export const organizationStatusEnum = pgEnum('organization_status', [
@@ -13,6 +26,16 @@ export const apiCredentialStatusEnum = pgEnum('api_credential_status', ['ACTIVE'
 /** LIVE keys move real points on-chain; SANDBOX keys only ever touch the sandbox ledger (OCT-297). */
 export const apiCredentialEnvironmentEnum = pgEnum('api_credential_environment', ['LIVE', 'SANDBOX']);
 export const organizationTypeEnum = pgEnum('organization_type', ['INDIVIDUAL_HOUSEHOLD', 'COMPANY']);
+/** Whether OctaP checked who is behind the organization (eKYC). */
+export const organizationVerificationStatusEnum = pgEnum('organization_verification_status', [
+  'NOT_VERIFIED',
+  'IN_REVIEW',
+  'VERIFIED',
+  'REJECTED',
+]);
+export const verificationOutcomeEnum = pgEnum('verification_outcome', ['PASSED', 'REVIEW', 'FAILED']);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 /**
  * ORGANIZATION: Merchant tenants in OctaP managing loyalty programs.
@@ -29,7 +52,14 @@ export const organizations = pgTable(
     taxId: text('tax_id'),
     /** Display logo: an https URL the Owner hosts. Changed directly, like `name`. */
     logoUrl: text('logo_url'),
+    /** The business's terms of use: an https URL the Owner hosts. Required for a new application. */
+    termsUrl: text('terms_url'),
+    /** What the business does, in its own words: up to 1000 characters. */
+    description: text('description'),
     status: organizationStatusEnum('status').default('ACTIVE').notNull(),
+    /** The eKYC check of the person behind it. Passing it approves a pending application. */
+    verificationStatus: organizationVerificationStatusEnum('verification_status').default('NOT_VERIFIED').notNull(),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
     /** Business Developers' vouchers need an Owner's approval to go live (OCT-59). Owner-only setting. */
     voucherApprovalRequired: boolean('voucher_approval_required').default(false).notNull(),
     /** IANA time zone the organization's days start in: reports, "this month" for the assistant. */
@@ -63,14 +93,94 @@ export const organizations = pgTable(
 );
 
 /** CCCD is private to Core workflows, never exposed through the public Data API. */
-export const organizationIdentityDetails = pgTable('organization_identity_details', {
-  organizationId: uuid('organization_id')
-    .primaryKey()
-    .references(() => organizations.id, { onDelete: 'cascade' }),
-  nationalIdEncrypted: text('national_id_encrypted').notNull(),
-  nationalIdLast4: text('national_id_last4').notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-}).enableRLS();
+export const organizationIdentityDetails = pgTable(
+  'organization_identity_details',
+  {
+    organizationId: uuid('organization_id')
+      .primaryKey()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    nationalIdEncrypted: text('national_id_encrypted').notNull(),
+    nationalIdLast4: text('national_id_last4').notNull(),
+    /**
+     * HMAC of the CCCD (a key derived from the encryption key): finds the same CCCD on another account's
+     * organization without decrypting. Null on rows stored before it existed.
+     */
+    nationalIdLookup: text('national_id_lookup'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('organization_identity_details_lookup_idx').on(t.nationalIdLookup)],
+).enableRLS();
+
+/**
+ * ORGANIZATION VERIFICATION: one eKYC attempt of the person behind an organization: the eKYC
+ * service's outcome and reasons, and what it read from the card, never the full CCCD or the address.
+ * `challenge_id` is unique: a liveness challenge is used once. RLS on with no policy: Core only.
+ */
+export const organizationVerifications = pgTable(
+  'organization_verifications',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** The person who did it: the applicant, or the Owner. */
+    userId: uuid('user_id').notNull(),
+    challengeId: text('challenge_id').notNull().unique(),
+    outcome: verificationOutcomeEnum('outcome').notNull(),
+    reasons: text('reasons').array().notNull(),
+    /** `VerificationIdCard`: last four digits of the CCCD, name, dates, sources, conflicts. */
+    idCard: jsonb('id_card'),
+    faceMatchScore: real('face_match_score'),
+    liveScore: real('live_score'),
+    /** The liveness actions, in the order of the photos. */
+    actions: text('actions').array().notNull(),
+    frameCount: integer('frame_count').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('organization_verifications_org_idx').on(t.organizationId, t.createdAt)],
+).enableRLS();
+
+/**
+ * The photos of an attempt kept for a System Admin's review: biometric data, so only for an attempt
+ * that went to review, encrypted (AES-256-GCM, a key derived from the CCCD encryption key, the
+ * attempt's id as associated data), and deleted on the decision or at `expires_at`, whichever is
+ * first. RLS on with no policy: Core only.
+ */
+export const organizationVerificationEvidence = pgTable(
+  'organization_verification_evidence',
+  {
+    verificationId: uuid('verification_id')
+      .primaryKey()
+      .references(() => organizationVerifications.id, { onDelete: 'cascade' }),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    encrypted: bytea('encrypted').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('organization_verification_evidence_expiry_idx').on(t.expiresAt)],
+).enableRLS();
+
+/**
+ * The System Admin's decision on an organization's eKYC review: who, when, which way and why. One row
+ * per decision; the newest is the one in force.
+ */
+export const organizationVerificationReviews = pgTable(
+  'organization_verification_reviews',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    verificationId: uuid('verification_id').references(() => organizationVerifications.id, { onDelete: 'set null' }),
+    reviewerId: uuid('reviewer_id').notNull(),
+    approved: boolean('approved').notNull(),
+    reason: text('reason').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('organization_verification_reviews_org_idx').on(t.organizationId, t.createdAt)],
+).enableRLS();
 
 /**
  * API CREDENTIAL: API keys provisioned for merchant POS and backend integration.

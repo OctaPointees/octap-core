@@ -11,6 +11,7 @@ import type { ConsoleExportsController } from '../rest/console-exports.controlle
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
 import type { ConsoleLedgerController, PlatformLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
+import type { ConsoleOnboardingController, PlatformVerificationsController } from '../rest/console-onboarding.controller.js';
 import type { ConsoleOrganizationsController, PlatformOrganizationOwnersController, PlatformOrganizationRequestsController } from '../rest/console-organizations.controller.js';
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
 import type { ConsoleRequestLogsController } from '../rest/console-request-logs.controller.js';
@@ -123,6 +124,20 @@ export type ConsoleLedgerController_voucherOwnership_Response = Awaited<ReturnTy
 export type PlatformLedgerController_program_Response = Awaited<ReturnType<PlatformLedgerController['program']>>;
 export type ConsoleMcpToolCallsController_list_Response = Awaited<ReturnType<ConsoleMcpToolCallsController['list']>>;
 export type ConsoleMcpToolCallsController_list_Query = Parameters<ConsoleMcpToolCallsController['list']>[2];
+export type ConsoleOnboardingController_onboarding_Response = Awaited<ReturnType<ConsoleOnboardingController['onboarding']>>;
+export type ConsoleOnboardingController_sendPhoneCode_Response = Awaited<ReturnType<ConsoleOnboardingController['sendPhoneCode']>>;
+export type ConsoleOnboardingController_sendPhoneCode_Body = Parameters<ConsoleOnboardingController['sendPhoneCode']>[1];
+export type ConsoleOnboardingController_verifyPhone_Response = Awaited<ReturnType<ConsoleOnboardingController['verifyPhone']>>;
+export type ConsoleOnboardingController_verifyPhone_Body = Parameters<ConsoleOnboardingController['verifyPhone']>[1];
+export type ConsoleOnboardingController_verificationState_Response = Awaited<ReturnType<ConsoleOnboardingController['verificationState']>>;
+export type ConsoleOnboardingController_verificationChallenge_Response = Awaited<ReturnType<ConsoleOnboardingController['verificationChallenge']>>;
+export type ConsoleOnboardingController_submitVerification_Response = Awaited<ReturnType<ConsoleOnboardingController['submitVerification']>>;
+export type ConsoleOnboardingController_submitVerification_Body = Parameters<ConsoleOnboardingController['submitVerification']>[3];
+export type PlatformVerificationsController_list_Response = Awaited<ReturnType<PlatformVerificationsController['list']>>;
+export type PlatformVerificationsController_approve_Response = Awaited<ReturnType<PlatformVerificationsController['approve']>>;
+export type PlatformVerificationsController_approve_Body = Parameters<PlatformVerificationsController['approve']>[2];
+export type PlatformVerificationsController_reject_Response = Awaited<ReturnType<PlatformVerificationsController['reject']>>;
+export type PlatformVerificationsController_reject_Body = Parameters<PlatformVerificationsController['reject']>[2];
 export type ConsoleOrganizationsController_apply_Response = Awaited<ReturnType<ConsoleOrganizationsController['apply']>>;
 export type ConsoleOrganizationsController_apply_Body = Parameters<ConsoleOrganizationsController['apply']>[1];
 export type ConsoleOrganizationsController_applications_Response = Awaited<ReturnType<ConsoleOrganizationsController['applications']>>;

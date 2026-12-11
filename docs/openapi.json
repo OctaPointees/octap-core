@@ -16656,6 +16656,577 @@
         }
       }
     },
+    "/v1/console/me/onboarding": {
+      "get": {
+        "operationId": "ConsoleOnboardingController_onboarding",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_onboarding_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/me/phone/code": {
+      "post": {
+        "operationId": "ConsoleOnboardingController_sendPhoneCode",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_sendPhoneCode_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleOnboardingController_sendPhoneCode_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/me/phone": {
+      "post": {
+        "operationId": "ConsoleOnboardingController_verifyPhone",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_verifyPhone_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleOnboardingController_verifyPhone_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/verification": {
+      "get": {
+        "operationId": "ConsoleOnboardingController_verificationState",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_verificationState_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      },
+      "post": {
+        "operationId": "ConsoleOnboardingController_submitVerification",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_submitVerification_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token",
+                  "front",
+                  "back",
+                  "frames"
+                ],
+                "properties": {
+                  "token": {
+                    "description": "The challenge token",
+                    "type": "string"
+                  },
+                  "front": {
+                    "description": "The front of the CCCD",
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "back": {
+                    "description": "The back of the CCCD",
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "frames": {
+                    "description": "One photo per action, in order",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  },
+                  "mirrored": {
+                    "description": "`true` if the photos were flipped like a mirror",
+                    "type": "string"
+                  },
+                  "nationalId": {
+                    "description": "The legal representative’s CCCD, for a company (a household’s is on file)",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/verification/challenge": {
+      "post": {
+        "operationId": "ConsoleOnboardingController_verificationChallenge",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_verificationChallenge_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/platform/verifications": {
+      "get": {
+        "operationId": "PlatformVerificationsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformVerificationsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Verifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
+    "/v1/platform/verifications/{organizationId}/photos/{name}": {
+      "get": {
+        "operationId": "PlatformVerificationsController_photo",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo, as it was taken.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Verifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
+    "/v1/platform/verifications/{organizationId}/approve": {
+      "post": {
+        "operationId": "PlatformVerificationsController_approve",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformVerificationsController_approve_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Verifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformVerificationsController_approve_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/verifications/{organizationId}/reject": {
+      "post": {
+        "operationId": "PlatformVerificationsController_reject",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformVerificationsController_reject_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Verifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformVerificationsController_reject_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/platform/organizations/{organizationId}/owner": {
       "post": {
         "operationId": "PlatformOrganizationOwnersController_bootstrap",
@@ -16794,6 +17365,9 @@
       "name": "Console Notifications"
     },
     {
+      "name": "Console Onboarding"
+    },
+    {
       "name": "Console Organization Slugs"
     },
     {
@@ -16912,6 +17486,9 @@
     },
     {
       "name": "Platform Test Messages"
+    },
+    {
+      "name": "Platform Verifications"
     },
     {
       "name": "Public Export Jobs"
@@ -18421,6 +18998,12 @@
               "string"
             ]
           },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "requestedById": {
             "type": "string"
           },
@@ -18450,12 +19033,6 @@
             "type": "string"
           },
           "payload": {},
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "reviewedAt": {
             "anyOf": [
               {
@@ -20573,6 +21150,255 @@
           "unread"
         ]
       },
+      "ConsoleOnboardingController_onboarding_Response": {
+        "description": "`GET /v1/console/me/onboarding`: what the signed-in user still has to do before applying.",
+        "type": "object",
+        "properties": {
+          "phoneNumber": {
+            "description": "The verified phone number, `+84…`, or null. Applying for an organization needs one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phoneVerifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationCount": {
+            "description": "Organizations the user owns or has waiting for approval.",
+            "type": "number"
+          },
+          "organizationLimit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "organizationCount",
+          "organizationLimit",
+          "phoneNumber",
+          "phoneVerifiedAt"
+        ]
+      },
+      "ConsoleOnboardingController_sendPhoneCode_Body": {
+        "type": "object",
+        "properties": {
+          "phoneNumber": {
+            "description": "A Vietnamese mobile number, `0912 345 678` or `+84 912 345 678`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phoneNumber"
+        ]
+      },
+      "ConsoleOnboardingController_sendPhoneCode_Response": {
+        "description": "A phone code was sent: to this number, kept as `+84…`.",
+        "type": "object",
+        "properties": {
+          "phoneNumber": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "resendAfter": {
+            "description": "When another code can be asked for.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "phoneNumber",
+          "resendAfter"
+        ]
+      },
+      "ConsoleOnboardingController_submitVerification_Body": {
+        "description": "The text fields of the multipart body; the photos come as files.",
+        "type": "object",
+        "properties": {
+          "token": {
+            "description": "The challenge token.",
+            "type": "string"
+          },
+          "mirrored": {
+            "description": "`true` if the photos were flipped like a mirror.",
+            "type": "string"
+          },
+          "nationalId": {
+            "description": "The legal representative's CCCD, 12 digits, for a company.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "ConsoleOnboardingController_submitVerification_Response": {
+        "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationStatus": {
+            "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+            "type": "string"
+          },
+          "verificationStatus": {
+            "$ref": "#/components/schemas/OrganizationVerificationStatus"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "attemptsLeft": {
+            "description": "Failed attempts left before the organization goes to a System Admin.",
+            "type": "number"
+          },
+          "latest": {
+            "description": "The newest attempt, or null before the first.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationAttempt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewReason": {
+            "description": "The System Admin's reason, once they decided.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "attemptsLeft",
+          "latest",
+          "organizationId",
+          "organizationStatus",
+          "reviewReason",
+          "verificationStatus",
+          "verifiedAt"
+        ]
+      },
+      "ConsoleOnboardingController_verificationChallenge_Response": {
+        "description": "`POST /v1/console/organizations/:id/verification/challenge`: the actions to photograph, in order,\none photo each. Always `neutral` (look at the camera) first, then 3 of `turn_left`, `turn_right`,\n`eyes_closed`, `smile`. Turns are the person's own left and right. Send `token` back with the\nphotos before `expiresAt`; it works once.",
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actions",
+          "challengeId",
+          "expiresAt",
+          "token"
+        ]
+      },
+      "ConsoleOnboardingController_verificationState_Response": {
+        "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationStatus": {
+            "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+            "type": "string"
+          },
+          "verificationStatus": {
+            "$ref": "#/components/schemas/OrganizationVerificationStatus"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "attemptsLeft": {
+            "description": "Failed attempts left before the organization goes to a System Admin.",
+            "type": "number"
+          },
+          "latest": {
+            "description": "The newest attempt, or null before the first.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationAttempt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewReason": {
+            "description": "The System Admin's reason, once they decided.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "attemptsLeft",
+          "latest",
+          "organizationId",
+          "organizationStatus",
+          "reviewReason",
+          "verificationStatus",
+          "verifiedAt"
+        ]
+      },
+      "ConsoleOnboardingController_verifyPhone_Body": {
+        "type": "object",
+        "properties": {
+          "phoneNumber": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "phoneNumber"
+        ]
+      },
+      "ConsoleOnboardingController_verifyPhone_Response": {
+        "type": "object",
+        "properties": {
+          "phoneNumber": {
+            "type": "string"
+          },
+          "phoneVerifiedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "phoneNumber",
+          "phoneVerifiedAt"
+        ]
+      },
       "ConsoleOrganizationSlugsController_checkSlug_Query": {
         "type": "object",
         "properties": {
@@ -20721,6 +21547,27 @@
                 "string"
               ]
             },
+            "verificationStatus": {
+              "enum": [
+                "IN_REVIEW",
+                "NOT_VERIFIED",
+                "REJECTED",
+                "VERIFIED"
+              ],
+              "type": "string"
+            },
+            "termsUrl": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "description": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
             "initialOwnerName": {
               "type": [
                 "null",
@@ -20737,6 +21584,7 @@
           "required": [
             "applicantEmail",
             "createdAt",
+            "description",
             "id",
             "initialOwnerEmail",
             "initialOwnerName",
@@ -20750,7 +21598,9 @@
             "requestedById",
             "slug",
             "status",
-            "taxId"
+            "taxId",
+            "termsUrl",
+            "verificationStatus"
           ]
         }
       },
@@ -20765,6 +21615,14 @@
           },
           "organizationType": {
             "$ref": "#/components/schemas/OrganizationType"
+          },
+          "termsUrl": {
+            "description": "The business's terms of use: an `https:` URL of up to 2048 characters. Required.",
+            "type": "string"
+          },
+          "description": {
+            "description": "What the business does: 1 to 1000 characters. Required.",
+            "type": "string"
           },
           "legalName": {
             "type": "string"
@@ -20781,9 +21639,11 @@
           }
         },
         "required": [
+          "description",
           "name",
           "organizationType",
-          "slug"
+          "slug",
+          "termsUrl"
         ]
       },
       "ConsoleOrganizationsController_apply_Response": {
@@ -20999,6 +21859,27 @@
               "string"
             ]
           },
+          "termsUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "verificationStatus": {
+            "enum": [
+              "IN_REVIEW",
+              "NOT_VERIFIED",
+              "REJECTED",
+              "VERIFIED"
+            ],
+            "type": "string"
+          },
           "voucherApprovalRequired": {
             "type": "boolean"
           },
@@ -21011,6 +21892,7 @@
         },
         "required": [
           "currency",
+          "description",
           "id",
           "legalName",
           "logoUrl",
@@ -21022,7 +21904,9 @@
           "slug",
           "status",
           "taxId",
+          "termsUrl",
           "timeZone",
+          "verificationStatus",
           "voucherApprovalRequired"
         ]
       },
@@ -21039,6 +21923,14 @@
               "null",
               "string"
             ]
+          },
+          "termsUrl": {
+            "description": "The business's terms of use: an `https:` URL of up to 2048 characters.",
+            "type": "string"
+          },
+          "description": {
+            "description": "What the business does: 1 to 1000 characters. It can be changed, not removed.",
+            "type": "string"
           }
         }
       },
@@ -26118,6 +27010,16 @@
         ],
         "type": "string"
       },
+      "OrganizationVerificationStatus": {
+        "description": "Whether OctaP checked who is behind the organization. `NOT_VERIFIED` until eKYC passes;\n`IN_REVIEW` while a System Admin looks at an unsure or repeatedly failed check; `VERIFIED` once\neKYC passed or the System Admin accepted it; `REJECTED` when the System Admin refused it.",
+        "enum": [
+          "IN_REVIEW",
+          "NOT_VERIFIED",
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
+      },
       "PaymentTransferAction": {
         "description": "What a System Admin did to a transfer (OCT-330 part 3).",
         "enum": [
@@ -26596,6 +27498,12 @@
               "string"
             ]
           },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "requestedById": {
             "type": "string"
           },
@@ -26625,12 +27533,6 @@
             "type": "string"
           },
           "payload": {},
-          "reason": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "reviewedAt": {
             "anyOf": [
               {
@@ -28193,6 +29095,27 @@
                 "string"
               ]
             },
+            "verificationStatus": {
+              "enum": [
+                "IN_REVIEW",
+                "NOT_VERIFIED",
+                "REJECTED",
+                "VERIFIED"
+              ],
+              "type": "string"
+            },
+            "termsUrl": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "description": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
             "initialOwnerName": {
               "type": [
                 "null",
@@ -28209,6 +29132,7 @@
           "required": [
             "applicantEmail",
             "createdAt",
+            "description",
             "id",
             "initialOwnerEmail",
             "initialOwnerName",
@@ -28222,7 +29146,9 @@
             "requestedById",
             "slug",
             "status",
-            "taxId"
+            "taxId",
+            "termsUrl",
+            "verificationStatus"
           ]
         }
       },
@@ -28265,6 +29191,14 @@
           "organizationType": {
             "$ref": "#/components/schemas/OrganizationType"
           },
+          "termsUrl": {
+            "description": "The business's terms of use: an `https:` URL of up to 2048 characters. Required.",
+            "type": "string"
+          },
+          "description": {
+            "description": "What the business does: 1 to 1000 characters. Required.",
+            "type": "string"
+          },
           "legalName": {
             "type": "string"
           },
@@ -28280,10 +29214,12 @@
           }
         },
         "required": [
+          "description",
           "name",
           "organizationType",
           "ownerUserId",
-          "slug"
+          "slug",
+          "termsUrl"
         ]
       },
       "PlatformOrganizationsController_create_Response": {
@@ -29414,6 +30350,74 @@
           "valid"
         ]
       },
+      "PlatformVerificationsController_approve_Body": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "description": "1–1000 characters, shown to the applicant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "PlatformVerificationsController_approve_Response": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "verificationStatus": {
+            "enum": [
+              "REJECTED",
+              "VERIFIED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizationId",
+          "verificationStatus"
+        ]
+      },
+      "PlatformVerificationsController_list_Response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformVerification"
+        }
+      },
+      "PlatformVerificationsController_reject_Body": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "description": "1–1000 characters, shown to the applicant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "PlatformVerificationsController_reject_Response": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "verificationStatus": {
+            "enum": [
+              "REJECTED",
+              "VERIFIED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizationId",
+          "verificationStatus"
+        ]
+      },
       "ProgramRuleChange": {
         "description": "What a version of a program's rules changed. `SET_UP` is version 1.",
         "enum": [
@@ -30459,6 +31463,15 @@
           "reversal",
           "transfer",
           "use"
+        ],
+        "type": "string"
+      },
+      "VerificationOutcome": {
+        "description": "One eKYC attempt's outcome, as the eKYC service decided it.",
+        "enum": [
+          "FAILED",
+          "PASSED",
+          "REVIEW"
         ],
         "type": "string"
       },
@@ -34948,6 +35961,222 @@
           "items",
           "organizationId",
           "organizationName"
+        ]
+      },
+      "PlatformVerification": {
+        "description": "One organization waiting for a System Admin's eKYC review (`GET /v1/platform/verifications`).",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "organizationSlug": {
+            "type": "string"
+          },
+          "organizationStatus": {
+            "type": "string"
+          },
+          "organizationType": {
+            "anyOf": [
+              {
+                "enum": [
+                  "COMPANY",
+                  "INDIVIDUAL_HOUSEHOLD"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "legalName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "taxId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "representativeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nationalIdLast4": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "verificationStatus": {
+            "$ref": "#/components/schemas/OrganizationVerificationStatus"
+          },
+          "applicantName": {
+            "type": "string"
+          },
+          "applicantEmail": {
+            "type": "string"
+          },
+          "attempt": {
+            "$ref": "#/components/schemas/VerificationAttempt",
+            "description": "The attempt kept for review, with its photos while they are kept."
+          },
+          "photos": {
+            "description": "Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, …",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actions": {
+            "description": "Actions of the liveness check, in the order of the `frame-N` photos.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "photosExpireAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "attempts": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "actions",
+          "applicantEmail",
+          "applicantName",
+          "attempt",
+          "attempts",
+          "legalName",
+          "nationalIdLast4",
+          "organizationId",
+          "organizationName",
+          "organizationSlug",
+          "organizationStatus",
+          "organizationType",
+          "photos",
+          "photosExpireAt",
+          "representativeName",
+          "taxId",
+          "verificationStatus"
+        ]
+      },
+      "VerificationAttempt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/VerificationOutcome"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "idCard": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerificationIdCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "faceMatchScore": {
+            "description": "Selfie against the card's portrait, cosine similarity; null when there was no face to compare.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "liveScore": {
+            "description": "Passive anti-spoofing score of the photos facing the camera, lowest; null when none.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "faceMatchScore",
+          "id",
+          "idCard",
+          "liveScore",
+          "outcome",
+          "reasons"
+        ]
+      },
+      "VerificationIdCard": {
+        "description": "The card as the eKYC service read it. Never the full CCCD number or the address.",
+        "type": "object",
+        "properties": {
+          "nationalIdLast4": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fullName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dateOfBirth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiryDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sources": {
+            "description": "Where the details came from: `qr`, `mrz`, `ocr`.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "conflicts": {
+            "description": "Fields the QR code and the MRZ disagree on.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "conflicts",
+          "dateOfBirth",
+          "expiryDate",
+          "fullName",
+          "nationalIdLast4",
+          "sources"
         ]
       },
       "TestMessage": {

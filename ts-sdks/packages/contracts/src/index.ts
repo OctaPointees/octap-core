@@ -33,3 +33,4 @@ export * from './announcements.js';
 export * from './one-time-codes.js';
 export * from './program-terms.js';
 export * from './trace.js';
+export * from './onboarding.js';
