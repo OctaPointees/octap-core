@@ -11,16 +11,22 @@ import {
 } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { requireEnv } from '#infra/clients/require-env.js';
+import { Mailer, mailConfigured } from '#infra/clients/mail/mailer.js';
 import { OneTimeCodesRepository } from '#infra/db/repositories/one-time-codes.repository.js';
 
-/** How codes reach people. Only `mock` so far: kept as test messages, never sent. */
-export type OneTimeCodeDelivery = 'mock' | 'off';
+/**
+ * How codes reach people. `mock`: kept as test messages, never sent. `smtp`: email codes are
+ * emailed; SMS codes are still kept as test messages, except on mainnet, where they are refused.
+ */
+export type OneTimeCodeDelivery = 'mock' | 'smtp' | 'off';
 
 /** Codes one IP address can ask for in an hour, across destinations. */
 const CODES_PER_IP_PER_HOUR = 20;
 /** Codes one requester (a customer, a System Admin) can ask for in an hour, across destinations. */
 const CODES_PER_REQUESTER_PER_HOUR = 10;
 const HOUR_SECONDS = 3600;
+/** How long an email code may take to send. Past it the person is told to try again. */
+const EMAIL_TIMEOUT_MS = 10_000;
 
 export interface CodeTarget {
   channel: OneTimeCodeChannel;
@@ -43,9 +49,11 @@ export interface IssuedCode {
   resendAfter: Date;
 }
 
-/** `mock` once `OTP_DELIVERY=mock` and `OTP_CODE_KEY` are both set; otherwise codes are off. */
+/** `OTP_DELIVERY` once it and `OTP_CODE_KEY` are set (`smtp` also needs SMTP); otherwise codes are off. */
 export function oneTimeCodeDelivery(): OneTimeCodeDelivery {
-  return process.env.OTP_DELIVERY === 'mock' && process.env.OTP_CODE_KEY ? 'mock' : 'off';
+  if (!process.env.OTP_CODE_KEY) return 'off';
+  if (process.env.OTP_DELIVERY === 'mock') return 'mock';
+  return process.env.OTP_DELIVERY === 'smtp' && mailConfigured() ? 'smtp' : 'off';
 }
 
 /**
@@ -54,7 +62,9 @@ export function oneTimeCodeDelivery(): OneTimeCodeDelivery {
  * tries; a newer code for the same destination and purpose replaces it. One destination gets a code
  * at most every 60 seconds and 5 an hour; one IP 20 an hour and one requester 10. When Redis can't
  * count, no code is sent. Delivery is `OTP_DELIVERY`: `mock` keeps the message as a test message;
- * unset, issuing answers 503.
+ * `smtp` emails an email code within the request, and when that fails or takes over 10 seconds,
+ * the code is dropped and the limits it took are given back, so the person can ask again at once.
+ * Unset, issuing answers 503.
  */
 @Injectable()
 export class OneTimeCodesService {
@@ -63,20 +73,37 @@ export class OneTimeCodesService {
   constructor(
     private readonly codes: OneTimeCodesRepository,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly mailer: Mailer,
   ) {}
 
   async issue(target: CodeTarget, requester: CodeRequester = {}, now = new Date()): Promise<IssuedCode> {
     const delivery = oneTimeCodeDelivery();
     if (delivery === 'off')
       throw new ServiceUnavailableException('One-time codes are not set up here (OTP_DELIVERY, OTP_CODE_KEY)');
+    const emailed = delivery === 'smtp' && target.channel === 'EMAIL';
+    if (delivery === 'smtp' && target.channel === 'SMS' && process.env.SUI_NETWORK === 'mainnet')
+      throw new ServiceUnavailableException('Codes by SMS are not set up here');
     const key = codeKey();
-    await this.limit(target, requester);
+    const taken = await this.limit(target, requester);
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const body = messageBody(target.channel, code);
     const row = await this.codes.issue(
       { ...target, codeHash: hashCode(key, target, code), expiresAt: new Date(now.getTime() + ONE_TIME_CODE_TTL_MS) },
       now,
-      { body: messageBody(target.channel, code), code },
+      emailed ? null : { body, code },
     );
+    if (emailed) {
+      try {
+        await this.mailer.send(
+          { to: target.destination, subject: 'Your OctaP verification code', text: body },
+          EMAIL_TIMEOUT_MS,
+        );
+      } catch {
+        await this.codes.discard(row.id).catch(() => undefined);
+        await this.release(taken);
+        throw new ServiceUnavailableException('The code could not be sent. Try again.');
+      }
+    }
     return {
       id: row.id,
       expiresAt: row.expiresAt,
@@ -107,18 +134,21 @@ export class OneTimeCodesService {
    * In that order, a request refused for its IP or requester spends nothing of the destination's, so
    * a blocked caller can't keep someone's number from getting codes.
    */
-  private async limit(target: CodeTarget, requester: CodeRequester): Promise<void> {
+  private async limit(target: CodeTarget, requester: CodeRequester): Promise<TakenLimits> {
     const destination = `${target.channel}:${target.destination}`;
+    const taken: TakenLimits = { counters: [] };
     try {
-      if (requester.ip) await this.count(`otp:hour:ip:${requester.ip}`, CODES_PER_IP_PER_HOUR);
-      if (requester.id) await this.count(`otp:hour:requester:${requester.id}`, CODES_PER_REQUESTER_PER_HOUR);
+      if (requester.ip) await this.count(`otp:hour:ip:${requester.ip}`, CODES_PER_IP_PER_HOUR, taken);
+      if (requester.id) await this.count(`otp:hour:requester:${requester.id}`, CODES_PER_REQUESTER_PER_HOUR, taken);
       const cooldown = `otp:cooldown:${destination}:${target.purpose}`;
       const set = await this.redis.set(cooldown, '1', 'PX', ONE_TIME_CODE_RESEND_MS, 'NX');
       if (set === null) {
         const left = Math.max(1, Math.ceil((await this.redis.pttl(cooldown)) / 1000));
         throw tooMany(`Wait ${left} seconds before asking for another code.`);
       }
-      await this.count(`otp:hour:destination:${destination}`, ONE_TIME_CODES_PER_HOUR);
+      taken.cooldown = cooldown;
+      await this.count(`otp:hour:destination:${destination}`, ONE_TIME_CODES_PER_HOUR, taken);
+      return taken;
     } catch (error) {
       if (error instanceof HttpException) throw error;
       this.logger.error(`code limits unavailable: ${error instanceof Error ? error.message : String(error)}`);
@@ -127,10 +157,21 @@ export class OneTimeCodesService {
   }
 
   /** One more code against an hourly counter; refused past `max`. */
-  private async count(counter: string, max: number): Promise<void> {
+  private async count(counter: string, max: number, taken: TakenLimits): Promise<void> {
     const count = await this.redis.incr(counter);
+    taken.counters.push(counter);
     if (count === 1) await this.redis.expire(counter, HOUR_SECONDS);
     if (count > max) throw tooMany('Too many codes asked for in the last hour. Try again later.');
+  }
+
+  /** Gives back what a code that was never sent took: the resend wait and one of each count. */
+  private async release(taken: TakenLimits): Promise<void> {
+    try {
+      if (taken.cooldown) await this.redis.del(taken.cooldown);
+      for (const counter of taken.counters) await this.redis.decr(counter);
+    } catch (error) {
+      this.logger.warn(`code limits not given back: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }
 
@@ -149,6 +190,12 @@ function messageBody(channel: OneTimeCodeChannel, code: string): string {
   return channel === 'SMS'
     ? `OctaP: ${code} is your verification code. It expires in 5 minutes. Never share it.`
     : `Your OctaP verification code is ${code}. It expires in 5 minutes. If you didn't ask for it, ignore this email.`;
+}
+
+/** The resend wait and the counters one code took, to give back if it can't be sent. */
+interface TakenLimits {
+  cooldown?: string;
+  counters: string[];
 }
 
 const tooMany = (message: string) => new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);

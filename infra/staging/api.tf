@@ -214,11 +214,17 @@ resource "aws_ecs_task_definition" "api" {
       var.openai_model == "" ? [] : [
         { name = "OPENAI_MODEL", value = var.openai_model },
       ],
-      # One-time codes (OCT-423): staging has no SMS or email provider, so codes are mock-delivered,
-      # kept as test messages the team reads on the internal-otp site. On once OTP_CODE_KEY is in
-      # api_feature_secrets; until then, codes answer 503. Testnet only: Core refuses mock on mainnet.
+      # Email over Gmail SMTP (local.smtp_environment): on once smtp_user is set and SMTP_PASSWORD is
+      # in api_feature_secrets. Invitation emails also need OUTBOUND_EMAIL_KEY there; they link to the
+      # business console.
+      local.email_enabled ? concat(local.smtp_environment, [
+        { name = "BUSINESS_CONSOLE_URL", value = "https://dash.${var.domain}" },
+      ]) : [],
+      # One-time codes (OCT-423): with email on, email codes are emailed (smtp) and SMS codes are still
+      # kept as test messages, read on the internal-otp site; without it, every code is (mock). On once
+      # OTP_CODE_KEY is in api_feature_secrets; until then, codes answer 503. Mock is refused on mainnet.
       contains(var.api_feature_secrets, "OTP_CODE_KEY") ? [
-        { name = "OTP_DELIVERY", value = "mock" },
+        { name = "OTP_DELIVERY", value = local.email_enabled ? "smtp" : "mock" },
     ] : [])
     # A task can't start while a secret it names has no value, so only the ones already set are
     # named here: DATABASE_URL always, the others once filled in (var.api_feature_secrets).

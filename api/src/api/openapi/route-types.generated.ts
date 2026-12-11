@@ -143,6 +143,7 @@ export type ConsoleOrganizationsController_staffAccess_Body = Parameters<Console
 export type ConsoleOrganizationsController_invite_Response = Awaited<ReturnType<ConsoleOrganizationsController['invite']>>;
 export type ConsoleOrganizationsController_invite_Body = Parameters<ConsoleOrganizationsController['invite']>[2];
 export type ConsoleOrganizationsController_invitations_Response = Awaited<ReturnType<ConsoleOrganizationsController['invitations']>>;
+export type ConsoleOrganizationsController_resendInvitation_Response = Awaited<ReturnType<ConsoleOrganizationsController['resendInvitation']>>;
 export type ConsoleOrganizationsController_revoke_Response = Awaited<ReturnType<ConsoleOrganizationsController['revoke']>>;
 export type ConsoleOrganizationsController_accept_Response = Awaited<ReturnType<ConsoleOrganizationsController['accept']>>;
 export type PlatformOrganizationRequestsController_list_Response = Awaited<ReturnType<PlatformOrganizationRequestsController['list']>>;

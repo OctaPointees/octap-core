@@ -3901,38 +3901,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "ConsoleOrganizationsController_invitations_Response": {
     "type": "array",
     "items": {
-      "type": "object",
-      "properties": {
-        "status": {
-          "enum": [
-            "ACCEPTED",
-            "EXPIRED",
-            "PENDING",
-            "REVOKED"
-          ],
-          "type": "string"
-        },
-        "expiresAt": {
-          "type": "string"
-        },
-        "persona": {
-          "type": "string",
-          "const": "BUSINESS_DEVELOPER"
-        },
-        "id": {
-          "type": "string"
-        },
-        "email": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "email",
-        "expiresAt",
-        "id",
-        "persona",
-        "status"
-      ]
+      "$ref": "#/components/schemas/ConsoleInvitation"
     }
   },
   "ConsoleOrganizationsController_invite_Body": {
@@ -3952,13 +3921,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleOrganizationsController_invite_Response": {
+    "description": "A new invitation, or a pending one sent again (`POST …/invitations/:id/resend`), with its link's\none-time `token`: shown once, never stored in plain. Core emails the link when email is set up,\ntrying for up to 3 seconds before it answers; `emailDelivery` says how far it got.",
     "type": "object",
     "properties": {
+      "token": {
+        "type": "string"
+      },
       "id": {
         "type": "string"
       },
       "email": {
         "type": "string"
+      },
+      "persona": {
+        "type": "string",
+        "const": "BUSINESS_DEVELOPER"
       },
       "status": {
         "enum": [
@@ -3972,16 +3949,25 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "expiresAt": {
         "type": "string"
       },
-      "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
-      },
-      "token": {
-        "type": "string"
+      "emailDelivery": {
+        "anyOf": [
+          {
+            "enum": [
+              "FAILED",
+              "SENDING",
+              "SENT"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
       "email",
+      "emailDelivery",
       "expiresAt",
       "id",
       "persona",
@@ -4120,6 +4106,61 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "updated"
+    ]
+  },
+  "ConsoleOrganizationsController_resendInvitation_Response": {
+    "description": "A new invitation, or a pending one sent again (`POST …/invitations/:id/resend`), with its link's\none-time `token`: shown once, never stored in plain. Core emails the link when email is set up,\ntrying for up to 3 seconds before it answers; `emailDelivery` says how far it got.",
+    "type": "object",
+    "properties": {
+      "token": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "persona": {
+        "type": "string",
+        "const": "BUSINESS_DEVELOPER"
+      },
+      "status": {
+        "enum": [
+          "ACCEPTED",
+          "EXPIRED",
+          "PENDING",
+          "REVOKED"
+        ],
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "emailDelivery": {
+        "anyOf": [
+          {
+            "enum": [
+              "FAILED",
+              "SENDING",
+              "SENT"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "email",
+      "emailDelivery",
+      "expiresAt",
+      "id",
+      "persona",
+      "status",
+      "token"
     ]
   },
   "ConsoleOrganizationsController_revoke_Response": {
@@ -12442,13 +12483,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "PlatformTestMessagesController_testMessagesStatus_Response": {
-    "description": "Whether codes are mock-delivered here, so the test-message page has anything to show.",
+    "description": "How codes are delivered here. `mock`: every code is a test message. `smtp`: email codes are\nemailed and only SMS codes show as test messages. `off`: no codes.",
     "type": "object",
     "properties": {
       "delivery": {
         "enum": [
           "mock",
-          "off"
+          "off",
+          "smtp"
         ],
         "type": "string"
       }
@@ -14790,6 +14832,56 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "lastUsedAt",
       "name",
       "scopes",
+      "status"
+    ]
+  },
+  "ConsoleInvitation": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "persona": {
+        "type": "string",
+        "const": "BUSINESS_DEVELOPER"
+      },
+      "status": {
+        "enum": [
+          "ACCEPTED",
+          "EXPIRED",
+          "PENDING",
+          "REVOKED"
+        ],
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "emailDelivery": {
+        "anyOf": [
+          {
+            "enum": [
+              "FAILED",
+              "SENDING",
+              "SENT"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "email",
+      "emailDelivery",
+      "expiresAt",
+      "id",
+      "persona",
       "status"
     ]
   },

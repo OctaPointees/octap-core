@@ -92,7 +92,10 @@ export interface VerifyTestCodeResult {
   valid: boolean;
 }
 
-/** Whether codes are mock-delivered here, so the test-message page has anything to show. */
+/**
+ * How codes are delivered here. `mock`: every code is a test message. `smtp`: email codes are
+ * emailed and only SMS codes show as test messages. `off`: no codes.
+ */
 export interface TestMessagesStatus {
-  delivery: 'mock' | 'off';
+  delivery: 'mock' | 'smtp' | 'off';
 }

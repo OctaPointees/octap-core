@@ -32,6 +32,13 @@ describe('validateEnv', () => {
         'license payments (SEPAY_WEBHOOK_SECRET)',
         'one-time codes (OTP_DELIVERY)',
         'one-time codes (OTP_CODE_KEY)',
+        'email delivery (SMTP_HOST)',
+        'email delivery (SMTP_PORT)',
+        'email delivery (SMTP_USER)',
+        'email delivery (SMTP_PASSWORD)',
+        'email delivery (MAIL_FROM)',
+        'invitation emails (OUTBOUND_EMAIL_KEY)',
+        'invitation emails (BUSINESS_CONSOLE_URL)',
       ],
     });
   });
@@ -135,8 +142,15 @@ describe('validateEnv', () => {
         SEPAY_BANK_CODE: 'MBBank',
         SEPAY_WEBHOOK_SECRET: 'whsec',
         OTP_CODE_KEY: KEY_32,
+        SMTP_HOST: 'smtp.gmail.com',
+        SMTP_PORT: '587',
+        SMTP_USER: 'octap@example.com',
+        SMTP_PASSWORD: 'app-password',
+        MAIL_FROM: 'OctaP <octap@example.com>',
+        OUTBOUND_EMAIL_KEY: KEY_32,
+        BUSINESS_CONSOLE_URL: 'https://business.octap.example',
       }),
-      // On mainnet there is no delivery for codes yet: mock is refused there.
+      // On mainnet mock delivery is refused, so codes stay off here unless OTP_DELIVERY=smtp.
     ).toEqual({ errors: [], disabledFeatures: ['one-time codes (OTP_DELIVERY)'] });
   });
 
@@ -148,8 +162,24 @@ describe('validateEnv', () => {
       'OTP_DELIVERY=mock is refused on mainnet: codes would be readable on the test-message page',
     ]);
     expect(validateEnv('api', { ...otp, OTP_DELIVERY: 'sms' }).errors).toEqual([
-      'OTP_DELIVERY must be one of mock, got "sms"',
+      'OTP_DELIVERY must be one of mock, smtp, got "sms"',
     ]);
+  });
+
+  it('allows smtp delivery of codes on mainnet only with SMTP set up', () => {
+    const otp = { ...DB, OTP_DELIVERY: 'smtp', OTP_CODE_KEY: KEY_32, SUI_NETWORK: 'mainnet' };
+    expect(validateEnv('api', otp).errors).toEqual([
+      'OTP_DELIVERY=smtp needs SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM',
+    ]);
+    const smtp = {
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_PORT: '587',
+      SMTP_USER: 'octap@example.com',
+      SMTP_PASSWORD: 'app-password',
+      MAIL_FROM: 'OctaP <octap@example.com>',
+    };
+    expect(validateEnv('api', { ...otp, ...smtp }).errors).toEqual([]);
+    expect(validateEnv('api', { ...otp, ...smtp, SMTP_PORT: '70000' }).errors).toHaveLength(1);
   });
 
   it('checks a variable only for the process that reads it', () => {
@@ -250,6 +280,13 @@ describe('assertValidEnv', () => {
       'license payments (SEPAY_WEBHOOK_SECRET)',
       'one-time codes (OTP_DELIVERY)',
       'one-time codes (OTP_CODE_KEY)',
+      'email delivery (SMTP_HOST)',
+      'email delivery (SMTP_PORT)',
+      'email delivery (SMTP_USER)',
+      'email delivery (SMTP_PASSWORD)',
+      'email delivery (MAIL_FROM)',
+      'invitation emails (OUTBOUND_EMAIL_KEY)',
+      'invitation emails (BUSINESS_CONSOLE_URL)',
     ]);
   });
 });

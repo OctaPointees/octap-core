@@ -113,6 +113,16 @@ export class ConsoleOrganizationsController {
   invitations(@Req() request: ConsoleRequest, @Param('organizationId', ParseUUIDPipe) orgId: string) {
     return this.organizations.invitationList(request.consoleIdentity.user.id, orgId);
   }
+  /** Emails a pending invitation again with a new link; the old link stops working. Owner only. */
+  @Post('organizations/:organizationId/invitations/:id/resend')
+  @Header('Cache-Control', 'no-store')
+  resendInvitation(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.organizations.resendInvitation(request.consoleIdentity.user.id, orgId, id);
+  }
   @Post('organizations/:organizationId/invitations/:id/revoke')
   @Header('Cache-Control', 'no-store')
   revoke(

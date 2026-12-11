@@ -347,9 +347,28 @@ aws secretsmanager put-secret-value --secret-id octap-staging/OTP_CODE_KEY --sec
 ```
 
 Then add `OTP_CODE_KEY` to `api_feature_secrets` and apply: Terraform then also sets
-`OTP_DELIVERY=mock`. Until then, sending a code answers 503 and a new customer can't finish signing
-up. Changing the key only makes the codes already sent stop working. Core refuses mock delivery on
-mainnet.
+`OTP_DELIVERY=mock`, or `smtp` once email is on (below). Until then, sending a code answers 503 and a
+new customer can't finish signing up. Changing the key only makes the codes already sent stop
+working. Core refuses mock delivery on mainnet.
+
+## Email (Gmail SMTP)
+
+Core sends email through a Gmail account: email codes (the budget cap raise) within the request,
+and invitation emails through a queue the worker retries. Turn on 2-Step Verification on that Google
+account, create an App Password (Google Account, Security, App passwords), then store it, and a key
+for the queue (an invitation's link is a one-time secret, kept encrypted until sent):
+
+```sh
+aws secretsmanager put-secret-value --secret-id octap-staging/SMTP_PASSWORD --secret-string '<the 16-letter app password>'
+aws secretsmanager put-secret-value --secret-id octap-staging/OUTBOUND_EMAIL_KEY --secret-string "$(openssl rand -base64 32)"
+```
+
+Set `smtp_user` in `terraform.tfvars` to the Gmail address, add `SMTP_PASSWORD` and
+`OUTBOUND_EMAIL_KEY` to both `api_feature_secrets` and `worker_feature_secrets`, and apply.
+Terraform sets `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `MAIL_FROM`, and on the API
+`BUSINESS_CONSOLE_URL` (the links) and `OTP_DELIVERY=smtp`: email codes are emailed, SMS codes are
+still test messages. A personal Gmail account sends about 500 emails a day, and its mail can land in
+Spam.
 
 ## The eKYC service (ekyc/)
 

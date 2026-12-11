@@ -73,13 +73,26 @@ export interface ConsoleStaff {
   persona: OrganizationPersona;
   status: string;
 }
+/**
+ * Where the invitation email is: `SENDING` until the SMTP server took it (retried for about 2.5
+ * hours), `SENT`, or `FAILED` after the last try. Null when Core sends no email (not set up here):
+ * the Owner shares the link.
+ */
+export type InvitationEmailDelivery = 'SENDING' | 'SENT' | 'FAILED';
+
 export interface ConsoleInvitation {
   id: string;
   email: string;
   persona: 'BUSINESS_DEVELOPER';
   status: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
   expiresAt: string;
+  emailDelivery: InvitationEmailDelivery | null;
 }
+/**
+ * A new invitation, or a pending one sent again (`POST …/invitations/:id/resend`), with its link's
+ * one-time `token`: shown once, never stored in plain. Core emails the link when email is set up,
+ * trying for up to 3 seconds before it answers; `emailDelivery` says how far it got.
+ */
 export interface CreatedConsoleInvitation extends ConsoleInvitation {
   token: string;
 }
