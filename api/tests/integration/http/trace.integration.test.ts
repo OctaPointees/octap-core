@@ -389,6 +389,8 @@ describe('trace: one key followed to the chain', () => {
           credential: { id: key.id, name: key.name, keyPrefix: key.keyPrefix },
           occurredAt: old.toISOString(),
         },
+        sealedIn: null,
+        sealedAbsent: 'NOT_SEALED_YET',
       });
       expect(await absent({ type: 'SYSTEM', id: null }, old)).toMatchObject({ expiredRequest: null });
     });
