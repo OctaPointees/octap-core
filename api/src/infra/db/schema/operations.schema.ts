@@ -32,6 +32,10 @@ export const operations = pgTable(
     /** Last epoch `suiTxDigest` can execute in; past it, a digest the chain never saw can't land. */
     suiTxExpirationEpoch: bigint('sui_tx_expiration_epoch', { mode: 'bigint' }),
     errorMessage: text('error_message'),
+    /** When OctaP first learned the chain executed it: set once, when it becomes SUBMITTED, and
+     * never moved after (`updatedAt` is: a retry or a touch moves it). The time sealed evidence
+     * files a voucher command or a reversal's mirror under (OCT-77). */
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -50,6 +54,10 @@ export const operations = pgTable(
     index('operations_voucher_copies_idx')
       .using('gin', sql`(${t.payload} -> 'voucherOwnershipIds')`)
       .where(sql`${t.commandType} = 'VOUCHER_USE_RESERVE'`),
+    /** The voucher commands and reversal mirrors a sealed evidence period holds, by confirmation. */
+    index('operations_tenant_confirmed_idx')
+      .on(t.tenantId, t.confirmedAt)
+      .where(sql`${t.confirmedAt} is not null`),
     /** Trace by a Sui digest the chain has not confirmed yet (T-C4). */
     index('operations_tenant_digest_idx')
       .on(t.tenantId, t.suiTxDigest)

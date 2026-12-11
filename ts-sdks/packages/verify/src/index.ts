@@ -1,12 +1,15 @@
 export {
   BUNDLE_FORMAT,
+  BUNDLE_FORMAT_V2,
   MANIFEST_FORMAT,
+  MANIFEST_FORMAT_V2,
   buildManifest,
   canonicalJson,
   differingSections,
   manifestHash,
   sectionOf,
   sha256Hex,
+  type EvidenceSectionName,
   type ManifestInput,
 } from './manifest.js';
 export {

@@ -5,9 +5,16 @@ import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { operations } from '../schema/operations.schema.js';
 
 /**
+ * `confirmed_at` for a command becoming SUBMITTED: now, unless it already has one. Set once and
+ * never moved, so sealed evidence that files the command under it never changes (OCT-77).
+ */
+export const firstConfirmation = sql`coalesce(${operations.confirmedAt}, now())`;
+
+/**
  * The total `amount` of a tenant's commands of this type that have not FAILED: queued, running,
  * applied, and UNKNOWN ones, which may have reached the chain. Pass a `tx` to read inside its locks.
  */
+
 export async function sumUnfailedAmounts(db: DrizzleDb, tenantId: string, commandType: string): Promise<number> {
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum((${operations.payload} ->> 'amount')::bigint), 0)` })
@@ -258,7 +265,12 @@ export class OperationsRepository {
   async settleFromChain(id: string, status: 'SUBMITTED' | 'FAILED', errorMessage?: string): Promise<boolean> {
     const rows = await this.db
       .update(operations)
-      .set({ status, ...(errorMessage ? { errorMessage } : {}), updatedAt: new Date() })
+      .set({
+        status,
+        ...(errorMessage ? { errorMessage } : {}),
+        ...(status === 'SUBMITTED' ? { confirmedAt: firstConfirmation } : {}),
+        updatedAt: new Date(),
+      })
       .where(and(eq(operations.id, id), inArray(operations.status, ['PENDING', 'UNKNOWN'])))
       .returning({ id: operations.id });
     return rows.length > 0;
@@ -272,7 +284,7 @@ export class OperationsRepository {
   async markSubmitted(id: string, suiTxDigest: string) {
     await this.db
       .update(operations)
-      .set({ status: 'SUBMITTED', suiTxDigest, updatedAt: new Date() })
+      .set({ status: 'SUBMITTED', suiTxDigest, confirmedAt: firstConfirmation, updatedAt: new Date() })
       .where(eq(operations.id, id));
   }
 
@@ -288,7 +300,12 @@ export class OperationsRepository {
   ) {
     await db
       .update(operations)
-      .set({ status: 'SUBMITTED', suiTxDigest: params.suiTxDigest, updatedAt: new Date() })
+      .set({
+        status: 'SUBMITTED',
+        suiTxDigest: params.suiTxDigest,
+        confirmedAt: firstConfirmation,
+        updatedAt: new Date(),
+      })
       .where(
         and(
           eq(operations.tenantId, params.tenantId),

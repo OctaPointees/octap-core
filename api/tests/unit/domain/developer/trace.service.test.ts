@@ -77,13 +77,16 @@ const call: TraceCallRow = {
 
 const none = async () => [];
 
-/** The evidence period of AT's UTC day. */
+/** The evidence period of AT's UTC day, sealed with its vouchers (v2). */
 const day: TracePeriodRow = {
   id: 'period-1',
   periodStart: new Date('2026-12-09T00:00:00Z'),
   periodEnd: new Date('2026-12-10T00:00:00Z'),
   status: 'SEALED',
+  voucherHash: 'ab'.repeat(32),
 };
+/** The same day, sealed before vouchers were (v1). */
+const dayV1: TracePeriodRow = { ...day, voucherHash: null };
 
 function service(
   repo: Partial<Record<keyof TraceRepository, unknown>>,
@@ -373,18 +376,21 @@ describe('TraceService', () => {
     expect(pending.lookup).not.toHaveBeenCalled();
     const expiry = await sealedIn({ ...earn, transactionType: 'EXPIRY', digest: null, confirmedAt: null }, [day]);
     expect(expiry).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
-    const mirrored = await sealedIn(
-      {
-        ...earn,
-        transactionType: 'REVERSAL',
-        digest: null,
-        confirmedAt: null,
-        mirror: { status: 'SUBMITTED', suiTxDigest: 'M1', updatedAt: AT },
-      },
-      [day],
-    );
-    expect(mirrored).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
-    expect(mirrored.lookup).not.toHaveBeenCalled();
+
+    // A reversal mirrored on the chain afterwards: by its mirror's first confirmation, in a v2 day only.
+    const reversal: TraceTransactionRow = {
+      ...earn,
+      transactionType: 'REVERSAL',
+      digest: null,
+      confirmedAt: null,
+      mirror: { status: 'SUBMITTED', suiTxDigest: 'M1', updatedAt: new Date(AT.getTime() + 2 * DAY), confirmedAt: AT },
+    };
+    const mirrored = await sealedIn(reversal, [day]);
+    expect(mirrored).toMatchObject({ sealedIn: { periodId: 'period-1' }, sealedAbsent: null });
+    expect(mirrored.lookup).toHaveBeenCalledWith(ORG, AT, AT);
+    expect(await sealedIn(reversal, [dayV1])).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
+    // A transaction with its own chain transaction is in a v1 day too.
+    expect((await sealedIn(earn, [dayV1])).sealedIn?.periodId).toBe('period-1');
   });
 
   it("follows a paid voucher copy's claim, use and refund, each to its own call", async () => {
@@ -410,7 +416,7 @@ describe('TraceService', () => {
         ledger: {
           claim: { transactionType: 'REDEEM', status: 'CONFIRMED', digest: 'C1', confirmedAt: AT },
           grant: null,
-          use: { status: 'SUBMITTED', suiTxDigest: 'U1', updatedAt: AT },
+          use: { status: 'SUBMITTED', suiTxDigest: 'U1', updatedAt: AT, confirmedAt: AT },
           refund: {
             transactionType: 'REVERSAL',
             status: 'CONFIRMED',
@@ -437,12 +443,41 @@ describe('TraceService', () => {
       ['refund', 'FAILED', 'CONSOLE'],
     ]);
     expect(deliveries).toHaveBeenCalledWith(ORG, { transactionIds: ['claim-tx', 'refund-tx'], copyIds: [COPY] });
-    // The claim is a points transaction the sealer files; a use is a voucher command it does not.
+    // The claim and the use are both in a v2 day; the refund never reached the chain.
     expect(result.trace.ledger.map((write) => write.sealedIn?.periodId ?? write.sealedAbsent)).toEqual([
       'period-1',
-      'NOT_IN_LEDGER',
+      'period-1',
       'NOT_CONFIRMED',
     ]);
+  });
+
+  it("finds a voucher command's sealed day by its first confirmation, in a day sealed with vouchers only", async () => {
+    const grantOf = async (grant: object, periods: TracePeriodRow[]) => {
+      const result = await service(
+        {
+          subjectsOfVoucherCopyId: async () => [{ type: 'voucherCopy', id: COPY, voucherId: 'v-1' }],
+          voucherCopy: async () => copyRow(),
+          periods: async () => periods,
+        },
+        { ledger: { claim: null, grant, use: null, refund: null } },
+      ).trace(USER, ORG, { key: COPY });
+      if (result.status !== 'FOUND') throw new Error('not found');
+      return result.trace.ledger[0];
+    };
+    // Touched two days later: still filed under when it was first confirmed.
+    const confirmed = {
+      status: 'SUBMITTED',
+      suiTxDigest: 'G1',
+      updatedAt: new Date(AT.getTime() + 2 * DAY),
+      confirmedAt: AT,
+    };
+    expect(await grantOf(confirmed, [day])).toMatchObject({
+      record: { status: 'CONFIRMED', confirmedAt: AT.toISOString() },
+      sealedIn: { periodId: 'period-1' },
+      sealedAbsent: null,
+    });
+    expect(await grantOf(confirmed, [dayV1])).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
+    expect(await grantOf(confirmed, [])).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_SEALED_YET' });
   });
 
   it("takes a grant's call from its acceptance: an API grant, a console give or a reissue", async () => {

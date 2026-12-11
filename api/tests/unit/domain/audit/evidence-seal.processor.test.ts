@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EvidenceLedgerFact } from '@octap/contracts';
+import type { EvidenceLedgerFact, EvidenceVoucherFact } from '@octap/contracts';
 import { EvidenceSealProcessor } from '#domain/audit/evidence-seal.processor.js';
 import { EvidenceBuilder } from '#domain/audit/evidence-builder.service.js';
 import type { EvidencePeriodRow, EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
@@ -23,8 +23,18 @@ const fact = (confirmedAt: Date): EvidenceLedgerFact => ({
   confirmedAt: confirmedAt.toISOString(),
 });
 
+const grant = (confirmedAt: Date): EvidenceVoucherFact => ({
+  kind: 'GRANT',
+  voucherCopyId: crypto.randomUUID(),
+  voucherId: crypto.randomUUID(),
+  memberId: crypto.randomUUID(),
+  transactionId: null,
+  digest: `Gr-${confirmedAt.getTime()}`,
+  confirmedAt: confirmedAt.toISOString(),
+});
+
 /** An in-memory stand-in for the evidence tables and the facts they seal. */
-function fakeRepository(activity: Date[]) {
+function fakeRepository(activity: Date[], grants: Date[] = []) {
   const periods: EvidencePeriodRow[] = [];
   const repo = {
     periods,
@@ -38,6 +48,9 @@ function fakeRepository(activity: Date[]) {
       activity.filter((at) => at >= start && at < end).map(fact),
     ),
     auditFacts: vi.fn(async () => []),
+    voucherFacts: vi.fn(async (_db: unknown, _org: string, start: Date, end: Date) =>
+      grants.filter((at) => at >= start && at < end).map(grant),
+    ),
     insert: vi.fn(async (row: Partial<EvidencePeriodRow>) => {
       const full = {
         ...row,
@@ -100,8 +113,8 @@ function fakeSui() {
   };
 }
 
-function setup(activity: Date[], walrus = { enabled: false }) {
-  const repo = fakeRepository(activity);
+function setup(activity: Date[], walrus = { enabled: false }, grants: Date[] = []) {
+  const repo = fakeRepository(activity, grants);
   const sui = fakeSui();
   const builder = new EvidenceBuilder(repo as unknown as EvidenceRepository);
   const processor = new EvidenceSealProcessor(
@@ -140,6 +153,23 @@ describe('EvidenceSealProcessor', () => {
       expect(repo.periods[i].previousManifestHash).toBe(repo.periods[i - 1].manifestHash);
     }
     expect(sui.sealEvidence).toHaveBeenCalledTimes(4);
+  });
+
+  it('seals new days as v2 with their voucher facts, and keeps a day of vouchers only', async () => {
+    const { repo, processor } = setup([new Date(day(20).getTime() + 1)], { enabled: true } as never, [
+      new Date(day(21).getTime() + 1),
+      new Date(day(21).getTime() + 2),
+    ]);
+    // Walrus is on: a day with facts waits to be archived, an empty one is skipped.
+    (processor as unknown as { archivePending: () => Promise<number> }).archivePending = async () => 0;
+    await processor.runOnce(new Date(day(23).getTime() + 3600_000));
+    expect(repo.periods.map((p) => [p.periodStart, p.ledgerCount, p.voucherCount, p.archiveStatus])).toEqual([
+      [day(20), 1, 0, 'PENDING'],
+      [day(21), 0, 2, 'PENDING'],
+      [day(22), 0, 0, 'SKIPPED'],
+    ]);
+    expect(repo.periods[1].voucherHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(repo.ledgerFacts).toHaveBeenCalledWith(expect.anything(), ORG, day(21), day(22), 'v2');
   });
 
   it('seals nothing for an organization that never had activity', async () => {
@@ -190,7 +220,7 @@ describe('EvidenceSealProcessor', () => {
     expect(walrus.upload).toHaveBeenCalledTimes(1);
     const [name, body] = walrus.upload.mock.calls[0] as unknown as [string, Uint8Array];
     expect(name).toContain(ORG);
-    expect(JSON.parse(new TextDecoder().decode(body))).toMatchObject({ format: 'octap.evidence/v1' });
+    expect(JSON.parse(new TextDecoder().decode(body))).toMatchObject({ format: 'octap.evidence/v2', vouchers: [] });
     expect(repo.periods[0]).toMatchObject({ archiveStatus: 'PENDING', archiveFileId: 'file-1' });
     await processor.archivePending();
     expect(repo.periods[0]).toMatchObject({ archiveStatus: 'ARCHIVED', walrusBlobId: 'blob-1' });

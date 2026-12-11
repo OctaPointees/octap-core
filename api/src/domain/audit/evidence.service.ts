@@ -80,13 +80,7 @@ export class EvidenceService {
   async recompute(userId: string, organizationId: string, periodId: string): Promise<EvidenceRecomputation> {
     return this.asOwner(userId, organizationId, async (tx) => {
       const period = await this.period(tx, organizationId, periodId);
-      const built = await this.builder.build(
-        tx,
-        organizationId,
-        period.periodStart,
-        period.periodEnd,
-        period.previousManifestHash,
-      );
+      const built = await this.builder.rebuild(tx, period);
       return {
         periodId: period.id,
         sealedManifest: this.builder.sealedManifest(period),
@@ -123,6 +117,7 @@ function toSummary(period: EvidencePeriodRow): EvidencePeriodSummary {
     periodEnd: period.periodEnd.toISOString(),
     ledgerCount: period.ledgerCount,
     auditCount: period.auditCount,
+    voucherCount: period.voucherCount,
     status: period.status,
     archiveStatus: period.archiveStatus,
   };

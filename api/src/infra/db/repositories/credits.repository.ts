@@ -372,7 +372,7 @@ export function requireReceiptReference(transaction: { id: string; receiptRefere
   return transaction.receiptReference;
 }
 
-const REVERSAL_MIRROR_KEY_PREFIX = 'reversal:';
+export const REVERSAL_MIRROR_KEY_PREFIX = 'reversal:';
 /** The idempotency key of a reversal's on-chain mirror command (OCT-50). */
 export const reversalMirrorKey = (reversalTransactionId: string) =>
   `${REVERSAL_MIRROR_KEY_PREFIX}${reversalTransactionId}`;
@@ -1828,6 +1828,7 @@ function transactionsWithLedger(tx: DrizzleDb) {
         status: operations.status,
         suiTxDigest: operations.suiTxDigest,
         updatedAt: operations.updatedAt,
+        confirmedAt: operations.confirmedAt,
       },
     })
     .from(loyaltyTransactions)

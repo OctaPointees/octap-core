@@ -16,7 +16,12 @@ import {
   type TraceSubject,
   type TraceWrite,
 } from '@octap/contracts';
-import { ledgerRecordOfCommand, ledgerRecordOfTransaction } from '#domain/credits/ledger-record.js';
+import { formatOf } from '#domain/audit/evidence-builder.service.js';
+import {
+  ledgerRecordOfCommand,
+  ledgerRecordOfTransaction,
+  type CommandProgress,
+} from '#domain/credits/ledger-record.js';
 import {
   ConsoleAccessError,
   ConsoleOrganizationsRepository,
@@ -47,15 +52,22 @@ const ISSUE_ACCEPTED = ['voucher.claim.accepted', 'voucher.grant.accepted', 'vou
 const USE_ACCEPTED = 'voucher.use.accepted';
 
 /**
- * A write in the making: its step and record, the audit row of the call that asked for it, and,
- * for a points transaction with a chain transaction of its own, when that was confirmed: the time
- * the evidence sealer files it under (`EvidenceRepository.ledgerFacts`).
+ * When a write was first confirmed on the chain: the time sealed evidence files it under
+ * (`EvidenceRepository`), and from which format on a period holds it. A points transaction with a
+ * chain transaction of its own is in every period (`v1`); a voucher command, or a reversal mirrored
+ * on the chain afterwards, only in a period sealed as `v2`.
  */
+interface SealAt {
+  at: Date;
+  from: 'v1' | 'v2';
+}
+
+/** A write in the making: its step and record, the audit row of the call that asked for it, and its seal time. */
 interface Step {
   step: TraceStep;
   record: LedgerRecord | null;
   audit: TraceAuditRow | undefined;
-  sealAt: Date | null;
+  sealAt: SealAt | null;
 }
 
 /**
@@ -142,7 +154,7 @@ export class TraceService {
         row.mirror,
       );
       const steps: Step[] = [
-        { step: stepOfType(row.transactionType), record, audit: audits[0], sealAt: sealAtOf(row) },
+        { step: stepOfType(row.transactionType), record, audit: audits[0], sealAt: sealAtOf(row, row.mirror) },
       ];
       return {
         subject,
@@ -181,13 +193,13 @@ export class TraceService {
             step: 'claim',
             record: ledger?.claim ? ledgerRecordOfTransaction(ledger.claim, chain(ledger.claim), null) : null,
             audit: issued,
-            sealAt: ledger?.claim ? sealAtOf(ledger.claim) : null,
+            sealAt: ledger?.claim ? sealAtOf(ledger.claim, null) : null,
           }
         : {
             step: 'grant',
             record: ledger?.grant ? ledgerRecordOfCommand(ledger.grant) : null,
             audit: issued,
-            sealAt: null,
+            sealAt: ledger?.grant ? commandSealAt(ledger.grant) : null,
           },
     ];
     // The latest use asked for: an earlier attempt may have been replaced.
@@ -196,14 +208,14 @@ export class TraceService {
         step: 'use',
         record: ledgerRecordOfCommand(ledger.use),
         audit: onCopy([USE_ACCEPTED]).at(-1),
-        sealAt: null,
+        sealAt: commandSealAt(ledger.use),
       });
     if (ledger?.refund)
       steps.push({
         step: 'refund',
         record: ledgerRecordOfTransaction(ledger.refund, chain(ledger.refund), ledger.refund.mirror),
         audit: onTransaction(copy.refundTransactionId),
-        sealAt: sealAtOf(ledger.refund),
+        sealAt: sealAtOf(ledger.refund, ledger.refund.mirror),
       });
     return {
       subject: { type: 'voucherCopy', id: copy.id, voucherId: copy.voucherId },
@@ -242,7 +254,7 @@ export class TraceService {
       (await this.repo.credentials(organizationId, [...new Set(expiredKeys)])).map((key) => [key.id, key]),
     );
     // The sealed day of each write the sealer files, by the period boundaries it stored.
-    const sealTimes = steps.map(({ sealAt }) => sealAt?.getTime()).filter((at): at is number => at !== undefined);
+    const sealTimes = steps.map(({ sealAt }) => sealAt?.at.getTime()).filter((at): at is number => at !== undefined);
     const periods = sealTimes.length
       ? await this.repo.periods(organizationId, new Date(Math.min(...sealTimes)), new Date(Math.max(...sealTimes)))
       : [];
@@ -282,9 +294,20 @@ function expired(audit: TraceAuditRow | undefined, calls: Map<string, TraceCallR
   );
 }
 
-/** A points transaction's chain confirmation, if it has a chain transaction of its own. */
-function sealAtOf(row: { digest: string | null; confirmedAt: Date | null }): Date | null {
-  return row.digest ? row.confirmedAt : null;
+/** A points transaction's seal time: its own chain transaction's, or else its chain mirror's. */
+function sealAtOf(
+  row: { digest: string | null; confirmedAt: Date | null },
+  mirror: CommandProgress | null,
+): SealAt | null {
+  if (row.digest) return row.confirmedAt ? { at: row.confirmedAt, from: 'v1' } : null;
+  return mirror ? commandSealAt(mirror) : null;
+}
+
+/** A command's seal time: its first confirmation, once the chain executed it. */
+function commandSealAt(command: CommandProgress): SealAt | null {
+  return command.status === 'SUBMITTED' && command.suiTxDigest && command.confirmedAt
+    ? { at: command.confirmedAt, from: 'v2' }
+    : null;
 }
 
 /** The sealed day a write belongs to, or why it has none. */
@@ -294,9 +317,11 @@ function sealed(
 ): { sealedIn: TraceSealedIn | null; sealedAbsent: TraceSealedAbsent | null } {
   if (record && record.status !== 'CONFIRMED') return { sealedIn: null, sealedAbsent: 'NOT_CONFIRMED' };
   if (!record || !sealAt) return { sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' };
-  const at = sealAt.getTime();
+  const at = sealAt.at.getTime();
   const period = periods.find((p) => p.periodStart.getTime() <= at && at < p.periodEnd.getTime());
   if (!period) return { sealedIn: null, sealedAbsent: 'NOT_SEALED_YET' };
+  // A day sealed before vouchers were holds none of its voucher or mirrored writes.
+  if (sealAt.from === 'v2' && formatOf(period) === 'v1') return { sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' };
   return {
     sealedIn: {
       periodId: period.id,

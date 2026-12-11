@@ -81,6 +81,8 @@ export interface TracePeriodRow {
   periodStart: Date;
   periodEnd: Date;
   status: 'SEALING' | 'SEALED';
+  /** Null on a period sealed as v1, before vouchers were sealed. */
+  voucherHash: string | null;
 }
 
 export interface TraceCallRow {
@@ -417,6 +419,7 @@ export class TraceRepository {
           periodStart: evidencePeriods.periodStart,
           periodEnd: evidencePeriods.periodEnd,
           status: evidencePeriods.status,
+          voucherHash: evidencePeriods.voucherHash,
         })
         .from(evidencePeriods)
         .where(
@@ -520,7 +523,12 @@ function copiesOfCommand(payload: unknown): string[] {
 
 async function mirrorOf(tx: DrizzleDb, organizationId: string, reversalId: string) {
   const [mirror] = await tx
-    .select({ status: operations.status, suiTxDigest: operations.suiTxDigest, updatedAt: operations.updatedAt })
+    .select({
+      status: operations.status,
+      suiTxDigest: operations.suiTxDigest,
+      updatedAt: operations.updatedAt,
+      confirmedAt: operations.confirmedAt,
+    })
     .from(operations)
     .where(and(eq(operations.tenantId, organizationId), eq(operations.idempotencyKey, reversalMirrorKey(reversalId))));
   return mirror ?? null;

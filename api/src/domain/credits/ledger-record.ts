@@ -5,6 +5,8 @@ export interface CommandProgress {
   status: string;
   suiTxDigest: string | null;
   updatedAt: Date;
+  /** Set once when it became SUBMITTED; `updatedAt` stands in where it is not read. */
+  confirmedAt?: Date | null;
 }
 
 /** A `blockchain_transactions` row: written only once the chain has confirmed the transaction. */
@@ -16,12 +18,16 @@ export interface ConfirmedChainTransaction {
 /**
  * A durable command as a ledger record. SUBMITTED is only ever set once the chain executed the
  * transaction (the worker saw its effects succeed, or the indexer saw its event), so it is the one
- * status that proves anything; its last update is when OctaP learned that. UNKNOWN is still being
+ * status that proves anything; `confirmedAt` is when OctaP learned that. UNKNOWN is still being
  * checked, so it stays PENDING rather than claim either outcome.
  */
 export function ledgerRecordOfCommand(command: CommandProgress): LedgerRecord {
   if (command.status === 'SUBMITTED')
-    return { status: 'CONFIRMED', digest: command.suiTxDigest, confirmedAt: command.updatedAt.toISOString() };
+    return {
+      status: 'CONFIRMED',
+      digest: command.suiTxDigest,
+      confirmedAt: (command.confirmedAt ?? command.updatedAt).toISOString(),
+    };
   if (command.status === 'FAILED') return { status: 'FAILED', digest: command.suiTxDigest, confirmedAt: null };
   return { status: 'PENDING', digest: command.suiTxDigest, confirmedAt: null };
 }

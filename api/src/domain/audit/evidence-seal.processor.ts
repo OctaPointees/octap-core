@@ -66,7 +66,8 @@ export class EvidenceSealProcessor {
       if (end.getTime() + evidenceSealDelayMs() > now.getTime()) return sealed;
 
       const built = await this.builder.build(this.db, organizationId, start, end, latest?.manifestHash ?? null);
-      const empty = built.manifest.ledger.count === 0 && built.manifest.audit.count === 0;
+      const voucherSection = built.manifest.format === 'octap.evidence.manifest/v2' ? built.manifest.vouchers : null;
+      const empty = built.manifest.ledger.count === 0 && built.manifest.audit.count === 0 && !voucherSection?.count;
       const period = await this.evidence.insert({
         organizationId,
         periodStart: start,
@@ -75,6 +76,8 @@ export class EvidenceSealProcessor {
         ledgerHash: built.manifest.ledger.sha256,
         auditCount: built.manifest.audit.count,
         auditHash: built.manifest.audit.sha256,
+        voucherCount: voucherSection?.count ?? null,
+        voucherHash: voucherSection?.sha256 ?? null,
         previousManifestHash: built.manifest.previousManifestHash,
         manifestHash: built.manifestHash,
         network: this.sui.evidenceNetwork,
