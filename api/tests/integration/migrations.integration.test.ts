@@ -58,21 +58,11 @@ describe('0012_voucher_claim_reserve_command_type', () => {
       const db = drizzle(client, { schema });
       const [org] =
         await client`insert into organizations (slug, name) values (${randomUUID()}, 'Legacy org') returning id`;
-      await db.insert(schema.operations).values([
-        {
-          tenantId: org.id,
-          idempotencyKey: 'claim',
-          commandType: 'CREDIT_POS_REDEEM_RESERVE',
-          payload: { voucherOwnershipId: 'coupon', pointsAmount: 25 },
-        },
-        {
-          tenantId: org.id,
-          idempotencyKey: 'pos',
-          commandType: 'CREDIT_POS_REDEEM_RESERVE',
-          payload: { pointsAmount: 25 },
-        },
-        { tenantId: org.id, idempotencyKey: 'free', commandType: 'VOUCHER_CLAIM', payload: {} },
-      ]);
+      // Plain SQL: the current schema names columns later migrations add.
+      await client`insert into operations (tenant_id, idempotency_key, command_type, payload) values
+        (${org.id}, 'claim', 'CREDIT_POS_REDEEM_RESERVE', ${client.json({ voucherOwnershipId: 'coupon', pointsAmount: 25 })}),
+        (${org.id}, 'pos', 'CREDIT_POS_REDEEM_RESERVE', ${client.json({ pointsAmount: 25 })}),
+        (${org.id}, 'free', 'VOUCHER_CLAIM', ${client.json({})})`;
 
       await migrate(db, { migrationsFolder: migrations });
 
@@ -186,15 +176,10 @@ describe('0019_earn_purchase_amount', () => {
       const db = drizzle(client, { schema });
       const [org] =
         await client`insert into organizations (slug, name) values (${randomUUID()}, 'Queued org') returning id`;
+      // Plain SQL: the current schema names columns later migrations add.
       const insert = (commandType: string, key: string, payload: Record<string, unknown>) =>
-        db.insert(schema.operations).values({
-          tenantId: org.id,
-          commandType,
-          idempotencyKey: key,
-          payload,
-          payloadHash: 'old-hash',
-          status: 'PENDING',
-        });
+        client`insert into operations (tenant_id, command_type, idempotency_key, payload, payload_hash, status)
+          values (${org.id}, ${commandType}, ${key}, ${client.json(payload as postgres.JSONValue)}, 'old-hash', 'PENDING')`;
       await insert('CREDIT_EARN_CHAIN_SUBMIT', 'earn', { loyaltyTransactionId: 'tx', pointsAmount: 100000 });
       await insert('POS_REDEEM_RESERVE', 'pos', { organizationEndUserId: 'member', pointsAmount: 40 });
 

@@ -372,7 +372,7 @@ export function requireReceiptReference(transaction: { id: string; receiptRefere
   return transaction.receiptReference;
 }
 
-export const REVERSAL_MIRROR_KEY_PREFIX = 'reversal:';
+const REVERSAL_MIRROR_KEY_PREFIX = 'reversal:';
 /** The idempotency key of a reversal's on-chain mirror command (OCT-50). */
 export const reversalMirrorKey = (reversalTransactionId: string) =>
   `${REVERSAL_MIRROR_KEY_PREFIX}${reversalTransactionId}`;

@@ -39,6 +39,7 @@ function fakeRepository(activity: Date[], grants: Date[] = []) {
   const repo = {
     periods,
     organizationIds: vi.fn(async () => [ORG]),
+    stampUnconfirmed: vi.fn(async () => 0),
     latest: vi.fn(async () => periods.at(-1) ?? null),
     firstActivityFrom: vi.fn(async (_org: string, from: Date) => {
       const next = activity.filter((at) => at >= from).sort((a, b) => a.getTime() - b.getTime())[0];
@@ -169,7 +170,9 @@ describe('EvidenceSealProcessor', () => {
       [day(22), 0, 0, 'SKIPPED'],
     ]);
     expect(repo.periods[1].voucherHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(repo.ledgerFacts).toHaveBeenCalledWith(expect.anything(), ORG, day(21), day(22), 'v2');
+    expect(repo.voucherFacts).toHaveBeenCalledWith(expect.anything(), ORG, day(21), day(22), []);
+    // Commands settled without a confirmation time are stamped before anything is sealed.
+    expect(repo.stampUnconfirmed.mock.invocationCallOrder[0]).toBeLessThan(repo.insert.mock.invocationCallOrder[0]);
   });
 
   it('seals nothing for an organization that never had activity', async () => {

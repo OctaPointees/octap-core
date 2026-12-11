@@ -301,7 +301,10 @@ describe('trace: one key followed to the chain', () => {
         status,
         network: 'testnet',
       });
-      const today = new Date(Math.floor(Date.now() / DAY) * DAY);
+      // Today is the day the fresh earn below is confirmed in, so the test holds across midnight.
+      const freshAt = new Date();
+      const { tx: fresh } = await confirmedEarn(orgId, alice, { at: freshAt });
+      const today = new Date(Math.floor(freshAt.getTime() / DAY) * DAY);
       const yesterday = new Date(today.getTime() - DAY);
       const [sealed] = await ctx.db
         .insert(schema.evidencePeriods)
@@ -324,7 +327,6 @@ describe('trace: one key followed to the chain', () => {
       });
 
       // Today's period is another organization's: this one's today is not sealed yet.
-      const { tx: fresh } = await confirmedEarn(orgId, alice);
       expect((await trace(fresh.id).expect(200)).body.trace.ledger[0]).toMatchObject({
         sealedIn: null,
         sealedAbsent: 'NOT_SEALED_YET',

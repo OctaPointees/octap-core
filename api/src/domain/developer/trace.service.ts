@@ -54,8 +54,8 @@ const USE_ACCEPTED = 'voucher.use.accepted';
 /**
  * When a write was first confirmed on the chain: the time sealed evidence files it under
  * (`EvidenceRepository`), and from which format on a period holds it. A points transaction with a
- * chain transaction of its own is in every period (`v1`); a voucher command, or a reversal mirrored
- * on the chain afterwards, only in a period sealed as `v2`.
+ * chain transaction of its own is in every period (`v1`); a voucher command only in a period sealed
+ * as `v2`.
  */
 interface SealAt {
   at: Date;
@@ -154,7 +154,7 @@ export class TraceService {
         row.mirror,
       );
       const steps: Step[] = [
-        { step: stepOfType(row.transactionType), record, audit: audits[0], sealAt: sealAtOf(row, row.mirror) },
+        { step: stepOfType(row.transactionType), record, audit: audits[0], sealAt: sealAtOf(row) },
       ];
       return {
         subject,
@@ -193,7 +193,7 @@ export class TraceService {
             step: 'claim',
             record: ledger?.claim ? ledgerRecordOfTransaction(ledger.claim, chain(ledger.claim), null) : null,
             audit: issued,
-            sealAt: ledger?.claim ? sealAtOf(ledger.claim, null) : null,
+            sealAt: ledger?.claim ? sealAtOf(ledger.claim) : null,
           }
         : {
             step: 'grant',
@@ -215,7 +215,7 @@ export class TraceService {
         step: 'refund',
         record: ledgerRecordOfTransaction(ledger.refund, chain(ledger.refund), ledger.refund.mirror),
         audit: onTransaction(copy.refundTransactionId),
-        sealAt: sealAtOf(ledger.refund, ledger.refund.mirror),
+        sealAt: sealAtOf(ledger.refund),
       });
     return {
       subject: { type: 'voucherCopy', id: copy.id, voucherId: copy.voucherId },
@@ -294,14 +294,16 @@ function expired(audit: TraceAuditRow | undefined, calls: Map<string, TraceCallR
   );
 }
 
-/** A points transaction's seal time: its own chain transaction's, or else its chain mirror's. */
-function sealAtOf(
-  row: { digest: string | null; confirmedAt: Date | null },
-  mirror: CommandProgress | null,
-): SealAt | null {
-  if (row.digest) return row.confirmedAt ? { at: row.confirmedAt, from: 'v1' } : null;
-  return mirror ? commandSealAt(mirror) : null;
+/**
+ * A points transaction's seal time: its chain transaction's. A reversal mirrored on the chain is
+ * linked to one once its mirror lands (OCT-50); until then it is not sealed.
+ */
+function sealAtOf(row: { digest: string | null; confirmedAt: Date | null }): SealAt | null {
+  return row.digest && row.confirmedAt ? { at: row.confirmedAt, from: 'v1' } : null;
 }
+
+/** Writes that only reach the chain as a voucher command or a points transaction: sealed once confirmed. */
+const SEALED_ONCE_CONFIRMED: TraceStep[] = ['earn', 'redeem', 'reversal', 'claim', 'grant', 'use', 'refund'];
 
 /** A command's seal time: its first confirmation, once the chain executed it. */
 function commandSealAt(command: CommandProgress): SealAt | null {
@@ -312,15 +314,17 @@ function commandSealAt(command: CommandProgress): SealAt | null {
 
 /** The sealed day a write belongs to, or why it has none. */
 function sealed(
-  { record, sealAt }: Step,
+  { step, record, sealAt }: Step,
   periods: TracePeriodRow[],
 ): { sealedIn: TraceSealedIn | null; sealedAbsent: TraceSealedAbsent | null } {
-  if (record && record.status !== 'CONFIRMED') return { sealedIn: null, sealedAbsent: 'NOT_CONFIRMED' };
+  // Not on the chain yet (or never queued, or failed) where it would be sealed once confirmed.
+  if (record ? record.status !== 'CONFIRMED' : SEALED_ONCE_CONFIRMED.includes(step))
+    return { sealedIn: null, sealedAbsent: 'NOT_CONFIRMED' };
   if (!record || !sealAt) return { sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' };
   const at = sealAt.at.getTime();
   const period = periods.find((p) => p.periodStart.getTime() <= at && at < p.periodEnd.getTime());
   if (!period) return { sealedIn: null, sealedAbsent: 'NOT_SEALED_YET' };
-  // A day sealed before vouchers were holds none of its voucher or mirrored writes.
+  // A day sealed before vouchers were holds none of its voucher commands.
   if (sealAt.from === 'v2' && formatOf(period) === 'v1') return { sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' };
   return {
     sealedIn: {

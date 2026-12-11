@@ -241,10 +241,10 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     return row;
   }
   /** A confirmed command, as the worker leaves it once the chain executed it. */
-  async function confirmedCommand(commandType: string, payload: object, idempotencyKey: string = randomUUID()) {
+  async function confirmedCommand(commandType: string, payload: object) {
     const [op] = await ctx.db
       .insert(schema.operations)
-      .values({ tenantId: orgId, idempotencyKey, commandType, status: 'PENDING', payload })
+      .values({ tenantId: orgId, idempotencyKey: randomUUID(), commandType, status: 'PENDING', payload })
       .returning();
     await ctx.app.get(OperationsRepository).markSubmitted(op.id, `Dg-${randomUUID()}`);
     const [submitted] = await ctx.db.select().from(schema.operations).where(eq(schema.operations.id, op.id));
@@ -256,7 +256,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     await ctx.db.update(schema.operations).set({ confirmedAt: at }).where(eq(schema.operations.id, id));
   }
 
-  it("seals the day's voucher writes and mirrored reversals as v2, and names the vouchers once one changes", async () => {
+  it("seals the day's voucher writes as v2, and names the vouchers once one changes", async () => {
     const at = (hour: number) => new Date(DAY_START.getTime() + hour * 3_600_000);
     // A free grant, and a use of it and another copy in one transaction.
     const granted = await voucherCopy();
@@ -265,7 +265,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     const use = await confirmedCommand('VOUCHER_USE_RESERVE', { voucherOwnershipIds: [granted.id, other.id] });
     await confirmedAt(grant.id, at(9));
     await confirmedAt(use.id, at(10));
-    // A paid claim, refunded by a reversal mirrored on the chain afterwards.
+    // A paid claim, refunded: the refund's mirror landed, which links its chain transaction (OCT-50).
     const [paid] = await ctx.db
       .insert(schema.loyaltyTransactions)
       .values({
@@ -284,6 +284,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       .values({
         organizationId: orgId,
         organizationEndUserId: memberId,
+        blockchainTransactionId: (await chainTx(at(12))).id,
         transactionType: 'REVERSAL',
         pointsAmount: 50,
         reversesTransactionId: paid.id,
@@ -291,8 +292,6 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
         status: 'CONFIRMED',
       })
       .returning();
-    const mirror = await confirmedCommand('CREDIT_REVERSAL_CHAIN_SUBMIT', {}, `reversal:${refund.id}`);
-    await confirmedAt(mirror.id, at(12));
     // Confirmed the next day: not this day's.
     const late = await confirmedCommand('VOUCHER_GRANT', { voucherOwnershipId: (await voucherCopy()).id });
     await confirmedAt(late.id, DAY_END);
@@ -352,6 +351,35 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     // A grant gone from the database since sealing is named.
     await ctx.db.delete(schema.operations).where(eq(schema.operations.id, grant.id));
     expect(await check()).toMatchObject({ result: 'MISMATCH', mismatched: ['vouchers'] });
+  });
+
+  it('stamps a command settled without a confirmation time, once, at now: after every sealed day', async () => {
+    const [legacy] = await ctx.db
+      .insert(schema.operations)
+      .values({
+        tenantId: orgId,
+        idempotencyKey: randomUUID(),
+        commandType: 'VOUCHER_GRANT',
+        status: 'SUBMITTED',
+        suiTxDigest: 'Dg-legacy',
+        payload: { voucherOwnershipId: (await voucherCopy()).id },
+      })
+      .returning();
+    expect(legacy.confirmedAt).toBeNull();
+    const repo = ctx.app.get(EvidenceRepository);
+    expect(await repo.stampUnconfirmed()).toBe(1);
+    const [stamped] = await ctx.db.select().from(schema.operations).where(eq(schema.operations.id, legacy.id));
+    expect(stamped.confirmedAt!.getTime()).toBeGreaterThan(DAY_END.getTime());
+    expect(await repo.stampUnconfirmed()).toBe(0);
+    // The sealed day is untouched.
+    const recomputation = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/verification`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceRecomputation;
+    expect(await verifyRecomputation(recomputation, reader)).toMatchObject({ result: 'MATCH' });
   });
 
   it('keeps a day sealed before vouchers were as v1: it rebuilds and verifies as v1', async () => {

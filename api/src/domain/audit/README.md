@@ -103,15 +103,17 @@ receipt went with which chain transaction. Sealing makes any later change to the
 - **What a period holds.** Its `ledger`: loyalty transactions whose Sui transaction was confirmed
   in the period, with fields that never change once confirmed (no status: a reversal is its own fact,
   in its own period). Its `audit`: the audit log rows written in it. From format v2, its `vouchers`:
-  one fact per voucher chain write on a member's copy (`GRANT`, `CLAIM`, `USE` per copy, `REFUND`),
-  and the ledger also holds reversals mirrored on the chain afterwards. Never sandbox data (separate
+  one fact per voucher chain write on a member's copy (`GRANT`, `CLAIM`, `USE` per copy, `REFUND`).
+  A reversal mirrored on the chain (OCT-50) is in the ledger once its mirror lands, under the chain
+  transaction linked to it then. Never sandbox data (separate
   tables), the outbox (trimmed after 30 days) or the request log (kept 30 days).
   `EvidenceRepository.ledgerFacts`, `auditFacts` and `voucherFacts` are the one definition of them.
 - **Confirmation time.** A fact is filed under the time OctaP first learned the chain executed it:
   `blockchain_transactions.confirmed_at` for a transaction with a chain transaction of its own, and
-  `operations.confirmed_at` for a command (a voucher grant or use, a reversal's mirror). The latter
-  is set once, when the command becomes SUBMITTED, and never moved; `updated_at` is not used, as a
-  retry or a touch moves it. An expiry has no chain transaction (the chain's clock applies it): it is
+  `operations.confirmed_at` for a voucher grant or use command. The latter is set once, when the
+  command becomes SUBMITTED, and never moved; `updated_at` is not used, as a retry or a touch moves
+  it. A command settled by code that predates the column (a deploy rolling out) is stamped `now()`
+  by the sealer before it seals, which is after every sealed period. An expiry has no chain transaction (the chain's clock applies it): it is
   not a sealed fact, and the points it takes were sealed when they were earned.
 - **Formats.** A period keeps the format it was sealed in (`voucher_hash` null means v1), and a bundle
   or a check rebuilds it in that format, so periods sealed before v2 still verify. New periods are

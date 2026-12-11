@@ -19,8 +19,8 @@ export type EvidenceArchiveStatus = 'PENDING' | 'ARCHIVED' | 'DISABLED' | 'SKIPP
  * confirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint
  * (filled in later by the indexer).
  *
- * v1 holds transactions with a chain transaction of their own. v2 also holds reversals mirrored on
- * the chain afterwards, with the mirror's digest and confirmation time.
+ * The same in v1 and v2. A reversal mirrored on the chain afterwards (OCT-50) is here once its
+ * mirror lands, under the chain transaction linked to it then.
  */
 export interface EvidenceLedgerFact {
   id: string;
@@ -52,7 +52,8 @@ export interface EvidenceAuditFact {
 
 /**
  * What a voucher chain write did to one member's copy:
- * - `GRANT`: given for free (an API grant, a console give, a reissue).
+ * - `GRANT`: given for free: an API grant, a console give, a reissue, or a member's claim of a
+ *   voucher that costs no points.
  * - `CLAIM`: claimed with points; `transactionId` is the REDEEM that paid, in the ledger section.
  * - `USE`: used. A use of several copies in one transaction gives one fact per copy.
  * - `REFUND`: a paid claim given back; `transactionId` is the REVERSAL, in the ledger section.
@@ -94,7 +95,7 @@ export interface EvidenceManifestV1 {
   previousManifestHash: string | null;
 }
 
-/** v1 with the period's voucher chain writes, and mirrored reversals in the ledger section. */
+/** v1 with a section for the period's voucher chain writes. */
 export interface EvidenceManifestV2 extends Omit<EvidenceManifestV1, 'format'> {
   format: 'octap.evidence.manifest/v2';
   vouchers: EvidenceSection;

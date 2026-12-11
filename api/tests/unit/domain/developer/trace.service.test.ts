@@ -377,19 +377,23 @@ describe('TraceService', () => {
     const expiry = await sealedIn({ ...earn, transactionType: 'EXPIRY', digest: null, confirmedAt: null }, [day]);
     expect(expiry).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
 
-    // A reversal mirrored on the chain afterwards: by its mirror's first confirmation, in a v2 day only.
-    const reversal: TraceTransactionRow = {
-      ...earn,
-      transactionType: 'REVERSAL',
-      digest: null,
-      confirmedAt: null,
-      mirror: { status: 'SUBMITTED', suiTxDigest: 'M1', updatedAt: new Date(AT.getTime() + 2 * DAY), confirmedAt: AT },
-    };
-    const mirrored = await sealedIn(reversal, [day]);
-    expect(mirrored).toMatchObject({ sealedIn: { periodId: 'period-1' }, sealedAbsent: null });
-    expect(mirrored.lookup).toHaveBeenCalledWith(ORG, AT, AT);
-    expect(await sealedIn(reversal, [dayV1])).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_IN_LEDGER' });
-    // A transaction with its own chain transaction is in a v1 day too.
+    // A reversal mirrored on the chain: sealed by the chain transaction linked once its mirror lands.
+    const mirror = { status: 'SUBMITTED', suiTxDigest: 'M1', updatedAt: AT, confirmedAt: AT };
+    const landed = await sealedIn({ ...earn, transactionType: 'REVERSAL', mirror }, [dayV1]);
+    expect(landed).toMatchObject({ sealedIn: { periodId: 'period-1' }, sealedAbsent: null });
+    const queued = await sealedIn(
+      {
+        ...earn,
+        transactionType: 'REVERSAL',
+        digest: null,
+        confirmedAt: null,
+        mirror: { ...mirror, status: 'PENDING', confirmedAt: null },
+      },
+      [day],
+    );
+    expect(queued).toMatchObject({ sealedIn: null, sealedAbsent: 'NOT_CONFIRMED' });
+    expect(queued.lookup).not.toHaveBeenCalled();
+    // A transaction with its own chain transaction is in a day sealed as v1 too.
     expect((await sealedIn(earn, [dayV1])).sealedIn?.periodId).toBe('period-1');
   });
 
@@ -538,7 +542,8 @@ describe('TraceService', () => {
         requestAbsent: 'PORTAL',
         expiredRequest: null,
         sealedIn: null,
-        sealedAbsent: 'NOT_IN_LEDGER',
+        // Not on the chain yet: sealed once it is confirmed.
+        sealedAbsent: 'NOT_CONFIRMED',
       },
     ]);
 

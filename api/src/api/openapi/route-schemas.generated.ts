@@ -7619,7 +7619,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "string"
   },
   "EvidenceVoucherFactKind": {
-    "description": "What a voucher chain write did to one member's copy:\n- `GRANT`: given for free (an API grant, a console give, a reissue).\n- `CLAIM`: claimed with points; `transactionId` is the REDEEM that paid, in the ledger section.\n- `USE`: used. A use of several copies in one transaction gives one fact per copy.\n- `REFUND`: a paid claim given back; `transactionId` is the REVERSAL, in the ledger section.",
+    "description": "What a voucher chain write did to one member's copy:\n- `GRANT`: given for free: an API grant, a console give, a reissue, or a member's claim of a\n  voucher that costs no points.\n- `CLAIM`: claimed with points; `transactionId` is the REDEEM that paid, in the ledger section.\n- `USE`: used. A use of several copies in one transaction gives one fact per copy.\n- `REFUND`: a paid claim given back; `transactionId` is the REVERSAL, in the ledger section.",
     "enum": [
       "CLAIM",
       "GRANT",
@@ -14910,7 +14910,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "EvidenceLedgerFact": {
-    "description": "One loyalty transaction confirmed on-chain during the period. Only facts that never change once\nconfirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint\n(filled in later by the indexer).\n\nv1 holds transactions with a chain transaction of their own. v2 also holds reversals mirrored on\nthe chain afterwards, with the mirror's digest and confirmation time.",
+    "description": "One loyalty transaction confirmed on-chain during the period. Only facts that never change once\nconfirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint\n(filled in later by the indexer).\n\nThe same in v1 and v2. A reversal mirrored on the chain afterwards (OCT-50) is here once its\nmirror lands, under the chain transaction linked to it then.",
     "type": "object",
     "properties": {
       "id": {
@@ -15018,7 +15018,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "EvidenceManifestV2": {
-    "description": "v1 with the period's voucher chain writes, and mirrored reversals in the ledger section.",
+    "description": "v1 with a section for the period's voucher chain writes.",
     "type": "object",
     "properties": {
       "format": {

@@ -14,7 +14,6 @@ export const firstConfirmation = sql`coalesce(${operations.confirmedAt}, now())`
  * The total `amount` of a tenant's commands of this type that have not FAILED: queued, running,
  * applied, and UNKNOWN ones, which may have reached the chain. Pass a `tx` to read inside its locks.
  */
-
 export async function sumUnfailedAmounts(db: DrizzleDb, tenantId: string, commandType: string): Promise<number> {
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum((${operations.payload} ->> 'amount')::bigint), 0)` })

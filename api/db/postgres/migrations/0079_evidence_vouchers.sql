@@ -6,4 +6,5 @@ UPDATE "operations" SET "confirmed_at" = "updated_at" WHERE "status" = 'SUBMITTE
 ALTER TABLE "evidence_periods" ADD COLUMN "voucher_count" integer;--> statement-breakpoint
 ALTER TABLE "evidence_periods" ADD COLUMN "voucher_hash" text;--> statement-breakpoint
 CREATE INDEX "voucher_ownership_loyalty_tx_idx" ON "voucher_ownerships" USING btree ("loyalty_transaction_id") WHERE "voucher_ownerships"."loyalty_transaction_id" is not null;--> statement-breakpoint
-CREATE INDEX "operations_tenant_confirmed_idx" ON "operations" USING btree ("tenant_id","confirmed_at") WHERE "operations"."confirmed_at" is not null;
+CREATE INDEX "operations_tenant_confirmed_idx" ON "operations" USING btree ("tenant_id","confirmed_at") WHERE "operations"."confirmed_at" is not null;--> statement-breakpoint
+CREATE INDEX "operations_unconfirmed_idx" ON "operations" USING btree ("id") WHERE "operations"."status" = 'SUBMITTED' and "operations"."confirmed_at" is null;

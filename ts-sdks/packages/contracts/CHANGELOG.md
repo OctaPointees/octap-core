@@ -16,14 +16,14 @@ Additive on the wire. One type change: the evidence manifest and bundle types ar
 - `TraceWrite.sealedIn` (`TraceSealedIn`): the sealed day a write belongs to, the evidence period
   (`periodId`, `periodStart`, `periodEnd`, `SEALING` or `SEALED`) its chain confirmation falls in,
   for a link to `Audit → Sealed records`. `TraceWrite.sealedAbsent` (`TraceSealedAbsent`) says why
-  it is `null`: `NOT_CONFIRMED` (pending or failed on the chain), `NOT_SEALED_YET` (its day is not
-  sealed yet), or `NOT_IN_LEDGER` (an expiry, which has no chain transaction; or a voucher command
-  or mirrored reversal confirmed on a day sealed as v1, before vouchers were sealed).
+  it is `null`: `NOT_CONFIRMED` (not queued, pending or failed on the chain), `NOT_SEALED_YET` (its
+  day is not sealed yet), or `NOT_IN_LEDGER` (an expiry, which has no chain transaction; or a
+  voucher grant or use confirmed on a day sealed as v1, before vouchers were sealed).
 - Evidence format v2: `EvidenceManifestV2` (`octap.evidence.manifest/v2`) adds a `vouchers`
   section, and `EvidenceBundleV2` (`octap.evidence/v2`) its `vouchers` facts
-  (`EvidenceVoucherFact`, kind `EvidenceVoucherFactKind`: `GRANT`, `CLAIM`, `USE`, `REFUND`). In v2
-  the ledger section also holds reversals mirrored on the chain. New periods are sealed as v2;
-  periods sealed before keep v1 and still verify.
+  (`EvidenceVoucherFact`, kind `EvidenceVoucherFactKind`: `GRANT`, `CLAIM`, `USE`, `REFUND`). The
+  ledger and audit sections are unchanged. New periods are sealed as v2; periods sealed before keep
+  v1 and still verify.
 - `EvidencePeriodSummary.voucherCount` (and so `EvidencePeriodDetail`): voucher facts sealed, `null`
   on a v1 period.
 

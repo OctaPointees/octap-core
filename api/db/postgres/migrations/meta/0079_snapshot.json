@@ -1,5 +1,5 @@
 {
-  "id": "3792f5ed-5472-46ac-88c5-101fba77eba8",
+  "id": "888a75e3-e34d-488c-bd6a-92db801858f1",
   "prevId": "e91d8a98-1121-4e1a-ae7c-58bab22240ab",
   "version": "7",
   "dialect": "postgresql",
@@ -5115,6 +5115,22 @@
           ],
           "isUnique": false,
           "where": "\"operations\".\"confirmed_at\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "operations_unconfirmed_idx": {
+          "name": "operations_unconfirmed_idx",
+          "columns": [
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"operations\".\"status\" = 'SUBMITTED' and \"operations\".\"confirmed_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

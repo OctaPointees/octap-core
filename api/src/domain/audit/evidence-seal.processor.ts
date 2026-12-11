@@ -37,6 +37,8 @@ export class EvidenceSealProcessor {
   /** One run over every organization. Returns how many periods it sealed and archived. */
   async runOnce(now = new Date()): Promise<{ sealed: number; archived: number }> {
     let sealed = 0;
+    // A command settled by code still rolling out may lack a confirmation time: give it one first.
+    await this.evidence.stampUnconfirmed();
     for (const organizationId of await this.evidence.organizationIds()) {
       sealed += await this.sealOrganization(organizationId, now);
     }

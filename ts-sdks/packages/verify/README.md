@@ -61,7 +61,7 @@ A period keeps the format it was sealed in, and both verify:
 | Bundle `format` | Manifest `format` | Sections |
 | --- | --- | --- |
 | `octap.evidence/v1` | `octap.evidence.manifest/v1` | `ledger`, `audit` |
-| `octap.evidence/v2` | `octap.evidence.manifest/v2` | `ledger` (also reversals mirrored on the chain), `audit`, `vouchers` |
+| `octap.evidence/v2` | `octap.evidence.manifest/v2` | `ledger`, `audit`, `vouchers` |
 
 `vouchers` holds one fact per voucher chain write on a member's copy: `GRANT`, `CLAIM`, `USE` (one per
 copy) and `REFUND`, each with its Sui digest and confirmation time.

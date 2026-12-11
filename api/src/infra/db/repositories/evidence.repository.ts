@@ -9,7 +9,6 @@ import { operations } from '../schema/operations.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { withTenant } from '../rls.js';
-import { REVERSAL_MIRROR_KEY_PREFIX } from './credits.repository.js';
 import { VOUCHER_GRANT_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
 
 /**
@@ -39,24 +38,11 @@ export class EvidenceRepository {
   /**
    * The period's ledger facts: loyalty transactions whose Sui transaction was confirmed in
    * `[start, end)`, in confirmation order. Only fields that never change once confirmed. Sandbox
-   * activity has tables of its own, so it never appears. v2 also holds reversals mirrored on the
-   * chain afterwards, by their mirror's digest and first confirmation (`operations.confirmed_at`).
+   * activity has tables of its own, so it never appears. The same in v1 and v2: a reversal mirrored
+   * on the chain is linked to its chain transaction before its mirror is marked done (OCT-50), so it
+   * is here like any other transaction.
    */
-  async ledgerFacts(
-    db: DrizzleDb,
-    organizationId: string,
-    start: Date,
-    end: Date,
-    format: EvidenceFormat = 'v1',
-  ): Promise<EvidenceLedgerFact[]> {
-    const own = await this.ownChainFacts(db, organizationId, start, end);
-    if (format === 'v1') return own;
-    const mirrored = await this.mirroredReversalFacts(db, organizationId, start, end);
-    return [...own, ...mirrored].sort(byConfirmation);
-  }
-
-  /** v1's ledger: transactions with a chain transaction of their own, in the database's order. */
-  private ownChainFacts(db: DrizzleDb, organizationId: string, start: Date, end: Date): Promise<EvidenceLedgerFact[]> {
+  ledgerFacts(db: DrizzleDb, organizationId: string, start: Date, end: Date): Promise<EvidenceLedgerFact[]> {
     return withTenant(db, organizationId, async (tx) => {
       const rows = await tx
         .select({
@@ -85,53 +71,10 @@ export class EvidenceRepository {
     });
   }
 
-  /** Reversals whose chain write is a mirror command confirmed in `[start, end)` (OCT-50). */
-  private mirroredReversalFacts(
-    db: DrizzleDb,
-    organizationId: string,
-    start: Date,
-    end: Date,
-  ): Promise<EvidenceLedgerFact[]> {
-    return withTenant(db, organizationId, async (tx) => {
-      const rows = await tx
-        .select({
-          id: loyaltyTransactions.id,
-          type: loyaltyTransactions.transactionType,
-          pointsAmount: loyaltyTransactions.pointsAmount,
-          purchaseAmount: loyaltyTransactions.purchaseAmount,
-          memberId: loyaltyTransactions.organizationEndUserId,
-          receiptReference: loyaltyTransactions.receiptReference,
-          reversesTransactionId: loyaltyTransactions.reversesTransactionId,
-          digest: operations.suiTxDigest,
-          confirmedAt: operations.confirmedAt,
-        })
-        .from(operations)
-        .innerJoin(
-          loyaltyTransactions,
-          and(
-            eq(loyaltyTransactions.organizationId, operations.tenantId),
-            eq(operations.idempotencyKey, sql`${REVERSAL_MIRROR_KEY_PREFIX} || ${loyaltyTransactions.id}::text`),
-          ),
-        )
-        .where(
-          and(
-            eq(operations.tenantId, organizationId),
-            gte(operations.confirmedAt, start),
-            lt(operations.confirmedAt, end),
-            eq(operations.status, 'SUBMITTED'),
-            isNotNull(operations.suiTxDigest),
-            eq(loyaltyTransactions.transactionType, 'REVERSAL'),
-            isNull(loyaltyTransactions.blockchainTransactionId),
-          ),
-        );
-      return rows.map((row) => ({ ...row, digest: row.digest!, confirmedAt: row.confirmedAt!.toISOString() }));
-    });
-  }
-
   /**
    * The period's voucher facts (manifest v2), in confirmation order: grants and uses by their
    * command's first confirmation, claims and refunds by the points transaction in `ledger` (this
-   * period's v2 ledger facts) that paid or gave back. A use of several copies is one fact per copy.
+   * period's ledger facts) that paid or gave back. A use of several copies is one fact per copy.
    */
   voucherFacts(
     db: DrizzleDb,
@@ -270,14 +213,35 @@ export class EvidenceRepository {
         .select({ at: min(auditLog.occurredAt) })
         .from(auditLog)
         .where(and(eq(auditLog.organizationId, organizationId), gte(auditLog.occurredAt, from)));
-      // A voucher command or a mirrored reversal may be confirmed before any other activity.
+      // A voucher command (a worker's grant leaves no audit row) may be confirmed before any other activity.
       const [command] = await tx
         .select({ at: min(operations.confirmedAt) })
         .from(operations)
-        .where(and(eq(operations.tenantId, organizationId), gte(operations.confirmedAt, from)));
+        .where(
+          and(
+            eq(operations.tenantId, organizationId),
+            gte(operations.confirmedAt, from),
+            inArray(operations.commandType, VOUCHER_COMMANDS),
+          ),
+        );
       const times = [ledger?.at, audit?.at, command?.at].filter((at): at is Date => at instanceof Date);
       return times.length ? new Date(Math.min(...times.map((at) => at.getTime()))) : null;
     });
+  }
+
+  /**
+   * Gives a confirmation time to commands marked SUBMITTED without one: by code that predates
+   * `confirmed_at`, still running while a deploy rolls out. Now is after every sealed period (a
+   * period is sealed only once it has ended), so this never adds a fact to a sealed day. Run before
+   * sealing. Returns how many it stamped.
+   */
+  async stampUnconfirmed(): Promise<number> {
+    const rows = await this.db
+      .update(operations)
+      .set({ confirmedAt: sql`now()` })
+      .where(and(eq(operations.status, 'SUBMITTED'), isNull(operations.confirmedAt)))
+      .returning({ id: operations.id });
+    return rows.length;
   }
 
   async organizationIds(): Promise<string[]> {
@@ -384,11 +348,6 @@ export class EvidenceRepository {
 
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** v2's ledger order: by confirmation, then id. */
-function byConfirmation(a: EvidenceLedgerFact, b: EvidenceLedgerFact): number {
-  return compare(a.confirmedAt, b.confirmedAt) || compare(a.id, b.id);
 }
 
 /** The copies a voucher command names: one, or several for a use of many (OCT-218). */

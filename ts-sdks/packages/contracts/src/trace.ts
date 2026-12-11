@@ -78,14 +78,14 @@ export interface TraceSealedIn {
 
 /**
  * Why a write has no sealed day to show:
- * - `NOT_CONFIRMED`: its chain write is pending or failed (`record.status`). Only confirmed writes
+ * - `NOT_CONFIRMED`: its chain write is not queued yet, pending or failed. Only confirmed writes
  *   are sealed.
  * - `NOT_SEALED_YET`: confirmed, but its day has not been sealed yet. A day is sealed shortly after
  *   it ends.
  * - `NOT_IN_LEDGER`: the sealed record does not hold this write. An expiry has no chain transaction:
  *   the chain's own clock applies it, and the points it takes were sealed when they were earned.
- *   A voucher grant or use, or a reversal or refund mirrored on the chain afterwards, confirmed on
- *   a day sealed before vouchers were (evidence format v1), is not in that day's record either.
+ *   A voucher grant or use confirmed on a day sealed before vouchers were (evidence format v1) is
+ *   not in that day's record either.
  *   The audit row of the call that asked for it, if any, is sealed with its own day.
  */
 export type TraceSealedAbsent = 'NOT_CONFIRMED' | 'NOT_SEALED_YET' | 'NOT_IN_LEDGER';

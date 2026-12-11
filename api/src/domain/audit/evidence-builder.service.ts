@@ -68,7 +68,7 @@ export class EvidenceBuilder {
     previousManifestHash: string | null,
     format: EvidenceFormat = CURRENT_EVIDENCE_FORMAT,
   ): Promise<BuiltPeriod> {
-    const ledger = await this.evidence.ledgerFacts(db, organizationId, start, end, format);
+    const ledger = await this.evidence.ledgerFacts(db, organizationId, start, end);
     const audit = await this.evidence.auditFacts(db, organizationId, start, end);
     const vouchers = format === 'v2' ? await this.evidence.voucherFacts(db, organizationId, start, end, ledger) : null;
     const manifest = buildManifest({
