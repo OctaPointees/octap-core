@@ -4,6 +4,10 @@
 
 ### Added
 
+- `trace_key` (Owner and Business Developer): Core's Trace from one key (request id, transaction id, voucher
+  copy id, serial, Sui digest or order reference), from the API call to the chain, the sealed day and the webhooks.
+  It names the API key behind each write, never its id. `list_sealed_records` and `verify_sealed_record` (Owner):
+  the days sealed on Sui, and whether one still matches what was sealed.
 - Links to the Business console (`serve-http`, `OCTAP_CONSOLE_URL`): every successful answer carries a
   `consoleLinks` field (declared on its output schema): the members, vouchers, batches and campaigns it names
   and the page the read comes from; the session instructions ask the model to pass them on. Not for the

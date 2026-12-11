@@ -224,6 +224,10 @@ export function consoleCoreClient(
     getAuditLog: async (search, options) => get(withQuery(`${organization}/audit-log`, { ...search }), options),
     listMcpToolCalls: async (search, options) =>
       get(withQuery(`${organization}/mcp-tool-calls`, { ...search }), options),
+    traceKey: async (key, options) => get(withQuery(`${organization}/trace`, { key }), options),
+    listEvidencePeriods: async (page, options) => get(withQuery(`${organization}/evidence`, { ...page }), options),
+    verifyEvidencePeriod: async (periodId, options) =>
+      get(`${organization}/evidence/${encodeURIComponent(periodId)}/verification`, options),
     createExportLink: async (request, options) => send('POST', `${organization}/exports`, request, {}, options),
     previewVoucherPlan: async (plan, options) =>
       send('POST', `${organization}/analytics/voucher-plan`, plan, {}, options),

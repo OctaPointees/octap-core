@@ -12,8 +12,8 @@ Tools in `@octap/mcp` are read-only, unless a signed-in user allows changes ([wr
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 40 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`, `search_docs`, `read_doc`, `get_audit_log`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `integrate_sdk` |
-| **Business Owner** | All 40 Developer tools + 5 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `list_mcp_tool_calls`) | All 6 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 41 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`, `search_docs`, `read_doc`, `get_audit_log`, `trace_key`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `integrate_sdk` |
+| **Business Owner** | All 40 Developer tools + 7 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `list_mcp_tool_calls`, `list_sealed_records`, `verify_sealed_record`) | All 6 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core re-checks the organization, the write rules, and the persona on every HTTP request.
 
@@ -107,6 +107,9 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `get_api_errors` | Developer, Owner | Failing calls grouped by route, status and error; `environment` narrows them to sandbox or live keys |
 | `get_api_usage` | Developer, Owner | Requests, error rate and latency per category, route and API key |
 | `get_audit_log` | Developer, Owner | Who did what, newest first. The Owner reads every entry; a Business Developer only API key, webhook endpoint, delivery and sandbox reset entries (Core filters them) |
+| `trace_key` | Developer, Owner | Follows one fact from a single key (request id, transaction id, voucher copy id, serial, Sui digest or order reference): the API call and key behind each chain write, its chain status, the sealed day it is in, and every webhook delivery. Several matches come back as choices |
+| `list_sealed_records` | Owner | Owner only: the days OctaP sealed on Sui, with how many transactions, audit entries and voucher writes each holds, and whether it is archived on Walrus |
+| `verify_sealed_record` | Owner | Owner only: Core recomputes one sealed day from today's records and says whether it still matches what was sealed on Sui, and which sections differ if not |
 
 ### Developer docs
 
