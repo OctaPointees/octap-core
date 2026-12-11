@@ -46,6 +46,8 @@ describe('console onboarding and protected portal operations', () => {
       name: 'New Business',
       slug,
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      termsUrl: 'https://shop.example/terms',
+      description: 'A shop that sells things',
       representativeName: 'Business Owner',
       systemRole: 'SYSTEM_ADMIN',
       role: 'OWNER',
@@ -483,7 +485,7 @@ describe('console onboarding and protected portal operations', () => {
     await ctx.http().get(path).set('Authorization', bearer('admin')).expect(403);
   });
   it('validates the selected organization type and company/individual fields on the server', async () => {
-    const base = { name: 'Business', slug: 'business' };
+    const base = { name: 'Business', slug: 'business', termsUrl: 'https://shop.example/terms' };
     const cases = [
       base,
       { ...base, organizationType: 'ADMIN' },
@@ -508,6 +510,8 @@ describe('console onboarding and protected portal operations', () => {
       name: 'Household',
       slug: 'household',
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      termsUrl: 'https://shop.example/terms',
+      description: 'A shop that sells things',
       representativeName: 'Legal Owner',
       nationalId,
     };
@@ -524,6 +528,8 @@ describe('console onboarding and protected portal operations', () => {
       .expect(200);
     expect(listed.body[0]).toMatchObject({
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      termsUrl: 'https://shop.example/terms',
+      description: 'A shop that sells things',
       representativeName: 'Legal Owner',
       nationalIdLast4: '0001',
     });
@@ -606,6 +612,8 @@ describe('console onboarding and protected portal operations', () => {
         name: 'Brand',
         slug: 'company',
         organizationType: 'COMPANY',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         legalName: 'Registered Company',
         taxId: '0123456789',
       })
@@ -678,7 +686,15 @@ describe('console onboarding and protected portal operations', () => {
       .http()
       .post('/v1/console/organization-requests')
       .set('Authorization', bearer('owner'))
-      .send({ name: 'Brand', slug: 'brand', organizationType: 'COMPANY', legalName: 'Brand Co', taxId: '0123456789' })
+      .send({
+        name: 'Brand',
+        slug: 'brand',
+        organizationType: 'COMPANY',
+        legalName: 'Brand Co',
+        taxId: '0123456789',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
+      })
       .expect(201);
     const approval = await ctx
       .http()
@@ -721,6 +737,8 @@ describe('console onboarding and protected portal operations', () => {
         name: 'Household',
         slug: 'household',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         representativeName: 'Owner',
         nationalId: '000000000001',
       })

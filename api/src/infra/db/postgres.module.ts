@@ -14,6 +14,8 @@ import { VoucherRefundPoliciesRepository } from './repositories/voucher-refund-p
 import { ConsoleUsersRepository } from './repositories/console-users.repository.js';
 import { ConsoleOperatorRepository } from './repositories/console-operator.repository.js';
 import { ConsoleOrganizationsRepository } from './repositories/console-organizations.repository.js';
+import { ConsoleOnboardingRepository } from './repositories/console-onboarding.repository.js';
+import { OrganizationVerificationsRepository } from './repositories/organization-verifications.repository.js';
 import { OrganizationIdentityCipher } from './organization-identity.cipher.js';
 
 import { MembersRepository } from './repositories/members.repository.js';
@@ -51,6 +53,8 @@ const repositories = [
   MembershipRepository,
   ConsoleOperatorRepository,
   ConsoleOrganizationsRepository,
+  ConsoleOnboardingRepository,
+  OrganizationVerificationsRepository,
   ConsoleUsersRepository,
   VoucherRefundPoliciesRepository,
   CreditsRepository,

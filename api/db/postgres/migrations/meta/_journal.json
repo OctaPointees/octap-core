@@ -561,6 +561,13 @@
       "when": 1796966885265,
       "tag": "0079_evidence_vouchers",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1797008934480,
+      "tag": "0080_ekyc_onboarding",
+      "breakpoints": true
     }
   ]
 }

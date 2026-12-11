@@ -265,6 +265,8 @@ describe('licenses (OCT-329, part 1)', () => {
         name: 'New Business',
         slug: 'new-business',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         representativeName: 'Business Owner',
       });
 

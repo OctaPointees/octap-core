@@ -1,0 +1,115 @@
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+
+/** One uploaded photo, as Core received it. */
+export interface EkycImage {
+  buffer: Buffer;
+  mimetype: string;
+}
+
+export interface EkycChallenge {
+  challengeId: string;
+  actions: string[];
+  /** Unix seconds. */
+  expiresAt: number;
+  token: string;
+}
+
+export interface EkycVerificationInput {
+  token: string;
+  frames: EkycImage[];
+  front: EkycImage;
+  back: EkycImage;
+  mirrored: boolean;
+  expectedNationalId?: string;
+  expectedFullName?: string;
+}
+
+/** The eKYC service's answer to `POST /v1/verifications` (ekyc/README.md). */
+export interface EkycVerification {
+  status: 'passed' | 'review' | 'failed';
+  reasons: string[];
+  challengeId: string | null;
+  liveness: { passed: boolean; reasons: string[]; liveScore: number | null; frames: unknown[] } | null;
+  faceMatch: { score: number | null; threshold: number; matched: boolean } | null;
+  idCard: {
+    nationalId: string | null;
+    fullName: string | null;
+    dateOfBirth: string | null;
+    sex: string | null;
+    expiryDate: string | null;
+    issueDate: string | null;
+    address: string | null;
+    sources: string[];
+    conflicts: string[];
+  } | null;
+}
+
+/** The eKYC service refused a request it should have taken (a bad photo is a 4xx with a reason). */
+export class EkycRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const TIMEOUT_MS = 60_000;
+
+/** Whether the eKYC service is set up: `EKYC_URL` and `EKYC_SERVICE_KEY`. */
+export function ekycConfigured(): boolean {
+  return Boolean(process.env.EKYC_URL?.trim() && process.env.EKYC_SERVICE_KEY?.trim());
+}
+
+/**
+ * The internal eKYC service (`ekyc/`): reachable only inside the VPC, with the shared bearer key.
+ * It keeps nothing; Core decides what its answer means.
+ */
+@Injectable()
+export class EkycClient {
+  private readonly logger = new Logger(EkycClient.name);
+
+  async challenge(): Promise<EkycChallenge> {
+    return (await this.call('/v1/liveness/challenges', { method: 'POST' })) as EkycChallenge;
+  }
+
+  async verify(input: EkycVerificationInput): Promise<EkycVerification> {
+    const form = new FormData();
+    form.append('token', input.token);
+    input.frames.forEach((frame, index) => form.append('frames', blob(frame), `frame-${index}`));
+    form.append('front', blob(input.front), 'front');
+    form.append('back', blob(input.back), 'back');
+    form.append('mirrored', String(input.mirrored));
+    if (input.expectedNationalId) form.append('expectedNationalId', input.expectedNationalId);
+    if (input.expectedFullName) form.append('expectedFullName', input.expectedFullName);
+    return (await this.call('/v1/verifications', { method: 'POST', body: form })) as EkycVerification;
+  }
+
+  private async call(path: string, init: RequestInit): Promise<unknown> {
+    const base = process.env.EKYC_URL?.trim();
+    const key = process.env.EKYC_SERVICE_KEY?.trim();
+    if (!base || !key) throw new ServiceUnavailableException('Identity verification is not set up here (EKYC_URL)');
+    let response: Response;
+    try {
+      response = await fetch(new URL(path, base), {
+        ...init,
+        headers: { authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      this.logger.error(`eKYC ${path} unreachable: ${error instanceof Error ? error.message : String(error)}`);
+      throw new ServiceUnavailableException('Identity verification is unavailable; try again in a few minutes');
+    }
+    const body = (await response.json().catch(() => null)) as { error?: string; message?: string } | null;
+    if (response.ok && body) return body;
+    if (response.status >= 400 && response.status < 500 && response.status !== 401)
+      throw new EkycRequestError(response.status, body?.error ?? 'invalid_request', body?.message ?? 'Invalid photos');
+    this.logger.error(`eKYC ${path} answered ${response.status} ${body?.error ?? ''}`);
+    throw new ServiceUnavailableException('Identity verification is unavailable; try again in a few minutes');
+  }
+}
+
+function blob(image: EkycImage): Blob {
+  return new Blob([new Uint8Array(image.buffer)], { type: image.mimetype || 'application/octet-stream' });
+}

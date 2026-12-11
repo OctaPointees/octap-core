@@ -69,7 +69,11 @@ reloads the user's memberships; a suspended membership or changed persona invali
 ## Organization onboarding
 
 - POST/GET `/v1/console/organization-requests`: submit a validated name/slug/profile
-  and read the actor's own requests. Reserved slugs reject; slugs are unique.
+  and read the actor's own requests. Reserved slugs reject; slugs are unique. Applying needs a
+  verified phone number, an https `termsUrl` and a `description` (1 to 1000 characters), room under the
+  5-organization limit, and a CCCD and tax ID no other account has. An application whose applicant
+  passes eKYC is approved with no System Admin. See `api/src/domain/identity/README.md`, "Business
+  onboarding and eKYC".
 - GET `/v1/platform/organization-requests` and POST `/:id/approve` or `/:id/reject`:
   System Admin review. Approval atomically activates the pending organization, creates
   the applicant's OWNER membership and records the reviewer/time. Rejection requires
@@ -77,7 +81,7 @@ reloads the user's memberships; a suspended membership or changed persona invali
   are terminal (409 on replay), including concurrent decisions.
 - GET `/v1/console/organizations/:id`: active Owner/Developer organization detail.
 - PATCH `/:id/profile`, GET `/:id/staff`: Owner-only profile/staff operations. The profile
-  route changes display details only (`name`, `logoUrl`); legal details change through an
+  route changes display details only (`name`, `logoUrl`, `termsUrl`, `description`); legal details change through an
   approved `UPDATE_IDENTITY` change request (see below).
 - GET `/:id/api-credentials`: Owner/Developer listing of ACTIVE keys, with `createdAt` and
   `lastUsedAt`; never returns raw keys or key hashes. Lists are bounded to 100 rows.

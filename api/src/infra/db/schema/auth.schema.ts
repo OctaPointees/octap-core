@@ -49,6 +49,12 @@ export const systemUsers = pgTable(
     passwordHash: text('password_hash'),
     fullName: text('full_name').notNull(),
     avatarUrl: text('avatar_url'),
+    /**
+     * A verified Vietnamese mobile number, `+84…`: a business user needs one before applying for an
+     * organization. One account per number.
+     */
+    phoneNumber: text('phone_number').unique(),
+    phoneVerifiedAt: timestamp('phone_verified_at', { withTimezone: true }),
     systemRole: systemUserRoleEnum('system_role').default('SYSTEM_USER').notNull(),
     metadata: jsonb('metadata').default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

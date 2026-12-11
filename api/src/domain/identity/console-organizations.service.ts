@@ -43,19 +43,35 @@ function displayName(value: unknown): string {
 /** An `https:` logo URL, or null to remove it. */
 function logoUrl(value: unknown): string | null {
   if (value === null) return null;
-  const tooLong = `The logo must be an https URL of up to ${LOGO_URL_MAX_LENGTH} characters`;
+  return httpsUrl(value, 'The logo');
+}
+
+/** An `https:` URL of up to 2048 characters, normalized; `what` names it in the error. */
+function httpsUrl(value: unknown, what: string): string {
+  const tooLong = `${what} must be an https URL of up to ${LOGO_URL_MAX_LENGTH} characters`;
   if (typeof value !== 'string' || value.length > LOGO_URL_MAX_LENGTH) throw new BadRequestException(tooLong);
   let url: URL;
   try {
     url = new URL(value.trim());
   } catch {
-    throw new BadRequestException('The logo must be an https URL');
+    throw new BadRequestException(`${what} must be an https URL`);
   }
-  if (url.protocol !== 'https:') throw new BadRequestException('The logo must be an https URL');
+  if (url.protocol !== 'https:') throw new BadRequestException(`${what} must be an https URL`);
   // Normalizing can percent-encode characters and make the URL longer: the stored form must fit.
   const normalized = url.toString();
   if (normalized.length > LOGO_URL_MAX_LENGTH) throw new BadRequestException(tooLong);
   return normalized;
+}
+
+const DESCRIPTION_MAX_LENGTH = 1000;
+
+/** What the business does: required, trimmed, 1 to 1000 characters. It can be changed, never removed. */
+function description(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '')
+    throw new BadRequestException('Describe what your business does');
+  if (value.trim().length > DESCRIPTION_MAX_LENGTH)
+    throw new BadRequestException(`The description must be up to ${DESCRIPTION_MAX_LENGTH} characters`);
+  return value.trim();
 }
 
 const SETTINGS = ['voucherApprovalRequired', 'timeZone', 'currency'];
@@ -116,6 +132,10 @@ export class ConsoleOrganizationsService {
       identity.nationalId !== undefined,
     );
     if (problem) throw new BadRequestException(problem);
+    if (input.termsUrl === undefined || input.termsUrl === null || input.termsUrl === '')
+      throw new BadRequestException('Add the link to your terms of use');
+    const termsUrl = httpsUrl(input.termsUrl, 'The terms of use link');
+    const about = description(input.description);
     if (typeof input?.slug !== 'string') throw new BadRequestException(slugProblemMessage('INVALID'));
     // The same rules as the resolve route, the check and a rename (OCT-367): `My-Shop` applies as `my-shop`.
     const slug = normalizeSlug(input.slug);
@@ -132,6 +152,8 @@ export class ConsoleOrganizationsService {
           nationalId: identity.nationalId,
           slug,
           organizationType,
+          termsUrl,
+          description: about,
         } satisfies OrganizationApplicationInput,
         adminActorId,
       ),
@@ -158,13 +180,15 @@ export class ConsoleOrganizationsService {
     const display: OrganizationProfileInput = {};
     if (input?.name !== undefined) display.name = displayName(input.name);
     if (input?.logoUrl !== undefined) display.logoUrl = logoUrl(input.logoUrl);
+    if (input?.termsUrl !== undefined) display.termsUrl = httpsUrl(input.termsUrl, 'The terms of use link');
+    if (input?.description !== undefined) display.description = description(input.description);
     const legal = Object.fromEntries(
       IDENTITY_FIELDS.filter((key) => input?.[key] !== undefined).map((key) => [key, input[key]]),
     );
     for (const [key, value] of Object.entries(legal))
       if (typeof value !== 'string') throw new BadRequestException(`Invalid ${key}`);
-    if (display.name === undefined && display.logoUrl === undefined && Object.keys(legal).length === 0)
-      throw new BadRequestException('Send a name or logoUrl to update');
+    if (Object.keys(display).length === 0 && Object.keys(legal).length === 0)
+      throw new BadRequestException('Send a name, logoUrl, termsUrl or description to update');
     return this.run(async () => {
       await this.organizations.profile(userId, orgId, display, legal);
       return { updated: true };

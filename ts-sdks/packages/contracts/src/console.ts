@@ -1,6 +1,7 @@
 import type { ProgramTerms } from './organizations.js';
 import type { CreateVoucherRequest, UpdateVoucherRequest } from './rewards.js';
 import type { OrganizationPersona } from './system-users.js';
+import type { OrganizationVerificationStatus } from './onboarding.js';
 
 export type OrganizationType = 'INDIVIDUAL_HOUSEHOLD' | 'COMPANY';
 /**
@@ -13,6 +14,10 @@ export interface OrganizationProfileInput {
   name?: string;
   /** An `https:` URL of up to 2048 characters, or `null` to remove the logo. */
   logoUrl?: string | null;
+  /** The business's terms of use: an `https:` URL of up to 2048 characters. */
+  termsUrl?: string;
+  /** What the business does: 1 to 1000 characters. It can be changed, not removed. */
+  description?: string;
 }
 /** The legal details an organization is registered with. */
 export interface OrganizationIdentityInput {
@@ -26,6 +31,10 @@ export interface OrganizationApplicationInput extends OrganizationIdentityInput 
   name: string;
   slug: string;
   organizationType: OrganizationType;
+  /** The business's terms of use: an `https:` URL of up to 2048 characters. Required. */
+  termsUrl: string;
+  /** What the business does: 1 to 1000 characters. Required. */
+  description: string;
 }
 export interface OrganizationApplication {
   id: string;
@@ -43,6 +52,10 @@ export interface OrganizationApplication {
   taxId: string | null;
   representativeName: string | null;
   nationalIdLast4: string | null;
+  termsUrl: string | null;
+  description: string | null;
+  /** The eKYC check of the applicant: `VERIFIED` approves the application without a System Admin. */
+  verificationStatus: OrganizationVerificationStatus;
 }
 export interface ConsoleOrganization {
   id: string;
@@ -55,6 +68,8 @@ export interface ConsoleOrganization {
   organizationType: OrganizationType | null;
   representativeName: string | null;
   logoUrl: string | null;
+  termsUrl: string | null;
+  description: string | null;
   /** Business Developers' vouchers need an Owner's approval before they go live. */
   voucherApprovalRequired: boolean;
   /** IANA time zone its days start in, e.g. `Asia/Ho_Chi_Minh`. */
@@ -63,6 +78,8 @@ export interface ConsoleOrganization {
   currency: string;
   /** Returned only to Business Owners. Never the full CCCD. */
   nationalIdLast4?: string | null;
+  /** Whether OctaP checked who is behind the organization (eKYC). */
+  verificationStatus: OrganizationVerificationStatus;
   /** The loyalty program's current terms; null until a `PROVISION_PROGRAM` request is approved and run. */
   program: ProgramTerms | null;
 }

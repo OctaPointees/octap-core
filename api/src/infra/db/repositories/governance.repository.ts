@@ -514,16 +514,24 @@ export class GovernanceRepository {
     if (nationalIdLast4 && !secret) throw new ConsoleConflictError('Request is missing its CCCD; ask for a new one');
     const problem = identityProblem(applyIdentityChange(current, change), secret !== undefined);
     if (problem) throw new ConsoleConflictError(problem);
-    if (Object.keys(change).length > 0)
+    // eKYC checked a person against the representative and the CCCD: a new one must be checked again.
+    const newPerson =
+      secret !== undefined || change.representativeName !== undefined || change.organizationType !== undefined;
+    if (Object.keys(change).length > 0 || newPerson)
       await tx
         .update(organizations)
-        .set({ ...change, updatedAt: new Date() })
+        .set({
+          ...change,
+          ...(newPerson ? { verificationStatus: 'NOT_VERIFIED' as const, verifiedAt: null } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(organizations.id, org.id));
     if (secret) {
       // Encrypted with the organization id as associated data, so it moves here unchanged.
       const details = {
         nationalIdEncrypted: secret.nationalIdEncrypted,
         nationalIdLast4: secret.nationalIdLast4,
+        nationalIdLookup: this.identityCipher.lookup(this.identityCipher.decrypt(secret.nationalIdEncrypted, org.id)),
         updatedAt: new Date(),
       };
       await tx

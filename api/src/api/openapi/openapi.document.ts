@@ -14,7 +14,13 @@ import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import { SCOPES_KEY } from '#infra/auth/scopes.decorator.js';
 import { ConsoleAccessGuard, PLATFORM_ADMIN_ONLY_KEY } from '#api/rest/console-access.guard.js';
 import { EVENT_STREAM_KEY, type EventStreamOptions } from '#api/rest/event-stream.decorator.js';
-import { CSV_FILE_KEY, FILE_REDIRECT_KEY } from '#api/rest/csv-file.decorator.js';
+import {
+  CSV_FILE_KEY,
+  FILE_REDIRECT_KEY,
+  IMAGE_FILE_KEY,
+  MULTIPART_KEY,
+  type MultipartField,
+} from '#api/rest/csv-file.decorator.js';
 import { ROUTE_SCHEMAS } from './route-schemas.generated.js';
 
 /** Swagger UI is served at `/docs`, the raw document at `/docs/openapi.json`. */
@@ -170,6 +176,10 @@ function annotateOperations(document: OpenAPIObject, controllers: Map<string, Ty
       if (csv) applyCsvFile(operation, csv);
       const redirect = Reflect.getMetadata(FILE_REDIRECT_KEY, handler) as string | undefined;
       if (redirect) applyFileRedirect(operation, redirect);
+      const image = Reflect.getMetadata(IMAGE_FILE_KEY, handler) as string | undefined;
+      if (image) applyImageFile(operation, image);
+      const multipart = Reflect.getMetadata(MULTIPART_KEY, handler) as MultipartField[] | undefined;
+      if (multipart) applyMultipart(operation, multipart);
       for (const response of Object.values(operation.responses)) {
         if (response && 'description' in response && !response.description) response.description = 'Success.';
       }
@@ -242,6 +252,43 @@ function applySchemas(operation: OperationObject, method: string, operationId: s
 function applyCsvFile(operation: OperationObject, description: string): void {
   const success = Object.keys(operation.responses).find((status) => /^2\d\d$/.test(status)) ?? '200';
   operation.responses[success] = { description, content: { 'text/csv': { schema: { type: 'string' } } } };
+}
+
+function applyImageFile(operation: OperationObject, description: string): void {
+  const success = Object.keys(operation.responses).find((status) => /^2\d\d$/.test(status)) ?? '200';
+  const binary = { schema: { type: 'string', format: 'binary' } };
+  operation.responses[success] = {
+    description,
+    content: { 'image/jpeg': binary, 'image/png': binary, 'image/webp': binary },
+  };
+}
+
+function applyMultipart(operation: OperationObject, fields: MultipartField[]): void {
+  const file = { type: 'string', format: 'binary' };
+  operation.requestBody = {
+    required: true,
+    content: {
+      'multipart/form-data': {
+        schema: {
+          type: 'object',
+          required: fields.filter((field) => field.required).map((field) => field.name),
+          properties: Object.fromEntries(
+            fields.map((field) => [
+              field.name,
+              {
+                description: field.description,
+                ...(field.kind === 'file'
+                  ? file
+                  : field.kind === 'files'
+                    ? { type: 'array', items: file }
+                    : { type: 'string' }),
+              },
+            ]),
+          ),
+        },
+      },
+    },
+  };
 }
 
 function applyFileRedirect(operation: OperationObject, description: string): void {

@@ -10,6 +10,7 @@ import type { LicenseOrderDto } from '@octap/contracts';
 import { recordPlatformRead } from '#infra/db/repositories/audit.repository.js';
 import {
   ConsoleAccessError,
+  ConsoleConflictError,
   ConsoleNotFoundError,
   ConsoleOrganizationsRepository,
 } from '#infra/db/repositories/console-organizations.repository.js';
@@ -80,6 +81,7 @@ export class LicenseOrderService {
       return await action();
     } catch (error) {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException(OWNER_ONLY);
+      if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
       throw error;
     }
   }
@@ -96,9 +98,10 @@ export class LicenseOrderService {
     const now = new Date();
     // FOR UPDATE on the organization (the Owner check): two orders at once queue up.
     const { order } = await this.asOwner(() =>
-      this.access.withAccess(userId, organizationId, true, (tx) =>
-        this.orders.place(tx, { organizationId, plan, termMonths, createdById: userId, now }),
-      ),
+      this.access.withAccess(userId, organizationId, true, async (tx) => {
+        if (plan.tier === 'ENTERPRISE') await this.access.requireVerifiedCompany(tx, organizationId);
+        return this.orders.place(tx, { organizationId, plan, termMonths, createdById: userId, now });
+      }),
     );
     return toOrderDto(order, now, bank);
   }

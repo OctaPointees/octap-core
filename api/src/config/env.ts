@@ -143,6 +143,15 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   // mainnet) and the key their hashes are made with
   { name: 'OTP_DELIVERY', kind: { type: 'enum', values: ['mock'] }, readBy: API, optionalFeature: 'one-time codes' },
   { name: 'OTP_CODE_KEY', kind: { type: 'base64Key32' }, readBy: API, optionalFeature: 'one-time codes' },
+  // The internal eKYC service (ekyc/, infra/staging/ekyc.tf): its address inside the VPC and the
+  // bearer key it shares with Core. Unset, identity verification answers 503.
+  {
+    name: 'EKYC_URL',
+    kind: { type: 'url', protocols: ['http:', 'https:'] },
+    readBy: API,
+    optionalFeature: 'identity verification (eKYC)',
+  },
+  { name: 'EKYC_SERVICE_KEY', kind: text, readBy: API, optionalFeature: 'identity verification (eKYC)' },
   // Worker tuning
   { name: 'CHAIN_SUBMIT_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_BATCH_SIZE', kind: positive, readBy: WORKER },
@@ -157,6 +166,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'REQUEST_LOG_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'MCP_TOOL_CALL_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'ONE_TIME_CODE_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'VERIFICATION_EVIDENCE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'VOUCHER_EXPIRY_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CAMPAIGN_CLOSE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'MEMBERSHIP_LEVEL_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },

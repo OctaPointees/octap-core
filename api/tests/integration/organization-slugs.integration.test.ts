@@ -20,6 +20,8 @@ describe('organization slugs', () => {
       name: 'New Business',
       slug,
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      termsUrl: 'https://shop.example/terms',
+      description: 'A shop that sells things',
       representativeName: 'Business Owner',
     });
   const changeSlug = (slug: unknown, actor = 'owner') =>
