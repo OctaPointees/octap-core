@@ -32,6 +32,8 @@ describe('validateEnv', () => {
         'license payments (SEPAY_WEBHOOK_SECRET)',
         'one-time codes (OTP_DELIVERY)',
         'one-time codes (OTP_CODE_KEY)',
+        'identity verification (eKYC) (EKYC_URL)',
+        'identity verification (eKYC) (EKYC_SERVICE_KEY)',
       ],
     });
   });
@@ -135,6 +137,8 @@ describe('validateEnv', () => {
         SEPAY_BANK_CODE: 'MBBank',
         SEPAY_WEBHOOK_SECRET: 'whsec',
         OTP_CODE_KEY: KEY_32,
+        EKYC_URL: 'http://ekyc.octap.internal:8080',
+        EKYC_SERVICE_KEY: 'ekyc-key',
       }),
       // On mainnet there is no delivery for codes yet: mock is refused there.
     ).toEqual({ errors: [], disabledFeatures: ['one-time codes (OTP_DELIVERY)'] });
@@ -250,6 +254,8 @@ describe('assertValidEnv', () => {
       'license payments (SEPAY_WEBHOOK_SECRET)',
       'one-time codes (OTP_DELIVERY)',
       'one-time codes (OTP_CODE_KEY)',
+      'identity verification (eKYC) (EKYC_URL)',
+      'identity verification (eKYC) (EKYC_SERVICE_KEY)',
     ]);
   });
 });

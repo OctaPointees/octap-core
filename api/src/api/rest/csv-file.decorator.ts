@@ -15,3 +15,27 @@ export const FILE_REDIRECT_KEY = 'octap:file-redirect';
  * describes the redirect instead of a JSON body.
  */
 export const FileRedirect = (description: string) => SetMetadata(FILE_REDIRECT_KEY, description);
+
+export const IMAGE_FILE_KEY = 'octap:image-file';
+
+/**
+ * Marks a handler that answers with an image it writes itself (`@Res()`), so the OpenAPI document
+ * describes a JPEG, PNG or WebP download instead of a JSON body.
+ */
+export const ImageFile = (description: string) => SetMetadata(IMAGE_FILE_KEY, description);
+
+export const MULTIPART_KEY = 'octap:multipart';
+
+/** One field of a `multipart/form-data` body: a file (`binary`), several, or text. */
+export interface MultipartField {
+  name: string;
+  kind: 'file' | 'files' | 'text';
+  required: boolean;
+  description: string;
+}
+
+/**
+ * Marks a handler whose body is `multipart/form-data` (photos), so the OpenAPI document describes
+ * its fields instead of a JSON body.
+ */
+export const Multipart = (fields: MultipartField[]) => SetMetadata(MULTIPART_KEY, fields);

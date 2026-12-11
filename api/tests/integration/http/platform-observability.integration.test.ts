@@ -179,6 +179,8 @@ describe('platform observability: analytics, audit log and request logs for a Sy
           name: 'Never Was',
           slug: 'never-was',
           organizationType: 'INDIVIDUAL_HOUSEHOLD',
+          termsUrl: 'https://shop.example/terms',
+          description: 'A shop that sells things',
           representativeName: 'Dev',
         })
         .expect(201);
@@ -247,6 +249,8 @@ describe('platform observability: analytics, audit log and request logs for a Sy
           name: 'New Shop',
           slug: 'new-shop',
           organizationType: 'INDIVIDUAL_HOUSEHOLD',
+          termsUrl: 'https://shop.example/terms',
+          description: 'A shop that sells things',
           representativeName: 'Dev',
         })
         .expect(201);

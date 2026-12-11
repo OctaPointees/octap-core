@@ -386,7 +386,13 @@ The power switch stops and starts it with the rest of staging.
 
 Check it: `aws ecs describe-services --cluster octap-staging --services ekyc --query 'services[0].[runningCount,desiredCount]'`
 and `MSYS_NO_PATHCONV=1 aws logs tail /octap/staging/ekyc --since 15m`. It has no public address, so
-test it from a task in the VPC, or locally with Docker (`ekyc/README.md`). Core doesn't call it yet.
+test it from a task in the VPC, or locally with Docker (`ekyc/README.md`).
+
+**Core calls it** for business onboarding (organization verification, `api/src/domain/identity/README.md`)
+once the API has the same key: add `EKYC_SERVICE_KEY` to `api_feature_secrets` and apply. The API task
+then gets `EKYC_URL` (`local.ekyc_url`) too. Until then verification answers 503 and new
+organizations wait for a System Admin, as before. Photos kept for a review are encrypted with a key
+derived from `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, which the API needs as well.
 
 ## Deploys (OCT-322)
 

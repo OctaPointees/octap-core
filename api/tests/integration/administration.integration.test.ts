@@ -216,6 +216,8 @@ describe('platform organization governance', () => {
         name: 'New Tenant',
         slug: 'new-tenant',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         representativeName: 'Owner Name',
       })
       .expect(201);

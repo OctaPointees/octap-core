@@ -15,6 +15,9 @@ import { ConsoleOrganizationsService } from './console-organizations.service.js'
 import { ConsoleApiCredentialsService } from './console-api-credentials.service.js';
 import { MemberPortalSignInService } from './member-portal-sign-in.service.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
+import { EkycClient } from '#infra/clients/ekyc/ekyc.client.js';
+import { ConsolePhoneService } from './console-phone.service.js';
+import { OrganizationVerificationService } from './organization-verification.service.js';
 
 @Module({
   imports: [PostgresModule, CacheModule, EnokiModule, SuiTransactionBuilderModule, ApiCredentialsModule, OtpModule],
@@ -29,8 +32,13 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
     ConsoleApiCredentialsService,
     SignerService,
     MemberPortalSignInService,
+    EkycClient,
+    ConsolePhoneService,
+    OrganizationVerificationService,
   ],
   exports: [
+    ConsolePhoneService,
+    OrganizationVerificationService,
     IdentityService,
     CustomerPhoneService,
     SponsoredTransactionService,
