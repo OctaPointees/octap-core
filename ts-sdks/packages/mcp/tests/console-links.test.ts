@@ -75,6 +75,19 @@ describe('consoleLinksFor', () => {
     expect(consoleLinksFor('search_docs', { results: [{ title: 'Earn' }] }, options)).toEqual([]);
   });
 
+  it('opens the trace and the sealed day an answer is about, not just their pages', () => {
+    expect(consoleLinksFor('trace_key', { status: 'FOUND', key: 'ORDER #1/a', writes: [] }, options)).toEqual([
+      { label: 'Trace page', url: page('request-log?trace=ORDER%20%231%2Fa') },
+    ]);
+    const day = '66666666-6666-4666-8666-666666666666';
+    expect(consoleLinksFor('verify_sealed_record', { periodId: day, matches: true }, options)).toEqual([
+      { label: 'Sealed record page', url: page(`audit?tab=sealed&day=${day}`) },
+    ]);
+    expect(consoleLinksFor('verify_sealed_record', { periodId: 'x"/../y' }, options)).toEqual([
+      { label: 'Sealed record page', url: page('audit?tab=sealed') },
+    ]);
+  });
+
   it('never puts an id that is not a plain token into a link', () => {
     const links = consoleLinksFor('get_voucher', { voucherId: 'x"/../../evil?y=1', title: 'Bad' }, options);
     expect(links).toEqual([{ label: 'Vouchers page', url: page('vouchers') }]);

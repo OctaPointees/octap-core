@@ -12,8 +12,8 @@ Các tool trong `@octap/mcp` chỉ đọc, trừ khi người dùng đã đăng 
 
 | Persona | Tools | Prompts |
 | --- | --- | --- |
-| **Business Developer** | 40 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`, `search_docs`, `read_doc`, `get_audit_log`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `integrate_sdk` |
-| **Business Owner** | Toàn bộ 40 tool của Developer + 5 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `list_mcp_tool_calls`) | Toàn bộ 6 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Developer** | 41 tool (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`, `search_docs`, `read_doc`, `get_audit_log`, `trace_key`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `integrate_sdk` |
+| **Business Owner** | Toàn bộ 41 tool của Developer + 7 tool của Owner (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `list_mcp_tool_calls`, `list_sealed_records`, `verify_sealed_record`) | Toàn bộ 6 prompt của Developer + 3 prompt của Owner (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core luôn kiểm tra lại organization, quy tắc ghi và persona trên mỗi HTTP request.
 
@@ -107,6 +107,9 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `get_api_errors` | Developer, Owner | Các lời gọi lỗi, nhóm theo route, mã trạng thái và lỗi; `environment` chỉ lấy lời gọi từ key sandbox hoặc live |
 | `get_api_usage` | Developer, Owner | Số request, tỉ lệ lỗi và độ trễ theo nhóm, route và API key |
 | `get_audit_log` | Developer, Owner | Ai đã làm gì, mới nhất trước. Owner đọc toàn bộ; Business Developer chỉ thấy mục về API key, webhook endpoint, delivery và lần reset sandbox (Core lọc) |
+| `trace_key` | Developer, Owner | Lần một sự việc từ một khoá duy nhất (request id, transaction id, id bản voucher, serial, Sui digest hoặc mã đơn): lời gọi API và key đứng sau mỗi lần ghi lên chain, trạng thái trên chain, ngày niêm phong chứa nó, và mọi lần gửi webhook. Nếu khớp nhiều kết quả, tool trả về danh sách để chọn |
+| `list_sealed_records` | Owner | Chỉ Owner: các ngày OctaP đã niêm phong trên Sui, mỗi ngày có bao nhiêu giao dịch, mục audit và lần ghi voucher, và đã lưu trữ trên Walrus chưa |
+| `verify_sealed_record` | Owner | Chỉ Owner: Core tính lại một ngày đã niêm phong từ dữ liệu hiện có và so với bản niêm phong OctaP lưu (không đọc từ Sui), cho biết còn khớp không và phần nào khác; muốn kiểm tra trên chain thì dùng `@octap/verify` |
 
 ### Tài liệu cho developer
 
