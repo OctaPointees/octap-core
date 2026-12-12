@@ -13,6 +13,7 @@ import { apiRequestLogs } from '../schema/request-logs.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { webhookDeliveries } from '../schema/webhooks.schema.js';
 import { MCP_TOOL_CALL_ACTION } from './audit.repository.js';
+import { teamLabel } from './team-label.js';
 import { reversalMirrorKey } from './credits.repository.js';
 import { VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
 import type { CommandProgressRow } from './ledger-records.repository.js';
@@ -447,8 +448,8 @@ export class TraceRepository {
   }
 
   /**
-   * Team members by id: their name, or "Team member" when they gave none. A removed user is left
-   * out. `system_users` has no tenant policy, so it is read as the connection's own role, ids from
+   * Team members by id: their name, or "Team member" when they gave none (`teamLabel`, never an
+   * email). A deleted account is left out. `system_users` has no tenant policy, so it is read as the connection's own role, ids from
    * this organization's audit rows only.
    */
   async users(organizationId: string, ids: string[]): Promise<TraceUserRow[]> {
@@ -456,11 +457,11 @@ export class TraceRepository {
     return this.tenant(organizationId, async (tx) => {
       const rows = await asOwnRole(tx, (own) =>
         own
-          .select({ id: systemUsers.id, fullName: systemUsers.fullName })
+          .select({ id: systemUsers.id, fullName: systemUsers.fullName, email: systemUsers.email })
           .from(systemUsers)
           .where(inArray(systemUsers.id, ids)),
       );
-      return rows.map((row) => ({ id: row.id, label: row.fullName || 'Team member' }));
+      return rows.map((row) => ({ id: row.id, label: teamLabel(row) }));
     });
   }
 

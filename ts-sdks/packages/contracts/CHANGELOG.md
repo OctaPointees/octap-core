@@ -25,8 +25,8 @@ Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it nee
   (`user`), from the request's `mcp.tool_call_made` audit row, so it stays once the tool-call list
   is trimmed. Trace by the request id MCP → Activity shows finds the write.
 - `TraceWrite.actor` (`TraceActor`: `id`, `label`): who did a `CONSOLE` write. The label is the
-  person's name as it is now, "Team member" when they gave none, never an email; `null` once they
-  are removed.
+  person's name as it is now, "Team member" when they gave none, never an email; `null` only once
+  their account is deleted.
 
 ## 0.6.8
 

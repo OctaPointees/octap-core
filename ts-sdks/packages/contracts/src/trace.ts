@@ -44,7 +44,10 @@ export type TraceRequestAbsent = 'CONSOLE' | 'MCP' | 'PORTAL' | 'WORKER' | 'EXPI
 /** A team member who did a write. */
 export interface TraceActor {
   id: string;
-  /** Their name as it is now, or "Team member" when they gave none; null once they are removed. */
+  /**
+   * Their name as it is now, or "Team member" when they gave none (never an email). It stays after
+   * they leave the organization; null only once their account is deleted.
+   */
   label: string | null;
 }
 

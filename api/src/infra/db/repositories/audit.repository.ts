@@ -5,6 +5,7 @@ import { auditLog } from '../schema/audit.schema.js';
 import { apiCredentials } from '../schema/organizations.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
+import { teamLabel } from './team-label.js';
 import { currentActor, currentMcpCall, currentRequestId, type AuditActor } from '#observability/request-context.js';
 
 export type AuditEntry = typeof auditLog.$inferSelect;
@@ -234,7 +235,7 @@ export class AuditRepository {
           .where(and(eq(apiCredentials.organizationId, organizationId), inArray(apiCredentials.id, keyIds)))
       : [];
     const labels = new Map<string, string>([
-      ...users.map((user): [string, string] => [user.id, user.fullName || (hideEmails ? 'Team member' : user.email)]),
+      ...users.map((user): [string, string] => [user.id, hideEmails ? teamLabel(user) : user.fullName || user.email]),
       ...keys.map((key): [string, string] => [key.id, `${key.name} (${key.keyPrefix}…)`]),
     ]);
     // A member acting from the member portal: named by role only; the target is their membership.

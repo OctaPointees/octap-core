@@ -20512,7 +20512,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "label": {
-        "description": "Their name as it is now, or \"Team member\" when they gave none; null once they are removed.",
+        "description": "Their name as it is now, or \"Team member\" when they gave none (never an email). It stays after\nthey leave the organization; null only once their account is deleted.",
         "type": [
           "null",
           "string"
