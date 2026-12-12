@@ -13,23 +13,19 @@ const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&family=Manrope:wght@400;500;600;700;800&display=swap">`;
 
-/** OctaP's colors, from octap-web's shared `octap-light` / `octap-dark` themes. */
+/**
+ * OctaP's colors, from octap-web's shared `octap-light` theme. Always light, on white: the page opens
+ * over a store's own site, so it doesn't follow the device into dark mode.
+ */
 const STYLE = `
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --primary: #9f0261; --primary-soft: #fbe7f1;
-    --ground: #f9f8f6; --surface: #ffffff; --line: #e9e6e1; --chip: #f1efeb;
+    --ground: #ffffff; --surface: #ffffff; --line: #e9e6e1; --chip: #f1efeb;
     --ink: #1a1523; --muted: #5f5b66; --ok: #15803d; --error: #dc2626; --error-soft: #fef2f2;
     --sans: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
     --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
     font-family: var(--sans);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --primary: #d6338a; --primary-soft: #d6338a24;
-      --ground: #1a1722; --surface: #221e2b; --line: #363042; --chip: #2f2a3a;
-      --ink: #edeaf2; --muted: #a59fb0; --ok: #52d684; --error: #f27474; --error-soft: #f274741a;
-    }
   }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); }
