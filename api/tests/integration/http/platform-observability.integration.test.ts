@@ -11,6 +11,7 @@ import {
   seedMember,
   seedOrganization,
   seedLicensePlans,
+  testNationalId,
 } from '../support/db.js';
 
 const ACTORS = ['admin', 'owner', 'developer'] as const;
@@ -179,6 +180,8 @@ describe('platform observability: analytics, audit log and request logs for a Sy
           name: 'Never Was',
           slug: 'never-was',
           organizationType: 'INDIVIDUAL_HOUSEHOLD',
+          nationalId: testNationalId(),
+          website: 'https://shop.example/',
           termsUrl: 'https://shop.example/terms',
           description: 'A shop that sells things',
           representativeName: 'Dev',
@@ -249,6 +252,8 @@ describe('platform observability: analytics, audit log and request logs for a Sy
           name: 'New Shop',
           slug: 'new-shop',
           organizationType: 'INDIVIDUAL_HOUSEHOLD',
+          nationalId: testNationalId(),
+          website: 'https://shop.example/',
           termsUrl: 'https://shop.example/terms',
           description: 'A shop that sells things',
           representativeName: 'Dev',

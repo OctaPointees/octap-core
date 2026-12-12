@@ -10,6 +10,7 @@ import {
   seedLicensePlans,
   seedMember,
   seedOrganization,
+  testNationalId,
 } from './support/db.js';
 import { takeLicenseTransaction } from '#infra/db/repositories/license-enforcement.js';
 
@@ -265,6 +266,8 @@ describe('licenses (OCT-329, part 1)', () => {
         name: 'New Business',
         slug: 'new-business',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        nationalId: testNationalId(),
+        website: 'https://shop.example/',
         termsUrl: 'https://shop.example/terms',
         description: 'A shop that sells things',
         representativeName: 'Business Owner',

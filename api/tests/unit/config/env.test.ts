@@ -34,6 +34,7 @@ describe('validateEnv', () => {
         'one-time codes (OTP_CODE_KEY)',
         'identity verification (eKYC) (EKYC_URL)',
         'identity verification (eKYC) (EKYC_SERVICE_KEY)',
+        'the email shown for documents when eKYC fails (VERIFICATION_REVIEW_EMAIL)',
       ],
     });
   });
@@ -139,6 +140,7 @@ describe('validateEnv', () => {
         OTP_CODE_KEY: KEY_32,
         EKYC_URL: 'http://ekyc.octap.internal:8080',
         EKYC_SERVICE_KEY: 'ekyc-key',
+        VERIFICATION_REVIEW_EMAIL: 'review@octap.example',
       }),
       // On mainnet there is no delivery for codes yet: mock is refused there.
     ).toEqual({ errors: [], disabledFeatures: ['one-time codes (OTP_DELIVERY)'] });
@@ -256,6 +258,7 @@ describe('assertValidEnv', () => {
       'one-time codes (OTP_CODE_KEY)',
       'identity verification (eKYC) (EKYC_URL)',
       'identity verification (eKYC) (EKYC_SERVICE_KEY)',
+      'the email shown for documents when eKYC fails (VERIFICATION_REVIEW_EMAIL)',
     ]);
   });
 });

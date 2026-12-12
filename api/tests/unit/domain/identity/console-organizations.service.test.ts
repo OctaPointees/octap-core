@@ -1,17 +1,51 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
+import type { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
+import type { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
+
+const registry = (lookup: BusinessRegistryClient['lookup'] = vi.fn().mockResolvedValue(null)) =>
+  ({ lookup }) as unknown as BusinessRegistryClient;
+
+const probe = (problem: WebsiteProbeClient['problem'] = vi.fn().mockResolvedValue(null)) =>
+  ({ problem }) as unknown as WebsiteProbeClient;
+
+const household = {
+  name: 'Tiệm Bánh Mì',
+  slug: 'tiem-banh-mi',
+  organizationType: 'INDIVIDUAL_HOUSEHOLD',
+  representativeName: 'Nguyễn Văn A',
+  nationalId: '001234567890',
+  website: 'https://example.vn',
+  termsUrl: 'https://example.vn/terms',
+  description: 'Bánh mì',
+};
+const company = {
+  name: 'Viettel Store',
+  slug: 'viettel-store',
+  organizationType: 'COMPANY',
+  taxId: '0100109106',
+  legalName: 'Typed name',
+  representativeName: 'Trần Thị B',
+  termsUrl: 'https://example.vn/terms',
+  description: 'Điện thoại',
+  website: 'https://example.vn',
+};
 
 describe('ConsoleOrganizationsService', () => {
   it('does not hide unexpected persistence failures as permission errors', async () => {
     const failure = new Error('Database unavailable');
     const repository = { applications: vi.fn().mockRejectedValue(failure) };
-    const service = new ConsoleOrganizationsService(repository as unknown as ConsoleOrganizationsRepository);
+    const service = new ConsoleOrganizationsService(
+      repository as unknown as ConsoleOrganizationsRepository,
+      registry(),
+      probe(),
+    );
     await expect(service.applications('user')).rejects.toBe(failure);
   });
   it('rejects missing/oversized profile fields and invalid invitation inputs before persistence', async () => {
     const repository = {} as ConsoleOrganizationsRepository;
-    const service = new ConsoleOrganizationsService(repository);
+    const service = new ConsoleOrganizationsService(repository, registry(), probe());
     for (const input of [{ name: ' ' }, { name: 'x'.repeat(161) }, { name: 'Business', taxId: false }]) {
       expect(() => service.profile('user', 'org', input)).toThrow('Invalid');
     }
@@ -22,5 +56,163 @@ describe('ConsoleOrganizationsService', () => {
     ]) {
       expect(() => service.invite('user', 'org', input)).toThrow('valid email');
     }
+  });
+
+  it('leaves the household CCCD to the repository, and sets no typed representative for a company', async () => {
+    const apply = vi
+      .fn()
+      .mockResolvedValue({ id: 'request', organizationId: 'org', verificationStatus: 'NOT_VERIFIED' });
+    const service = new ConsoleOrganizationsService(
+      { apply } as unknown as ConsoleOrganizationsRepository,
+      registry(),
+      probe(),
+    );
+    // Without a CCCD the repository decides: a verified owner's own one is used.
+    await service.apply('user', { ...household, nationalId: undefined });
+    expect(apply.mock.calls.at(-1)?.[1]).toMatchObject({ representativeName: 'Nguyễn Văn A', nationalId: undefined });
+    // A company's legal representative is the account holder: what was typed is not kept.
+    await service.apply('user', company);
+    expect(apply.mock.calls.at(-1)?.[1].representativeName).toBeUndefined();
+    await expect(service.apply('user', { ...company, website: 'http://example.vn' })).rejects.toThrow('https');
+  });
+
+  it('opens the website and terms pages, and wants the terms on the website’s domain', async () => {
+    const apply = vi
+      .fn()
+      .mockResolvedValue({ id: 'request', organizationId: 'org', verificationStatus: 'NOT_VERIFIED' });
+    const requireIdentifiersFree = vi.fn().mockResolvedValue(undefined);
+    const repository = { apply, requireIdentifiersFree } as unknown as ConsoleOrganizationsRepository;
+    const problem = vi.fn().mockResolvedValue(null);
+    await new ConsoleOrganizationsService(repository, registry(), probe(problem)).apply('user', company);
+    expect(problem.mock.calls).toEqual([
+      ['https://example.vn/', 'The website'],
+      ['https://example.vn/terms', 'The terms of use page'],
+    ]);
+    await expect(
+      new ConsoleOrganizationsService(repository, registry(), probe()).apply('user', {
+        ...company,
+        termsUrl: 'https://other.vn/terms',
+      }),
+    ).rejects.toThrow('same domain');
+    const empty = probe(vi.fn().mockImplementation(async (_url: string, label: string) => `${label} has no content`));
+    await expect(
+      new ConsoleOrganizationsService(repository, registry(), empty).apply('user', household),
+    ).rejects.toThrow('The website has no content');
+    const service = new ConsoleOrganizationsService(repository, registry(), probe());
+    await expect(
+      service.applicationCheck('user', {
+        termsUrl: 'https://shop.example.vn/terms',
+        website: 'https://www.example.vn',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+    });
+    await expect(service.applicationCheck('user', {})).rejects.toThrow('terms of use');
+    const links = { termsUrl: 'https://example.vn/terms', website: 'https://example.vn' };
+    await expect(service.applicationCheck('user', { ...links, nationalId: '123' })).rejects.toThrow('12 digits');
+    await expect(service.applicationCheck('user', { ...links, taxId: '!' })).rejects.toThrow('Invalid tax ID');
+    await service.applicationCheck('user', { ...links, taxId: ' 0100109106 ', nationalId: '001234567890' });
+    expect(requireIdentifiersFree).toHaveBeenLastCalledWith('user', {
+      taxId: '0100109106',
+      nationalId: '001234567890',
+    });
+    await expect(service.applicationCheck('user', { termsUrl: 'https://a.vn/terms' })).rejects.toThrow(
+      'Add your website',
+    );
+    await expect(service.apply('user', { ...household, website: '' })).rejects.toThrow('Add your website');
+    await expect(
+      service.applicationCheck('user', { termsUrl: 'https://a.vn/t', website: 'https://b.vn' }),
+    ).rejects.toThrow('same domain');
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a company’s name and address from the national register, and refuses an unknown tax ID', async () => {
+    const apply = vi.fn().mockResolvedValue({ id: 'request', organizationId: 'org' });
+    const repository = { apply } as unknown as ConsoleOrganizationsRepository;
+    const found = vi.fn().mockResolvedValue({
+      found: true,
+      business: { taxId: '0100109106', name: 'REGISTERED NAME', address: 'Hà Nội', status: null },
+    });
+    await expect(
+      new ConsoleOrganizationsService(repository, registry(found), probe()).apply('user', company),
+    ).resolves.toEqual({
+      id: 'request',
+      organizationId: 'org',
+    });
+    expect(found).toHaveBeenCalledWith('0100109106');
+    expect(apply.mock.calls[0][1]).toMatchObject({
+      legalName: 'REGISTERED NAME',
+      address: 'Hà Nội',
+      website: 'https://example.vn/',
+    });
+
+    const missing = registry(vi.fn().mockResolvedValue({ found: false }));
+    await expect(new ConsoleOrganizationsService(repository, missing, probe()).apply('user', company)).rejects.toThrow(
+      'not in the national business register',
+    );
+    // The register unreachable: the typed name stands.
+    await new ConsoleOrganizationsService(repository, registry(), probe()).apply('user', company);
+    expect(apply.mock.calls.at(-1)?.[1]).toMatchObject({ legalName: 'Typed name' });
+  });
+
+  it('keeps a typed address only up to 500 characters, and the typed one when the register has none', async () => {
+    const apply = vi.fn().mockResolvedValue({ id: 'request', organizationId: 'org' });
+    const repository = { apply } as unknown as ConsoleOrganizationsRepository;
+    const service = new ConsoleOrganizationsService(repository, registry(), probe());
+    for (const blank of [undefined, null, '', '   ']) {
+      await service.apply('user', { ...company, address: blank });
+      expect(apply.mock.calls.at(-1)?.[1].address).toBeUndefined();
+    }
+    for (const invalid of ['x'.repeat(501), 42])
+      await expect(service.apply('user', { ...company, address: invalid })).rejects.toThrow('up to 500 characters');
+    const noAddress = vi.fn().mockResolvedValue({
+      found: true,
+      business: { taxId: '0100109106', name: 'REGISTERED NAME', address: null, status: null },
+    });
+    await new ConsoleOrganizationsService(repository, registry(noAddress), probe()).apply('user', {
+      ...company,
+      address: ' 1 Lê Lợi ',
+    });
+    expect(apply.mock.calls.at(-1)?.[1]).toMatchObject({ legalName: 'REGISTERED NAME', address: '1 Lê Lợi' });
+  });
+
+  it('sets and checks the website on the profile, and never clears it', async () => {
+    const profile = vi.fn().mockResolvedValue(undefined);
+    const organization = vi.fn().mockResolvedValue({ website: null, termsUrl: 'https://example.vn/terms' });
+    const service = new ConsoleOrganizationsService(
+      { profile, organization } as unknown as ConsoleOrganizationsRepository,
+      registry(),
+      probe(),
+    );
+    await expect(service.profile('user', 'org', { website: 'https://example.vn' })).resolves.toEqual({ updated: true });
+    expect(profile.mock.calls.at(-1)?.[2]).toEqual({ website: 'https://example.vn/' });
+    for (const cleared of [null, ''])
+      expect(() => service.profile('user', 'org', { website: cleared })).toThrow('Add your website');
+    expect(() => service.profile('user', 'org', { website: 'http://example.vn' })).toThrow('website');
+    expect(() => service.profile('user', 'org', {})).toThrow('Send a name');
+    // The terms stay on the website's domain.
+    await expect(service.profile('user', 'org', { website: 'https://other.vn' })).rejects.toThrow('same domain');
+  });
+
+  it('answers a tax ID lookup: the register’s entry, 404 when unknown, 503 when unreachable', async () => {
+    const business = {
+      taxId: '0100109106',
+      name: 'X',
+      internationalName: null,
+      shortName: null,
+      address: null,
+      status: null,
+    };
+    const repository = {} as ConsoleOrganizationsRepository;
+    const lookup = vi
+      .fn()
+      .mockResolvedValueOnce({ found: true, business })
+      .mockResolvedValueOnce({ found: false })
+      .mockResolvedValueOnce(null);
+    const service = new ConsoleOrganizationsService(repository, registry(lookup), probe());
+    await expect(service.registeredBusiness('0100109106')).resolves.toBe(business);
+    await expect(service.registeredBusiness('0100109106')).rejects.toThrow('not in the national business register');
+    await expect(service.registeredBusiness('0100109106')).rejects.toThrow('could not be reached');
+    await expect(service.registeredBusiness('bad id!')).rejects.toThrow('Invalid tax ID');
   });
 });

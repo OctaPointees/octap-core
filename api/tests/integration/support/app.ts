@@ -6,6 +6,8 @@ import { AppModule } from '../../../src/app.module.js';
 import { EnokiClient } from '#infra/clients/enoki/enoki.client.js';
 import { drainRequestLogWrites } from '#domain/developer/request-log.middleware.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
+import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
+import { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
 import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
 import { DRIZZLE_DB, type DrizzleDb } from '#infra/db/postgres.provider.js';
 
@@ -81,6 +83,10 @@ export async function createTestApp(
     .overrideProvider(SuiTransactionBuilderClient)
     .useValue(adapters.suiBuilder);
   if (google) builder.overrideProvider(GoogleIdentityClient).useValue(google);
+  // Never the real tax register from tests: unreachable by default, so a company's typed name stands.
+  builder.overrideProvider(BusinessRegistryClient).useValue({ lookup: async () => null });
+  // Tests don't reach the internet: every website and terms page opens with content.
+  builder.overrideProvider(WebsiteProbeClient).useValue({ problem: async () => null });
   for (const { provide, useValue } of overrides) builder.overrideProvider(provide).useValue(useValue);
   const moduleRef = await builder.compile();
   // rawBody as in main.ts: the SePay webhook signs the body's exact bytes.

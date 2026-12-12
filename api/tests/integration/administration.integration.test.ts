@@ -1,7 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedOrganization, seedMember, seedCredential, seedLicensePlans } from './support/db.js';
+import {
+  resetDb,
+  schema,
+  seedOrganization,
+  seedMember,
+  seedCredential,
+  seedLicensePlans,
+  testNationalId,
+} from './support/db.js';
 
 describe('platform organization governance', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
@@ -216,6 +224,8 @@ describe('platform organization governance', () => {
         name: 'New Tenant',
         slug: 'new-tenant',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        nationalId: testNationalId(),
+        website: 'https://shop.example/',
         termsUrl: 'https://shop.example/terms',
         description: 'A shop that sells things',
         representativeName: 'Owner Name',

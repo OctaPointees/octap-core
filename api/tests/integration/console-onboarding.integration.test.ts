@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, afterAll, describe, expect, it, vi } from 'vites
 import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedOrganization, seedCredential, seedLicensePlans } from './support/db.js';
+import { resetDb, schema, seedOrganization, seedCredential, seedLicensePlans, testNationalId } from './support/db.js';
 import { withRls } from '#infra/db/rls.js';
 
 describe('console onboarding and protected portal operations', () => {
@@ -46,6 +46,8 @@ describe('console onboarding and protected portal operations', () => {
       name: 'New Business',
       slug,
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      nationalId: testNationalId(),
+      website: 'https://shop.example/',
       termsUrl: 'https://shop.example/terms',
       description: 'A shop that sells things',
       representativeName: 'Business Owner',
@@ -485,7 +487,12 @@ describe('console onboarding and protected portal operations', () => {
     await ctx.http().get(path).set('Authorization', bearer('admin')).expect(403);
   });
   it('validates the selected organization type and company/individual fields on the server', async () => {
-    const base = { name: 'Business', slug: 'business', termsUrl: 'https://shop.example/terms' };
+    const base = {
+      name: 'Business',
+      slug: 'business',
+      website: 'https://shop.example/',
+      termsUrl: 'https://shop.example/terms',
+    };
     const cases = [
       base,
       { ...base, organizationType: 'ADMIN' },
@@ -510,6 +517,7 @@ describe('console onboarding and protected portal operations', () => {
       name: 'Household',
       slug: 'household',
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      website: 'https://shop.example/',
       termsUrl: 'https://shop.example/terms',
       description: 'A shop that sells things',
       representativeName: 'Legal Owner',
@@ -528,6 +536,7 @@ describe('console onboarding and protected portal operations', () => {
       .expect(200);
     expect(listed.body[0]).toMatchObject({
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      website: 'https://shop.example/',
       termsUrl: 'https://shop.example/terms',
       description: 'A shop that sells things',
       representativeName: 'Legal Owner',
@@ -612,6 +621,8 @@ describe('console onboarding and protected portal operations', () => {
         name: 'Brand',
         slug: 'company',
         organizationType: 'COMPANY',
+        representativeName: 'Legal Representative',
+        website: 'https://shop.example/',
         termsUrl: 'https://shop.example/terms',
         description: 'A shop that sells things',
         legalName: 'Registered Company',
@@ -690,8 +701,10 @@ describe('console onboarding and protected portal operations', () => {
         name: 'Brand',
         slug: 'brand',
         organizationType: 'COMPANY',
+        representativeName: 'Legal Representative',
         legalName: 'Brand Co',
         taxId: '0123456789',
+        website: 'https://shop.example/',
         termsUrl: 'https://shop.example/terms',
         description: 'A shop that sells things',
       })
@@ -737,6 +750,7 @@ describe('console onboarding and protected portal operations', () => {
         name: 'Household',
         slug: 'household',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        website: 'https://shop.example/',
         termsUrl: 'https://shop.example/terms',
         description: 'A shop that sells things',
         representativeName: 'Owner',

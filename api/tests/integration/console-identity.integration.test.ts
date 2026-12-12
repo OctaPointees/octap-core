@@ -87,6 +87,7 @@ describe('console Google identity', () => {
         persona: 'BUSINESS_OWNER',
         organizationType: 'COMPANY',
         representativeName: 'Nguyen Van A',
+        logoUrl: null,
       },
       {
         organizationId: developer.id,
@@ -95,6 +96,7 @@ describe('console Google identity', () => {
         persona: 'BUSINESS_DEVELOPER',
         organizationType: null,
         representativeName: null,
+        logoUrl: null,
       },
     ]);
     expect((await login().expect(201)).body.organizations).toEqual(result.body.organizations);
