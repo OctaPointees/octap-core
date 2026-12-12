@@ -11,6 +11,7 @@ import {
   type OrganizationApplicationInput,
   type OrganizationProfileInput,
   type OrganizationSettingsInput,
+  type SignInProfileField,
   type OrganizationSlugChange,
   type McpPersonAccess,
 } from '@octap/contracts';
@@ -701,6 +702,35 @@ export class ConsoleOrganizationsRepository {
         changes: { signInOrigins: { from: org.signInOrigins, to: origins } },
       });
       return origins;
+    });
+  }
+  /** What the sign-in page asks a new customer for besides name and phone. Owner or Business Developer. */
+  async signInProfileFields(userId: string, organizationId: string): Promise<SignInProfileField[]> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, false, false);
+      return org.signInProfileFields as SignInProfileField[];
+    });
+  }
+  /** Replaces the whole list, recording the change. Owner or Business Developer. */
+  async setSignInProfileFields(
+    userId: string,
+    organizationId: string,
+    fields: SignInProfileField[],
+  ): Promise<SignInProfileField[]> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, false, true);
+      await tx
+        .update(organizations)
+        .set({ signInProfileFields: fields, updatedAt: new Date() })
+        .where(eq(organizations.id, organizationId));
+      await recordAudit(tx, {
+        organizationId,
+        action: 'organization.sign_in_profile_fields_updated',
+        targetType: 'organization',
+        targetId: organizationId,
+        changes: { signInProfileFields: { from: org.signInProfileFields, to: fields } },
+      });
+      return fields;
     });
   }
   async staff(userId: string, organizationId: string) {

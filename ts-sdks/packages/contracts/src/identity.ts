@@ -124,6 +124,21 @@ export interface VerifyCustomerResponse {
   active: boolean;
 }
 
+/**
+ * A detail a business may ask a new customer for on the sign-in page, besides their name and phone
+ * number. The customer may leave any of them empty.
+ */
+export type SignInProfileField = 'DATE_OF_BIRTH' | 'GENDER' | 'ADDRESS';
+
+/** How a customer describes their gender, when a business asks. */
+export type CustomerGender = 'MALE' | 'FEMALE' | 'OTHER';
+
+/** The details an organization's sign-in page asks a new customer for, besides name and phone. */
+export interface SignInProfileFieldsDto {
+  /** In the page's order (date of birth, gender, address); empty asks for name and phone only. */
+  fields: Array<'DATE_OF_BIRTH' | 'GENDER' | 'ADDRESS'>;
+}
+
 /** The web origins whose pages may receive a customer's sign-in for one organization (OCT-394). */
 export interface SignInOriginsDto {
   /** e.g. `https://shop.example`; `http://localhost:3000` for development. Empty refuses every page. */

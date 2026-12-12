@@ -30,6 +30,13 @@ export interface MemberProfile {
   phoneNumber: string | null;
   /** When the customer verified `phoneNumber` with a code (OCT-280); null without one. */
   phoneVerifiedAt: string | null;
+  /**
+   * `YYYY-MM-DD`. Like `gender` and `address`: given at sign-up when this organization's sign-in page
+   * asked for it, and null unless the customer shared it with this organization.
+   */
+  dateOfBirth: string | null;
+  gender: 'MALE' | 'FEMALE' | 'OTHER' | null;
+  address: string | null;
   status: string;
   externalMemberId: string | null;
   metadata: unknown;

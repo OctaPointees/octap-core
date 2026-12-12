@@ -51,6 +51,14 @@ export const organizations = pgTable(
       .array()
       .default(sql`'{}'::text[]`)
       .notNull(),
+    /**
+     * What the hosted sign-in page asks a new customer for besides name and phone: `DATE_OF_BIRTH`,
+     * `GENDER`, `ADDRESS`, each optional for the customer. Managed by the Owner or a Business Developer.
+     */
+    signInProfileFields: text('sign_in_profile_fields')
+      .array()
+      .default(sql`'{}'::text[]`)
+      .notNull(),
     suiPackageId: text('sui_package_id'),
     suiTreasuryCap: text('sui_treasury_cap'),
     metadata: jsonb('metadata').default({}),

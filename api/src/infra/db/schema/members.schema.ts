@@ -1,9 +1,10 @@
 import { sql } from 'drizzle-orm';
-import { jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { date, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { authenticatedRole, authUid } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
 
 export const endUserStatusEnum = pgEnum('end_user_status', ['ACTIVE', 'BLOCKED', 'PENDING_VERIFICATION']);
+export const customerGenderEnum = pgEnum('customer_gender', ['MALE', 'FEMALE', 'OTHER']);
 
 /**
  * END USER: Global customer identities (zkLogin address, phone, email).
@@ -24,6 +25,13 @@ export const endUsers = pgTable(
     phoneConsentAt: timestamp('phone_consent_at', { withTimezone: true }),
     displayName: text('display_name'),
     avatarUrl: text('avatar_url'),
+    /**
+     * Given at sign-up when a business's sign-in page asks for them (`sign_in_profile_fields`). Each
+     * business sees only what the customer shared with it: `organization_end_users.shared_profile_fields`.
+     */
+    dateOfBirth: date('date_of_birth', { mode: 'string' }),
+    gender: customerGenderEnum('gender'),
+    address: text('address'),
     status: endUserStatusEnum('status').default('ACTIVE').notNull(),
     metadata: jsonb('metadata').default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -64,6 +72,14 @@ export const organizationEndUsers = pgTable(
      * business sees no number for them, and can't find them by it.
      */
     phoneConsentAt: timestamp('phone_consent_at', { withTimezone: true }),
+    /**
+     * The details (`DATE_OF_BIRTH`, `GENDER`, `ADDRESS`) the customer agreed to share with this business
+     * when they signed up at it. The business sees only these of `end_users`' values.
+     */
+    sharedProfileFields: text('shared_profile_fields')
+      .array()
+      .default(sql`'{}'::text[]`)
+      .notNull(),
     joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

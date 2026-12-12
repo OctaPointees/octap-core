@@ -120,6 +120,32 @@ export class IdentityRepository {
     return row;
   }
 
+  /** The optional details a new customer gave at sign-up; a detail left out keeps what was there. */
+  async setCustomerProfile(
+    endUserId: string,
+    profile: { dateOfBirth?: string; gender?: 'MALE' | 'FEMALE' | 'OTHER'; address?: string },
+  ) {
+    if (!Object.keys(profile).length) return;
+    await this.db
+      .update(endUsers)
+      .set({ ...profile, updatedAt: new Date() })
+      .where(eq(endUsers.id, endUserId));
+  }
+
+  /** Adds to the details a customer shares with one business, as they join it. */
+  async shareProfile(organizationId: string, endUserId: string, fields: string[]): Promise<void> {
+    if (!fields.length) return;
+    await this.db
+      .update(organizationEndUsers)
+      .set({
+        sharedProfileFields: sql`array(select distinct unnest(${organizationEndUsers.sharedProfileFields} || ${fields}::text[]))`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.endUserId, endUserId)),
+      );
+  }
+
   /** Whether the customer belongs to any business yet: one who does is an existing customer. */
   async hasMembership(endUserId: string): Promise<boolean> {
     const [row] = await this.db
@@ -191,6 +217,7 @@ export class IdentityRepository {
         logoUrl: organizations.logoUrl,
         status: organizations.status,
         signInOrigins: organizations.signInOrigins,
+        signInProfileFields: organizations.signInProfileFields,
       })
       .from(organizations)
       .where(eq(organizations.id, organizationId));
@@ -247,8 +274,16 @@ export class IdentityRepository {
     await shareWith(this.db, organizationId, endUserId, at);
   }
 
-  /** `phoneConsentAt`: the customer shares their number with this business as they join it (OCT-424). */
-  async enroll(params: { organizationId: string; endUserId: string; phoneConsentAt?: Date }) {
+  /**
+   * `phoneConsentAt`: the customer shares their number with this business as they join it (OCT-424).
+   * `sharedProfileFields`: the details from the sign-up form they share with it too.
+   */
+  async enroll(params: {
+    organizationId: string;
+    endUserId: string;
+    phoneConsentAt?: Date;
+    sharedProfileFields?: string[];
+  }) {
     return this.db.transaction(async (tx) => {
       const [organization] = await tx
         .select({ status: organizations.status })

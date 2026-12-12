@@ -4374,6 +4374,47 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "origins"
     ]
   },
+  "ConsoleOrganizationsController_setSignInProfileFields_Body": {
+    "description": "`DATE_OF_BIRTH`, `GENDER`, `ADDRESS`: what a new customer is asked for besides name and phone.",
+    "type": "object",
+    "properties": {
+      "fields": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "ADDRESS",
+            "DATE_OF_BIRTH",
+            "GENDER"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "fields"
+    ]
+  },
+  "ConsoleOrganizationsController_setSignInProfileFields_Response": {
+    "description": "The details an organization's sign-in page asks a new customer for, besides name and phone.",
+    "type": "object",
+    "properties": {
+      "fields": {
+        "description": "In the page's order (date of birth, gender, address); empty asks for name and phone only.",
+        "type": "array",
+        "items": {
+          "enum": [
+            "ADDRESS",
+            "DATE_OF_BIRTH",
+            "GENDER"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "fields"
+    ]
+  },
   "ConsoleOrganizationsController_settings_Body": {
     "type": "object",
     "properties": {
@@ -4416,6 +4457,27 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "origins"
+    ]
+  },
+  "ConsoleOrganizationsController_signInProfileFields_Response": {
+    "description": "The details an organization's sign-in page asks a new customer for, besides name and phone.",
+    "type": "object",
+    "properties": {
+      "fields": {
+        "description": "In the page's order (date of birth, gender, address); empty asks for name and phone only.",
+        "type": "array",
+        "items": {
+          "enum": [
+            "ADDRESS",
+            "DATE_OF_BIRTH",
+            "GENDER"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "fields"
     ]
   },
   "ConsoleOrganizationsController_staffAccess_Body": {
@@ -8022,6 +8084,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "displayName": {
         "description": "The customer's name, 1 to 80 characters, saved once the number is verified. Google's name when left out.",
         "type": "string"
+      },
+      "dateOfBirth": {
+        "description": "`YYYY-MM-DD`, from 1900 to today. Like `gender` and `address`: optional, accepted only when the\nbusiness's sign-in page asks for it, saved and shared with the business once the number is verified.",
+        "type": "string"
+      },
+      "gender": {
+        "enum": [
+          "FEMALE",
+          "MALE",
+          "OTHER"
+        ],
+        "type": "string"
+      },
+      "address": {
+        "description": "Up to 200 characters.",
+        "type": "string"
       }
     },
     "required": [
@@ -8704,6 +8782,33 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "dateOfBirth": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gender": {
+        "anyOf": [
+          {
+            "enum": [
+              "FEMALE",
+              "MALE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "status": {
         "type": "string"
       },
@@ -8729,11 +8834,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "address",
       "balance",
+      "dateOfBirth",
       "displayName",
       "email",
       "endUserId",
       "externalMemberId",
+      "gender",
       "id",
       "joinedAt",
       "level",
@@ -17626,6 +17734,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "dateOfBirth": {
+        "description": "`YYYY-MM-DD`. Like `gender` and `address`: given at sign-up when this organization's sign-in page\nasked for it, and null unless the customer shared it with this organization.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gender": {
+        "anyOf": [
+          {
+            "enum": [
+              "FEMALE",
+              "MALE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "status": {
         "type": "string"
       },
@@ -17652,10 +17788,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "address",
+      "dateOfBirth",
       "displayName",
       "email",
       "endUserId",
       "externalMemberId",
+      "gender",
       "id",
       "joinedAt",
       "level",

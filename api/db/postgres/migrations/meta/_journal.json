@@ -568,6 +568,13 @@
       "when": 1797002443123,
       "tag": "0080_mcp_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1797081818350,
+      "tag": "0081_sign_in_profile_fields",
+      "breakpoints": true
     }
   ]
 }

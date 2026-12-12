@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, ilike, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type {
+  CustomerGender,
   MemberDirectoryQuery,
   MemberProfile,
   MemberProfilePatch,
@@ -33,12 +34,35 @@ export const sharedPhone = {
     ),
 };
 
+/**
+ * A member's date of birth, gender and address, as one business may read them: each only when the
+ * customer shared that detail with that business at sign-up (`shared_profile_fields`), otherwise null.
+ * Select it with `organization_end_users` joined to `end_users`, as here and in the members CSV.
+ */
+export const sharedProfile = {
+  dateOfBirth: sql<
+    string | null
+  >`case when 'DATE_OF_BIRTH' = any(${organizationEndUsers.sharedProfileFields}) then ${endUsers.dateOfBirth} end`.mapWith(
+    endUsers.dateOfBirth,
+  ),
+  gender:
+    sql<CustomerGender | null>`case when 'GENDER' = any(${organizationEndUsers.sharedProfileFields}) then ${endUsers.gender} end`.mapWith(
+      endUsers.gender,
+    ),
+  address: sql<
+    string | null
+  >`case when 'ADDRESS' = any(${organizationEndUsers.sharedProfileFields}) then ${endUsers.address} end`.mapWith(
+    endUsers.address,
+  ),
+};
+
 const fields = {
   id: organizationEndUsers.id,
   endUserId: organizationEndUsers.endUserId,
   displayName: endUsers.displayName,
   email: endUsers.email,
   ...sharedPhone,
+  ...sharedProfile,
   status: organizationEndUsers.status,
   externalMemberId: organizationEndUsers.externalMemberId,
   metadata: organizationEndUsers.metadata,

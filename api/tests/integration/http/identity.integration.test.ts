@@ -920,6 +920,139 @@ describe('sign-in origins in the console', () => {
   });
 });
 
+describe('sign-in profile fields: what a new customer is asked besides name and phone', () => {
+  let ids: Record<ConsoleActor, string>;
+  const path = () => `/v1/console/organizations/${orgId}/sign-in-profile-fields`;
+  const as = (actor: ConsoleActor) => ({ Authorization: `Bearer ${actor}` });
+  const membership = async () => (await ctx.db.select().from(organizationEndUsers))[0];
+  const customer = async () => (await ctx.db.select().from(endUsers))[0];
+
+  /** A new customer signs up through the phone step with `details`, and is joined to the business. */
+  async function signUp(details: Record<string, unknown>) {
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    await ctx
+      .http()
+      .post('/v1/identity/sign-in/phone')
+      .send({ requestId, phoneNumber: PHONE, consent: true, ...details })
+      .expect(200);
+    return (await verifyPhone(requestId, (await lastCode())!).expect(200)).body as SignedIn;
+  }
+
+  beforeEach(async () => {
+    ids = {} as Record<ConsoleActor, string>;
+    for (const actor of CONSOLE_ACTORS) {
+      ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor }).expect(201)).body.user.id;
+    }
+    await ctx.db.insert(schema.organizationMemberships).values([
+      { organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' },
+      { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
+      { organizationId: orgId, systemUserId: ids.staff, role: 'STAFF' },
+    ]);
+  });
+
+  it('asks for nothing more by default, and shows only the details the business turns on', async () => {
+    expect((await ctx.http().get(path()).set(as('owner')).expect(200)).body).toEqual({ fields: [] });
+    const plain = (await page().expect(200)).text;
+    expect(plain).not.toContain('id="date-of-birth"');
+    expect(plain).not.toContain('id="gender"');
+    expect(plain).not.toContain('id="address"');
+
+    const saved = await ctx
+      .http()
+      .put(path())
+      .set(as('developer'))
+      .send({ fields: ['ADDRESS', 'DATE_OF_BIRTH'] })
+      .expect(200);
+    // Kept in the page's order, whatever order they were sent in.
+    expect(saved.body).toEqual({ fields: ['DATE_OF_BIRTH', 'ADDRESS'] });
+    const asking = (await page().expect(200)).text;
+    expect(asking).toContain('id="date-of-birth"');
+    expect(asking).toContain('id="address"');
+    expect(asking).not.toContain('id="gender"');
+    expect(asking.indexOf('id="date-of-birth"')).toBeLessThan(asking.indexOf('id="address"'));
+
+    const [audit] = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'organization.sign_in_profile_fields_updated'));
+    expect(audit).toMatchObject({
+      organizationId: orgId,
+      actorId: ids.developer,
+      changes: { signInProfileFields: { from: [], to: ['DATE_OF_BIRTH', 'ADDRESS'] } },
+    });
+  });
+
+  it('refuses staff, strangers and invalid lists', async () => {
+    await ctx.http().get(path()).set(as('staff')).expect(403);
+    await ctx.http().put(path()).set(as('staff')).send({ fields: [] }).expect(403);
+    await ctx.http().get(path()).expect(401);
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['SHOE_SIZE'] })
+      .expect(400);
+    await ctx.http().put(path()).set(as('owner')).send({ fields: 'GENDER' }).expect(400);
+    await ctx.http().put(path()).set(as('owner')).send({ fields: [], extra: true }).expect(400);
+    expect((await ctx.http().get(path()).set(as('owner')).expect(200)).body).toEqual({ fields: [] });
+  });
+
+  it('saves what the customer gave once the number is verified, and shares it with this business', async () => {
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['DATE_OF_BIRTH', 'GENDER', 'ADDRESS'] })
+      .expect(200);
+    // Every detail is optional: this customer leaves the address empty.
+    const done = await signUp({ dateOfBirth: '1995-08-24', gender: 'FEMALE', address: '  ' });
+    expect(await customer()).toMatchObject({ dateOfBirth: '1995-08-24', gender: 'FEMALE', address: null });
+    expect(await membership()).toMatchObject({
+      id: done.user.memberId,
+      sharedProfileFields: ['DATE_OF_BIRTH', 'GENDER'],
+    });
+
+    const members = await ctx.http().get(`/v1/console/organizations/${orgId}/members`).set(as('owner')).expect(200);
+    expect(members.body.items[0]).toMatchObject({ dateOfBirth: '1995-08-24', gender: 'FEMALE', address: null });
+  });
+
+  it('shows a business only the details shared with it', async () => {
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['GENDER'] })
+      .expect(200);
+    await signUp({ gender: 'MALE' });
+    // Given to another business, say: kept on the customer, not shared with this one.
+    await ctx.db.update(endUsers).set({ dateOfBirth: '1990-01-02', address: '1 Main St' });
+    const members = await ctx.http().get(`/v1/console/organizations/${orgId}/members`).set(as('owner')).expect(200);
+    expect(members.body.items[0]).toMatchObject({ gender: 'MALE', dateOfBirth: null, address: null });
+  });
+
+  it('refuses, before sending a code, a detail the business does not ask for and one that is not valid', async () => {
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['DATE_OF_BIRTH', 'GENDER'] })
+      .expect(200);
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    const send = (details: Record<string, unknown>) =>
+      ctx
+        .http()
+        .post('/v1/identity/sign-in/phone')
+        .send({ requestId, phoneNumber: PHONE, consent: true, ...details });
+    expect((await send({ address: '1 Main St' }).expect(400)).body.message).toMatch(/doesn't ask for ADDRESS/);
+    await send({ dateOfBirth: '1995-02-30' }).expect(400);
+    await send({ dateOfBirth: '2999-01-01' }).expect(400);
+    await send({ gender: 'UNKNOWN' }).expect(400);
+    expect(await lastCode()).toBeUndefined();
+  });
+});
+
 describe('public route rate limit', () => {
   const windowBucket = () => Math.floor(Date.now() / 1000 / 60);
   let redis: Redis;

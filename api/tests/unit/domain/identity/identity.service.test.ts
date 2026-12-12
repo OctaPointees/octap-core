@@ -114,6 +114,7 @@ describe('IdentityService.startSignIn', () => {
       googleClientId: 'customer-client',
       nonce: NONCE,
       origin: SHOP,
+      profileFields: [],
     });
     const [[key, value]] = [...redis.data];
     expect(key).not.toContain(view.requestId);
@@ -123,6 +124,21 @@ describe('IdentityService.startSignIn', () => {
       ephemeralPublicKey: EPK,
       randomness: 'rand',
     });
+  });
+
+  it('tells the page which details the organization asks a new customer for', async () => {
+    const view = await start(
+      service({
+        findSignInOrganization: async () => ({
+          name: 'Shop',
+          logoUrl: null,
+          status: 'ACTIVE',
+          signInOrigins: [SHOP],
+          signInProfileFields: ['DATE_OF_BIRTH', 'ADDRESS'],
+        }),
+      }),
+    );
+    expect(view.profileFields).toEqual(['DATE_OF_BIRTH', 'ADDRESS']);
   });
 
   it.each([

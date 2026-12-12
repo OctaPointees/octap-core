@@ -71,6 +71,10 @@ const DATASETS: Record<ExportDataset, { ownerOnly: boolean; keys: string[]; head
       'lifetime_earned',
       'lifetime_redeemed',
       'last_activity_at',
+      // Last, so a sheet built on the earlier columns keeps working. Empty unless shared (sign-in fields).
+      'date_of_birth',
+      'gender',
+      'address',
     ],
   },
   vouchers: {
@@ -274,6 +278,9 @@ export class ExportsService {
                 row.lifetimeEarned,
                 row.lifetimeRedeemed,
                 row.lastActivityAt,
+                row.dateOfBirth,
+                row.gender,
+                row.address,
               ],
               zone,
             );
