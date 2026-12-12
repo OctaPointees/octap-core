@@ -22,12 +22,12 @@ Gói có MCP (Trial, Growth hoặc Enterprise, không phải Starter), vai trò 
  Claude app (web, desktop)        Claude Code
 ```
 
-|                   | Claude app                               | Claude Code                                    |
-| ----------------- | ---------------------------------------- | ---------------------------------------------- |
-| **Phù hợp với**   | Owner và team kinh doanh                 | Developer, hoặc người quen làm việc trên terminal |
-| **Cài bằng**      | Một connector: dán một URL               | Plugin OctaP: hai lệnh                         |
-| **Khi thay đổi**  | Nút **Confirm** và **Cancel** trên thẻ   | Claude Code hỏi lại trước mỗi thay đổi         |
-| **Thêm**          | Thẻ thành viên mở thẳng trang console    | Các lệnh `/octap:…`                            |
+|                  | Claude app                             | Claude Code                                       |
+| ---------------- | -------------------------------------- | ------------------------------------------------- |
+| **Phù hợp với**  | Owner và team kinh doanh               | Developer, hoặc người quen làm việc trên terminal |
+| **Cài bằng**     | Một connector: dán một URL             | Plugin OctaP: hai lệnh                            |
+| **Khi thay đổi** | Nút **Confirm** và **Cancel** trên thẻ | Claude Code hỏi lại trước mỗi thay đổi            |
+| **Thêm**         | Thẻ thành viên mở thẳng trang console  | Các lệnh `/octap:…`                               |
 
 ## Cài trên Claude app
 
@@ -82,37 +82,71 @@ Nếu trước đây đã thêm OctaP bằng `claude mcp add`, hãy gỡ bằng 
 
 Lệnh chỉ là lối tắt. Hỏi bằng lời thường cũng được.
 
-| Lệnh                       | Tác dụng                                                     |
-| -------------------------- | ------------------------------------------------------------ |
+| Lệnh                       | Tác dụng                                                    |
+| -------------------------- | ----------------------------------------------------------- |
 | `/octap:connect-check`     | Cho biết tổ chức, vai trò, và có được phép thay đổi không   |
-| `/octap:vouchers`          | Tạo, sửa và kích hoạt voucher, lô voucher và campaign        |
-| `/octap:owner-report`      | Viết báo cáo ngắn về điểm, thành viên, voucher và ngân sách  |
-| `/octap:debug-integration` | Giải thích lỗi API và webhook từ nhật ký request             |
-| `/octap:safe-changes`      | Quy tắc xác nhận Claude tuân theo. Tự chạy, không cần gõ     |
+| `/octap:vouchers`          | Tạo, sửa và kích hoạt voucher, lô voucher và campaign       |
+| `/octap:owner-report`      | Viết báo cáo ngắn về điểm, thành viên, voucher và ngân sách |
+| `/octap:debug-integration` | Giải thích lỗi API và webhook từ nhật ký request            |
+| `/octap:safe-changes`      | Quy tắc xác nhận Claude tuân theo. Tự chạy, không cần gõ    |
 
 Cập nhật plugin: `claude plugin update octap@octap`. Gỡ plugin: `/plugin uninstall octap@octap`.
 
+## Ứng dụng AI khác
+
+Cursor và VS Code kết nối tới cùng server. Chúng không có các lệnh `/octap:…`, nhưng bạn vẫn hỏi bằng lời thường được.
+
+### Cursor
+
+Thêm vào `~/.cursor/mcp.json`, hoặc `.cursor/mcp.json` trong project:
+
+```json
+{
+  "mcpServers": {
+    "octap": { "url": "https://mcp.octap.biz/mcp" }
+  }
+}
+```
+
+Mở **Settings → MCP** và chọn **Login** cạnh octap.
+
+### VS Code (GitHub Copilot)
+
+Thêm vào `.vscode/mcp.json` trong project:
+
+```json
+{
+  "servers": {
+    "octap": { "type": "http", "url": "https://mcp.octap.biz/mcp" }
+  }
+}
+```
+
+Chọn **Start** phía trên server trong file đó, rồi đăng nhập khi VS Code hỏi.
+
+Console có các bước này kèm nút sao chép, ở **Connected MCP apps → Set up**.
+
 ## Có thể hỏi gì
 
-| Mục đích            | Ví dụ                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| Xem kết quả         | “Chương trình 7 ngày qua thế nào?”                                                   |
-| Tìm vấn đề          | “Voucher nào không ai dùng?”                                                         |
-| Tìm khách hàng      | “Tìm thành viên Lan Nguyễn”                                                          |
-| Tạo một voucher     | “Tạo voucher giảm 30.000đ cho đơn từ 150.000đ, 1.500 điểm, mã SALE30K”               |
-| Tạo nhiều voucher   | “Tạo 5 voucher giảm 10% tối đa 40.000đ, 800 điểm mỗi cái, mã B10”                    |
-| Kích hoạt           | “Kích hoạt voucher SALE30K”                                                          |
-| Lên kế hoạch khuyến mãi | “Gợi ý một campaign từ hoạt động tháng trước, soạn dạng nháp”                    |
-| Sửa lỗi tích hợp    | “Vì sao các lệnh gọi API của cửa hàng bị lỗi hôm nay?”                               |
+| Mục đích                | Ví dụ                                                                  |
+| ----------------------- | ---------------------------------------------------------------------- |
+| Xem kết quả             | “Chương trình 7 ngày qua thế nào?”                                     |
+| Tìm vấn đề              | “Voucher nào không ai dùng?”                                           |
+| Tìm khách hàng          | “Tìm thành viên Lan Nguyễn”                                            |
+| Tạo một voucher         | “Tạo voucher giảm 30.000đ cho đơn từ 150.000đ, 1.500 điểm, mã SALE30K” |
+| Tạo nhiều voucher       | “Tạo 5 voucher giảm 10% tối đa 40.000đ, 800 điểm mỗi cái, mã B10”      |
+| Kích hoạt               | “Kích hoạt voucher SALE30K”                                            |
+| Lên kế hoạch khuyến mãi | “Gợi ý một campaign từ hoạt động tháng trước, soạn dạng nháp”          |
+| Sửa lỗi tích hợp        | “Vì sao các lệnh gọi API của cửa hàng bị lỗi hôm nay?”                 |
 
 ### Cách hiểu yêu cầu tạo voucher
 
-| Bạn nói                           | OctaP tạo                                    |
-| --------------------------------- | -------------------------------------------- |
-| "5 voucher, mã B10"               | Một lô 5 voucher: B10-001 đến B10-005        |
-| "số lượng 100"                    | Một voucher cho 100 thành viên nhận          |
-| "miễn phí giao hàng tối đa 20.000đ" | Voucher miễn phí giao hàng có mức tối đa   |
-| "combo giá đặc biệt"              | Claude hỏi giá trước khi soạn                |
+| Bạn nói                             | OctaP tạo                                |
+| ----------------------------------- | ---------------------------------------- |
+| "5 voucher, mã B10"                 | Một lô 5 voucher: B10-001 đến B10-005    |
+| "số lượng 100"                      | Một voucher cho 100 thành viên nhận      |
+| "miễn phí giao hàng tối đa 20.000đ" | Voucher miễn phí giao hàng có mức tối đa |
+| "combo giá đặc biệt"                | Claude hỏi giá trước khi soạn            |
 
 Dùng được mọi loại trong form voucher của console: giảm tiền hoặc giảm %, tặng món, mua X tặng Y, miễn phí giao hàng, giá đặc biệt và quà tùy chỉnh.
 
@@ -136,12 +170,29 @@ Nếu tổ chức bật duyệt, voucher của Business Developer được gửi
 
 ## Đăng nhập và quyền
 
-| Mục            | Cách hoạt động                                               |
-| -------------- | ------------------------------------------------------------ |
-| **Thời hạn**   | Một giờ. Sau đó kết nối lại.                                 |
-| **Tổ chức**    | Mỗi kết nối một tổ chức. Đăng nhập lại để đổi.               |
-| **Thay đổi**   | Chỉ khi bạn đã chọn **Also allow it to make changes**.       |
-| **Đăng xuất**  | Trên console, ở trang **Connected MCP apps**.                |
+| Mục           | Cách hoạt động                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| **Thời hạn**  | Một giờ. Sau đó kết nối lại.                                                              |
+| **Tổ chức**   | Mỗi kết nối một tổ chức. Đăng nhập lại để đổi.                                            |
+| **Thay đổi**  | Chỉ khi bạn đã chọn **Also allow it to make changes**.                                    |
+| **Đăng xuất** | Trên console, ở trang **Connected MCP apps**. Owner đăng xuất được kết nối của bất kỳ ai. |
+
+## Dành cho Owner: quản lý MCP của tổ chức
+
+Mở **Menu tài khoản → Connected MCP apps** trên dashboard.
+
+| Tab          | Bạn làm được gì                                                                                                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **My apps**  | Các kết nối của chính bạn, ở mọi tổ chức. Đăng xuất một hoặc tất cả.                                                                                                                                  |
+| **People**   | Từng Owner và Business Developer, kèm các kết nối đang mở của họ. Đặt riêng một người là **Allowed** (cho phép), **Read only** (chỉ đọc) hoặc **Blocked** (chặn), và đăng xuất kết nối của bất kỳ ai. |
+| **Activity** | Mọi lần gọi tool: lúc nào, ai, ứng dụng nào, tool nào, kết quả ra sao. Lọc theo người, tool hoặc kết quả. Phần tóm tắt cho thấy số lần gọi mỗi ngày, tỉ lệ lỗi và các tool dùng nhiều nhất.           |
+| **Settings** | Tắt MCP cho tổ chức, hoặc chỉ cho đọc.                                                                                                                                                                |
+
+- **Tắt MCP:** mọi kết nối tới tổ chức bị đăng xuất ngay, và không ai đăng nhập được cho tới khi bạn bật lại.
+- **Chỉ đọc:** mọi kết nối mất quyền thay đổi ở request kế tiếp, kể cả kết nối đã được cho phép. Bật lại quyền thay đổi thì các kết nối đó có lại quyền. Kết nối đăng nhập trong lúc đang chỉ đọc thì vẫn chỉ đọc.
+- **Từng người:** áp dụng mức chặt hơn giữa thiết lập của tổ chức và của người đó. **Blocked** đăng xuất ngay các ứng dụng AI của họ và không cho đăng nhập lại; **Read only** bỏ quyền thay đổi của họ. Dù thế nào họ vẫn dùng dashboard bình thường. Bạn không đổi được quyền của chính mình.
+
+Mọi thay đổi đều được ghi vào audit log. Việc của các ứng dụng AI cũng vậy: mỗi lần đăng nhập và đăng xuất (kèm lý do, ví dụ do Owner hay do bị chặn), và mỗi thay đổi do ứng dụng AI thực hiện, ghi ngay cạnh thay đổi đó, kèm tên ứng dụng và tool. Lọc theo **AI apps (MCP)** ở trang Audit. Như mọi mục audit khác, chúng được đưa vào bản niêm phong hằng ngày trên Sui. Trợ lý trên dashboard là một phần của OctaP, nên không chịu ảnh hưởng của các thiết lập này.
 
 ## Quyền riêng tư
 
@@ -150,13 +201,15 @@ Nếu tổ chức bật duyệt, voucher của Business Developer được gửi
 
 ## Xử lý sự cố
 
-| Vấn đề                                          | Cách xử lý                                                              |
-| ----------------------------------------------- | ----------------------------------------------------------------------- |
-| Không thấy tool OctaP trong chat                | Bật OctaP trong menu **+**, hoặc gõ `/mcp` trong Claude Code            |
-| "The sign-in expired"                           | Kết nối lại. Mỗi lần đăng nhập có hiệu lực một giờ                      |
-| "The license doesn't allow this"                | Gói chưa có MCP. Owner có thể nâng cấp ở **Plan & Billing**             |
-| "Allowed to read only"                          | Đăng nhập lại và chọn **Also allow it to make changes**                 |
-| Thay đổi bị từ chối                             | Vai trò của bạn không được làm việc này. Nhờ Owner                      |
-| Claude nói thay đổi chưa được tạo dù đã Confirm | Bảo Claude kiểm tra lại. Nó sẽ đọc dữ liệu                              |
+| Vấn đề                                          | Cách xử lý                                                                                                  |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Không thấy tool OctaP trong chat                | Bật OctaP trong menu **+**, hoặc gõ `/mcp` trong Claude Code                                                |
+| "The sign-in expired"                           | Kết nối lại. Mỗi lần đăng nhập có hiệu lực một giờ                                                          |
+| "The license doesn't allow this"                | Gói chưa có MCP. Owner có thể nâng cấp ở **Plan & Billing**                                                 |
+| "MCP is turned off for this organization"       | Owner đã tắt MCP. Nhờ Owner bật lại ở **Connected MCP apps → Settings**                                     |
+| "An Owner blocked you from using MCP"           | Owner đã chặn bạn ở **Connected MCP apps → People**. Bạn vẫn dùng dashboard được. Nhờ Owner đặt lại Allowed |
+| "Allowed to read only"                          | Đăng nhập lại và chọn **Also allow it to make changes**. Nếu vẫn lỗi, Owner đang đặt chỉ đọc                |
+| Thay đổi bị từ chối                             | Vai trò của bạn không được làm việc này. Nhờ Owner                                                          |
+| Claude nói thay đổi chưa được tạo dù đã Confirm | Bảo Claude kiểm tra lại. Nó sẽ đọc dữ liệu                                                                  |
 
 Muốn tự chạy MCP server, xem [Kết nối MCP host](/vi/mcp/connect-an-mcp-host/).

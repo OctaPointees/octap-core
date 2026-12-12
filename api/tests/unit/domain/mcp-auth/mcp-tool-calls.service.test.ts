@@ -27,11 +27,20 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 });
 
 function setup(page: unknown = { rows: [], nextCursor: null }) {
-  const calls = { record: vi.fn(), page: vi.fn(async () => page) };
+  const empty = { totals: { total: 0, success: 0, denied: 0, error: 0 }, days: [], tools: [], users: [] };
+  const calls = { record: vi.fn(), page: vi.fn(async () => page), summary: vi.fn(async () => empty) };
   const organizations = {
     withOwnerAccess: vi.fn(async (_user: string, _org: string, run: (tx: unknown) => unknown) => run({})),
   };
-  return { service: new McpToolCallsService(calls as never, organizations as never), calls, organizations };
+  return {
+    service: new McpToolCallsService(
+      calls as never,
+      organizations as never,
+      { clientNameOf: () => 'Claude Code' } as never,
+    ),
+    calls,
+    organizations,
+  };
 }
 
 describe('outcomeOf', () => {
@@ -110,7 +119,11 @@ describe('McpToolCallsService.list', () => {
       UUID,
     );
     expect(page.nextCursor).toBe(UUID);
-    expect(page.items[0]).toMatchObject({ occurredAt: '2026-11-01T00:00:00.000Z', write: null });
+    expect(page.items[0]).toMatchObject({
+      occurredAt: '2026-11-01T00:00:00.000Z',
+      clientName: 'Claude Code',
+      write: null,
+    });
     expect(page.items[1].write).toEqual({
       targetType: 'VOUCHER',
       targetId: 'v1',
@@ -131,6 +144,40 @@ describe('McpToolCallsService.list', () => {
     await expect(service.list(UUID, ORG, {})).rejects.toThrow(ForbiddenException);
     organizations.withOwnerAccess.mockRejectedValueOnce(new Error('db down'));
     await expect(service.list(UUID, ORG, {})).rejects.toThrow('db down');
+  });
+});
+
+describe('McpToolCallsService.summary (OCT-437)', () => {
+  it('defaults to the last 30 days', async () => {
+    const { service, calls } = setup();
+    const before = Date.now();
+    const summary = await service.summary(UUID, ORG, {});
+    const [, , from, to] = calls.summary.mock.calls[0] as unknown as [unknown, string, Date, Date];
+    expect(to.getTime()).toBeGreaterThanOrEqual(before);
+    expect(to.getTime() - from.getTime()).toBe(30 * 86_400_000);
+    expect(summary).toMatchObject({ from: from.toISOString(), to: to.toISOString(), days: [] });
+  });
+
+  it.each([
+    [{ from: 'yesterday' }, 'from must be an ISO 8601'],
+    [{ from: '2026-11-02T00:00:00Z', to: '2026-11-01T00:00:00Z' }, 'from must be before to'],
+    [{ from: '2026-01-01T00:00:00Z', to: '2026-06-01T00:00:00Z' }, 'at most 92 days'],
+    [{ limit: '5' }, 'Unsupported query fields: limit'],
+  ])('refuses %j', async (input, message) => {
+    await expect(setup().service.summary(UUID, ORG, input)).rejects.toThrow(message);
+  });
+
+  it('answers 403 to a non-owner', async () => {
+    const { service, organizations } = setup();
+    organizations.withOwnerAccess.mockRejectedValueOnce(new ConsoleAccessError('no'));
+    await expect(service.summary(UUID, ORG, {})).rejects.toThrow(ForbiddenException);
+  });
+
+  it('passes any other error on', async () => {
+    const { service, organizations } = setup();
+    const boom = new Error('database down');
+    organizations.withOwnerAccess.mockRejectedValueOnce(boom);
+    await expect(service.summary(UUID, ORG, {})).rejects.toBe(boom);
   });
 });
 

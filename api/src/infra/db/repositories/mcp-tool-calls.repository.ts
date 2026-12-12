@@ -20,6 +20,20 @@ export interface McpToolCallQuery {
 
 export type McpToolCallRow = McpToolCall & { userLabel: string | null };
 
+interface Counts {
+  total: number;
+  success: number;
+  denied: number;
+  error: number;
+}
+
+export interface McpToolCallSummaryRows {
+  totals: Counts;
+  days: Array<Counts & { day: string }>;
+  tools: Array<Counts & { tool: string }>;
+  users: Array<Counts & { id: string; label: string | null }>;
+}
+
 /** The request reports the first failure of a call recorded as a success. */
 const failing = sql`(${mcpToolCalls.outcome} = 'SUCCESS' and excluded.outcome <> 'SUCCESS')`;
 /** The request brings write fields the row doesn't have yet. */
@@ -101,6 +115,57 @@ export class McpToolCallsRepository {
     });
   }
 
+  /**
+   * Counts by outcome over `[from, to)` (OCT-437): in all, per UTC day, per tool (the 10 most used)
+   * and per user, each user labelled like `page`'s rows.
+   */
+  async summary(tx: DrizzleDb, organizationId: string, from: Date, to: Date): Promise<McpToolCallSummaryRows> {
+    return withTenant(tx, organizationId, async (db) => {
+      const where = and(
+        eq(mcpToolCalls.organizationId, organizationId),
+        gte(mcpToolCalls.occurredAt, from),
+        lt(mcpToolCalls.occurredAt, to),
+      );
+      const counts = {
+        total: sql<number>`count(*)::int`,
+        success: sql<number>`(count(*) filter (where ${mcpToolCalls.outcome} = 'SUCCESS'))::int`,
+        denied: sql<number>`(count(*) filter (where ${mcpToolCalls.outcome} = 'DENIED'))::int`,
+        error: sql<number>`(count(*) filter (where ${mcpToolCalls.outcome} = 'ERROR'))::int`,
+      };
+      const day = sql<string>`to_char(${mcpToolCalls.occurredAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+      const [totals] = await db.select(counts).from(mcpToolCalls).where(where);
+      const days = await db
+        .select({ day, ...counts })
+        .from(mcpToolCalls)
+        .where(where)
+        .groupBy(day)
+        .orderBy(day);
+      const tools = await db
+        .select({ tool: mcpToolCalls.tool, ...counts })
+        .from(mcpToolCalls)
+        .where(where)
+        .groupBy(mcpToolCalls.tool)
+        .orderBy(desc(sql`count(*)`), mcpToolCalls.tool)
+        .limit(10);
+      const users = await db
+        .select({ userId: mcpToolCalls.userId, ...counts })
+        .from(mcpToolCalls)
+        .where(where)
+        .groupBy(mcpToolCalls.userId)
+        .orderBy(desc(sql`count(*)`), mcpToolCalls.userId);
+      const labels = await this.labels(
+        db,
+        users.map((row) => row.userId),
+      );
+      return {
+        totals: totals ?? { total: 0, success: 0, denied: 0, error: 0 },
+        days,
+        tools,
+        users: users.map(({ userId, ...rest }) => ({ id: userId, label: labels.get(userId) ?? null, ...rest })),
+      };
+    });
+  }
+
   /** Deletes up to `limit` rows recorded before `before`; returns how many. */
   async deleteExpired(before: Date, limit: number): Promise<number> {
     const doomed = this.db
@@ -117,7 +182,15 @@ export class McpToolCallsRepository {
 
   /** Each user's name or email as it is now, read like the audit log's labels (`AuditRepository`). */
   private async labelled(db: DrizzleDb, rows: McpToolCall[]): Promise<McpToolCallRow[]> {
-    const userIds = [...new Set(rows.map((row) => row.userId))];
+    const labels = await this.labels(
+      db,
+      rows.map((row) => row.userId),
+    );
+    return rows.map((row) => ({ ...row, userLabel: labels.get(row.userId) ?? null }));
+  }
+
+  private async labels(db: DrizzleDb, ids: string[]): Promise<Map<string, string>> {
+    const userIds = [...new Set(ids)];
     const users = userIds.length
       ? await asOwnRole(db, (own) =>
           own
@@ -126,7 +199,6 @@ export class McpToolCallsRepository {
             .where(inArray(systemUsers.id, userIds)),
         )
       : [];
-    const labels = new Map(users.map((user) => [user.id, user.fullName || user.email]));
-    return rows.map((row) => ({ ...row, userLabel: labels.get(row.userId) ?? null }));
+    return new Map(users.map((user) => [user.id, user.fullName || user.email]));
   }
 }

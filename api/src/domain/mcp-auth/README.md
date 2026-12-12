@@ -74,6 +74,43 @@ The index drops a token on revoke, on membership loss, on expiry and on sign-out
 reach these routes. Dashboard assistant tokens are not indexed: Core revokes them after each turn.
 Tokens issued before OCT-305 aren't listed; they expire within the hour.
 
+## Owner controls (OCT-437)
+
+- **Settings.** `organizations.mcp_enabled` and `mcp_writes_enabled` (both default true), read with
+  `GET .../mcp-settings` (Owner or Business Developer) and changed with `PUT .../mcp-settings` (Owner,
+  audited `organization.mcp_settings_updated`). Neither route opts in to MCP writes, so an MCP token
+  can't change them.
+- **Applied on every use.** `issueCode` refuses an organization with MCP off (403) and drops
+  `mcp:write` from the code while writes are off. `authenticate` reads the settings too: MCP off ends
+  the token (403, then 401); writes off answers `mcp:write`-less scopes, so the MCP server stops
+  offering write tools and the guard refuses writes, until the Owner turns writes back on. The dashboard
+  assistant's tokens follow neither setting.
+- **The organization's index.** `exchangeCode` also indexes each token under its organization
+  (`mcp-oauth:org:<organizationId>`), like the user's. Turning MCP off signs out every token in it.
+  `GET .../mcp/connections` lists them for the Owner with who signed in, and `DELETE
+  .../mcp/connections/:connectionId` signs out anyone's; an MCP token can't list them. Tokens issued
+  before OCT-437 aren't in the index; `authenticate` still refuses them when MCP is off.
+- **One person's access.** `organization_memberships.mcp_access` (`ALLOWED` by default, `READ_ONLY`,
+  `BLOCKED`) sits on top of the organization's settings: the stricter applies, in `issueCode` and on
+  every `authenticate`. `BLOCKED` refuses the sign-in and ends the person's tokens in the organization
+  (403 with `MCP_BLOCKED_MESSAGE`, unless MCP is off for everyone); `READ_ONLY` drops `mcp:write` like
+  writes off does. `GET .../mcp/people` (Owner) lists the active Owners and Developers with their access
+  and open connections; `PUT .../mcp/people/:userId` sets it (audited
+  `organization.member_mcp_access_updated`), signs out their tokens when it blocks, and refuses the
+  Owner's own. `GET .../mcp-settings` answers `yourAccess`. The dashboard and the dashboard assistant
+  are untouched.
+- **In the audit log, so in the seal.** The tokens live in Redis, so each connection leaves audit rows:
+  `mcp.signed_in` (written before the token exists: no row, no token) and `mcp.signed_out` with a
+  `reason` (`SELF`, `OWNER`, `MCP_OFF`, `BLOCKED`, `HOST`, `ACCESS_LOST`; an expiry leaves none), target
+  `mcp_connection` and the same connection id the lists show. In a request an MCP tool call makes, the
+  first audited write of each transaction is preceded by `mcp.tool_call_made` (target the call id,
+  `changes: { tool, client }`), same actor and request id, committed with it (`recordAudit`). The
+  daily evidence seals every audit row, so these too; reads stay in `mcp_tool_calls` only. The dashboard
+  assistant's tokens leave no connection rows.
+- **Tool-call summary.** `GET .../mcp-tool-calls/summary?from&to` (Owner, 30 days by default, at most
+  92): counts by outcome in all, per UTC day, for the 10 most used tools and per person. Each tool-call
+  entry now carries `clientName`.
+
 ## Configuration
 
 `MCP_OAUTH_ISSUER_URL` (Core's public origin, no path) and `MCP_OAUTH_SIGNING_KEY` (32-byte base64);

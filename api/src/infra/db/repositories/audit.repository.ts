@@ -5,7 +5,7 @@ import { auditLog } from '../schema/audit.schema.js';
 import { apiCredentials } from '../schema/organizations.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
-import { currentActor, currentRequestId, type AuditActor } from '#observability/request-context.js';
+import { currentActor, currentMcpCall, currentRequestId, type AuditActor } from '#observability/request-context.js';
 
 export type AuditEntry = typeof auditLog.$inferSelect;
 
@@ -27,6 +27,7 @@ export interface AuditRecord {
  */
 export async function recordAudit(tx: DrizzleDb, record: AuditRecord): Promise<void> {
   const actor = record.actor ?? currentActor();
+  await markMcpCall(tx, record.organizationId, actor);
   await tx.insert(auditLog).values({
     organizationId: record.organizationId,
     actorType: actor.type,
@@ -36,6 +37,30 @@ export async function recordAudit(tx: DrizzleDb, record: AuditRecord): Promise<v
     targetId: record.targetId ?? null,
     requestId: currentRequestId() ?? null,
     changes: record.changes ?? null,
+  });
+}
+
+/** The transactions that already hold their request's `mcp.tool_call_made` row. */
+const markedByMcp = new WeakSet<object>();
+
+/**
+ * In a request an MCP tool call makes (OCT-437), the first audited write of each transaction is
+ * preceded by one `mcp.tool_call_made` row: the tool and the AI app, with the same actor and request
+ * id as the rows it explains. It commits with them, and is sealed with them.
+ */
+async function markMcpCall(tx: DrizzleDb, organizationId: string, actor: AuditActor): Promise<void> {
+  const mcp = currentMcpCall();
+  if (!mcp || markedByMcp.has(tx)) return;
+  markedByMcp.add(tx);
+  await tx.insert(auditLog).values({
+    organizationId,
+    actorType: actor.type,
+    actorId: actor.id,
+    action: 'mcp.tool_call_made',
+    targetType: 'mcp_tool_call',
+    targetId: mcp.callId,
+    requestId: currentRequestId() ?? null,
+    changes: { tool: mcp.tool, client: mcp.client },
   });
 }
 
