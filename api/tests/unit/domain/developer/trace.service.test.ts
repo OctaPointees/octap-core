@@ -325,6 +325,12 @@ describe('TraceService', () => {
     });
     expect(mcpCalls).toHaveBeenCalledWith(ORG, [REQ]);
 
+    // A console write with no request id (written outside a request) is the console's.
+    expect(await writeOf([audit({ actorType: 'USER', actorId: USER, requestId: null })], { mcpCalls })).toMatchObject({
+      requestAbsent: 'CONSOLE',
+      actor: { id: USER, label: 'Minh' },
+    });
+
     // A user removed since: still the id, no name.
     const removed = await writeOf([audit({ actorType: 'USER', actorId: USER })], { users: none, mcpCalls });
     expect(removed.via).toEqual({ clientName: 'Claude Code', tool: 'grant_voucher', user: { id: USER, label: null } });

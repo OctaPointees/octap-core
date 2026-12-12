@@ -432,8 +432,13 @@ describe('trace: one key followed to the chain', () => {
         actor: null,
         via: { clientName: 'Claude Code', tool: 'earn_points', user: { id: owner!.id, label: 'owner' } },
       });
-      // Never by email: developers read Trace too.
+      // Never by email: developers read Trace too. Someone with no name is a team member.
       expect(JSON.stringify(found)).not.toContain('owner@example.com');
+      await ctx.db.update(schema.systemUsers).set({ fullName: '' }).where(eq(schema.systemUsers.id, owner!.id));
+      expect((await trace(requestId, 'developer').expect(200)).body.trace.ledger[0].via.user).toEqual({
+        id: owner!.id,
+        label: 'Team member',
+      });
 
       // Another organization's marker under the same request id does not make this one's write MCP.
       const { tx: other } = await confirmedEarn(orgId, alice);
