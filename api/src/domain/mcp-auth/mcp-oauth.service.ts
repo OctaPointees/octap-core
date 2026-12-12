@@ -748,6 +748,8 @@ export class McpOAuthService {
           systemRole: user.systemRole,
         },
         organizations: [organization],
+        // An MCP token acts in one active organization; a suspended one ends it above.
+        suspendedOrganizations: [],
         expiresAt: new Date(record.expiresAt * 1000).toISOString(),
       },
       token: {

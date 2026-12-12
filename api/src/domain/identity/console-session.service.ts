@@ -86,6 +86,7 @@ export class ConsoleSessionService {
         systemRole: user.systemRole,
       },
       organizations: await this.users.memberships(user.id),
+      suspendedOrganizations: await this.users.suspendedMemberships(user.id),
       expiresAt: new Date(Date.now() + ttl).toISOString(),
     };
   }

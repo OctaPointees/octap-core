@@ -7,6 +7,8 @@ import type {
   ConsoleChangeRequestListQueryDto,
   GovernanceProposalBodyDto,
   GovernanceRequestListQueryDto,
+  OrganizationReinstateBodyDto,
+  OrganizationSuspendBodyDto,
   ReviewDecisionBodyDto,
 } from '../dto/console.dto.js';
 @Public()
@@ -53,6 +55,26 @@ export class PlatformChangeRequestsController {
     @Body() body: GovernanceProposalBodyDto,
   ) {
     return this.administration.propose(req.consoleIdentity.user.id, orgId, body, true);
+  }
+  /** Suspends the organization at once, with a reason code and a notice for its team (OCT-439). */
+  @Post('organizations/:organizationId/suspend')
+  @Header('Cache-Control', 'no-store')
+  suspend(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: OrganizationSuspendBodyDto,
+  ) {
+    return this.administration.suspend(req.consoleIdentity.user.id, orgId, body);
+  }
+  /** Lifts a suspension at once (OCT-439). */
+  @Post('organizations/:organizationId/reinstate')
+  @Header('Cache-Control', 'no-store')
+  reinstate(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: OrganizationReinstateBodyDto,
+  ) {
+    return this.administration.reinstate(req.consoleIdentity.user.id, orgId, body);
   }
   @Post('change-requests/:id/approve')
   @Header('Cache-Control', 'no-store')

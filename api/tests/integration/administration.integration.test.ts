@@ -101,6 +101,92 @@ describe('platform organization governance', () => {
     await balance().expect(403);
     await propose('REINSTATE', {}, true).expect(409);
   });
+  it('lets OctaP suspend and reinstate at once, tells the team why, and keeps the internal reason to OctaP', async () => {
+    const { memberId } = await seedMember(ctx.db, orgId);
+    const { rawKey } = await seedCredential(ctx.db, orgId);
+    const balance = () =>
+      ctx.http().get(`/v1/credits/members/${memberId}/balance`).set('Authorization', `Bearer ${rawKey}`);
+    const suspend = (body: object, actor = 'admin') =>
+      ctx.http().post(`/v1/platform/organizations/${orgId}/suspend`).set('Authorization', auth(actor)).send(body);
+    const reinstate = (body: object, actor = 'admin') =>
+      ctx.http().post(`/v1/platform/organizations/${orgId}/reinstate`).set('Authorization', auth(actor)).send(body);
+    const valid = {
+      reasonCode: 'UNPAID_LICENSE',
+      reason: 'Three invoices unpaid, checked with finance',
+      notice: 'Your license is unpaid. Pay it under Plan & Billing or write to support@octap.biz.',
+    };
+
+    await suspend(valid, 'owner').expect(403);
+    await suspend({ ...valid, reasonCode: 'BORED' }).expect(400);
+    await suspend({ ...valid, reason: '' }).expect(400);
+    await suspend({ ...valid, notice: 'x'.repeat(1001) }).expect(400);
+    await reinstate({ reason: 'Not suspended yet' }).expect(409);
+
+    const done = await suspend(valid).expect(201);
+    expect(done.body).toMatchObject({ organizationId: orgId, status: 'SUSPENDED' });
+    await suspend(valid).expect(409);
+
+    const request = await ctx.db.query.organizationChangeRequests.findFirst({
+      where: eq(schema.organizationChangeRequests.id, done.body.changeRequestId),
+    });
+    expect(request).toMatchObject({
+      requestType: 'SUSPEND',
+      status: 'APPROVED',
+      requestedById: ids.admin,
+      reviewedById: ids.admin,
+      reason: valid.notice,
+    });
+    expect(request?.payload).toMatchObject({ reasonCode: 'UNPAID_LICENSE', internalReason: valid.reason });
+    const audits = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.targetId, done.body.changeRequestId));
+    expect(audits.map((row) => row.action).sort()).toEqual(['change_request.approved', 'change_request.proposed']);
+    expect(JSON.stringify(audits)).not.toContain(valid.reason);
+
+    const refused = await balance().expect(403);
+    expect(refused.body.code).toBe('ORGANIZATION_SUSPENDED');
+    await ctx.http().get(`/v1/console/organizations/${orgId}`).set('Authorization', auth('owner')).expect(403);
+    for (const actor of ['owner', 'developer']) {
+      const me = (await ctx.http().get('/v1/console/me').set('Authorization', auth(actor)).expect(200)).body;
+      expect(me.organizations).toEqual([]);
+      expect(me.suspendedOrganizations).toEqual([
+        expect.objectContaining({
+          organizationId: orgId,
+          persona: actor === 'owner' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER',
+          reasonCode: 'UNPAID_LICENSE',
+          notice: valid.notice,
+        }),
+      ]);
+      expect(JSON.stringify(me)).not.toContain(valid.reason);
+    }
+    const outsider = (await ctx.http().get('/v1/console/me').set('Authorization', auth('outsider'))).body;
+    expect(outsider.suspendedOrganizations).toEqual([]);
+
+    await reinstate({ reason: 'Paid in full' }, 'owner').expect(403);
+    await reinstate({ reason: 'Paid in full' }).expect(201);
+    await balance().expect(200);
+    const back = (await ctx.http().get('/v1/console/me').set('Authorization', auth('owner'))).body;
+    expect(back.organizations.map((org: { organizationId: string }) => org.organizationId)).toEqual([orgId]);
+    expect(back.suspendedOrganizations).toEqual([]);
+
+    // Back in, the team reads its requests without OctaP's internal reasons.
+    const own = await ctx
+      .http()
+      .get(`/v1/console/organizations/${orgId}/change-requests`)
+      .set('Authorization', auth('owner'))
+      .expect(200);
+    expect(own.body.items.map((item: { requestType: string }) => item.requestType)).toEqual(['REINSTATE', 'SUSPEND']);
+    expect(own.body.items[1]).toMatchObject({ reviewReason: valid.notice, requestReason: valid.notice });
+    expect(own.body.items[0]).toMatchObject({ reviewReason: 'Reinstated by OctaP' });
+    expect(JSON.stringify(own.body)).not.toContain(valid.reason);
+    expect(JSON.stringify(own.body)).not.toContain('Paid in full');
+
+    // Without a notice, the team reads a plain line instead.
+    await suspend({ reasonCode: 'SUSPECTED_FRAUD', reason: 'Burst of earns from one device' }).expect(201);
+    const plain = (await ctx.http().get('/v1/console/me').set('Authorization', auth('owner'))).body;
+    expect(plain.suspendedOrganizations[0]).toMatchObject({ reasonCode: 'SUSPECTED_FRAUD', notice: null });
+  });
   it('applies profile approval, rejects without effects, and lists with filters and pagination', async () => {
     const request = await propose('UPDATE_PROFILE', { name: 'Reviewed Name' }, true).expect(201);
     await decide(request.body.id, 'reject').expect(201);

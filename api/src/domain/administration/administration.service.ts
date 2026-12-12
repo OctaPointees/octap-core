@@ -5,7 +5,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { GovernanceProposal } from '@octap/contracts';
+import {
+  ORGANIZATION_SUSPENSION_REASONS,
+  type GovernanceProposal,
+  type OrganizationSuspensionReason,
+} from '@octap/contracts';
 import { GovernanceRepository } from '#infra/db/repositories/governance.repository.js';
 import {
   ConsoleAccessError,
@@ -210,6 +214,37 @@ export class AdministrationService {
     } catch (error) {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException('Organization access is required');
       if (error instanceof ConsoleValidationError) throw new BadRequestException(error.message);
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      throw error;
+    }
+  }
+  /** OctaP suspends an organization at once (OCT-439). */
+  async suspend(actor: string, orgId: string, body: Record<string, unknown>) {
+    const reason = this.reason(body?.reason);
+    if (!ORGANIZATION_SUSPENSION_REASONS.includes(body?.reasonCode as OrganizationSuspensionReason))
+      throw new BadRequestException(`reasonCode must be one of ${ORGANIZATION_SUSPENSION_REASONS.join(', ')}`);
+    const notice = body?.notice;
+    if (notice !== undefined && notice !== null && (typeof notice !== 'string' || notice.length > 1000))
+      throw new BadRequestException('notice must be text of at most 1000 characters');
+    return this.applyNow(() =>
+      this.governance.suspendNow(actor, orgId, {
+        reasonCode: body.reasonCode as OrganizationSuspensionReason,
+        reason,
+        notice: typeof notice === 'string' && notice.trim() ? notice.trim() : null,
+      }),
+    );
+  }
+  /** OctaP lifts its suspension at once (OCT-439). */
+  async reinstate(actor: string, orgId: string, body: Record<string, unknown>) {
+    const reason = this.reason(body?.reason);
+    return this.applyNow(() => this.governance.reinstateNow(actor, orgId, reason));
+  }
+  private async applyNow<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin role required');
+      if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
       if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
       throw error;
     }

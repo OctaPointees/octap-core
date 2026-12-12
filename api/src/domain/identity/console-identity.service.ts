@@ -26,6 +26,7 @@ export class ConsoleIdentityService {
           systemRole: user.systemRole,
         },
         organizations: await this.users.memberships(user.id),
+        suspendedOrganizations: await this.users.suspendedMemberships(user.id),
         expiresAt: new Date(identity.expiresAt * 1000).toISOString(),
       };
     } catch (error) {

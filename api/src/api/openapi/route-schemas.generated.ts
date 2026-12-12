@@ -2055,6 +2055,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           ]
         }
       },
+      "suspendedOrganizations": {
+        "description": "Organizations the user belongs to that OctaP suspended, apart from the active ones above.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SuspendedOrganization"
+        }
+      },
       "expiresAt": {
         "description": "Expiration of the Google credential; Core does not issue a separate console token.",
         "type": "string"
@@ -2063,6 +2070,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "expiresAt",
       "organizations",
+      "suspendedOrganizations",
       "user"
     ]
   },
@@ -2149,6 +2157,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           ]
         }
       },
+      "suspendedOrganizations": {
+        "description": "Organizations the user belongs to that OctaP suspended, apart from the active ones above.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SuspendedOrganization"
+        }
+      },
       "expiresAt": {
         "description": "Expiration of the Google credential; Core does not issue a separate console token.",
         "type": "string"
@@ -2157,6 +2172,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "expiresAt",
       "organizations",
+      "suspendedOrganizations",
       "user"
     ]
   },
@@ -9400,6 +9416,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "slug"
     ]
   },
+  "OrganizationSuspensionReason": {
+    "enum": [
+      "LEGAL_REQUEST",
+      "OTHER",
+      "SECURITY_INCIDENT",
+      "SUSPECTED_FRAUD",
+      "TERMS_VIOLATION",
+      "UNPAID_LICENSE"
+    ],
+    "type": "string"
+  },
   "OrganizationType": {
     "enum": [
       "COMPANY",
@@ -9946,6 +9973,45 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "updatedAt"
     ]
   },
+  "PlatformChangeRequestsController_reinstate_Body": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "description": "1–1000 characters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformChangeRequestsController_reinstate_Response": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "SUSPENDED"
+        ],
+        "type": "string"
+      },
+      "changeRequestId": {
+        "type": "string"
+      },
+      "changedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "changeRequestId",
+      "changedAt",
+      "organizationId",
+      "status"
+    ]
+  },
   "PlatformChangeRequestsController_reject_Body": {
     "type": "object",
     "properties": {
@@ -9967,6 +10033,53 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "organizationId"
+    ]
+  },
+  "PlatformChangeRequestsController_suspend_Body": {
+    "type": "object",
+    "properties": {
+      "reasonCode": {
+        "$ref": "#/components/schemas/OrganizationSuspensionReason"
+      },
+      "reason": {
+        "description": "For OctaP's own record and audit, 1–1000 characters. Never shown to the organization.",
+        "type": "string"
+      },
+      "notice": {
+        "description": "For the organization's team, up to 1000 characters; omit or leave empty for none.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason",
+      "reasonCode"
+    ]
+  },
+  "PlatformChangeRequestsController_suspend_Response": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "SUSPENDED"
+        ],
+        "type": "string"
+      },
+      "changeRequestId": {
+        "type": "string"
+      },
+      "changedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "changeRequestId",
+      "changedAt",
+      "organizationId",
+      "status"
     ]
   },
   "PlatformHealthController_report_Response": {
@@ -20439,6 +20552,62 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherId",
       "voucherOwnershipId",
       "voucherTitle"
+    ]
+  },
+  "SuspendedOrganization": {
+    "description": "An organization OctaP suspended that the user belongs to. Its pages stay closed; this says why.\nThe System Admin's internal reason is never here, only the notice written for its team.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "slug": {
+        "type": "string"
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona"
+      },
+      "suspendedAt": {
+        "type": "string"
+      },
+      "reasonCode": {
+        "description": "Null for an organization suspended through a reviewed request, which records no code.",
+        "anyOf": [
+          {
+            "enum": [
+              "LEGAL_REQUEST",
+              "OTHER",
+              "SECURITY_INCIDENT",
+              "SUSPECTED_FRAUD",
+              "TERMS_VIOLATION",
+              "UNPAID_LICENSE"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "notice": {
+        "description": "What OctaP wrote for the organization's team, or null when it wrote nothing.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "name",
+      "notice",
+      "organizationId",
+      "persona",
+      "reasonCode",
+      "slug",
+      "suspendedAt"
     ]
   },
   "Trace": {

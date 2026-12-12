@@ -98,6 +98,29 @@ pass on stale figures. An earn never changes the funded sum, so it takes no part
 - DEACTIVATE: `{}` permanently changes ACTIVE to ARCHIVED; reinstatement is not recovery
   from archive. These are explicit enum values, added by migration 0018 for the two new types.
 
+## OctaP suspends an organization (OCT-439)
+
+A System Admin can also suspend or reinstate in one step, without a separate proposal:
+
+- POST `/v1/platform/organizations/:id/suspend` `{reasonCode, reason, notice?}`. `reasonCode` is one of
+  `UNPAID_LICENSE`, `TERMS_VIOLATION`, `SUSPECTED_FRAUD`, `SECURITY_INCIDENT`, `LEGAL_REQUEST`,
+  `OTHER`. `reason` (1–1000 characters) is OctaP's own record. `notice` (up to 1000) is what the
+  organization's team reads; without one they read "Suspended by OctaP". ACTIVE only (409 otherwise).
+- POST `/v1/platform/organizations/:id/reinstate` `{reason}`. SUSPENDED only (409 otherwise). The team
+  reads "Reinstated by OctaP".
+
+Each writes a SUSPEND or REINSTATE request already `APPROVED`, requested and reviewed by the System
+Admin, with `proposed` and `approved` audit rows and an `organization.change_request.decided` event,
+in the same transaction as the status. The System Admin's `reason` goes only into the payload's
+`internalReason`: the platform list returns it, while the organization's own list
+(`GET /v1/console/organizations/:id/change-requests`) leaves it out, and its audit rows and event carry
+the notice. A pending proposal the change makes stale is refused when decided, as today.
+
+While suspended, the team still sees the organization: `GET /v1/console/me` and sign-in return it under
+`suspendedOrganizations` (`suspendedAt`, `reasonCode`, `notice`; `reasonCode` is null after a reviewed
+SUSPEND request), apart from `organizations`, and its routes stay 403. Its API keys get 403 with
+`code: ORGANIZATION_SUSPENDED` and work again after reinstatement.
+
 All proposals snapshot organization status and retain the submission reason in payload
 when the decision replaces the request reason. An unexpected current status rejects approval.
 Rejection changes only the request. There is no maker/checker restriction beyond System Admin
