@@ -1443,7 +1443,7 @@ export function registerInsightTools<Name extends string>(
                 })
                 .nullable(),
               noCallBecause: nullableString.describe(
-                'CONSOLE, PORTAL, WORKER, EXPIRED (past the 30-day request log; the key is still named) or NOT_LOGGED',
+                'CONSOLE, MCP (an AI app made it with a console tool call), PORTAL, WORKER, EXPIRED (past the 30-day request log; the key is still named) or NOT_LOGGED',
               ),
               sealedIn: z
                 .object({ periodId: z.string(), periodStart: z.string(), periodEnd: z.string(), status: z.string() })

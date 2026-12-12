@@ -20504,6 +20504,26 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherCopy"
     ]
   },
+  "TraceActor": {
+    "description": "A team member who did a write.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "label": {
+        "description": "Their name as it is now, or \"Team member\" when they gave none (never an email). It stays after\nthey leave the organization; null only once their account is deleted.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "label"
+    ]
+  },
   "TraceChoice": {
     "description": "One of several facts a key matched, newest first.",
     "type": "object",
@@ -20754,6 +20774,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "transactionType"
     ]
   },
+  "TraceVia": {
+    "description": "The AI app behind a write made over MCP, from the `mcp.tool_call_made` row of its request (kept\nand sealed with the write's own audit row). Search Trace by the request id MCP → Activity shows.",
+    "type": "object",
+    "properties": {
+      "clientName": {
+        "description": "The name the app registered with, e.g. \"Claude Code\"; \"Dashboard assistant\" for the assistant. Show as text.",
+        "type": "string"
+      },
+      "tool": {
+        "description": "The MCP tool it called, e.g. `grant_voucher`.",
+        "type": "string"
+      },
+      "user": {
+        "$ref": "#/components/schemas/TraceActor",
+        "description": "The person whose connection made the call."
+      }
+    },
+    "required": [
+      "clientName",
+      "tool",
+      "user"
+    ]
+  },
   "TraceVoucherCopy": {
     "type": "object",
     "properties": {
@@ -20823,6 +20866,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "enum": [
               "CONSOLE",
               "EXPIRED",
+              "MCP",
               "NOT_LOGGED",
               "PORTAL",
               "WORKER"
@@ -20839,6 +20883,28 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "anyOf": [
           {
             "$ref": "#/components/schemas/TraceExpiredRequest"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "actor": {
+        "description": "Set when `requestAbsent` is `CONSOLE`: who did it. Null otherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceActor"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "via": {
+        "description": "Set exactly when `requestAbsent` is `MCP`.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceVia"
           },
           {
             "type": "null"
@@ -20873,13 +20939,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "actor",
       "expiredRequest",
       "record",
       "request",
       "requestAbsent",
       "sealedAbsent",
       "sealedIn",
-      "step"
+      "step",
+      "via"
     ]
   },
   "VoucherPlanIssue": {

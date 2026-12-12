@@ -2,7 +2,7 @@
 
 ## 0.6.9
 
-Additive.
+Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it needs an `MCP` case.
 
 ### Added
 
@@ -19,6 +19,14 @@ Additive.
     `GET …/mcp-tool-calls/summary`: calls per day, per tool and per person, and how many were refused
     or failed.
   - `McpToolCallEntry.clientName`: the name the MCP host registered with.
+- `TraceRequestAbsent` `MCP`: a team member asked an AI app connected over MCP (the dashboard
+  assistant too), which made the write with a console tool call. `TraceWrite.via` (`TraceVia`) names
+  the app (`clientName`, e.g. "Claude Code" or "Dashboard assistant"), the `tool` and the person
+  (`user`), from the request's `mcp.tool_call_made` audit row, so it stays once the tool-call list
+  is trimmed. Trace by the request id MCP → Activity shows finds the write.
+- `TraceWrite.actor` (`TraceActor`: `id`, `label`): who did a `CONSOLE` write. The label is the
+  person's name as it is now, "Team member" when they gave none, never an email; `null` only once
+  their account is deleted.
 
 ## 0.6.8
 
