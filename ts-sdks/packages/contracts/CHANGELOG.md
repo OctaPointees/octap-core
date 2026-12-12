@@ -3,6 +3,7 @@
 ## 0.6.9
 
 Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it needs an `MCP` case.
+`formatVnd`, `formatPoints` and `programSummaryLines` write their text differently (see Changed).
 
 ### Added
 
@@ -27,6 +28,15 @@ Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it nee
 - `TraceWrite.actor` (`TraceActor`: `id`, `label`): who did a `CONSOLE` write. The label is the
   person's name as it is now, "Team member" when they gave none, never an email; `null` only once
   their account is deleted.
+
+### Changed
+
+- `formatVnd` and `formatPoints` group thousands with dots, the way OctaP writes every amount
+  (`100.000 ₫`, `2.100.000`), in place of commas (`100,000 ₫`, `2,100,000`). `programSummaryLines`
+  uses them, so its sentences read the same way.
+- `programSummaryLines` names the Owner's figure "the expected monthly sales" ("≈ 30 days at the
+  expected monthly sales", "Expected monthly sales: members spend …"), so the same lines read right
+  for the Owner sending the set-up and the System Admin reviewing it.
 
 ## 0.6.8
 

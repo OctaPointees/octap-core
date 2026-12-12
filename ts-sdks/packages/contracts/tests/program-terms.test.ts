@@ -7,6 +7,8 @@ import {
   expiryMsFor,
   expiryPhrase,
   flagReasonsProblem,
+  formatPoints,
+  formatVnd,
   MONTH_MS,
   NEVER_EXPIRES_MS,
   NOTICE_DAYS,
@@ -117,7 +119,7 @@ describe('expiry', () => {
 });
 
 describe('programSummaryLines', () => {
-  it('says what a member gets in money, and the budget at the Owner estimate', () => {
+  it('says what a member gets in money, and the budget at the expected monthly sales', () => {
     expect(
       programSummaryLines({
         earnBps: 300,
@@ -128,12 +130,30 @@ describe('programSummaryLines', () => {
         expectedMonthlySales: 300_000_000,
       }),
     ).toEqual([
-      'A member who spends 100,000 ₫ earns 3,000 points, worth 3,000 ₫ off a later purchase (3% back; 1 point = 1 ₫).',
+      'A member who spends 100.000 ₫ earns 3.000 points, worth 3.000 ₫ off a later purchase (3% back; 1 point = 1 ₫).',
       'Points expire 12 months after they are earned.',
       'A change that gives members less takes effect 30 days after it is announced.',
-      "Starting budget 9,000,000 points ≈ 30 days at the Owner's estimate; cap 108,000,000 points ≈ 360 days at the Owner's estimate.",
-      "Owner's estimate: members spend 300,000,000 ₫ a month, so at most ≈ 9,000,000 ₫ a month in points if every point is used.",
+      'Starting budget 9.000.000 points ≈ 30 days at the expected monthly sales; cap 108.000.000 points ≈ 360 days at the expected monthly sales.',
+      'Expected monthly sales: members spend 300.000.000 ₫ a month, so at most ≈ 9.000.000 ₫ a month in points if every point is used.',
     ]);
+  });
+});
+
+describe('formatVnd and formatPoints', () => {
+  it('group thousands with dots, the way OctaP writes every amount', () => {
+    expect(formatVnd(100_000)).toBe('100.000 ₫');
+    expect(formatVnd(140_000_000)).toBe('140.000.000 ₫');
+    expect(formatVnd(999)).toBe('999 ₫');
+    expect(formatPoints(2_100_000)).toBe('2.100.000');
+    expect(formatPoints(1_500.4)).toBe('1.500');
+    expect(formatPoints(-12_345)).toBe('-12.345');
+    expect(formatPoints(0)).toBe('0');
+  });
+
+  it('rounds before grouping, never writes "-0", and shows a dash for no number', () => {
+    expect(formatVnd(999.5)).toBe('1.000 ₫');
+    expect(formatPoints(-0.4)).toBe('0');
+    expect(formatPoints(Number.POSITIVE_INFINITY)).toBe('—');
   });
 });
 
@@ -200,11 +220,11 @@ describe('programSummaryLines, more cases', () => {
 
   it('gives the budget without days when there is no estimate, with or without a cap', () => {
     expect(programSummaryLines({ earnBps: 300, pointValueVnd: 1, expiryMonths: 12, totalBudget: 1000 })).toContain(
-      'Starting budget 1,000 points.',
+      'Starting budget 1.000 points.',
     );
     expect(
       programSummaryLines({ earnBps: 300, pointValueVnd: 1, expiryMonths: 12, totalBudget: 1000, budgetCap: 5000 }),
-    ).toContain('Starting budget 1,000 points; cap 5,000 points.');
+    ).toContain('Starting budget 1.000 points; cap 5.000 points.');
   });
 
   it('reads an older program set up in days', () => {
