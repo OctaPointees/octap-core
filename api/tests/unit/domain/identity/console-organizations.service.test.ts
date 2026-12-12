@@ -194,6 +194,57 @@ describe('ConsoleOrganizationsService', () => {
     await expect(service.profile('user', 'org', { website: 'https://other.vn' })).rejects.toThrow('same domain');
   });
 
+  it('lets only a company the register lists as operating apply, at the details step and at applying', async () => {
+    const entry = (status: string | null) =>
+      vi.fn().mockResolvedValue({
+        found: true,
+        business: {
+          taxId: '0100109106',
+          name: 'CÔNG TY',
+          internationalName: null,
+          shortName: null,
+          address: null,
+          status,
+        },
+      });
+    const apply = vi.fn().mockResolvedValue({ id: 'r', organizationId: 'o', verificationStatus: 'NOT_VERIFIED' });
+    const repository = {
+      apply,
+      requireIdentifiersFree: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ConsoleOrganizationsRepository;
+    const links = { termsUrl: 'https://example.vn/terms', website: 'https://example.vn' };
+    for (const closed of [
+      'NNT ngừng hoạt động và đã hoàn thành thủ tục chấm dứt hiệu lực MST',
+      'NNT tạm nghỉ kinh doanh có thời hạn',
+      'NNT không hoạt động tại địa chỉ đã đăng ký',
+    ]) {
+      const service = new ConsoleOrganizationsService(repository, registry(entry(closed)), probe());
+      await expect(service.apply('user', company)).rejects.toThrow(`“${closed}”: only an operating company`);
+      await expect(service.applicationCheck('user', { ...links, taxId: '0100109106' })).rejects.toThrow(
+        'only an operating company',
+      );
+    }
+    expect(apply).not.toHaveBeenCalled();
+    for (const open of ['NNT đang hoạt động (đã được cấp GCN ĐKT)', null]) {
+      const service = new ConsoleOrganizationsService(repository, registry(entry(open)), probe());
+      await service.apply('user', company);
+      await expect(service.applicationCheck('user', { ...links, taxId: '0100109106' })).resolves.toEqual({ ok: true });
+    }
+    const unknown = new ConsoleOrganizationsService(
+      repository,
+      registry(vi.fn().mockResolvedValue({ found: false })),
+      probe(),
+    );
+    await expect(unknown.applicationCheck('user', { ...links, taxId: '0100109106' })).rejects.toThrow(
+      'not in the national business register',
+    );
+    // The register out of reach: the check lets it through, as applying does.
+    const unreachable = new ConsoleOrganizationsService(repository, registry(), probe());
+    await expect(unreachable.applicationCheck('user', { ...links, taxId: '0100109106' })).resolves.toEqual({
+      ok: true,
+    });
+  });
+
   it('answers a tax ID lookup: the register’s entry, 404 when unknown, 503 when unreachable', async () => {
     const business = {
       taxId: '0100109106',

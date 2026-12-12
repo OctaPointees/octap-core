@@ -106,6 +106,18 @@ export function isCurrency(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Z]{3}$/.test(value) && Intl.supportedValuesOf('currency').includes(value);
 }
 
+/**
+ * A company the national register lists as operating ("NNT đang hoạt động"). Paused, stopped, closed
+ * or not at its address: refused, in the register's own words. No status known: let through, the
+ * certificate review still sees it.
+ */
+const requireOperating = (business: { status: string | null }) => {
+  if (business.status && !/đang hoạt động/i.test(business.status.normalize('NFC')))
+    throw new BadRequestException(
+      `The national business register lists this company as “${business.status}”: only an operating company can apply`,
+    );
+};
+
 /** The business's website: required, an `https:` page the terms of use sit on. */
 const requiredWebsite = (value: unknown): string => {
   if (value === undefined || value === null || value === '') throw new BadRequestException('Add your website');
@@ -154,6 +166,13 @@ export class ConsoleOrganizationsService {
       throw new BadRequestException('The CCCD must be 12 digits');
     // The account's own details first: cheap, and no page is fetched for an application that can't go on.
     await this.run(() => this.organizations.requireIdentifiersFree(userId, { taxId, nationalId }));
+    if (taxId) {
+      // As applying does: a tax ID the register lacks, or a company no longer operating, can't apply.
+      const registered = await this.registry.lookup(taxId);
+      if (registered && !registered.found)
+        throw new BadRequestException('This tax ID is not in the national business register');
+      if (registered?.found) requireOperating(registered.business);
+    }
     await this.requireSites(website, termsUrl);
     return { ok: true };
   }
@@ -219,6 +238,7 @@ export class ConsoleOrganizationsService {
       if (registered && !registered.found)
         throw new BadRequestException('This tax ID is not in the national business register');
       if (registered?.found) {
+        requireOperating(registered.business);
         legalName = registered.business.name;
         registeredAddress = registered.business.address ?? registeredAddress;
       }
