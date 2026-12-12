@@ -97,6 +97,19 @@ describe('ExportsService.lines', () => {
     expect(vi.mocked(exports.auditPage).mock.calls[1][2]).toBe(1);
   });
 
+  it('stops at a short page when fewer entries are there than were counted', async () => {
+    const { service, exports } = setup();
+    const lines = await collect(service.lines({ ...plan('audit-log', { action: 'export.' }), rows: PAGE + 5 }));
+    expect(lines).toHaveLength(1 + PAGE + 2);
+    expect(exports.auditPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads nothing past the header when nothing was counted', async () => {
+    const { service, exports } = setup();
+    expect(await collect(service.lines({ ...plan('audit-log', { action: 'export.' }), rows: 0 }))).toHaveLength(1);
+    expect(exports.auditPage).not.toHaveBeenCalled();
+  });
+
   it('writes the program report one line per day', async () => {
     const { service } = setup();
     expect(await collect(service.lines(plan('program-report')))).toEqual([
