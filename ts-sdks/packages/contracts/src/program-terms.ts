@@ -124,14 +124,21 @@ export function formatPercent(bps: number): string {
   return `${Number((bps / 100).toFixed(2))}%`;
 }
 
-/** Whole ₫ with thousands separators, e.g. 100000 → "100,000 ₫". */
-export function formatVnd(amount: number): string {
-  return `${Math.round(amount).toLocaleString('en-US')} ₫`;
+/** Thousands grouped with dots, the way OctaP writes every amount: 2100000 → "2.100.000". */
+function groupThousands(value: number): string {
+  const whole = Math.round(value);
+  const digits = String(Math.abs(whole)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return whole < 0 ? `-${digits}` : digits;
 }
 
-/** Whole points with thousands separators. */
+/** Whole ₫ with dots between thousands, e.g. 100000 → "100.000 ₫". */
+export function formatVnd(amount: number): string {
+  return `${groupThousands(amount)} ₫`;
+}
+
+/** Whole points with dots between thousands, e.g. 2100000 → "2.100.000". */
 export function formatPoints(points: number): string {
-  return Math.round(points).toLocaleString('en-US');
+  return groupThousands(points);
 }
 
 /**
@@ -339,13 +346,13 @@ export interface ProgramSummaryInput {
   budgetCap?: number;
   expectedMonthlySales?: number;
   topLevelMultiplierBps?: number;
-  /** The example purchase, default 100,000 ₫. */
+  /** The example purchase, default 100.000 ₫. */
   examplePurchase?: number;
 }
 
 /**
  * The plain-language summary the Owner reviews before sending and the admin reads when deciding:
- * what a member gets, how long points last, and, with the Owner's estimate, how long the budget and
+ * what a member gets, how long points last, and, with the expected monthly sales, how long the budget and
  * cap last and the most the points can cost a month if every one is used.
  */
 export function programSummaryLines(input: ProgramSummaryInput): string[] {
@@ -373,14 +380,14 @@ export function programSummaryLines(input: ProgramSummaryInput): string[] {
         : 0;
     const budgetDays = daysCovered(input.totalBudget, monthly);
     const capDays = input.budgetCap === undefined ? null : daysCovered(input.budgetCap, monthly);
-    const lasts = (days: number | null) => (days === null ? '' : ` ≈ ${days} days at the Owner's estimate`);
+    const lasts = (days: number | null) => (days === null ? '' : ` ≈ ${days} days at the expected monthly sales`);
     lines.push(
       `Starting budget ${formatPoints(input.totalBudget)} points${lasts(budgetDays)}` +
         (input.budgetCap !== undefined ? `; cap ${formatPoints(input.budgetCap)} points${lasts(capDays)}.` : '.'),
     );
     if (input.expectedMonthlySales !== undefined)
       lines.push(
-        `Owner's estimate: members spend ${formatVnd(input.expectedMonthlySales)} a month, so at most ≈ ${formatVnd(monthly * input.pointValueVnd)} a month in points if every point is used.`,
+        `Expected monthly sales: members spend ${formatVnd(input.expectedMonthlySales)} a month, so at most ≈ ${formatVnd(monthly * input.pointValueVnd)} a month in points if every point is used.`,
       );
   }
   return lines;
