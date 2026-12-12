@@ -152,6 +152,12 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     optionalFeature: 'identity verification (eKYC)',
   },
   { name: 'EKYC_SERVICE_KEY', kind: text, readBy: API, optionalFeature: 'identity verification (eKYC)' },
+  {
+    name: 'VERIFICATION_REVIEW_EMAIL',
+    kind: text,
+    readBy: API,
+    optionalFeature: 'the email shown for documents when eKYC fails',
+  },
   // Worker tuning
   { name: 'CHAIN_SUBMIT_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_BATCH_SIZE', kind: positive, readBy: WORKER },

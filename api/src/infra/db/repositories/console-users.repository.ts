@@ -51,6 +51,7 @@ export class ConsoleUsersRepository {
           slug: organizations.slug,
           organizationType: organizations.organizationType,
           representativeName: organizations.representativeName,
+          logoUrl: organizations.logoUrl,
           role: organizationMemberships.role,
         })
         .from(organizationMemberships)
@@ -71,6 +72,7 @@ export class ConsoleUsersRepository {
         persona: row.role === 'OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER',
         organizationType: row.organizationType,
         representativeName: row.representativeName,
+        logoUrl: row.logoUrl,
       }));
     });
   }

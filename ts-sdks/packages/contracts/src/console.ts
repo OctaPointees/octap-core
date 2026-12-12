@@ -18,6 +18,8 @@ export interface OrganizationProfileInput {
   termsUrl?: string;
   /** What the business does: 1 to 1000 characters. It can be changed, not removed. */
   description?: string;
+  /** The business's website: an `https:` URL of up to 2048 characters. It can be changed, not removed. */
+  website?: string;
 }
 /** The legal details an organization is registered with. */
 export interface OrganizationIdentityInput {
@@ -35,6 +37,43 @@ export interface OrganizationApplicationInput extends OrganizationIdentityInput 
   termsUrl: string;
   /** What the business does: 1 to 1000 characters. Required. */
   description: string;
+  /**
+   * Household: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is
+   * theirs) and `representativeName` are required. Company: `taxId` and `legalName`; its legal
+   * representative is the account holder, so `representativeName` is ignored and set to their name.
+   * The website and terms pages must open with content, the terms on the website's domain. Core looks the tax ID up in the national register: an unknown one is refused, and the
+   * registered name and address replace what was sent (`GET /v1/console/tax-ids/:taxId` shows them).
+   */
+  address?: string;
+  /** The business's website: an `https:` URL of up to 2048 characters. Required. */
+  website: string;
+}
+/** `POST /v1/console/organization-requests`: the request, and the organization it created. */
+export interface OrganizationApplicationCreated {
+  id: string;
+  organizationId: string;
+  /**
+   * `VERIFIED` when the account holder's identity was verified by eKYC before: the organization is
+   * approved at once. `NOT_VERIFIED` otherwise: it waits for its eKYC check.
+   */
+  verificationStatus: 'NOT_VERIFIED' | 'VERIFIED';
+}
+/**
+ * `POST /v1/console/organization-requests/check`: the application form's details step. The website and
+ * terms of use page, both required, and the tax ID (company) or CCCD (household) when given: no
+ * other account may have them. Both must
+ * be public `https:` pages with content, the terms on the website's domain.
+ */
+export interface ApplicationCheckInput {
+  website: string;
+  termsUrl: string;
+  /** A company's tax ID. */
+  taxId?: string;
+  /** A household owner's CCCD, 12 digits. */
+  nationalId?: string;
+}
+export interface ApplicationCheck {
+  ok: true;
 }
 export interface OrganizationApplication {
   id: string;
@@ -54,6 +93,8 @@ export interface OrganizationApplication {
   nationalIdLast4: string | null;
   termsUrl: string | null;
   description: string | null;
+  address: string | null;
+  website: string | null;
   /** The eKYC check of the applicant: `VERIFIED` approves the application without a System Admin. */
   verificationStatus: OrganizationVerificationStatus;
 }
@@ -70,6 +111,8 @@ export interface ConsoleOrganization {
   logoUrl: string | null;
   termsUrl: string | null;
   description: string | null;
+  address: string | null;
+  website: string | null;
   /** Business Developers' vouchers need an Owner's approval before they go live. */
   voucherApprovalRequired: boolean;
   /** IANA time zone its days start in, e.g. `Asia/Ho_Chi_Minh`. */

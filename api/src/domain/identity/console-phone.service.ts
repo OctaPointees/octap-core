@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import type { ConsoleOnboarding, ConsolePhone, SentPhoneCode } from '@octap/contracts';
+import { ConsoleConflictError } from '#infra/db/repositories/console-access.js';
+import type { ConsoleOnboarding, ConsolePhone, ConsoleProfile, SentPhoneCode } from '@octap/contracts';
 import { ConsoleOnboardingRepository } from '#infra/db/repositories/console-onboarding.repository.js';
 import { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
 import { customerPhoneNumber, phoneTarget, wrongCode } from './customer-phone.js';
@@ -20,6 +21,23 @@ export class ConsolePhoneService {
 
   onboarding(userId: string): Promise<ConsoleOnboarding> {
     return this.onboardingRepo.onboarding(userId);
+  }
+
+  /** The person's own first and last name (onboarding): 1 to 80 characters each. */
+  async profile(userId: string, body: { firstName?: unknown; lastName?: unknown }): Promise<ConsoleProfile> {
+    const name = (value: unknown, what: string) => {
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > 80)
+        throw new BadRequestException(`${what} is required: 1 to 80 characters`);
+      return value.trim().replace(/\s+/g, ' ');
+    };
+    const firstName = name(body?.firstName, 'First name');
+    const lastName = name(body?.lastName, 'Last name');
+    try {
+      return await this.onboardingRepo.setProfile(userId, firstName, lastName);
+    } catch (error) {
+      if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
+      throw error;
+    }
   }
 
   /** A code to the number. One already on another account gets a code too, and is refused after it. */

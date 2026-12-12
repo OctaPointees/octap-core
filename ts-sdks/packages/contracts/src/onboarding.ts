@@ -26,18 +26,54 @@ export type VerificationOutcome = 'PASSED' | 'REVIEW' | 'FAILED';
  * `different_person_in_frames`, `spoof_suspected`, `face_mismatch`, `national_id_mismatch`
  * (failed), and `face_match_uncertain`, `portrait_not_found`, `id_unreadable`,
  * `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired`, `name_mismatch`, `name_unreadable`
- * (review).
+ * (review). Core adds `not_legal_representative`: for a company, the card's name is not the legal
+ * representative's, which sends it to a System Admin at once.
  */
 export type VerificationReason = string;
 
 /** `GET /v1/console/me/onboarding`: what the signed-in user still has to do before applying. */
 export interface ConsoleOnboarding {
+  /** Given and family name the person typed; null until they did. Applying needs both. */
+  firstName: string | null;
+  lastName: string | null;
   /** The verified phone number, `+84…`, or null. Applying for an organization needs one. */
   phoneNumber: string | null;
   phoneVerifiedAt: string | null;
+  /**
+   * The person's identity, once eKYC proved it for one of their organizations: the name read from the
+   * card and the CCCD's last 4. Their later organizations are verified with it, without eKYC again.
+   */
+  verifiedIdentity: { fullName: string | null; nationalIdLast4: string } | null;
   /** Organizations the user owns or has waiting for approval. */
   organizationCount: number;
   organizationLimit: number;
+}
+
+/** `PUT /v1/console/me/profile`: the person's own name, 1 to 80 characters each. */
+export interface ConsoleProfileInput {
+  firstName: string;
+  lastName: string;
+}
+
+export interface ConsoleProfile {
+  firstName: string;
+  lastName: string;
+  /** `lastName firstName`, the Vietnamese order. */
+  fullName: string;
+}
+
+/**
+ * `GET /v1/console/tax-ids/:taxId`: a company as the national tax register lists it (through
+ * VietQR's public lookup). 404 when the register has no such tax ID; 503 when it can't be reached.
+ */
+export interface RegisteredBusiness {
+  taxId: string;
+  name: string;
+  internationalName: string | null;
+  shortName: string | null;
+  address: string | null;
+  /** The tax office's own words for its state, e.g. `NNT đang hoạt động`. */
+  status: string | null;
 }
 
 /** `POST /v1/console/me/phone/code`. */
@@ -100,6 +136,16 @@ export interface VerificationAttempt {
  */
 export interface OrganizationVerification {
   organizationId: string;
+  /** A company's check is of its legal representative; a household's, of its owner. */
+  organizationType: 'INDIVIDUAL_HOUSEHOLD' | 'COMPANY' | null;
+  /** Whether a CCCD is on file: without one, the person types it for the check. */
+  nationalIdOnFile: boolean;
+  /**
+   * The person's verified identity, when it can verify this organization without a new check
+   * (`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose
+   * certificate waiting for review names them. Null otherwise, and once verified.
+   */
+  verifiedIdentity: { fullName: string | null; nationalIdLast4: string } | null;
   /** The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`. */
   organizationStatus: string;
   verificationStatus: OrganizationVerificationStatus;
@@ -108,8 +154,47 @@ export interface OrganizationVerification {
   attemptsLeft: number;
   /** The newest attempt, or null before the first. */
   latest: VerificationAttempt | null;
+  /**
+   * A company's business registration certificate, once uploaded: what was typed from it. A company
+   * uploads it first; eKYC then checks the card against its legal representative, and a System
+   * Admin confirms it. Null for a household, and before the upload.
+   */
+  certificate: RegistrationCertificate | null;
   /** The System Admin's reason, once they decided. */
   reviewReason: string | null;
+  /**
+   * Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),
+   * or null when not set.
+   */
+  reviewEmail: string | null;
+}
+
+/**
+ * A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as typed from
+ * it: `PENDING` until a System Admin decides.
+ */
+export interface RegistrationCertificate {
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+  taxId: string;
+  /** The legal representative, as the certificate names them. */
+  representativeName: string;
+  /** The last 4 digits of the legal representative's CCCD. */
+  nationalIdLast4: string;
+  uploadedAt: string;
+  /** The System Admin's reason, once they decided. */
+  reason: string | null;
+}
+
+/**
+ * `POST /v1/console/organizations/:id/verification/certificate` (multipart, with the `file`): what the
+ * certificate says, typed. The tax ID must be the company's.
+ */
+export interface CertificateSubmission {
+  taxId: string;
+  /** The legal representative's full name, as on the certificate. */
+  representativeName: string;
+  /** The legal representative's CCCD, 12 digits, as on the certificate. */
+  nationalId: string;
 }
 
 /** One organization waiting for a System Admin's eKYC review (`GET /v1/platform/verifications`). */
@@ -126,8 +211,16 @@ export interface PlatformVerification {
   verificationStatus: OrganizationVerificationStatus;
   applicantName: string;
   applicantEmail: string;
-  /** The attempt kept for review, with its photos while they are kept. */
-  attempt: VerificationAttempt;
+  /**
+   * The newest eKYC attempt, with its photos while they are kept. Null for a company whose certificate
+   * named an account holder verified before: only the certificate is to review.
+   */
+  attempt: VerificationAttempt | null;
+  /**
+   * A company's certificate to confirm: that it is genuine, and says what was typed. The file is at
+   * `GET /v1/platform/verifications/:organizationId/certificate`.
+   */
+  certificate: (RegistrationCertificate & { mimetype: string }) | null;
   /** Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, … */
   photos: string[];
   /** Actions of the liveness check, in the order of the `frame-N` photos. */

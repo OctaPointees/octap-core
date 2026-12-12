@@ -5,6 +5,7 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type {
@@ -14,6 +15,9 @@ import type {
   SignInOriginsDto,
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
+import type { RegisteredBusiness } from '@octap/contracts';
+import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
+import { WebsiteProbeClient, sameSite } from '#infra/clients/web/website-probe.client.js';
 import { portalOrigins } from './member-portal-sign-in.service.js';
 import { isLocalOrigin, signInOrigins } from './sign-in-origins.js';
 import {
@@ -27,6 +31,8 @@ import {
 import {
   IDENTITY_FIELDS,
   IdentityInputError,
+  NATIONAL_ID_PATTERN,
+  TAX_ID_PATTERN,
   identityProblem,
   parseIdentityChange,
 } from '#infra/db/organization-identity.rules.js';
@@ -38,6 +44,14 @@ function displayName(value: unknown): string {
   if (typeof value !== 'string' || value.trim().length < 2 || value.length > 160)
     throw new BadRequestException('Invalid name: use 2–160 characters');
   return value.trim();
+}
+
+/** A company's address as typed: up to 500 characters, blank for none. */
+function address(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || value.trim().length > 500)
+    throw new BadRequestException('The address must be up to 500 characters');
+  return value.trim() || undefined;
 }
 
 /** An `https:` logo URL, or null to remove it. */
@@ -92,9 +106,71 @@ export function isCurrency(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Z]{3}$/.test(value) && Intl.supportedValuesOf('currency').includes(value);
 }
 
+/** The business's website: required, an `https:` page the terms of use sit on. */
+const requiredWebsite = (value: unknown): string => {
+  if (value === undefined || value === null || value === '') throw new BadRequestException('Add your website');
+  return httpsUrl(value, 'The website');
+};
+
 @Injectable()
 export class ConsoleOrganizationsService {
-  constructor(private readonly organizations: ConsoleOrganizationsRepository) {}
+  constructor(
+    private readonly organizations: ConsoleOrganizationsRepository,
+    private readonly registry: BusinessRegistryClient,
+    private readonly probe: WebsiteProbeClient,
+  ) {}
+
+  /**
+   * The website and the terms of use page must be real pages with content, and the terms on the
+   * website's domain. Throws a 400 naming what is wrong.
+   */
+  private async requireSites(website: string | null | undefined, termsUrl: string | null | undefined) {
+    if (website && termsUrl && !sameSite(website, termsUrl))
+      throw new BadRequestException('The terms of use page must be on the same domain as your website');
+    const problems = await Promise.all([
+      website ? this.probe.problem(website, 'The website') : null,
+      termsUrl ? this.probe.problem(termsUrl, 'The terms of use page') : null,
+    ]);
+    const problem = problems.find((item) => item !== null);
+    if (problem) throw new BadRequestException(problem);
+  }
+
+  /**
+   * `POST /v1/console/organization-requests/check`: the application form's check of its details step,
+   * before the person goes on: the website and terms pages, and a tax ID or CCCD no other account has
+   * (and, once the person's identity is verified, a household CCCD that is theirs). Applying checks
+   * all of it again.
+   */
+  async applicationCheck(userId: string, input: Record<string, unknown>): Promise<{ ok: true }> {
+    if (input?.termsUrl === undefined || input.termsUrl === null || input.termsUrl === '')
+      throw new BadRequestException('Add the link to your terms of use');
+    const termsUrl = httpsUrl(input.termsUrl, 'The terms of use link');
+    const website = requiredWebsite(input?.website);
+    const taxId = typeof input?.taxId === 'string' && input.taxId.trim() ? input.taxId.trim() : undefined;
+    if (taxId && !TAX_ID_PATTERN.test(taxId)) throw new BadRequestException('Invalid tax ID');
+    const nationalId =
+      typeof input?.nationalId === 'string' && input.nationalId.trim() ? input.nationalId.trim() : undefined;
+    if (nationalId && !NATIONAL_ID_PATTERN.test(nationalId))
+      throw new BadRequestException('The CCCD must be 12 digits');
+    // The account's own details first: cheap, and no page is fetched for an application that can't go on.
+    await this.run(() => this.organizations.requireIdentifiersFree(userId, { taxId, nationalId }));
+    await this.requireSites(website, termsUrl);
+    return { ok: true };
+  }
+
+  /**
+   * A company as the national tax register lists it, for the application form to fill in its name
+   * and address. 404 when the register has no such tax ID, 503 when it can't be reached.
+   */
+  async registeredBusiness(taxId: string): Promise<RegisteredBusiness> {
+    const id = taxId.trim();
+    if (!TAX_ID_PATTERN.test(id)) throw new BadRequestException('Invalid tax ID');
+    const result = await this.registry.lookup(id);
+    if (!result)
+      throw new ServiceUnavailableException('The national business register could not be reached; try again');
+    if (!result.found) throw new NotFoundException('This tax ID is not in the national business register');
+    return result.business;
+  }
   private async run<T>(action: () => Promise<T>): Promise<T> {
     try {
       return await action();
@@ -109,7 +185,7 @@ export class ConsoleOrganizationsService {
       throw error;
     }
   }
-  apply(userId: string, input: Record<string, unknown>, adminActorId?: string) {
+  async apply(userId: string, input: Record<string, unknown>, adminActorId?: string) {
     if (typeof input?.name !== 'string' || input.name.trim().length < 2 || input.name.length > 160)
       throw new BadRequestException('Invalid name');
     const name = input.name.trim();
@@ -132,32 +208,50 @@ export class ConsoleOrganizationsService {
       identity.nationalId !== undefined,
     );
     if (problem) throw new BadRequestException(problem);
+    // A household's CCCD is required unless the owner's identity is verified already, which only the
+    // repository knows. A company's legal representative is the account holder: no name is typed.
+    const website = requiredWebsite(input?.website);
+    let legalName = identity.legalName ?? undefined;
+    let registeredAddress = organizationType === 'COMPANY' ? address(input.address) : undefined;
+    if (organizationType === 'COMPANY' && identity.taxId) {
+      // The register's name and address, not what was typed. Unreachable: the typed ones stand.
+      const registered = await this.registry.lookup(identity.taxId);
+      if (registered && !registered.found)
+        throw new BadRequestException('This tax ID is not in the national business register');
+      if (registered?.found) {
+        legalName = registered.business.name;
+        registeredAddress = registered.business.address ?? registeredAddress;
+      }
+    }
     if (input.termsUrl === undefined || input.termsUrl === null || input.termsUrl === '')
       throw new BadRequestException('Add the link to your terms of use');
     const termsUrl = httpsUrl(input.termsUrl, 'The terms of use link');
     const about = description(input.description);
+    await this.requireSites(website, termsUrl);
     if (typeof input?.slug !== 'string') throw new BadRequestException(slugProblemMessage('INVALID'));
     // The same rules as the resolve route, the check and a rename (OCT-367): `My-Shop` applies as `my-shop`.
     const slug = normalizeSlug(input.slug);
     const slugIssue = slugProblem(slug);
     if (slugIssue) throw new BadRequestException(slugProblemMessage(slugIssue));
-    return this.run(async () => ({
-      id: await this.organizations.apply(
+    return this.run(async () =>
+      this.organizations.apply(
         userId,
         {
           name,
-          legalName: identity.legalName ?? undefined,
+          legalName,
           taxId: identity.taxId ?? undefined,
-          representativeName: identity.representativeName ?? undefined,
+          representativeName: organizationType === 'COMPANY' ? undefined : (identity.representativeName ?? undefined),
           nationalId: identity.nationalId,
           slug,
           organizationType,
           termsUrl,
           description: about,
+          address: registeredAddress,
+          website,
         } satisfies OrganizationApplicationInput,
         adminActorId,
       ),
-    }));
+    );
   }
   applications(userId: string, platform = false) {
     return this.run(() => this.organizations.applications(userId, platform));
@@ -182,14 +276,25 @@ export class ConsoleOrganizationsService {
     if (input?.logoUrl !== undefined) display.logoUrl = logoUrl(input.logoUrl);
     if (input?.termsUrl !== undefined) display.termsUrl = httpsUrl(input.termsUrl, 'The terms of use link');
     if (input?.description !== undefined) display.description = description(input.description);
+    // Required like the terms: it can be changed, not removed.
+    if (input?.website !== undefined) display.website = requiredWebsite(input.website);
     const legal = Object.fromEntries(
       IDENTITY_FIELDS.filter((key) => input?.[key] !== undefined).map((key) => [key, input[key]]),
     );
     for (const [key, value] of Object.entries(legal))
       if (typeof value !== 'string') throw new BadRequestException(`Invalid ${key}`);
     if (Object.keys(display).length === 0 && Object.keys(legal).length === 0)
-      throw new BadRequestException('Send a name, logoUrl, termsUrl or description to update');
+      throw new BadRequestException('Send a name, logoUrl, termsUrl, description or website to update');
     return this.run(async () => {
+      if (display.termsUrl !== undefined || display.website !== undefined) {
+        // The pair as it will stand: the terms on the website's domain, both real pages.
+        const current = await this.organizations.organization(userId, orgId);
+        const website = display.website !== undefined ? display.website : current.website;
+        const termsUrl = display.termsUrl ?? current.termsUrl;
+        if (website && termsUrl && !sameSite(website, termsUrl))
+          throw new BadRequestException('The terms of use page must be on the same domain as your website');
+        await this.requireSites(display.website ?? undefined, display.termsUrl);
+      }
       await this.organizations.profile(userId, orgId, display, legal);
       return { updated: true };
     });

@@ -16,6 +16,8 @@ import { ConsoleApiCredentialsService } from './console-api-credentials.service.
 import { MemberPortalSignInService } from './member-portal-sign-in.service.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
 import { EkycClient } from '#infra/clients/ekyc/ekyc.client.js';
+import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
+import { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
 import { ConsolePhoneService } from './console-phone.service.js';
 import { OrganizationVerificationService } from './organization-verification.service.js';
 
@@ -33,6 +35,8 @@ import { OrganizationVerificationService } from './organization-verification.ser
     SignerService,
     MemberPortalSignInService,
     EkycClient,
+    BusinessRegistryClient,
+    WebsiteProbeClient,
     ConsolePhoneService,
     OrganizationVerificationService,
   ],

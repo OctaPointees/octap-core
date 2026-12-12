@@ -2043,9 +2043,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "null",
                 "string"
               ]
+            },
+            "logoUrl": {
+              "description": "The display logo, an https URL the Owner hosts, or null when none is set.",
+              "type": [
+                "null",
+                "string"
+              ]
             }
           },
           "required": [
+            "logoUrl",
             "name",
             "organizationId",
             "organizationType",
@@ -2137,9 +2145,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "null",
                 "string"
               ]
+            },
+            "logoUrl": {
+              "description": "The display logo, an https URL the Owner hosts, or null when none is set.",
+              "type": [
+                "null",
+                "string"
+              ]
             }
           },
           "required": [
+            "logoUrl",
             "name",
             "organizationId",
             "organizationType",
@@ -2822,11 +2838,84 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "signedOut"
     ]
   },
-  "ConsoleMcpSettingsController_getMcpSettings_Response": {},
-  "ConsoleMcpSettingsController_listMcpPeople_Response": {},
-  "ConsoleMcpSettingsController_listTeamMcpConnections_Response": {},
-  "ConsoleMcpSettingsController_setMcpPersonAccess_Body": {},
-  "ConsoleMcpSettingsController_setMcpPersonAccess_Response": {},
+  "ConsoleMcpSettingsController_getMcpSettings_Response": {
+    "description": "Whether MCP hosts may use the organization (OCT-437):\n`GET`/`PUT /v1/console/organizations/{organizationId}/mcp-settings`. Owners change them, never with\nan MCP token. The dashboard assistant is Core's own and ignores both.",
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "description": "Off: sign-in refuses the organization, and every connection to it is signed out.",
+        "type": "boolean"
+      },
+      "writesEnabled": {
+        "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
+        "type": "boolean"
+      },
+      "yourAccess": {
+        "$ref": "#/components/schemas/McpPersonAccess",
+        "description": "The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`)."
+      }
+    },
+    "required": [
+      "enabled",
+      "writesEnabled",
+      "yourAccess"
+    ]
+  },
+  "ConsoleMcpSettingsController_listMcpPeople_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/McpPerson"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleMcpSettingsController_listTeamMcpConnections_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/McpTeamConnection"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleMcpSettingsController_setMcpPersonAccess_Body": {
+    "type": "object",
+    "properties": {
+      "access": {
+        "$ref": "#/components/schemas/McpPersonAccess"
+      }
+    },
+    "required": [
+      "access"
+    ]
+  },
+  "ConsoleMcpSettingsController_setMcpPersonAccess_Response": {
+    "description": "The person's access after a change, and how many of their connections it signed out.",
+    "type": "object",
+    "properties": {
+      "access": {
+        "$ref": "#/components/schemas/McpPersonAccess"
+      },
+      "signedOut": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "access",
+      "signedOut"
+    ]
+  },
   "ConsoleMcpSettingsController_signOutTeamMcpConnection_Response": {
     "description": "`DELETE /v1/console/mcp/connections` (all of the user's) or `…/{connectionId}` (one): how many were signed out.",
     "type": "object",
@@ -2839,8 +2928,44 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "signedOut"
     ]
   },
-  "ConsoleMcpSettingsController_updateMcpSettings_Body": {},
-  "ConsoleMcpSettingsController_updateMcpSettings_Response": {},
+  "ConsoleMcpSettingsController_updateMcpSettings_Body": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "writesEnabled": {
+        "type": "boolean"
+      }
+    }
+  },
+  "ConsoleMcpSettingsController_updateMcpSettings_Response": {
+    "description": "`McpSettings` after a change, and how many connections the change signed out.",
+    "type": "object",
+    "properties": {
+      "signedOut": {
+        "type": "number"
+      },
+      "enabled": {
+        "description": "Off: sign-in refuses the organization, and every connection to it is signed out.",
+        "type": "boolean"
+      },
+      "writesEnabled": {
+        "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
+        "type": "boolean"
+      },
+      "yourAccess": {
+        "$ref": "#/components/schemas/McpPersonAccess",
+        "description": "The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`)."
+      }
+    },
+    "required": [
+      "enabled",
+      "signedOut",
+      "writesEnabled",
+      "yourAccess"
+    ]
+  },
   "ConsoleMcpTokenController_token_Response": {
     "description": "`GET /v1/console/mcp/token`: what an MCP access token is bound to, for the MCP server (an OAuth\nresource server) to check on every request. Answered only for a live token; any other is a 401.",
     "type": "object",
@@ -2944,8 +3069,113 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
-  "ConsoleMcpToolCallsController_mcpToolCallSummary_Query": {},
-  "ConsoleMcpToolCallsController_mcpToolCallSummary_Response": {},
+  "ConsoleMcpToolCallsController_mcpToolCallSummary_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleMcpToolCallsController_mcpToolCallSummary_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "description": "ISO 8601, as used.",
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "totals": {
+        "$ref": "#/components/schemas/McpToolCallCounts"
+      },
+      "days": {
+        "description": "One entry per UTC day with calls, oldest first. `day` is `YYYY-MM-DD`.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/McpToolCallCounts"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "day"
+              ]
+            }
+          ]
+        }
+      },
+      "tools": {
+        "description": "The 10 most used tools, most used first.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/McpToolCallCounts"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            }
+          ]
+        }
+      },
+      "users": {
+        "description": "Everyone who made a call, most calls first. `label` as in `McpToolCallEntry.user`.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/McpToolCallCounts"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "days",
+      "from",
+      "to",
+      "tools",
+      "totals",
+      "users"
+    ]
+  },
   "ConsoleMembershipController_memberLevelHistory_Query": {
     "type": "object",
     "properties": {
@@ -3639,10 +3869,58 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "unread"
     ]
   },
+  "ConsoleOnboardingController_applicationCheck_Body": {
+    "type": "object",
+    "properties": {
+      "website": {
+        "type": "string"
+      },
+      "termsUrl": {
+        "type": "string"
+      },
+      "taxId": {
+        "description": "A company's tax ID.",
+        "type": "string"
+      },
+      "nationalId": {
+        "description": "A household owner's CCCD, 12 digits.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "termsUrl",
+      "website"
+    ]
+  },
+  "ConsoleOnboardingController_applicationCheck_Response": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
   "ConsoleOnboardingController_onboarding_Response": {
     "description": "`GET /v1/console/me/onboarding`: what the signed-in user still has to do before applying.",
     "type": "object",
     "properties": {
+      "firstName": {
+        "description": "Given and family name the person typed; null until they did. Applying needs both.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "phoneNumber": {
         "description": "The verified phone number, `+84…`, or null. Applying for an organization needs one.",
         "type": [
@@ -3656,6 +3934,32 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "verifiedIdentity": {
+        "description": "The person's identity, once eKYC proved it for one of their organizations: the name read from the\ncard and the CCCD's last 4. Their later organizations are verified with it, without eKYC again.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "organizationCount": {
         "description": "Organizations the user owns or has waiting for approval.",
         "type": "number"
@@ -3665,10 +3969,58 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "firstName",
+      "lastName",
       "organizationCount",
       "organizationLimit",
       "phoneNumber",
-      "phoneVerifiedAt"
+      "phoneVerifiedAt",
+      "verifiedIdentity"
+    ]
+  },
+  "ConsoleOnboardingController_registeredBusiness_Response": {
+    "description": "`GET /v1/console/tax-ids/:taxId`: a company as the national tax register lists it (through\nVietQR's public lookup). 404 when the register has no such tax ID; 503 when it can't be reached.",
+    "type": "object",
+    "properties": {
+      "taxId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "internationalName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "shortName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "description": "The tax office's own words for its state, e.g. `NNT đang hoạt động`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "address",
+      "internationalName",
+      "name",
+      "shortName",
+      "status",
+      "taxId"
     ]
   },
   "ConsoleOnboardingController_sendPhoneCode_Body": {
@@ -3704,6 +4056,41 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "resendAfter"
     ]
   },
+  "ConsoleOnboardingController_setProfile_Body": {
+    "type": "object",
+    "properties": {
+      "firstName": {
+        "type": "string"
+      },
+      "lastName": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "firstName",
+      "lastName"
+    ]
+  },
+  "ConsoleOnboardingController_setProfile_Response": {
+    "type": "object",
+    "properties": {
+      "firstName": {
+        "type": "string"
+      },
+      "lastName": {
+        "type": "string"
+      },
+      "fullName": {
+        "description": "`lastName firstName`, the Vietnamese order.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "firstName",
+      "fullName",
+      "lastName"
+    ]
+  },
   "ConsoleOnboardingController_submitVerification_Body": {
     "description": "The text fields of the multipart body; the photos come as files.",
     "type": "object",
@@ -3731,6 +4118,51 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "properties": {
       "organizationId": {
         "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "organizationStatus": {
         "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
@@ -3760,8 +4192,26 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           }
         ]
       },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "reviewReason": {
         "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
         "type": [
           "null",
           "string"
@@ -3770,12 +4220,159 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "certificate",
       "latest",
+      "nationalIdOnFile",
       "organizationId",
       "organizationStatus",
+      "organizationType",
+      "reviewEmail",
       "reviewReason",
       "verificationStatus",
-      "verifiedAt"
+      "verifiedAt",
+      "verifiedIdentity"
+    ]
+  },
+  "ConsoleOnboardingController_uploadCertificate_Body": {
+    "type": "object",
+    "properties": {
+      "taxId": {
+        "type": "string"
+      },
+      "representativeName": {
+        "description": "The legal representative's full name, as on the certificate.",
+        "type": "string"
+      },
+      "nationalId": {
+        "description": "The legal representative's CCCD, 12 digits, as on the certificate.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "nationalId",
+      "representativeName",
+      "taxId"
+    ]
+  },
+  "ConsoleOnboardingController_uploadCertificate_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "certificate",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
     ]
   },
   "ConsoleOnboardingController_verificationChallenge_Response": {
@@ -3812,6 +4409,51 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId": {
         "type": "string"
       },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "organizationStatus": {
         "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
         "type": "string"
@@ -3840,8 +4482,26 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           }
         ]
       },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "reviewReason": {
         "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
         "type": [
           "null",
           "string"
@@ -3850,12 +4510,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "certificate",
       "latest",
+      "nationalIdOnFile",
       "organizationId",
       "organizationStatus",
+      "organizationType",
+      "reviewEmail",
       "reviewReason",
       "verificationStatus",
-      "verifiedAt"
+      "verifiedAt",
+      "verifiedIdentity"
     ]
   },
   "ConsoleOnboardingController_verifyPhone_Body": {
@@ -3886,6 +4551,127 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "phoneNumber",
       "phoneVerifiedAt"
+    ]
+  },
+  "ConsoleOnboardingController_verifyWithIdentity_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "certificate",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
     ]
   },
   "ConsoleOrganizationSlugsController_checkSlug_Query": {
@@ -4057,6 +4843,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "string"
           ]
         },
+        "address": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "website": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
         "initialOwnerName": {
           "type": [
             "null",
@@ -4071,6 +4869,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         }
       },
       "required": [
+        "address",
         "applicantEmail",
         "createdAt",
         "description",
@@ -4089,7 +4888,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "status",
         "taxId",
         "termsUrl",
-        "verificationStatus"
+        "verificationStatus",
+        "website"
       ]
     }
   },
@@ -4113,6 +4913,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "What the business does: 1 to 1000 characters. Required.",
         "type": "string"
       },
+      "address": {
+        "description": "Household: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` and `legalName`; its legal\nrepresentative is the account holder, so `representativeName` is ignored and set to their name.\nThe website and terms pages must open with content, the terms on the website's domain. Core looks the tax ID up in the national register: an unknown one is refused, and the\nregistered name and address replace what was sent (`GET /v1/console/tax-ids/:taxId` shows them).",
+        "type": "string"
+      },
+      "website": {
+        "description": "The business's website: an `https:` URL of up to 2048 characters. Required.",
+        "type": "string"
+      },
       "legalName": {
         "type": "string"
       },
@@ -4132,7 +4940,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "name",
       "organizationType",
       "slug",
-      "termsUrl"
+      "termsUrl",
+      "website"
     ]
   },
   "ConsoleOrganizationsController_apply_Response": {
@@ -4140,10 +4949,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "properties": {
       "id": {
         "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "enum": [
+          "IN_REVIEW",
+          "NOT_VERIFIED",
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
       }
     },
     "required": [
-      "id"
+      "id",
+      "organizationId",
+      "verificationStatus"
     ]
   },
   "ConsoleOrganizationsController_changeSlug_Body": {
@@ -4360,6 +5183,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "website": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "verificationStatus": {
         "enum": [
           "IN_REVIEW",
@@ -4380,6 +5215,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "address",
       "currency",
       "description",
       "id",
@@ -4396,7 +5232,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "termsUrl",
       "timeZone",
       "verificationStatus",
-      "voucherApprovalRequired"
+      "voucherApprovalRequired",
+      "website"
     ]
   },
   "ConsoleOrganizationsController_profile_Body": {
@@ -4419,6 +5256,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "description": {
         "description": "What the business does: 1 to 1000 characters. It can be changed, not removed.",
+        "type": "string"
+      },
+      "website": {
+        "description": "The business's website: an `https:` URL of up to 2048 characters. It can be changed, not removed.",
         "type": "string"
       }
     }
@@ -8574,6 +9415,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "token_type"
     ]
   },
+  "McpPersonAccess": {
+    "description": "One person's own MCP access in an organization (OCT-437), on top of the organization's settings:\nthe stricter one applies. `BLOCKED` refuses their MCP sign-in and ends their connections at once;\n`READ_ONLY` takes `mcp:write` from them. Neither touches their dashboard access.",
+    "enum": [
+      "ALLOWED",
+      "BLOCKED",
+      "READ_ONLY"
+    ],
+    "type": "string"
+  },
   "McpToolCallOutcome": {
     "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
     "enum": [
@@ -11605,6 +12455,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "string"
           ]
         },
+        "address": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "website": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
         "initialOwnerName": {
           "type": [
             "null",
@@ -11619,6 +12481,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         }
       },
       "required": [
+        "address",
         "applicantEmail",
         "createdAt",
         "description",
@@ -11637,7 +12500,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "status",
         "taxId",
         "termsUrl",
-        "verificationStatus"
+        "verificationStatus",
+        "website"
       ]
     }
   },
@@ -11688,6 +12552,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "What the business does: 1 to 1000 characters. Required.",
         "type": "string"
       },
+      "address": {
+        "description": "Household: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` and `legalName`; its legal\nrepresentative is the account holder, so `representativeName` is ignored and set to their name.\nThe website and terms pages must open with content, the terms on the website's domain. Core looks the tax ID up in the national register: an unknown one is refused, and the\nregistered name and address replace what was sent (`GET /v1/console/tax-ids/:taxId` shows them).",
+        "type": "string"
+      },
+      "website": {
+        "description": "The business's website: an `https:` URL of up to 2048 characters. Required.",
+        "type": "string"
+      },
       "legalName": {
         "type": "string"
       },
@@ -11708,7 +12580,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationType",
       "ownerUserId",
       "slug",
-      "termsUrl"
+      "termsUrl",
+      "website"
     ]
   },
   "PlatformOrganizationsController_create_Response": {
@@ -11716,10 +12589,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "properties": {
       "id": {
         "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "enum": [
+          "IN_REVIEW",
+          "NOT_VERIFIED",
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
       }
     },
     "required": [
-      "id"
+      "id",
+      "organizationId",
+      "verificationStatus"
     ]
   },
   "PlatformOrganizationsController_detail_Response": {
@@ -17227,6 +18114,121 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "signedInAt"
     ]
   },
+  "McpPerson": {
+    "description": "A team member who could use MCP (an active Owner or Business Developer), with their MCP access\nand how many connections they have open: `GET /v1/console/organizations/{organizationId}/mcp/people`,\nOwner only.",
+    "type": "object",
+    "properties": {
+      "user": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona"
+      },
+      "access": {
+        "$ref": "#/components/schemas/McpPersonAccess"
+      },
+      "connections": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "access",
+      "connections",
+      "persona",
+      "user"
+    ]
+  },
+  "McpTeamConnection": {
+    "description": "One live MCP connection in an organization, whoever signed in (OCT-437):\n`GET /v1/console/organizations/{organizationId}/mcp/connections`, Owner only.",
+    "type": "object",
+    "properties": {
+      "user": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "expiresAt": {
+        "description": "ISO 8601. The host has to sign in again after this.",
+        "type": "string"
+      },
+      "id": {
+        "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
+        "type": "string"
+      },
+      "clientName": {
+        "description": "The name the host registered with, e.g. \"Claude Code\". Chosen by the host, so shown as given.",
+        "type": "string"
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona"
+      },
+      "canMakeChanges": {
+        "description": "Whether the connection may make changes (`mcp:write`), not only read.",
+        "type": "boolean"
+      },
+      "signedInAt": {
+        "description": "ISO 8601.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "canMakeChanges",
+      "clientName",
+      "expiresAt",
+      "id",
+      "persona",
+      "signedInAt",
+      "user"
+    ]
+  },
+  "McpToolCallCounts": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "number"
+      },
+      "success": {
+        "type": "number"
+      },
+      "denied": {
+        "type": "number"
+      },
+      "error": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "denied",
+      "error",
+      "success",
+      "total"
+    ]
+  },
   "McpToolCallEntry": {
     "type": "object",
     "properties": {
@@ -17259,6 +18261,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "clientId": {
         "description": "The MCP host's OAuth client id, or `octap-dashboard-assistant` for the dashboard assistant.",
+        "type": "string"
+      },
+      "clientName": {
+        "description": "The name the host registered with, e.g. \"Claude Code\" (OCT-437); \"Dashboard assistant\" for the\nassistant, \"MCP client\" when the client id no longer verifies. Chosen by the host: show as text.",
         "type": "string"
       },
       "persona": {
@@ -17333,6 +18339,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "callId",
       "clientId",
+      "clientName",
       "durationMs",
       "httpStatus",
       "occurredAt",
@@ -18516,8 +19523,41 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "attempt": {
-        "$ref": "#/components/schemas/VerificationAttempt",
-        "description": "The attempt kept for review, with its photos while they are kept."
+        "description": "The newest eKYC attempt, with its photos while they are kept. Null for a company whose certificate\nnamed an account holder verified before: only the certificate is to review.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's certificate to confirm: that it is genuine, and says what was typed. The file is at\n`GET /v1/platform/verifications/:organizationId/certificate`.",
+        "anyOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RegistrationCertificate"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mimetype": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "mimetype"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "photos": {
         "description": "Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, …",
@@ -18549,6 +19589,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "applicantName",
       "attempt",
       "attempts",
+      "certificate",
       "legalName",
       "nationalIdLast4",
       "organizationId",
@@ -18561,6 +19602,49 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "representativeName",
       "taxId",
       "verificationStatus"
+    ]
+  },
+  "RegistrationCertificate": {
+    "description": "A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as typed from\nit: `PENDING` until a System Admin decides.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "enum": [
+          "ACCEPTED",
+          "PENDING",
+          "REJECTED"
+        ],
+        "type": "string"
+      },
+      "taxId": {
+        "type": "string"
+      },
+      "representativeName": {
+        "description": "The legal representative, as the certificate names them.",
+        "type": "string"
+      },
+      "nationalIdLast4": {
+        "description": "The last 4 digits of the legal representative's CCCD.",
+        "type": "string"
+      },
+      "uploadedAt": {
+        "type": "string"
+      },
+      "reason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "nationalIdLast4",
+      "reason",
+      "representativeName",
+      "status",
+      "taxId",
+      "uploadedAt"
     ]
   },
   "VerificationAttempt": {

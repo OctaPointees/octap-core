@@ -17,6 +17,7 @@ import { EVENT_STREAM_KEY, type EventStreamOptions } from '#api/rest/event-strea
 import {
   CSV_FILE_KEY,
   FILE_REDIRECT_KEY,
+  DOCUMENT_FILE_KEY,
   IMAGE_FILE_KEY,
   MULTIPART_KEY,
   type MultipartField,
@@ -178,6 +179,8 @@ function annotateOperations(document: OpenAPIObject, controllers: Map<string, Ty
       if (redirect) applyFileRedirect(operation, redirect);
       const image = Reflect.getMetadata(IMAGE_FILE_KEY, handler) as string | undefined;
       if (image) applyImageFile(operation, image);
+      const documentFile = Reflect.getMetadata(DOCUMENT_FILE_KEY, handler) as string | undefined;
+      if (documentFile) applyImageFile(operation, documentFile, ['application/pdf']);
       const multipart = Reflect.getMetadata(MULTIPART_KEY, handler) as MultipartField[] | undefined;
       if (multipart) applyMultipart(operation, multipart);
       for (const response of Object.values(operation.responses)) {
@@ -254,12 +257,12 @@ function applyCsvFile(operation: OperationObject, description: string): void {
   operation.responses[success] = { description, content: { 'text/csv': { schema: { type: 'string' } } } };
 }
 
-function applyImageFile(operation: OperationObject, description: string): void {
+function applyImageFile(operation: OperationObject, description: string, others: string[] = []): void {
   const success = Object.keys(operation.responses).find((status) => /^2\d\d$/.test(status)) ?? '200';
   const binary = { schema: { type: 'string', format: 'binary' } };
   operation.responses[success] = {
     description,
-    content: { 'image/jpeg': binary, 'image/png': binary, 'image/webp': binary },
+    content: Object.fromEntries([...others, 'image/jpeg', 'image/png', 'image/webp'].map((type) => [type, binary])),
   };
 }
 

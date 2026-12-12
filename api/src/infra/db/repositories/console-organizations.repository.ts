@@ -43,7 +43,12 @@ import {
 import { grantTrialLicense } from './licenses.repository.js';
 import { requireLicenseCapacity, requireLicenseFeature } from './license-enforcement.js';
 import { pendingPointValueText } from './program-rule-changes.js';
-import { requireApplicantAllowed } from './onboarding-rules.js';
+import {
+  organizationsOfAccount,
+  requireApplicantAllowed,
+  requireNationalIdFree,
+  requireTaxIdFree,
+} from './onboarding-rules.js';
 import { SYSTEM_ACTOR } from '#observability/request-context.js';
 import { organizationVerificationEvidence } from '../schema/organizations.schema.js';
 export {
@@ -95,6 +100,8 @@ const applicationFields = {
   verificationStatus: organizations.verificationStatus,
   termsUrl: organizations.termsUrl,
   description: organizations.description,
+  address: organizations.address,
+  website: organizations.website,
 };
 
 /** An organization's MCP settings (OCT-437). */
@@ -139,7 +146,9 @@ export async function settleApplication(
     .update(organizations)
     .set({
       status: approve ? 'ACTIVE' : 'ARCHIVED',
+      // A rejected application's eKYC review is decided with it: it leaves the review queue.
       ...(!approve ? { slug: `rejected-${randomUUID()}` } : {}),
+      ...(!approve && org.verificationStatus === 'IN_REVIEW' ? { verificationStatus: 'REJECTED' as const } : {}),
       updatedAt: new Date(),
     })
     .where(eq(organizations.id, org.id));
@@ -221,6 +230,27 @@ export class ConsoleOrganizationsRepository {
     if (org?.type !== 'COMPANY' || org.verification !== 'VERIFIED')
       throw new ConsoleConflictError('The Enterprise plan is for verified companies: verify the organization first');
   }
+  /**
+   * The application form's early check: a tax ID or CCCD no other account has, and a household CCCD
+   * that is the person's own once their identity is verified. Applying checks the same again.
+   */
+  async requireIdentifiersFree(userId: string, input: { taxId?: string; nationalId?: string }): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const own = await organizationsOfAccount(tx, userId);
+      if (input.taxId) await requireTaxIdFree(tx, own, input.taxId);
+      if (!input.nationalId) return;
+      const [person] = await tx
+        .select({ encrypted: systemUsers.identityNationalIdEncrypted })
+        .from(systemUsers)
+        .where(eq(systemUsers.id, userId));
+      if (person?.encrypted && this.identityCipher.decrypt(person.encrypted, userId) !== input.nationalId)
+        throw new ConsoleConflictError(
+          'A household business is verified by its owner: use your own CCCD, the one your identity was verified with',
+        );
+      await requireNationalIdFree(tx, own, [userId], this.identityCipher.lookup(input.nationalId));
+    });
+  }
+
   async apply(userId: string, input: OrganizationApplicationInput, adminActorId?: string) {
     return this.db.transaction(async (tx) => {
       // A slug still redirecting for a renamed organization is taken too (OCT-367); the unique slug
@@ -232,7 +262,36 @@ export class ConsoleOrganizationsRepository {
         const owner = await tx.query.systemUsers.findFirst({ where: eq(systemUsers.id, userId) });
         if (!owner?.googleSubject) throw new ConsoleValidationError('Initial Owner must first sign in with Google');
       }
-      const { nationalId, ...publicDetails } = input;
+      const { nationalId: typedNationalId, ...publicDetails } = input;
+      // The account holder is who eKYC checks: a household's owner, a company's legal representative.
+      // Once eKYC proved who they are, their identity verifies this organization too.
+      const [person] = await tx
+        .select({
+          fullName: systemUsers.fullName,
+          identityVerifiedAt: systemUsers.identityVerifiedAt,
+          identityFullName: systemUsers.identityFullName,
+          identityNationalIdEncrypted: systemUsers.identityNationalIdEncrypted,
+        })
+        .from(systemUsers)
+        .where(eq(systemUsers.id, userId));
+      const ownNationalId =
+        person?.identityVerifiedAt && person.identityNationalIdEncrypted
+          ? this.identityCipher.decrypt(person.identityNationalIdEncrypted, userId)
+          : null;
+      const household = input.organizationType === 'INDIVIDUAL_HOUSEHOLD';
+      let nationalId = typedNationalId;
+      if (household && ownNationalId) {
+        if (nationalId && nationalId !== ownNationalId)
+          throw new ConsoleConflictError(
+            'A household business is verified by its owner: use your own CCCD, the one your identity was verified with',
+          );
+        nationalId = ownNationalId;
+      }
+      if (household && !nationalId) throw new ConsoleValidationError('The owner’s CCCD is required: 12 digits');
+      // A company's representative is who its certificate names, on file once checked; until then the
+      // verified name of the account holder, never their Google name.
+      const representativeName =
+        (ownNationalId ? person?.identityFullName : null) ?? (household ? publicDetails.representativeName : null);
       // A System Admin applying for someone skips the phone: it is the person's own step.
       await requireApplicantAllowed(
         tx,
@@ -242,11 +301,13 @@ export class ConsoleOrganizationsRepository {
       );
       const [org] = await tx
         .insert(organizations)
-        .values({ ...publicDetails, status: 'PENDING_APPROVAL' })
+        .values({ ...publicDetails, representativeName, status: 'PENDING_APPROVAL' })
         .onConflictDoNothing()
         .returning();
       if (!org) throw new ConsoleConflictError('That organization slug is already reserved');
-      if (nationalId) await this.saveNationalId(tx, org.id, nationalId);
+      // A household's CCCD is its owner's; a company keeps its representative's, once proven.
+      // A company's legal representative goes on file from its certificate, once a System Admin accepts it.
+      if (household && nationalId) await this.saveNationalId(tx, org.id, nationalId);
       const [request] = await tx
         .insert(organizationChangeRequests)
         .values({
@@ -263,7 +324,30 @@ export class ConsoleOrganizationsRepository {
         outcome: 'proposed',
         reason: null,
       });
-      return request.id;
+      // A verified owner's household is verified at once; a company waits for its certificate.
+      if (!ownNationalId || !household)
+        return { id: request.id, organizationId: org.id, verificationStatus: org.verificationStatus };
+      const now = new Date();
+      await tx
+        .update(organizations)
+        .set({ verificationStatus: 'VERIFIED', verifiedAt: now, updatedAt: now })
+        .where(eq(organizations.id, org.id));
+      await recordAudit(tx, {
+        organizationId: org.id,
+        action: 'organization.verified_by_owner_identity',
+        targetType: 'organization',
+        targetId: org.id,
+        changes: { verificationStatus: 'VERIFIED' },
+      });
+      await settleApplication(
+        tx,
+        request,
+        { ...org, verificationStatus: 'VERIFIED' },
+        true,
+        null,
+        'Approved: the owner’s identity was verified by eKYC',
+      );
+      return { id: request.id, organizationId: org.id, verificationStatus: 'VERIFIED' as const };
     });
   }
   /**
@@ -412,6 +496,8 @@ export class ConsoleOrganizationsRepository {
         logoUrl: org.logoUrl,
         termsUrl: org.termsUrl,
         description: org.description,
+        address: org.address,
+        website: org.website,
         verificationStatus: org.verificationStatus,
         voucherApprovalRequired: org.voucherApprovalRequired,
         timeZone: org.timeZone,
@@ -464,7 +550,7 @@ export class ConsoleOrganizationsRepository {
         throw new ConsoleValidationError(
           `Legal details change through a change request: POST /v1/console/organizations/${organizationId}/change-requests with requestType UPDATE_IDENTITY`,
         );
-      const fields = (['name', 'logoUrl', 'termsUrl', 'description'] as const).filter(
+      const fields = (['name', 'logoUrl', 'termsUrl', 'description', 'website'] as const).filter(
         (key) => display[key] !== undefined,
       );
       if (fields.length === 0) return;

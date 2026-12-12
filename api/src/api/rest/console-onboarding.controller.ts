@@ -3,10 +3,12 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Ip,
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Req,
   Res,
   UploadedFiles,
@@ -17,24 +19,33 @@ import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import type {
   ConsoleOnboarding,
   ConsolePhone,
+  ConsoleProfile,
   OrganizationVerification,
   PlatformVerification,
+  RegisteredBusiness,
+  ApplicationCheck,
   SentPhoneCode,
   VerificationChallenge,
 } from '@octap/contracts';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsolePhoneService } from '#domain/identity/console-phone.service.js';
+import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import {
+  MAX_CERTIFICATE_BYTES,
   MAX_FRAMES,
   MAX_PHOTO_BYTES,
   OrganizationVerificationService,
+  type CertificateFile,
   type VerificationUploads,
 } from '#domain/identity/organization-verification.service.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
-import { ImageFile, Multipart } from './csv-file.decorator.js';
+import { DocumentFile, ImageFile, Multipart } from './csv-file.decorator.js';
 import type {
   ConsolePhoneCodeBodyDto,
   ConsolePhoneVerifyBodyDto,
+  ConsoleProfileBodyDto,
+  VerificationCertificateBodyDto,
+  ApplicationCheckBodyDto,
   VerificationReviewBodyDto,
   VerificationSubmitBodyDto,
 } from '../dto/onboarding.dto.js';
@@ -55,7 +66,36 @@ export class ConsoleOnboardingController {
   constructor(
     private readonly phone: ConsolePhoneService,
     private readonly verification: OrganizationVerificationService,
+    private readonly organizations: ConsoleOrganizationsService,
   ) {}
+
+  /** The person's own first and last name: applying needs them. */
+  @Put('me/profile')
+  @Header('Cache-Control', 'no-store')
+  setProfile(@Req() request: ConsoleRequest, @Body() body: ConsoleProfileBodyDto): Promise<ConsoleProfile> {
+    return this.phone.profile(request.consoleIdentity.user.id, body ?? {});
+  }
+
+  /**
+   * The application form's details step, checked before the person goes on: the website and terms
+   * pages (public, with content, one domain), and a tax ID or CCCD no other account has.
+   */
+  @Post('organization-requests/check')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  applicationCheck(@Req() request: ConsoleRequest, @Body() body: ApplicationCheckBodyDto): Promise<ApplicationCheck> {
+    return this.organizations.applicationCheck(
+      request.consoleIdentity.user.id,
+      (body ?? {}) as Record<string, unknown>,
+    );
+  }
+
+  /** A company as the national tax register lists it, to fill in its name and address. */
+  @Get('tax-ids/:taxId')
+  @Header('Cache-Control', 'no-store')
+  registeredBusiness(@Param('taxId') taxId: string): Promise<RegisteredBusiness> {
+    return this.organizations.registeredBusiness(taxId);
+  }
 
   /** What the user still has to do before applying: a verified phone, room under the organization limit. */
   @Get('me/onboarding')
@@ -90,6 +130,60 @@ export class ConsoleOnboardingController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
   ): Promise<OrganizationVerification> {
     return this.verification.state(request.consoleIdentity.user.id, orgId);
+  }
+
+  /** Verifies the organization with the person's identity, already proven by eKYC: no new check. */
+  @Post('organizations/:organizationId/verification/identity')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  verifyWithIdentity(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganizationVerification> {
+    return this.verification.verifyWithIdentity(request.consoleIdentity.user.id, orgId);
+  }
+
+  /**
+   * A company's business registration certificate (PDF or a photo, up to 10 MB) and what it says. Its
+   * tax ID must be the company's. eKYC then checks the card against its legal representative, or,
+   * when the person's identity is verified already and the certificate names them, it goes straight
+   * to a System Admin.
+   */
+  @Post('organizations/:organizationId/verification/certificate')
+  @Header('Cache-Control', 'no-store')
+  @UseInterceptors(
+    FileFieldsInterceptor([{ name: 'file', maxCount: 1 }], {
+      limits: { fileSize: MAX_CERTIFICATE_BYTES, files: 1, fields: 5 },
+    }),
+  )
+  @Multipart([
+    { name: 'file', kind: 'file', required: true, description: 'The certificate: PDF, JPEG, PNG or WebP' },
+    { name: 'taxId', kind: 'text', required: true, description: 'The tax ID, as on the certificate' },
+    {
+      name: 'representativeName',
+      kind: 'text',
+      required: true,
+      description: 'The legal representative’s full name, as on the certificate',
+    },
+    {
+      name: 'nationalId',
+      kind: 'text',
+      required: true,
+      description: 'The legal representative’s CCCD, 12 digits, as on the certificate',
+    },
+  ])
+  uploadCertificate(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @UploadedFiles() files: { file?: CertificateFile[] } | undefined,
+    @Body() body: VerificationCertificateBodyDto,
+  ): Promise<OrganizationVerification> {
+    return this.verification.uploadCertificate(
+      request.consoleIdentity.user.id,
+      orgId,
+      files,
+      (body ?? {}) as unknown as Record<string, unknown>,
+    );
   }
 
   /** A liveness challenge: the actions to photograph, in order, valid 5 minutes, once. */
@@ -169,6 +263,22 @@ export class PlatformVerificationsController {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(photo.data);
+  }
+
+  /** A company's business registration certificate, as uploaded. Each look is in the organization's audit log. */
+  @Get(':organizationId/certificate')
+  @DocumentFile('The certificate, as it was uploaded: PDF or a photo.')
+  async certificate(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Res() res: ImageResponse,
+  ): Promise<void> {
+    const file = await this.verification.certificateFile(request.consoleIdentity.user.id, orgId);
+    res.setHeader('Content-Type', file.mimetype);
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(file.data);
   }
 
   @Post(':organizationId/approve')

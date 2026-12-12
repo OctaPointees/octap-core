@@ -24,6 +24,14 @@ export const IMAGE_FILE_KEY = 'octap:image-file';
  */
 export const ImageFile = (description: string) => SetMetadata(IMAGE_FILE_KEY, description);
 
+export const DOCUMENT_FILE_KEY = 'octap:document-file';
+
+/**
+ * Marks a handler that answers with a document it writes itself (`@Res()`): a PDF or a photo, so the
+ * OpenAPI document describes that download instead of a JSON body.
+ */
+export const DocumentFile = (description: string) => SetMetadata(DOCUMENT_FILE_KEY, description);
+
 export const MULTIPART_KEY = 'octap:multipart';
 
 /** One field of a `multipart/form-data` body: a file (`binary`), several, or text. */
