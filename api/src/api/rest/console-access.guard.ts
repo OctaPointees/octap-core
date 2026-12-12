@@ -24,9 +24,12 @@ import {
 } from '#domain/mcp-auth/mcp-confirmation.service.js';
 import {
   ASSISTANT_CLIENT_ID,
+  MCP_READ_ONLY_ORGANIZATION_MESSAGE,
+  MCP_READ_ONLY_PERSON_MESSAGE,
   MCP_TOKEN_PREFIX,
   MCP_WRITE_SCOPE,
   McpOAuthService,
+  type McpReadOnlyReason,
 } from '#domain/mcp-auth/mcp-oauth.service.js';
 import { McpToolCallsService, type McpToolCallRef } from '#domain/mcp-auth/mcp-tool-calls.service.js';
 import { McpConfirmationInterceptor } from './mcp-confirmation.interceptor.js';
@@ -143,13 +146,13 @@ export class ConsoleAccessGuard implements CanActivate {
     }
     if (credential.startsWith(MCP_TOKEN_PREFIX)) {
       request.mcpStartedAt = Date.now();
-      const { identity, token } = await this.mcp.authenticate(credential);
+      const { identity, token, readOnlyBecause } = await this.mcp.authenticate(credential);
       // Every request a tool makes names its call, so each call leaves one record (OCT-296). A
       // refusal is recorded when the request names its call; one that names none is refused anyway.
       const outsideToolCall = flag(MCP_OUTSIDE_TOOL_CALL_KEY);
       let writable: boolean;
       try {
-        writable = this.checkMcpReach(request, token, platformAdminOnly, flag);
+        writable = this.checkMcpReach(request, token, readOnlyBecause, platformAdminOnly, flag);
       } catch (error) {
         const named = outsideToolCall ? undefined : this.toolCalls.namedCallOf(request.headers);
         if (named && error instanceof HttpException)
@@ -229,11 +232,13 @@ export class ConsoleAccessGuard implements CanActivate {
    * An MCP token reaches one organization as one persona, and writes only where a route opts in,
    * with `mcp:write` and the user's confirmation (OCT-314). The membership and persona checks
    * behind each route still run; this only narrows what the token can reach. Returns whether the
-   * request is a write that needs a confirmation.
+   * request is a write that needs a confirmation. A write without `mcp:write` says why: an Owner made
+   * MCP read-only (signing in again won't help), or the host never asked to make changes.
    */
   private checkMcpReach(
     request: ConsoleRequest,
     token: McpTokenIntrospection,
+    readOnlyBecause: McpReadOnlyReason | null,
     platformAdminOnly: boolean,
     flag: (key: string) => boolean,
   ): boolean {
@@ -241,10 +246,13 @@ export class ConsoleAccessGuard implements CanActivate {
     const writable = writing && flag(MCP_WRITABLE_KEY);
     if (writing) {
       if (!writable && !flag(MCP_PREPARE_KEY)) throw new ForbiddenException('MCP access cannot make this change');
-      if (!token.scopes.includes(MCP_WRITE_SCOPE))
+      if (!token.scopes.includes(MCP_WRITE_SCOPE)) {
+        if (readOnlyBecause === 'ORGANIZATION') throw new ForbiddenException(MCP_READ_ONLY_ORGANIZATION_MESSAGE);
+        if (readOnlyBecause === 'PERSON') throw new ForbiddenException(MCP_READ_ONLY_PERSON_MESSAGE);
         throw new ForbiddenException(
           'This MCP connection is read-only. Sign in again from your MCP client and allow it to make changes.',
         );
+      }
     }
     if (platformAdminOnly) throw new ForbiddenException('MCP access cannot reach platform administration');
     // Deny by default: a route without `:organizationId` can answer across all the user's

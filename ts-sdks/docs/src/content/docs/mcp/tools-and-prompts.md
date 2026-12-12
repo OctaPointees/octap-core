@@ -109,7 +109,7 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 | `get_audit_log` | Developer, Owner | Who did what, newest first. The Owner reads every entry; a Business Developer only API key, webhook endpoint, delivery and sandbox reset entries (Core filters them) |
 | `trace_key` | Developer, Owner | Follows one fact from a single key (request id, transaction id, voucher copy id, serial, Sui digest or order reference): the API call and key behind each chain write, its chain status, the sealed day it is in, and every webhook delivery. Several matches come back as choices |
 | `list_sealed_records` | Owner | Owner only: the days OctaP sealed on Sui, with how many transactions, audit entries and voucher writes each holds, and whether it is archived on Walrus |
-| `verify_sealed_record` | Owner | Owner only: Core recomputes one sealed day from today's records and says whether it still matches what was sealed on Sui, and which sections differ if not |
+| `verify_sealed_record` | Owner | Owner only: Core recomputes one sealed day from today's records and says whether it still matches OctaP's stored copy of the seal (nothing is read from Sui; `@octap/verify` checks the chain), and which sections differ if not |
 
 ### Developer docs
 

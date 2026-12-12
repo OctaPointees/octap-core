@@ -53,6 +53,12 @@ export const MCP_DISABLED_MESSAGE =
 /** What an Owner blocking one person from MCP answers that person (OCT-437). */
 export const MCP_BLOCKED_MESSAGE =
   'An Owner blocked you from using MCP in this organization. You can still use the OctaP dashboard.';
+/** What a write answers when an Owner made MCP read-only for the whole organization (OCT-437). */
+export const MCP_READ_ONLY_ORGANIZATION_MESSAGE =
+  'An Owner made MCP read-only for this organization: AI apps can read but not make changes. Make the change in the OctaP dashboard, or ask an Owner to allow changes.';
+/** What a write answers when an Owner made MCP read-only for this person only (OCT-437). */
+export const MCP_READ_ONLY_PERSON_MESSAGE =
+  'An Owner made MCP read-only for you in this organization: your AI apps can read but not make changes. Make the change in the OctaP dashboard, or ask an Owner.';
 /** Long enough for one assistant turn; revoked as soon as the turn ends. */
 export const ASSISTANT_TOKEN_TTL_SECONDS = 600;
 /** The client id on assistant tokens, so they can be told apart from an MCP host's. */
@@ -143,9 +149,18 @@ interface AccessTokenRecord extends Grant {
   issuedAtMs?: number;
 }
 
+/**
+ * Why the settings keep `mcp:write` from a token (OCT-437): an Owner made MCP read-only for the
+ * organization, or for this person. Signing in again would not change it, whether the host asked
+ * for `mcp:write` before or after the Owner's change.
+ */
+export type McpReadOnlyReason = 'ORGANIZATION' | 'PERSON';
+
 export interface McpAuthenticatedIdentity {
   identity: ConsoleIdentity;
   token: McpTokenIntrospection;
+  /** Set when the settings allow no writes for this token; `null` when only the host's sign-in decides. */
+  readOnlyBecause: McpReadOnlyReason | null;
 }
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -760,6 +775,7 @@ export class McpOAuthService {
         resource: record.resource,
         expiresAt: record.expiresAt,
       },
+      readOnlyBecause: readOnlyReason(settings),
     };
   }
 
@@ -871,6 +887,12 @@ function usable(settings: McpAccessRow | null | undefined): settings is McpAcces
 function writable(settings: McpAccessRow | null | undefined, fallback = false): boolean {
   if (!settings) return fallback;
   return settings.writesEnabled && settings.person === 'ALLOWED';
+}
+
+/** Why the settings take `mcp:write` away: the organization's read only first, then the person's. */
+function readOnlyReason(settings: McpAccessRow | null | undefined): McpReadOnlyReason | null {
+  if (!settings || writable(settings)) return null;
+  return settings.writesEnabled ? 'PERSON' : 'ORGANIZATION';
 }
 
 /** Why `usable` said no: MCP off for everyone, or this person blocked. */

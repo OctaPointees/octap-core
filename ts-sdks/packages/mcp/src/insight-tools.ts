@@ -1640,11 +1640,13 @@ export function registerInsightTools<Name extends string>(
       'verify_sealed_record',
       {
         description:
-          'Check one sealed day: Core recomputes it from the records it holds today and compares it with what was ' +
-          'sealed on the Sui chain. matches is true when every section hash is the same, so nothing in that day ' +
-          'changed since; false names which sections differ. Also gives the seal transaction on Sui, which anyone ' +
-          'can look up, and @octap/verify checks the same without trusting OctaP. Owner only. Take periodId from ' +
-          'list_sealed_records, or from a trace_key write.',
+          "Check one sealed day against OctaP's record of its seal: Core recomputes the day from the records it " +
+          'holds today and compares it with the copy of the sealed manifest Core stored when it sealed the day. ' +
+          "Nothing is read from the Sui chain here, so the answer rests on OctaP's word. matches is true when " +
+          'every section hash is the same, so nothing in that day changed since; false names which sections ' +
+          'differ. Also gives the seal transaction on Sui: anyone can look it up, or run @octap/verify (the ' +
+          "console's Verify button), to check the day against the chain without trusting OctaP. Say so when " +
+          'the user needs proof. Owner only. Take periodId from list_sealed_records, or from a trace_key write.',
         input: z.object({ periodId: z.string().uuid() }).strict(),
         output: z.object({
           periodId: z.string(),

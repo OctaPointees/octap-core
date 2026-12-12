@@ -109,7 +109,7 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 | `get_audit_log` | Developer, Owner | Ai đã làm gì, mới nhất trước. Owner đọc toàn bộ; Business Developer chỉ thấy mục về API key, webhook endpoint, delivery và lần reset sandbox (Core lọc) |
 | `trace_key` | Developer, Owner | Lần một sự việc từ một khoá duy nhất (request id, transaction id, id bản voucher, serial, Sui digest hoặc mã đơn): lời gọi API và key đứng sau mỗi lần ghi lên chain, trạng thái trên chain, ngày niêm phong chứa nó, và mọi lần gửi webhook. Nếu khớp nhiều kết quả, tool trả về danh sách để chọn |
 | `list_sealed_records` | Owner | Chỉ Owner: các ngày OctaP đã niêm phong trên Sui, mỗi ngày có bao nhiêu giao dịch, mục audit và lần ghi voucher, và đã lưu trữ trên Walrus chưa |
-| `verify_sealed_record` | Owner | Chỉ Owner: Core tính lại một ngày đã niêm phong từ dữ liệu hiện có và cho biết còn khớp với bản niêm phong trên Sui không; nếu không, phần nào khác |
+| `verify_sealed_record` | Owner | Chỉ Owner: Core tính lại một ngày đã niêm phong từ dữ liệu hiện có và so với bản niêm phong OctaP lưu (không đọc từ Sui), cho biết còn khớp không và phần nào khác; muốn kiểm tra trên chain thì dùng `@octap/verify` |
 
 ### Tài liệu cho developer
 

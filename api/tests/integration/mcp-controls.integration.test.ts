@@ -131,6 +131,14 @@ describe('MCP controls for Owners (OCT-437)', () => {
         .set('Authorization', `Bearer ${bearer}`),
   });
   const check = (token: string) => ctx.http().get('/v1/console/mcp/token').set('Authorization', `Bearer ${token}`);
+  // A write MCP may make (with mcp:write and a confirmation): refused before either is looked at.
+  const mcpWrite = (token: string) =>
+    ctx
+      .http()
+      .delete(`/v1/console/organizations/${orgA}/api-credentials/${randomUUID()}`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('X-OctaP-MCP-Tool', 'revoke_api_key')
+      .set('X-OctaP-MCP-Call', randomUUID());
 
   it('starts with MCP on and writes allowed; a Developer reads, only the Owner changes', async () => {
     expect((await as('dev').settings().expect(200)).body).toEqual({
@@ -171,6 +179,9 @@ describe('MCP controls for Owners (OCT-437)', () => {
     await as('owner').update({ writesEnabled: false }).expect(200);
     expect((await check(token).expect(200)).body.scopes).toEqual(['mcp']);
     expect((await as('owner').team().expect(200)).body.items[0].canMakeChanges).toBe(false);
+    expect((await mcpWrite(token).expect(403)).body.message).toContain(
+      'An Owner made MCP read-only for this organization',
+    );
     // A sign-in while writes are off stays read-only.
     const later = await connect('owner', 'Cursor', { write: true });
     await as('owner').update({ writesEnabled: true }).expect(200);
@@ -250,6 +261,9 @@ describe('MCP controls for Owners (OCT-437)', () => {
     await as('owner').setPerson(developer, { access: 'READ_ONLY' }).expect(200, { access: 'READ_ONLY', signedOut: 0 });
     const readOnly = await connect('dev', 'Cursor', { write: true });
     expect((await check(readOnly).expect(200)).body.scopes).toEqual(['mcp']);
+    expect((await mcpWrite(readOnly).expect(403)).body.message).toContain('An Owner made MCP read-only for you');
+    // A host that never asked to make changes is told to sign in again and allow them.
+    expect((await mcpWrite(await connect('owner', 'Cursor')).expect(403)).body.message).toContain('Sign in again');
     await as('owner').setPerson(developer, { access: 'ALLOWED' }).expect(200);
     expect((await check(readOnly).expect(200)).body.scopes).toEqual(['mcp']);
     expect((await check(await connect('dev', 'Cursor', { write: true })).expect(200)).body.scopes).toEqual([

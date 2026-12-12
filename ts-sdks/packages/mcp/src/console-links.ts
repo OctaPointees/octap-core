@@ -38,8 +38,17 @@ export const CONSOLE_LINKS_SCHEMA = z
   .optional()
   .describe('Pages of the OctaP console that show the records this answer names');
 
-/** The console page each read comes from. Tools that are not listed get record links only. */
-const PAGE_OF: Readonly<Record<string, { path: string; label: string }>> = {
+/** A field of the answer, as text, or undefined. */
+const textOf = (value: unknown, field: string): string | undefined => {
+  const found = value && typeof value === 'object' ? (value as Record<string, unknown>)[field] : undefined;
+  return typeof found === 'string' && found ? found : undefined;
+};
+
+/**
+ * The console page each read comes from. Tools that are not listed get record links only. A path may
+ * depend on the answer, to open the very thing it is about.
+ */
+const PAGE_OF: Readonly<Record<string, { path: string | ((value: unknown) => string); label: string }>> = {
   find_member: { path: 'members', label: 'Members' },
   get_member: { path: 'members', label: 'Members' },
   get_members: { path: 'members', label: 'Members' },
@@ -73,8 +82,22 @@ const PAGE_OF: Readonly<Record<string, { path: string; label: string }>> = {
   list_webhook_deliveries: { path: 'webhooks', label: 'Webhooks' },
   get_audit_log: { path: 'audit', label: 'Audit log' },
   list_sealed_records: { path: 'audit?tab=sealed', label: 'Sealed records' },
-  verify_sealed_record: { path: 'audit?tab=sealed', label: 'Sealed records' },
-  trace_key: { path: 'request-log', label: 'Request log' },
+  // The day itself (`SEALED_DAY_PARAM` of the console's Audit page).
+  verify_sealed_record: {
+    path: (value) => {
+      const day = textOf(value, 'periodId');
+      return day && SAFE_ID.test(day) ? `audit?tab=sealed&day=${day}` : 'audit?tab=sealed';
+    },
+    label: 'Sealed record',
+  },
+  // The trace itself (`TRACE_PARAM` of the console's Request log), so the user needn't search again.
+  trace_key: {
+    path: (value) => {
+      const key = textOf(value, 'key');
+      return key ? `request-log?trace=${encodeURIComponent(key)}` : 'request-log';
+    },
+    label: 'Trace',
+  },
   list_mcp_tool_calls: { path: 'mcp-apps', label: 'Connected MCP apps' },
   get_connection: { path: 'mcp-apps', label: 'Connected MCP apps' },
   list_staff: { path: 'team', label: 'Team' },
@@ -141,7 +164,10 @@ export function consoleLinksFor(tool: string, value: unknown, options: ConsoleLi
   };
   visit(value, 0);
   const page = PAGE_OF[tool];
-  if (page) links.push({ label: `${page.label} page`, url: pageUrl(options, page.path) });
+  if (page) {
+    const path = typeof page.path === 'function' ? page.path(value) : page.path;
+    links.push({ label: `${page.label} page`, url: pageUrl(options, path) });
+  }
   return links;
 }
 

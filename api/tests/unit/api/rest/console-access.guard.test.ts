@@ -31,6 +31,7 @@ interface Options {
   readAction?: boolean;
   mcpOutsideToolCall?: boolean;
   token?: typeof mcpToken;
+  readOnlyBecause?: 'ORGANIZATION' | 'PERSON' | null;
 }
 
 function setup(platformAdminOnly = false, mcpWithoutOrganization = false, options: Options = {}) {
@@ -38,7 +39,11 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
   const sessions = { authenticate: vi.fn(async () => googleIdentity) };
   const token = options.token ?? mcpToken;
   const mcp = {
-    authenticate: vi.fn(async () => ({ identity: mcpIdentity, token })),
+    authenticate: vi.fn(async () => ({
+      identity: mcpIdentity,
+      token,
+      readOnlyBecause: options.readOnlyBecause ?? null,
+    })),
     clientNameOf: vi.fn(() => 'Claude'),
   };
   const confirmations = { consume: vi.fn(async () => ({ kind: 'apply', id: 'confirmation' })) };
@@ -129,6 +134,18 @@ describe('ConsoleAccessGuard', () => {
     expect(identity.authenticate).not.toHaveBeenCalled();
     expect(request.consoleIdentity).toBe(mcpIdentity);
     expect(request.mcpToken).toBe(mcpToken);
+  });
+
+  it('says why a write is read-only: the organization, the person, or a host that never asked', async () => {
+    const write = (readOnlyBecause: Options['readOnlyBecause']) =>
+      setup(false, false, { writable: true, readOnlyBecause }).run({
+        method: 'PATCH',
+        params: { organizationId: 'org-a' },
+        headers: mcpHeaders(),
+      }).result;
+    await expect(write('ORGANIZATION')).rejects.toThrow('An Owner made MCP read-only for this organization');
+    await expect(write('PERSON')).rejects.toThrow('An Owner made MCP read-only for you');
+    await expect(write(null)).rejects.toThrow('Sign in again from your MCP client and allow it to make changes');
   });
 
   it('keeps an MCP token off writes, inside its organization and out of platform routes', async () => {
