@@ -15,7 +15,17 @@ function pagedRepository() {
     transactionsPage: pages((i) => ({ cursorAt: `t${i}`, id: `tx-${i}`, createdAt: at })),
     membersPage: pages((i) => ({ id: `m-${i}`, joinedAt: at, lastActivityAt: null })),
     vouchersPage: pages((i) => ({ cursorAt: `v${i}`, id: `own-${i}`, claimedAt: at })),
-    auditPage: pages((i) => ({ sequence: i + 1, occurredAt: at, changes: i % 2 ? null : { a: 1 } })),
+    // Like the real query, never more than the `limit` it was asked for.
+    auditPage: (() => {
+      let call = 0;
+      return vi.fn(async (_org: string, _range: unknown, limit: number) =>
+        Array.from({ length: Math.min(limit, call++ === 0 ? PAGE : 2) }, (_, i) => ({
+          sequence: i + 1,
+          occurredAt: at,
+          changes: i % 2 ? null : { a: 1 },
+        })),
+      );
+    })(),
     countTransactions: vi.fn(async () => 1),
     countMembers: vi.fn(async () => 1),
     countVouchers: vi.fn(async () => 1),
@@ -60,7 +70,13 @@ describe('ExportsService.lines', () => {
     'pages %s through to the end, from the last row of each page',
     async (dataset) => {
       const { service, exports } = setup();
-      const lines = await collect(service.lines(plan(dataset, dataset === 'audit-log' ? { action: 'export.' } : {})));
+      const lines = await collect(
+        service.lines({
+          ...plan(dataset, dataset === 'audit-log' ? { action: 'export.' } : {}),
+          // As counted when the export was planned.
+          rows: PAGE + 2,
+        }),
+      );
       expect(lines).toHaveLength(1 + PAGE + 2);
       const read = {
         transactions: exports.transactionsPage,
@@ -71,6 +87,15 @@ describe('ExportsService.lines', () => {
       expect(read).toHaveBeenCalledTimes(2);
     },
   );
+
+  it('writes the audit log as it was counted, not the entries added since (such as this export)', async () => {
+    const { service, exports } = setup();
+    // PAGE + 2 entries are there now; PAGE + 1 were counted, before this export recorded itself.
+    const lines = await collect(service.lines({ ...plan('audit-log', { action: 'export.' }), rows: PAGE + 1 }));
+    expect(lines).toHaveLength(1 + PAGE + 1);
+    expect(exports.auditPage).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(exports.auditPage).mock.calls[1][2]).toBe(1);
+  });
 
   it('writes the program report one line per day', async () => {
     const { service } = setup();
