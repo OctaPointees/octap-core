@@ -575,6 +575,27 @@
       "when": 1797078833315,
       "tag": "0081_ekyc_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797079004439,
+      "tag": "0082_onboarding_profile_company_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1797086262565,
+      "tag": "0083_verified_person_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797102226927,
+      "tag": "0084_company_registration_certificate",
+      "breakpoints": true
     }
   ]
 }

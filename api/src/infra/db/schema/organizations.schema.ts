@@ -34,6 +34,12 @@ export const organizationVerificationStatusEnum = pgEnum('organization_verificat
   'REJECTED',
 ]);
 export const verificationOutcomeEnum = pgEnum('verification_outcome', ['PASSED', 'REVIEW', 'FAILED']);
+export const registrationCertificateStatusEnum = pgEnum('registration_certificate_status', [
+  'PENDING',
+  'ACCEPTED',
+  'REJECTED',
+  'REPLACED',
+]);
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
@@ -50,6 +56,10 @@ export const organizations = pgTable(
     representativeName: text('representative_name'),
     legalName: text('legal_name'),
     taxId: text('tax_id'),
+    /** A company's registered address, as the national business register gives it for its tax ID. */
+    address: text('address'),
+    /** The business's website: an https URL. Optional, changed directly, like `name`. */
+    website: text('website'),
     /** Display logo: an https URL the Owner hosts. Changed directly, like `name`. */
     logoUrl: text('logo_url'),
     /** The business's terms of use: an https URL the Owner hosts. Required for a new application. */
@@ -187,6 +197,39 @@ export const organizationVerificationReviews = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('organization_verification_reviews_org_idx').on(t.organizationId, t.createdAt)],
+).enableRLS();
+
+/**
+ * A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp): the file, and
+ * what the person typed from it: the tax ID and the legal representative's name and CCCD. It ties
+ * the person eKYC checks to the tax ID: the card must be that representative's, and a System Admin
+ * confirms the certificate says so. The file is encrypted like the eKYC photos (the row's id as
+ * associated data), the CCCD like the organization's (its id). The newest non-`REPLACED` row is the
+ * one in force. RLS on with no policy: Core only.
+ */
+export const organizationRegistrationCertificates = pgTable(
+  'organization_registration_certificates',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    /** Who uploaded it: the applicant, or the Owner. */
+    userId: uuid('user_id').notNull(),
+    taxId: text('tax_id').notNull(),
+    representativeName: text('representative_name').notNull(),
+    representativeNationalIdEncrypted: text('representative_national_id_encrypted').notNull(),
+    representativeNationalIdLast4: text('representative_national_id_last4').notNull(),
+    representativeNationalIdLookup: text('representative_national_id_lookup').notNull(),
+    mimetype: text('mimetype').notNull(),
+    fileEncrypted: bytea('file_encrypted').notNull(),
+    status: registrationCertificateStatusEnum('status').notNull().default('PENDING'),
+    reviewerId: uuid('reviewer_id'),
+    reason: text('reason'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('organization_registration_certificates_org_idx').on(t.organizationId, t.createdAt)],
 ).enableRLS();
 
 /**
