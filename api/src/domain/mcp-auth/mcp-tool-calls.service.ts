@@ -6,6 +6,7 @@ import {
   type McpToolCallEntry,
   type McpToolCallOutcome,
   type McpToolCallPage,
+  type McpToolCallSummary,
 } from '@octap/contracts';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
@@ -15,6 +16,7 @@ import {
   type McpToolCallRow,
 } from '#infra/db/repositories/mcp-tool-calls.repository.js';
 import { currentRequestId } from '#observability/request-context.js';
+import { McpOAuthService } from './mcp-oauth.service.js';
 
 /** The tool call a request made with an MCP token serves (`X-OctaP-MCP-Tool`, `X-OctaP-MCP-Call`). */
 export interface McpToolCallRef {
@@ -52,6 +54,7 @@ export class McpToolCallsService {
   constructor(
     private readonly calls: McpToolCallsRepository,
     private readonly organizations: ConsoleOrganizationsRepository,
+    private readonly oauth: McpOAuthService,
   ) {}
 
   /**
@@ -118,8 +121,52 @@ export class McpToolCallsService {
       throw error;
     }
     if (!page) throw new BadRequestException('Invalid cursor');
-    return { items: page.rows.map(toEntry), nextCursor: page.nextCursor };
+    return {
+      items: page.rows.map((row) => toEntry(row, this.oauth.clientNameOf(row.clientId))),
+      nextCursor: page.nextCursor,
+    };
   }
+
+  /**
+   * How much MCP is used and how often it fails (OCT-437), Owner only like `list`. Defaults to the
+   * last 30 days; at most 92 days at a time.
+   */
+  async summary(userId: string, organizationId: string, input: Record<string, unknown>): Promise<McpToolCallSummary> {
+    const { from, to } = parseRange(input);
+    try {
+      const rows = await this.organizations.withOwnerAccess(userId, organizationId, (tx) =>
+        this.calls.summary(tx, organizationId, from, to),
+      );
+      return { from: from.toISOString(), to: to.toISOString(), ...rows };
+    } catch (error) {
+      if (error instanceof ConsoleAccessError)
+        throw new ForbiddenException('Only the active Owner of an active organization can read its MCP tool calls');
+      throw error;
+    }
+  }
+}
+
+const DAY_MS = 86_400_000;
+const SUMMARY_DEFAULT_DAYS = 30;
+const SUMMARY_MAX_DAYS = 92;
+
+function parseRange(input: Record<string, unknown>) {
+  const unknown = Object.keys(input).filter((key) => key !== 'from' && key !== 'to');
+  if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
+  const read = (key: 'from' | 'to') => {
+    const value = input[key];
+    if (value === undefined) return undefined;
+    const date = typeof value === 'string' && ISO_DATE_TIME.test(value) ? new Date(value) : new Date(NaN);
+    if (Number.isNaN(date.getTime()))
+      throw new BadRequestException(`${key} must be an ISO 8601 date-time with an offset or Z`);
+    return date;
+  };
+  const to = read('to') ?? new Date();
+  const from = read('from') ?? new Date(to.getTime() - SUMMARY_DEFAULT_DAYS * DAY_MS);
+  if (from >= to) throw new BadRequestException('from must be before to');
+  if (to.getTime() - from.getTime() > SUMMARY_MAX_DAYS * DAY_MS)
+    throw new BadRequestException(`The range can be at most ${SUMMARY_MAX_DAYS} days`);
+  return { from, to };
 }
 
 function parseInput(input: Record<string, unknown>) {
@@ -158,13 +205,14 @@ function parseInput(input: Record<string, unknown>) {
   return { query, limit, cursor: cursor as string | undefined };
 }
 
-function toEntry(row: McpToolCallRow): McpToolCallEntry {
+function toEntry(row: McpToolCallRow, clientName: string): McpToolCallEntry {
   const wrote = row.targetType ?? row.targetId ?? row.confirmationId ?? row.idempotencyKey;
   return {
     callId: row.callId,
     occurredAt: row.occurredAt.toISOString(),
     user: { id: row.userId, label: row.userLabel },
     clientId: row.clientId,
+    clientName,
     persona: row.persona as McpToolCallEntry['persona'],
     tool: row.tool,
     outcome: row.outcome,

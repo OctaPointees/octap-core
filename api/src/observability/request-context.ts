@@ -13,9 +13,21 @@ export type AuditActor =
 
 export const SYSTEM_ACTOR: AuditActor = { type: 'SYSTEM', id: null };
 
+/**
+ * The MCP tool call a request is part of (OCT-437): an AI app acting as the user. Each audited write
+ * of the request is then recorded as done through that call, so the audit log, and the sealed record
+ * built from it, says an AI app did it.
+ */
+export interface McpVia {
+  callId: string;
+  tool: string;
+  client: string;
+}
+
 interface RequestContext {
   requestId: string;
   actor?: AuditActor;
+  mcp?: McpVia;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -42,6 +54,17 @@ export function outsideRequestContext<T>(work: () => T): T {
 export function setRequestActor(actor: AuditActor): void {
   const context = storage.getStore();
   if (context) context.actor = actor;
+}
+
+/** Called by `ConsoleAccessGuard` for a request an MCP tool call makes. */
+export function setRequestMcpCall(mcp: McpVia): void {
+  const context = storage.getStore();
+  if (context) context.mcp = mcp;
+}
+
+/** The MCP tool call of the current request, if it is one. */
+export function currentMcpCall(): McpVia | undefined {
+  return storage.getStore()?.mcp;
 }
 
 /** The authenticated caller of the current request, or `SYSTEM` outside one or before a guard. */

@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Redis } from 'ioredis';
-import type { ConsoleIdentity } from '@octap/contracts';
+import type { ConsoleIdentity, McpPersonAccess } from '@octap/contracts';
 import {
+  MCP_BLOCKED_MESSAGE,
+  MCP_DISABLED_MESSAGE,
   MCP_TOKEN_PREFIX,
   McpOAuthService,
   OAuthProtocolError,
@@ -11,6 +13,8 @@ import {
 import type { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
 import type { ConsoleUsersRepository } from '#infra/db/repositories/console-users.repository.js';
 import type { LicensesRepository } from '#infra/db/repositories/licenses.repository.js';
+import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 
 type Organization = ConsoleIdentity['organizations'][number];
 
@@ -102,11 +106,35 @@ function setup(organizations: Organization[] = [org('org-a')]) {
     findById: vi.fn(async (id: string) => (id === user.id ? user : null)),
     memberships: vi.fn(async () => memberships),
   };
+  // The Owner's MCP settings per organization (OCT-437); every organization starts with both on.
+  const mcp = new Map<string, { enabled: boolean; writesEnabled: boolean }>();
+  const settingsOf = (id: string) => mcp.get(id) ?? { enabled: true, writesEnabled: true };
+  // Each person's own access there, on top (OCT-437); everyone starts ALLOWED.
+  const people = new Map<string, McpPersonAccess>();
+  // The audit rows about connections (OCT-437), as the repository would record them.
+  const audits: Array<{ action: string; targetId?: string | null; changes?: unknown; actor?: unknown }> = [];
+  let failAudit = false;
+  const consoleOrganizations = {
+    recordMcpAudit: vi.fn(async (_id: string, records: typeof audits) => {
+      if (failAudit) throw new Error('database down');
+      audits.push(...records);
+    }),
+    mcpAccess: vi.fn(async (id: string, userId?: string) => ({
+      ...settingsOf(id),
+      person: people.get(`${id}:${userId}`) ?? 'ALLOWED',
+    })),
+    withOwnerAccess: vi.fn(async (userId: string, id: string, action: () => Promise<unknown>) => {
+      const owner = memberships.some((m) => m.organizationId === id && m.persona === 'BUSINESS_OWNER');
+      if (userId !== user.id || !owner) throw new ConsoleAccessError();
+      return action();
+    }),
+  };
   const service = new McpOAuthService(
     redis as unknown as Redis,
     google as unknown as GoogleIdentityClient,
     users as unknown as ConsoleUsersRepository,
     licenses as unknown as LicensesRepository,
+    consoleOrganizations as unknown as ConsoleOrganizationsRepository,
   );
   const clientId = service.register({ client_name: 'Inspector', redirect_uris: [REDIRECT] }).client_id;
   const authorize = (overrides: Record<string, unknown> = {}) =>
@@ -131,9 +159,9 @@ function setup(organizations: Organization[] = [org('org-a')]) {
       ...overrides,
     });
   /** Runs the whole flow for a one-organization user and returns the access token. */
-  const signIn = async () => {
-    const { requestId } = await authorize();
-    const step = await service.completeGoogleSignIn(requestId, requestId);
+  const signIn = async (allowWrite = false) => {
+    const { requestId } = await authorize(allowWrite ? { scope: 'mcp mcp:write' } : {});
+    const step = await service.completeGoogleSignIn(requestId, requestId, allowWrite);
     if (!('redirectTo' in step)) throw new Error('expected a redirect');
     return (await exchange(codeFrom(step.redirectTo))).access_token;
   };
@@ -141,12 +169,17 @@ function setup(organizations: Organization[] = [org('org-a')]) {
     service,
     store,
     users,
+    audits,
+    failAudits: () => (failAudit = true),
     clientId,
     authorize,
     exchange,
     codeFrom,
     signIn,
     setMemberships: (next: Organization[]) => (memberships = next),
+    setMcp: (id: string, next: Partial<{ enabled: boolean; writesEnabled: boolean }>) =>
+      mcp.set(id, { ...settingsOf(id), ...next }),
+    setPerson: (id: string, userId: string, access: McpPersonAccess) => people.set(`${id}:${userId}`, access),
   };
 }
 
@@ -175,7 +208,7 @@ describe('McpOAuthService metadata and registration', () => {
   it('answers 503 until both MCP settings are configured', () => {
     vi.stubEnv('MCP_OAUTH_SIGNING_KEY', '');
     const { redis } = fakeRedis();
-    const service = new McpOAuthService(redis as unknown as Redis, {} as never, {} as never, {} as never);
+    const service = new McpOAuthService(redis as unknown as Redis, {} as never, {} as never, {} as never, {} as never);
     expect(() => service.register({ redirect_uris: [REDIRECT] })).toThrow('MCP sign-in is not configured');
   });
 
@@ -353,5 +386,230 @@ describe('McpOAuthService access tokens', () => {
     const demoted = await signIn();
     setMemberships([org('org-a', 'BUSINESS_DEVELOPER')]);
     await expect(service.authenticate(demoted)).rejects.toThrow('access to this organization changed');
+  });
+});
+
+describe('McpOAuthService organization MCP settings (OCT-437)', () => {
+  it('refuses sign-in to an organization whose Owner turned MCP off', async () => {
+    const { service, authorize, setMcp } = setup();
+    setMcp('org-a', { enabled: false });
+    const { requestId } = await authorize();
+    await expect(service.completeGoogleSignIn(requestId, requestId)).rejects.toThrow(MCP_DISABLED_MESSAGE);
+  });
+
+  it('refuses and ends a token once MCP is turned off', async () => {
+    const { service, signIn, setMcp, store } = setup();
+    const token = await signIn();
+    setMcp('org-a', { enabled: false });
+    await expect(service.authenticate(token)).rejects.toThrow(MCP_DISABLED_MESSAGE);
+    expect([...store.keys()].some((key) => key.startsWith('mcp-oauth:token:'))).toBe(false);
+    setMcp('org-a', { enabled: true });
+    await expect(service.authenticate(token)).rejects.toThrow('invalid or expired');
+  });
+
+  it('takes mcp:write away from tokens already out while writes are off, and gives it back', async () => {
+    const { service, signIn, setMcp } = setup();
+    const token = await signIn(true);
+    expect((await service.authenticate(token)).token.scopes).toEqual(['mcp', 'mcp:write']);
+    setMcp('org-a', { writesEnabled: false });
+    expect((await service.authenticate(token)).token.scopes).toEqual(['mcp']);
+    expect((await service.listConnections('user-1')).items[0].canMakeChanges).toBe(false);
+    setMcp('org-a', { writesEnabled: true });
+    expect((await service.authenticate(token)).token.scopes).toEqual(['mcp', 'mcp:write']);
+  });
+
+  it('issues read-only tokens while writes are off, even once they are back on', async () => {
+    const { service, signIn, setMcp } = setup();
+    setMcp('org-a', { writesEnabled: false });
+    const token = await signIn(true);
+    setMcp('org-a', { writesEnabled: true });
+    expect((await service.authenticate(token)).token.scopes).toEqual(['mcp']);
+  });
+
+  it("leaves the dashboard assistant alone: it is Core's own", async () => {
+    const { service, setMcp } = setup();
+    setMcp('org-a', { enabled: false, writesEnabled: false });
+    const token = await service.issueAssistantToken({
+      userId: 'user-1',
+      organizationId: 'org-a',
+      persona: 'BUSINESS_OWNER',
+      resource: 'http://localhost:4100/mcp',
+    });
+    expect((await service.authenticate(token)).token.scopes).toEqual(['mcp', 'mcp:write']);
+    expect(service.clientNameOf('octap-dashboard-assistant')).toBe('Dashboard assistant');
+  });
+});
+
+describe("McpOAuthService a person's own MCP access (OCT-437)", () => {
+  it('refuses a blocked person at sign-in, saying an Owner blocked them', async () => {
+    const { service, authorize, setPerson } = setup();
+    setPerson('org-a', 'user-1', 'BLOCKED');
+    const { requestId } = await authorize();
+    await expect(service.completeGoogleSignIn(requestId, requestId)).rejects.toThrow(MCP_BLOCKED_MESSAGE);
+  });
+
+  it("ends a blocked person's token on its next use", async () => {
+    const { service, signIn, setPerson } = setup();
+    const token = await signIn();
+    setPerson('org-a', 'user-1', 'BLOCKED');
+    await expect(service.authenticate(token)).rejects.toThrow(MCP_BLOCKED_MESSAGE);
+    expect((await service.listConnections('user-1')).items).toEqual([]);
+  });
+
+  it('says MCP is off, not that they are blocked, when it is off for everyone', async () => {
+    const { service, authorize, setPerson, setMcp } = setup();
+    setPerson('org-a', 'user-1', 'BLOCKED');
+    setMcp('org-a', { enabled: false });
+    const { requestId } = await authorize();
+    await expect(service.completeGoogleSignIn(requestId, requestId)).rejects.toThrow(MCP_DISABLED_MESSAGE);
+  });
+
+  it('makes a read-only person read-only, at sign-in and on tokens already out', async () => {
+    const { service, signIn, setPerson } = setup();
+    const before = await signIn(true);
+    setPerson('org-a', 'user-1', 'READ_ONLY');
+    expect((await service.authenticate(before)).token.scopes).toEqual(['mcp']);
+    const during = await signIn(true);
+    setPerson('org-a', 'user-1', 'ALLOWED');
+    expect((await service.authenticate(before)).token.scopes).toEqual(['mcp', 'mcp:write']);
+    expect((await service.authenticate(during)).token.scopes).toEqual(['mcp']);
+  });
+
+  it("counts each person's connections, and signs out only the blocked person's in that organization", async () => {
+    const { service, signIn } = setup();
+    await signIn();
+    await signIn();
+    expect(await service.connectionCounts('org-a')).toEqual(new Map([['user-1', 2]]));
+    expect(await service.signOutPerson('org-b', 'user-1')).toBe(0);
+    expect(await service.signOutPerson('org-a', 'user-1')).toBe(2);
+    expect(await service.connectionCounts('org-a')).toEqual(new Map());
+  });
+});
+
+describe('McpOAuthService team connections (OCT-437)', () => {
+  it('lists every connection in the organization for its Owner, with who signed in', async () => {
+    const { service, signIn, clientId } = setup();
+    await signIn(true);
+    const { items } = await service.listOrganizationConnections('user-1', 'org-a');
+    expect(items).toEqual([
+      expect.objectContaining({
+        clientName: 'Inspector',
+        user: { id: 'user-1', label: 'Owner' },
+        persona: 'BUSINESS_OWNER',
+        canMakeChanges: true,
+      }),
+    ]);
+    expect(service.clientNameOf(clientId)).toBe('Inspector');
+  });
+
+  it('is Owner only', async () => {
+    const { service, signIn, setMemberships } = setup();
+    await signIn();
+    setMemberships([org('org-a', 'BUSINESS_DEVELOPER')]);
+    await expect(service.listOrganizationConnections('user-1', 'org-a')).rejects.toThrow('Only the active Owner');
+    await expect(service.listOrganizationConnections('someone-else', 'org-a')).rejects.toThrow('Only the active Owner');
+  });
+
+  it('signs out one connection, then all of them when MCP is turned off', async () => {
+    const { service, signIn } = setup();
+    const first = await signIn();
+    const second = await signIn();
+    const { items } = await service.listOrganizationConnections('user-1', 'org-a');
+    expect(items).toHaveLength(2);
+    await service.signOutOrganizationConnection('user-1', 'org-a', items[0].id);
+    await expect(service.signOutOrganizationConnection('user-1', 'org-a', items[0].id)).rejects.toThrow(
+      'No such MCP connection',
+    );
+    expect(await service.signOutOrganization('org-a')).toBe(1);
+    for (const token of [first, second])
+      await expect(service.authenticate(token)).rejects.toThrow('invalid or expired');
+    expect((await service.listConnections('user-1')).items).toEqual([]);
+  });
+});
+
+describe('audit rows for MCP connections (OCT-437)', () => {
+  it('records each sign-in and each sign-out, with why, and the same connection id the lists show', async () => {
+    const { service, signIn, audits, setMcp } = setup();
+    await signIn(true);
+    expect(audits).toEqual([
+      {
+        organizationId: 'org-a',
+        action: 'mcp.signed_in',
+        targetType: 'mcp_connection',
+        targetId: expect.any(String),
+        changes: { client: 'Inspector', canWrite: true },
+        actor: { type: 'USER', id: 'user-1' },
+      },
+    ]);
+    const [connection] = (await service.listConnections('user-1')).items;
+    expect(audits[0].targetId).toBe(connection.id);
+    await service.signOutConnection('user-1', connection.id);
+    expect(audits[1]).toMatchObject({
+      action: 'mcp.signed_out',
+      targetId: connection.id,
+      changes: { client: 'Inspector', userId: 'user-1', reason: 'SELF' },
+      // No request here: the person.
+      actor: { type: 'USER', id: 'user-1' },
+    });
+
+    await signIn();
+    await signIn();
+    const [one] = (await service.listOrganizationConnections('user-1', 'org-a')).items;
+    await service.signOutOrganizationConnection('user-1', 'org-a', one.id);
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'OWNER' } });
+    await service.signOutOrganization('org-a');
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'MCP_OFF' } });
+
+    const token = await signIn();
+    setMcp('org-a', { enabled: false });
+    await expect(service.authenticate(token)).rejects.toThrow('turned off');
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'MCP_OFF' } });
+    // An ended token leaves nothing more.
+    const count = audits.length;
+    await expect(service.authenticate(token)).rejects.toThrow('invalid or expired');
+    expect(audits).toHaveLength(count);
+  });
+
+  it('says why: blocked, the access lost, or the AI app revoking it', async () => {
+    const { service, signIn, audits, setPerson, setMemberships } = setup();
+    let token = await signIn();
+    setPerson('org-a', 'user-1', 'BLOCKED');
+    await expect(service.authenticate(token)).rejects.toThrow('blocked');
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'BLOCKED' } });
+    setPerson('org-a', 'user-1', 'ALLOWED');
+    await signIn();
+    expect(await service.signOutPerson('org-a', 'user-1')).toBe(1);
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'BLOCKED' } });
+
+    token = await signIn();
+    await service.revoke({ token });
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'HOST' } });
+
+    token = await signIn();
+    setMemberships([]);
+    await expect(service.authenticate(token)).rejects.toThrow('changed');
+    expect(audits.at(-1)).toMatchObject({ changes: { reason: 'ACCESS_LOST' } });
+  });
+
+  it('gives no token when the sign-in cannot be recorded, and still revokes when the sign-out cannot', async () => {
+    const { service, signIn, failAudits, store } = setup();
+    const token = await signIn();
+    failAudits();
+    await expect(signIn()).rejects.toThrow('database down');
+    await expect(service.revoke({ token })).resolves.toEqual({});
+    await expect(service.authenticate(token)).rejects.toThrow('invalid or expired');
+    expect([...store.keys()].filter((key) => key.includes(':token:'))).toEqual([]);
+  });
+
+  it("never records the dashboard assistant's tokens", async () => {
+    const { service, audits } = setup();
+    const token = await service.issueAssistantToken({
+      userId: 'user-1',
+      organizationId: 'org-a',
+      persona: 'BUSINESS_OWNER',
+      resource: 'http://localhost:4100/mcp',
+    });
+    await service.revoke({ token });
+    expect(audits).toEqual([]);
   });
 });

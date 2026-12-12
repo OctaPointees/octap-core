@@ -32,6 +32,13 @@ export const organizations = pgTable(
     status: organizationStatusEnum('status').default('ACTIVE').notNull(),
     /** Business Developers' vouchers need an Owner's approval to go live (OCT-59). Owner-only setting. */
     voucherApprovalRequired: boolean('voucher_approval_required').default(false).notNull(),
+    /**
+     * MCP hosts may sign in for the organization (OCT-437). Off, sign-in refuses it and every MCP
+     * token for it is refused. The dashboard assistant is Core's own and ignores it. Owner-only.
+     */
+    mcpEnabled: boolean('mcp_enabled').default(true).notNull(),
+    /** MCP hosts may make changes (`mcp:write`). Off, every MCP connection is read-only. Owner-only. */
+    mcpWritesEnabled: boolean('mcp_writes_enabled').default(true).notNull(),
     /** IANA time zone the organization's days start in: reports, "this month" for the assistant. */
     timeZone: text('time_zone').default('Asia/Ho_Chi_Minh').notNull(),
     /** ISO 4217 code of its purchase amounts. */

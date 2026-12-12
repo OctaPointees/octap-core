@@ -10,6 +10,7 @@ import type { ConsoleEvidenceController } from '../rest/console-evidence.control
 import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
 import type { ConsoleLedgerController, PlatformLedgerController } from '../rest/console-ledger.controller.js';
+import type { ConsoleMcpSettingsController } from '../rest/console-mcp-settings.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
 import type { ConsoleOrganizationsController, PlatformOrganizationOwnersController, PlatformOrganizationRequestsController } from '../rest/console-organizations.controller.js';
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
@@ -121,8 +122,18 @@ export type ConsoleLedgerController_reconciliation_Response = Awaited<ReturnType
 export type ConsoleLedgerController_voucherTerms_Response = Awaited<ReturnType<ConsoleLedgerController['voucherTerms']>>;
 export type ConsoleLedgerController_voucherOwnership_Response = Awaited<ReturnType<ConsoleLedgerController['voucherOwnership']>>;
 export type PlatformLedgerController_program_Response = Awaited<ReturnType<PlatformLedgerController['program']>>;
+export type ConsoleMcpSettingsController_getMcpSettings_Response = Awaited<ReturnType<ConsoleMcpSettingsController['getMcpSettings']>>;
+export type ConsoleMcpSettingsController_updateMcpSettings_Response = Awaited<ReturnType<ConsoleMcpSettingsController['updateMcpSettings']>>;
+export type ConsoleMcpSettingsController_updateMcpSettings_Body = Parameters<ConsoleMcpSettingsController['updateMcpSettings']>[2];
+export type ConsoleMcpSettingsController_listTeamMcpConnections_Response = Awaited<ReturnType<ConsoleMcpSettingsController['listTeamMcpConnections']>>;
+export type ConsoleMcpSettingsController_listMcpPeople_Response = Awaited<ReturnType<ConsoleMcpSettingsController['listMcpPeople']>>;
+export type ConsoleMcpSettingsController_setMcpPersonAccess_Response = Awaited<ReturnType<ConsoleMcpSettingsController['setMcpPersonAccess']>>;
+export type ConsoleMcpSettingsController_setMcpPersonAccess_Body = Parameters<ConsoleMcpSettingsController['setMcpPersonAccess']>[3];
+export type ConsoleMcpSettingsController_signOutTeamMcpConnection_Response = Awaited<ReturnType<ConsoleMcpSettingsController['signOutTeamMcpConnection']>>;
 export type ConsoleMcpToolCallsController_list_Response = Awaited<ReturnType<ConsoleMcpToolCallsController['list']>>;
 export type ConsoleMcpToolCallsController_list_Query = Parameters<ConsoleMcpToolCallsController['list']>[2];
+export type ConsoleMcpToolCallsController_mcpToolCallSummary_Response = Awaited<ReturnType<ConsoleMcpToolCallsController['mcpToolCallSummary']>>;
+export type ConsoleMcpToolCallsController_mcpToolCallSummary_Query = Parameters<ConsoleMcpToolCallsController['mcpToolCallSummary']>[2];
 export type ConsoleOrganizationsController_apply_Response = Awaited<ReturnType<ConsoleOrganizationsController['apply']>>;
 export type ConsoleOrganizationsController_apply_Body = Parameters<ConsoleOrganizationsController['apply']>[1];
 export type ConsoleOrganizationsController_applications_Response = Awaited<ReturnType<ConsoleOrganizationsController['applications']>>;
