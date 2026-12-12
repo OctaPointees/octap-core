@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.6.9
+
+Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it needs an `MCP` case.
+`formatVnd`, `formatPoints` and `programSummaryLines` write their text differently (see Changed).
+
+### Added
+
+- MCP controls for Owners (OCT-437):
+  - `McpSettings`, `McpSettingsInput`, `McpOrganizationSettings` and `McpSettingsUpdated`, for
+    `GET`/`PUT …/mcp-settings`: MCP on or off for the organization, writes on or off, and the caller's
+    own access (`yourAccess`).
+  - `McpTeamConnection` and `McpTeamConnectionList`, for `GET …/mcp/connections`: every live MCP
+    connection in the organization, whoever signed in.
+  - `McpPersonAccess` (`ALLOWED`, `READ_ONLY`, `BLOCKED`, also as `MCP_PERSON_ACCESS`), `McpPerson`,
+    `McpPeopleList`, `McpPersonAccessInput` and `McpPersonAccessUpdated`, for `GET …/mcp/people` and
+    `PUT …/mcp/people/{userId}`: each person's own MCP access, on top of the organization's settings.
+  - `McpToolCallSummaryQuery`, `McpToolCallCounts` and `McpToolCallSummary`, for
+    `GET …/mcp-tool-calls/summary`: calls per day, per tool and per person, and how many were refused
+    or failed.
+  - `McpToolCallEntry.clientName`: the name the MCP host registered with.
+- `TraceRequestAbsent` `MCP`: a team member asked an AI app connected over MCP (the dashboard
+  assistant too), which made the write with a console tool call. `TraceWrite.via` (`TraceVia`) names
+  the app (`clientName`, e.g. "Claude Code" or "Dashboard assistant"), the `tool` and the person
+  (`user`), from the request's `mcp.tool_call_made` audit row, so it stays once the tool-call list
+  is trimmed. Trace by the request id MCP → Activity shows finds the write.
+- `TraceWrite.actor` (`TraceActor`: `id`, `label`): who did a `CONSOLE` write. The label is the
+  person's name as it is now, "Team member" when they gave none, never an email; `null` only once
+  their account is deleted.
+
+### Changed
+
+- `formatVnd` and `formatPoints` group thousands with dots, the way OctaP writes every amount
+  (`100.000 ₫`, `2.100.000`), in place of commas (`100,000 ₫`, `2,100,000`). `programSummaryLines`
+  uses them, so its sentences read the same way.
+- `programSummaryLines` names the Owner's figure "the expected monthly sales" ("≈ 30 days at the
+  expected monthly sales", "Expected monthly sales: members spend …"), so the same lines read right
+  for the Owner sending the set-up and the System Admin reviewing it.
+
 ## 0.6.8
 
 Additive on the wire. One type change: the evidence manifest and bundle types are unions now (see Changed).

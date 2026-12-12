@@ -5,7 +5,8 @@ import { auditLog } from '../schema/audit.schema.js';
 import { apiCredentials } from '../schema/organizations.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
-import { currentActor, currentRequestId, type AuditActor } from '#observability/request-context.js';
+import { teamLabel } from './team-label.js';
+import { currentActor, currentMcpCall, currentRequestId, type AuditActor } from '#observability/request-context.js';
 
 export type AuditEntry = typeof auditLog.$inferSelect;
 
@@ -27,6 +28,7 @@ export interface AuditRecord {
  */
 export async function recordAudit(tx: DrizzleDb, record: AuditRecord): Promise<void> {
   const actor = record.actor ?? currentActor();
+  await markMcpCall(tx, record.organizationId, actor);
   await tx.insert(auditLog).values({
     organizationId: record.organizationId,
     actorType: actor.type,
@@ -36,6 +38,33 @@ export async function recordAudit(tx: DrizzleDb, record: AuditRecord): Promise<v
     targetId: record.targetId ?? null,
     requestId: currentRequestId() ?? null,
     changes: record.changes ?? null,
+  });
+}
+
+/** The audit action that marks a request an MCP tool call made (OCT-437). */
+export const MCP_TOOL_CALL_ACTION = 'mcp.tool_call_made';
+
+/** The transactions that already hold their request's `mcp.tool_call_made` row. */
+const markedByMcp = new WeakSet<object>();
+
+/**
+ * In a request an MCP tool call makes (OCT-437), the first audited write of each transaction is
+ * preceded by one `mcp.tool_call_made` row: the tool and the AI app, with the same actor and request
+ * id as the rows it explains. It commits with them, and is sealed with them.
+ */
+async function markMcpCall(tx: DrizzleDb, organizationId: string, actor: AuditActor): Promise<void> {
+  const mcp = currentMcpCall();
+  if (!mcp || markedByMcp.has(tx)) return;
+  markedByMcp.add(tx);
+  await tx.insert(auditLog).values({
+    organizationId,
+    actorType: actor.type,
+    actorId: actor.id,
+    action: MCP_TOOL_CALL_ACTION,
+    targetType: 'mcp_tool_call',
+    targetId: mcp.callId,
+    requestId: currentRequestId() ?? null,
+    changes: { tool: mcp.tool, client: mcp.client },
   });
 }
 
@@ -206,7 +235,7 @@ export class AuditRepository {
           .where(and(eq(apiCredentials.organizationId, organizationId), inArray(apiCredentials.id, keyIds)))
       : [];
     const labels = new Map<string, string>([
-      ...users.map((user): [string, string] => [user.id, user.fullName || (hideEmails ? 'Team member' : user.email)]),
+      ...users.map((user): [string, string] => [user.id, hideEmails ? teamLabel(user) : user.fullName || user.email]),
       ...keys.map((key): [string, string] => [key.id, `${key.name} (${key.keyPrefix}…)`]),
     ]);
     // A member acting from the member portal: named by role only; the target is their membership.

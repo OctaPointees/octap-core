@@ -30,14 +30,39 @@ export type TraceStep =
 
 /**
  * Why a write has no API call to show:
- * - `CONSOLE`: someone did it in the console, not through the API.
+ * - `CONSOLE`: someone did it in the console, not through the API (`TraceWrite.actor` names them).
+ * - `MCP`: someone asked an AI app connected over MCP, which made it with a console tool call
+ *   (`TraceWrite.via` names the app, the tool and the person). The dashboard assistant is one too.
  * - `PORTAL`: the member did it themselves, in the member portal.
  * - `WORKER`: OctaP did it by itself (an expiry, a scheduled job).
  * - `EXPIRED`: an API call made it, but the request log keeps calls for 30 days only.
  * - `NOT_LOGGED`: nothing recorded which call made it (no audit row links it, or the call's log
  *   write failed).
  */
-export type TraceRequestAbsent = 'CONSOLE' | 'PORTAL' | 'WORKER' | 'EXPIRED' | 'NOT_LOGGED';
+export type TraceRequestAbsent = 'CONSOLE' | 'MCP' | 'PORTAL' | 'WORKER' | 'EXPIRED' | 'NOT_LOGGED';
+
+/** A team member who did a write. */
+export interface TraceActor {
+  id: string;
+  /**
+   * Their name as it is now, or "Team member" when they gave none (never an email). It stays after
+   * they leave the organization; null only once their account is deleted.
+   */
+  label: string | null;
+}
+
+/**
+ * The AI app behind a write made over MCP, from the `mcp.tool_call_made` row of its request (kept
+ * and sealed with the write's own audit row). Search Trace by the request id MCP → Activity shows.
+ */
+export interface TraceVia {
+  /** The name the app registered with, e.g. "Claude Code"; "Dashboard assistant" for the assistant. Show as text. */
+  clientName: string;
+  /** The MCP tool it called, e.g. `grant_voucher`. */
+  tool: string;
+  /** The person whose connection made the call. */
+  user: TraceActor;
+}
 
 /** Why a fact has no webhook deliveries: no endpoint took its events when it happened. */
 export type TraceDeliveriesAbsent = 'NO_ENDPOINT';
@@ -103,6 +128,10 @@ export interface TraceWrite {
    * only revokes it). Null otherwise.
    */
   expiredRequest: TraceExpiredRequest | null;
+  /** Set when `requestAbsent` is `CONSOLE`: who did it. Null otherwise. */
+  actor: TraceActor | null;
+  /** Set exactly when `requestAbsent` is `MCP`. */
+  via: TraceVia | null;
   sealedIn: TraceSealedIn | null;
   /** Set exactly when `sealedIn` is null. */
   sealedAbsent: TraceSealedAbsent | null;

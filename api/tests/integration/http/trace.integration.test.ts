@@ -275,6 +275,8 @@ describe('trace: one key followed to the chain', () => {
           request: null,
           requestAbsent: 'NOT_LOGGED',
           expiredRequest: null,
+          actor: null,
+          via: null,
           sealedIn: null,
           sealedAbsent: 'NOT_SEALED_YET',
         },
@@ -368,6 +370,8 @@ describe('trace: one key followed to the chain', () => {
       expect(await absent({ type: 'USER', id: owner!.id, requestId: randomUUID() })).toMatchObject({
         request: null,
         requestAbsent: 'CONSOLE',
+        actor: { id: owner!.id, label: 'owner' },
+        via: null,
       });
       expect(await absent({ type: 'SYSTEM', id: null })).toMatchObject({ request: null, requestAbsent: 'WORKER' });
       expect(await absent({ type: 'MEMBER', id: alice })).toMatchObject({ request: null, requestAbsent: 'PORTAL' });
@@ -391,10 +395,81 @@ describe('trace: one key followed to the chain', () => {
           credential: { id: key.id, name: key.name, keyPrefix: key.keyPrefix },
           occurredAt: old.toISOString(),
         },
+        actor: null,
+        via: null,
         sealedIn: null,
         sealedAbsent: 'NOT_SEALED_YET',
       });
       expect(await absent({ type: 'SYSTEM', id: null }, old)).toMatchObject({ expiredRequest: null });
+    });
+
+    it("finds a write an AI app made over MCP by the call's request id, and names the app, tool and person", async () => {
+      const owner = await ctx.db.query.systemUsers.findFirst({
+        where: eq(schema.systemUsers.email, 'owner@example.com'),
+      });
+      // As recordAudit leaves it: the request's mcp.tool_call_made row, then the write's own.
+      const requestId = randomUUID();
+      const actor = { type: 'USER' as const, id: owner!.id, requestId };
+      const { tx } = await confirmedEarn(orgId, alice);
+      await ctx.db.insert(schema.auditLog).values({
+        organizationId: orgId,
+        action: 'mcp.tool_call_made',
+        actorType: 'USER',
+        actorId: owner!.id,
+        targetType: 'mcp_tool_call',
+        targetId: randomUUID(),
+        requestId,
+        changes: { tool: 'earn_points', client: 'Claude Code' },
+      });
+      await audited(orgId, 'credits.earned', { type: 'loyalty_transaction', id: tx.id }, actor);
+
+      // The request id MCP -> Activity shows finds the fact, and only it (the marker is no subject).
+      const found = (await trace(requestId, 'developer').expect(200)).body;
+      expect(found).toMatchObject({ status: 'FOUND', matchedAs: 'requestId', trace: { subject: { id: tx.id } } });
+      expect(found.trace.ledger[0]).toMatchObject({
+        request: null,
+        requestAbsent: 'MCP',
+        actor: null,
+        via: { clientName: 'Claude Code', tool: 'earn_points', user: { id: owner!.id, label: 'owner' } },
+      });
+      // Never by email: developers read Trace too. A Google account with no name signs in with its
+      // email as the name: that is a team member.
+      expect(JSON.stringify(found)).not.toContain('owner@example.com');
+      await ctx.db
+        .update(schema.systemUsers)
+        .set({ fullName: 'Owner@Example.com' })
+        .where(eq(schema.systemUsers.id, owner!.id));
+      expect((await trace(requestId, 'developer').expect(200)).body.trace.ledger[0].via.user).toEqual({
+        id: owner!.id,
+        label: 'Team member',
+      });
+
+      // Another organization's marker under the same request id does not make this one's write MCP.
+      const { tx: other } = await confirmedEarn(orgId, alice);
+      const consoleRequest = randomUUID();
+      await ctx.db.insert(schema.auditLog).values({
+        organizationId: otherOrgId,
+        action: 'mcp.tool_call_made',
+        actorType: 'USER',
+        actorId: owner!.id,
+        targetType: 'mcp_tool_call',
+        targetId: randomUUID(),
+        requestId: consoleRequest,
+        changes: { tool: 'earn_points', client: 'Claude Code' },
+      });
+      await audited(
+        orgId,
+        'credits.earned',
+        { type: 'loyalty_transaction', id: other.id },
+        {
+          ...actor,
+          requestId: consoleRequest,
+        },
+      );
+      expect((await trace(other.id).expect(200)).body.trace.ledger[0]).toMatchObject({
+        requestAbsent: 'CONSOLE',
+        via: null,
+      });
     });
 
     it("finds a fact's webhooks through the events' indexes, not a scan of every payload", async () => {

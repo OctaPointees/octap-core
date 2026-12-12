@@ -45,6 +45,9 @@ import type {
   AuditLogQuery,
   McpConnectionListQuery,
   McpToolCallQuery,
+  McpToolCallSummaryQuery,
+  McpSettingsInput,
+  McpPersonAccessInput,
   EvidencePeriodQuery,
   MemberSegmentQuery,
   ProgramAnalyticsQuery,
@@ -100,6 +103,9 @@ export type TraceQueryDto = Wire<TraceQuery>;
 export type AuditLogQueryDto = Wire<AuditLogQuery>;
 export type McpConnectionListQueryDto = Wire<McpConnectionListQuery>;
 export type McpToolCallQueryDto = Wire<McpToolCallQuery>;
+export type McpToolCallSummaryQueryDto = Wire<McpToolCallSummaryQuery>;
+export type McpSettingsBodyDto = Wire<McpSettingsInput>;
+export type McpPersonAccessBodyDto = Wire<McpPersonAccessInput>;
 export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
 export type ExportQueryDto = Wire<ExportQuery>;

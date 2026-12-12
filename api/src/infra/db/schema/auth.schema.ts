@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { check, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import type { McpPersonAccess } from '@octap/contracts';
 import { authenticatedRole, authUid } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
 
@@ -107,11 +108,14 @@ export const organizationMemberships = pgTable(
       .references(() => systemUsers.id, { onDelete: 'cascade' }),
     role: membershipRoleEnum('role').default('STAFF').notNull(),
     status: text('status').default('ACTIVE').notNull(),
+    /** The person's own MCP access here (OCT-437): `ALLOWED`, `READ_ONLY` or `BLOCKED`. */
+    mcpAccess: text('mcp_access').$type<McpPersonAccess>().default('ALLOWED').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex('membership_org_user_idx').on(t.organizationId, t.systemUserId),
+    check('membership_mcp_access', sql`${t.mcpAccess} in ('ALLOWED', 'READ_ONLY', 'BLOCKED')`),
     pgPolicy('members_can_view_their_org_memberships', {
       for: 'select',
       to: authenticatedRole,

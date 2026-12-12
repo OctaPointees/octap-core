@@ -275,6 +275,128 @@ export interface InsightReads {
     options?: RequestOptions,
   ): Promise<{ items: McpToolCallView[]; nextCursor: string | null }>;
   previewVoucherPlan(plan: VoucherPlanRequest, options?: RequestOptions): Promise<VoucherPlanView>;
+  traceKey(key: string, options?: RequestOptions): Promise<TraceResultView>;
+  listEvidencePeriods(
+    page: { limit?: number; cursor?: string },
+    options?: RequestOptions,
+  ): Promise<EvidencePeriodPageView>;
+  verifyEvidencePeriod(periodId: string, options?: RequestOptions): Promise<EvidenceRecomputationView>;
+}
+
+/** Where a chain write stands (`LedgerRecord` in Core). */
+export interface LedgerRecordView {
+  status: string;
+  digest: string | null;
+  confirmedAt: string | null;
+}
+
+/** One chain write of a traced fact (`TraceWrite` in Core). */
+export interface TraceWriteView {
+  step: string;
+  record: LedgerRecordView | null;
+  request: {
+    requestId: string;
+    method: string;
+    path: string;
+    statusCode: number;
+    latencyMs: number;
+    credential: { id: string; name: string; keyPrefix: string };
+    createdAt: string;
+  } | null;
+  requestAbsent: string | null;
+  expiredRequest: {
+    requestId: string;
+    credential: { id: string; name: string; keyPrefix: string };
+    occurredAt: string;
+  } | null;
+  sealedIn: { periodId: string; periodStart: string; periodEnd: string; status: string } | null;
+  sealedAbsent: string | null;
+}
+
+/** Core's `TraceResult`: one fact followed from its API call to the chain and its webhooks (T-C4). */
+export type TraceResultView =
+  | { status: 'NOT_FOUND'; key: string }
+  | {
+      status: 'CHOOSE';
+      key: string;
+      matchedAs: string;
+      choices: Array<{ subject: { type: string; id: string }; at: string; summary: string }>;
+    }
+  | {
+      status: 'FOUND';
+      key: string;
+      matchedAs: string;
+      trace: {
+        subject: { type: string; id: string; voucherId?: string };
+        transaction: {
+          id: string;
+          organizationEndUserId: string;
+          transactionType: string;
+          pointsAmount: number;
+          status: string;
+          receiptReference: string | null;
+          createdAt: string;
+        } | null;
+        voucherCopy: {
+          id: string;
+          voucherId: string;
+          voucherTitle: string;
+          serialCode: string;
+          status: string;
+          organizationEndUserId: string;
+          claimedAt: string;
+        } | null;
+        ledger: TraceWriteView[];
+        deliveries: Array<{
+          id: string;
+          endpointId: string;
+          eventType: string;
+          status: string;
+          attemptCount: number;
+          lastResponseStatus: number | null;
+          createdAt: string;
+        }>;
+        deliveriesAbsent: string | null;
+      };
+    };
+
+/** One sealed day (`EvidencePeriodSummary` in Core, OCT-77). */
+export interface EvidencePeriodView {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  ledgerCount: number;
+  auditCount: number;
+  voucherCount: number | null;
+  status: string;
+  archiveStatus: string;
+}
+
+export interface EvidencePeriodPageView {
+  sealedThrough: string | null;
+  periodCount: number;
+  items: EvidencePeriodView[];
+  nextCursor: string | null;
+}
+
+/** A sealed day's manifest: what it holds, as counts and hashes (`EvidenceManifest` in Core). */
+export interface EvidenceManifestView {
+  format: string;
+  periodStart: string;
+  periodEnd: string;
+  ledger: { count: number; sha256: string };
+  audit: { count: number; sha256: string };
+  vouchers?: { count: number; sha256: string };
+  previousManifestHash: string | null;
+}
+
+/** Core recomputes a sealed day from today's records (`EvidenceRecomputation`). */
+export interface EvidenceRecomputationView {
+  periodId: string;
+  sealedManifest: EvidenceManifestView;
+  recomputedManifest: EvidenceManifestView;
+  seal: { network: string; sealObjectId: string; transactionDigest: string; sealedAt: string } | null;
+  computedAt: string;
 }
 
 /** A voucher plan to check (`VoucherPlanPreviewRequest` in Core). */
@@ -343,7 +465,10 @@ export type InsightToolName =
   | 'get_member_summary'
   | 'get_audit_log'
   | 'list_mcp_tool_calls'
-  | 'preview_voucher_plan';
+  | 'preview_voucher_plan'
+  | 'trace_key'
+  | 'list_sealed_records'
+  | 'verify_sealed_record';
 
 /** The read each insight tool needs from the client. */
 export const INSIGHT_READ: Record<InsightToolName, keyof InsightReads> = {
@@ -363,6 +488,9 @@ export const INSIGHT_READ: Record<InsightToolName, keyof InsightReads> = {
   get_audit_log: 'getAuditLog',
   list_mcp_tool_calls: 'listMcpToolCalls',
   preview_voucher_plan: 'previewVoucherPlan',
+  trace_key: 'traceKey',
+  list_sealed_records: 'listEvidencePeriods',
+  verify_sealed_record: 'verifyEvidencePeriod',
 };
 
 export const INSIGHT_TOOLS = Object.keys(INSIGHT_READ) as InsightToolName[];
@@ -1258,6 +1386,300 @@ export function registerInsightTools<Name extends string>(
                 : null,
             })),
             nextCursor: orNull(page.nextCursor),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('trace_key')) {
+    const trace = call('traceKey');
+    const credential = z.object({ name: z.string(), keyPrefix: z.string() });
+    registerRead(
+      server,
+      'trace_key',
+      {
+        description:
+          'Follow one business fact from the API call that made it to the Sui chain and to its webhooks (Trace). ' +
+          'The key may be a request id, a transaction id, a voucher copy id, a voucher serial, a Sui digest or the ' +
+          "business's order reference; the first kind that matches wins. Answers FOUND with the fact, each chain " +
+          'write (its step, chain status and digest, the API call and key behind it or why there is none, and the ' +
+          'sealed day it is in or why not yet) and every webhook delivery; CHOOSE when the key matched several ' +
+          'facts (call again with the id of the one you want); or NOT_FOUND, also for a key of another ' +
+          'organization. Owner and Business Developer. Use it for "did this earn reach the chain?", "which key ' +
+          'made this claim?" or "was the webhook for this order sent?".',
+        input: z.object({ key: z.string().trim().min(1).max(200) }).strict(),
+        output: z.object({
+          status: z.enum(['FOUND', 'CHOOSE', 'NOT_FOUND']),
+          key: z.string(),
+          matchedAs: nullableString,
+          choices: z.array(z.object({ type: z.string(), id: z.string(), at: z.string(), summary: z.string() })),
+          fact: z
+            .object({
+              type: z.string(),
+              id: z.string(),
+              memberId: z.string(),
+              kind: z.string().describe('The transaction type, or the voucher title for a voucher copy'),
+              status: z.string(),
+              points: nullableNumber,
+              serial: nullableString,
+              orderReference: nullableString,
+              at: z.string(),
+            })
+            .nullable(),
+          writes: z.array(
+            z.object({
+              step: z.string(),
+              chain: z.object({ status: z.string(), digest: nullableString, confirmedAt: nullableString }).nullable(),
+              call: z
+                .object({
+                  requestId: z.string(),
+                  method: nullableString,
+                  path: nullableString,
+                  statusCode: nullableNumber,
+                  key: credential,
+                  at: z.string(),
+                })
+                .nullable(),
+              noCallBecause: nullableString.describe(
+                'CONSOLE, MCP (an AI app made it with a console tool call), PORTAL, WORKER, EXPIRED (past the 30-day request log; the key is still named) or NOT_LOGGED',
+              ),
+              sealedIn: z
+                .object({ periodId: z.string(), periodStart: z.string(), periodEnd: z.string(), status: z.string() })
+                .nullable(),
+              notSealedBecause: nullableString.describe('NOT_CONFIRMED, NOT_SEALED_YET or NOT_IN_LEDGER'),
+            }),
+          ),
+          webhooks: z.array(
+            z.object({
+              eventType: z.string(),
+              status: z.string(),
+              attempts: z.number(),
+              lastResponseStatus: nullableNumber,
+              at: z.string(),
+            }),
+          ),
+          noWebhooksBecause: nullableString,
+        }),
+        run: async ({ key }, signal) => {
+          const answer = await trace(key, { signal });
+          const base = { status: answer.status, key: answer.key, matchedAs: null, choices: [], fact: null };
+          const empty = { writes: [], webhooks: [], noWebhooksBecause: null };
+          if (answer.status === 'NOT_FOUND') return { ...base, ...empty };
+          if (answer.status === 'CHOOSE')
+            return {
+              ...base,
+              ...empty,
+              matchedAs: answer.matchedAs,
+              choices: answer.choices.map((choice) => ({
+                type: choice.subject.type,
+                id: choice.subject.id,
+                at: choice.at,
+                summary: choice.summary,
+              })),
+            };
+          const { transaction, voucherCopy, subject } = answer.trace;
+          return {
+            ...base,
+            matchedAs: answer.matchedAs,
+            fact: transaction
+              ? {
+                  type: subject.type,
+                  id: transaction.id,
+                  memberId: transaction.organizationEndUserId,
+                  kind: transaction.transactionType,
+                  status: transaction.status,
+                  points: orNull(transaction.pointsAmount),
+                  serial: null,
+                  orderReference: orNull(transaction.receiptReference),
+                  at: transaction.createdAt,
+                }
+              : voucherCopy
+                ? {
+                    type: subject.type,
+                    id: voucherCopy.id,
+                    memberId: voucherCopy.organizationEndUserId,
+                    kind: voucherCopy.voucherTitle,
+                    status: voucherCopy.status,
+                    points: null,
+                    serial: voucherCopy.serialCode,
+                    orderReference: null,
+                    at: voucherCopy.claimedAt,
+                  }
+                : null,
+            writes: answer.trace.ledger.map((write) => ({
+              step: write.step,
+              chain: write.record
+                ? {
+                    status: write.record.status,
+                    digest: orNull(write.record.digest),
+                    confirmedAt: orNull(write.record.confirmedAt),
+                  }
+                : null,
+              call: write.request
+                ? {
+                    requestId: write.request.requestId,
+                    method: write.request.method,
+                    path: write.request.path,
+                    statusCode: write.request.statusCode,
+                    key: { name: write.request.credential.name, keyPrefix: write.request.credential.keyPrefix },
+                    at: write.request.createdAt,
+                  }
+                : write.expiredRequest
+                  ? {
+                      requestId: write.expiredRequest.requestId,
+                      method: null,
+                      path: null,
+                      statusCode: null,
+                      key: {
+                        name: write.expiredRequest.credential.name,
+                        keyPrefix: write.expiredRequest.credential.keyPrefix,
+                      },
+                      at: write.expiredRequest.occurredAt,
+                    }
+                  : null,
+              noCallBecause: orNull(write.requestAbsent),
+              sealedIn: write.sealedIn
+                ? {
+                    periodId: write.sealedIn.periodId,
+                    periodStart: write.sealedIn.periodStart,
+                    periodEnd: write.sealedIn.periodEnd,
+                    status: write.sealedIn.status,
+                  }
+                : null,
+              notSealedBecause: orNull(write.sealedAbsent),
+            })),
+            webhooks: answer.trace.deliveries.map((delivery) => ({
+              eventType: delivery.eventType,
+              status: delivery.status,
+              attempts: delivery.attemptCount,
+              lastResponseStatus: orNull(delivery.lastResponseStatus),
+              at: delivery.createdAt,
+            })),
+            noWebhooksBecause: orNull(answer.trace.deliveriesAbsent),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('list_sealed_records')) {
+    const periods = call('listEvidencePeriods');
+    registerRead(
+      server,
+      'list_sealed_records',
+      {
+        description:
+          "The organization's sealed records, newest first: each day OctaP sealed on the Sui chain, with how many " +
+          'points transactions, audit entries and voucher writes it holds, whether the seal is done (SEALING, SEALED) ' +
+          'and whether it is archived on Walrus. sealedThrough is the end of the newest sealed day. Owner only. ' +
+          'Pass nextCursor back as cursor for the next page; verify_sealed_record checks one day.',
+        input: z
+          .object({
+            limit: z.number().int().min(1).max(50).default(20),
+            cursor: z.string().min(1).max(500).optional(),
+          })
+          .strict(),
+        output: z.object({
+          sealedThrough: nullableString,
+          periodCount: z.number(),
+          days: z.array(
+            z.object({
+              periodId: z.string(),
+              periodStart: z.string(),
+              periodEnd: z.string(),
+              transactions: z.number(),
+              auditEntries: z.number(),
+              voucherWrites: nullableNumber.describe('Null for a day sealed before voucher writes were (format v1)'),
+              status: z.string(),
+              archive: z.string(),
+            }),
+          ),
+          nextCursor: nullableString,
+        }),
+        run: async (args, signal) => {
+          const page = await periods(definedOnly(args), { signal });
+          return {
+            sealedThrough: orNull(page.sealedThrough),
+            periodCount: page.periodCount,
+            days: page.items.map((item) => ({
+              periodId: item.id,
+              periodStart: item.periodStart,
+              periodEnd: item.periodEnd,
+              transactions: item.ledgerCount,
+              auditEntries: item.auditCount,
+              voucherWrites: orNull(item.voucherCount),
+              status: item.status,
+              archive: item.archiveStatus,
+            })),
+            nextCursor: orNull(page.nextCursor),
+          };
+        },
+      },
+      project,
+    );
+  }
+
+  if (has('verify_sealed_record')) {
+    const verify = call('verifyEvidencePeriod');
+    const counts = z.object({ transactions: z.number(), auditEntries: z.number(), voucherWrites: nullableNumber });
+    const countsOf = (manifest: EvidenceManifestView) => ({
+      transactions: manifest.ledger.count,
+      auditEntries: manifest.audit.count,
+      voucherWrites: manifest.vouchers?.count ?? null,
+    });
+    const sameSections = (a: EvidenceManifestView, b: EvidenceManifestView) =>
+      a.ledger.sha256 === b.ledger.sha256 &&
+      a.audit.sha256 === b.audit.sha256 &&
+      (a.vouchers?.sha256 ?? null) === (b.vouchers?.sha256 ?? null) &&
+      a.previousManifestHash === b.previousManifestHash;
+    registerRead(
+      server,
+      'verify_sealed_record',
+      {
+        description:
+          "Check one sealed day against OctaP's record of its seal: Core recomputes the day from the records it " +
+          'holds today and compares it with the copy of the sealed manifest Core stored when it sealed the day. ' +
+          "Nothing is read from the Sui chain here, so the answer rests on OctaP's word. matches is true when " +
+          'every section hash is the same, so nothing in that day changed since; false names which sections ' +
+          'differ. Also gives the seal transaction on Sui: anyone can look it up, or run @octap/verify (the ' +
+          "console's Verify button), to check the day against the chain without trusting OctaP. Say so when " +
+          'the user needs proof. Owner only. Take periodId from list_sealed_records, or from a trace_key write.',
+        input: z.object({ periodId: z.string().uuid() }).strict(),
+        output: z.object({
+          periodId: z.string(),
+          matches: z.boolean(),
+          differs: z.array(z.enum(['transactions', 'auditEntries', 'voucherWrites', 'chain'])),
+          sealed: counts,
+          recomputed: counts,
+          seal: z.object({ network: z.string(), transactionDigest: z.string(), sealedAt: z.string() }).nullable(),
+          computedAt: z.string(),
+        }),
+        run: async ({ periodId }, signal) => {
+          const check = await verify(periodId, { signal });
+          const sealed = check.sealedManifest;
+          const now = check.recomputedManifest;
+          const differs: Array<'transactions' | 'auditEntries' | 'voucherWrites' | 'chain'> = [];
+          if (sealed.ledger.sha256 !== now.ledger.sha256) differs.push('transactions');
+          if (sealed.audit.sha256 !== now.audit.sha256) differs.push('auditEntries');
+          if ((sealed.vouchers?.sha256 ?? null) !== (now.vouchers?.sha256 ?? null)) differs.push('voucherWrites');
+          if (sealed.previousManifestHash !== now.previousManifestHash) differs.push('chain');
+          return {
+            periodId: check.periodId,
+            matches: sameSections(sealed, now),
+            differs,
+            sealed: countsOf(sealed),
+            recomputed: countsOf(now),
+            seal: check.seal
+              ? {
+                  network: check.seal.network,
+                  transactionDigest: check.seal.transactionDigest,
+                  sealedAt: check.seal.sealedAt,
+                }
+              : null,
+            computedAt: check.computedAt,
           };
         },
       },

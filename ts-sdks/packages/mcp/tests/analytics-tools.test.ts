@@ -118,6 +118,134 @@ function fakeCore() {
       ],
       nextCursor: null,
     })),
+    traceKey: vi.fn(async (key: string) => {
+      if (key === 'none') return { status: 'NOT_FOUND' as const, key };
+      if (key === 'ORDER-1')
+        return {
+          status: 'CHOOSE' as const,
+          key,
+          matchedAs: 'orderReference',
+          choices: [{ subject: { type: 'transaction', id: 'tx-1' }, at: RANGE.to, summary: 'Earn of 400 points' }],
+        };
+      return {
+        status: 'FOUND' as const,
+        key,
+        matchedAs: 'serial',
+        trace: {
+          subject: { type: 'voucherCopy', id: 'vc-1', voucherId: 'v-1' },
+          transaction: null,
+          voucherCopy: {
+            id: 'vc-1',
+            voucherId: 'v-1',
+            voucherTitle: 'Free coffee',
+            serialCode: 'SER-1',
+            status: 'USED',
+            organizationEndUserId: MEMBER,
+            claimedAt: RANGE.from,
+          },
+          ledger: [
+            {
+              step: 'claim',
+              record: { status: 'CONFIRMED', digest: 'dig-1', confirmedAt: RANGE.from },
+              request: {
+                requestId: 'r-1',
+                method: 'POST',
+                path: '/v1/vouchers/claim',
+                statusCode: 201,
+                latencyMs: 30,
+                credential: { id: 'k-1', name: 'POS', keyPrefix: 'octap_live_ab' },
+                createdAt: RANGE.from,
+              },
+              requestAbsent: null,
+              expiredRequest: null,
+              sealedIn: { periodId: 'p-1', periodStart: RANGE.from, periodEnd: RANGE.to, status: 'SEALED' },
+              sealedAbsent: null,
+            },
+            {
+              step: 'use',
+              record: { status: 'PENDING', digest: null, confirmedAt: null },
+              request: null,
+              requestAbsent: 'EXPIRED',
+              expiredRequest: {
+                requestId: 'r-2',
+                credential: { id: 'k-1', name: 'POS', keyPrefix: 'octap_live_ab' },
+                occurredAt: RANGE.to,
+              },
+              sealedIn: null,
+              sealedAbsent: 'NOT_CONFIRMED',
+            },
+            {
+              step: 'refund',
+              record: null,
+              request: null,
+              requestAbsent: 'CONSOLE',
+              expiredRequest: null,
+              sealedIn: null,
+              sealedAbsent: 'NOT_CONFIRMED',
+            },
+          ],
+          deliveries: [
+            {
+              id: 'd-1',
+              endpointId: 'e-1',
+              eventType: 'voucher.claimed',
+              status: 'DELIVERED',
+              attemptCount: 1,
+              lastResponseStatus: 200,
+              createdAt: RANGE.from,
+            },
+          ],
+          deliveriesAbsent: null,
+        },
+      };
+    }),
+    listEvidencePeriods: vi.fn(async () => ({
+      sealedThrough: RANGE.to,
+      periodCount: 1,
+      items: [
+        {
+          id: 'p-1',
+          periodStart: RANGE.from,
+          periodEnd: RANGE.to,
+          ledgerCount: 3,
+          auditCount: 5,
+          voucherCount: null,
+          status: 'SEALED',
+          archiveStatus: 'ARCHIVED',
+        },
+      ],
+      nextCursor: null,
+    })),
+    verifyEvidencePeriod: vi.fn(async (periodId: string) => {
+      const manifest = {
+        format: 'octap.evidence.manifest/v2',
+        periodStart: RANGE.from,
+        periodEnd: RANGE.to,
+        ledger: { count: 3, sha256: 'l' },
+        audit: { count: 5, sha256: 'a' },
+        vouchers: { count: 1, sha256: 'v' },
+        previousManifestHash: 'prev',
+      };
+      return {
+        periodId,
+        sealedManifest: manifest,
+        recomputedManifest:
+          periodId === 'p-same'
+            ? manifest
+            : { ...manifest, audit: { count: 6, sha256: 'a2' }, vouchers: undefined, previousManifestHash: 'other' },
+        seal:
+          periodId === 'p-same'
+            ? {
+                network: 'testnet',
+                packageId: 'pkg',
+                sealObjectId: 'o',
+                transactionDigest: 'seal-dig',
+                sealedAt: RANGE.to,
+              }
+            : null,
+        computedAt: RANGE.to,
+      };
+    }),
   };
   const client = {
     getBalance: vi.fn(),
@@ -232,12 +360,154 @@ describe('MCP summary and performance tools', () => {
     });
   });
 
-  it('gives a Developer the audit log (Core filters it, OCT-433) but not the assistant trail', async () => {
+  it('gives a Developer the audit log (Core filters it, OCT-433) and Trace, but not the assistant trail or sealed records', async () => {
     const { client } = fakeCore();
     const mcp = await connect(client, 'BUSINESS_DEVELOPER');
     const names = (await mcp.listTools()).tools.map((tool) => tool.name);
     expect(names).toContain('get_member_summary');
     expect(names).toContain('get_audit_log');
+    expect(names).toContain('trace_key');
     expect(names).not.toContain('list_mcp_tool_calls');
+    expect(names).not.toContain('list_sealed_records');
+    expect(names).not.toContain('verify_sealed_record');
+  });
+
+  it('traces a key from its API call to the chain, the sealed day and its webhooks, naming the key only', async () => {
+    const { client, reads } = fakeCore();
+    const mcp = await connect(client, 'BUSINESS_DEVELOPER');
+    const found = await mcp.callTool({ name: 'trace_key', arguments: { key: ' SER-1 ' } });
+    expect(reads.traceKey).toHaveBeenCalledWith('SER-1', expect.anything());
+    const value = found.structuredContent as { fact: unknown; writes: unknown[]; webhooks: unknown[] };
+    expect(value).toMatchObject({ status: 'FOUND', matchedAs: 'serial', choices: [], noWebhooksBecause: null });
+    expect(value.fact).toEqual({
+      type: 'voucherCopy',
+      id: 'vc-1',
+      memberId: MEMBER,
+      kind: 'Free coffee',
+      status: 'USED',
+      points: null,
+      serial: 'SER-1',
+      orderReference: null,
+      at: RANGE.from,
+    });
+    expect(value.writes[0]).toEqual({
+      step: 'claim',
+      chain: { status: 'CONFIRMED', digest: 'dig-1', confirmedAt: RANGE.from },
+      call: {
+        requestId: 'r-1',
+        method: 'POST',
+        path: '/v1/vouchers/claim',
+        statusCode: 201,
+        key: { name: 'POS', keyPrefix: 'octap_live_ab' },
+        at: RANGE.from,
+      },
+      noCallBecause: null,
+      sealedIn: { periodId: 'p-1', periodStart: RANGE.from, periodEnd: RANGE.to, status: 'SEALED' },
+      notSealedBecause: null,
+    });
+    // Past the request log: the key is still named, the HTTP details are gone.
+    expect(value.writes[1]).toMatchObject({
+      chain: { status: 'PENDING', digest: null },
+      call: { requestId: 'r-2', method: null, path: null, statusCode: null, key: { name: 'POS' }, at: RANGE.to },
+      noCallBecause: 'EXPIRED',
+      notSealedBecause: 'NOT_CONFIRMED',
+    });
+    expect(value.writes[2]).toMatchObject({ chain: null, call: null, noCallBecause: 'CONSOLE' });
+    expect(value.webhooks).toEqual([
+      { eventType: 'voucher.claimed', status: 'DELIVERED', attempts: 1, lastResponseStatus: 200, at: RANGE.from },
+    ]);
+    expect(JSON.stringify(value)).not.toContain('k-1');
+
+    const choose = await mcp.callTool({ name: 'trace_key', arguments: { key: 'ORDER-1' } });
+    expect(choose.structuredContent).toMatchObject({
+      status: 'CHOOSE',
+      matchedAs: 'orderReference',
+      choices: [{ type: 'transaction', id: 'tx-1', at: RANGE.to, summary: 'Earn of 400 points' }],
+      fact: null,
+      writes: [],
+    });
+    const none = await mcp.callTool({ name: 'trace_key', arguments: { key: 'none' } });
+    expect(none.structuredContent).toMatchObject({ status: 'NOT_FOUND', key: 'none', matchedAs: null, writes: [] });
+  });
+
+  it('traces a points transaction', async () => {
+    const { client, reads } = fakeCore();
+    vi.mocked(reads.traceKey!).mockResolvedValueOnce({
+      status: 'FOUND',
+      key: 'tx-1',
+      matchedAs: 'transactionId',
+      trace: {
+        subject: { type: 'transaction', id: 'tx-1' },
+        transaction: {
+          id: 'tx-1',
+          organizationEndUserId: MEMBER,
+          transactionType: 'EARN',
+          pointsAmount: 400,
+          status: 'CONFIRMED',
+          receiptReference: 'ORDER-1',
+          createdAt: RANGE.from,
+        },
+        voucherCopy: null,
+        ledger: [],
+        deliveries: [],
+        deliveriesAbsent: 'NO_ENDPOINT',
+      },
+    });
+    const mcp = await connect(client);
+    const answer = await mcp.callTool({ name: 'trace_key', arguments: { key: 'tx-1' } });
+    expect(answer.structuredContent).toMatchObject({
+      fact: { type: 'transaction', kind: 'EARN', points: 400, serial: null, orderReference: 'ORDER-1' },
+      webhooks: [],
+      noWebhooksBecause: 'NO_ENDPOINT',
+    });
+  });
+
+  it("lists an Owner's sealed days and checks one against what was sealed on Sui", async () => {
+    const { client, reads } = fakeCore();
+    const mcp = await connect(client);
+    const days = await mcp.callTool({ name: 'list_sealed_records', arguments: { limit: 5 } });
+    expect(reads.listEvidencePeriods).toHaveBeenCalledWith({ limit: 5 }, expect.anything());
+    expect(days.structuredContent).toEqual({
+      sealedThrough: RANGE.to,
+      periodCount: 1,
+      days: [
+        {
+          periodId: 'p-1',
+          periodStart: RANGE.from,
+          periodEnd: RANGE.to,
+          transactions: 3,
+          auditEntries: 5,
+          voucherWrites: null,
+          status: 'SEALED',
+          archive: 'ARCHIVED',
+        },
+      ],
+      nextCursor: null,
+    });
+
+    const same = '11111111-1111-4111-8111-111111111111';
+    vi.mocked(reads.verifyEvidencePeriod!).mockImplementationOnce(
+      async () => (await fakeCore().reads.verifyEvidencePeriod!('p-same')) as never,
+    );
+    const ok = await mcp.callTool({ name: 'verify_sealed_record', arguments: { periodId: same } });
+    expect(ok.structuredContent).toEqual({
+      periodId: 'p-same',
+      matches: true,
+      differs: [],
+      sealed: { transactions: 3, auditEntries: 5, voucherWrites: 1 },
+      recomputed: { transactions: 3, auditEntries: 5, voucherWrites: 1 },
+      seal: { network: 'testnet', transactionDigest: 'seal-dig', sealedAt: RANGE.to },
+      computedAt: RANGE.to,
+    });
+    const changed = await mcp.callTool({ name: 'verify_sealed_record', arguments: { periodId: same } });
+    expect(reads.verifyEvidencePeriod).toHaveBeenLastCalledWith(same, expect.anything());
+    expect(changed.structuredContent).toMatchObject({
+      matches: false,
+      differs: ['auditEntries', 'voucherWrites', 'chain'],
+      recomputed: { auditEntries: 6, voucherWrites: null },
+      seal: null,
+    });
+    const bad = await mcp.callTool({ name: 'verify_sealed_record', arguments: { periodId: 'p-1' } });
+    expect(bad.isError).toBe(true);
   });
 });

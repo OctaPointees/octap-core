@@ -5,7 +5,7 @@ description: Cho phép ứng dụng AI như Claude đọc dữ liệu organizati
 
 `@octap/mcp` là một [Model Context Protocol](https://modelcontextprotocol.io) server. Nó giúp trợ lý AI (*MCP host*, như Claude Desktop, Cursor hoặc Antigravity) trả lời các câu hỏi như "số dư của thành viên này là bao nhiêu?" hoặc "có voucher nào đang chờ duyệt không?" bằng cách gọi OctaP Core API thay bạn.
 
-Trang này mô tả `@octap/mcp` được xây dựng từ repository `octap-core` (`ts-sdks/packages/mcp`).
+Trang này mô tả `@octap/mcp` được xây dựng từ repository `octap-core` (`ts-sdks/packages/mcp`), dành cho developer. Nếu bạn là người dùng doanh nghiệp muốn kết nối Claude, Cursor hay VS Code với máy chủ OctaP có sẵn, xem [Dùng OctaP với Claude](/vi/business/use-octap-with-claude/).
 
 :::caution[Mặc định chỉ đọc (read-only)]
 Mọi tool trong `@octap/mcp` chỉ đọc, trừ khi người dùng đăng nhập qua `serve-http` chọn **Also allow it to make changes**. Khi đó cũng chỉ thực hiện các thay đổi thường ngày (voucher và lô, thành viên, đổi tên/thu hồi API key, chính sách hoàn, cài đặt, webhook endpoint), và mỗi thay đổi đều được hiển thị cho người dùng xác nhận trước. Server không bao giờ phát, tiêu hay đảo điểm, không giữ khóa Sui và không chạm trực tiếp vào database.
@@ -199,9 +199,7 @@ Core cũng cung cấp endpoint `POST /v1/console/organizations/:organizationId/a
 
 ## Tính năng chưa phát hành
 
-- Các tool ghi/thay đổi dữ liệu (phát điểm, tặng/duyệt voucher, sửa cấu hình).
 - OAuth refresh token (phiên remote hết hạn sau 1 giờ và cần đăng nhập lại).
-- Nhật ký audit cho từng lần gọi MCP tool theo người dùng.
-- Máy chủ MCP remote chính thức (`mcp.octap.com`) và giao diện chat trên Console.
+- Cộng, trừ hay hoàn điểm: không bao giờ có qua MCP.
 
 Để tích hợp trực tiếp OctaP vào sản phẩm của bạn, hãy dùng [Node SDK](/vi/get-started/backend-quickstart/) và [Browser SDK](/vi/get-started/frontend-quickstart/).

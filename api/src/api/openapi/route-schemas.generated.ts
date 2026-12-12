@@ -2822,6 +2822,134 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "signedOut"
     ]
   },
+  "ConsoleMcpSettingsController_getMcpSettings_Response": {
+    "description": "Whether MCP hosts may use the organization (OCT-437):\n`GET`/`PUT /v1/console/organizations/{organizationId}/mcp-settings`. Owners change them, never with\nan MCP token. The dashboard assistant is Core's own and ignores both.",
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "description": "Off: sign-in refuses the organization, and every connection to it is signed out.",
+        "type": "boolean"
+      },
+      "writesEnabled": {
+        "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
+        "type": "boolean"
+      },
+      "yourAccess": {
+        "$ref": "#/components/schemas/McpPersonAccess",
+        "description": "The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`)."
+      }
+    },
+    "required": [
+      "enabled",
+      "writesEnabled",
+      "yourAccess"
+    ]
+  },
+  "ConsoleMcpSettingsController_listMcpPeople_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/McpPerson"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleMcpSettingsController_listTeamMcpConnections_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/McpTeamConnection"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleMcpSettingsController_setMcpPersonAccess_Body": {
+    "type": "object",
+    "properties": {
+      "access": {
+        "$ref": "#/components/schemas/McpPersonAccess"
+      }
+    },
+    "required": [
+      "access"
+    ]
+  },
+  "ConsoleMcpSettingsController_setMcpPersonAccess_Response": {
+    "description": "The person's access after a change, and how many of their connections it signed out.",
+    "type": "object",
+    "properties": {
+      "access": {
+        "$ref": "#/components/schemas/McpPersonAccess"
+      },
+      "signedOut": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "access",
+      "signedOut"
+    ]
+  },
+  "ConsoleMcpSettingsController_signOutTeamMcpConnection_Response": {
+    "description": "`DELETE /v1/console/mcp/connections` (all of the user's) or `…/{connectionId}` (one): how many were signed out.",
+    "type": "object",
+    "properties": {
+      "signedOut": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "signedOut"
+    ]
+  },
+  "ConsoleMcpSettingsController_updateMcpSettings_Body": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "writesEnabled": {
+        "type": "boolean"
+      }
+    }
+  },
+  "ConsoleMcpSettingsController_updateMcpSettings_Response": {
+    "description": "`McpSettings` after a change, and how many connections the change signed out.",
+    "type": "object",
+    "properties": {
+      "signedOut": {
+        "type": "number"
+      },
+      "enabled": {
+        "description": "Off: sign-in refuses the organization, and every connection to it is signed out.",
+        "type": "boolean"
+      },
+      "writesEnabled": {
+        "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
+        "type": "boolean"
+      },
+      "yourAccess": {
+        "$ref": "#/components/schemas/McpPersonAccess",
+        "description": "The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`)."
+      }
+    },
+    "required": [
+      "enabled",
+      "signedOut",
+      "writesEnabled",
+      "yourAccess"
+    ]
+  },
   "ConsoleMcpTokenController_token_Response": {
     "description": "`GET /v1/console/mcp/token`: what an MCP access token is bound to, for the MCP server (an OAuth\nresource server) to check on every request. Answered only for a live token; any other is a 401.",
     "type": "object",
@@ -2923,6 +3051,113 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "items",
       "nextCursor"
+    ]
+  },
+  "ConsoleMcpToolCallsController_mcpToolCallSummary_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleMcpToolCallsController_mcpToolCallSummary_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "description": "ISO 8601, as used.",
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "totals": {
+        "$ref": "#/components/schemas/McpToolCallCounts"
+      },
+      "days": {
+        "description": "One entry per UTC day with calls, oldest first. `day` is `YYYY-MM-DD`.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/McpToolCallCounts"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "day"
+              ]
+            }
+          ]
+        }
+      },
+      "tools": {
+        "description": "The 10 most used tools, most used first.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/McpToolCallCounts"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            }
+          ]
+        }
+      },
+      "users": {
+        "description": "Everyone who made a call, most calls first. `label` as in `McpToolCallEntry.user`.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/McpToolCallCounts"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "days",
+      "from",
+      "to",
+      "tools",
+      "totals",
+      "users"
     ]
   },
   "ConsoleMembershipController_memberLevelHistory_Query": {
@@ -8237,6 +8472,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "scope",
       "token_type"
     ]
+  },
+  "McpPersonAccess": {
+    "description": "One person's own MCP access in an organization (OCT-437), on top of the organization's settings:\nthe stricter one applies. `BLOCKED` refuses their MCP sign-in and ends their connections at once;\n`READ_ONLY` takes `mcp:write` from them. Neither touches their dashboard access.",
+    "enum": [
+      "ALLOWED",
+      "BLOCKED",
+      "READ_ONLY"
+    ],
+    "type": "string"
   },
   "McpToolCallOutcome": {
     "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
@@ -16770,6 +17014,121 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "signedInAt"
     ]
   },
+  "McpPerson": {
+    "description": "A team member who could use MCP (an active Owner or Business Developer), with their MCP access\nand how many connections they have open: `GET /v1/console/organizations/{organizationId}/mcp/people`,\nOwner only.",
+    "type": "object",
+    "properties": {
+      "user": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona"
+      },
+      "access": {
+        "$ref": "#/components/schemas/McpPersonAccess"
+      },
+      "connections": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "access",
+      "connections",
+      "persona",
+      "user"
+    ]
+  },
+  "McpTeamConnection": {
+    "description": "One live MCP connection in an organization, whoever signed in (OCT-437):\n`GET /v1/console/organizations/{organizationId}/mcp/connections`, Owner only.",
+    "type": "object",
+    "properties": {
+      "user": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "expiresAt": {
+        "description": "ISO 8601. The host has to sign in again after this.",
+        "type": "string"
+      },
+      "id": {
+        "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
+        "type": "string"
+      },
+      "clientName": {
+        "description": "The name the host registered with, e.g. \"Claude Code\". Chosen by the host, so shown as given.",
+        "type": "string"
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona"
+      },
+      "canMakeChanges": {
+        "description": "Whether the connection may make changes (`mcp:write`), not only read.",
+        "type": "boolean"
+      },
+      "signedInAt": {
+        "description": "ISO 8601.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "canMakeChanges",
+      "clientName",
+      "expiresAt",
+      "id",
+      "persona",
+      "signedInAt",
+      "user"
+    ]
+  },
+  "McpToolCallCounts": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "number"
+      },
+      "success": {
+        "type": "number"
+      },
+      "denied": {
+        "type": "number"
+      },
+      "error": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "denied",
+      "error",
+      "success",
+      "total"
+    ]
+  },
   "McpToolCallEntry": {
     "type": "object",
     "properties": {
@@ -16802,6 +17161,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "clientId": {
         "description": "The MCP host's OAuth client id, or `octap-dashboard-assistant` for the dashboard assistant.",
+        "type": "string"
+      },
+      "clientName": {
+        "description": "The name the host registered with, e.g. \"Claude Code\" (OCT-437); \"Dashboard assistant\" for the\nassistant, \"MCP client\" when the client id no longer verifies. Chosen by the host: show as text.",
         "type": "string"
       },
       "persona": {
@@ -16876,6 +17239,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "callId",
       "clientId",
+      "clientName",
       "durationMs",
       "httpStatus",
       "occurredAt",
@@ -20140,6 +20504,26 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherCopy"
     ]
   },
+  "TraceActor": {
+    "description": "A team member who did a write.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "label": {
+        "description": "Their name as it is now, or \"Team member\" when they gave none (never an email). It stays after\nthey leave the organization; null only once their account is deleted.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "label"
+    ]
+  },
   "TraceChoice": {
     "description": "One of several facts a key matched, newest first.",
     "type": "object",
@@ -20390,6 +20774,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "transactionType"
     ]
   },
+  "TraceVia": {
+    "description": "The AI app behind a write made over MCP, from the `mcp.tool_call_made` row of its request (kept\nand sealed with the write's own audit row). Search Trace by the request id MCP → Activity shows.",
+    "type": "object",
+    "properties": {
+      "clientName": {
+        "description": "The name the app registered with, e.g. \"Claude Code\"; \"Dashboard assistant\" for the assistant. Show as text.",
+        "type": "string"
+      },
+      "tool": {
+        "description": "The MCP tool it called, e.g. `grant_voucher`.",
+        "type": "string"
+      },
+      "user": {
+        "$ref": "#/components/schemas/TraceActor",
+        "description": "The person whose connection made the call."
+      }
+    },
+    "required": [
+      "clientName",
+      "tool",
+      "user"
+    ]
+  },
   "TraceVoucherCopy": {
     "type": "object",
     "properties": {
@@ -20459,6 +20866,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "enum": [
               "CONSOLE",
               "EXPIRED",
+              "MCP",
               "NOT_LOGGED",
               "PORTAL",
               "WORKER"
@@ -20475,6 +20883,28 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "anyOf": [
           {
             "$ref": "#/components/schemas/TraceExpiredRequest"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "actor": {
+        "description": "Set when `requestAbsent` is `CONSOLE`: who did it. Null otherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceActor"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "via": {
+        "description": "Set exactly when `requestAbsent` is `MCP`.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TraceVia"
           },
           {
             "type": "null"
@@ -20509,13 +20939,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "actor",
       "expiredRequest",
       "record",
       "request",
       "requestAbsent",
       "sealedAbsent",
       "sealedIn",
-      "step"
+      "step",
+      "via"
     ]
   },
   "VoucherPlanIssue": {
