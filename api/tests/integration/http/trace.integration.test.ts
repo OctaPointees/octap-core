@@ -275,6 +275,8 @@ describe('trace: one key followed to the chain', () => {
           request: null,
           requestAbsent: 'NOT_LOGGED',
           expiredRequest: null,
+          actor: null,
+          via: null,
           sealedIn: null,
           sealedAbsent: 'NOT_SEALED_YET',
         },

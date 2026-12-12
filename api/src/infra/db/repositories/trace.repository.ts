@@ -429,8 +429,9 @@ export class TraceRepository {
       const rows = await tx
         .selectDistinctOn([auditLog.requestId], {
           requestId: auditLog.requestId,
-          tool: sql<string | null>`${auditLog.changes} ->> 'tool'`,
-          clientName: sql<string | null>`${auditLog.changes} ->> 'client'`,
+          // `markMcpCall` always writes both.
+          tool: sql<string>`${auditLog.changes} ->> 'tool'`,
+          clientName: sql<string>`${auditLog.changes} ->> 'client'`,
         })
         .from(auditLog)
         .where(
@@ -441,11 +442,7 @@ export class TraceRepository {
           ),
         )
         .orderBy(asc(auditLog.requestId), asc(auditLog.sequence));
-      return rows.map((row) => ({
-        requestId: row.requestId!,
-        tool: row.tool ?? 'unknown',
-        clientName: row.clientName ?? 'MCP client',
-      }));
+      return rows.map((row) => ({ ...row, requestId: row.requestId! }));
     });
   }
 
