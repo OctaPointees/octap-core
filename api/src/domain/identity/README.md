@@ -91,14 +91,35 @@ side is the business app's onboarding; the eKYC service itself is `ekyc/README.m
 (one-time codes, OCT-423, purpose `PHONE_VERIFY`) to a Vietnamese mobile number;
 `POST /v1/console/me/phone` with the code makes it the user's verified number
 (`system_users.phone_number`, unique: 409 when another account has it, told only after the right
-code). `GET /v1/console/me/onboarding` says what is left: the number, and how many organizations
-the user holds against the limit.
+code). `PUT /v1/console/me/profile { firstName, lastName }` sets the person's own name (1 to 80
+characters each; `full_name` becomes "lastName firstName", the Vietnamese order). `GET
+/v1/console/me/onboarding` says what is left: the number, the name, and how many organizations the
+user holds against the limit.
 
 **2. Applying** (`POST /v1/console/organization-requests`, as before) now also needs:
 
-- a verified phone number (409 otherwise; a System Admin applying for someone skips it);
+- a verified phone number and a first name (409 otherwise; a System Admin applying for someone
+  skips both);
+- for a household, the owner's `nationalId` (CCCD) and `representativeName`, unless the person's
+  identity is verified already (see "A verified person" below); for a company, `taxId` and
+  `legalName`. A company's legal representative is the account holder: a `representativeName` sent
+  is ignored, and their name (as their card reads, once verified) is kept. A company may add
+  `address` (up to 500 characters);
+- `website`, the business's https website, required for both types: the Owner can change it
+  through the profile route but not remove it; Core looks the tax ID up
+  in the national business register (`infra/clients/vietqr`, VietQR's public lookup): an unknown
+  tax ID is refused, and a found one's registered name and address replace what was sent. When the
+  register can't be reached, the typed values stand. `GET /v1/console/tax-ids/:taxId` shows the
+  register's entry before applying (404 unknown, 503 unreachable);
 - `termsUrl`, an https link to the business's terms of use, and `description`, what the business
-  does (1 to 1000 characters). Both are required and are display details: the Owner changes them
+  does (1 to 1000 characters). Core opens the terms page and the website (`infra/clients/web`): each
+  must be a public `https:` page (no IP literal, no private address, checked again on every redirect
+  and at connect time), answer 2xx with HTML or text, and have content. The terms must be on the
+  website's domain (same registrable domain, so `help.example.vn` fits `www.example.vn`).
+  Organizations made before the website was required may have none until the Owner adds one.
+  `POST /v1/console/organization-requests/check` runs the same check on the form's details step,
+  with the tax ID or CCCD rule below, so the person learns of a clash before the last step; the profile route runs it when
+  either link changes. Both are required and are display details: the Owner changes them
   through the profile route, without a change request, but can't clear them. Organizations made
   before they were required may have neither until the Owner adds them;
 - room under the limit: an account holds at most `ORGANIZATIONS_PER_ACCOUNT` (5) organizations,
@@ -108,16 +129,55 @@ the user holds against the limit.
   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, since the stored one is encrypted with a random IV. Rows
   stored before the column existed have no lookup and are not compared until their CCCD is set again.
 
+The answer is `{ id, organizationId, verificationStatus }`: the organization exists from now on.
+It is `NOT_VERIFIED`, and can't be used until step 3 passes or a System Admin approves it, unless
+it is a household of a person verified already: then it is `VERIFIED` and approved at once. A
+company always waits for its certificate and a System Admin (step 3).
+
+**A verified person.** A pass remembers the person on `system_users` (`identity_verified_at`, the
+name read from the card, their CCCD encrypted, its last 4 and its lookup), the first time and only
+if no other account has that CCCD. From then on, their new organizations are verified with it:
+a household uses their own CCCD (a different one typed is a 409); a company needs no new eKYC when
+its certificate names them (by CCCD, and by name as their card reads), and goes to a System Admin.
+An organization made before the pass is verified with
+`POST /v1/console/organizations/:id/verification/identity`; its verification state shows
+`verifiedIdentity` when that fits (a household whose CCCD is theirs, or a company whose certificate
+waiting for review names them). `GET
+/v1/console/me/onboarding` shows `verifiedIdentity`, and a person's CCCD counts as theirs in the
+one-account check.
+
 **3. eKYC** (`organization-verification.service.ts`, `organization-verifications.repository.ts`). The
-person who applied, while the organization waits for approval, or its Owner afterwards:
+person who applied, while the organization waits for approval, or its Owner afterwards. A household
+is verified by its owner. A company is verified only by its legal representative, as its business
+registration certificate names them, and only once a System Admin confirms the certificate:
+
+- `POST /v1/console/organizations/:id/verification/certificate` (multipart: `file`, a PDF, JPEG, PNG
+  or WebP up to 10 MB, checked by its first bytes; and, typed from it, `taxId`,
+  `representativeName` and `nationalId`): the tax ID must be the company's, the CCCD no other
+  account's. It is kept in `organization_registration_certificates`, the file encrypted like the
+  eKYC photos and the CCCD like the organization's; a new one replaces one waiting (`REPLACED`).
+  When the person's identity is verified already, the certificate must name them (409 otherwise,
+  pointing to the representative's own account) and the company goes to a System Admin at once.
+  Otherwise eKYC is next, and refused (409) until there is a certificate.
+- eKYC checks the card against the certificate's representative, the name and the CCCD: a card that
+  isn't theirs goes straight to a System Admin (`not_legal_representative`, no more tries). A pass
+  puts the representative on file and sends the company to a System Admin (`IN_REVIEW`), not
+  `VERIFIED`.
+- The System Admin sees the certificate in the queue and opens the file at
+  `GET /v1/platform/verifications/:id/certificate` (audited). Approving accepts it (`ACCEPTED`,
+  with the reason) and verifies the company; rejecting rejects both.
+
+The steps of the check:
 
 - `POST /v1/console/organizations/:id/verification/challenge`: Core asks the eKYC service for a
   liveness challenge and keeps who it is for in Redis (`ekyc:challenge:<sha256(token)>`) until it
   expires. It works once, for that person and that organization.
 - `POST /v1/console/organizations/:id/verification` (multipart: `token`, `front`, `back`, `frames` in
-  the challenge's order, `mirrored`, and `nationalId` for a company): Core checks access first, then
-  takes the challenge, and sends the photos with what the card must match: the representative's name,
-  and the household's CCCD on file or the CCCD the company's representative typed.
+  the challenge's order, `mirrored`, and `nationalId` for a household with no CCCD on file): Core
+  checks access and that the typed CCCD is not another account's, then takes the challenge, and
+  sends the photos with what the card must match: the representative's name, and the household's
+  CCCD on file or typed, or the company certificate's. A pass with a typed CCCD stores it as the
+  organization's, encrypted.
 - The answer is stored in `organization_verifications` (outcome, reasons, what was read from the card
   without the full CCCD or the address, the scores), and decides `organizations.verification_status`:
   - `PASSED`: `VERIFIED`. A waiting application is approved at once, with no reviewer (audited as
@@ -126,13 +186,16 @@ person who applied, while the organization waits for approval, or its Owner afte
     System Admin in `organization_verification_evidence`, encrypted (AES-256-GCM, a derived key, the
     attempt's id as associated data), for at most 30 days (`VerificationEvidenceRetentionWorker`).
   - An earlier `FAILED`: the person tries again with a new challenge.
-- `GET /v1/console/organizations/:id/verification`: the status, attempts left, the newest attempt and
-  the System Admin's reason once they decided.
+- `GET /v1/console/organizations/:id/verification`: the status, attempts left, the newest attempt,
+  the organization's type, whether a CCCD is on file, the System Admin's reason once they decided,
+  and `reviewEmail` (`VERIFICATION_REVIEW_EMAIL`, null when unset): where the person can send
+  documents for a review by hand when the automatic check can't verify them.
 
 A System Admin works the queue at `GET /v1/platform/verifications`, looks at a photo with
 `GET /v1/platform/verifications/:organizationId/photos/:name` (each look is in the organization's
 audit log), and decides with `POST .../approve | reject { reason }`: `VERIFIED` or `REJECTED`, and a
-waiting application is approved or rejected with it. The photos are deleted either way. The
+waiting application is approved or rejected with it. A rejection is final: the person can't try
+again, and the rejected application leaves the queue. The photos are deleted either way. The
 application routes still work as before, so a System Admin can approve an organization without eKYC
 (while `EKYC_URL` is unset, the only way).
 
