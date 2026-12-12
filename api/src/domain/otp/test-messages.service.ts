@@ -25,7 +25,8 @@ const MAX_LIMIT = 100;
 /**
  * The test-message page (OCT-423), for System Admins on dev and staging: the messages mock delivery
  * kept instead of sending, with their codes, and a `TEST` code to send and check, to try the flow
- * end to end. Everything but `status` is a 404 unless delivery is mock, so production shows nothing.
+ * end to end. Everything but `status` is a 404 unless delivery is mock (or `smtp` off mainnet, for
+ * SMS codes; an emailed code is never kept), so production shows nothing.
  * The controller lets only System Admins in.
  */
 @Injectable()
@@ -75,8 +76,11 @@ export class TestMessagesService {
   }
 }
 
+/** Mock delivery, or `smtp` off mainnet, which still keeps SMS codes as test messages. */
 function requireMock() {
-  if (oneTimeCodeDelivery() !== 'mock') throw new NotFoundException('Test messages exist only with mock delivery');
+  const delivery = oneTimeCodeDelivery();
+  if (delivery !== 'mock' && !(delivery === 'smtp' && process.env.SUI_NETWORK !== 'mainnet'))
+    throw new NotFoundException('Test messages exist only with mock delivery');
 }
 
 function parseTarget(body: unknown, allowed: string[]) {

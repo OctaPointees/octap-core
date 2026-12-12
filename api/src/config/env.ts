@@ -141,9 +141,32 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'SEPAY_WEBHOOK_SECRET', kind: text, readBy: API, optionalFeature: 'license payments' },
   // One-time codes (OCT-423): how they are delivered (`mock` keeps them as test messages, refused on
   // mainnet) and the key their hashes are made with
-  { name: 'OTP_DELIVERY', kind: { type: 'enum', values: ['mock'] }, readBy: API, optionalFeature: 'one-time codes' },
+  // `smtp` emails EMAIL codes (SMTP_* below) and still keeps SMS codes as test messages off mainnet.
+  {
+    name: 'OTP_DELIVERY',
+    kind: { type: 'enum', values: ['mock', 'smtp'] },
+    readBy: API,
+    optionalFeature: 'one-time codes',
+  },
   { name: 'OTP_CODE_KEY', kind: { type: 'base64Key32' }, readBy: API, optionalFeature: 'one-time codes' },
+  // Email over SMTP (Gmail: smtp.gmail.com, port 587, the account and an App Password). The API sends
+  // codes and tries invitations at once; the worker sends the queue (`outbound_emails`).
+  { name: 'SMTP_HOST', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
+  { name: 'SMTP_PORT', kind: { type: 'int', min: 1, max: 65535 }, readBy: BOTH, optionalFeature: 'email delivery' },
+  { name: 'SMTP_USER', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
+  { name: 'SMTP_PASSWORD', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
+  { name: 'MAIL_FROM', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
+  // Encrypts queued emails, whose text can hold a one-time link (an invitation).
+  { name: 'OUTBOUND_EMAIL_KEY', kind: { type: 'base64Key32' }, readBy: BOTH, optionalFeature: 'invitation emails' },
+  // The business console's origin, which invitation emails link to (`/?invitation=…`).
+  {
+    name: 'BUSINESS_CONSOLE_URL',
+    kind: { type: 'url', protocols: ['https:', 'http:'] },
+    readBy: API,
+    optionalFeature: 'invitation emails',
+  },
   // Worker tuning
+  { name: 'OUTBOUND_EMAIL_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_STALE_PROCESSING_MS', kind: positive, readBy: WORKER },
@@ -303,6 +326,12 @@ export function validateEnv(process: ProcessKind, env: NodeJS.ProcessEnv): EnvVa
   if (!env.DATABASE_URL) errors.push('DATABASE_URL is required');
 
   // Mock delivery shows every code to System Admins: never where real customers sign up.
+  if (
+    process === 'api' &&
+    env.OTP_DELIVERY === 'smtp' &&
+    !(env.SMTP_HOST && env.SMTP_PORT && env.SMTP_USER && env.SMTP_PASSWORD && env.MAIL_FROM)
+  )
+    errors.push('OTP_DELIVERY=smtp needs SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM');
   if (process === 'api' && env.OTP_DELIVERY === 'mock' && env.SUI_NETWORK === 'mainnet')
     errors.push('OTP_DELIVERY=mock is refused on mainnet: codes would be readable on the test-message page');
 

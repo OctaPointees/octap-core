@@ -136,8 +136,15 @@ matching current verified Google email, a pending/unexpired invitation, active
 organization, and an inviter who is still an active Owner. It creates/reactivates only
 BUSINESS_DEVELOPER membership and marks the invitation accepted atomically. Existing
 active membership is not overwritten. Bad tokens are 404; consumed/revoked/expired
-ones are 410; unauthorized actors/tenants are 403. No password/account-claim form and
-no automatic email delivery are introduced. The raw link must be shared by the Owner.
+ones are 410; unauthorized actors/tenants are 403. No password/account-claim form is introduced.
+
+With email set up (`SMTP_*`, `OUTBOUND_EMAIL_KEY`, `BUSINESS_CONSOLE_URL`), Core also emails the link
+(`BUSINESS_CONSOLE_URL/?invitation=<token>`): the email is queued in the invitation's transaction and
+tried for up to 3 seconds before the answer, then by the worker with retries. Each invitation
+carries `emailDelivery` (`SENDING`, `SENT`, `FAILED`, or null without email). POST
+`/:id/invitations/:invitationId/resend` (Owner, pending invitations) issues a new token, emails it,
+and drops the old link and its unsent email; revoking drops an unsent email too. The response still
+returns the token, so the Owner can always share the link by hand.
 
 Public wire shapes live in @octap/contracts. Portal methods are not part of the customer Browser SDK.
 Web's real routes currently call Core directly with fetch and Google ID tokens; no

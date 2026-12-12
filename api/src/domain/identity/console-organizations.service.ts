@@ -5,10 +5,14 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type {
   ConsoleIdentity,
+  ConsoleInvitation,
+  CreatedConsoleInvitation,
+  InvitationEmailDelivery,
   OrganizationApplicationInput,
   OrganizationProfileInput,
   SignInOriginsDto,
@@ -16,7 +20,11 @@ import type {
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
 import { portalOrigins } from './member-portal-sign-in.service.js';
 import { isLocalOrigin, signInOrigins } from './sign-in-origins.js';
+import { emailQueueConfigured, OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
+import type { OutboundEmailStatus } from '#infra/db/repositories/outbound-emails.repository.js';
 import {
+  type ComposeInvitationEmail,
+  type InvitationEmailContext,
   ConsoleAccessError,
   ConsoleConflictError,
   ConsoleGoneError,
@@ -32,6 +40,33 @@ import {
 } from '#infra/db/organization-identity.rules.js';
 
 const LOGO_URL_MAX_LENGTH = 2048;
+/** How long an invitation waits for its email before answering; the worker sends it otherwise. */
+const INVITATION_EMAIL_WAIT_MS = 3000;
+
+/** Whether invitations are emailed: SMTP, the queue's key and the console URL the link opens. */
+export function invitationEmailsConfigured(): boolean {
+  return emailQueueConfigured() && !!process.env.BUSINESS_CONSOLE_URL;
+}
+
+const emailDelivery = (status: OutboundEmailStatus | null | undefined): InvitationEmailDelivery | null =>
+  !status ? null : status === 'SENT' ? 'SENT' : status === 'FAILED' ? 'FAILED' : 'SENDING';
+
+/** The invitation email: who invites, to what, the link and when it stops working. */
+export function invitationEmailText(context: InvitationEmailContext, token: string): { subject: string; text: string } {
+  const link = `${process.env.BUSINESS_CONSOLE_URL!.replace(/\/+$/, '')}/?invitation=${token}`;
+  const until = context.expiresAt.toISOString().slice(0, 10);
+  return {
+    subject: `${context.inviterName} invited you to ${context.organizationName} on OctaP`,
+    text: [
+      `${context.inviterName} invited you to join ${context.organizationName} on OctaP as a Business Developer.`,
+      '',
+      `Accept the invitation: ${link}`,
+      '',
+      `Sign in with Google using this email address. The link works once and until ${until}.`,
+      "If you didn't expect this invitation, ignore this email.",
+    ].join('\n'),
+  };
+}
 
 /** A display name: 2–160 characters once trimmed. */
 function displayName(value: unknown): string {
@@ -78,7 +113,10 @@ export function isCurrency(value: unknown): value is string {
 
 @Injectable()
 export class ConsoleOrganizationsService {
-  constructor(private readonly organizations: ConsoleOrganizationsRepository) {}
+  constructor(
+    private readonly organizations: ConsoleOrganizationsRepository,
+    private readonly emails: OutboundEmailsService,
+  ) {}
   private async run<T>(action: () => Promise<T>): Promise<T> {
     try {
       return await action();
@@ -237,7 +275,7 @@ export class ConsoleOrganizationsService {
       return { created: true };
     });
   }
-  invite(userId: string, orgId: string, input: Record<string, unknown>) {
+  invite(userId: string, orgId: string, input: Record<string, unknown>): Promise<CreatedConsoleInvitation> {
     if (
       typeof input?.email !== 'string' ||
       input.email.length > 254 ||
@@ -248,26 +286,74 @@ export class ConsoleOrganizationsService {
     const email = input.email.trim().toLowerCase();
     return this.run(async () => {
       const token = randomBytes(32).toString('hex');
-      const row = await this.organizations.invite(userId, orgId, email, token);
-      return {
-        id: row.id,
-        email: row.email,
-        status: row.status,
-        expiresAt: row.expiresAt.toISOString(),
-        persona: 'BUSINESS_DEVELOPER' as const,
+      const row = await this.organizations.invite(
+        userId,
+        orgId,
+        email,
         token,
-      };
+        invitationEmailsConfigured() ? this.composer(email, token) : null,
+      );
+      return this.created(row, token);
     });
   }
-  invitationList(userId: string, orgId: string) {
-    return this.run(async () =>
-      (await this.organizations.invitationList(userId, orgId)).map((row) => ({
+  /**
+   * Emails a pending invitation again, with a new link: the old one stops working. Needs email to be
+   * set up here; otherwise the Owner shares the link from a new invitation.
+   */
+  resendInvitation(userId: string, orgId: string, invitationId: string): Promise<CreatedConsoleInvitation> {
+    if (!invitationEmailsConfigured())
+      throw new ServiceUnavailableException(
+        'Invitation emails are not set up here (SMTP_*, OUTBOUND_EMAIL_KEY, BUSINESS_CONSOLE_URL). Share the link instead.',
+      );
+    return this.run(async () => {
+      const token = randomBytes(32).toString('hex');
+      const pending = await this.organizations.invitationEmail(userId, orgId, invitationId);
+      const row = await this.organizations.resendInvitation(
+        userId,
+        orgId,
+        invitationId,
+        token,
+        this.composer(pending, token),
+      );
+      return this.created(row, token);
+    });
+  }
+  invitationList(userId: string, orgId: string): Promise<ConsoleInvitation[]> {
+    return this.run(async () => {
+      const rows = await this.organizations.invitationList(userId, orgId);
+      const delivery = await this.organizations.invitationEmailStatus(rows.map((row) => row.id));
+      return rows.map((row) => ({
         ...row,
         status: row.status === 'PENDING' && row.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : row.status,
         expiresAt: row.expiresAt.toISOString(),
         persona: 'BUSINESS_DEVELOPER' as const,
-      })),
-    );
+        emailDelivery: emailDelivery(delivery.get(row.id)),
+      }));
+    });
+  }
+  /** The queued email for an invitation to `to`, with the link for `token`. */
+  private composer(to: string, token: string): NonNullable<ComposeInvitationEmail> {
+    return (context) =>
+      this.emails.compose(
+        { to, ...invitationEmailText(context, token) },
+        { organizationId: context.organizationId, invitationId: context.invitationId },
+      );
+  }
+  /** An invitation as created or resent: its email is tried for a moment before answering. */
+  private async created(
+    row: { id: string; email: string; status: ConsoleInvitation['status']; expiresAt: Date; emailId: string | null },
+    token: string,
+  ): Promise<CreatedConsoleInvitation> {
+    const status = row.emailId ? await this.emails.tryNow(row.emailId, INVITATION_EMAIL_WAIT_MS) : null;
+    return {
+      id: row.id,
+      email: row.email,
+      status: row.status,
+      expiresAt: row.expiresAt.toISOString(),
+      persona: 'BUSINESS_DEVELOPER' as const,
+      emailDelivery: emailDelivery(status),
+      token,
+    };
   }
   revoke(userId: string, orgId: string, id: string) {
     return this.run(async () => {

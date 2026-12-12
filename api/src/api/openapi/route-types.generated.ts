@@ -44,6 +44,7 @@ import type { EventsController, WebhooksController } from '../rest/webhooks.cont
 
 export type ConsoleChangeRequestsController_propose_Response = Awaited<ReturnType<ConsoleChangeRequestsController['propose']>>;
 export type ConsoleChangeRequestsController_propose_Body = Parameters<ConsoleChangeRequestsController['propose']>[2];
+export type ConsoleChangeRequestsController_capChangeCode_Response = Awaited<ReturnType<ConsoleChangeRequestsController['capChangeCode']>>;
 export type ConsoleChangeRequestsController_list_Response = Awaited<ReturnType<ConsoleChangeRequestsController['list']>>;
 export type ConsoleChangeRequestsController_list_Query = Parameters<ConsoleChangeRequestsController['list']>[2];
 export type PlatformChangeRequestsController_list_Response = Awaited<ReturnType<PlatformChangeRequestsController['list']>>;
@@ -153,6 +154,7 @@ export type ConsoleOrganizationsController_staffAccess_Body = Parameters<Console
 export type ConsoleOrganizationsController_invite_Response = Awaited<ReturnType<ConsoleOrganizationsController['invite']>>;
 export type ConsoleOrganizationsController_invite_Body = Parameters<ConsoleOrganizationsController['invite']>[2];
 export type ConsoleOrganizationsController_invitations_Response = Awaited<ReturnType<ConsoleOrganizationsController['invitations']>>;
+export type ConsoleOrganizationsController_resendInvitation_Response = Awaited<ReturnType<ConsoleOrganizationsController['resendInvitation']>>;
 export type ConsoleOrganizationsController_revoke_Response = Awaited<ReturnType<ConsoleOrganizationsController['revoke']>>;
 export type ConsoleOrganizationsController_accept_Response = Awaited<ReturnType<ConsoleOrganizationsController['accept']>>;
 export type PlatformOrganizationRequestsController_list_Response = Awaited<ReturnType<PlatformOrganizationRequestsController['list']>>;

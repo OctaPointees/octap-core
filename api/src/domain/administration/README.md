@@ -23,8 +23,8 @@ Other proposal bodies are `{requestType,reason,payload}`.
 The program terms (`PROVISION_PROGRAM`, `BUDGET_TOP_UP`, `UPDATE_EARN_RATE`, `PROGRAM_CAP_CHANGE`)
 are the merchant's to choose: only the organization's Owner proposes them (console route), and the
 platform route answers 403 for them. A System Admin only approves or rejects, with a reason; a
-top-up within the approved budget cap needs no decision at all, and neither does an earn-rate change or
-a cap decrease the Owner confirmed (OCT-407, below). A Business Developer never
+top-up within the budget cap needs no decision at all, nor does an earn-rate change the Owner
+confirmed (OCT-407, below), nor a cap change, which the Owner makes alone after an email code. A Business Developer never
 proposes them either (Owner-only console proposals). The worker reports each approved change's
 result to the Owner as an event (console stream and webhooks; see "Results" below).
 
@@ -65,21 +65,27 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   another is a 409, so a second click or a retry after a lost response never funds the program twice.
   An unknown chain outcome becomes UNKNOWN, is never retried, and waits for an operator. The budget
   only grows; a top-up raises how many points may be issued, no money moves.
-- PROGRAM_CAP_CHANGE: `{budgetCap}` is a positive whole number of points, different from the current
-  cap, and not below what the program is already funded with (the sum above); otherwise 400. Owner-only
-  proposal; it needs an active program, and while one waits for review another is a 409. The payload
-  records `expectedBudgetCap`. An increase waits for a System Admin: approval rejects with 409 when the
-  cap moved since then, or when top-ups since the proposal funded the program past the new cap;
-  otherwise it updates `programs.budget_cap` in the same transaction. A decrease needs the Owner's
-  confirmation (below) and applies on submission through the same checks. No worker and no chain call.
+- PROGRAM_CAP_CHANGE: the Owner's own decision, with no review. `{budgetCap}` is a positive whole
+  number of points, different from the current cap, and not below what the program is already funded
+  with (the sum above); otherwise 400. There is no other bound, up or down, and no limit on how
+  often. Owner-only, and it needs an active program. Every change, up or down, needs the Owner to
+  prove it is them: `POST /v1/console/organizations/:id/change-requests/cap-change-code` sends a
+  `CAP_CHANGE` one-time code to their own sign-in email (Owner only, 403 otherwise; the OTP limits
+  apply), and the change carries it as `verificationCode`. Without one, or with a wrong, expired or
+  used one, it is a 400 and nothing is recorded. It applies on submission: inserted `APPROVED`
+  (reason "Applied without review: changed by the Owner after email verification", no reviewer),
+  `programs.budget_cap` updated in the same transaction, `expectedBudgetCap` kept in the payload. No
+  worker and no chain call. `verificationCode` is refused on any other request type. A cap change
+  still `PENDING` from before has no new path: a System Admin's approval applies it only if the cap
+  hasn't moved since (409 otherwise).
 
-Owner confirmation (OCT-407): an `UPDATE_EARN_RATE` and a cap decrease carry `confirmation`, the
+Owner confirmation (OCT-407): an `UPDATE_EARN_RATE` and a program rule change carry `confirmation`, the
 organization's slug typed exactly, beside `payload`; without it they are a 400 and nothing is recorded.
 The request is inserted `APPROVED` with the reason "Applied without review: confirmed by the Owner"
 (no reviewer; the Owner is the actor of both audit rows, and no `organization.change_request.decided`
-event is sent, as for a top-up). `confirmation` is accepted only on these two request types (400
-otherwise) and is never stored. It guards against a slip, not a taken-over session, so a cap increase
-and an ownership transfer still wait for a System Admin.
+event is sent, as for a top-up). `confirmation` is accepted only on these request types (400
+otherwise) and is never stored. It guards against a slip, not a taken-over session, so a cap change
+needs the email code instead, and an ownership transfer still waits for a System Admin.
 
 Every top-up and cap change runs under the organization row lock (`FOR UPDATE`) and re-checks the cap
 against the operations as they are at that moment, so a top-up and a cap decrease can never both

@@ -7,8 +7,11 @@
 
 export type OneTimeCodeChannel = 'SMS' | 'EMAIL';
 
-/** What a code is for. `TEST` is a code a System Admin sends from the test-message page. */
-export type OneTimeCodePurpose = 'TEST' | 'PHONE_VERIFY';
+/**
+ * What a code is for. `TEST` is a code a System Admin sends from the test-message page; `CAP_CHANGE`
+ * is the code an Owner gets at their own sign-in email to change the budget cap.
+ */
+export type OneTimeCodePurpose = 'TEST' | 'PHONE_VERIFY' | 'CAP_CHANGE';
 
 /** How long a code is valid. */
 export const ONE_TIME_CODE_TTL_MS = 5 * 60 * 1000;
@@ -89,7 +92,10 @@ export interface VerifyTestCodeResult {
   valid: boolean;
 }
 
-/** Whether codes are mock-delivered here, so the test-message page has anything to show. */
+/**
+ * How codes are delivered here. `mock`: every code is a test message. `smtp`: email codes are
+ * emailed and only SMS codes show as test messages. `off`: no codes.
+ */
 export interface TestMessagesStatus {
-  delivery: 'mock' | 'off';
+  delivery: 'mock' | 'smtp' | 'off';
 }

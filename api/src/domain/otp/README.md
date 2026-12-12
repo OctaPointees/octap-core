@@ -21,8 +21,15 @@ them (OCT-280's phone step) doesn't care which.
 
 ## Delivery
 
-`OTP_DELIVERY=mock` is the only delivery so far: nothing is sent, and each message is kept in
-`test_messages` with its plain code, for System Admins to read on dev and staging (the internal-otp
-site in `octap-web`). Without `OTP_DELIVERY` and `OTP_CODE_KEY`, issuing and checking codes answer
-503 and the test-message routes 404. Boot refuses `mock` on mainnet. A real provider (SpeedSMS for
-SMS, an email provider) is a new delivery behind the same `issue()`.
+- `OTP_DELIVERY=mock`: nothing is sent, and each message is kept in `test_messages` with its plain
+  code, for System Admins to read on dev and staging (the internal-otp site in `octap-web`). Boot
+  refuses `mock` on mainnet.
+- `OTP_DELIVERY=smtp` (needs `SMTP_*`, `domain/mail`): an email code is emailed **within the
+  request**, with a 10-second deadline, and never kept in plain. A code lives 5 minutes, so there is
+  no queue or retry: when the send fails or runs out of time, the code is deleted, the resend wait
+  and the counts it took are given back, and the answer is 503, so the person can ask again at once.
+  SMS codes are still test messages (the test-message routes stay on off mainnet); on mainnet they
+  are refused (503) until there is an SMS provider.
+
+Without `OTP_DELIVERY` and `OTP_CODE_KEY`, issuing and checking codes answer 503 and the
+test-message routes 404.

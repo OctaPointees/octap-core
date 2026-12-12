@@ -5,6 +5,12 @@ import { and, count, eq, gt, inArray, lte, desc, ne, sql } from 'drizzle-orm';
 import { recordAudit, recordChangeRequestAudit, type AuditRecord } from './audit.repository.js';
 import { withTenant } from '../rls.js';
 import {
+  dropUnsentInvitationEmails,
+  OutboundEmailsRepository,
+  queueEmail,
+  type NewOutboundEmail,
+} from './outbound-emails.repository.js';
+import {
   SLUG_CHANGES_PER_WINDOW,
   SLUG_CHANGE_WINDOW_DAYS,
   type ConsoleIdentity,
@@ -67,6 +73,17 @@ const requireTeamPlace = (tx: Tx, organizationId: string) =>
       );
     return team;
   });
+/** What an invitation email says, from the invitation it was made for. */
+export interface InvitationEmailContext {
+  invitationId: string;
+  organizationId: string;
+  organizationName: string;
+  inviterName: string;
+  expiresAt: Date;
+}
+/** Makes the queued email for an invitation; null sends none (email isn't set up). */
+export type ComposeInvitationEmail = ((context: InvitationEmailContext) => NewOutboundEmail) | null;
+
 const hashToken = (token: string) => `sha256:${createHash('sha256').update(token).digest('hex')}`;
 function requestedSlug(payload: unknown, fallback: string) {
   const saved =
@@ -117,6 +134,7 @@ export class ConsoleOrganizationsRepository {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
     private readonly identityCipher: OrganizationIdentityCipher,
+    private readonly outbound: OutboundEmailsRepository,
   ) {}
 
   /** Privileged workflows deliberately use the server connection, with actor checks inside each transaction. */
@@ -850,7 +868,13 @@ export class ConsoleOrganizationsRepository {
         .limit(100);
     });
   }
-  async invite(userId: string, organizationId: string, email: string, token: string) {
+  async invite(
+    userId: string,
+    organizationId: string,
+    email: string,
+    token: string,
+    compose: ComposeInvitationEmail = null,
+  ) {
     return this.db.transaction(async (tx) => {
       await this.member(tx, userId, organizationId, true);
       // Refused while the team is full, so the Owner learns it now, not when the invitation fails.
@@ -885,10 +909,88 @@ export class ConsoleOrganizationsRepository {
         action: 'invitation.created',
         targetType: 'invitation',
         targetId: row.id,
-        changes: { role: row.role },
+        changes: { role: row.role, emailed: !!compose },
       });
-      return row;
+      const emailId = await this.queueInvitationEmail(tx, row, compose);
+      return { ...row, emailId };
     });
+  }
+  /**
+   * A new link for a pending invitation, emailed again: the old link stops working and its unsent
+   * email is dropped. Refused once the invitation is accepted, revoked or expired.
+   */
+  async resendInvitation(
+    userId: string,
+    organizationId: string,
+    invitationId: string,
+    token: string,
+    compose: NonNullable<ComposeInvitationEmail>,
+  ) {
+    return this.db.transaction(async (tx) => {
+      await this.member(tx, userId, organizationId, true);
+      const [row] = await tx
+        .update(invitations)
+        .set({ token: hashToken(token), updatedAt: new Date() })
+        .where(
+          and(
+            eq(invitations.id, invitationId),
+            eq(invitations.organizationId, organizationId),
+            eq(invitations.status, 'PENDING'),
+            gt(invitations.expiresAt, new Date()),
+          ),
+        )
+        .returning();
+      if (!row) throw new ConsoleConflictError('Invitation is no longer pending');
+      await dropUnsentInvitationEmails(tx, invitationId);
+      await recordAudit(tx, {
+        organizationId,
+        action: 'invitation.resent',
+        targetType: 'invitation',
+        targetId: invitationId,
+      });
+      const emailId = await this.queueInvitationEmail(tx, row, compose);
+      return { ...row, emailId };
+    });
+  }
+  private async queueInvitationEmail(
+    tx: Tx,
+    invitation: typeof invitations.$inferSelect,
+    compose: ComposeInvitationEmail,
+  ): Promise<string | null> {
+    if (!compose) return null;
+    const [organization] = await tx
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, invitation.organizationId));
+    const [inviter] = await tx
+      .select({ fullName: systemUsers.fullName })
+      .from(systemUsers)
+      .where(eq(systemUsers.id, invitation.invitedById));
+    const email = compose({
+      invitationId: invitation.id,
+      organizationId: invitation.organizationId,
+      organizationName: organization?.name ?? 'an organization',
+      inviterName: inviter?.fullName ?? 'An Owner',
+      expiresAt: invitation.expiresAt,
+    });
+    await queueEmail(tx, email);
+    return email.id;
+  }
+  /** The address of an invitation the Owner may send again. */
+  async invitationEmail(userId: string, organizationId: string, invitationId: string): Promise<string> {
+    return this.db.transaction(async (tx) => {
+      await this.member(tx, userId, organizationId, true);
+      const [row] = await tx
+        .select({ email: invitations.email })
+        .from(invitations)
+        .where(and(eq(invitations.id, invitationId), eq(invitations.organizationId, organizationId)));
+      if (!row) throw new ConsoleNotFoundError();
+      return row.email;
+    });
+  }
+  /** The latest email of each invitation. */
+  invitationEmailStatus(invitationIds: string[]) {
+    return this.outbound.latestForInvitations(invitationIds);
   }
   async invitationList(userId: string, organizationId: string) {
     return this.db.transaction(async (tx) => {
@@ -921,6 +1023,7 @@ export class ConsoleOrganizationsRepository {
         )
         .returning();
       if (!row) throw new ConsoleConflictError('Invitation is no longer pending');
+      await dropUnsentInvitationEmails(tx, invitationId);
       await recordAudit(tx, {
         organizationId,
         action: 'invitation.revoked',

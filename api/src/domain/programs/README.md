@@ -26,7 +26,8 @@ only ever runs against the program provisioned for it.
   remaining to issued, that sum is issued + remaining, so it is checked in Postgres without reading
   the chain. The cap is Core-only (no Move change, the chain never sees it): it gates whether a
   `top_up` may be sent. It is set at set-up (`budgetCap`, default `totalBudget`) and changed only by
-  a `PROGRAM_CAP_CHANGE` (an increase approved by a System Admin, a decrease the Owner confirmed), never below what is already funded, so nothing is clawed back.
+  a `PROGRAM_CAP_CHANGE`: the Owner raises or lowers it at once with a code from their sign-in email, with no
+  review and no bound, but never below what is already funded, so nothing is clawed back.
 - `rotateEarnRate()` replaces the organization's base earn rate (OCT-341): it publishes policy
   version `n + 1` with the new `earn_bps` (same expiry) and calls `activate_policy` only, never
   `issue_cap`, so the existing `IssuerCap` keeps signing earns. The `programs` row is then updated in

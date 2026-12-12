@@ -19,6 +19,15 @@ data "aws_kms_alias" "program_admin" {
 }
 
 locals {
+  # Gmail SMTP, for the API (codes, invitations tried at once) and the worker (the email queue).
+  smtp_environment = [
+    { name = "SMTP_HOST", value = "smtp.gmail.com" },
+    { name = "SMTP_PORT", value = "587" },
+    { name = "SMTP_USER", value = var.smtp_user },
+    { name = "MAIL_FROM", value = "OctaP <${var.smtp_user}>" },
+  ]
+  email_enabled = var.smtp_user != "" && contains(var.api_feature_secrets, "SMTP_PASSWORD")
+
   workers = {
     worker = {
       environment = concat([
@@ -39,6 +48,9 @@ locals {
         var.sepay_api_base_url == "" ? [] : [{ name = "SEPAY_API_BASE_URL", value = var.sepay_api_base_url }],
         # How often it runs; empty keeps Core's default (once a day).
         var.sepay_reconcile_interval_ms == "" ? [] : [{ name = "SEPAY_RECONCILE_INTERVAL_MS", value = var.sepay_reconcile_interval_ms }],
+        # Sends queued email (invitations) and its retries: on with SMTP_PASSWORD and OUTBOUND_EMAIL_KEY
+        # in worker_feature_secrets.
+        var.smtp_user != "" && contains(var.worker_feature_secrets, "SMTP_PASSWORD") ? local.smtp_environment : [],
       )
       # Optional secrets, only once their value is set (var.worker_feature_secrets).
       secrets    = var.worker_feature_secrets

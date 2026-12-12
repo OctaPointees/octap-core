@@ -18,6 +18,7 @@ import { LicensingModule } from './licensing/licensing.module.js';
 import { AnalyticsModule } from './analytics/analytics.module.js';
 import { ExportsModule } from './exports/exports.module.js';
 import { OtpModule } from './otp/otp.module.js';
+import { MailModule } from './mail/mail.module.js';
 import { ReceiptsModule } from './receipts/receipts.module.js';
 import { MemberPortalModule } from './member-portal/member-portal.module.js';
 const featureModules = [
@@ -40,6 +41,7 @@ const featureModules = [
   ExportsModule,
   NotificationsModule,
   OtpModule,
+  MailModule,
   ReceiptsModule,
   MemberPortalModule,
 ];
