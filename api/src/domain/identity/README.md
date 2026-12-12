@@ -55,6 +55,18 @@ sponsored on-chain transaction boundary redemption will sign.
   without. Adding or changing a number later gives consent to the business whose customer token was
   used; a business that had it keeps it, for the new number too. `end_users.phone_consent_at` keeps
   only the first consent.
+- **Details asked at sign-up (`sign-in-profile.ts`).** Besides name and phone, each business chooses
+  what its sign-in page asks a new customer for: `DATE_OF_BIRTH`, `GENDER` (`MALE`, `FEMALE`,
+  `OTHER`), `ADDRESS` (up to 200 characters), in `organizations.sign_in_profile_fields`, managed by the
+  Owner or a Business Developer through `GET`/`PUT /v1/console/organizations/:id/sign-in-profile-fields`
+  and audited as `organization.sign_in_profile_fields_updated`. The page shows only those, in that order,
+  each optional. `sendSignInPhoneCode` checks them before a code is sent (a detail the business doesn't
+  ask for is a 400), the phone step keeps them with the name, and `verifySignInPhone` saves them on
+  `end_users` once the number is verified. The customer shares exactly the details they filled in with
+  that business (`organization_end_users.shared_profile_fields`, under the same consent box as the
+  number): the member directory and the members CSV show a detail only when it was shared with that
+  business (`sharedProfile` in `members.repository.ts`). Only new customers are asked; a customer who
+  already has a number isn't, as with the phone step.
 - `sign-in-origins.ts`: what an allowed origin is (https, or http on localhost for development,
   nothing but scheme, host and port), managed by the Owner or a Business Developer through
   `GET`/`PUT /v1/console/organizations/:id/sign-in-origins`, audited as

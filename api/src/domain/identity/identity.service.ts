@@ -15,6 +15,7 @@ import type {
   CustomerSignInPhoneShare,
   CustomerSignInResult,
   SentPhoneCode,
+  SignInProfileField,
   VerifyCustomerResponse,
   ZkLoginProofInputs,
 } from '@octap/contracts';
@@ -23,6 +24,7 @@ import { EnrollmentRefusedError, hasOwnName, IdentityRepository } from '#infra/d
 import { EnokiClient, EnokiTokenRejectedError } from '#infra/clients/enoki/enoki.client.js';
 import { GoogleIdentityClient, type VerifiedGoogleCustomer } from '#infra/clients/google/google-identity.client.js';
 import { OneTimeCodesService, oneTimeCodeDelivery } from '#domain/otp/one-time-codes.service.js';
+import { customerProfile, profileFieldsOf, type CustomerProfileInput } from './sign-in-profile.js';
 import { readCustomerToken, signCustomerToken } from './customer-token.js';
 import { canonicalOrigin } from './sign-in-origins.js';
 import { shortLivedNonce } from './session-key-life.js';
@@ -79,6 +81,8 @@ interface PendingPhone {
   consentAt?: string;
   /** The name the customer typed with it, saved once the number is verified. */
   displayName?: string;
+  /** The optional details the business asked for (date of birth, gender, address), saved with the name. */
+  profile?: CustomerProfileInput;
 }
 
 /** A name the customer typed: trimmed, inner spaces collapsed, 1 to 80 characters, no control characters. */
@@ -99,6 +103,8 @@ export interface SignInPageView {
   googleClientId: string;
   nonce: string;
   origin: string;
+  /** What the new-customer step asks for besides name and phone, as the organization chose. */
+  profileFields: SignInProfileField[];
 }
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -170,6 +176,7 @@ export class IdentityService {
       googleClientId,
       nonce: nonce.nonce,
       origin,
+      profileFields: (organization.signInProfileFields ?? []) as SignInProfileField[],
     } satisfies SignInPageView;
   }
 
@@ -277,18 +284,28 @@ export class IdentityService {
    */
   async sendSignInPhoneCode(
     requestId: unknown,
-    body: { phoneNumber?: unknown; consent?: unknown; displayName?: unknown },
+    body: {
+      phoneNumber?: unknown;
+      consent?: unknown;
+      displayName?: unknown;
+      dateOfBirth?: unknown;
+      gender?: unknown;
+      address?: unknown;
+    },
     ip?: string,
   ): Promise<SentPhoneCode> {
     const { pending, ttl } = await this.phoneStep(requestId, 'VERIFY');
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     const displayName = customerName(body.displayName);
+    // Only what this business's page asks for, each optional. Checked before a code is sent.
+    const organization = await this.repo.findSignInOrganization(pending.organizationId);
+    const profile = customerProfile(body, (organization?.signInProfileFields ?? []) as SignInProfileField[]);
     requireConsent(body.consent);
     const now = new Date();
     const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: pending.endUserId, ip }, now);
     await this.savePhoneStep(
       requestId as string,
-      { ...pending, phoneNumber, consentAt: now.toISOString(), displayName },
+      { ...pending, phoneNumber, consentAt: now.toISOString(), displayName, profile },
       ttl,
     );
     return {
@@ -322,8 +339,16 @@ export class IdentityService {
     // A name other than Google's is the customer's own from now on (`findOrCreateEndUser` keeps it).
     if (pending.displayName && pending.displayName !== endUser.displayName)
       endUser = (await this.repo.setCustomerName(endUser.id, pending.displayName)) ?? endUser;
-    // The customer agreed to share the number with this business when they asked for the code.
-    const memberId = await this.enroll(pending.organizationId, endUser, new Date(pending.consentAt));
+    const profile = pending.profile ?? {};
+    await this.repo.setCustomerProfile(endUser.id, profile);
+    // The customer agreed to share the number, and the details they gave, with this business when
+    // they asked for the code.
+    const memberId = await this.enroll(
+      pending.organizationId,
+      endUser,
+      new Date(pending.consentAt),
+      profileFieldsOf(profile),
+    );
     return this.signedIn(pending, memberId);
   }
 
@@ -429,16 +454,23 @@ export class IdentityService {
     organizationId: string,
     endUser: { id: string; status: string },
     phoneConsentAt?: Date,
+    sharedProfileFields: SignInProfileField[] = [],
   ): Promise<string> {
     if (endUser.status !== 'ACTIVE') throw customerNotActive();
     const existing = await this.repo.findEnrollment(organizationId, endUser.id);
     if (existing) {
       if (phoneConsentAt) await this.repo.sharePhone(organizationId, endUser.id, phoneConsentAt);
+      if (sharedProfileFields.length) await this.repo.shareProfile(organizationId, endUser.id, sharedProfileFields);
       return existing.id;
     }
     let created: Awaited<ReturnType<IdentityRepository['enroll']>>;
     try {
-      created = await this.repo.enroll({ organizationId, endUserId: endUser.id, phoneConsentAt });
+      created = await this.repo.enroll({
+        organizationId,
+        endUserId: endUser.id,
+        phoneConsentAt,
+        ...(sharedProfileFields.length ? { sharedProfileFields } : {}),
+      });
     } catch (err: unknown) {
       if (err instanceof EnrollmentRefusedError) {
         throw err.reason === 'ORGANIZATION_NOT_ACTIVE' ? organizationNotActive() : customerNotActive();
@@ -447,6 +479,7 @@ export class IdentityService {
     }
     if (created) return created.id;
     if (phoneConsentAt) await this.repo.sharePhone(organizationId, endUser.id, phoneConsentAt);
+    if (sharedProfileFields.length) await this.repo.shareProfile(organizationId, endUser.id, sharedProfileFields);
     const winner = await this.repo.findEnrollment(organizationId, endUser.id);
     return winner!.id;
   }

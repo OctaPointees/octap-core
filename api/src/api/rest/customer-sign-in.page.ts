@@ -1,9 +1,23 @@
+import type { SignInProfileField } from '@octap/contracts';
 import type { SignInPageView } from '#domain/identity/identity.service.js';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 /** JSON inside a `<script>` must not be able to close the tag. */
 const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+
+/** The new-customer step's optional inputs, one per detail a business may ask for, in this order. */
+const OPTIONAL = '<span class="optional">(optional)</span>';
+const PROFILE_INPUTS: Record<SignInProfileField, string> = {
+  DATE_OF_BIRTH: `<label class="field"><span>Date of birth ${OPTIONAL}</span><input id="date-of-birth" type="date" autocomplete="bday" min="1900-01-01"></label>`,
+  GENDER: `<label class="field"><span>Gender ${OPTIONAL}</span><select id="gender"><option value="">Prefer not to say</option><option value="MALE">Male</option><option value="FEMALE">Female</option><option value="OTHER">Other</option></select></label>`,
+  ADDRESS: `<label class="field"><span>Address ${OPTIONAL}</span><input id="address" type="text" autocomplete="street-address" maxlength="200"></label>`,
+};
+const profileInputs = (fields: readonly SignInProfileField[]) =>
+  (['DATE_OF_BIRTH', 'GENDER', 'ADDRESS'] as const)
+    .filter((field) => fields.includes(field))
+    .map((field) => `\n  ${PROFILE_INPUTS[field]}`)
+    .join('');
 
 /** The message type `@octap/browser-sdk` listens for. */
 export const SIGN_IN_MESSAGE = 'octap:sign-in';
@@ -64,11 +78,12 @@ const STYLE = `
   .step { display: grid; gap: 16px; margin-top: 8px; text-align: left; }
   .step > p { color: var(--muted); font-size: 14px; line-height: 1.65; text-align: center; }
   .field { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
-  .field input {
+  .field input, .field select {
     font: 500 15px var(--sans); color: var(--ink); background: var(--surface); padding: 11px 12px;
     border: 1px solid var(--line); border-radius: 8px; outline: none;
   }
-  .field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+  .field .optional { font-weight: 400; color: var(--muted); }
+  .field input:focus, .field select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
   .field input[inputmode=numeric] { font: 500 22px var(--mono); letter-spacing: 0.4em; text-align: center; padding-left: calc(12px + 0.4em); }
   .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.5; color: var(--muted); }
   .consent input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); }
@@ -159,9 +174,9 @@ Signing in the first time joins its loyalty program.</p>
 <div id="google"></div>
 <div id="status" role="status" hidden><span class="spinner" aria-hidden="true"></span>Finishing sign-in...</div>
 <form id="phone" class="step" hidden novalidate>
-  <p>One more step: your name and phone number. We'll verify the number with a code by SMS.</p>
+  <p>One more step: your name and phone number${view.profileFields.length ? ', and a few details if you like' : ''}. We'll verify the number with a code by SMS.</p>
   <label class="field">Your name<input id="display-name" type="text" autocomplete="name" maxlength="80" required></label>
-  <label class="field">Phone number<input id="phone-number" type="tel" autocomplete="tel" placeholder="0912 345 678" required></label>
+  <label class="field">Phone number<input id="phone-number" type="tel" autocomplete="tel" placeholder="0912 345 678" required></label>${profileInputs(view.profileFields)}
   <label class="consent"><input id="consent" type="checkbox" required><span>I agree to share the above information with ${name}.</span></label>
   <button type="submit">Send code</button>
 </form>
@@ -193,6 +208,8 @@ Signing in the first time joins its loyalty program.</p>
   const config = JSON.parse(document.getElementById('config').textContent);
   const $ = (id) => document.getElementById(id);
   const error = $('error');
+  // A date of birth can't be in the future.
+  if ($('date-of-birth')) $('date-of-birth').max = new Date().toISOString().slice(0, 10);
   // One step shows at a time: the Google button, the wait after it, or a phone form.
   const step = (shown) => {
     for (const id of ['google', 'status', 'phone', 'share', 'code']) $(id).hidden = id !== shown;
@@ -248,9 +265,14 @@ Signing in the first time joins its loyalty program.</p>
     const form = $('phone');
     busy(form, true);
     try {
+      // The optional details this business asks for: an empty one is left out.
+      const optional = (id) => ($(id) && $(id).value) || undefined;
       const { response, data } = await post('/v1/identity/sign-in/phone', {
         displayName: $('display-name').value,
         phoneNumber: $('phone-number').value,
+        dateOfBirth: optional('date-of-birth'),
+        gender: optional('gender'),
+        address: optional('address'),
         consent: $('consent').checked,
       });
       if (response.status === 404) fail(response, data);

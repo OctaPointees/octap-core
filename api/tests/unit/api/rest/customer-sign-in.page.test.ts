@@ -8,6 +8,7 @@ const view = {
   googleClientId: 'customer-client',
   nonce: 'nonce-1',
   origin: 'https://shop.example',
+  profileFields: [] as Array<'DATE_OF_BIRTH' | 'GENDER' | 'ADDRESS'>,
 };
 
 describe('customer sign-in page', () => {
@@ -54,5 +55,36 @@ describe('customer sign-in page', () => {
     expect(html).toContain('Origin &#60;x&#62; is not allowed');
     expect(html).not.toContain('accounts.google.com');
     expect(html).not.toContain('postMessage');
+  });
+
+  it('asks a new customer only for the details the business turned on, each marked optional, in a set order', () => {
+    const plain = renderSignInPage(view);
+    expect(plain).not.toMatch(/id="(date-of-birth|gender|address)"/);
+    expect(plain).not.toContain('a few details');
+
+    const html = renderSignInPage({ ...view, profileFields: ['ADDRESS', 'DATE_OF_BIRTH'] });
+    expect(html).toContain('<input id="date-of-birth" type="date" autocomplete="bday" min="1900-01-01">');
+    expect(html).toContain('<input id="address" type="text" autocomplete="street-address" maxlength="200">');
+    expect(html).not.toContain('id="gender"');
+    expect(html.indexOf('id="date-of-birth"')).toBeLessThan(html.indexOf('id="address"'));
+    expect(html.indexOf('id="address"')).toBeLessThan(html.indexOf('id="consent"'));
+    expect(html.match(/\(optional\)/g)).toHaveLength(2);
+    expect(html).toContain('a few details if you like');
+    // Sent with the number; an empty one is left out.
+    expect(html).toContain("dateOfBirth: optional('date-of-birth')");
+  });
+
+  it('offers the genders with "prefer not to say" first, which sends nothing', () => {
+    const html = renderSignInPage({ ...view, profileFields: ['GENDER'] });
+    expect(html).toContain(
+      '<select id="gender"><option value="">Prefer not to say</option><option value="MALE">Male</option><option value="FEMALE">Female</option><option value="OTHER">Other</option></select>',
+    );
+  });
+
+  it('stays light on a white ground, also on a device in dark mode', () => {
+    const html = renderSignInPage(view);
+    expect(html).toContain('color-scheme: light;');
+    expect(html).toContain('--ground: #ffffff');
+    expect(html).not.toContain('prefers-color-scheme');
   });
 });

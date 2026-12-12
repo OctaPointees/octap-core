@@ -12,10 +12,12 @@ import type {
   OrganizationApplicationInput,
   OrganizationProfileInput,
   SignInOriginsDto,
+  SignInProfileFieldsDto,
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
 import { portalOrigins } from './member-portal-sign-in.service.js';
 import { isLocalOrigin, signInOrigins } from './sign-in-origins.js';
+import { signInProfileFields } from './sign-in-profile.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -215,6 +217,23 @@ export class ConsoleOrganizationsService {
     const origins = signInOrigins(input.origins);
     return this.run(async () => ({
       origins: await this.organizations.setSignInOrigins(userId, orgId, origins, isLocalOrigin, portalOrigins()),
+    }));
+  }
+  /** What the sign-in page asks a new customer for besides name and phone. Owner or Business Developer. */
+  signInProfileFields(userId: string, orgId: string): Promise<SignInProfileFieldsDto> {
+    return this.run(async () => ({ fields: await this.organizations.signInProfileFields(userId, orgId) }));
+  }
+  /** Replaces the list: `DATE_OF_BIRTH`, `GENDER`, `ADDRESS`, any of them. Customers may leave each empty. */
+  setSignInProfileFields(
+    userId: string,
+    orgId: string,
+    input: Record<string, unknown>,
+  ): Promise<SignInProfileFieldsDto> {
+    if (!input || typeof input !== 'object' || Object.keys(input).some((key) => key !== 'fields'))
+      throw new BadRequestException('Send fields, the full list of details to ask for');
+    const fields = signInProfileFields(input.fields);
+    return this.run(async () => ({
+      fields: await this.organizations.setSignInProfileFields(userId, orgId, fields),
     }));
   }
   staff(userId: string, orgId: string) {

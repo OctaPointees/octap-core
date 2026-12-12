@@ -11,6 +11,11 @@ export interface SignInOriginsBodyDto {
   origins: string[];
 }
 
+/** `DATE_OF_BIRTH`, `GENDER`, `ADDRESS`: what a new customer is asked for besides name and phone. */
+export interface SignInProfileFieldsBodyDto {
+  fields: Array<'DATE_OF_BIRTH' | 'GENDER' | 'ADDRESS'>;
+}
+
 /** The phone step of a new customer's sign-in (OCT-280). */
 export interface SignInPhoneBodyDto {
   requestId: string;
@@ -20,6 +25,14 @@ export interface SignInPhoneBodyDto {
   consent: boolean;
   /** The customer's name, 1 to 80 characters, saved once the number is verified. Google's name when left out. */
   displayName?: string;
+  /**
+   * `YYYY-MM-DD`, from 1900 to today. Like `gender` and `address`: optional, accepted only when the
+   * business's sign-in page asks for it, saved and shared with the business once the number is verified.
+   */
+  dateOfBirth?: string;
+  gender?: 'MALE' | 'FEMALE' | 'OTHER';
+  /** Up to 200 characters. */
+  address?: string;
 }
 
 /** A returning customer joining a business (OCT-424): share their verified number with it or not. */
