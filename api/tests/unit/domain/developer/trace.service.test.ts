@@ -107,6 +107,8 @@ function service(
       audits: none,
       calls: none,
       credentials: none,
+      mcpCalls: none,
+      users: none,
       periods: none,
       deliveries: none,
       ...repo,
@@ -286,6 +288,55 @@ describe('TraceService', () => {
     expect(reversal.ledger[0]).toMatchObject({ step: 'reversal', record: { status: 'PENDING', digest: 'M1' } });
   });
 
+  it('names who did a console write, and the AI app and tool of one made over MCP', async () => {
+    const mcpCalls = vi.fn<(org: string, ids: string[]) => Promise<unknown[]>>(async () => [
+      { requestId: REQ, tool: 'grant_voucher', clientName: 'Claude Code' },
+    ]);
+    const users = vi.fn<(org: string, ids: string[]) => Promise<unknown[]>>(async () => [{ id: USER, label: 'Minh' }]);
+    const writeOf = async (rows: TraceAuditRow[], repo: Partial<Record<keyof TraceRepository, unknown>> = {}) => {
+      const result = await service({
+        subjectsOfTransactionId: async () => [{ type: 'transaction', id: TX }],
+        transaction: async () => earn,
+        audits: async () => rows,
+        users,
+        ...repo,
+      }).trace(USER, ORG, { key: TX });
+      if (result.status !== 'FOUND') throw new Error('not found');
+      return result.trace.ledger[0];
+    };
+
+    // A click in the console: by whom.
+    const clicked = await writeOf([audit({ actorType: 'USER', actorId: USER })]);
+    expect(clicked).toMatchObject({
+      request: null,
+      requestAbsent: 'CONSOLE',
+      actor: { id: USER, label: 'Minh' },
+      via: null,
+    });
+    expect(users).toHaveBeenCalledWith(ORG, [USER]);
+
+    // A tool call: the request holds an mcp.tool_call_made row.
+    const viaMcp = await writeOf([audit({ actorType: 'USER', actorId: USER })], { mcpCalls });
+    expect(viaMcp).toMatchObject({
+      request: null,
+      requestAbsent: 'MCP',
+      actor: null,
+      via: { clientName: 'Claude Code', tool: 'grant_voucher', user: { id: USER, label: 'Minh' } },
+    });
+    expect(mcpCalls).toHaveBeenCalledWith(ORG, [REQ]);
+
+    // A user removed since: still the id, no name.
+    const removed = await writeOf([audit({ actorType: 'USER', actorId: USER })], { users: none, mcpCalls });
+    expect(removed.via).toEqual({ clientName: 'Claude Code', tool: 'grant_voucher', user: { id: USER, label: null } });
+
+    // Only a user's writes are looked up: a key's call, a member's, OctaP's own have neither.
+    mcpCalls.mockClear();
+    users.mockClear();
+    for (const row of [audit(), audit({ actorType: 'MEMBER', actorId: 'm-1' }), audit({ actorType: 'SYSTEM' })])
+      expect(await writeOf([row], { mcpCalls })).toMatchObject({ actor: null, via: null });
+    for (const lookup of [mcpCalls, users]) expect(lookup.mock.calls.every(([, ids]) => ids.length === 0)).toBe(true);
+  });
+
   it('still names the key and the request of a call past the request log, without its HTTP details', async () => {
     const credentials = vi.fn(async () => [{ id: 'key-1', name: 'Till', keyPrefix: 'octap_live_ab' }]);
     const old = new Date(Date.now() - 40 * DAY);
@@ -307,6 +358,8 @@ describe('TraceService', () => {
         credential: { id: 'key-1', name: 'Till', keyPrefix: 'octap_live_ab' },
         occurredAt: old.toISOString(),
       },
+      actor: null,
+      via: null,
       sealedIn: null,
       sealedAbsent: 'NOT_SEALED_YET',
     });
@@ -519,6 +572,8 @@ describe('TraceService', () => {
         request: expect.objectContaining({ requestId: REQ, path: '/v1/rewards/vouchers/v-1/grant' }),
         requestAbsent: null,
         expiredRequest: null,
+        actor: null,
+        via: null,
         sealedIn: null,
         sealedAbsent: 'NOT_CONFIRMED',
       },
@@ -548,6 +603,8 @@ describe('TraceService', () => {
         request: null,
         requestAbsent: 'PORTAL',
         expiredRequest: null,
+        actor: null,
+        via: null,
         sealedIn: null,
         // A points transaction with no chain record never reaches the chain.
         sealedAbsent: 'NOT_IN_LEDGER',

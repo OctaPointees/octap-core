@@ -1,16 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { withTenant } from '../rls.js';
+import { asOwnRole, withTenant } from '../rls.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { blockchainTransactions, loyaltyTransactions } from '../schema/credits.schema.js';
 import { evidencePeriods } from '../schema/evidence.schema.js';
 import { organizationEvents } from '../schema/events.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { apiCredentials } from '../schema/organizations.schema.js';
+import { systemUsers } from '../schema/auth.schema.js';
 import { apiRequestLogs } from '../schema/request-logs.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { webhookDeliveries } from '../schema/webhooks.schema.js';
+import { MCP_TOOL_CALL_ACTION } from './audit.repository.js';
 import { reversalMirrorKey } from './credits.repository.js';
 import { VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
 import type { CommandProgressRow } from './ledger-records.repository.js';
@@ -73,6 +75,19 @@ export interface TraceCredentialRow {
   id: string;
   name: string;
   keyPrefix: string;
+}
+
+/** The AI app and tool of a request an MCP tool call made, from its `mcp.tool_call_made` audit row. */
+export interface TraceMcpCallRow {
+  requestId: string;
+  tool: string;
+  clientName: string;
+}
+
+/** A team member as Trace names them: never by email (developers read Trace). */
+export interface TraceUserRow {
+  id: string;
+  label: string;
 }
 
 /** An evidence period, as much as Trace names of it. */
@@ -405,6 +420,51 @@ export class TraceRepository {
         .from(apiCredentials)
         .where(and(eq(apiCredentials.organizationId, organizationId), inArray(apiCredentials.id, ids))),
     );
+  }
+
+  /** The requests among `requestIds` an MCP tool call made: the tool and the AI app each names. */
+  async mcpCalls(organizationId: string, requestIds: string[]): Promise<TraceMcpCallRow[]> {
+    if (!requestIds.length) return [];
+    return this.tenant(organizationId, async (tx) => {
+      const rows = await tx
+        .selectDistinctOn([auditLog.requestId], {
+          requestId: auditLog.requestId,
+          tool: sql<string | null>`${auditLog.changes} ->> 'tool'`,
+          clientName: sql<string | null>`${auditLog.changes} ->> 'client'`,
+        })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.organizationId, organizationId),
+            eq(auditLog.action, MCP_TOOL_CALL_ACTION),
+            inArray(auditLog.requestId, requestIds),
+          ),
+        )
+        .orderBy(asc(auditLog.requestId), asc(auditLog.sequence));
+      return rows.map((row) => ({
+        requestId: row.requestId!,
+        tool: row.tool ?? 'unknown',
+        clientName: row.clientName ?? 'MCP client',
+      }));
+    });
+  }
+
+  /**
+   * Team members by id: their name, or "Team member" when they gave none. A removed user is left
+   * out. `system_users` has no tenant policy, so it is read as the connection's own role, ids from
+   * this organization's audit rows only.
+   */
+  async users(organizationId: string, ids: string[]): Promise<TraceUserRow[]> {
+    if (!ids.length) return [];
+    return this.tenant(organizationId, async (tx) => {
+      const rows = await asOwnRole(tx, (own) =>
+        own
+          .select({ id: systemUsers.id, fullName: systemUsers.fullName })
+          .from(systemUsers)
+          .where(inArray(systemUsers.id, ids)),
+      );
+      return rows.map((row) => ({ id: row.id, label: row.fullName || 'Team member' }));
+    });
   }
 
   /**

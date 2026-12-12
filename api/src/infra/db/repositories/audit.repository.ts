@@ -40,6 +40,9 @@ export async function recordAudit(tx: DrizzleDb, record: AuditRecord): Promise<v
   });
 }
 
+/** The audit action that marks a request an MCP tool call made (OCT-437). */
+export const MCP_TOOL_CALL_ACTION = 'mcp.tool_call_made';
+
 /** The transactions that already hold their request's `mcp.tool_call_made` row. */
 const markedByMcp = new WeakSet<object>();
 
@@ -56,7 +59,7 @@ async function markMcpCall(tx: DrizzleDb, organizationId: string, actor: AuditAc
     organizationId,
     actorType: actor.type,
     actorId: actor.id,
-    action: 'mcp.tool_call_made',
+    action: MCP_TOOL_CALL_ACTION,
     targetType: 'mcp_tool_call',
     targetId: mcp.callId,
     requestId: currentRequestId() ?? null,
