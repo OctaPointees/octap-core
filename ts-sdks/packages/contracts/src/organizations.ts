@@ -24,7 +24,8 @@ export interface ProgramTerms {
   initialBudget: number;
   /**
    * The most the program may ever be funded with, top-ups included. Top-ups up to it apply without
-   * review; raising or lowering it is a `PROGRAM_CAP_CHANGE` request a System Admin decides.
+   * review; the Owner raises or lowers it with a `PROGRAM_CAP_CHANGE` and a code from their email,
+   * applied at once.
    */
   budgetCap: number;
   /** 1 at provisioning; each applied earn-rate or expiry change adds one. */

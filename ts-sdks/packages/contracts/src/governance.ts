@@ -51,13 +51,10 @@ export interface GovernanceProposal {
    *   request. Needs no review once `confirmation` holds the organization's slug: it is created
    *   `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or
    *   ended UNKNOWN, another is a 409.
-   * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never
-   *   below what the program is already funded with. No chain call. A decrease needs no review once
-   *   `confirmation` holds the organization's slug, and applies at once. An increase waits for a
-   *   System Admin, since the cap is what lets top-ups skip review, unless the Owner proves it is
-   *   them: `verificationCode`, the code sent to their own sign-in email
-   *   (`POST …/change-requests/cap-raise-code`), applies an increase at once, up to
-   *   `SELF_SERVE_CAP_RAISE_FACTOR` times the current cap and once a day.
+   * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, with no
+   *   bound but never below what the program is already funded with. No chain call and no review: it
+   *   needs `verificationCode`, the code sent to the Owner's own sign-in email
+   *   (`POST …/change-requests/cap-change-code`), and applies at once.
    *
    * Changes after launch are versions of the program's rules (`ProgramRules`), each with an effective
    * date: a change good for members applies at once, one that gives them less is announced first and
@@ -94,30 +91,22 @@ export interface GovernanceProposal {
   } & IdentityChangePayload;
   /**
    * The organization's slug, typed exactly by the Owner, for a change that applies without review: an
-   * `UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY`, `UPDATE_NOTICE_PERIOD`, or a
-   * `PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a
-   * 400. It guards against a slip, not a taken-over session, so a cap increase and an ownership
-   * transfer still wait for a System Admin. Only those request types accept it.
+   * `UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without
+   * it such a change is a 400. It guards against a slip, not a taken-over session, so a cap change
+   * needs `verificationCode` instead, and an ownership transfer still waits for a System Admin. Only
+   * those request types accept it.
    */
   confirmation?: string;
   /**
-   * The 6-digit code sent to the Owner's own sign-in email (`CAP_RAISE`), for a `PROGRAM_CAP_CHANGE`
-   * that raises the cap without review. A wrong, expired or used code is a 400 and nothing is
-   * recorded. Only that request type accepts it, and only for an increase.
+   * The 6-digit code sent to the Owner's own sign-in email (`CAP_CHANGE`), which a
+   * `PROGRAM_CAP_CHANGE` needs, up or down. A wrong, expired or used code is a 400 and nothing is
+   * recorded. Only that request type accepts it.
    */
   verificationCode?: string;
 }
 
-/**
- * How far one verified, self-serve raise may take the budget cap: at most this many times the
- * current cap. Past it, the Owner sends the change without a code and a System Admin reviews it.
- */
-export const SELF_SERVE_CAP_RAISE_FACTOR = 2;
-/** The time between two self-serve raises of the same program's cap. */
-export const SELF_SERVE_CAP_RAISE_INTERVAL_MS = 24 * 60 * 60 * 1000;
-
-/** Where the code to raise the cap went: the Owner's sign-in email, masked. */
-export interface CapRaiseCode {
+/** Where the code to change the cap went: the Owner's sign-in email, masked. */
+export interface CapChangeCode {
   sentTo: string;
   expiresAt: string;
   resendAfter: string;
@@ -183,8 +172,9 @@ export interface ConsoleChangeRequest {
   reviewReason: string | null;
   reviewedAt: string | null;
   /**
-   * True for a request approved on submission, with no System Admin: a top-up within the cap, or an
-   * earn-rate change or cap decrease the Owner confirmed (OCT-407). `reviewReason` then says which.
+   * True for a request approved on submission, with no System Admin: a top-up within the cap, an
+   * earn-rate or rule change the Owner confirmed (OCT-407), or a cap change with the Owner's email
+   * code. `reviewReason` then says which.
    */
   appliedWithoutReview: boolean;
   createdAt: string;

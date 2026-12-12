@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { CapRaiseCode, ConsoleIdentity, GovernanceProposal } from '@octap/contracts';
+import type { CapChangeCode, ConsoleIdentity, GovernanceProposal } from '@octap/contracts';
 import { normalizeDestination } from '#domain/otp/destination.js';
 import { OneTimeCodesService, type CodeTarget } from '#domain/otp/one-time-codes.service.js';
 import { GovernanceRepository } from '#infra/db/repositories/governance.repository.js';
@@ -59,12 +59,12 @@ const OWNER_PROPOSED = [
  * The requests an Owner may confirm by typing the organization's slug, so they apply without review
  * (OCT-407): every change to the program's rules, and a budget cap change.
  */
-const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE', ...PROGRAM_RULE_REQUESTS];
-/** The code that lets an Owner raise the budget cap without review goes to their own sign-in email. */
-const capRaiseTarget = (email: string): CodeTarget => ({
+const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', ...PROGRAM_RULE_REQUESTS];
+/** The code an Owner needs to change the budget cap goes to their own sign-in email. */
+const capChangeTarget = (email: string): CodeTarget => ({
   channel: 'EMAIL',
   destination: normalizeDestination('EMAIL', email),
-  purpose: 'CAP_RAISE',
+  purpose: 'CAP_CHANGE',
 });
 /** `minh@example.com` → `m***@example.com`: enough for the Owner to know which inbox to open. */
 function maskEmail(email: string): string {
@@ -78,13 +78,13 @@ export class AdministrationService {
     private readonly codes: OneTimeCodesService,
   ) {}
   /**
-   * Sends the Owner a code at their own sign-in email, to raise the budget cap without review
+   * Sends the Owner a code at their own sign-in email, which a budget cap change needs
    * (`verificationCode` on a `PROGRAM_CAP_CHANGE`). Only the organization's Owner may ask.
    */
-  async capRaiseCode(identity: ConsoleIdentity, orgId: string, ip?: string): Promise<CapRaiseCode> {
+  async capChangeCode(identity: ConsoleIdentity, orgId: string, ip?: string): Promise<CapChangeCode> {
     const membership = identity.organizations.find((org) => org.organizationId === orgId);
     if (membership?.persona !== 'BUSINESS_OWNER') throw new ForbiddenException('Owner access required');
-    const issued = await this.codes.issue(capRaiseTarget(identity.user.email), { id: identity.user.id, ip });
+    const issued = await this.codes.issue(capChangeTarget(identity.user.email), { id: identity.user.id, ip });
     return {
       sentTo: maskEmail(identity.user.email),
       expiresAt: issued.expiresAt.toISOString(),
@@ -109,17 +109,16 @@ export class AdministrationService {
     const confirmation = body.confirmation;
     if (confirmation !== undefined) {
       if (!CONFIRMED_TYPES.includes(String(body.requestType)))
-        throw new BadRequestException('confirmation is only for a change to the program rules or its budget cap');
+        throw new BadRequestException('confirmation is only for a change to the program rules');
       if (typeof confirmation !== 'string' || confirmation.length > 100)
         throw new BadRequestException('confirmation must be the organization slug');
     }
     const verificationCode = body.verificationCode;
-    if (verificationCode !== undefined) {
-      if (platform || body.requestType !== 'PROGRAM_CAP_CHANGE' || !email)
-        throw new BadRequestException('verificationCode is only for an Owner raising the budget cap');
-      if (confirmation !== undefined)
-        throw new BadRequestException('Send either confirmation or verificationCode, not both');
-    }
+    if (
+      verificationCode !== undefined &&
+      (typeof verificationCode !== 'string' || platform || body.requestType !== 'PROGRAM_CAP_CHANGE' || !email)
+    )
+      throw new BadRequestException('verificationCode is only for an Owner changing the budget cap');
     const payload = body.payload ?? {};
     if (!payload || typeof payload !== 'object' || Array.isArray(payload))
       throw new BadRequestException('Invalid payload');
@@ -191,7 +190,7 @@ export class AdministrationService {
       if (Object.keys(identity).length === 0) throw new BadRequestException('Send at least one legal detail to change');
     }
     // Checked last, once the request is well formed, since checking spends the code.
-    if (verificationCode !== undefined && !(await this.codes.verify(capRaiseTarget(email!), verificationCode)))
+    if (verificationCode !== undefined && !(await this.codes.verify(capChangeTarget(email!), verificationCode)))
       throw new BadRequestException('That code is wrong or has expired. Check it, or ask for a new code.');
     try {
       return await this.governance.propose(
