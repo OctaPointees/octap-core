@@ -99,7 +99,7 @@ export class LedgerRecordsRepository {
         .where(
           and(
             eq(voucherOwnerships.id, voucherOwnershipId),
-            eq(voucherOwnerships.organizationEndUserId, organizationEndUserId),
+            eq(voucherOwnerships.organizationCustomerId, organizationEndUserId),
             eq(vouchers.organizationId, organizationId),
           ),
         );
@@ -107,7 +107,7 @@ export class LedgerRecordsRepository {
       const { ownership } = found;
       const account = await tx.query.creditOwnerships.findFirst({
         columns: { suiCreditAccountId: true },
-        where: eq(creditOwnerships.organizationEndUserId, organizationEndUserId),
+        where: eq(creditOwnerships.organizationCustomerId, organizationEndUserId),
       });
       const paid = ownership.loyaltyTransactionId;
       return {

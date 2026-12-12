@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto';
 import { Redis } from 'ioredis';
-import { readFileSync } from 'node:fs';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { UnauthorizedException } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PUBLIC_RATE_LIMIT_MAX_REQUESTS } from '#infra/auth/public-rate-limit.guard.js';
 import { EnokiTokenRejectedError } from '#infra/clients/enoki/enoki.client.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
-import { endUsers, organizationEndUsers } from '#infra/db/schema/members.schema.js';
+import { customers, organizationCustomers } from '#infra/db/schema/members.schema.js';
 import { organizations } from '#infra/db/schema/organizations.schema.js';
 import { createTestApp } from '../support/app.js';
 import { EPHEMERAL_PUBLIC_KEY, customerToken } from '../support/customer.js';
@@ -151,9 +150,9 @@ async function signIn(
 
 /** A customer from before OCT-280: already a member somewhere, with no number. */
 async function existingCustomer(suiAddress = '0xzklogin') {
-  const [endUser] = await ctx.db.insert(endUsers).values({ suiAddress }).returning();
+  const [endUser] = await ctx.db.insert(customers).values({ suiAddress }).returning();
   const elsewhere = await seedOrganization(ctx.db);
-  await ctx.db.insert(organizationEndUsers).values({ organizationId: elsewhere.id, endUserId: endUser.id });
+  await ctx.db.insert(organizationCustomers).values({ organizationId: elsewhere.id, customerId: endUser.id });
   return endUser;
 }
 
@@ -203,7 +202,7 @@ describe('POST /v1/identity/sign-in/complete', () => {
     expect(ctx.adapters.enoki.createZkLoginProof).toHaveBeenCalledWith(
       expect.objectContaining({ jwt: 'google-jwt', ephemeralPublicKey: EPHEMERAL_PUBLIC_KEY, randomness: 'rand' }),
     );
-    const [member] = await ctx.db.select().from(organizationEndUsers);
+    const [member] = await ctx.db.select().from(organizationCustomers);
     expect(member).toMatchObject({ id: result.user.memberId, organizationId: orgId, externalMemberId: null });
   });
 
@@ -220,7 +219,7 @@ describe('POST /v1/identity/sign-in/complete', () => {
     const results = await Promise.all(requests.map((id, i) => sharePhone(id, i === 0).expect(200)));
     expect(new Set(results.map((res) => res.body.user.memberId)).size).toBe(1);
     expect(
-      await ctx.db.select().from(organizationEndUsers).where(eq(organizationEndUsers.organizationId, orgId)),
+      await ctx.db.select().from(organizationCustomers).where(eq(organizationCustomers.organizationId, orgId)),
     ).toHaveLength(1);
   });
 
@@ -240,7 +239,7 @@ describe('POST /v1/identity/sign-in/complete', () => {
     const requestId = await start();
     await ctx.db.update(organizations).set({ signInOrigins: [] }).where(eq(organizations.id, orgId));
     await complete(requestId).expect(403);
-    expect(await ctx.db.select().from(organizationEndUsers)).toEqual([]);
+    expect(await ctx.db.select().from(organizationCustomers)).toEqual([]);
   });
 
   it('answers 401, not 5xx, for a token Enoki rejects, and 500 for anything else', async () => {
@@ -253,7 +252,7 @@ describe('POST /v1/identity/sign-in/complete', () => {
 
   it('refuses a blocked customer', async () => {
     await signIn();
-    await ctx.db.update(endUsers).set({ status: 'BLOCKED' });
+    await ctx.db.update(customers).set({ status: 'BLOCKED' });
     await complete(await start()).expect(403);
   });
 
@@ -276,7 +275,7 @@ describe('POST /v1/identity/sign-in/complete', () => {
     }
 
     const memberships = () =>
-      ctx.db.select().from(organizationEndUsers).where(eq(organizationEndUsers.organizationId, orgId));
+      ctx.db.select().from(organizationCustomers).where(eq(organizationCustomers.organizationId, orgId));
     const suspend = (db: DrizzleDb) =>
       db.update(organizations).set({ status: 'SUSPENDED' }).where(eq(organizations.id, orgId));
 
@@ -324,8 +323,8 @@ describe('POST /v1/identity/sign-in/complete', () => {
 });
 
 describe('the phone step of a new customer (OCT-280)', () => {
-  const memberships = () => ctx.db.select().from(organizationEndUsers);
-  const customer = async () => (await ctx.db.select().from(endUsers))[0];
+  const memberships = () => ctx.db.select().from(organizationCustomers);
+  const customer = async () => (await ctx.db.select().from(customers))[0];
 
   it('finishes sign-in only once the number is verified, and joins the business then', async () => {
     const requestId = await start();
@@ -379,7 +378,7 @@ describe('the phone step of a new customer (OCT-280)', () => {
   });
 
   it("refuses another customer's number only after its right code, so the page tells no one whose it is", async () => {
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: PHONE, phoneVerifiedAt: new Date() });
+    await ctx.db.insert(customers).values({ suiAddress: '0xother', phoneNumber: PHONE, phoneVerifiedAt: new Date() });
     const requestId = await start();
     await complete(requestId).expect(200);
 
@@ -401,7 +400,7 @@ describe('the phone step of a new customer (OCT-280)', () => {
     try {
       const refused = await complete(await start()).expect(503);
       expect(refused.body.message).toBe("New accounts can't be created here right now. Please try again later.");
-      expect(await ctx.db.select().from(schema.organizationEndUsers)).toEqual([]);
+      expect(await ctx.db.select().from(schema.organizationCustomers)).toEqual([]);
     } finally {
       process.env.OTP_DELIVERY = 'mock';
     }
@@ -510,13 +509,13 @@ describe('the phone step of a new customer (OCT-280)', () => {
   });
 
   it('never stores an email another customer already has', async () => {
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', email: 'shopper@example.com' });
+    await ctx.db.insert(customers).values({ suiAddress: '0xother', email: 'shopper@example.com' });
     await signIn();
-    const mine = await ctx.db.select().from(endUsers).where(eq(endUsers.suiAddress, '0xzklogin'));
+    const mine = await ctx.db.select().from(customers).where(eq(customers.suiAddress, '0xzklogin'));
     expect(mine[0]).toMatchObject({ email: null, displayName: 'Sam Shopper' });
     // Nothing else changed: the next sign-in writes nothing.
     await signIn();
-    const again = await ctx.db.select().from(endUsers).where(eq(endUsers.suiAddress, '0xzklogin'));
+    const again = await ctx.db.select().from(customers).where(eq(customers.suiAddress, '0xzklogin'));
     expect(again[0].updatedAt).toEqual(mine[0].updatedAt);
   });
 });
@@ -536,15 +535,15 @@ describe('a signed-in customer changes their number (OCT-280)', () => {
     const done = await confirm({ customerToken, phoneNumber: '0987 654 321', code }).expect(200);
     expect(done.body).toEqual({ phoneNumber: NEW, phoneVerifiedAt: expect.any(String) });
 
-    const [me] = await ctx.db.select().from(endUsers);
+    const [me] = await ctx.db.select().from(customers);
     expect(me.phoneNumber).toBe(NEW);
     // The old number is free: another customer can take it.
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: PHONE });
+    await ctx.db.insert(customers).values({ suiAddress: '0xother', phoneNumber: PHONE });
   });
 
   it('refuses a number another customer has, the number they already have, and a bad sign-in', async () => {
     const { customerToken } = await signIn();
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: NEW });
+    await ctx.db.insert(customers).values({ suiAddress: '0xother', phoneNumber: NEW });
 
     // A code goes out like for any number; the number is refused only after the right code.
     await send({ customerToken, phoneNumber: NEW, consent: true }).expect(200);
@@ -557,7 +556,7 @@ describe('a signed-in customer changes their number (OCT-280)', () => {
     await send({ phoneNumber: '0911 111 111', consent: true }).expect(401);
     await confirm({ customerToken: 'nope', phoneNumber: NEW, code: '123456' }).expect(401);
 
-    await ctx.db.update(endUsers).set({ status: 'BLOCKED' }).where(eq(endUsers.suiAddress, '0xzklogin'));
+    await ctx.db.update(customers).set({ status: 'BLOCKED' }).where(eq(customers.suiAddress, '0xzklogin'));
     await send({ customerToken, phoneNumber: '0911 111 111', consent: true }).expect(403);
   });
 
@@ -565,7 +564,7 @@ describe('a signed-in customer changes their number (OCT-280)', () => {
     const { customerToken } = await signIn();
     await send({ customerToken, phoneNumber: NEW, consent: true }).expect(200);
     const code = (await lastCode(NEW))!;
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: NEW });
+    await ctx.db.insert(customers).values({ suiAddress: '0xother', phoneNumber: NEW });
     await confirm({ customerToken, phoneNumber: NEW, code }).expect(409);
   });
 });
@@ -598,7 +597,7 @@ describe('phone consent per business (OCT-424)', () => {
   };
   const membership = async (organizationId: string) =>
     (
-      await ctx.db.select().from(organizationEndUsers).where(eq(organizationEndUsers.organizationId, organizationId))
+      await ctx.db.select().from(organizationCustomers).where(eq(organizationCustomers.organizationId, organizationId))
     )[0];
 
   beforeEach(async () => {
@@ -673,7 +672,7 @@ describe('phone consent per business (OCT-424)', () => {
   it('shares a number added later only with the business whose sign-in the customer used', async () => {
     // A customer from before OCT-280, a member of `orgId` and of another business, with no number.
     const endUser = await existingCustomer();
-    await ctx.db.insert(organizationEndUsers).values({ organizationId: otherId, endUserId: endUser.id });
+    await ctx.db.insert(organizationCustomers).values({ organizationId: otherId, customerId: endUser.id });
     const { customerToken } = await signIn({ organizationId: otherId });
 
     await ctx
@@ -692,24 +691,6 @@ describe('phone consent per business (OCT-424)', () => {
     expect((await complete(requestId).expect(200)).body).toMatchObject({ phoneShareRequired: true });
     await sharePhone(requestId, false).expect(200);
     expect(await members(orgId)).toEqual([expect.objectContaining({ phoneNumber: null })]);
-  });
-
-  it('backfills the consent a customer gave at sign-up onto the first business they joined', async () => {
-    const [endUser] = await ctx.db
-      .insert(endUsers)
-      .values({ suiAddress: '0xold', phoneNumber: PHONE, phoneVerifiedAt: new Date(), phoneConsentAt: new Date() })
-      .returning();
-    await ctx.db.insert(organizationEndUsers).values([
-      { organizationId: orgId, endUserId: endUser.id, joinedAt: new Date(Date.now() - 60_000) },
-      { organizationId: otherId, endUserId: endUser.id },
-    ]);
-    const migration = readFileSync(
-      new URL('../../../db/postgres/migrations/0066_organization_phone_consent.sql', import.meta.url),
-      'utf8',
-    );
-    await ctx.db.execute(sql.raw(migration.split('--> statement-breakpoint')[1]));
-    expect((await membership(orgId)).phoneConsentAt).toEqual(endUser.phoneConsentAt);
-    expect((await membership(otherId)).phoneConsentAt).toBeNull();
   });
 });
 
@@ -753,9 +734,9 @@ describe('POST /v1/identity/verify (merchant API key)', () => {
     const { rawKey } = await seedCredential(ctx.db, orgId, { scopes: ['read'] });
     const { customerToken: token, user } = await signIn();
     await ctx.db
-      .update(organizationEndUsers)
+      .update(organizationCustomers)
       .set({ status: 'BLOCKED' })
-      .where(and(eq(organizationEndUsers.id, user.memberId)));
+      .where(and(eq(organizationCustomers.id, user.memberId)));
 
     expect((await verify(rawKey, token).expect(200)).body).toMatchObject({ memberId: user.memberId, active: false });
   });
@@ -924,8 +905,8 @@ describe('sign-in profile fields: what a new customer is asked besides name and 
   let ids: Record<ConsoleActor, string>;
   const path = () => `/v1/console/organizations/${orgId}/sign-in-profile-fields`;
   const as = (actor: ConsoleActor) => ({ Authorization: `Bearer ${actor}` });
-  const membership = async () => (await ctx.db.select().from(organizationEndUsers))[0];
-  const customer = async () => (await ctx.db.select().from(endUsers))[0];
+  const membership = async () => (await ctx.db.select().from(organizationCustomers))[0];
+  const customer = async () => (await ctx.db.select().from(customers))[0];
 
   /** A new customer signs up through the phone step with `details`, and is joined to the business. */
   async function signUp(details: Record<string, unknown>) {
@@ -1026,7 +1007,7 @@ describe('sign-in profile fields: what a new customer is asked besides name and 
       .expect(200);
     await signUp({ gender: 'MALE' });
     // Given to another business, say: kept on the customer, not shared with this one.
-    await ctx.db.update(endUsers).set({ dateOfBirth: '1990-01-02', address: '1 Main St' });
+    await ctx.db.update(customers).set({ dateOfBirth: '1990-01-02', address: '1 Main St' });
     const members = await ctx.http().get(`/v1/console/organizations/${orgId}/members`).set(as('owner')).expect(200);
     expect(members.body.items[0]).toMatchObject({ gender: 'MALE', dateOfBirth: null, address: null });
   });

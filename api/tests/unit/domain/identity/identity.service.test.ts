@@ -217,7 +217,7 @@ describe('IdentityService.completeSignIn', () => {
   };
   const enrolled: Repo = {
     ...activeOrg(),
-    findEndUserBySuiAddress: async () => customer,
+    findCustomerBySuiAddress: async () => customer,
     findEnrollment: async () => ({ id: 'member-1' }),
   };
 
@@ -292,25 +292,25 @@ describe('IdentityService.completeSignIn', () => {
   });
 
   it('creates the end user and enrolls them on a first sign-in', async () => {
-    const createEndUser = vi.fn(async (params: { suiAddress: string }) => ({ ...customer, ...params }));
+    const createCustomer = vi.fn(async (params: { suiAddress: string }) => ({ ...customer, ...params }));
     const enroll = vi.fn(async (values: object) => ({ id: 'member-new', ...values }));
     const { identity, requestId } = await started({
       ...activeOrg(),
-      findEndUserBySuiAddress: async () => undefined,
-      createEndUser,
+      findCustomerBySuiAddress: async () => undefined,
+      createCustomer,
       findEnrollment: async () => undefined,
       enroll,
     });
 
     const result = await completeAs(identity, requestId, 'google-jwt');
 
-    expect(createEndUser).toHaveBeenCalledWith({ suiAddress: '0xabc' });
-    expect(enroll).toHaveBeenCalledWith({ organizationId: ORG, endUserId: 'end-user-1' });
+    expect(createCustomer).toHaveBeenCalledWith({ suiAddress: '0xabc' });
+    expect(enroll).toHaveBeenCalledWith({ organizationId: ORG, customerId: 'end-user-1' });
     expect(result.user.memberId).toBe('member-new');
   });
 
   it('returns the winners when concurrent requests created the user and the membership first', async () => {
-    const findEndUserBySuiAddress = vi
+    const findCustomerBySuiAddress = vi
       .fn<() => Promise<typeof customer | undefined>>()
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(customer);
@@ -320,8 +320,8 @@ describe('IdentityService.completeSignIn', () => {
       .mockResolvedValueOnce({ id: 'member-winner' });
     const { identity, requestId } = await started({
       ...activeOrg(),
-      findEndUserBySuiAddress,
-      createEndUser: async () => undefined,
+      findCustomerBySuiAddress,
+      createCustomer: async () => undefined,
       findEnrollment,
       enroll: async () => undefined,
     });
@@ -332,7 +332,7 @@ describe('IdentityService.completeSignIn', () => {
   it('refuses a blocked customer', async () => {
     const { identity, requestId } = await started({
       ...enrolled,
-      findEndUserBySuiAddress: async () => ({ ...customer, status: 'BLOCKED' }),
+      findCustomerBySuiAddress: async () => ({ ...customer, status: 'BLOCKED' }),
     });
     await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(ForbiddenException);
   });
@@ -402,7 +402,7 @@ describe('IdentityService.completeSignIn', () => {
       }),
     });
     const { identity, requestId } = await started(
-      { ...activeOrg(), createEndUser: () => expect.fail('should not create') },
+      { ...activeOrg(), createCustomer: () => expect.fail('should not create') },
       { enoki: chain },
     );
     await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(UnauthorizedException);
@@ -425,7 +425,7 @@ describe('IdentityService.verifyCustomer', () => {
   const token = (aud = ORG, exp = now + 600) =>
     signCustomerToken(KEY, { aud, sub: 'end-user-1', mid: 'member-1', adr: '0xabc', iat: now, exp });
   const repo: Repo = {
-    findEndUserById: async () => ({ id: 'end-user-1', status: 'ACTIVE', suiAddress: '0xabc' }),
+    findCustomerById: async () => ({ id: 'end-user-1', status: 'ACTIVE', suiAddress: '0xabc' }),
     findEnrollment: async () => ({ id: 'member-1', status: 'ACTIVE' }),
   };
 
@@ -456,12 +456,12 @@ describe('IdentityService.verifyCustomer', () => {
   it('reports a blocked customer or a removed membership as inactive', async () => {
     const blocked = service({
       ...repo,
-      findEndUserById: async () => ({ id: 'end-user-1', status: 'BLOCKED', suiAddress: '0xabc' }),
+      findCustomerById: async () => ({ id: 'end-user-1', status: 'BLOCKED', suiAddress: '0xabc' }),
     });
     await expect(blocked.verifyCustomer(token(), ORG)).resolves.toMatchObject({ active: false });
     const removed = service({ ...repo, findEnrollment: async () => undefined });
     await expect(removed.verifyCustomer(token(), ORG)).resolves.toMatchObject({ memberId: null, active: false });
-    const gone = service({ ...repo, findEndUserById: async () => undefined });
+    const gone = service({ ...repo, findCustomerById: async () => undefined });
     await expect(gone.verifyCustomer(token(), ORG)).resolves.toEqual({
       endUserId: null,
       suiAddress: '0xabc',

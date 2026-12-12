@@ -33,7 +33,7 @@ export class MemberPortalService {
   ) {}
 
   async profile(endUserId: string): Promise<MemberPortalProfile> {
-    const user = (await this.repo.activeEndUser(endUserId))!;
+    const user = (await this.repo.activeCustomer(endUserId))!;
     return {
       displayName: user.displayName,
       email: user.email,

@@ -52,13 +52,13 @@ describe('tenant customer member directory', () => {
     const { member } = await seedMember(ctx.db, orgId);
     memberId = member.id;
     await ctx.db
-      .update(schema.endUsers)
+      .update(schema.customers)
       .set({ displayName: 'Alice Customer', email: 'alice@example.com' })
-      .where(eq(schema.endUsers.id, member.endUserId));
+      .where(eq(schema.customers.id, member.customerId));
     await ctx.db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ externalMemberId: 'POS-1' })
-      .where(eq(schema.organizationEndUsers.id, memberId));
+      .where(eq(schema.organizationCustomers.id, memberId));
     await setOwnership(ctx.db, memberId, { confirmedBalance: 123, pendingEarn: 5 });
     await seedMember(ctx.db, otherId);
   });
@@ -111,18 +111,18 @@ describe('tenant customer member directory', () => {
 
     // The phone number only once the customer shared it with this business (OCT-424).
     const [row] = await ctx.db
-      .select({ endUserId: schema.organizationEndUsers.endUserId })
-      .from(schema.organizationEndUsers)
-      .where(eq(schema.organizationEndUsers.id, memberId));
+      .select({ endUserId: schema.organizationCustomers.customerId })
+      .from(schema.organizationCustomers)
+      .where(eq(schema.organizationCustomers.id, memberId));
     await ctx.db
-      .update(schema.endUsers)
+      .update(schema.customers)
       .set({ phoneNumber: '+84901234567' })
-      .where(eq(schema.endUsers.id, row!.endUserId));
+      .where(eq(schema.customers.id, row!.endUserId));
     expect((await get(memberId).expect(200)).body.phoneNumber).toBeNull();
     await ctx.db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ phoneConsentAt: new Date() })
-      .where(eq(schema.organizationEndUsers.id, memberId));
+      .where(eq(schema.organizationCustomers.id, memberId));
     expect((await get(memberId).expect(200)).body.phoneNumber).toBe('+84901234567');
 
     // Another organization's member is unknown here, and this member is unknown to its key.
@@ -161,7 +161,7 @@ describe('tenant customer member directory', () => {
       await ctx.http().get(`${path()}?${query}`).set('Authorization', bearer()).expect(400);
     await patch({ externalMemberId: null, status: 'ACTIVE' }).expect(200);
     expect(
-      (await ctx.db.query.organizationEndUsers.findFirst({ where: eq(schema.organizationEndUsers.id, memberId) }))
+      (await ctx.db.query.organizationCustomers.findFirst({ where: eq(schema.organizationCustomers.id, memberId) }))
         ?.tier,
     ).toBeNull();
   });
@@ -212,14 +212,14 @@ describe('tenant customer member directory', () => {
     });
     expect(await ctx.db.select().from(schema.operations)).toEqual([]);
     await ctx.db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ status: 'ACTIVE' })
-      .where(eq(schema.organizationEndUsers.id, memberId));
+      .where(eq(schema.organizationCustomers.id, memberId));
     const [member] = await ctx.db
       .select()
-      .from(schema.organizationEndUsers)
-      .where(eq(schema.organizationEndUsers.id, memberId));
-    await ctx.db.update(schema.endUsers).set({ status: 'BLOCKED' }).where(eq(schema.endUsers.id, member.endUserId));
+      .from(schema.organizationCustomers)
+      .where(eq(schema.organizationCustomers.id, memberId));
+    await ctx.db.update(schema.customers).set({ status: 'BLOCKED' }).where(eq(schema.customers.id, member.customerId));
     await expect(credits.recordEarnTransaction(params)).rejects.toMatchObject({ kind: 'FORBIDDEN' });
     await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgId));
     await expect(credits.recordEarnTransaction(params)).rejects.toMatchObject({ kind: 'FORBIDDEN' });
@@ -227,7 +227,7 @@ describe('tenant customer member directory', () => {
   it('creates one credit account under concurrent first earns and balance reads', async () => {
     const { member } = await seedMember(ctx.db, orgId);
     const credits = new CreditsRepository(ctx.db);
-    await ctx.db.delete(schema.creditOwnerships).where(eq(schema.creditOwnerships.organizationEndUserId, member.id));
+    await ctx.db.delete(schema.creditOwnerships).where(eq(schema.creditOwnerships.organizationCustomerId, member.id));
     await Promise.all(
       Array.from({ length: 4 }, (_, i) =>
         credits.recordEarnTransaction({
@@ -242,13 +242,13 @@ describe('tenant customer member directory', () => {
     const accounts = await ctx.db
       .select()
       .from(schema.creditOwnerships)
-      .where(eq(schema.creditOwnerships.organizationEndUserId, member.id));
+      .where(eq(schema.creditOwnerships.organizationCustomerId, member.id));
     expect(accounts).toHaveLength(1);
     expect(Number(accounts[0].pendingEarn)).toBe(40);
     await ctx.db
       .delete(schema.loyaltyTransactions)
-      .where(eq(schema.loyaltyTransactions.organizationEndUserId, member.id));
-    await ctx.db.delete(schema.creditOwnerships).where(eq(schema.creditOwnerships.organizationEndUserId, member.id));
+      .where(eq(schema.loyaltyTransactions.organizationCustomerId, member.id));
+    await ctx.db.delete(schema.creditOwnerships).where(eq(schema.creditOwnerships.organizationCustomerId, member.id));
     const reads = await Promise.all(
       Array.from({ length: 4 }, () => credits.getOrCreateCreditOwnership(orgId, member.id)),
     );

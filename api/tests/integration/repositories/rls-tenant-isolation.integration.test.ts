@@ -36,7 +36,7 @@ async function seedTenant(label: string) {
   const ownership = await setOwnership(db, memberId, { confirmedBalance: 100 });
   const earn = await insertLoyaltyTransaction(db, {
     organizationId: org.id,
-    organizationEndUserId: memberId,
+    organizationCustomerId: memberId,
     transactionType: 'EARN',
     pointsAmount: 100,
     idempotencyKey: `earn-${label}`,
@@ -58,7 +58,7 @@ async function seedTenant(label: string) {
     .returning();
   const [held] = await db
     .insert(schema.voucherOwnerships)
-    .values({ voucherId: voucher.id, organizationEndUserId: memberId, serialCode: `SERIAL-${label}` })
+    .values({ voucherId: voucher.id, organizationCustomerId: memberId, serialCode: `SERIAL-${label}` })
     .returning();
   const { credential } = await seedCredential(db, org.id);
   const [endpoint] = await db
@@ -158,7 +158,9 @@ describe('RLS tenant isolation', () => {
       ),
     ).rejects.toMatchObject(RLS_REJECTED);
     await expect(
-      withTenant(db, a.orgId, (tx) => tx.insert(schema.creditOwnerships).values({ organizationEndUserId: b.memberId })),
+      withTenant(db, a.orgId, (tx) =>
+        tx.insert(schema.creditOwnerships).values({ organizationCustomerId: b.memberId }),
+      ),
     ).rejects.toMatchObject(RLS_REJECTED);
   });
 
@@ -167,7 +169,7 @@ describe('RLS tenant isolation', () => {
       withTenant(db, a.orgId, (tx) =>
         tx
           .insert(schema.voucherOwnerships)
-          .values({ voucherId: b.ids.vouchers, organizationEndUserId: a.memberId, serialCode: 'CROSS-ORG' }),
+          .values({ voucherId: b.ids.vouchers, organizationCustomerId: a.memberId, serialCode: 'CROSS-ORG' }),
       ),
     ).rejects.toMatchObject(RLS_REJECTED);
   });

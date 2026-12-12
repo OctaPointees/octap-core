@@ -335,10 +335,10 @@ describe('0061_membership_levels', () => {
 
       await migrate(drizzle(client), { migrationsFolder: migrations });
 
-      const members = await client`select id, tier from organization_end_users`;
+      const members = await client`select id, tier from organization_customers`;
       expect(members.map((m) => ({ ...m }))).toEqual([{ id: member.id, tier: null }]);
       // Still written by the release that is being replaced.
-      await client`update organization_end_users set tier = 'BRONZE'`;
+      await client`update organization_customers set tier = 'BRONZE'`;
       for (const table of ['settings', 'levels', 'customer_levels', 'level_changes'])
         expect(await client`select * from ${client(`membership_${table}`)}`).toHaveLength(0);
     });
@@ -352,6 +352,34 @@ describe('0061_membership_levels', () => {
         plans.map((p) => [p.tier, (p.features as string[]).filter((f) => f === 'membership.levels').length]),
       );
       expect(has).toEqual({ TRIAL: 1, STARTER: 0, GROWTH: 1, ENTERPRISE: 1 });
+    });
+  });
+});
+
+describe('0066_organization_phone_consent', () => {
+  it('backfills the consent a customer gave at sign-up onto the first business they joined', async () => {
+    await withDatabaseAt(65, async (client) => {
+      const shop = async () =>
+        (await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`)[0]
+          .id as string;
+      const [first, later] = [await shop(), await shop()];
+      const consentAt = new Date('2026-01-02T03:04:05Z');
+      const at = consentAt.toISOString();
+      const [user] = await client`insert into end_users (sui_address, phone_number, phone_verified_at, phone_consent_at)
+        values ('0xold', '+84912345678', ${at}::timestamptz, ${at}::timestamptz) returning id`;
+      await client`insert into organization_end_users (organization_id, end_user_id, joined_at)
+        values (${first}, ${user.id}, now() - interval '1 minute'), (${later}, ${user.id}, now())`;
+
+      // Only 0066 itself, on the tables as they were then.
+      const journal = JSON.parse(await readFile(join(migrations, 'meta/_journal.json'), 'utf8'));
+      const consent = journal.entries.find((entry: { idx: number }) => entry.idx === 66).tag as string;
+      const sql = await readFile(join(migrations, `${consent}.sql`), 'utf8');
+      for (const statement of sql.split('--> statement-breakpoint')) await client.unsafe(statement);
+
+      const rows = await client`select organization_id, phone_consent_at from organization_end_users`;
+      const byShop = Object.fromEntries(rows.map((row) => [row.organization_id, row.phone_consent_at]));
+      expect(new Date(byShop[first]).toISOString()).toBe(at);
+      expect(byShop[later]).toBeNull();
     });
   });
 });

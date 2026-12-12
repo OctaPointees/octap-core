@@ -4,7 +4,7 @@ import type { VoucherCopyCounts, VoucherOwnershipStatus } from '@octap/contracts
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { blockchainTransactions, loyaltyTransactions } from '../schema/credits.schema.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { VOUCHER_GRANT_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
@@ -33,7 +33,7 @@ const EXPIRING_SOON = sql`interval '7 days'`;
 
 /**
  * The copies members hold of one voucher, and how many there are by status (planning §5, C1/C2).
- * Copies are read under the organization's RLS context; member names come from `end_users`, which the
+ * Copies are read under the organization's RLS context; member names come from `customers`, which the
  * tenant role can't read, so that lookup runs on the connection's own role with the organization in
  * its filter, as the member directory does.
  */
@@ -92,15 +92,15 @@ export class VoucherCopiesRepository {
     if (Array.isArray(rows)) return rows;
     const members = await this.members(
       organizationId,
-      rows.page.map((row) => row.ownership.organizationEndUserId),
+      rows.page.map((row) => row.ownership.organizationCustomerId),
     );
     return rows.page.map(({ ownership, paidPoints, claimDigest }) => {
       const grant = rows.grants.get(ownership.id);
       const use = rows.uses.get(ownership.id);
       return {
         ownership,
-        member: members.get(ownership.organizationEndUserId) ?? {
-          id: ownership.organizationEndUserId,
+        member: members.get(ownership.organizationCustomerId) ?? {
+          id: ownership.organizationCustomerId,
           externalMemberId: null,
           displayName: null,
         },
@@ -180,13 +180,13 @@ export class VoucherCopiesRepository {
     if (unique.length === 0) return new Map<string, VoucherCopyRow['member']>();
     const rows = await this.db
       .select({
-        id: organizationEndUsers.id,
-        externalMemberId: organizationEndUsers.externalMemberId,
-        displayName: endUsers.displayName,
+        id: organizationCustomers.id,
+        externalMemberId: organizationCustomers.externalMemberId,
+        displayName: customers.displayName,
       })
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
-      .where(and(eq(organizationEndUsers.organizationId, organizationId), inArray(organizationEndUsers.id, unique)));
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
+      .where(and(eq(organizationCustomers.organizationId, organizationId), inArray(organizationCustomers.id, unique)));
     return new Map(rows.map((row) => [row.id, row]));
   }
 

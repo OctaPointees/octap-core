@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, eq, gt, gte, inArray, like, lt, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { loyaltyTransactions } from '../schema/credits.schema.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { sharedPhone, sharedProfile } from './members.repository.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { auditLog } from '../schema/audit.schema.js';
@@ -54,7 +54,7 @@ export class ExportsRepository {
       lt(loyaltyTransactions.createdAt, filters.range.to),
       filters.type ? sql`${loyaltyTransactions.transactionType}::text = ${filters.type}` : undefined,
       filters.status ? sql`${loyaltyTransactions.status}::text = ${filters.status}` : undefined,
-      filters.memberId ? eq(loyaltyTransactions.organizationEndUserId, filters.memberId) : undefined,
+      filters.memberId ? eq(loyaltyTransactions.organizationCustomerId, filters.memberId) : undefined,
     );
   }
 
@@ -81,8 +81,8 @@ export class ExportsRepository {
           cursorAt: sql<string>`${loyaltyTransactions.createdAt}::text`,
           id: loyaltyTransactions.id,
           createdAt: loyaltyTransactions.createdAt,
-          memberId: loyaltyTransactions.organizationEndUserId,
-          posId: organizationEndUsers.externalMemberId,
+          memberId: loyaltyTransactions.organizationCustomerId,
+          posId: organizationCustomers.externalMemberId,
           type: loyaltyTransactions.transactionType,
           status: loyaltyTransactions.status,
           pointsAmount: loyaltyTransactions.pointsAmount,
@@ -91,7 +91,7 @@ export class ExportsRepository {
           reversesTransactionId: loyaltyTransactions.reversesTransactionId,
         })
         .from(loyaltyTransactions)
-        .leftJoin(organizationEndUsers, eq(organizationEndUsers.id, loyaltyTransactions.organizationEndUserId))
+        .leftJoin(organizationCustomers, eq(organizationCustomers.id, loyaltyTransactions.organizationCustomerId))
         .where(
           and(
             this.transactionWhere(organizationId, filters),
@@ -107,8 +107,8 @@ export class ExportsRepository {
     return withTenant(this.db, organizationId, async (db) => {
       const [row] = await db
         .select({ total: count() })
-        .from(organizationEndUsers)
-        .where(eq(organizationEndUsers.organizationId, organizationId));
+        .from(organizationCustomers)
+        .where(eq(organizationCustomers.organizationId, organizationId));
       return row.total;
     });
   }
@@ -119,39 +119,39 @@ export class ExportsRepository {
    */
   async membersPage(organizationId: string, limit: number, afterId?: string) {
     // As the member directory reads them (`MembersRepository.list`): on the connection's own role, with
-    // the organization in every filter. `end_users` is shared across organizations, so the tenant role's
+    // the organization in every filter. `customers` is shared across organizations, so the tenant role's
     // row security hides it; the service has checked the caller is this organization's Owner.
     const db = this.db;
     const rows = await db
       .select({
-        id: organizationEndUsers.id,
-        posId: organizationEndUsers.externalMemberId,
-        displayName: endUsers.displayName,
-        email: endUsers.email,
+        id: organizationCustomers.id,
+        posId: organizationCustomers.externalMemberId,
+        displayName: customers.displayName,
+        email: customers.email,
         ...sharedPhone,
         ...sharedProfile,
-        status: organizationEndUsers.status,
+        status: organizationCustomers.status,
         levelName: levelColumns.name,
         levelMode: levelColumns.mode,
-        joinedAt: organizationEndUsers.joinedAt,
+        joinedAt: organizationCustomers.joinedAt,
       })
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
       .leftJoin(membershipCustomerLevels, levelJoins.customer)
       .leftJoin(membershipLevels, levelJoins.level)
       .leftJoin(membershipSettings, levelJoins.settings)
       .where(
         and(
-          eq(organizationEndUsers.organizationId, organizationId),
-          afterId ? gt(organizationEndUsers.id, afterId) : undefined,
+          eq(organizationCustomers.organizationId, organizationId),
+          afterId ? gt(organizationCustomers.id, afterId) : undefined,
         ),
       )
-      .orderBy(asc(organizationEndUsers.id))
+      .orderBy(asc(organizationCustomers.id))
       .limit(limit);
     if (rows.length === 0) return [];
     const stats = await db
       .select({
-        memberId: loyaltyTransactions.organizationEndUserId,
+        memberId: loyaltyTransactions.organizationCustomerId,
         earned: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}) filter (where ${loyaltyTransactions.transactionType} = 'EARN'), 0)`,
         redeemed: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}) filter (where ${loyaltyTransactions.transactionType} = 'REDEEM'), 0)`,
         lastActivityAt: sql<
@@ -164,12 +164,12 @@ export class ExportsRepository {
           eq(loyaltyTransactions.organizationId, organizationId),
           eq(loyaltyTransactions.status, 'CONFIRMED'),
           inArray(
-            loyaltyTransactions.organizationEndUserId,
+            loyaltyTransactions.organizationCustomerId,
             rows.map((row) => row.id),
           ),
         ),
       )
-      .groupBy(loyaltyTransactions.organizationEndUserId);
+      .groupBy(loyaltyTransactions.organizationCustomerId);
     const byMember = new Map(stats.map((row) => [row.memberId, row]));
     return rows.map((row) => {
       const stat = byMember.get(row.id);
@@ -213,7 +213,7 @@ export class ExportsRepository {
           code: vouchers.code,
           title: vouchers.title,
           campaignId: vouchers.campaignId,
-          memberId: voucherOwnerships.organizationEndUserId,
+          memberId: voucherOwnerships.organizationCustomerId,
           status: voucherOwnerships.status,
           redeemedAt: voucherOwnerships.redeemedAt,
           expiresAt: voucherOwnerships.expiresAt,

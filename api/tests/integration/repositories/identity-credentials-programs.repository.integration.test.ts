@@ -22,17 +22,17 @@ describe('IdentityRepository', () => {
   const repo = new IdentityRepository(db);
 
   it('creates end users keyed by a unique zkLogin address and enrolls them once per organization', async () => {
-    const endUser = await repo.createEndUser({ suiAddress: '0xabc' });
-    expect((await repo.findEndUserBySuiAddress('0xabc'))?.id).toBe(endUser.id);
-    expect(await repo.findEndUserBySuiAddress('0xnope')).toBeUndefined();
-    expect(await repo.createEndUser({ suiAddress: '0xabc' })).toBeUndefined();
+    const endUser = await repo.createCustomer({ suiAddress: '0xabc' });
+    expect((await repo.findCustomerBySuiAddress('0xabc'))?.id).toBe(endUser.id);
+    expect(await repo.findCustomerBySuiAddress('0xnope')).toBeUndefined();
+    expect(await repo.createCustomer({ suiAddress: '0xabc' })).toBeUndefined();
     expect(await repo.findOrganizationStatus(orgId)).toBe('ACTIVE');
     expect(await repo.findOrganizationStatus('00000000-0000-0000-0000-000000000000')).toBeUndefined();
 
-    const enrollment = await repo.enroll({ organizationId: orgId, endUserId: endUser.id });
+    const enrollment = await repo.enroll({ organizationId: orgId, customerId: endUser.id });
     expect(enrollment).toMatchObject({
       organizationId: orgId,
-      endUserId: endUser.id,
+      customerId: endUser.id,
       tier: null,
     });
     // A new customer is queued for a membership level check (OCT-408).
@@ -42,7 +42,7 @@ describe('IdentityRepository', () => {
       .where(eq(schema.membershipCustomerLevels.memberId, enrollment.id));
     expect(level).toMatchObject({ organizationId: orgId, levelId: null, checkRequestedAt: expect.any(Date) });
     expect((await repo.findEnrollment(orgId, endUser.id))?.id).toBe(enrollment.id);
-    expect(await repo.enroll({ organizationId: orgId, endUserId: endUser.id })).toBeUndefined();
+    expect(await repo.enroll({ organizationId: orgId, customerId: endUser.id })).toBeUndefined();
     // Sent once, for the first enrollment only (OCT-429).
     expect(await eventsOfType(db, 'member.created')).toMatchObject([
       {
@@ -60,11 +60,11 @@ describe('IdentityRepository', () => {
     expect(await repo.findEnrollment(other.id, endUser.id)).toBeUndefined();
 
     const suspended = await seedOrganization(db, { status: 'SUSPENDED' });
-    await expect(repo.enroll({ organizationId: suspended.id, endUserId: endUser.id })).rejects.toMatchObject({
+    await expect(repo.enroll({ organizationId: suspended.id, customerId: endUser.id })).rejects.toMatchObject({
       reason: 'ORGANIZATION_NOT_ACTIVE',
     });
-    await db.update(schema.endUsers).set({ status: 'BLOCKED' }).where(eq(schema.endUsers.id, endUser.id));
-    await expect(repo.enroll({ organizationId: other.id, endUserId: endUser.id })).rejects.toMatchObject({
+    await db.update(schema.customers).set({ status: 'BLOCKED' }).where(eq(schema.customers.id, endUser.id));
+    await expect(repo.enroll({ organizationId: other.id, customerId: endUser.id })).rejects.toMatchObject({
       reason: 'CUSTOMER_NOT_ACTIVE',
     });
     expect(await repo.findEnrollment(other.id, endUser.id)).toBeUndefined();

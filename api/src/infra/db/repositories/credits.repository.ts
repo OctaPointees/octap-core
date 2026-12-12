@@ -27,7 +27,7 @@ import { recordAudit } from './audit.repository.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { hasRequestActor } from '#observability/request-context.js';
 import { requestLevelCheck } from './membership.repository.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { asOwnRole, withRls, withTenant } from '../rls.js';
 import { releaseLicenseTransaction, takeLicenseTransaction } from './license-enforcement.js';
 import { inTenantOf, tenantOf } from './tenant-lookup.js';
@@ -65,7 +65,7 @@ export async function lockOwnership(tx: DrizzleDb, organizationEndUserId: string
   const [row] = await tx
     .select()
     .from(creditOwnerships)
-    .where(eq(creditOwnerships.organizationEndUserId, organizationEndUserId))
+    .where(eq(creditOwnerships.organizationCustomerId, organizationEndUserId))
     .for('update');
   return row;
 }
@@ -95,7 +95,7 @@ async function insertEarnBucket(
 /** A member's confirmed balance, 0 before their first earn. */
 async function balanceOf(tx: DrizzleDb, organizationEndUserId: string): Promise<number> {
   const ownership = await tx.query.creditOwnerships.findFirst({
-    where: eq(creditOwnerships.organizationEndUserId, organizationEndUserId),
+    where: eq(creditOwnerships.organizationCustomerId, organizationEndUserId),
   });
   return Number(ownership?.confirmedBalance ?? 0);
 }
@@ -210,7 +210,7 @@ export async function expireDueBuckets(
       .where(eq(creditOwnerships.id, ownership.id));
     await tx.insert(loyaltyTransactions).values({
       organizationId: member.organizationId,
-      organizationEndUserId: member.organizationEndUserId,
+      organizationCustomerId: member.organizationEndUserId,
       transactionType: 'EXPIRY',
       pointsAmount: forfeited,
       // Each bucket is swept exactly once, so the earliest one names this sweep uniquely.
@@ -452,7 +452,7 @@ export async function releaseAbandonedPosHolds(
     .where(
       and(
         eq(loyaltyTransactions.organizationId, member.organizationId),
-        eq(loyaltyTransactions.organizationEndUserId, member.organizationEndUserId),
+        eq(loyaltyTransactions.organizationCustomerId, member.organizationEndUserId),
         eq(loyaltyTransactions.transactionType, 'REDEEM'),
         eq(loyaltyTransactions.status, 'PENDING'),
         inArray(
@@ -510,16 +510,16 @@ export class CreditsRepository {
    * RLS exception: this is the lookup that finds the organization in the first place.
    */
   async findMemberOrganizationId(organizationEndUserId: string): Promise<string | null> {
-    const row = await this.db.query.organizationEndUsers.findFirst({
-      where: eq(organizationEndUsers.id, organizationEndUserId),
+    const row = await this.db.query.organizationCustomers.findFirst({
+      where: eq(organizationCustomers.id, organizationEndUserId),
       columns: { organizationId: true },
     });
     return row?.organizationId ?? null;
   }
 
   /**
-   * The member's real zkLogin Sui address, via organization_end_users -> end_users. Always
-   * populated by the time a member can earn or redeem at all: `organization_end_users` can only
+   * The member's real zkLogin Sui address, via organization_customers -> customers. Always
+   * populated by the time a member can earn or redeem at all: `organization_customers` can only
    * be created by `IdentityService.completeSignIn`, which resolves the end user's address
    * from their id_token first — there is no "enrolled without an address" path in this codebase.
    * A null here is a data integrity problem, not a normal pending state.
@@ -528,14 +528,14 @@ export class CreditsRepository {
   async findBeneficiaryAddress(organizationId: string, organizationEndUserId: string): Promise<string | null> {
     return withTenant(this.db, organizationId, async (tx) => {
       const [member] = await tx
-        .select({ endUserId: organizationEndUsers.endUserId })
-        .from(organizationEndUsers)
-        .where(eq(organizationEndUsers.id, organizationEndUserId));
+        .select({ endUserId: organizationCustomers.customerId })
+        .from(organizationCustomers)
+        .where(eq(organizationCustomers.id, organizationEndUserId));
       if (!member) return null;
       // The member's global user has no tenant policy: read it as the connection's own role, now
       // that the tenant-scoped read above proved the member belongs to this organization.
       const [user] = await asOwnRole(tx, (own) =>
-        own.select({ suiAddress: endUsers.suiAddress }).from(endUsers).where(eq(endUsers.id, member.endUserId)),
+        own.select({ suiAddress: customers.suiAddress }).from(customers).where(eq(customers.id, member.endUserId)),
       );
       return user?.suiAddress ?? null;
     });
@@ -548,7 +548,7 @@ export class CreditsRepository {
 
   private async ownershipFor(tx: DrizzleDb, organizationEndUserId: string) {
     const existing = await tx.query.creditOwnerships.findFirst({
-      where: eq(creditOwnerships.organizationEndUserId, organizationEndUserId),
+      where: eq(creditOwnerships.organizationCustomerId, organizationEndUserId),
     });
     if (existing) {
       return existing;
@@ -557,20 +557,20 @@ export class CreditsRepository {
     const [created] = await tx
       .insert(creditOwnerships)
       .values({
-        organizationEndUserId,
+        organizationCustomerId: organizationEndUserId,
         confirmedBalance: 0,
         pendingEarn: 0,
         pendingRedemption: 0,
         lifetimeEarned: 0,
         lifetimeRedeemed: 0,
       })
-      .onConflictDoNothing({ target: creditOwnerships.organizationEndUserId })
+      .onConflictDoNothing({ target: creditOwnerships.organizationCustomerId })
       .returning();
 
     return (
       created ??
       (await tx.query.creditOwnerships.findFirst({
-        where: eq(creditOwnerships.organizationEndUserId, organizationEndUserId),
+        where: eq(creditOwnerships.organizationCustomerId, organizationEndUserId),
       }))!
     );
   }
@@ -632,7 +632,7 @@ export class CreditsRepository {
         if (
           existing.transactionType !== 'EARN' ||
           existing.pointsAmount !== 0 ||
-          existing.organizationEndUserId !== params.organizationEndUserId ||
+          existing.organizationCustomerId !== params.organizationEndUserId ||
           existing.purchaseAmount !== params.purchaseAmount ||
           // What a normal earn's intent hash also covers, so a changed request conflicts here too.
           (existing.receiptReference ?? null) !== (params.receiptReference ?? null) ||
@@ -647,7 +647,7 @@ export class CreditsRepository {
           .insert(loyaltyTransactions)
           .values({
             organizationId: params.organizationId,
-            organizationEndUserId: params.organizationEndUserId,
+            organizationCustomerId: params.organizationEndUserId,
             transactionType: 'EARN',
             pointsAmount: 0,
             purchaseAmount: params.purchaseAmount,
@@ -764,7 +764,7 @@ export class CreditsRepository {
       }
       if (existing) {
         const ownership = await outer.query.creditOwnerships.findFirst({
-          where: eq(creditOwnerships.organizationEndUserId, params.organizationEndUserId),
+          where: eq(creditOwnerships.organizationCustomerId, params.organizationEndUserId),
         });
         return { transaction: existing, newBalance: Number(ownership?.confirmedBalance ?? 0), isNew: false };
       }
@@ -772,26 +772,26 @@ export class CreditsRepository {
       return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
         await params.gate?.(tx);
         let ownership = await tx.query.creditOwnerships.findFirst({
-          where: eq(creditOwnerships.organizationEndUserId, params.organizationEndUserId),
+          where: eq(creditOwnerships.organizationCustomerId, params.organizationEndUserId),
         });
 
         if (!ownership) {
           const [newOwnership] = await tx
             .insert(creditOwnerships)
             .values({
-              organizationEndUserId: params.organizationEndUserId,
+              organizationCustomerId: params.organizationEndUserId,
               confirmedBalance: 0,
               pendingEarn: 0,
               pendingRedemption: 0,
               lifetimeEarned: 0,
               lifetimeRedeemed: 0,
             })
-            .onConflictDoNothing({ target: creditOwnerships.organizationEndUserId })
+            .onConflictDoNothing({ target: creditOwnerships.organizationCustomerId })
             .returning();
           ownership =
             newOwnership ??
             (await tx.query.creditOwnerships.findFirst({
-              where: eq(creditOwnerships.organizationEndUserId, params.organizationEndUserId),
+              where: eq(creditOwnerships.organizationCustomerId, params.organizationEndUserId),
             }));
         }
 
@@ -800,7 +800,7 @@ export class CreditsRepository {
           .values({
             id: loyaltyTransactionId,
             organizationId: params.organizationId,
-            organizationEndUserId: params.organizationEndUserId,
+            organizationCustomerId: params.organizationEndUserId,
             transactionType: 'EARN',
             pointsAmount: params.estimatedPoints,
             purchaseAmount: params.purchaseAmount,
@@ -865,7 +865,7 @@ export class CreditsRepository {
   async getCreditOwnershipByEndUserId(organizationId: string, organizationEndUserId: string) {
     return withTenant(this.db, organizationId, (tx) =>
       tx.query.creditOwnerships.findFirst({
-        where: eq(creditOwnerships.organizationEndUserId, organizationEndUserId),
+        where: eq(creditOwnerships.organizationCustomerId, organizationEndUserId),
       }),
     );
   }
@@ -904,7 +904,7 @@ export class CreditsRepository {
       (tx) =>
         tx.query.loyaltyTransactions.findFirst({
           where: and(
-            eq(loyaltyTransactions.organizationEndUserId, organizationEndUserId),
+            eq(loyaltyTransactions.organizationCustomerId, organizationEndUserId),
             eq(loyaltyTransactions.idempotencyKey, idempotencyKey),
           ),
         }),
@@ -1151,7 +1151,10 @@ export class CreditsRepository {
           eq(operations.idempotencyKey, loyaltyTransactions.idempotencyKey),
         ),
       )
-      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, loyaltyTransactions.organizationEndUserId))
+      .leftJoin(
+        creditOwnerships,
+        eq(creditOwnerships.organizationCustomerId, loyaltyTransactions.organizationCustomerId),
+      )
       .where(
         and(
           eq(loyaltyTransactions.organizationId, organizationId),
@@ -1236,7 +1239,7 @@ export class CreditsRepository {
           }
         }
         const ownership = await tx.query.creditOwnerships.findFirst({
-          where: eq(creditOwnerships.organizationEndUserId, params.organizationEndUserId),
+          where: eq(creditOwnerships.organizationCustomerId, params.organizationEndUserId),
         });
         return {
           transaction: existing,
@@ -1265,7 +1268,7 @@ export class CreditsRepository {
         .values({
           id: transactionId,
           organizationId: params.organizationId,
-          organizationEndUserId: params.organizationEndUserId,
+          organizationCustomerId: params.organizationEndUserId,
           transactionType: 'REDEEM',
           pointsAmount: params.pointsAmount,
           idempotencyKey: params.idempotencyKey,
@@ -1532,7 +1535,7 @@ export class CreditsRepository {
       }
 
       // Ownership before bucket, the same lock order as a redemption's finalize.
-      const ownership = await lockOwnership(tx, params.original.organizationEndUserId);
+      const ownership = await lockOwnership(tx, params.original.organizationCustomerId);
       if (!ownership) {
         throw new Error('Credit ownership not found for this member');
       }
@@ -1584,7 +1587,7 @@ export class CreditsRepository {
         .insert(loyaltyTransactions)
         .values({
           organizationId: params.organizationId,
-          organizationEndUserId: params.original.organizationEndUserId,
+          organizationCustomerId: params.original.organizationCustomerId,
           transactionType: 'REVERSAL',
           pointsAmount: magnitude,
           idempotencyKey: params.idempotencyKey,
@@ -1606,7 +1609,7 @@ export class CreditsRepository {
             reversalTransactionId: reversal.id,
             reversedTransactionId: params.original.id,
             reversedTransactionType: params.original.transactionType,
-            organizationEndUserId: params.original.organizationEndUserId,
+            organizationEndUserId: params.original.organizationCustomerId,
             ...(voucherAction ? { voucherAction } : {}),
             // The original's on-chain handle: an earn's `operation_key` is its idempotency key, a
             // redemption's `reference` is its receipt reference (`posRedemptionReference` or
@@ -1621,7 +1624,7 @@ export class CreditsRepository {
 
       // A refunded purchase stops counting toward the customer's level, and may lower it at once (OCT-408).
       if (params.original.transactionType === 'EARN')
-        await requestLevelCheck(tx, params.organizationId, params.original.organizationEndUserId, params.original.id);
+        await requestLevelCheck(tx, params.organizationId, params.original.organizationCustomerId, params.original.id);
 
       // Outbox (OCT-244), same contract as the `*.confirmed` events: queued in this transaction, so
       // the webhook exists exactly when the reversal does. A replayed key never reaches here.
@@ -1631,7 +1634,7 @@ export class CreditsRepository {
         payload: {
           reversalTransactionId: reversal.id,
           reversedTransactionId: params.original.id,
-          organizationEndUserId: params.original.organizationEndUserId,
+          organizationEndUserId: params.original.organizationCustomerId,
           pointsAmount: magnitude,
           newBalance: newConfirmedBalance,
         },
@@ -1786,7 +1789,7 @@ export class CreditsRepository {
       // The cursor is checked against whose history this is, never against the filters.
       const owner = and(
         eq(loyaltyTransactions.organizationId, organizationId),
-        memberId ? eq(loyaltyTransactions.organizationEndUserId, memberId) : undefined,
+        memberId ? eq(loyaltyTransactions.organizationCustomerId, memberId) : undefined,
       );
       const scope = and(owner, ...filters);
       if (cursor) {

@@ -162,8 +162,8 @@ then move the row to **Implemented** in the same pull request.
   derived from the PG ownership row id, nobody's private key — written before Identity existed
   and never updated, which would have permanently blocked POS redemption (`beneficiary` is set
   once at `open_account` and `credit_account.move` has no entry point to change it). Now looks up
-  `end_users.suiAddress` via `CreditsRepository.findBeneficiaryAddress`, always populated by earn
-  time since `organization_end_users` can only exist after a prior Google login.
+  `customers.sui_address` via `CreditsRepository.findBeneficiaryAddress`, always populated by earn
+  time since `organization_customers` can only exist after a prior Google login.
 - `operation_key` anti-replay and the issuance budget are enforced on-chain by
   `operation_shard`/`budget_shard` (OCT-41), with shard ids taken from the organization's
   `programs` row. Every program runs `shard_count = 1` today; see `contracts/sui/README.md`'s
@@ -262,7 +262,7 @@ then move the row to **Implemented** in the same pull request.
   organization, so RLS refuses another organization's row. Only worker and indexer callbacks,
   which start from an id, first read that row's organization (`tenantOf` in `tenant-lookup.ts`);
   the console and POS finalize steps share two of them (`confirmPosRedemptionOnChain`,
-  `confirmVoucherUse` and their `fail…`), keyed by a digest cached at the authenticated reserve. Checks on `organizations` and `end_users`,
+  `confirmVoucherUse` and their `fail…`), keyed by a digest cached at the authenticated reserve. Checks on `organizations` and `customers`,
   which the tenant role cannot read, run as the connection's own role (`asOwnRole`).
   `recordEarnTransaction` still accepts its command before entering `withActiveMember`, as before.
   Other repositories (identity, members, programs, operations, organizations…) are not converted.

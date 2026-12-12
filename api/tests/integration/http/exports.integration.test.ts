@@ -56,14 +56,14 @@ describe('CSV exports for the console and the assistant', () => {
     const seeded = await seedMember(ctx.db, orgId);
     alice = seeded.memberId;
     await ctx.db
-      .update(schema.endUsers)
+      .update(schema.customers)
       .set({ displayName: 'Alice Tran', email: 'alice@example.test', phoneNumber: '+84900000001' })
-      .where(eq(schema.endUsers.id, seeded.endUser.id));
+      .where(eq(schema.customers.id, seeded.endUser.id));
     // Text a merchant typed: a spreadsheet must not run it. Alice shared her number with this business.
     await ctx.db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ externalMemberId: '=HYPERLINK("http://x")', phoneConsentAt: new Date() })
-      .where(eq(schema.organizationEndUsers.id, alice));
+      .where(eq(schema.organizationCustomers.id, alice));
     const ids = {} as Record<Actor, string>;
     for (const actor of ACTORS)
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor }).expect(201)).body.user.id;
@@ -80,7 +80,7 @@ describe('CSV exports for the console and the assistant', () => {
     await ctx.db.insert(schema.loyaltyTransactions).values(
       Array.from({ length: 1005 }, (_, i) => ({
         organizationId: orgId,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         transactionType: i % 2 ? ('REDEEM' as const) : ('EARN' as const),
         pointsAmount: i,
         idempotencyKey: `bulk-${i}`,
@@ -126,7 +126,7 @@ describe('CSV exports for the console and the assistant', () => {
   it('exports members with their contact details and lifetime points, for the Owner only', async () => {
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'EARN',
       pointsAmount: 120,
       idempotencyKey: 'earn',
@@ -135,9 +135,9 @@ describe('CSV exports for the console and the assistant', () => {
     // A member whose number this business may not see: they never shared it with it (OCT-424).
     const bob = await seedMember(ctx.db, orgId);
     await ctx.db
-      .update(schema.endUsers)
+      .update(schema.customers)
       .set({ phoneNumber: '+84900000002', phoneVerifiedAt: new Date() })
-      .where(eq(schema.endUsers.id, bob.endUser.id));
+      .where(eq(schema.customers.id, bob.endUser.id));
     await download('developer', 'members.csv').expect(403);
     const response = await download('owner', 'members.csv').expect(200);
     const [header, ...rows] = rowsOf(response.text);
@@ -159,7 +159,7 @@ describe('CSV exports for the console and the assistant', () => {
       .returning();
     await ctx.db.insert(schema.voucherOwnerships).values({
       voucherId: voucher.id,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       serialCode: 'SECRET-SERIAL',
       claimedAt: new Date(Date.now() - DAY_MS),
     });

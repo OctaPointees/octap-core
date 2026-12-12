@@ -50,7 +50,7 @@ export class EvidenceRepository {
           type: loyaltyTransactions.transactionType,
           pointsAmount: loyaltyTransactions.pointsAmount,
           purchaseAmount: loyaltyTransactions.purchaseAmount,
-          memberId: loyaltyTransactions.organizationEndUserId,
+          memberId: loyaltyTransactions.organizationCustomerId,
           receiptReference: loyaltyTransactions.receiptReference,
           reversesTransactionId: loyaltyTransactions.reversesTransactionId,
           digest: blockchainTransactions.digest,
@@ -119,7 +119,7 @@ export class EvidenceRepository {
       const copiesCols = {
         id: voucherOwnerships.id,
         voucherId: voucherOwnerships.voucherId,
-        memberId: voucherOwnerships.organizationEndUserId,
+        memberId: voucherOwnerships.organizationCustomerId,
         loyaltyTransactionId: voucherOwnerships.loyaltyTransactionId,
       };
       const ofOrganization = eq(vouchers.organizationId, organizationId);

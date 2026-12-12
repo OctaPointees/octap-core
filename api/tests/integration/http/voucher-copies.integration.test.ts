@@ -85,7 +85,7 @@ async function copy(
     .insert(schema.voucherOwnerships)
     .values({
       voucherId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       serialCode: `S-${randomUUID().slice(0, 8).toUpperCase()}`,
       status: 'AVAILABLE',
       ...values,
@@ -172,13 +172,13 @@ beforeEach(async () => {
   const seededAlice = await seedMember(ctx.db, orgId);
   alice = seededAlice.memberId;
   await ctx.db
-    .update(schema.endUsers)
+    .update(schema.customers)
     .set({ displayName: 'Alice', email: 'alice@example.com', phoneNumber: '+84900000001' })
-    .where(eq(schema.endUsers.id, seededAlice.endUser.id));
+    .where(eq(schema.customers.id, seededAlice.endUser.id));
   await ctx.db
-    .update(schema.organizationEndUsers)
+    .update(schema.organizationCustomers)
     .set({ externalMemberId: 'POS-ALICE' })
-    .where(eq(schema.organizationEndUsers.id, alice));
+    .where(eq(schema.organizationCustomers.id, alice));
   bob = (await seedMember(ctx.db, orgId)).memberId;
   stranger = (await seedMember(ctx.db, otherOrgId)).memberId;
   await setOwnership(ctx.db, alice, { confirmedBalance: 500, suiCreditAccountId: '0xalice' });
@@ -502,7 +502,7 @@ describe('copy counts on the catalog (C2)', () => {
       (
         await insertLoyaltyTransaction(ctx.db, {
           organizationId: orgId,
-          organizationEndUserId: alice,
+          organizationCustomerId: alice,
           transactionType: 'REDEEM',
           pointsAmount: 50,
           idempotencyKey: `claim-${randomUUID()}`,

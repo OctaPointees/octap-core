@@ -48,7 +48,7 @@ describe('platform observability: analytics, audit log and request logs for a Sy
   const earn = async (organizationId: string, memberId: string, points: number, key: string) =>
     insertLoyaltyTransaction(ctx.db, {
       organizationId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'EARN',
       pointsAmount: points,
       idempotencyKey: key,
@@ -109,7 +109,7 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       await earn(orgB, carol, 400, 'b1');
       await insertLoyaltyTransaction(ctx.db, {
         organizationId: orgB,
-        organizationEndUserId: carol,
+        organizationCustomerId: carol,
         transactionType: 'REDEEM',
         pointsAmount: 30,
         idempotencyKey: 'b2',

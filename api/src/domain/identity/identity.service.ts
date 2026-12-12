@@ -206,7 +206,7 @@ export class IdentityService {
     // Checked again: the list may have changed while the customer was choosing an account.
     await this.requireSignInOrganization(pending.organizationId, pending.origin);
 
-    const { endUser, suiAddress } = await this.findOrCreateEndUser(credential, google);
+    const { customer, suiAddress } = await this.findOrCreateCustomer(credential, google);
     const proofFor = () =>
       this.refusingBadTokens(() =>
         this.enoki.createZkLoginProof({
@@ -226,8 +226,8 @@ export class IdentityService {
       return seconds;
     };
 
-    if (!endUser.phoneNumber && !(await this.repo.hasMembership(endUser.id))) {
-      if (endUser.status !== 'ACTIVE') throw customerNotActive();
+    if (!customer.phoneNumber && !(await this.repo.hasMembership(customer.id))) {
+      if (customer.status !== 'ACTIVE') throw customerNotActive();
       // Without codes a new customer could never finish: say so now, in words for the store.
       if (oneTimeCodeDelivery() === 'off') throw signUpUnavailable();
       const ttl = left();
@@ -235,7 +235,7 @@ export class IdentityService {
         step: 'VERIFY',
         organizationId: pending.organizationId,
         origin: pending.origin,
-        endUserId: endUser.id,
+        endUserId: customer.id,
         suiAddress,
         // Enoki types its arrays as iterables; in JSON they are the plain arrays the contract names.
         proof: (await proofFor()) as unknown as ZkLoginProofInputs,
@@ -243,16 +243,16 @@ export class IdentityService {
         estimatedExpiration: pending.estimatedExpiration,
       };
       await this.savePhoneStep(requestId as string, waiting, ttl);
-      return { phoneRequired: true, displayName: endUser.displayName ?? null };
+      return { phoneRequired: true, displayName: customer.displayName ?? null };
     }
 
     // Joining this business with a number verified for another one: asked once, here (OCT-424).
     if (
-      endUser.phoneNumber &&
-      endUser.phoneVerifiedAt &&
-      !(await this.repo.findEnrollment(pending.organizationId, endUser.id))
+      customer.phoneNumber &&
+      customer.phoneVerifiedAt &&
+      !(await this.repo.findEnrollment(pending.organizationId, customer.id))
     ) {
-      if (endUser.status !== 'ACTIVE') throw customerNotActive();
+      if (customer.status !== 'ACTIVE') throw customerNotActive();
       const ttl = left();
       await this.savePhoneStep(
         requestId as string,
@@ -260,7 +260,7 @@ export class IdentityService {
           step: 'SHARE',
           organizationId: pending.organizationId,
           origin: pending.origin,
-          endUserId: endUser.id,
+          endUserId: customer.id,
           suiAddress,
           proof: (await proofFor()) as unknown as ZkLoginProofInputs,
           maxEpoch: pending.maxEpoch,
@@ -268,12 +268,12 @@ export class IdentityService {
         },
         ttl,
       );
-      return { phoneShareRequired: true, phoneNumberEnding: endUser.phoneNumber.slice(-4) };
+      return { phoneShareRequired: true, phoneNumberEnding: customer.phoneNumber.slice(-4) };
     }
 
-    const memberId = await this.enroll(pending.organizationId, endUser);
+    const memberId = await this.enroll(pending.organizationId, customer);
     const proof = (await proofFor()) as unknown as ZkLoginProofInputs;
-    return this.signedIn({ ...pending, endUserId: endUser.id, suiAddress, proof }, memberId);
+    return this.signedIn({ ...pending, endUserId: customer.id, suiAddress, proof }, memberId);
   }
 
   /**
@@ -334,18 +334,18 @@ export class IdentityService {
     // Once only, even if two tabs got here.
     if (!(await this.redis.getdel(this.phoneKey(requestId as string)))) throw signInExpired();
 
-    let endUser = await this.repo.findEndUserById(pending.endUserId);
-    if (!endUser) throw signInExpired();
-    // A name other than Google's is the customer's own from now on (`findOrCreateEndUser` keeps it).
-    if (pending.displayName && pending.displayName !== endUser.displayName)
-      endUser = (await this.repo.setCustomerName(endUser.id, pending.displayName)) ?? endUser;
+    let customer = await this.repo.findCustomerById(pending.endUserId);
+    if (!customer) throw signInExpired();
+    // A name other than Google's is the customer's own from now on (`findOrCreateCustomer` keeps it).
+    if (pending.displayName && pending.displayName !== customer.displayName)
+      customer = (await this.repo.setCustomerName(customer.id, pending.displayName)) ?? customer;
     const profile = pending.profile ?? {};
-    await this.repo.setCustomerProfile(endUser.id, profile);
+    await this.repo.setCustomerProfile(customer.id, profile);
     // The customer agreed to share the number, and the details they gave, with this business when
     // they asked for the code.
     const memberId = await this.enroll(
       pending.organizationId,
-      endUser,
+      customer,
       new Date(pending.consentAt),
       profileFieldsOf(profile),
     );
@@ -363,9 +363,9 @@ export class IdentityService {
     await this.requireSignInOrganization(pending.organizationId, pending.origin);
     // Once only, even if two tabs got here.
     if (!(await this.redis.getdel(this.phoneKey(requestId as string)))) throw signInExpired();
-    const endUser = await this.repo.findEndUserById(pending.endUserId);
-    if (!endUser) throw signInExpired();
-    const memberId = await this.enroll(pending.organizationId, endUser, share ? new Date() : undefined);
+    const customer = await this.repo.findCustomerById(pending.endUserId);
+    if (!customer) throw signInExpired();
+    const memberId = await this.enroll(pending.organizationId, customer, share ? new Date() : undefined);
     return this.signedIn(pending, memberId);
   }
 
@@ -380,13 +380,13 @@ export class IdentityService {
     if (!claims) throw invalidToken();
     if (claims.aud !== organizationId)
       throw new UnauthorizedException('This sign-in token was issued for another organization');
-    const endUser = await this.repo.findEndUserById(claims.sub);
-    const enrollment = endUser ? await this.repo.findEnrollment(organizationId, endUser.id) : undefined;
+    const customer = await this.repo.findCustomerById(claims.sub);
+    const enrollment = customer ? await this.repo.findEnrollment(organizationId, customer.id) : undefined;
     return {
-      endUserId: endUser?.id ?? null,
-      suiAddress: endUser?.suiAddress ?? claims.adr,
+      endUserId: customer?.id ?? null,
+      suiAddress: customer?.suiAddress ?? claims.adr,
       memberId: enrollment?.id ?? null,
-      active: endUser?.status === 'ACTIVE' && enrollment?.status === 'ACTIVE',
+      active: customer?.status === 'ACTIVE' && enrollment?.status === 'ACTIVE',
     };
   }
 
@@ -452,22 +452,22 @@ export class IdentityService {
    */
   private async enroll(
     organizationId: string,
-    endUser: { id: string; status: string },
+    customer: { id: string; status: string },
     phoneConsentAt?: Date,
     sharedProfileFields: SignInProfileField[] = [],
   ): Promise<string> {
-    if (endUser.status !== 'ACTIVE') throw customerNotActive();
-    const existing = await this.repo.findEnrollment(organizationId, endUser.id);
+    if (customer.status !== 'ACTIVE') throw customerNotActive();
+    const existing = await this.repo.findEnrollment(organizationId, customer.id);
     if (existing) {
-      if (phoneConsentAt) await this.repo.sharePhone(organizationId, endUser.id, phoneConsentAt);
-      if (sharedProfileFields.length) await this.repo.shareProfile(organizationId, endUser.id, sharedProfileFields);
+      if (phoneConsentAt) await this.repo.sharePhone(organizationId, customer.id, phoneConsentAt);
+      if (sharedProfileFields.length) await this.repo.shareProfile(organizationId, customer.id, sharedProfileFields);
       return existing.id;
     }
     let created: Awaited<ReturnType<IdentityRepository['enroll']>>;
     try {
       created = await this.repo.enroll({
         organizationId,
-        endUserId: endUser.id,
+        customerId: customer.id,
         phoneConsentAt,
         ...(sharedProfileFields.length ? { sharedProfileFields } : {}),
       });
@@ -478,9 +478,9 @@ export class IdentityService {
       throw err;
     }
     if (created) return created.id;
-    if (phoneConsentAt) await this.repo.sharePhone(organizationId, endUser.id, phoneConsentAt);
-    if (sharedProfileFields.length) await this.repo.shareProfile(organizationId, endUser.id, sharedProfileFields);
-    const winner = await this.repo.findEnrollment(organizationId, endUser.id);
+    if (phoneConsentAt) await this.repo.sharePhone(organizationId, customer.id, phoneConsentAt);
+    if (sharedProfileFields.length) await this.repo.shareProfile(organizationId, customer.id, sharedProfileFields);
+    const winner = await this.repo.findEnrollment(organizationId, customer.id);
     return winner!.id;
   }
 
@@ -489,35 +489,35 @@ export class IdentityService {
    * Google's email, name and picture on them when they changed (OCT-280). A name the customer chose
    * themselves stays: Google's name no longer replaces it.
    */
-  private async findOrCreateEndUser(idToken: string, google: VerifiedGoogleCustomer) {
+  private async findOrCreateCustomer(idToken: string, google: VerifiedGoogleCustomer) {
     const { address: suiAddress } = await this.refusingBadTokens(() => this.enoki.resolveZkLoginAddress(idToken));
-    const endUser =
-      (await this.repo.findEndUserBySuiAddress(suiAddress)) ??
-      (await this.repo.createEndUser({ suiAddress })) ??
-      (await this.repo.findEndUserBySuiAddress(suiAddress))!;
-    const ownName = hasOwnName(endUser.metadata);
+    const customer =
+      (await this.repo.findCustomerBySuiAddress(suiAddress)) ??
+      (await this.repo.createCustomer({ suiAddress })) ??
+      (await this.repo.findCustomerBySuiAddress(suiAddress))!;
+    const ownName = hasOwnName(customer.metadata);
     const profile = {
       email: google.email,
-      displayName: ownName ? endUser.displayName : google.fullName,
+      displayName: ownName ? customer.displayName : google.fullName,
       avatarUrl: google.avatarUrl,
     };
-    const emailChanged = profile.email !== null && profile.email !== endUser.email;
+    const emailChanged = profile.email !== null && profile.email !== customer.email;
     const otherChanged =
-      (profile.displayName !== null && profile.displayName !== endUser.displayName) ||
-      profile.avatarUrl !== endUser.avatarUrl;
-    if (!emailChanged && !otherChanged) return { endUser, suiAddress };
+      (profile.displayName !== null && profile.displayName !== customer.displayName) ||
+      profile.avatarUrl !== customer.avatarUrl;
+    if (!emailChanged && !otherChanged) return { customer, suiAddress };
     // An email another customer has is never stored, so it differs at every sign-in: then the name
     // and picture are written only when they changed.
     const updated = await this.repo.updateGoogleProfile(
-      endUser.id,
+      customer.id,
       {
-        email: profile.email ?? endUser.email,
-        displayName: profile.displayName ?? endUser.displayName,
+        email: profile.email ?? customer.email,
+        displayName: profile.displayName ?? customer.displayName,
         avatarUrl: profile.avatarUrl,
       },
       { otherChanged },
     );
-    return { endUser: updated ?? endUser, suiAddress };
+    return { customer: updated ?? customer, suiAddress };
   }
 
   private async refusingBadTokens<T>(call: () => Promise<T>): Promise<T> {

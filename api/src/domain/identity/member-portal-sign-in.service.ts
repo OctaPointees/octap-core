@@ -72,11 +72,11 @@ export class MemberPortalSignInService {
         throw new UnauthorizedException('The Google sign-in is invalid or has expired; sign in again');
       throw err;
     }
-    const endUser = await this.repo.findEndUserBySuiAddress(address);
-    if (!endUser || endUser.status !== 'ACTIVE') return { token: null, expiresAt: null };
+    const customer = await this.repo.findCustomerBySuiAddress(address);
+    if (!customer || customer.status !== 'ACTIVE') return { token: null, expiresAt: null };
     const now = Date.now();
     return {
-      token: signMemberPortalToken(key, endUser.id, now),
+      token: signMemberPortalToken(key, customer.id, now),
       expiresAt: Math.floor(now / 1000) + MEMBER_PORTAL_TOKEN_TTL_SECONDS,
     };
   }

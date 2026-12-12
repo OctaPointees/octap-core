@@ -60,26 +60,26 @@ async function world() {
   const a = await seedMember(ctx.db, shopOne.id, { suiAddress: '0xzklogin' });
   const b = await seedMember(ctx.db, shopOne.id);
   await ctx.db
-    .update(schema.endUsers)
+    .update(schema.customers)
     .set({ displayName: 'Lan', email: 'lan@example.com', phoneNumber: PHONE, phoneVerifiedAt: new Date() })
-    .where(eq(schema.endUsers.id, a.endUser.id));
+    .where(eq(schema.customers.id, a.endUser.id));
   const [aTwo] = await ctx.db
-    .insert(schema.organizationEndUsers)
+    .insert(schema.organizationCustomers)
     .values({
       organizationId: shopTwo.id,
-      endUserId: a.endUser.id,
+      customerId: a.endUser.id,
       externalMemberId: 'EXT-A',
       metadata: { note: 'vip' },
     })
     .returning();
   const [bTwo] = await ctx.db
-    .insert(schema.organizationEndUsers)
-    .values({ organizationId: shopTwo.id, endUserId: b.endUser.id })
+    .insert(schema.organizationCustomers)
+    .values({ organizationId: shopTwo.id, customerId: b.endUser.id })
     .returning();
   await ctx.db
-    .update(schema.organizationEndUsers)
+    .update(schema.organizationCustomers)
     .set({ phoneConsentAt: new Date() })
-    .where(eq(schema.organizationEndUsers.id, a.memberId));
+    .where(eq(schema.organizationCustomers.id, a.memberId));
 
   const memberships = { aOne: a.memberId, aTwo: aTwo.id, bOne: b.memberId, bTwo: bTwo.id };
   const orgOf = { aOne: shopOne.id, aTwo: shopTwo.id, bOne: shopOne.id, bTwo: shopTwo.id };
@@ -91,7 +91,7 @@ async function world() {
     });
     const earn = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgOf[key],
-      organizationEndUserId: membershipId,
+      organizationCustomerId: membershipId,
       transactionType: 'EARN',
       status: 'CONFIRMED',
       pointsAmount: 400,
@@ -114,8 +114,8 @@ async function world() {
   const [aVoucher, bVoucher] = await ctx.db
     .insert(schema.voucherOwnerships)
     .values([
-      { voucherId: voucher.id, organizationEndUserId: a.memberId, serialCode: 'SANG20-AAAAAAAAAAAAAAAA' },
-      { voucherId: voucher.id, organizationEndUserId: b.memberId, serialCode: 'SANG20-BBBBBBBBBBBBBBBB' },
+      { voucherId: voucher.id, organizationCustomerId: a.memberId, serialCode: 'SANG20-AAAAAAAAAAAAAAAA' },
+      { voucherId: voucher.id, organizationCustomerId: b.memberId, serialCode: 'SANG20-BBBBBBBBBBBBBBBB' },
     ] as (typeof schema.voucherOwnerships.$inferInsert)[])
     .returning();
   return { shopOne, shopTwo, a: a.endUser, b: b.endUser, memberships, aVoucher, bVoucher };
@@ -211,14 +211,14 @@ describe('member A never sees member B', () => {
   });
 
   it("refuses to stop B's phone sharing, and changes nothing for anyone", async () => {
-    await ctx.db.update(schema.organizationEndUsers).set({ phoneConsentAt: new Date() });
+    await ctx.db.update(schema.organizationCustomers).set({ phoneConsentAt: new Date() });
     NOT_FOUND(
       await ctx
         .http()
         .delete(`/v1/me/programs/${w.memberships.bOne}/phone-sharing`)
         .set(bearer(portalToken(w.a.id))),
     );
-    const rows = await ctx.db.select().from(schema.organizationEndUsers);
+    const rows = await ctx.db.select().from(schema.organizationCustomers);
     expect(rows.every((row) => row.phoneConsentAt !== null)).toBe(true);
     expect(await ctx.db.select().from(schema.auditLog)).toEqual([]);
   });
@@ -329,8 +329,8 @@ describe('shops never read the portal', () => {
       .expect(200);
     const [row] = await ctx.db
       .select()
-      .from(schema.organizationEndUsers)
-      .where(eq(schema.organizationEndUsers.id, w.memberships.aOne));
+      .from(schema.organizationCustomers)
+      .where(eq(schema.organizationCustomers.id, w.memberships.aOne));
     expect(row.phoneConsentAt).toBeNull();
     const audits = await ctx.db.select().from(schema.auditLog);
     expect(audits).toHaveLength(1);
@@ -355,7 +355,7 @@ describe('shops never read the portal', () => {
     const ownership = await ctx.db
       .select()
       .from(schema.creditOwnerships)
-      .where(eq(schema.creditOwnerships.organizationEndUserId, w.memberships.aOne));
+      .where(eq(schema.creditOwnerships.organizationCustomerId, w.memberships.aOne));
     expect(ownership[0].confirmedBalance).toBe(1240);
   });
 });
@@ -373,10 +373,10 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     const ownership = await ctx.db
       .select()
       .from(schema.creditOwnerships)
-      .where(eq(schema.creditOwnerships.organizationEndUserId, w.memberships.aOne));
+      .where(eq(schema.creditOwnerships.organizationCustomerId, w.memberships.aOne));
     const later = await insertLoyaltyTransaction(ctx.db, {
       organizationId: w.shopOne.id,
-      organizationEndUserId: w.memberships.aOne,
+      organizationCustomerId: w.memberships.aOne,
       transactionType: 'EARN',
       status: 'CONFIRMED',
       pointsAmount: 50,
@@ -405,7 +405,7 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     const line = (values: Partial<typeof schema.loyaltyTransactions.$inferInsert>) =>
       insertLoyaltyTransaction(ctx.db, {
         organizationId: w.shopOne.id,
-        organizationEndUserId: w.memberships.aOne,
+        organizationCustomerId: w.memberships.aOne,
         status: 'CONFIRMED',
         pointsAmount: 10,
         idempotencyKey: `line-${randomUUID()}`,
@@ -514,7 +514,7 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     const before = (await me(`/programs/${w.memberships.aOne}/activity`).expect(200)).body.items.length;
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: w.shopOne.id,
-      organizationEndUserId: w.memberships.aOne,
+      organizationCustomerId: w.memberships.aOne,
       transactionType: 'EARN',
       status: 'CONFIRMED',
       pointsAmount: 0,
@@ -592,15 +592,15 @@ describe('signing in to the portal', () => {
 
   it('creates nobody and no membership for someone who is a member nowhere', async () => {
     const before = await Promise.all([
-      ctx.db.select({ n: count() }).from(schema.endUsers),
-      ctx.db.select({ n: count() }).from(schema.organizationEndUsers),
+      ctx.db.select({ n: count() }).from(schema.customers),
+      ctx.db.select({ n: count() }).from(schema.organizationCustomers),
     ]);
     const res = await signIn('0xnobody');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ token: null, expiresAt: null });
     const after = await Promise.all([
-      ctx.db.select({ n: count() }).from(schema.endUsers),
-      ctx.db.select({ n: count() }).from(schema.organizationEndUsers),
+      ctx.db.select({ n: count() }).from(schema.customers),
+      ctx.db.select({ n: count() }).from(schema.organizationCustomers),
     ]);
     expect(after).toEqual(before);
   });

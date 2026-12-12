@@ -22,7 +22,7 @@ type LoyaltyTransaction = Awaited<ReturnType<CreditsRepository['recordEarnTransa
 function toEarnResponse(transaction: LoyaltyTransaction, newBalance: number): EarnPointsResponse {
   return {
     transactionId: transaction.id,
-    organizationEndUserId: transaction.organizationEndUserId,
+    organizationEndUserId: transaction.organizationCustomerId,
     purchaseAmount: transaction.purchaseAmount,
     estimatedPoints: transaction.status === 'PENDING' ? transaction.pointsAmount : null,
     pointsEarned:

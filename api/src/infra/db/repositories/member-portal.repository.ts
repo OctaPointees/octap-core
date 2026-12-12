@@ -5,7 +5,7 @@ import type { LoyaltyTxType } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { creditBuckets, creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { membershipCustomerLevels, membershipLevels } from '../schema/membership.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { unrecognisedSide } from './unrecognised-side.js';
@@ -31,7 +31,7 @@ export interface MemberPortalMembershipRow {
 }
 
 /**
- * The member portal's reads and its one write, for one customer (`end_users.id`) across every shop.
+ * The member portal's reads and its one write, for one customer (`customers.id`) across every shop.
  * They run as the connection's own role because no shop is the tenant here: every query is bound
  * to that customer instead, so nothing of another customer can come back. Nothing here creates a
  * customer or a membership.
@@ -40,24 +40,24 @@ export interface MemberPortalMembershipRow {
 export class MemberPortalRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
 
-  async activeEndUser(endUserId: string) {
+  async activeCustomer(endUserId: string) {
     const [row] = await this.db
       .select({
-        displayName: endUsers.displayName,
-        email: endUsers.email,
-        avatarUrl: endUsers.avatarUrl,
-        phoneNumber: endUsers.phoneNumber,
-        phoneVerifiedAt: endUsers.phoneVerifiedAt,
+        displayName: customers.displayName,
+        email: customers.email,
+        avatarUrl: customers.avatarUrl,
+        phoneNumber: customers.phoneNumber,
+        phoneVerifiedAt: customers.phoneVerifiedAt,
       })
-      .from(endUsers)
-      .where(and(eq(endUsers.id, endUserId), eq(endUsers.status, 'ACTIVE')));
+      .from(customers)
+      .where(and(eq(customers.id, endUserId), eq(customers.status, 'ACTIVE')));
     return row ?? null;
   }
 
   async memberships(endUserId: string, membershipId?: string): Promise<MemberPortalMembershipRow[]> {
     return this.db
       .select({
-        membershipId: organizationEndUsers.id,
+        membershipId: organizationCustomers.id,
         organizationId: organizations.id,
         shopName: organizations.name,
         logoUrl: organizations.logoUrl,
@@ -67,20 +67,20 @@ export class MemberPortalRepository {
         pointsOnTheWay: creditOwnerships.pendingEarn,
         levelName: membershipLevels.name,
         pointValueVnd: programs.pointValueVnd,
-        sharesPhone: sql<boolean>`${organizationEndUsers.phoneConsentAt} is not null`,
-        joinedAt: organizationEndUsers.joinedAt,
+        sharesPhone: sql<boolean>`${organizationCustomers.phoneConsentAt} is not null`,
+        joinedAt: organizationCustomers.joinedAt,
         creditAccountId: creditOwnerships.suiCreditAccountId,
       })
-      .from(organizationEndUsers)
-      .innerJoin(organizations, eq(organizations.id, organizationEndUsers.organizationId))
-      .leftJoin(programs, eq(programs.organizationId, organizationEndUsers.organizationId))
-      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, organizationEndUsers.id))
-      .leftJoin(membershipCustomerLevels, eq(membershipCustomerLevels.memberId, organizationEndUsers.id))
+      .from(organizationCustomers)
+      .innerJoin(organizations, eq(organizations.id, organizationCustomers.organizationId))
+      .leftJoin(programs, eq(programs.organizationId, organizationCustomers.organizationId))
+      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationCustomerId, organizationCustomers.id))
+      .leftJoin(membershipCustomerLevels, eq(membershipCustomerLevels.memberId, organizationCustomers.id))
       .leftJoin(membershipLevels, eq(membershipLevels.id, membershipCustomerLevels.levelId))
       .where(
         and(
-          eq(organizationEndUsers.endUserId, endUserId),
-          membershipId ? eq(organizationEndUsers.id, membershipId) : undefined,
+          eq(organizationCustomers.customerId, endUserId),
+          membershipId ? eq(organizationCustomers.id, membershipId) : undefined,
         ),
       )
       .then((rows) =>
@@ -97,10 +97,10 @@ export class MemberPortalRepository {
   async lastActivity(membershipIds: string[]): Promise<Map<string, Date>> {
     if (!membershipIds.length) return new Map();
     const rows = await this.db
-      .select({ membershipId: loyaltyTransactions.organizationEndUserId, at: max(loyaltyTransactions.createdAt) })
+      .select({ membershipId: loyaltyTransactions.organizationCustomerId, at: max(loyaltyTransactions.createdAt) })
       .from(loyaltyTransactions)
-      .where(inArray(loyaltyTransactions.organizationEndUserId, membershipIds))
-      .groupBy(loyaltyTransactions.organizationEndUserId);
+      .where(inArray(loyaltyTransactions.organizationCustomerId, membershipIds))
+      .groupBy(loyaltyTransactions.organizationCustomerId);
     return new Map(rows.flatMap((row) => (row.at ? [[row.membershipId, row.at] as const] : [])));
   }
 
@@ -109,7 +109,7 @@ export class MemberPortalRepository {
     if (!membershipIds.length) return [];
     return this.db
       .select({
-        membershipId: creditOwnerships.organizationEndUserId,
+        membershipId: creditOwnerships.organizationCustomerId,
         points: creditBuckets.remaining,
         expiresAtMs: creditBuckets.expiresAtMs,
       })
@@ -117,7 +117,7 @@ export class MemberPortalRepository {
       .innerJoin(creditOwnerships, eq(creditOwnerships.id, creditBuckets.creditOwnershipId))
       .where(
         and(
-          inArray(creditOwnerships.organizationEndUserId, membershipIds),
+          inArray(creditOwnerships.organizationCustomerId, membershipIds),
           gt(creditBuckets.remaining, 0),
           gt(creditBuckets.expiresAtMs, nowMs),
           lte(creditBuckets.expiresAtMs, untilMs),
@@ -179,7 +179,7 @@ export class MemberPortalRepository {
   async vouchers(endUserId: string) {
     return this.db
       .select({
-        membershipId: organizationEndUsers.id,
+        membershipId: organizationCustomers.id,
         shopName: organizations.name,
         title: vouchers.title,
         description: vouchers.description,
@@ -189,10 +189,10 @@ export class MemberPortalRepository {
         serialCode: voucherOwnerships.serialCode,
       })
       .from(voucherOwnerships)
-      .innerJoin(organizationEndUsers, eq(organizationEndUsers.id, voucherOwnerships.organizationEndUserId))
-      .innerJoin(organizations, eq(organizations.id, organizationEndUsers.organizationId))
+      .innerJoin(organizationCustomers, eq(organizationCustomers.id, voucherOwnerships.organizationCustomerId))
+      .innerJoin(organizations, eq(organizations.id, organizationCustomers.organizationId))
       .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
-      .where(eq(organizationEndUsers.endUserId, endUserId))
+      .where(eq(organizationCustomers.customerId, endUserId))
       .orderBy(desc(voucherOwnerships.claimedAt), desc(voucherOwnerships.id));
   }
 
@@ -206,18 +206,18 @@ export class MemberPortalRepository {
     return this.db.transaction(async (tx) => {
       const [membership] = await tx
         .select({
-          organizationId: organizationEndUsers.organizationId,
-          sharing: sql<boolean>`${organizationEndUsers.phoneConsentAt} is not null`,
+          organizationId: organizationCustomers.organizationId,
+          sharing: sql<boolean>`${organizationCustomers.phoneConsentAt} is not null`,
         })
-        .from(organizationEndUsers)
-        .where(and(eq(organizationEndUsers.id, membershipId), eq(organizationEndUsers.endUserId, endUserId)))
+        .from(organizationCustomers)
+        .where(and(eq(organizationCustomers.id, membershipId), eq(organizationCustomers.customerId, endUserId)))
         .for('update');
       if (!membership) return false;
       if (!membership.sharing) return true;
       await tx
-        .update(organizationEndUsers)
+        .update(organizationCustomers)
         .set({ phoneConsentAt: null, updatedAt: new Date() })
-        .where(eq(organizationEndUsers.id, membershipId));
+        .where(eq(organizationCustomers.id, membershipId));
       await tx.insert(auditLog).values({
         organizationId: membership.organizationId,
         actorType: 'MEMBER',

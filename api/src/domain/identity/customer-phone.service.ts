@@ -32,11 +32,11 @@ export class CustomerPhoneService {
     body: { customerToken?: unknown; phoneNumber?: unknown; consent?: unknown },
     ip?: string,
   ): Promise<SentPhoneCode> {
-    const endUser = await this.customer(body.customerToken);
+    const customer = await this.customer(body.customerToken);
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     requireConsent(body.consent);
-    if (phoneNumber === endUser.phoneNumber) throw new BadRequestException('This is already your phone number.');
-    const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: endUser.id, ip });
+    if (phoneNumber === customer.phoneNumber) throw new BadRequestException('This is already your phone number.');
+    const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: customer.id, ip });
     return {
       phoneNumber,
       expiresAt: issued.expiresAt.toISOString(),
@@ -50,12 +50,12 @@ export class CustomerPhoneService {
    * seeing it, now the new one; any other business doesn't.
    */
   async confirm(body: { customerToken?: unknown; phoneNumber?: unknown; code?: unknown }): Promise<CustomerPhone> {
-    const { endUser, organizationId } = await this.customerAndBusiness(body.customerToken);
+    const { customer, organizationId } = await this.customerAndBusiness(body.customerToken);
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     if (!(await this.codes.verify(phoneTarget(phoneNumber), body.code))) throw wrongCode();
     const now = new Date();
     const set = await this.repo.setVerifiedPhone(
-      endUser.id,
+      customer.id,
       phoneNumber,
       { verifiedAt: now, consentAt: now },
       organizationId,
@@ -65,7 +65,7 @@ export class CustomerPhoneService {
   }
 
   private async customer(token: unknown) {
-    return (await this.customerAndBusiness(token)).endUser;
+    return (await this.customerAndBusiness(token)).customer;
   }
 
   /** The customer token Core signed at sign-in, for an active customer, and the business it is for. */
@@ -75,9 +75,9 @@ export class CustomerPhoneService {
     const key = Buffer.from(signingKey, 'base64');
     const claims = readCustomerToken(key, token);
     if (!claims) throw new UnauthorizedException('Sign in again: the sign-in is missing, invalid or expired.');
-    const endUser = await this.repo.findEndUserById(claims.sub);
-    if (!endUser) throw new UnauthorizedException('Sign in again: the sign-in is missing, invalid or expired.');
-    if (endUser.status !== 'ACTIVE') throw new ForbiddenException('This customer account is not active');
-    return { endUser, organizationId: claims.aud };
+    const customer = await this.repo.findCustomerById(claims.sub);
+    if (!customer) throw new UnauthorizedException('Sign in again: the sign-in is missing, invalid or expired.');
+    if (customer.status !== 'ACTIVE') throw new ForbiddenException('This customer account is not active');
+    return { customer, organizationId: claims.aud };
   }
 }

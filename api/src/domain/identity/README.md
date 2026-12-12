@@ -15,7 +15,7 @@ sponsored on-chain transaction boundary redemption will sign.
   `CUSTOMER_GOOGLE_CLIENT_ID`, whose only authorized origin is Core, and posts the credential to
   `completeSignIn()` (`POST /v1/identity/sign-in/complete`). That call is single-use per request: it
   checks Google's signature and audience, and that the token's nonce is this request's. It then
-  re-checks the origin, resolves the zkLogin address through Enoki, binds a global `end_users` row,
+  re-checks the origin, resolves the zkLogin address through Enoki, binds a global `customers` row,
   enrolls the customer (refusing an organization or customer that is not ACTIVE, again under row
   locks), and builds the zkLogin proof for the page's key. The page posts the result to the opener,
   with `postMessage` targeted at the allowed origin only: the customer, the proof, and a
@@ -46,14 +46,14 @@ sponsored on-chain transaction boundary redemption will sign.
   (`POST /v1/identity/phone/send`, `…/confirm`, called by `@octap/browser-sdk`); the new number
   replaces, and so frees, the old one. Rules and messages shared by both are in `customer-phone.ts`.
 - **Phone consent per business (OCT-424).** A customer shares their number with each business
-  separately: `organization_end_users.phone_consent_at`. The console member directory, its search
+  separately: `organization_customers.phone_consent_at`. The console member directory, its search
   and the members CSV show `phoneNumber` and `phoneVerifiedAt` only with that business's consent
   (`sharedPhone` in `members.repository.ts`), otherwise null. Sign-up gives consent to the business
   signed up at. A customer with a verified number who joins another business is asked once on the
   sign-in page: `completeSignIn()` answers `{ phoneShareRequired, phoneNumberEnding }` and
   `shareSignInPhone()` (`POST /v1/identity/sign-in/phone/share`, no code) enrolls them with consent or
   without. Adding or changing a number later gives consent to the business whose customer token was
-  used; a business that had it keeps it, for the new number too. `end_users.phone_consent_at` keeps
+  used; a business that had it keeps it, for the new number too. `customers.phone_consent_at` keeps
   only the first consent.
 - **Details asked at sign-up (`sign-in-profile.ts`).** Besides name and phone, each business chooses
   what its sign-in page asks a new customer for: `DATE_OF_BIRTH`, `GENDER` (`MALE`, `FEMALE`,
@@ -62,8 +62,8 @@ sponsored on-chain transaction boundary redemption will sign.
   and audited as `organization.sign_in_profile_fields_updated`. The page shows only those, in that order,
   each optional. `sendSignInPhoneCode` checks them before a code is sent (a detail the business doesn't
   ask for is a 400), the phone step keeps them with the name, and `verifySignInPhone` saves them on
-  `end_users` once the number is verified. The customer shares exactly the details they filled in with
-  that business (`organization_end_users.shared_profile_fields`, under the same consent box as the
+  `customers` once the number is verified. The customer shares exactly the details they filled in with
+  that business (`organization_customers.shared_profile_fields`, under the same consent box as the
   number): the member directory and the members CSV show a detail only when it was shared with that
   business (`sharedProfile` in `members.repository.ts`). Only new customers are asked; a customer who
   already has a number isn't, as with the phone step.

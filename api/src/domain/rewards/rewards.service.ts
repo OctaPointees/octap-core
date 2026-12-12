@@ -401,7 +401,7 @@ export class RewardsService {
         id: o.id,
         refundPolicy: o.refundPolicySnapshot,
         voucherId: o.voucherId,
-        organizationEndUserId: o.organizationEndUserId,
+        organizationEndUserId: o.organizationCustomerId,
         serialCode: o.serialCode,
         status: o.status,
         claimedAt: o.claimedAt.toISOString(),
