@@ -32,6 +32,7 @@ import {
   type TraceAuditRow,
   type TraceCallRow,
   type TraceCredentialRow,
+  type TraceMcpCallRow,
   type TraceIds,
   type TracePeriodRow,
   type TraceSubjectRow,
@@ -253,6 +254,20 @@ export class TraceService {
     const credentials = new Map(
       (await this.repo.credentials(organizationId, [...new Set(expiredKeys)])).map((key) => [key.id, key]),
     );
+    // A team member's write: from the console, or through an AI app's MCP tool call in the same request.
+    const byUser = steps.map(({ audit }) => audit).filter((audit) => audit?.actorType === 'USER' && audit.actorId);
+    const userRequests = byUser.map((audit) => audit!.requestId).filter((id): id is string => id !== null);
+    const people: People = {
+      mcpCalls: new Map(
+        (await this.repo.mcpCalls(organizationId, [...new Set(userRequests)])).map((row) => [row.requestId, row]),
+      ),
+      users: new Map(
+        (await this.repo.users(organizationId, [...new Set(byUser.map((audit) => audit!.actorId!))])).map((user) => [
+          user.id,
+          user.label,
+        ]),
+      ),
+    };
     // The sealed day of each write the sealer files, by the period boundaries it stored.
     const sealTimes = steps.map(({ sealAt }) => sealAt?.at.getTime()).filter((at): at is number => at !== undefined);
     const periods = sealTimes.length
@@ -263,7 +278,7 @@ export class TraceService {
       createdAt: row.createdAt.toISOString(),
     }));
     return {
-      ledger: steps.map((step) => ({ ...write(step, calls, credentials, now), ...sealed(step, periods) })),
+      ledger: steps.map((step) => ({ ...write(step, calls, credentials, people, now), ...sealed(step, periods) })),
       deliveries,
       deliveriesAbsent: deliveries.length ? null : 'NO_ENDPOINT',
     };
@@ -338,14 +353,23 @@ function sealed(
 
 type CalledWrite = Omit<TraceWrite, 'sealedIn' | 'sealedAbsent'>;
 
+interface People {
+  /** By request id: the requests an MCP tool call made. */
+  mcpCalls: Map<string, TraceMcpCallRow>;
+  /** By user id: the label of each team member still there. */
+  users: Map<string, string>;
+}
+
 function write(
   { step, record, audit }: Step,
   calls: Map<string, TraceCallRow>,
   credentials: Map<string, TraceCredentialRow>,
+  people: People,
   now: number,
 ): CalledWrite {
   const call = callOf(audit, calls);
-  if (call) return { step, record, request: toRequest(call), requestAbsent: null, expiredRequest: null };
+  const nobody = { actor: null, via: null };
+  if (call) return { step, record, request: toRequest(call), requestAbsent: null, expiredRequest: null, ...nobody };
   if (expired(audit, calls, now)) {
     const key = audit!.actorId ? credentials.get(audit!.actorId) : undefined;
     return {
@@ -360,9 +384,19 @@ function write(
             occurredAt: audit!.occurredAt.toISOString(),
           }
         : null,
+      ...nobody,
     };
   }
-  return { step, record, request: null, requestAbsent: whyNoCall(audit), expiredRequest: null };
+  // A team member's write: the AI app, its tool and the person when an MCP tool call made it.
+  if (audit?.actorType === 'USER' && audit.actorId) {
+    const user = { id: audit.actorId, label: people.users.get(audit.actorId) ?? null };
+    const mcp = audit.requestId ? people.mcpCalls.get(audit.requestId) : undefined;
+    const base = { step, record, request: null, expiredRequest: null };
+    return mcp
+      ? { ...base, requestAbsent: 'MCP', actor: null, via: { clientName: mcp.clientName, tool: mcp.tool, user } }
+      : { ...base, requestAbsent: 'CONSOLE', actor: user, via: null };
+  }
+  return { step, record, request: null, requestAbsent: whyNoCall(audit), expiredRequest: null, ...nobody };
 }
 
 /** Why a write that isn't a key's expired call has none to show. */

@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 ### Added
 
+- `trace_key` (Owner and Business Developer): Core's Trace from one key (request id, transaction id, voucher
+  copy id, serial, Sui digest or order reference), from the API call to the chain, the sealed day and the webhooks.
+  It names the API key behind each write, never its id, and says when a write came through an AI app over MCP
+  (`noCallBecause: MCP`). `list_sealed_records` and `verify_sealed_record` (Owner):
+  the days sealed on Sui, and whether one still matches OctaP's stored copy of its seal (nothing is read from Sui; `@octap/verify` checks the chain). Console links open the trace (`request-log?trace=`) and the sealed day.
 - Links to the Business console (`serve-http`, `OCTAP_CONSOLE_URL`): every successful answer carries a
   `consoleLinks` field (declared on its output schema): the members, vouchers, batches and campaigns it names
   and the page the read comes from; the session instructions ask the model to pass them on. Not for the
