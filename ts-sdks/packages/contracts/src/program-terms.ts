@@ -126,6 +126,7 @@ export function formatPercent(bps: number): string {
 
 /** Thousands grouped with dots, the way OctaP writes every amount: 2100000 → "2.100.000". */
 function groupThousands(value: number): string {
+  if (!Number.isFinite(value)) return '—';
   const whole = Math.round(value);
   const digits = String(Math.abs(whole)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return whole < 0 ? `-${digits}` : digits;

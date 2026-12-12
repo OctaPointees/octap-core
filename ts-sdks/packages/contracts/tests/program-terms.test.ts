@@ -149,6 +149,12 @@ describe('formatVnd and formatPoints', () => {
     expect(formatPoints(-12_345)).toBe('-12.345');
     expect(formatPoints(0)).toBe('0');
   });
+
+  it('rounds before grouping, never writes "-0", and shows a dash for no number', () => {
+    expect(formatVnd(999.5)).toBe('1.000 ₫');
+    expect(formatPoints(-0.4)).toBe('0');
+    expect(formatPoints(Number.POSITIVE_INFINITY)).toBe('—');
+  });
 });
 
 describe('notice period', () => {
