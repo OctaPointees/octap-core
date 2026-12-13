@@ -12,7 +12,12 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { ConsoleIdentity, McpTokenIntrospection } from '@octap/contracts';
+import {
+  VERIFICATION_REQUIRED,
+  type ConsoleIdentity,
+  type McpTokenIntrospection,
+  type VerificationRequiredError,
+} from '@octap/contracts';
 import { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
 import { ConsoleSessionService } from '#domain/identity/console-session.service.js';
 import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
@@ -22,6 +27,8 @@ import {
   emailCodeOnlyInConsole,
   emailCodeRequiredBody,
 } from '#domain/identity/email-code-changes.js';
+import { verificationAllows, verificationNeeded } from '#domain/identity/verification-required.js';
+import { ekycConfigured } from '#infra/clients/ekyc/ekyc.client.js';
 import {
   ASSISTANT_CONFIRMATION_HEADER,
   MCP_CONFIRMATION_HEADER,
@@ -169,6 +176,7 @@ export class ConsoleAccessGuard implements CanActivate {
       let writable: boolean;
       try {
         writable = this.checkMcpReach(request, token, readOnlyBecause, platformAdminOnly, flag);
+        requireVerified(request, identity);
       } catch (error) {
         const named = outsideToolCall ? undefined : this.toolCalls.namedCallOf(request.headers);
         if (named && error instanceof HttpException)
@@ -214,6 +222,7 @@ export class ConsoleAccessGuard implements CanActivate {
     setRequestActor({ type: 'USER', id: request.consoleIdentity.user.id });
     if (platformAdminOnly && request.consoleIdentity.user.systemRole !== 'SYSTEM_ADMIN')
       throw new ForbiddenException('System Admin access is required');
+    requireVerified(request, request.consoleIdentity);
     await this.requireEmailCode(request);
     const assistantConfirmation = request.headers[ASSISTANT_CONFIRMATION_HEADER];
     if (assistantConfirmation !== undefined)
@@ -328,4 +337,32 @@ export class ConsoleAccessGuard implements CanActivate {
       confirmationId,
     );
   }
+}
+
+/**
+ * An active organization that isn't verified yet opens only its own verification from the console
+ * (`verification-required.ts`), for its Owner and its Business Developers alike, and over MCP too.
+ * Someone outside the organization gets the route's own refusal instead. Where eKYC isn't set up
+ * (`EKYC_URL`), there is nothing to verify with: a System Admin's approval is the only check, and
+ * nothing is blocked.
+ */
+export function requireVerified(
+  request: Pick<ConsoleRequest, 'method' | 'path' | 'params'>,
+  identity: ConsoleIdentity,
+  eKycSetUp: () => boolean = ekycConfigured,
+) {
+  const organizationId = request.params?.organizationId;
+  if (organizationId === undefined || !eKycSetUp()) return;
+  const id = organizationId.toLowerCase();
+  const membership = identity.organizations.find((org) => org.organizationId.toLowerCase() === id);
+  if (!membership || verificationAllows(membership.verificationStatus, request.method, request.path, organizationId))
+    return;
+  const body: VerificationRequiredError = {
+    statusCode: 403,
+    error: 'Forbidden',
+    code: VERIFICATION_REQUIRED,
+    message: verificationNeeded(membership.verificationStatus),
+    verificationStatus: membership.verificationStatus,
+  };
+  throw new ForbiddenException(body);
 }

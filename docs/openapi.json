@@ -33864,8 +33864,9 @@
         "type": "string"
       },
       "OneTimeCodePurpose": {
-        "description": "What a code is for. `TEST` is a code a System Admin sends from the test-message page;\n`PHONE_VERIFY` a customer's code to prove their number; `SENSITIVE_CHANGE` the code a console\nuser gets at their own sign-in email before a change that affects the business's customers.",
+        "description": "What a code is for. `TEST` is a code a System Admin sends from the test-message page;\n`PHONE_VERIFY` a customer's code to prove their number; `CONSOLE_PHONE_VERIFY` a console user's\ncode to prove theirs before applying for an organization (its own purpose, so a code a customer\ntypes elsewhere never verifies a console account); `SENSITIVE_CHANGE` the code a console user gets\nat their own sign-in email before a change that affects the business's customers.",
         "enum": [
+          "CONSOLE_PHONE_VERIFY",
           "PHONE_VERIFY",
           "SENSITIVE_CHANGE",
           "TEST"

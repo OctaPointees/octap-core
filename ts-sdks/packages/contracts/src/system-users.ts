@@ -1,4 +1,5 @@
 import type { OrganizationType } from './console.js';
+import type { OrganizationVerificationStatus } from './onboarding.js';
 
 /** Platform identity roles. Organization membership is a separate authorization dimension. */
 export const SYSTEM_ROLES = ['SYSTEM_USER', 'SYSTEM_ADMIN'] as const;
@@ -101,6 +102,11 @@ export interface ConsoleIdentity {
     representativeName: string | null;
     /** The display logo, an https URL the Owner hosts, or null when none is set. */
     logoUrl: string | null;
+    /**
+     * Whether OctaP checked who is behind it. Anything but `VERIFIED` means the console can only
+     * open its verification (`VERIFICATION_REQUIRED`) until its Owner verifies it.
+     */
+    verificationStatus: OrganizationVerificationStatus;
     /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */
     scheduledSuspension?: ScheduledSuspension;
     /** Set while the organization is closing (its closing was approved; never paused here); absent otherwise. */

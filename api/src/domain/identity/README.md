@@ -260,6 +260,32 @@ that is `VERIFIED` (409 otherwise).
 
 Not open to MCP: these are the person's own steps.
 
+### Organizations made before eKYC
+
+Decided by Hiếu, 2026-12-14: an organization that is `ACTIVE` but not `VERIFIED` (made before eKYC,
+approved by a System Admin without it, or set back by an identity change) is verified like a new one
+before the console uses it again. The console guard (`verification-required.ts`, read by
+`ConsoleAccessGuard` for the console session, the Google token and MCP tokens alike) answers any
+request to it with 403 `VERIFICATION_REQUIRED` (`{ code, message, verificationStatus }`), for the
+Owner and Business Developers, except:
+
+- `GET /v1/console/organizations/:id`, and
+- its own verification: `…/verification` and everything under it (consents, identity, certificate,
+  challenge, attempts).
+
+Only an active Owner can verify; a Business Developer waits for them. `IN_REVIEW` is blocked too: it
+waits for OctaP. `GET /v1/console/me` gives each organization's `verificationStatus`, so the console
+opens the verification page instead. Nothing else changes: the business's API keys, its customers
+(earning, redeeming, the member portal), webhook deliveries and the workers keep running, so no
+customer is cut off while the Owner verifies. Where eKYC isn't set up (`EKYC_URL`,
+`EKYC_SERVICE_KEY`), there is nothing to verify with and nothing is blocked.
+
+**OctaP's own test and demo organizations** don't use a real CCCD. Once eKYC is on, mark them
+`VERIFIED` with `npm run identity:mark-test-verified -- --reason "<why>" [--apply] <slug|id>...`
+(after `npm run build`, with the API's `DATABASE_URL`): a dry run by default, refused on mainnet, and
+each one gets an `organization.verification.marked_for_testing` audit row by the system with the
+reason. Never for a real business.
+
 ### Protecting identity data
 
 - **Consent, per purpose** (`PUT /v1/console/organizations/:id/verification/consents`, version

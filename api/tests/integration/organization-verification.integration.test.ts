@@ -3,7 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { IDENTITY_CONSENT_VERSION, ORGANIZATIONS_PER_ACCOUNT, VERIFICATION_ATTEMPTS } from '@octap/contracts';
 import type { Test } from 'supertest';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedLicensePlans, seedOrganization } from './support/db.js';
+import { resetDb, schema, seedCredential, seedLicensePlans, seedOrganization } from './support/db.js';
 import { EkycClient, type EkycVerification } from '#infra/clients/ekyc/ekyc.client.js';
 import { VerificationEvidenceRetentionWorker } from '#domain/identity/verification-evidence-retention.worker.js';
 import { OrganizationVerificationsRepository } from '#infra/db/repositories/organization-verifications.repository.js';
@@ -1799,6 +1799,72 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .flatMap((group) => group.items)
         .find((item) => item.kind === 'identityRetentionOverdue');
       expect(overdue).toMatchObject({ photos: 1, certificates: 0 });
+    });
+  });
+
+  describe('an active organization that is not verified yet', () => {
+    const activeUnverified = async (role: 'OWNER' | 'BUSINESS_DEVELOPER' = 'OWNER') => {
+      const org = await seedOrganization(ctx.db, { status: 'ACTIVE', verificationStatus: 'NOT_VERIFIED' });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.applicant, role });
+      return org.id;
+    };
+    const eKycOn = () => {
+      vi.stubEnv('EKYC_URL', 'http://ekyc.internal:8080');
+      vi.stubEnv('EKYC_SERVICE_KEY', 'test-key');
+    };
+
+    it('opens only its verification from the console, for an Owner and a Business Developer alike', async () => {
+      eKycOn();
+      for (const role of ['OWNER', 'BUSINESS_DEVELOPER'] as const) {
+        const orgId = await activeUnverified(role);
+        const refused = await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}/members`)
+          .set('Authorization', bearer('applicant'))
+          .expect(403);
+        expect(refused.body).toMatchObject({ code: 'VERIFICATION_REQUIRED', verificationStatus: 'NOT_VERIFIED' });
+        await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}`)
+          .set('Authorization', bearer('applicant'))
+          .expect(200);
+        const state = await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}/verification`)
+          .set('Authorization', bearer('applicant'));
+        expect(state.body.code).not.toBe('VERIFICATION_REQUIRED');
+      }
+      const me = await ctx.http().get('/v1/console/me').set('Authorization', bearer('applicant')).expect(200);
+      expect(
+        (me.body.organizations as { verificationStatus: string }[]).every(
+          (org) => org.verificationStatus === 'NOT_VERIFIED',
+        ),
+      ).toBe(true);
+    });
+
+    it("keeps the business's API keys working, so its customers aren't affected", async () => {
+      eKycOn();
+      const orgId = await activeUnverified();
+      const { rawKey } = await seedCredential(ctx.db, orgId);
+      const answer = await ctx.http().get('/v1/credits/budget').set('Authorization', `Bearer ${rawKey}`);
+      expect(answer.status).not.toBe(401);
+      expect(answer.body.code).not.toBe('VERIFICATION_REQUIRED');
+    });
+
+    it('opens as usual once verified, and blocks nothing where eKYC is not set up', async () => {
+      const orgId = await activeUnverified();
+      const members = () =>
+        ctx.http().get(`/v1/console/organizations/${orgId}/members`).set('Authorization', bearer('applicant'));
+      expect((await members()).body.code).not.toBe('VERIFICATION_REQUIRED');
+      eKycOn();
+      expect((await members()).body.code).toBe('VERIFICATION_REQUIRED');
+      await ctx.db
+        .update(schema.organizations)
+        .set({ verificationStatus: 'VERIFIED' })
+        .where(eq(schema.organizations.id, orgId));
+      expect((await members()).body.code).not.toBe('VERIFICATION_REQUIRED');
     });
   });
 });

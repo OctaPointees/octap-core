@@ -17,6 +17,9 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 required, and the `OpenItem` union gains `identityDataAlert` and `identityRetentionOverdue`, so an
 exhaustive `switch` over `OpenItem['kind']` needs the new cases. Covered by the same 0.7.0 bump.
 
+**Breaking:** an identity's organization (`ConsoleIdentity['organizations'][number]`) gains the
+required `verificationStatus`, so code that builds a `ConsoleIdentity` must add it. Same 0.7.0 bump.
+
 ### Added
 
 - `SignerApproval.summary` (required) and `SignerSummary` / `SignerSummaryVoucher`: what a transaction
@@ -105,6 +108,10 @@ exhaustive `switch` over `OpenItem['kind']` needs the new cases. Covered by the 
 - In `console.ts` (#241): `OrganizationApplicationCreated`, `ApplicationCheckInput`, `ApplicationCheck`;
   the organization and its application gain `termsUrl`, `description`, `address`, `website` and
   `verificationStatus`. `system-users.ts`: an identity's organization gains `logoUrl`.
+- Organizations made before eKYC are verified before the console uses them: `VERIFICATION_REQUIRED`
+  and `VerificationRequiredError` (403 `{ code, message, verificationStatus }` for any console request
+  to an active organization that isn't `VERIFIED`, except its own verification), and an identity's
+  organization's `verificationStatus`.
 - `OneTimeCodePurpose` `CONSOLE_PHONE_VERIFY`: a console user's own phone code, apart from a
   customer's `PHONE_VERIFY`.
 - A code from the console user's own sign-in email before changes that affect customers (#229):

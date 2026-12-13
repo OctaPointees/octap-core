@@ -60,6 +60,23 @@ export interface IdentityConsentInput {
  */
 export type OrganizationVerificationStatus = 'NOT_VERIFIED' | 'IN_REVIEW' | 'VERIFIED' | 'REJECTED';
 
+/**
+ * The 403 `code` of a console request to an active organization that isn't `VERIFIED` yet: it
+ * existed before eKYC, or its identity changed. Only its own verification (`…/verification…`) and
+ * reading the organization still work, so its Owner can verify it; nothing was changed. The
+ * business's API keys, its customers and the member portal are not affected.
+ */
+export const VERIFICATION_REQUIRED = 'VERIFICATION_REQUIRED';
+
+/** The 403 body of a console request refused until the organization is verified. */
+export interface VerificationRequiredError {
+  statusCode: 403;
+  error: 'Forbidden';
+  code: typeof VERIFICATION_REQUIRED;
+  message: string;
+  verificationStatus: OrganizationVerificationStatus;
+}
+
 /** One eKYC attempt's outcome, as the eKYC service decided it. */
 export type VerificationOutcome = 'PASSED' | 'REVIEW' | 'FAILED';
 

@@ -88,6 +88,7 @@ describe('console Google identity', () => {
         organizationType: 'COMPANY',
         representativeName: 'Nguyen Van A',
         logoUrl: null,
+        verificationStatus: 'NOT_VERIFIED',
       },
       {
         organizationId: developer.id,
@@ -97,6 +98,7 @@ describe('console Google identity', () => {
         organizationType: null,
         representativeName: null,
         logoUrl: null,
+        verificationStatus: 'NOT_VERIFIED',
       },
     ]);
     expect((await login().expect(201)).body.organizations).toEqual(result.body.organizations);

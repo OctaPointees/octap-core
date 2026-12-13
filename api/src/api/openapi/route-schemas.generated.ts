@@ -3474,6 +3474,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "string"
               ]
             },
+            "verificationStatus": {
+              "$ref": "#/components/schemas/OrganizationVerificationStatus",
+              "description": "Whether OctaP checked who is behind it. Anything but `VERIFIED` means the console can only\nopen its verification (`VERIFICATION_REQUIRED`) until its Owner verifies it."
+            },
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
@@ -3490,7 +3494,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "organizationType",
             "persona",
             "representativeName",
-            "slug"
+            "slug",
+            "verificationStatus"
           ]
         }
       },
@@ -3600,6 +3605,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "string"
               ]
             },
+            "verificationStatus": {
+              "$ref": "#/components/schemas/OrganizationVerificationStatus",
+              "description": "Whether OctaP checked who is behind it. Anything but `VERIFIED` means the console can only\nopen its verification (`VERIFICATION_REQUIRED`) until its Owner verifies it."
+            },
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
@@ -3616,7 +3625,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "organizationType",
             "persona",
             "representativeName",
-            "slug"
+            "slug",
+            "verificationStatus"
           ]
         }
       },
