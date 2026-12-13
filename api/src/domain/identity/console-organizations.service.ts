@@ -46,14 +46,6 @@ function displayName(value: unknown): string {
   return value.trim();
 }
 
-/** A company's address as typed: up to 500 characters, blank for none. */
-function address(value: unknown): string | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  if (typeof value !== 'string' || value.trim().length > 500)
-    throw new BadRequestException('The address must be up to 500 characters');
-  return value.trim() || undefined;
-}
-
 /** An `https:` logo URL, or null to remove it. */
 function logoUrl(value: unknown): string | null {
   if (value === null) return null;
@@ -108,8 +100,8 @@ export function isCurrency(value: unknown): value is string {
 
 /**
  * A company the national register lists as operating ("NNT đang hoạt động"). Paused, stopped, closed
- * or not at its address: refused, in the register's own words. No status known: let through, the
- * certificate review still sees it.
+ * or not at its address: refused, in the register's own words. An entry with no status: let through,
+ * the certificate review still sees it.
  */
 const requireOperating = (business: { status: string | null }) => {
   if (business.status && !/đang hoạt động/i.test(business.status.normalize('NFC')))
@@ -166,13 +158,8 @@ export class ConsoleOrganizationsService {
       throw new BadRequestException('The CCCD must be 12 digits');
     // The account's own details first: cheap, and no page is fetched for an application that can't go on.
     await this.run(() => this.organizations.requireIdentifiersFree(userId, { taxId, nationalId }));
-    if (taxId) {
-      // As applying does: a tax ID the register lacks, or a company no longer operating, can't apply.
-      const registered = await this.registry.lookup(taxId);
-      if (registered && !registered.found)
-        throw new BadRequestException('This tax ID is not in the national business register');
-      if (registered?.found) requireOperating(registered.business);
-    }
+    // As applying does: a tax ID the register lacks, or a company no longer operating, can't apply.
+    if (taxId) await this.operatingBusiness(taxId);
     await this.requireSites(website, termsUrl);
     return { ok: true };
   }
@@ -181,6 +168,17 @@ export class ConsoleOrganizationsService {
    * A company as the national tax register lists it, for the application form to fill in its name
    * and address. 404 when the register has no such tax ID, 503 when it can't be reached.
    */
+  /** The register's entry for a company that may apply: in the register, and operating. */
+  private async operatingBusiness(taxId: string): Promise<RegisteredBusiness> {
+    const registered = await this.registry.lookup(taxId);
+    if (!registered)
+      throw new ServiceUnavailableException(
+        'The national business register could not be reached, and a company’s name and address come from it: try again',
+      );
+    if (!registered.found) throw new BadRequestException('This tax ID is not in the national business register');
+    requireOperating(registered.business);
+    return registered.business;
+  }
   async registeredBusiness(taxId: string): Promise<RegisteredBusiness> {
     const id = taxId.trim();
     if (!TAX_ID_PATTERN.test(id)) throw new BadRequestException('Invalid tax ID');
@@ -217,10 +215,15 @@ export class ConsoleOrganizationsService {
     }
     const organizationType = identity.organizationType;
     if (!organizationType) throw new BadRequestException('Choose Individual / Household business or Company');
+    // A company's name and address are the register's, never typed: no register, no application.
+    const business =
+      organizationType === 'COMPANY' && identity.taxId ? await this.operatingBusiness(identity.taxId) : null;
+    const legalName = business?.name ?? identity.legalName ?? undefined;
+    const registeredAddress = business?.address ?? undefined;
     const problem = identityProblem(
       {
         organizationType,
-        legalName: identity.legalName ?? null,
+        legalName: legalName ?? null,
         taxId: identity.taxId ?? null,
         representativeName: identity.representativeName ?? null,
       },
@@ -230,19 +233,6 @@ export class ConsoleOrganizationsService {
     // A household's CCCD is required unless the owner's identity is verified already, which only the
     // repository knows. A company's legal representative is the account holder: no name is typed.
     const website = requiredWebsite(input?.website);
-    let legalName = identity.legalName ?? undefined;
-    let registeredAddress = organizationType === 'COMPANY' ? address(input.address) : undefined;
-    if (organizationType === 'COMPANY' && identity.taxId) {
-      // The register's name and address, not what was typed. Unreachable: the typed ones stand.
-      const registered = await this.registry.lookup(identity.taxId);
-      if (registered && !registered.found)
-        throw new BadRequestException('This tax ID is not in the national business register');
-      if (registered?.found) {
-        requireOperating(registered.business);
-        legalName = registered.business.name;
-        registeredAddress = registered.business.address ?? registeredAddress;
-      }
-    }
     if (input.termsUrl === undefined || input.termsUrl === null || input.termsUrl === '')
       throw new BadRequestException('Add the link to your terms of use');
     const termsUrl = httpsUrl(input.termsUrl, 'The terms of use link');

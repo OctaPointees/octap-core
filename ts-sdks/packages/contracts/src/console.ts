@@ -38,15 +38,18 @@ export interface OrganizationApplicationInput extends OrganizationIdentityInput 
   /** What the business does: 1 to 1000 characters. Required. */
   description: string;
   /**
+   * The business's website: an `https:` URL of up to 2048 characters. Required. It and the terms page
+   * must open with content, the terms on the website's domain.
+   *
    * Household: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is
-   * theirs) and `representativeName` are required. Company: `taxId` and `legalName`; its legal
-   * representative is the account holder, so `representativeName` is ignored and set to their name.
-   * The website and terms pages must open with content, the terms on the website's domain. Core looks the tax ID up in the national register: an unknown one is refused, and the
-   * registered name and address replace what was sent (`GET /v1/console/tax-ids/:taxId` shows them).
+   * theirs) and `representativeName` are required. Company: `taxId` only. Its name and address are the
+   * national register's (`GET /v1/console/tax-ids/:taxId` shows them), never typed: a `legalName` sent
+   * is ignored, a tax ID the register lacks or lists as not operating is refused, and the register out
+   * of reach is a 503. Its legal representative is the account holder, named by their certificate.
    */
-  address?: string;
-  /** The business's website: an `https:` URL of up to 2048 characters. Required. */
   website: string;
+  /** Ignored when sent: a company's registered address, which Core takes from the national register. */
+  address?: string;
 }
 /** `POST /v1/console/organization-requests`: the request, and the organization it created. */
 export interface OrganizationApplicationCreated {

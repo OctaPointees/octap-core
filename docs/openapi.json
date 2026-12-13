@@ -23204,12 +23204,12 @@
             "description": "What the business does: 1 to 1000 characters. Required.",
             "type": "string"
           },
-          "address": {
-            "description": "Household: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` and `legalName`; its legal\nrepresentative is the account holder, so `representativeName` is ignored and set to their name.\nThe website and terms pages must open with content, the terms on the website's domain. Core looks the tax ID up in the national register: an unknown one is refused, and the\nregistered name and address replace what was sent (`GET /v1/console/tax-ids/:taxId` shows them).",
+          "website": {
+            "description": "The business's website: an `https:` URL of up to 2048 characters. Required. It and the terms page\nmust open with content, the terms on the website's domain.\n\nHousehold: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` only. Its name and address are the\nnational register's (`GET /v1/console/tax-ids/:taxId` shows them), never typed: a `legalName` sent\nis ignored, a tax ID the register lacks or lists as not operating is refused, and the register out\nof reach is a 503. Its legal representative is the account holder, named by their certificate.",
             "type": "string"
           },
-          "website": {
-            "description": "The business's website: an `https:` URL of up to 2048 characters. Required.",
+          "address": {
+            "description": "Ignored when sent: a company's registered address, which Core takes from the national register.",
             "type": "string"
           },
           "legalName": {
@@ -30843,12 +30843,12 @@
             "description": "What the business does: 1 to 1000 characters. Required.",
             "type": "string"
           },
-          "address": {
-            "description": "Household: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` and `legalName`; its legal\nrepresentative is the account holder, so `representativeName` is ignored and set to their name.\nThe website and terms pages must open with content, the terms on the website's domain. Core looks the tax ID up in the national register: an unknown one is refused, and the\nregistered name and address replace what was sent (`GET /v1/console/tax-ids/:taxId` shows them).",
+          "website": {
+            "description": "The business's website: an `https:` URL of up to 2048 characters. Required. It and the terms page\nmust open with content, the terms on the website's domain.\n\nHousehold: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` only. Its name and address are the\nnational register's (`GET /v1/console/tax-ids/:taxId` shows them), never typed: a `legalName` sent\nis ignored, a tax ID the register lacks or lists as not operating is refused, and the register out\nof reach is a 503. Its legal representative is the account holder, named by their certificate.",
             "type": "string"
           },
-          "website": {
-            "description": "The business's website: an `https:` URL of up to 2048 characters. Required.",
+          "address": {
+            "description": "Ignored when sent: a company's registered address, which Core takes from the national register.",
             "type": "string"
           },
           "legalName": {

@@ -106,11 +106,12 @@ user holds against the limit.
   is ignored, and their name (as their card reads, once verified) is kept. A company may add
   `address` (up to 500 characters);
 - `website`, the business's https website, required for both types: the Owner can change it
-  through the profile route but not remove it; Core looks the tax ID up
-  in the national business register (`infra/clients/vietqr`, VietQR's public lookup): an unknown
-  tax ID is refused, and a found one's registered name and address replace what was sent. When the
-  register can't be reached, the typed values stand. `GET /v1/console/tax-ids/:taxId` shows the
-  register's entry before applying (404 unknown, 503 unreachable);
+  through the profile route but not remove it. A company sends only its tax ID: Core looks it up
+  in the national business register (`infra/clients/vietqr`, VietQR's public lookup) and takes the
+  company's name and address from it, never typed ones. An unknown tax ID, or a company the
+  register doesn't list as operating, is refused; when the register can't be reached the
+  application is refused too (503), as there is no name to use. `GET /v1/console/tax-ids/:taxId`
+  shows the register's entry before applying (404 unknown, 503 unreachable);
 - `termsUrl`, an https link to the business's terms of use, and `description`, what the business
   does (1 to 1000 characters). Core opens the terms page and the website (`infra/clients/web`): each
   must be a public `https:` page (no IP literal, no private address, checked again on every redirect

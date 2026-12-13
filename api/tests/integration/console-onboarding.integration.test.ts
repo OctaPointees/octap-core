@@ -632,7 +632,8 @@ describe('console onboarding and protected portal operations', () => {
     expect(
       (await ctx.http().get('/v1/platform/organization-requests').set('Authorization', bearer('admin')).expect(200))
         .body[0],
-    ).toMatchObject({ organizationType: 'COMPANY', legalName: 'Registered Company', taxId: '0123456789' });
+      // The register's name, not the one typed (the test register names a company after its MST).
+    ).toMatchObject({ organizationType: 'COMPANY', legalName: 'CÔNG TY 0123456789', taxId: '0123456789' });
     const approval = await ctx
       .http()
       .post(`/v1/platform/organization-requests/${request.body.id}/approve`)
@@ -718,11 +719,11 @@ describe('console onboarding and protected portal operations', () => {
     const path = `/v1/console/organizations/${approval.body.organizationId}`;
     const patch = (body: object) =>
       ctx.http().patch(`${path}/profile`).set('Authorization', bearer('owner')).send(body);
-    await patch({ name: 'Brand Renamed', legalName: 'Brand Co', taxId: ' 0123456789 ' }).expect(200);
+    await patch({ name: 'Brand Renamed', legalName: 'CÔNG TY 0123456789', taxId: ' 0123456789 ' }).expect(200);
     await patch({ logoUrl: 'https://cdn.example.com/brand.png' }).expect(200);
     expect((await ctx.http().get(path).set('Authorization', bearer('owner')).expect(200)).body).toMatchObject({
       name: 'Brand Renamed',
-      legalName: 'Brand Co',
+      legalName: 'CÔNG TY 0123456789',
       logoUrl: 'https://cdn.example.com/brand.png',
     });
     for (const body of [

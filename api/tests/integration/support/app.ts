@@ -84,7 +84,20 @@ export async function createTestApp(
     .useValue(adapters.suiBuilder);
   if (google) builder.overrideProvider(GoogleIdentityClient).useValue(google);
   // Never the real tax register from tests: unreachable by default, so a company's typed name stands.
-  builder.overrideProvider(BusinessRegistryClient).useValue({ lookup: async () => null });
+  // Never the real register: every tax ID is an operating company, named after it.
+  builder.overrideProvider(BusinessRegistryClient).useValue({
+    lookup: async (taxId: string) => ({
+      found: true,
+      business: {
+        taxId,
+        name: `CÔNG TY ${taxId}`,
+        internationalName: null,
+        shortName: null,
+        address: `${taxId} Registered Street`,
+        status: 'NNT đang hoạt động',
+      },
+    }),
+  });
   // Tests don't reach the internet: every website and terms page opens with content.
   builder.overrideProvider(WebsiteProbeClient).useValue({ problem: async () => null });
   for (const { provide, useValue } of overrides) builder.overrideProvider(provide).useValue(useValue);
