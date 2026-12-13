@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.6
+
+Additive only. Needs `@octap/contracts` 0.6.8 or later.
+
+### Added
+
+- `listOrganizationTransactions({ credentialId })`: only what one API key wrote (its earns, the
+  redemptions it opened, the points its voucher claims took, and its reversals), revoked keys included.
+
 ## 0.8.5
 
 Additive only. Needs `@octap/contracts` 0.6.6 or later.

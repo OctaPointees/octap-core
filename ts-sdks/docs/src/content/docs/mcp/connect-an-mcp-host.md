@@ -1,22 +1,41 @@
 ---
 title: Connect an MCP host
-description: Let an AI assistant read OctaP members, vouchers, budgets and operations with @octap/mcp over stdio or remote HTTP.
+description: Let an AI app such as Claude read your OctaP organization and prepare changes you confirm, through OctaP's hosted MCP server or your own @octap/mcp.
 ---
 
 `@octap/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. It lets an AI assistant (the *MCP host*, such as Claude Desktop, Cursor or Antigravity) answer questions like "what is this member's balance?" or "which vouchers are waiting for approval?" by calling the OctaP Core API for you.
 
-This page describes `@octap/mcp` built from the `octap-core` repository (`ts-sdks/packages/mcp`).
+This page describes `@octap/mcp` built from the `octap-core` repository (`ts-sdks/packages/mcp`), for developers. To connect Claude, Cursor or VS Code to OctaP's hosted server as a business user, read [Use OctaP with Claude](/business/use-octap-with-claude/).
 
 :::caution[Read-only by default]
 Every tool in `@octap/mcp` is read-only unless a user signed in over `serve-http` ticks **Also allow it to make changes**. Even then it only makes everyday changes (vouchers and batches, members, API key names and revocation, the refund policy, settings, webhook endpoints), each one shown to the user and confirmed first. It never earns, redeems or reverses points, never holds Sui keys and never touches the database.
 :::
+
+## Use OctaP's hosted server (no install)
+
+OctaP runs the server for you at `https://mcp.octap.biz/mcp`. You sign in with the Google account you use on the console, choose the organization, and tick **Also allow it to make changes** if the app may prepare changes. A sign-in lasts one hour.
+
+- **The Claude app** (claude.ai and Claude Desktop): **Settings → Connectors → Add custom connector**, URL `https://mcp.octap.biz/mcp`, then **Connect**. Answers come with an OctaP card: a member card that opens the member in the console, and **Confirm** / **Cancel** buttons for a prepared change.
+- **Claude Code:** install the OctaP plugin, which connects to the same server and adds `/octap:…` commands (`connect-check`, `vouchers`, `owner-report`, `debug-integration`, `safe-changes`):
+
+  ```
+  /plugin marketplace add OctaPointees/octap-claude-plugin
+  /plugin install octap@octap
+  ```
+
+  Then `/mcp` → `plugin:octap:octap` → **Authenticate**.
+- **Any other MCP host** that supports remote HTTP servers with OAuth: add `https://mcp.octap.biz/mcp`.
+
+Email addresses and phone numbers never reach the AI app (they read `[hidden]`), but `find_member` still finds a customer by them. Answers link the members, vouchers, batches and campaigns they name to their console pages. The console lists every app signed in as you under **Connected MCP apps**. [Use OctaP with Claude](/business/use-octap-with-claude/) walks a business team through it, step by step.
+
+The rest of this page is for running the server yourself.
 
 ## Choose how to connect
 
 | Mode | Auth | Tools | Best for |
 | --- | --- | --- | --- |
 | **Local stdio** (`octap-mcp`) | Organization API key (`read` scope) | 3 member tools | Local developer or support workflows with an API key |
-| **Remote HTTP** (`octap-mcp serve-http`) | Console Google OAuth (1-hour token) | 13 (Developer) or 19 (Owner) console tools + prompts | Staff members signing in with their own Console role |
+| **Remote HTTP** (`octap-mcp serve-http`) | Console Google OAuth (1-hour token) | The console tools of the signed-in role (Developer or Owner), with write tools when allowed, + prompts | Staff members signing in with their own Console role |
 | **Embedded** (`createServer()`) | Host's validated `http.authInfo` + `resolveMemberId` | Narrowed subset (e.g. balance & transactions) | Customer-facing chat widgets in your own backend |
 
 ---
@@ -190,9 +209,7 @@ To revoke local stdio access, run `octap-mcp setup --clear` (and revoke the key 
 
 ## Not available yet
 
-- Write or mutation tools (earning points, granting/approving vouchers, editing settings).
 - OAuth refresh tokens (remote sessions last 1 hour, then re-authenticate).
-- Per-user audit trail of MCP tool calls.
-- Hosted production remote MCP server (`mcp.octap.com`) and the Console chat UI panel.
+- Earning, redeeming or reversing points: never offered over MCP.
 
 To build OctaP features into your own product, use the [Node SDK](/get-started/backend-quickstart/) and [Browser SDK](/get-started/frontend-quickstart/).

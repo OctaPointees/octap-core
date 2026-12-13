@@ -32,6 +32,14 @@ export const organizationEvents = pgTable(
     // every organization's for the platform.
     index('organization_events_org_type_sequence_idx').on(t.organizationId, t.type, t.sequence),
     index('organization_events_type_sequence_idx').on(t.type, t.sequence),
+    // Trace finds a fact's webhooks by what each event is about (T-C4): one index per payload key it
+    // names a subject by. The trace's query must spell each key as a literal, as here.
+    index('organization_events_org_transaction_idx').on(t.organizationId, sql`(${t.payload} ->> 'transactionId')`),
+    index('organization_events_org_reversal_idx').on(t.organizationId, sql`(${t.payload} ->> 'reversalTransactionId')`),
+    index('organization_events_org_voucher_copy_idx').on(
+      t.organizationId,
+      sql`(${t.payload} ->> 'voucherOwnershipId')`,
+    ),
     pgPolicy('tenant_manage_organization_events', {
       for: 'all',
       to: authenticatedRole,

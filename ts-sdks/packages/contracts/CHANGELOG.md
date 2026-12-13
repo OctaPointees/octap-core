@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.6.9
+
+Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it needs an `MCP` case.
+`formatVnd`, `formatPoints` and `programSummaryLines` write their text differently (see Changed).
+
+### Added
+
+- MCP controls for Owners (OCT-437):
+  - `McpSettings`, `McpSettingsInput`, `McpOrganizationSettings` and `McpSettingsUpdated`, for
+    `GET`/`PUT …/mcp-settings`: MCP on or off for the organization, writes on or off, and the caller's
+    own access (`yourAccess`).
+  - `McpTeamConnection` and `McpTeamConnectionList`, for `GET …/mcp/connections`: every live MCP
+    connection in the organization, whoever signed in.
+  - `McpPersonAccess` (`ALLOWED`, `READ_ONLY`, `BLOCKED`, also as `MCP_PERSON_ACCESS`), `McpPerson`,
+    `McpPeopleList`, `McpPersonAccessInput` and `McpPersonAccessUpdated`, for `GET …/mcp/people` and
+    `PUT …/mcp/people/{userId}`: each person's own MCP access, on top of the organization's settings.
+  - `McpToolCallSummaryQuery`, `McpToolCallCounts` and `McpToolCallSummary`, for
+    `GET …/mcp-tool-calls/summary`: calls per day, per tool and per person, and how many were refused
+    or failed.
+  - `McpToolCallEntry.clientName`: the name the MCP host registered with.
+- `TraceRequestAbsent` `MCP`: a team member asked an AI app connected over MCP (the dashboard
+  assistant too), which made the write with a console tool call. `TraceWrite.via` (`TraceVia`) names
+  the app (`clientName`, e.g. "Claude Code" or "Dashboard assistant"), the `tool` and the person
+  (`user`), from the request's `mcp.tool_call_made` audit row, so it stays once the tool-call list
+  is trimmed. Trace by the request id MCP → Activity shows finds the write.
+- `TraceWrite.actor` (`TraceActor`: `id`, `label`): who did a `CONSOLE` write. The label is the
+  person's name as it is now, "Team member" when they gave none, never an email; `null` only once
+  their account is deleted.
+
+### Changed
+
+- `formatVnd` and `formatPoints` group thousands with dots, the way OctaP writes every amount
+  (`100.000 ₫`, `2.100.000`), in place of commas (`100,000 ₫`, `2,100,000`). `programSummaryLines`
+  uses them, so its sentences read the same way.
+- `programSummaryLines` names the Owner's figure "the expected monthly sales" ("≈ 30 days at the
+  expected monthly sales", "Expected monthly sales: members spend …"), so the same lines read right
+  for the Owner sending the set-up and the System Admin reviewing it.
+
+## 0.6.8
+
+Additive on the wire. One type change: the evidence manifest and bundle types are unions now (see Changed).
+
+### Added
+
+- `OrganizationTransactionQuery.credentialId`: only what one API key wrote: its earns, the
+  redemptions it opened, the points its voucher claims took, and the reversals it made (also of
+  another key's transaction). Read from the audit log, so a revoked key keeps its history.
+- `TraceWrite.expiredRequest` (`TraceExpiredRequest`): for a write whose API call is past the
+  request log's 30 days (`requestAbsent: 'EXPIRED'`), the key that made it (id, name, key prefix,
+  revoked or not), the request id and when. Only the HTTP details are gone. `null` otherwise,
+  or if the key's record can't be found (Core never deletes a key, only revokes it).
+- `TraceWrite.sealedIn` (`TraceSealedIn`): the sealed day a write belongs to, the evidence period
+  (`periodId`, `periodStart`, `periodEnd`, `SEALING` or `SEALED`) its chain confirmation falls in,
+  for a link to `Audit → Sealed records`. `TraceWrite.sealedAbsent` (`TraceSealedAbsent`) says why
+  it is `null`: `NOT_CONFIRMED` (not queued, pending or failed on the chain), `NOT_SEALED_YET` (its
+  day is not sealed yet), or `NOT_IN_LEDGER` (a write that never goes to the chain: an
+  expiry, a 0-point earn, a reversal of what never landed; or a voucher grant or use confirmed on a
+  day sealed as v1, before vouchers were sealed).
+- Evidence format v2: `EvidenceManifestV2` (`octap.evidence.manifest/v2`) adds a `vouchers`
+  section, and `EvidenceBundleV2` (`octap.evidence/v2`) its `vouchers` facts
+  (`EvidenceVoucherFact`, kind `EvidenceVoucherFactKind`: `GRANT`, `CLAIM`, `USE`, `REFUND`). The
+  ledger and audit sections are unchanged. New periods are sealed as v2; periods sealed before keep
+  v1 and still verify.
+- `EvidencePeriodSummary.voucherCount` (and so `EvidencePeriodDetail`): voucher facts sealed, `null`
+  on a v1 period.
+
+### Changed
+
+- `EvidenceManifest` and `EvidenceBundle` are now unions of their v1 and v2 forms
+  (`EvidenceManifestV1`/`EvidenceBundleV1` are the former types). Narrow on `format` to read
+  `vouchers`. Code that only reads the v1 fields compiles unchanged.
+
 ## 0.6.7
 
 Breaking for anyone reading `refusals` on `signer.refused_repeatedly`: the field is renamed.

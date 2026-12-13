@@ -72,6 +72,8 @@ export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'search_docs',
   'read_doc',
   'get_audit_log',
+  // Trace (T-C4): Core opens it to both personas.
+  'trace_key',
 ];
 
 export const OWNER_TOOLS: readonly ToolName[] = [
@@ -82,6 +84,9 @@ export const OWNER_TOOLS: readonly ToolName[] = [
   'list_invitations',
   // Owner-only in Core: what assistants did.
   'list_mcp_tool_calls',
+  // Owner-only in Core: the sealed records (OCT-77), like the audit log they seal.
+  'list_sealed_records',
+  'verify_sealed_record',
 ];
 
 export const PERSONA_TOOLS: Readonly<Record<Persona, readonly ToolName[]>> = {

@@ -1,0 +1,90 @@
+---
+title: Use the console Assistant
+description: Ask about your program inside the console, and confirm the changes it prepares on a card.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+:::note[You need]
+A plan that includes the Assistant (Trial, Growth or Enterprise, not Starter) and the Owner or Business Developer role. There's nothing to install.
+:::
+
+## Open the Assistant
+
+| Where you are           | How to open it                                                            |
+| ----------------------- | ------------------------------------------------------------------------- |
+| Anywhere in the console | Press **Ctrl+I** (Windows) or **Cmd+I** (Mac)                             |
+| The side menu           | Click **Assistant** to open the full chat page                            |
+| Any page                | Click the round **OctaP button** at the bottom right for a small chat box |
+| **Campaigns**           | Click **Suggest with Assistant** to get a campaign idea as a draft        |
+
+Each chat starts with suggested questions for the page you're on. Click one, or type your own.
+
+## What you can ask
+
+| Goal                  | Example                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| See what changed      | “What changed this week?”                                                                           |
+| Check engagement      | “Are people using their points?”                                                                    |
+| Know your customers   | “Who are my best customers?”                                                                        |
+| Find inactive members | “Who stopped coming back?”                                                                          |
+| Review vouchers       | “Which vouchers close soon?”                                                                        |
+| Create a voucher      | “Create a voucher: free delivery up to 20,000 ₫ for orders from 100,000 ₫, 500 points, code SHIP20” |
+| Create many vouchers  | “Create 30 vouchers of 20,000 ₫ off, 500 points each, code G20K”                                    |
+| Go live               | “Activate voucher SHIP20”                                                                           |
+| Check the integration | “Are my webhooks delivering?”                                                                       |
+
+The Assistant can create every kind of voucher on the console's voucher form. "30 vouchers, code G20K" creates a batch, G20K-001 to G20K-030.
+
+## Confirm a change
+
+<Steps>
+
+1. **Ask for the change.** The Assistant doesn't make it yet.
+
+2. **Review the card.** It shows the code, the title, the offer (for example "Free delivery, up to 20.000 ₫, orders from 100.000 ₫"), the points and the quantity.
+
+3. **Click Confirm or Cancel.** The card waits 5 minutes, then expires.
+
+</Steps>
+
+:::danger[Activation can't be undone]
+Activating a voucher writes its terms to the blockchain. They can't be changed afterwards.
+:::
+
+### Card badges
+
+| Badge               | Meaning                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| **Waiting for you** | Ready to confirm or cancel                                                                  |
+| **Done**            | The change is made. A new voucher starts as a draft                                         |
+| **Cancelled**       | Nothing was made                                                                            |
+| **Expired**         | The 5 minutes passed. Ask again                                                             |
+| **Not made**        | OctaP refused it. The card says why                                                         |
+| **Check first**     | The answer got lost, and the change may have been made. Open the record before trying again |
+
+When your organization requires approval, a Business Developer's voucher waits for an Owner before it goes live.
+
+## Chats and limits
+
+| Topic                    | Detail                                                               |
+| ------------------------ | -------------------------------------------------------------------- |
+| **Where chats are kept** | In this browser, for this organization. Other devices don't see them |
+| **New chat**             | Use the chat menu at the top. It also switches between chats         |
+| **Speed**                | A few questions per minute. If you go faster, wait a moment          |
+| **Big questions**        | One answer reads up to 12 sources. Split a big question into parts   |
+
+## Privacy
+
+- Answers come from OpenAI. What the Assistant reads, including member details, is sent to OpenAI.
+- The Assistant never sees email addresses or phone numbers. It can still find a customer by them.
+
+## Assistant or Claude
+
+Both read the same data with your access, and neither changes anything without your confirmation.
+
+|                 | Console Assistant  | Claude                                                                         |
+| --------------- | ------------------ | ------------------------------------------------------------------------------ |
+| **Where**       | Inside the console | The Claude app or Claude Code                                                  |
+| **Setup**       | None               | A connector or plugin. See [Use OctaP with Claude](/business/use-octap-with-claude/) |
+| **AI provider** | OpenAI             | Anthropic                                                                      |

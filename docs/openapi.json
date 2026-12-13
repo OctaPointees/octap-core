@@ -4731,6 +4731,15 @@
             }
           },
           {
+            "name": "credentialId",
+            "in": "query",
+            "required": false,
+            "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "required": false,
@@ -5404,6 +5413,406 @@
         },
         "tags": [
           "Console Mcp Tool Calls"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp-tool-calls/summary": {
+      "get": {
+        "operationId": "ConsoleMcpToolCallsController_mcpToolCallSummary",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpToolCallsController_mcpToolCallSummary_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Tool Calls"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp-settings": {
+      "get": {
+        "operationId": "ConsoleMcpSettingsController_getMcpSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_getMcpSettings_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      },
+      "put": {
+        "operationId": "ConsoleMcpSettingsController_updateMcpSettings",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_updateMcpSettings_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleMcpSettingsController_updateMcpSettings_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp/connections": {
+      "get": {
+        "operationId": "ConsoleMcpSettingsController_listTeamMcpConnections",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_listTeamMcpConnections_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp/people": {
+      "get": {
+        "operationId": "ConsoleMcpSettingsController_listMcpPeople",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_listMcpPeople_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp/people/{userId}": {
+      "put": {
+        "operationId": "ConsoleMcpSettingsController_setMcpPersonAccess",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_setMcpPersonAccess_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleMcpSettingsController_setMcpPersonAccess_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/mcp/connections/{connectionId}": {
+      "delete": {
+        "operationId": "ConsoleMcpSettingsController_signOutTeamMcpConnection",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "connectionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleMcpSettingsController_signOutTeamMcpConnection_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Mcp Settings"
         ],
         "security": [
           {
@@ -13315,6 +13724,15 @@
             }
           },
           {
+            "name": "credentialId",
+            "in": "query",
+            "required": false,
+            "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "required": false,
@@ -16850,6 +17268,9 @@
       "name": "Console Mcp Connections"
     },
     {
+      "name": "Console Mcp Settings"
+    },
+    {
       "name": "Console Mcp Token"
     },
     {
@@ -18140,11 +18561,11 @@
             ]
           },
           "startsAt": {
-            "description": "ISO 8601.",
+            "description": "ISO 8601. Now or later: a start in the past is refused (a few minutes are allowed for clock differences).",
             "type": "string"
           },
           "endsAt": {
-            "description": "ISO 8601, after `startsAt`.",
+            "description": "ISO 8601, after `startsAt` and in the future.",
             "type": "string"
           },
           "multiplierBps": {
@@ -18551,42 +18972,14 @@
         ]
       },
       "ConsoleEvidenceController_bundle_Response": {
-        "description": "The file an Owner downloads and hands to an auditor. The same period always gives the same file.",
-        "type": "object",
-        "properties": {
-          "format": {
-            "type": "string",
-            "const": "octap.evidence/v1"
+        "description": "A period's file, in the format the period was sealed in.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EvidenceBundleV1"
           },
-          "manifest": {
-            "$ref": "#/components/schemas/EvidenceManifest"
-          },
-          "manifestHash": {
-            "type": "string"
-          },
-          "seal": {
-            "$ref": "#/components/schemas/EvidenceSealReference"
-          },
-          "ledger": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EvidenceLedgerFact"
-            }
-          },
-          "audit": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EvidenceAuditFact"
-            }
+          {
+            "$ref": "#/components/schemas/EvidenceBundleV2"
           }
-        },
-        "required": [
-          "audit",
-          "format",
-          "ledger",
-          "manifest",
-          "manifestHash",
-          "seal"
         ]
       },
       "ConsoleEvidenceController_detail_Response": {
@@ -18652,6 +19045,13 @@
           "auditCount": {
             "type": "number"
           },
+          "voucherCount": {
+            "description": "Voucher facts sealed; null on a period sealed as v1, before vouchers were sealed.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/EvidencePeriodStatus"
           },
@@ -18670,7 +19070,8 @@
           "periodStart",
           "previousManifestHash",
           "seal",
-          "status"
+          "status",
+          "voucherCount"
         ]
       },
       "ConsoleEvidenceController_list_Query": {
@@ -19488,6 +19889,10 @@
             "description": "One campaign's transactions: the earns it boosted (OCT-340).",
             "type": "string"
           },
+          "credentialId": {
+            "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+            "type": "string"
+          },
           "from": {
             "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
             "type": "string"
@@ -19861,6 +20266,134 @@
           "signedOut"
         ]
       },
+      "ConsoleMcpSettingsController_getMcpSettings_Response": {
+        "description": "Whether MCP hosts may use the organization (OCT-437):\n`GET`/`PUT /v1/console/organizations/{organizationId}/mcp-settings`. Owners change them, never with\nan MCP token. The dashboard assistant is Core's own and ignores both.",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "description": "Off: sign-in refuses the organization, and every connection to it is signed out.",
+            "type": "boolean"
+          },
+          "writesEnabled": {
+            "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
+            "type": "boolean"
+          },
+          "yourAccess": {
+            "$ref": "#/components/schemas/McpPersonAccess",
+            "description": "The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`)."
+          }
+        },
+        "required": [
+          "enabled",
+          "writesEnabled",
+          "yourAccess"
+        ]
+      },
+      "ConsoleMcpSettingsController_listMcpPeople_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpPerson"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConsoleMcpSettingsController_listTeamMcpConnections_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpTeamConnection"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConsoleMcpSettingsController_setMcpPersonAccess_Body": {
+        "type": "object",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/McpPersonAccess"
+          }
+        },
+        "required": [
+          "access"
+        ]
+      },
+      "ConsoleMcpSettingsController_setMcpPersonAccess_Response": {
+        "description": "The person's access after a change, and how many of their connections it signed out.",
+        "type": "object",
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/McpPersonAccess"
+          },
+          "signedOut": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "access",
+          "signedOut"
+        ]
+      },
+      "ConsoleMcpSettingsController_signOutTeamMcpConnection_Response": {
+        "description": "`DELETE /v1/console/mcp/connections` (all of the user's) or `…/{connectionId}` (one): how many were signed out.",
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "signedOut"
+        ]
+      },
+      "ConsoleMcpSettingsController_updateMcpSettings_Body": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "writesEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConsoleMcpSettingsController_updateMcpSettings_Response": {
+        "description": "`McpSettings` after a change, and how many connections the change signed out.",
+        "type": "object",
+        "properties": {
+          "signedOut": {
+            "type": "number"
+          },
+          "enabled": {
+            "description": "Off: sign-in refuses the organization, and every connection to it is signed out.",
+            "type": "boolean"
+          },
+          "writesEnabled": {
+            "description": "Off: every connection is read-only; tokens already out lose `mcp:write` on their next use.",
+            "type": "boolean"
+          },
+          "yourAccess": {
+            "$ref": "#/components/schemas/McpPersonAccess",
+            "description": "The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`)."
+          }
+        },
+        "required": [
+          "enabled",
+          "signedOut",
+          "writesEnabled",
+          "yourAccess"
+        ]
+      },
       "ConsoleMcpTokenController_token_Response": {
         "description": "`GET /v1/console/mcp/token`: what an MCP access token is bound to, for the MCP server (an OAuth\nresource server) to check on every request. Answered only for a live token; any other is a 401.",
         "type": "object",
@@ -19962,6 +20495,113 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "ConsoleMcpToolCallsController_mcpToolCallSummary_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleMcpToolCallsController_mcpToolCallSummary_Response": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "ISO 8601, as used.",
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/McpToolCallCounts"
+          },
+          "days": {
+            "description": "One entry per UTC day with calls, oldest first. `day` is `YYYY-MM-DD`.",
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/McpToolCallCounts"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "day": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "day"
+                  ]
+                }
+              ]
+            }
+          },
+          "tools": {
+            "description": "The 10 most used tools, most used first.",
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/McpToolCallCounts"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tool"
+                  ]
+                }
+              ]
+            }
+          },
+          "users": {
+            "description": "Everyone who made a call, most calls first. `label` as in `McpToolCallEntry.user`.",
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/McpToolCallCounts"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "days",
+          "from",
+          "to",
+          "tools",
+          "totals",
+          "users"
         ]
       },
       "ConsoleMembershipController_memberLevelHistory_Query": {
@@ -22075,13 +22715,14 @@
             "maximum": 2147483647
           },
           "startsAt": {
+            "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
             "type": [
               "null",
               "string"
             ]
           },
           "expiresAt": {
-            "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+            "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
             "type": [
               "null",
               "string"
@@ -22285,13 +22926,14 @@
             "maximum": 2147483647
           },
           "startsAt": {
+            "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
             "type": [
               "null",
               "string"
             ]
           },
           "expiresAt": {
-            "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+            "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
             "type": [
               "null",
               "string"
@@ -24063,6 +24705,10 @@
             "description": "One campaign's transactions: the earns it boosted (OCT-340).",
             "type": "string"
           },
+          "credentialId": {
+            "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+            "type": "string"
+          },
           "from": {
             "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
             "type": "string"
@@ -24650,6 +25296,16 @@
         "enum": [
           "SEALED",
           "SEALING"
+        ],
+        "type": "string"
+      },
+      "EvidenceVoucherFactKind": {
+        "description": "What a voucher chain write did to one member's copy:\n- `GRANT`: given for free: an API grant, a console give, a reissue, or a member's claim of a\n  voucher that costs no points.\n- `CLAIM`: claimed with points; `transactionId` is the REDEEM that paid, in the ledger section.\n- `USE`: used. A use of several copies in one transaction gives one fact per copy.\n- `REFUND`: a paid claim given back; `transactionId` is the REVERSAL, in the ledger section.",
+        "enum": [
+          "CLAIM",
+          "GRANT",
+          "REFUND",
+          "USE"
         ],
         "type": "string"
       },
@@ -25262,6 +25918,15 @@
           "scope",
           "token_type"
         ]
+      },
+      "McpPersonAccess": {
+        "description": "One person's own MCP access in an organization (OCT-437), on top of the organization's settings:\nthe stricter one applies. `BLOCKED` refuses their MCP sign-in and ends their connections at once;\n`READ_ONLY` takes `mcp:write` from them. Neither touches their dashboard access.",
+        "enum": [
+          "ALLOWED",
+          "BLOCKED",
+          "READ_ONLY"
+        ],
+        "type": "string"
       },
       "McpToolCallOutcome": {
         "description": "`DENIED`: Core refused the caller (401 or 403). `ERROR`: any other failure, including a 404.\nWhen a call's requests end differently, the record keeps the first failure.",
@@ -29813,13 +30478,14 @@
             "maximum": 2147483647
           },
           "startsAt": {
+            "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
             "type": [
               "null",
               "string"
             ]
           },
           "expiresAt": {
-            "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+            "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
             "type": [
               "null",
               "string"
@@ -30398,13 +31064,14 @@
             "maximum": 2147483647
           },
           "startsAt": {
+            "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
             "type": [
               "null",
               "string"
             ]
           },
           "expiresAt": {
-            "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+            "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
             "type": [
               "null",
               "string"
@@ -31849,8 +32516,93 @@
           "targetType"
         ]
       },
+      "EvidenceBundleV1": {
+        "description": "The file an Owner downloads and hands to an auditor. The same period always gives the same file.",
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "octap.evidence/v1"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/EvidenceManifestV1"
+          },
+          "manifestHash": {
+            "type": "string"
+          },
+          "seal": {
+            "$ref": "#/components/schemas/EvidenceSealReference"
+          },
+          "ledger": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceLedgerFact"
+            }
+          },
+          "audit": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceAuditFact"
+            }
+          }
+        },
+        "required": [
+          "audit",
+          "format",
+          "ledger",
+          "manifest",
+          "manifestHash",
+          "seal"
+        ]
+      },
+      "EvidenceBundleV2": {
+        "description": "The file of a period sealed as v2: also its voucher facts.",
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "octap.evidence/v2"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/EvidenceManifestV2"
+          },
+          "vouchers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceVoucherFact"
+            }
+          },
+          "ledger": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceLedgerFact"
+            }
+          },
+          "audit": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceAuditFact"
+            }
+          },
+          "manifestHash": {
+            "type": "string"
+          },
+          "seal": {
+            "$ref": "#/components/schemas/EvidenceSealReference"
+          }
+        },
+        "required": [
+          "audit",
+          "format",
+          "ledger",
+          "manifest",
+          "manifestHash",
+          "seal",
+          "vouchers"
+        ]
+      },
       "EvidenceLedgerFact": {
-        "description": "One loyalty transaction confirmed on-chain during the period. Only facts that never change once\nconfirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint\n(filled in later by the indexer).",
+        "description": "One loyalty transaction confirmed on-chain during the period. Only facts that never change once\nconfirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint\n(filled in later by the indexer).\n\nThe same in v1 and v2. A reversal mirrored on the chain afterwards (OCT-50) is here once its\nmirror lands, under the chain transaction linked to it then.",
         "type": "object",
         "properties": {
           "id": {
@@ -31906,6 +32658,17 @@
         ]
       },
       "EvidenceManifest": {
+        "description": "A period's manifest, in the format it was sealed in.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EvidenceManifestV1"
+          },
+          {
+            "$ref": "#/components/schemas/EvidenceManifestV2"
+          }
+        ]
+      },
+      "EvidenceManifestV1": {
         "description": "What is sealed: its sha256 is the seal's `manifest_hash`.",
         "type": "object",
         "properties": {
@@ -31946,6 +32709,51 @@
           "previousManifestHash"
         ]
       },
+      "EvidenceManifestV2": {
+        "description": "v1 with a section for the period's voucher chain writes.",
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "octap.evidence.manifest/v2"
+          },
+          "vouchers": {
+            "$ref": "#/components/schemas/EvidenceSection"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string"
+          },
+          "periodEnd": {
+            "type": "string"
+          },
+          "ledger": {
+            "$ref": "#/components/schemas/EvidenceSection"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/EvidenceSection"
+          },
+          "previousManifestHash": {
+            "description": "The organization's previous sealed manifest, null on its first.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "audit",
+          "format",
+          "ledger",
+          "organizationId",
+          "periodEnd",
+          "periodStart",
+          "previousManifestHash",
+          "vouchers"
+        ]
+      },
       "EvidencePeriodSummary": {
         "type": "object",
         "properties": {
@@ -31964,6 +32772,13 @@
           "auditCount": {
             "type": "number"
           },
+          "voucherCount": {
+            "description": "Voucher facts sealed; null on a period sealed as v1, before vouchers were sealed.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/EvidencePeriodStatus"
           },
@@ -31978,7 +32793,8 @@
           "ledgerCount",
           "periodEnd",
           "periodStart",
-          "status"
+          "status",
+          "voucherCount"
         ]
       },
       "EvidenceSealReference": {
@@ -32023,6 +32839,48 @@
         "required": [
           "count",
           "sha256"
+        ]
+      },
+      "EvidenceVoucherFact": {
+        "description": "One voucher chain write confirmed during the period (manifest v2), in confirmation order. Only\nfields that never change once confirmed: no copy status, no serial.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceVoucherFactKind"
+          },
+          "voucherCopyId": {
+            "type": "string"
+          },
+          "voucherId": {
+            "type": "string"
+          },
+          "memberId": {
+            "description": "The member's id in the organization.",
+            "type": "string"
+          },
+          "transactionId": {
+            "description": "For `CLAIM` and `REFUND`, the points transaction; null for `GRANT` and `USE`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "digest": {
+            "description": "The Sui transaction that carried it.",
+            "type": "string"
+          },
+          "confirmedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmedAt",
+          "digest",
+          "kind",
+          "memberId",
+          "transactionId",
+          "voucherCopyId",
+          "voucherId"
         ]
       },
       "ExportJob": {
@@ -33604,6 +34462,121 @@
           "signedInAt"
         ]
       },
+      "McpPerson": {
+        "description": "A team member who could use MCP (an active Owner or Business Developer), with their MCP access\nand how many connections they have open: `GET /v1/console/organizations/{organizationId}/mcp/people`,\nOwner only.",
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          },
+          "persona": {
+            "$ref": "#/components/schemas/OrganizationPersona"
+          },
+          "access": {
+            "$ref": "#/components/schemas/McpPersonAccess"
+          },
+          "connections": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "access",
+          "connections",
+          "persona",
+          "user"
+        ]
+      },
+      "McpTeamConnection": {
+        "description": "One live MCP connection in an organization, whoever signed in (OCT-437):\n`GET /v1/console/organizations/{organizationId}/mcp/connections`, Owner only.",
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          },
+          "expiresAt": {
+            "description": "ISO 8601. The host has to sign in again after this.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
+            "type": "string"
+          },
+          "clientName": {
+            "description": "The name the host registered with, e.g. \"Claude Code\". Chosen by the host, so shown as given.",
+            "type": "string"
+          },
+          "persona": {
+            "$ref": "#/components/schemas/OrganizationPersona"
+          },
+          "canMakeChanges": {
+            "description": "Whether the connection may make changes (`mcp:write`), not only read.",
+            "type": "boolean"
+          },
+          "signedInAt": {
+            "description": "ISO 8601.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "canMakeChanges",
+          "clientName",
+          "expiresAt",
+          "id",
+          "persona",
+          "signedInAt",
+          "user"
+        ]
+      },
+      "McpToolCallCounts": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "success": {
+            "type": "number"
+          },
+          "denied": {
+            "type": "number"
+          },
+          "error": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "denied",
+          "error",
+          "success",
+          "total"
+        ]
+      },
       "McpToolCallEntry": {
         "type": "object",
         "properties": {
@@ -33636,6 +34609,10 @@
           },
           "clientId": {
             "description": "The MCP host's OAuth client id, or `octap-dashboard-assistant` for the dashboard assistant.",
+            "type": "string"
+          },
+          "clientName": {
+            "description": "The name the host registered with, e.g. \"Claude Code\" (OCT-437); \"Dashboard assistant\" for the\nassistant, \"MCP client\" when the client id no longer verifies. Chosen by the host: show as text.",
             "type": "string"
           },
           "persona": {
@@ -33710,6 +34687,7 @@
         "required": [
           "callId",
           "clientId",
+          "clientName",
           "durationMs",
           "httpStatus",
           "occurredAt",
@@ -36201,13 +37179,14 @@
             "maximum": 2147483647
           },
           "startsAt": {
+            "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
             "type": [
               "null",
               "string"
             ]
           },
           "expiresAt": {
-            "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+            "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
             "type": [
               "null",
               "string"
@@ -36974,6 +37953,26 @@
           "voucherCopy"
         ]
       },
+      "TraceActor": {
+        "description": "A team member who did a write.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "description": "Their name as it is now, or \"Team member\" when they gave none (never an email). It stays after\nthey leave the organization; null only once their account is deleted.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
       "TraceChoice": {
         "description": "One of several facts a key matched, newest first.",
         "type": "object",
@@ -37033,6 +38032,42 @@
           "status"
         ]
       },
+      "TraceExpiredRequest": {
+        "description": "An API call past the request log's 30 days: which key made it, in which request, and when. The\naudit log keeps these for good; only the HTTP details (path, status, latency) are gone. The key\nis named even when it has been revoked since.",
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string"
+          },
+          "credential": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "keyPrefix": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "keyPrefix",
+              "name"
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "credential",
+          "occurredAt",
+          "requestId"
+        ]
+      },
       "TraceRequest": {
         "description": "The API call behind a write, from the request log.",
         "type": "object",
@@ -37083,6 +38118,30 @@
           "path",
           "requestId",
           "statusCode"
+        ]
+      },
+      "TraceSealedIn": {
+        "description": "The sealed day a write belongs to: the organization's evidence period its chain confirmation\nfalls in (`Audit → Sealed records`). Periods cover `[periodStart, periodEnd)`, a UTC day unless\nthe deployment seals shorter ones. `SEALING` while the seal is on its way to Sui, then `SEALED`.",
+        "type": "object",
+        "properties": {
+          "periodId": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string"
+          },
+          "periodEnd": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidencePeriodStatus"
+          }
+        },
+        "required": [
+          "periodEnd",
+          "periodId",
+          "periodStart",
+          "status"
         ]
       },
       "TraceSubject": {
@@ -37164,6 +38223,29 @@
           "transactionType"
         ]
       },
+      "TraceVia": {
+        "description": "The AI app behind a write made over MCP, from the `mcp.tool_call_made` row of its request (kept\nand sealed with the write's own audit row). Search Trace by the request id MCP → Activity shows.",
+        "type": "object",
+        "properties": {
+          "clientName": {
+            "description": "The name the app registered with, e.g. \"Claude Code\"; \"Dashboard assistant\" for the assistant. Show as text.",
+            "type": "string"
+          },
+          "tool": {
+            "description": "The MCP tool it called, e.g. `grant_voucher`.",
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/TraceActor",
+            "description": "The person whose connection made the call."
+          }
+        },
+        "required": [
+          "clientName",
+          "tool",
+          "user"
+        ]
+      },
       "TraceVoucherCopy": {
         "type": "object",
         "properties": {
@@ -37233,6 +38315,7 @@
                 "enum": [
                   "CONSOLE",
                   "EXPIRED",
+                  "MCP",
                   "NOT_LOGGED",
                   "PORTAL",
                   "WORKER"
@@ -37243,13 +38326,77 @@
                 "type": "null"
               }
             ]
+          },
+          "expiredRequest": {
+            "description": "Set when `requestAbsent` is `EXPIRED` and the key's record is found (Core never deletes a key,\nonly revokes it). Null otherwise.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceExpiredRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actor": {
+            "description": "Set when `requestAbsent` is `CONSOLE`: who did it. Null otherwise.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "via": {
+            "description": "Set exactly when `requestAbsent` is `MCP`.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceVia"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sealedIn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TraceSealedIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sealedAbsent": {
+            "description": "Set exactly when `sealedIn` is null.",
+            "anyOf": [
+              {
+                "enum": [
+                  "NOT_CONFIRMED",
+                  "NOT_IN_LEDGER",
+                  "NOT_SEALED_YET"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
+          "actor",
+          "expiredRequest",
           "record",
           "request",
           "requestAbsent",
-          "step"
+          "sealedAbsent",
+          "sealedIn",
+          "step",
+          "via"
         ]
       },
       "VoucherPlanIssue": {

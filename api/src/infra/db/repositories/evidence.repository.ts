@@ -1,12 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, gte, lt, max, min, sql } from 'drizzle-orm';
-import type { EvidenceAuditFact, EvidenceLedgerFact } from '@octap/contracts';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, max, min, sql } from 'drizzle-orm';
+import type { EvidenceAuditFact, EvidenceLedgerFact, EvidenceVoucherFact } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { blockchainTransactions, loyaltyTransactions } from '../schema/credits.schema.js';
 import { evidencePeriods } from '../schema/evidence.schema.js';
+import { operations } from '../schema/operations.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
+import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { withTenant } from '../rls.js';
+import { VOUCHER_GRANT_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
+
+/**
+ * Which facts a period holds: `v1`, sealed before vouchers were, or `v2`. A period keeps the
+ * format it was sealed in, so a check rebuilds it the same way.
+ */
+export type EvidenceFormat = 'v1' | 'v2';
+
+/** The voucher commands a v2 period holds, by the copy their payload names. */
+const VOUCHER_COMMANDS = [VOUCHER_GRANT_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE];
 
 export type EvidencePeriodRow = typeof evidencePeriods.$inferSelect;
 export type NewEvidencePeriod = Omit<
@@ -26,7 +38,9 @@ export class EvidenceRepository {
   /**
    * The period's ledger facts: loyalty transactions whose Sui transaction was confirmed in
    * `[start, end)`, in confirmation order. Only fields that never change once confirmed. Sandbox
-   * activity has tables of its own, so it never appears.
+   * activity has tables of its own, so it never appears. The same in v1 and v2: a reversal mirrored
+   * on the chain is linked to its chain transaction before its mirror is marked done (OCT-50), so it
+   * is here like any other transaction.
    */
   ledgerFacts(db: DrizzleDb, organizationId: string, start: Date, end: Date): Promise<EvidenceLedgerFact[]> {
     return withTenant(db, organizationId, async (tx) => {
@@ -54,6 +68,98 @@ export class EvidenceRepository {
         )
         .orderBy(asc(blockchainTransactions.confirmedAt), asc(loyaltyTransactions.id));
       return rows.map((row) => ({ ...row, confirmedAt: row.confirmedAt!.toISOString() }));
+    });
+  }
+
+  /**
+   * The period's voucher facts (manifest v2), in confirmation order: grants and uses by their
+   * command's first confirmation, claims and refunds by the points transaction in `ledger` (this
+   * period's ledger facts) that paid or gave back. A use of several copies is one fact per copy.
+   */
+  voucherFacts(
+    db: DrizzleDb,
+    organizationId: string,
+    start: Date,
+    end: Date,
+    ledger: readonly EvidenceLedgerFact[],
+  ): Promise<EvidenceVoucherFact[]> {
+    return withTenant(db, organizationId, async (tx) => {
+      const commands = await tx
+        .select({
+          commandType: operations.commandType,
+          payload: operations.payload,
+          digest: operations.suiTxDigest,
+          confirmedAt: operations.confirmedAt,
+        })
+        .from(operations)
+        .where(
+          and(
+            eq(operations.tenantId, organizationId),
+            gte(operations.confirmedAt, start),
+            lt(operations.confirmedAt, end),
+            eq(operations.status, 'SUBMITTED'),
+            isNotNull(operations.suiTxDigest),
+            inArray(operations.commandType, VOUCHER_COMMANDS),
+          ),
+        );
+      const written = commands.flatMap((command) =>
+        copiesOf(command.payload).map((copyId) => ({
+          kind: command.commandType === VOUCHER_GRANT_COMMAND_TYPE ? ('GRANT' as const) : ('USE' as const),
+          copyId,
+          transactionId: null,
+          digest: command.digest!,
+          confirmedAt: command.confirmedAt!.toISOString(),
+        })),
+      );
+
+      const byId = new Map(ledger.map((fact) => [fact.id, fact]));
+      const paidIds = ledger.filter((fact) => fact.type === 'REDEEM').map((fact) => fact.id);
+      const refunds = ledger.filter((fact) => fact.type === 'REVERSAL' && fact.reversesTransactionId);
+      const paidFor = [...paidIds, ...refunds.map((fact) => fact.reversesTransactionId!)];
+      const copiesCols = {
+        id: voucherOwnerships.id,
+        voucherId: voucherOwnerships.voucherId,
+        memberId: voucherOwnerships.organizationEndUserId,
+        loyaltyTransactionId: voucherOwnerships.loyaltyTransactionId,
+      };
+      const ofOrganization = eq(vouchers.organizationId, organizationId);
+      const paidCopies = paidFor.length
+        ? await tx
+            .select(copiesCols)
+            .from(voucherOwnerships)
+            .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+            .where(and(ofOrganization, inArray(voucherOwnerships.loyaltyTransactionId, [...new Set(paidFor)])))
+        : [];
+      const commandCopyIds = [...new Set(written.map((fact) => fact.copyId))];
+      const commandCopies = commandCopyIds.length
+        ? await tx
+            .select(copiesCols)
+            .from(voucherOwnerships)
+            .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+            .where(and(ofOrganization, inArray(voucherOwnerships.id, commandCopyIds)))
+        : [];
+      const copies = new Map(commandCopies.map((copy) => [copy.id, copy]));
+      const copyPaidBy = new Map(paidCopies.map((copy) => [copy.loyaltyTransactionId!, copy]));
+
+      const facts: EvidenceVoucherFact[] = [];
+      for (const fact of written) {
+        const copy = copies.get(fact.copyId);
+        if (!copy) continue;
+        facts.push(voucherFact(fact.kind, copy, null, fact.digest, fact.confirmedAt));
+      }
+      for (const id of paidIds) {
+        const copy = copyPaidBy.get(id);
+        const paid = byId.get(id)!;
+        if (copy) facts.push(voucherFact('CLAIM', copy, id, paid.digest, paid.confirmedAt));
+      }
+      for (const refund of refunds) {
+        const copy = copyPaidBy.get(refund.reversesTransactionId!);
+        if (copy) facts.push(voucherFact('REFUND', copy, refund.id, refund.digest, refund.confirmedAt));
+      }
+      return facts.sort(
+        (a, b) =>
+          compare(a.confirmedAt, b.confirmedAt) || compare(a.voucherCopyId, b.voucherCopyId) || compare(a.kind, b.kind),
+      );
     });
   }
 
@@ -107,9 +213,35 @@ export class EvidenceRepository {
         .select({ at: min(auditLog.occurredAt) })
         .from(auditLog)
         .where(and(eq(auditLog.organizationId, organizationId), gte(auditLog.occurredAt, from)));
-      const times = [ledger?.at, audit?.at].filter((at): at is Date => at instanceof Date);
+      // A voucher command (a worker's grant leaves no audit row) may be confirmed before any other activity.
+      const [command] = await tx
+        .select({ at: min(operations.confirmedAt) })
+        .from(operations)
+        .where(
+          and(
+            eq(operations.tenantId, organizationId),
+            gte(operations.confirmedAt, from),
+            inArray(operations.commandType, VOUCHER_COMMANDS),
+          ),
+        );
+      const times = [ledger?.at, audit?.at, command?.at].filter((at): at is Date => at instanceof Date);
       return times.length ? new Date(Math.min(...times.map((at) => at.getTime()))) : null;
     });
+  }
+
+  /**
+   * Gives a confirmation time to commands marked SUBMITTED without one: by code that predates
+   * `confirmed_at`, still running while a deploy rolls out. Now is after every sealed period (a
+   * period is sealed only once it has ended), so this never adds a fact to a sealed day. Run before
+   * sealing. Returns how many it stamped.
+   */
+  async stampUnconfirmed(): Promise<number> {
+    const rows = await this.db
+      .update(operations)
+      .set({ confirmedAt: sql`now()` })
+      .where(and(eq(operations.status, 'SUBMITTED'), isNull(operations.confirmedAt)))
+      .returning({ id: operations.id });
+    return rows.length;
   }
 
   async organizationIds(): Promise<string[]> {
@@ -212,4 +344,36 @@ export class EvidenceRepository {
       return row ?? null;
     });
   }
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** The copies a voucher command names: one, or several for a use of many (OCT-218). */
+function copiesOf(payload: unknown): string[] {
+  const fields = (payload ?? {}) as Record<string, unknown>;
+  const one = typeof fields.voucherOwnershipId === 'string' ? [fields.voucherOwnershipId] : [];
+  const many = Array.isArray(fields.voucherOwnershipIds)
+    ? fields.voucherOwnershipIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  return [...new Set([...one, ...many])];
+}
+
+function voucherFact(
+  kind: EvidenceVoucherFact['kind'],
+  copy: { id: string; voucherId: string; memberId: string },
+  transactionId: string | null,
+  digest: string,
+  confirmedAt: string,
+): EvidenceVoucherFact {
+  return {
+    kind,
+    voucherCopyId: copy.id,
+    voucherId: copy.voucherId,
+    memberId: copy.memberId,
+    transactionId,
+    digest,
+    confirmedAt,
+  };
 }

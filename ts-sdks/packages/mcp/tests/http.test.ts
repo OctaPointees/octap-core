@@ -88,6 +88,7 @@ const DEVELOPER_TOOLS = [
   'search_docs',
   'search_request_logs',
   'top_members',
+  'trace_key',
 ];
 const OWNER_TOOLS = [
   ...DEVELOPER_TOOLS,
@@ -95,7 +96,9 @@ const OWNER_TOOLS = [
   'get_refund_policy_history',
   'list_invitations',
   'list_mcp_tool_calls',
+  'list_sealed_records',
   'list_staff',
+  'verify_sealed_record',
 ].sort();
 const VOUCHER = '33333333-3333-4333-8333-333333333333';
 const BATCH = '44444444-4444-4444-8444-444444444444';

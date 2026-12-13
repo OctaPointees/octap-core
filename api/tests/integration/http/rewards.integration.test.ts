@@ -99,10 +99,14 @@ describe('rewards over HTTP', () => {
     await createVoucher({ ...input, code: 'expired', expiresAt: '2020-01-01T00:00:00Z' }).expect(400);
     const draft = await createVoucher({
       ...input,
-      code: 'expired-draft',
+      code: 'closing-draft',
       status: 'DRAFT',
-      expiresAt: '2020-01-01T00:00:00Z',
+      // A draft may close within a day, but can't be activated like that.
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     }).expect(201);
+    await createVoucher({ ...input, code: 'expired-draft', status: 'DRAFT', expiresAt: '2020-01-01T00:00:00Z' }).expect(
+      400,
+    );
     await ctx.http().patch(`/v1/rewards/vouchers/${draft.body.id}`).set(auth).send({ status: 'ACTIVE' }).expect(400);
   });
   it('edits drafts, activates/pauses, validates merged fields and freezes claimed benefits', async () => {

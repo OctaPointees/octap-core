@@ -85,3 +85,79 @@ export interface McpConnectionListQuery {
   /** Only this organization's connections. */
   organizationId?: string;
 }
+
+/**
+ * Whether MCP hosts may use the organization (OCT-437):
+ * `GET`/`PUT /v1/console/organizations/{organizationId}/mcp-settings`. Owners change them, never with
+ * an MCP token. The dashboard assistant is Core's own and ignores both.
+ */
+export interface McpSettings {
+  /** Off: sign-in refuses the organization, and every connection to it is signed out. */
+  enabled: boolean;
+  /** Off: every connection is read-only; tokens already out lose `mcp:write` on their next use. */
+  writesEnabled: boolean;
+  /** The caller's own MCP access here, which an Owner sets for each person (`McpPersonAccess`). */
+  yourAccess: McpPersonAccess;
+}
+
+/** `PUT …/mcp-settings`: one or both. */
+export interface McpSettingsInput {
+  enabled?: boolean;
+  writesEnabled?: boolean;
+}
+
+/** Only the organization's own settings change through `PUT mcp-settings`. */
+export type McpOrganizationSettings = Omit<McpSettings, 'yourAccess'>;
+
+/** `McpSettings` after a change, and how many connections the change signed out. */
+export interface McpSettingsUpdated extends McpSettings {
+  signedOut: number;
+}
+
+/**
+ * One live MCP connection in an organization, whoever signed in (OCT-437):
+ * `GET /v1/console/organizations/{organizationId}/mcp/connections`, Owner only.
+ */
+export interface McpTeamConnection extends Omit<McpConnection, 'organization'> {
+  user: { id: string; label: string | null };
+}
+
+export interface McpTeamConnectionList {
+  items: McpTeamConnection[];
+}
+
+/**
+ * One person's own MCP access in an organization (OCT-437), on top of the organization's settings:
+ * the stricter one applies. `BLOCKED` refuses their MCP sign-in and ends their connections at once;
+ * `READ_ONLY` takes `mcp:write` from them. Neither touches their dashboard access.
+ */
+export type McpPersonAccess = 'ALLOWED' | 'READ_ONLY' | 'BLOCKED';
+
+export const MCP_PERSON_ACCESS: readonly McpPersonAccess[] = ['ALLOWED', 'READ_ONLY', 'BLOCKED'];
+
+/**
+ * A team member who could use MCP (an active Owner or Business Developer), with their MCP access
+ * and how many connections they have open: `GET /v1/console/organizations/{organizationId}/mcp/people`,
+ * Owner only.
+ */
+export interface McpPerson {
+  user: { id: string; label: string };
+  persona: OrganizationPersona;
+  access: McpPersonAccess;
+  connections: number;
+}
+
+export interface McpPeopleList {
+  items: McpPerson[];
+}
+
+/** `PUT /v1/console/organizations/{organizationId}/mcp/people/{userId}`, Owner only, not for themselves. */
+export interface McpPersonAccessInput {
+  access: McpPersonAccess;
+}
+
+/** The person's access after a change, and how many of their connections it signed out. */
+export interface McpPersonAccessUpdated {
+  access: McpPersonAccess;
+  signedOut: number;
+}

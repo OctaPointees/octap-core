@@ -1,3 +1,4 @@
+import type { EvidencePeriodStatus } from './evidence.js';
 import type { LedgerRecord } from './ledger.js';
 import type { LoyaltyTxStatus, LoyaltyTxType } from './loyalty.js';
 import type { VoucherOwnershipStatus } from './rewards.js';
@@ -29,14 +30,39 @@ export type TraceStep =
 
 /**
  * Why a write has no API call to show:
- * - `CONSOLE`: someone did it in the console, not through the API.
+ * - `CONSOLE`: someone did it in the console, not through the API (`TraceWrite.actor` names them).
+ * - `MCP`: someone asked an AI app connected over MCP, which made it with a console tool call
+ *   (`TraceWrite.via` names the app, the tool and the person). The dashboard assistant is one too.
  * - `PORTAL`: the member did it themselves, in the member portal.
  * - `WORKER`: OctaP did it by itself (an expiry, a scheduled job).
  * - `EXPIRED`: an API call made it, but the request log keeps calls for 30 days only.
  * - `NOT_LOGGED`: nothing recorded which call made it (no audit row links it, or the call's log
  *   write failed).
  */
-export type TraceRequestAbsent = 'CONSOLE' | 'PORTAL' | 'WORKER' | 'EXPIRED' | 'NOT_LOGGED';
+export type TraceRequestAbsent = 'CONSOLE' | 'MCP' | 'PORTAL' | 'WORKER' | 'EXPIRED' | 'NOT_LOGGED';
+
+/** A team member who did a write. */
+export interface TraceActor {
+  id: string;
+  /**
+   * Their name as it is now, or "Team member" when they gave none (never an email). It stays after
+   * they leave the organization; null only once their account is deleted.
+   */
+  label: string | null;
+}
+
+/**
+ * The AI app behind a write made over MCP, from the `mcp.tool_call_made` row of its request (kept
+ * and sealed with the write's own audit row). Search Trace by the request id MCP → Activity shows.
+ */
+export interface TraceVia {
+  /** The name the app registered with, e.g. "Claude Code"; "Dashboard assistant" for the assistant. Show as text. */
+  clientName: string;
+  /** The MCP tool it called, e.g. `grant_voucher`. */
+  tool: string;
+  /** The person whose connection made the call. */
+  user: TraceActor;
+}
 
 /** Why a fact has no webhook deliveries: no endpoint took its events when it happened. */
 export type TraceDeliveriesAbsent = 'NO_ENDPOINT';
@@ -52,6 +78,44 @@ export interface TraceRequest {
   createdAt: string;
 }
 
+/**
+ * An API call past the request log's 30 days: which key made it, in which request, and when. The
+ * audit log keeps these for good; only the HTTP details (path, status, latency) are gone. The key
+ * is named even when it has been revoked since.
+ */
+export interface TraceExpiredRequest {
+  requestId: string;
+  credential: { id: string; name: string; keyPrefix: string };
+  occurredAt: string;
+}
+
+/**
+ * The sealed day a write belongs to: the organization's evidence period its chain confirmation
+ * falls in (`Audit → Sealed records`). Periods cover `[periodStart, periodEnd)`, a UTC day unless
+ * the deployment seals shorter ones. `SEALING` while the seal is on its way to Sui, then `SEALED`.
+ */
+export interface TraceSealedIn {
+  periodId: string;
+  periodStart: string;
+  periodEnd: string;
+  status: EvidencePeriodStatus;
+}
+
+/**
+ * Why a write has no sealed day to show:
+ * - `NOT_CONFIRMED`: its chain write is not queued yet, pending or failed. Only confirmed writes
+ *   are sealed.
+ * - `NOT_SEALED_YET`: confirmed, but its day has not been sealed yet. A day is sealed shortly after
+ *   it ends.
+ * - `NOT_IN_LEDGER`: the sealed record does not hold this write, as it never goes to the chain. An
+ *   expiry: the chain's own clock applies it, and the points it takes were sealed when they were
+ *   earned. A 0-point earn moves no points. A reversal of a transaction that never reached the chain.
+ *   A voucher grant or use confirmed on a day sealed before vouchers were (evidence format v1) is
+ *   not in that day's record either.
+ *   The audit row of the call that asked for it, if any, is sealed with its own day.
+ */
+export type TraceSealedAbsent = 'NOT_CONFIRMED' | 'NOT_SEALED_YET' | 'NOT_IN_LEDGER';
+
 export interface TraceWrite {
   step: TraceStep;
   /** Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued). */
@@ -59,6 +123,18 @@ export interface TraceWrite {
   request: TraceRequest | null;
   /** Set exactly when `request` is null. */
   requestAbsent: TraceRequestAbsent | null;
+  /**
+   * Set when `requestAbsent` is `EXPIRED` and the key's record is found (Core never deletes a key,
+   * only revokes it). Null otherwise.
+   */
+  expiredRequest: TraceExpiredRequest | null;
+  /** Set when `requestAbsent` is `CONSOLE`: who did it. Null otherwise. */
+  actor: TraceActor | null;
+  /** Set exactly when `requestAbsent` is `MCP`. */
+  via: TraceVia | null;
+  sealedIn: TraceSealedIn | null;
+  /** Set exactly when `sealedIn` is null. */
+  sealedAbsent: TraceSealedAbsent | null;
 }
 
 export interface TraceTransaction {

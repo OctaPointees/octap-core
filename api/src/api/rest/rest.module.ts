@@ -3,6 +3,7 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 import { LicenseRefusalInterceptor } from './license-refusal.interceptor.js';
 import { McpToolCallInterceptor } from './mcp-tool-call.interceptor.js';
 import { ConsoleMcpToolCallsController } from './console-mcp-tool-calls.controller.js';
+import { ConsoleMcpSettingsController } from './console-mcp-settings.controller.js';
 import { DomainModule } from '#domain/domain.module.js';
 import { AuthModule } from '#infra/auth/auth.module.js';
 import { ObservabilityModule } from '#observability/observability.module.js';
@@ -120,6 +121,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PlatformLedgerController,
     ConsoleAuditLogController,
     ConsoleMcpToolCallsController,
+    ConsoleMcpSettingsController,
     ConsoleEvidenceController,
     ConsoleRewardsController,
     ConsoleVoucherBatchesController,

@@ -210,6 +210,14 @@ describe('a voucher plan, checked before anything is created (OCT-420)', () => {
     expect(answer.errors).toEqual([{ field: 'discountValue', message: 'Percentage discount cannot exceed 100' }]);
   });
 
+  it('refuses a start in the past, as creating the voucher would', async () => {
+    const answer = (
+      await preview('owner', { ...PLAN, voucher: { ...PLAN.voucher, startsAt: daysAgo(1).toISOString() } }).expect(201)
+    ).body;
+    expect(answer.valid).toBe(false);
+    expect(answer.errors).toContainEqual({ field: 'startsAt', message: 'startsAt cannot be in the past' });
+  });
+
   it('says when nothing caps the cost, and when there is too little history to estimate', async () => {
     await ctx.db.delete(schema.voucherOwnerships);
     const answer = (

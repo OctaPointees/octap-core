@@ -1,0 +1,90 @@
+---
+title: Dùng Assistant trong console
+description: Hỏi về chương trình loyalty ngay trong console, và xác nhận thay đổi Assistant soạn trên một thẻ.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+:::note[Cần có]
+Gói có Assistant (Trial, Growth hoặc Enterprise, không phải Starter) và vai trò Owner hoặc Business Developer. Không cần cài gì.
+:::
+
+## Mở Assistant
+
+| Bạn đang ở             | Cách mở                                                                 |
+| ---------------------- | ----------------------------------------------------------------------- |
+| Bất kỳ đâu trong console | Nhấn **Ctrl+I** (Windows) hoặc **Cmd+I** (Mac)                         |
+| Menu bên trái          | Bấm **Assistant** để mở trang chat đầy đủ                               |
+| Bất kỳ trang nào       | Bấm **nút OctaP** tròn ở góc dưới bên phải để mở khung chat nhỏ         |
+| **Campaigns**          | Bấm **Suggest with Assistant** để nhận gợi ý campaign dạng nháp         |
+
+Mỗi chat bắt đầu với vài câu hỏi gợi ý hợp với trang bạn đang mở. Bấm một câu, hoặc tự gõ.
+
+## Có thể hỏi gì
+
+| Mục đích              | Ví dụ                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------- |
+| Xem điều gì thay đổi  | “Tuần này có gì thay đổi?”                                                                |
+| Xem mức độ sử dụng    | “Khách có dùng điểm không?”                                                               |
+| Hiểu khách hàng       | “Ai là khách hàng tốt nhất?”                                                              |
+| Tìm khách không quay lại | “Ai không còn quay lại?”                                                               |
+| Xem voucher           | “Voucher nào sắp hết hạn nhận?”                                                           |
+| Tạo một voucher       | “Tạo voucher miễn phí giao hàng tối đa 20.000đ cho đơn từ 100.000đ, 500 điểm, mã SHIP20”  |
+| Tạo nhiều voucher     | “Tạo 30 voucher giảm 20.000đ, 500 điểm mỗi cái, mã G20K”                                  |
+| Kích hoạt             | “Kích hoạt voucher SHIP20”                                                                |
+| Kiểm tra tích hợp     | “Webhook có gửi được không?”                                                              |
+
+Assistant tạo được mọi loại voucher trong form voucher của console. "30 voucher, mã G20K" sẽ tạo một lô, G20K-001 đến G20K-030.
+
+## Xác nhận thay đổi
+
+<Steps>
+
+1. **Yêu cầu thay đổi.** Assistant chưa thực hiện ngay.
+
+2. **Xem thẻ.** Thẻ ghi mã, tên, ưu đãi (ví dụ "Free delivery, up to 20.000 ₫, orders from 100.000 ₫"), số điểm và số lượng.
+
+3. **Bấm Confirm hoặc Cancel.** Thẻ chờ 5 phút rồi hết hạn.
+
+</Steps>
+
+:::danger[Kích hoạt là không hoàn tác được]
+Kích hoạt voucher sẽ ghi điều khoản lên blockchain. Sau đó không sửa được nữa.
+:::
+
+### Nhãn trên thẻ
+
+| Nhãn                | Ý nghĩa                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| **Waiting for you** | Đang chờ bạn xác nhận hoặc hủy                                                           |
+| **Done**            | Đã thực hiện. Voucher mới ở dạng nháp                                                    |
+| **Cancelled**       | Không có gì được tạo                                                                     |
+| **Expired**         | Đã quá 5 phút. Hãy hỏi lại                                                               |
+| **Not made**        | OctaP từ chối. Thẻ ghi lý do                                                             |
+| **Check first**     | Mất phản hồi, thay đổi có thể đã được thực hiện. Mở dữ liệu kiểm tra trước khi thử lại   |
+
+Nếu tổ chức bật duyệt, voucher của Business Developer chờ Owner duyệt rồi mới kích hoạt.
+
+## Chat và giới hạn
+
+| Mục                   | Chi tiết                                                                 |
+| --------------------- | ------------------------------------------------------------------------ |
+| **Nơi lưu chat**      | Trong trình duyệt này, theo từng tổ chức. Máy khác không thấy            |
+| **Chat mới**          | Dùng menu chat ở trên cùng. Menu này cũng để chuyển giữa các chat        |
+| **Tốc độ**            | Vài câu hỏi mỗi phút. Hỏi nhanh hơn thì chờ một chút                     |
+| **Câu hỏi lớn**       | Mỗi câu trả lời đọc tối đa 12 nguồn dữ liệu. Câu hỏi lớn hãy chia nhỏ    |
+
+## Quyền riêng tư
+
+- Câu trả lời do OpenAI tạo. Những gì Assistant đọc, kể cả thông tin thành viên, được gửi tới OpenAI.
+- Assistant không bao giờ thấy email hay số điện thoại, nhưng vẫn tìm được khách theo chúng.
+
+## Assistant hay Claude
+
+Cả hai đọc cùng dữ liệu theo quyền của bạn, và không thay đổi gì khi bạn chưa xác nhận.
+
+|                  | Assistant trong console | Claude                                                                              |
+| ---------------- | ----------------------- | ----------------------------------------------------------------------------------- |
+| **Ở đâu**        | Trong console           | Claude app hoặc Claude Code                                                         |
+| **Cài đặt**      | Không cần               | Connector hoặc plugin. Xem [Dùng OctaP với Claude](/vi/business/use-octap-with-claude/) |
+| **Nhà cung cấp AI** | OpenAI               | Anthropic                                                                           |

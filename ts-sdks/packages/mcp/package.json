@@ -1,6 +1,6 @@
 {
   "name": "@octap/mcp",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Model Context Protocol server for Octap loyalty points, transactions and vouchers: reads, and user-confirmed changes when the user allows them.",
   "license": "MIT",
   "repository": {
