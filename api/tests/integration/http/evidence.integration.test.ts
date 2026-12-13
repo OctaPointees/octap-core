@@ -164,6 +164,9 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
           voucherCount: 0,
           status: 'SEALED',
           archiveStatus: 'DISABLED',
+          driveSavedAt: null,
+          checkResult: null,
+          checkedAt: null,
         },
       ],
     });
