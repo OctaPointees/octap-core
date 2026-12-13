@@ -3,7 +3,6 @@ import { evidenceDriveKey } from '#infra/db/evidence-drive.cipher.js';
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER = 'application/vnd.google-apps.folder';
@@ -17,6 +16,8 @@ export class DriveAccessRevokedError extends Error {}
 
 /** A file or folder OctaP made is gone or in the trash. */
 export class DriveFileMissingError extends Error {}
+/** The Owner's Drive has no space left. Saving resumes on its own once space is freed. */
+export class DriveFullError extends Error {}
 
 export interface DriveGrant {
   refreshToken: string;
@@ -87,15 +88,6 @@ export class GoogleDriveClient {
     const body = await this.token({ grant_type: 'refresh_token', refresh_token: refreshToken });
     if (typeof body.access_token !== 'string') throw new Error('Google returned no access token');
     return body.access_token;
-  }
-
-  /** Best effort: the grant is dropped on OctaP's side whatever Google answers. */
-  async revoke(refreshToken: string): Promise<void> {
-    await fetch(REVOKE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ token: refreshToken }),
-    }).catch(() => undefined);
   }
 
   async createFolder(accessToken: string, name: string, parentId?: string): Promise<string> {
@@ -181,7 +173,9 @@ export class GoogleDriveClient {
     const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     if (response.status === 401) throw new DriveAccessRevokedError(`Google refused to ${what}`);
     if (!response.ok) {
-      const error = body.error as { message?: string } | undefined;
+      const error = body.error as { message?: string; errors?: Array<{ reason?: string }> } | undefined;
+      if (response.status === 403 && error?.errors?.some((item) => item.reason === 'storageQuotaExceeded'))
+        throw new DriveFullError(`Google Drive is full: could not ${what}`);
       throw new Error(`Could not ${what} in Google Drive (${response.status}): ${error?.message ?? ''}`.trim());
     }
     return body;

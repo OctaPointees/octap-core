@@ -12,12 +12,7 @@ import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
 import { EvidenceDriveRepository } from '#infra/db/repositories/evidence-drive.repository.js';
-import {
-  decryptDriveToken,
-  encryptDriveToken,
-  readDriveState,
-  signDriveState,
-} from '#infra/db/evidence-drive.cipher.js';
+import { encryptDriveToken, readDriveState, signDriveState } from '#infra/db/evidence-drive.cipher.js';
 import {
   DRIVE_FILE_SCOPE,
   GoogleDriveClient,
@@ -121,19 +116,17 @@ export class EvidenceDriveService {
       this.logger.error(`Drive connection failed: ${error instanceof Error ? error.message : String(error)}`);
       return back('failed');
     }
+    // OctaP never revokes a grant at Google: Google's revoke removes every scope the account gave
+    // OctaP's project, for every client, so it would also end the same account's console sign-in
+    // and its copy for another organization. A grant OctaP doesn't keep is simply not stored; the
+    // account removes OctaP at myaccount.google.com/permissions if it wants to.
     // Google lets the Owner untick the Drive box on its consent page.
-    if (!grant.scopes.includes(DRIVE_FILE_SCOPE)) {
-      await this.drive.revoke(grant.refreshToken);
-      return back('no-permission');
-    }
-    if (!(await this.connections.isOwner(state.organizationId, state.userId))) {
-      await this.drive.revoke(grant.refreshToken);
-      return back('not-owner');
-    }
+    if (!grant.scopes.includes(DRIVE_FILE_SCOPE)) return back('no-permission');
+    if (!(await this.connections.isOwner(state.organizationId, state.userId))) return back('not-owner');
     try {
       const name = await this.connections.organizationName(state.organizationId);
       const rootFolderId = await this.drive.createFolder(grant.accessToken, `OctaP records – ${name}`);
-      const previous = await this.connections.connect(
+      await this.connections.connect(
         {
           organizationId: state.organizationId,
           accountEmail: grant.accountEmail,
@@ -143,30 +136,22 @@ export class EvidenceDriveService {
         },
         { type: 'USER', id: state.userId },
       );
-      if (previous) await this.revokeStored(previous.refreshTokenCiphertext, state.organizationId);
       return back('connected');
     } catch (error: unknown) {
       this.logger.error(`Drive connection failed: ${error instanceof Error ? error.message : String(error)}`);
-      await this.drive.revoke(grant.refreshToken);
       return back('failed');
     }
   }
 
-  /** Stops saving. What is already in the Drive stays there: it is the Owner's. */
+  /**
+   * Stops saving and forgets the stored grant. What is already in the Drive stays there: it is the
+   * Owner's. Not revoked at Google, for the reason in `callback`.
+   */
   async disconnect(userId: string, organizationId: string): Promise<EvidenceDriveStatus> {
     await this.asOwner(userId, organizationId, async () => undefined);
     const removed = await this.connections.disconnect(organizationId, { type: 'USER', id: userId });
     if (!removed) throw new NotFoundException('No Google Drive is connected');
-    await this.revokeStored(removed.refreshTokenCiphertext, organizationId);
     return this.status(userId, organizationId);
-  }
-
-  private async revokeStored(ciphertext: string, organizationId: string): Promise<void> {
-    try {
-      await this.drive.revoke(decryptDriveToken(ciphertext, organizationId));
-    } catch {
-      // The grant is gone from OctaP either way; Google drops an unused one in time.
-    }
   }
 
   /** The URL if it is on one of the console's own origins, null otherwise. */

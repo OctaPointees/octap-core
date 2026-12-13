@@ -415,14 +415,23 @@ export class EvidenceRepository {
       .where(eq(evidencePeriods.id, id));
   }
 
-  /** For the Drive status: how many sealed periods are not saved yet, and the latest one saved. */
+  /**
+   * For the Drive status: how many sealed periods are still to be saved, and the latest one saved.
+   * A period the daily check found changed is never saved, so it is not waiting either.
+   */
   async driveProgress(tx: DrizzleDb, organizationId: string) {
     return withTenant(tx, organizationId, async (t) => {
       const sealed = and(eq(evidencePeriods.organizationId, organizationId), eq(evidencePeriods.status, 'SEALED'));
       const [pending] = await t
         .select({ total: count() })
         .from(evidencePeriods)
-        .where(and(sealed, isNull(evidencePeriods.driveSavedAt)));
+        .where(
+          and(
+            sealed,
+            isNull(evidencePeriods.driveSavedAt),
+            sql`${evidencePeriods.checkMatches} is distinct from false`,
+          ),
+        );
       const [last] = await t
         .select({ periodStart: evidencePeriods.periodStart, savedAt: evidencePeriods.driveSavedAt })
         .from(evidencePeriods)

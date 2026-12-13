@@ -9,6 +9,7 @@ import {
 import {
   DriveAccessRevokedError,
   DriveFileMissingError,
+  DriveFullError,
   GoogleDriveClient,
 } from '#infra/clients/google/google-drive.client.js';
 import { EvidenceBuilder } from './evidence-builder.service.js';
@@ -28,6 +29,7 @@ export const DRIVE_PROBLEMS = {
   accessRemoved: 'Google access was removed. Connect Google Drive again to keep saving your records.',
   folderMissing:
     'The OctaP records folder was deleted or moved to the trash. Connect Google Drive again to start a new folder.',
+  driveFull: 'Your Google Drive is full. Saving resumes on its own once there is space.',
 } as const;
 
 /**
@@ -156,6 +158,8 @@ export class EvidenceDriveDelivery {
       await this.connections.markBroken(connection.organizationId, DRIVE_PROBLEMS.accessRemoved);
     } else if (error instanceof DriveFileMissingError && error.message === connection.rootFolderId) {
       await this.connections.markBroken(connection.organizationId, DRIVE_PROBLEMS.folderMissing);
+    } else if (error instanceof DriveFullError) {
+      await this.connections.setProblem(connection.organizationId, DRIVE_PROBLEMS.driveFull);
     } else {
       await this.connections.setProblem(
         connection.organizationId,

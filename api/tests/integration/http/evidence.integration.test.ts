@@ -660,6 +660,8 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     await repo.recordCheck(periodId, false, at);
     expect(await repo.dueForCheck(new Date(at.getTime() - 1), 10)).toEqual([]);
     expect(await repo.unsavedToDrive(orgId, 10)).toEqual([]);
+    // Never saved, so not waiting either.
+    expect((await repo.driveProgress(ctx.db, orgId)).pendingCount).toBe(0);
     const { body } = await ctx.http().get(path('')).set(as('owner')).expect(200);
     expect(body).toMatchObject({
       changedPeriodCount: 1,

@@ -66,14 +66,21 @@ function setup(
     scopes: ['openid', 'email', DRIVE_FILE_SCOPE],
   });
   vi.spyOn(drive, 'createFolder').mockResolvedValue('new-root');
-  vi.spyOn(drive, 'revoke').mockResolvedValue(undefined);
+  // Exchanging the code and making the folder are the only calls to Google; anything else, such as
+  // a revoke, would reach fetch.
+  const google = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected call to Google'));
   const service = new EvidenceDriveService(
     organizations as unknown as ConsoleOrganizationsRepository,
     evidence as unknown as EvidenceRepository,
     connections as unknown as EvidenceDriveRepository,
     drive,
   );
-  return { service, connections, drive };
+  return {
+    google,
+    service,
+    connections,
+    drive,
+  };
 }
 
 const state = (overrides: Record<string, unknown> = {}) =>
@@ -92,7 +99,10 @@ beforeEach(() => {
   vi.stubEnv('PUBLIC_API_URL', 'https://api.octap.example');
   vi.stubEnv('CONSOLE_ORIGINS', 'https://dash.octap.example,https://admin.octap.example');
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe('EvidenceDriveService.connect', () => {
   it("sends the Owner to Google's consent page, asking only for files OctaP makes, offline", async () => {
@@ -125,8 +135,8 @@ describe('EvidenceDriveService.connect', () => {
 });
 
 describe('EvidenceDriveService.callback', () => {
-  it('connects the Drive in a new OctaP folder, revokes the replaced grant, and goes back connected', async () => {
-    const { service, connections, drive } = setup();
+  it('connects the Drive in a new OctaP folder and goes back connected, revoking nothing at Google', async () => {
+    const { service, connections, drive, google } = setup();
     const to = await service.callback({ code: 'code', state: state() });
     expect(to).toBe(`${AUDIT_PAGE}?drive=connected`);
     expect(drive.createFolder).toHaveBeenCalledWith('access', 'OctaP records – Sáng Coffee');
@@ -136,7 +146,9 @@ describe('EvidenceDriveService.callback', () => {
     );
     const stored = (connections.connect.mock.calls[0] as unknown as [{ refreshTokenCiphertext: string }])[0];
     expect(stored.refreshTokenCiphertext).not.toContain('new-refresh');
-    expect(drive.revoke).toHaveBeenCalledWith('old-refresh');
+    // Google's revoke would drop every scope the account gave OctaP: on a reconnect with the same
+    // account, the grant just stored; the console sign-in too.
+    expect(google).not.toHaveBeenCalled();
   });
 
   it('returns null, so there is nowhere to redirect, for a state OctaP did not sign or that expired', async () => {
@@ -156,7 +168,7 @@ describe('EvidenceDriveService.callback', () => {
     expect(connections.connect).not.toHaveBeenCalled();
   });
 
-  it('drops the grant when the Owner unticked Drive, or is no longer the Owner', async () => {
+  it('keeps no grant, and revokes nothing, when the Owner unticked Drive or is no longer the Owner', async () => {
     const unticked = setup();
     vi.mocked(unticked.drive.exchangeCode).mockResolvedValueOnce({
       refreshToken: 'r',
@@ -167,18 +179,21 @@ describe('EvidenceDriveService.callback', () => {
     await expect(unticked.service.callback({ code: 'c', state: state() })).resolves.toBe(
       `${AUDIT_PAGE}?drive=no-permission`,
     );
-    expect(unticked.drive.revoke).toHaveBeenCalledWith('r');
+    expect(unticked.connections.connect).not.toHaveBeenCalled();
+    expect(unticked.google).not.toHaveBeenCalled();
 
     const former = setup({ owner: false });
     await expect(former.service.callback({ code: 'c', state: state() })).resolves.toBe(`${AUDIT_PAGE}?drive=not-owner`);
     expect(former.connections.connect).not.toHaveBeenCalled();
+    expect(former.google).not.toHaveBeenCalled();
   });
 
   it('goes back failed, and keeps no grant, when Google or the folder fails', async () => {
-    const { service, drive } = setup();
+    const { service, drive, connections, google } = setup();
     vi.mocked(drive.createFolder).mockRejectedValueOnce(new Error('quota'));
     await expect(service.callback({ code: 'c', state: state() })).resolves.toBe(`${AUDIT_PAGE}?drive=failed`);
-    expect(drive.revoke).toHaveBeenCalledWith('new-refresh');
+    expect(connections.connect).not.toHaveBeenCalled();
+    expect(google).not.toHaveBeenCalled();
   });
 });
 
@@ -201,11 +216,11 @@ describe('EvidenceDriveService.status and disconnect', () => {
     });
   });
 
-  it('disconnects, revoking the grant; a Drive that was never connected is a 404', async () => {
-    const { service, connections, drive } = setup();
+  it('disconnects by forgetting the grant, without revoking it at Google; a Drive never connected is a 404', async () => {
+    const { service, connections, google } = setup();
     await service.disconnect('user-1', ORG);
     expect(connections.disconnect).toHaveBeenCalledWith(ORG, { type: 'USER', id: 'user-1' });
-    expect(drive.revoke).toHaveBeenCalledWith('old-refresh');
+    expect(google).not.toHaveBeenCalled();
     await expect(setup({ connection: null }).service.disconnect('user-1', ORG)).rejects.toBeInstanceOf(
       NotFoundException,
     );

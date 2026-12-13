@@ -45,16 +45,10 @@ export class EvidenceDriveRepository {
 
   /**
    * Connects a Drive, replacing any earlier one, and clears every period's saved state so all of
-   * them are saved into the new folder. Returns the replaced connection, whose grant the caller
-   * revokes.
+   * them are saved into the new folder.
    */
-  async connect(connection: NewEvidenceDriveConnection, actor: AuditActor): Promise<EvidenceDriveConnectionRow | null> {
-    return this.db.transaction(async (tx) => {
-      const [previous] = await tx
-        .select()
-        .from(evidenceDriveConnections)
-        .where(eq(evidenceDriveConnections.organizationId, connection.organizationId))
-        .for('update');
+  async connect(connection: NewEvidenceDriveConnection, actor: AuditActor): Promise<void> {
+    await this.db.transaction(async (tx) => {
       const now = new Date();
       const values = { ...connection, state: 'CONNECTED' as const, historyFileId: null, problem: null };
       await tx
@@ -73,7 +67,6 @@ export class EvidenceDriveRepository {
         changes: { accountEmail: connection.accountEmail },
         actor,
       });
-      return previous ?? null;
     });
   }
 

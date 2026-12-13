@@ -4,6 +4,7 @@ import { encryptDriveToken } from '#infra/db/evidence-drive.cipher.js';
 import {
   DriveAccessRevokedError,
   DriveFileMissingError,
+  DriveFullError,
   type GoogleDriveClient,
 } from '#infra/clients/google/google-drive.client.js';
 import type {
@@ -141,6 +142,14 @@ describe('EvidenceDriveDelivery.saveAll', () => {
     await expect(delivery.saveAll()).resolves.toBe(0);
     expect(connections.markBroken).not.toHaveBeenCalled();
     expect(connections.setProblem).toHaveBeenCalledWith(ORG, expect.stringMatching(/try again shortly/));
+  });
+
+  it('says the Drive is full, and keeps the connection so saving resumes once there is space', async () => {
+    const { delivery, connections, drive } = await setup();
+    drive.upload.mockRejectedValueOnce(new DriveFullError('Google Drive is full'));
+    await expect(delivery.saveAll()).resolves.toBe(0);
+    expect(connections.markBroken).not.toHaveBeenCalled();
+    expect(connections.setProblem).toHaveBeenCalledWith(ORG, DRIVE_PROBLEMS.driveFull);
   });
 
   it('does nothing when this deployment cannot save to Google Drive', async () => {
