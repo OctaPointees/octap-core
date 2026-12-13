@@ -66,6 +66,10 @@ function fakeRepository(activity: Date[], grants: Date[] = []) {
     insert: vi.fn(async (row: Partial<EvidencePeriodRow>, anchoredPeriodIds: readonly string[] = []) => {
       const full = {
         anchoredInPeriodId: null,
+        driveFolderId: null,
+        driveSavedAt: null,
+        checkMatches: null,
+        checkedAt: null,
         ...row,
         id: crypto.randomUUID(),
         status: 'SEALING',

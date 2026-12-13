@@ -45,6 +45,7 @@ describe('ConsoleOrganizationsService', () => {
     const repository = { applications: vi.fn().mockRejectedValue(failure) };
     const service = new ConsoleOrganizationsService(
       repository as unknown as ConsoleOrganizationsRepository,
+      {} as never,
       registry(),
       probe(),
     );
@@ -52,7 +53,7 @@ describe('ConsoleOrganizationsService', () => {
   });
   it('rejects missing/oversized profile fields and invalid invitation inputs before persistence', async () => {
     const repository = {} as ConsoleOrganizationsRepository;
-    const service = new ConsoleOrganizationsService(repository, registry(), probe());
+    const service = new ConsoleOrganizationsService(repository, {} as never, registry(), probe());
     for (const input of [{ name: ' ' }, { name: 'x'.repeat(161) }, { name: 'Business', taxId: false }]) {
       expect(() => service.profile('user', 'org', input)).toThrow('Invalid');
     }
@@ -71,6 +72,7 @@ describe('ConsoleOrganizationsService', () => {
       .mockResolvedValue({ id: 'request', organizationId: 'org', verificationStatus: 'NOT_VERIFIED' });
     const service = new ConsoleOrganizationsService(
       { apply } as unknown as ConsoleOrganizationsRepository,
+      {} as never,
       registry(),
       probe(),
     );
@@ -90,22 +92,22 @@ describe('ConsoleOrganizationsService', () => {
     const requireIdentifiersFree = vi.fn().mockResolvedValue(undefined);
     const repository = { apply, requireIdentifiersFree } as unknown as ConsoleOrganizationsRepository;
     const problem = vi.fn().mockResolvedValue(null);
-    await new ConsoleOrganizationsService(repository, registry(), probe(problem)).apply('user', company);
+    await new ConsoleOrganizationsService(repository, {} as never, registry(), probe(problem)).apply('user', company);
     expect(problem.mock.calls).toEqual([
       ['https://example.vn/', 'The website'],
       ['https://example.vn/terms', 'The terms of use page'],
     ]);
     await expect(
-      new ConsoleOrganizationsService(repository, registry(), probe()).apply('user', {
+      new ConsoleOrganizationsService(repository, {} as never, registry(), probe()).apply('user', {
         ...company,
         termsUrl: 'https://other.vn/terms',
       }),
     ).rejects.toThrow('same domain');
     const empty = probe(vi.fn().mockImplementation(async (_url: string, label: string) => `${label} has no content`));
     await expect(
-      new ConsoleOrganizationsService(repository, registry(), empty).apply('user', household),
+      new ConsoleOrganizationsService(repository, {} as never, registry(), empty).apply('user', household),
     ).rejects.toThrow('The website has no content');
-    const service = new ConsoleOrganizationsService(repository, registry(), probe());
+    const service = new ConsoleOrganizationsService(repository, {} as never, registry(), probe());
     await expect(
       service.applicationCheck('user', {
         termsUrl: 'https://shop.example.vn/terms',
@@ -141,7 +143,7 @@ describe('ConsoleOrganizationsService', () => {
       business: { taxId: '0100109106', name: 'REGISTERED NAME', address: 'Hà Nội', status: null },
     });
     await expect(
-      new ConsoleOrganizationsService(repository, registry(found), probe()).apply('user', company),
+      new ConsoleOrganizationsService(repository, {} as never, registry(found), probe()).apply('user', company),
     ).resolves.toEqual({
       id: 'request',
       organizationId: 'org',
@@ -154,12 +156,12 @@ describe('ConsoleOrganizationsService', () => {
     });
 
     const missing = registry(vi.fn().mockResolvedValue({ found: false }));
-    await expect(new ConsoleOrganizationsService(repository, missing, probe()).apply('user', company)).rejects.toThrow(
-      'not in the national business register',
-    );
+    await expect(
+      new ConsoleOrganizationsService(repository, {} as never, missing, probe()).apply('user', company),
+    ).rejects.toThrow('not in the national business register');
     // The register unreachable: the application goes in with no name or address (none typed is
     // kept), for a System Admin to fill in from the register before approving it.
-    await new ConsoleOrganizationsService(repository, unreachable(), probe()).apply('user', {
+    await new ConsoleOrganizationsService(repository, {} as never, unreachable(), probe()).apply('user', {
       ...company,
       legalName: 'TYPED NAME',
       address: 'Typed Street',
@@ -171,7 +173,7 @@ describe('ConsoleOrganizationsService', () => {
     });
     const calls = apply.mock.calls.length;
     // A company sends only its tax ID: no name typed is needed.
-    await new ConsoleOrganizationsService(repository, registry(), probe()).apply('user', {
+    await new ConsoleOrganizationsService(repository, {} as never, registry(), probe()).apply('user', {
       ...company,
       legalName: undefined,
     });
@@ -181,7 +183,7 @@ describe('ConsoleOrganizationsService', () => {
   it('never keeps a typed address: the register’s, or none', async () => {
     const apply = vi.fn().mockResolvedValue({ id: 'request', organizationId: 'org' });
     const repository = { apply } as unknown as ConsoleOrganizationsRepository;
-    await new ConsoleOrganizationsService(repository, registry(), probe()).apply('user', {
+    await new ConsoleOrganizationsService(repository, {} as never, registry(), probe()).apply('user', {
       ...company,
       address: '1 Lê Lợi',
     });
@@ -190,7 +192,7 @@ describe('ConsoleOrganizationsService', () => {
       found: true,
       business: { taxId: '0100109106', name: 'REGISTERED NAME', address: null, status: null },
     });
-    await new ConsoleOrganizationsService(repository, registry(noAddress), probe()).apply('user', {
+    await new ConsoleOrganizationsService(repository, {} as never, registry(noAddress), probe()).apply('user', {
       ...company,
       address: '1 Lê Lợi',
     });
@@ -201,6 +203,7 @@ describe('ConsoleOrganizationsService', () => {
     const organization = vi.fn().mockResolvedValue({ website: null, termsUrl: 'https://example.vn/terms' });
     const service = new ConsoleOrganizationsService(
       { profile, organization } as unknown as ConsoleOrganizationsRepository,
+      {} as never,
       registry(),
       probe(),
     );
@@ -238,7 +241,7 @@ describe('ConsoleOrganizationsService', () => {
       'NNT tạm nghỉ kinh doanh có thời hạn',
       'NNT không hoạt động tại địa chỉ đã đăng ký',
     ]) {
-      const service = new ConsoleOrganizationsService(repository, registry(entry(closed)), probe());
+      const service = new ConsoleOrganizationsService(repository, {} as never, registry(entry(closed)), probe());
       await expect(service.apply('user', company)).rejects.toThrow(`“${closed}”: only an operating company`);
       await expect(service.applicationCheck('user', { ...links, taxId: '0100109106' })).rejects.toThrow(
         'only an operating company',
@@ -246,12 +249,13 @@ describe('ConsoleOrganizationsService', () => {
     }
     expect(apply).not.toHaveBeenCalled();
     for (const open of ['NNT đang hoạt động (đã được cấp GCN ĐKT)', null]) {
-      const service = new ConsoleOrganizationsService(repository, registry(entry(open)), probe());
+      const service = new ConsoleOrganizationsService(repository, {} as never, registry(entry(open)), probe());
       await service.apply('user', company);
       await expect(service.applicationCheck('user', { ...links, taxId: '0100109106' })).resolves.toEqual({ ok: true });
     }
     const unknown = new ConsoleOrganizationsService(
       repository,
+      {} as never,
       registry(vi.fn().mockResolvedValue({ found: false })),
       probe(),
     );
@@ -260,7 +264,7 @@ describe('ConsoleOrganizationsService', () => {
     );
     // The register out of reach stops no one: a System Admin fills the company in later.
     await expect(
-      new ConsoleOrganizationsService(repository, unreachable(), probe()).applicationCheck('user', {
+      new ConsoleOrganizationsService(repository, {} as never, unreachable(), probe()).applicationCheck('user', {
         ...links,
         taxId: '0100109106',
       }),
@@ -282,7 +286,7 @@ describe('ConsoleOrganizationsService', () => {
       .mockResolvedValueOnce({ found: true, business })
       .mockResolvedValueOnce({ found: false })
       .mockResolvedValueOnce(null);
-    const service = new ConsoleOrganizationsService(repository, registry(lookup), probe());
+    const service = new ConsoleOrganizationsService(repository, {} as never, registry(lookup), probe());
     await expect(service.registeredBusiness('0100109106')).resolves.toBe(business);
     await expect(service.registeredBusiness('0100109106')).rejects.toThrow('not in the national business register');
     await expect(service.registeredBusiness('0100109106')).rejects.toThrow('could not be reached');
@@ -294,12 +298,13 @@ describe('ConsoleOrganizationsService', () => {
     const fillFromRegister = vi.fn(async (_admin, _org, _tax, registered) => registered);
     const repository = { registerTarget, fillFromRegister } as unknown as ConsoleOrganizationsRepository;
     await expect(
-      new ConsoleOrganizationsService(repository, unreachable(), probe()).fillFromRegister('admin', 'org'),
+      new ConsoleOrganizationsService(repository, {} as never, unreachable(), probe()).fillFromRegister('admin', 'org'),
     ).rejects.toThrow('still can’t be reached');
     expect(fillFromRegister).not.toHaveBeenCalled();
     await expect(
       new ConsoleOrganizationsService(
         repository,
+        {} as never,
         registry(
           vi.fn().mockResolvedValue({
             found: true,
@@ -315,7 +320,7 @@ describe('ConsoleOrganizationsService', () => {
       ).fillFromRegister('admin', 'org'),
     ).rejects.toThrow('only an operating company');
     await expect(
-      new ConsoleOrganizationsService(repository, registry(), probe()).fillFromRegister('admin', 'org'),
+      new ConsoleOrganizationsService(repository, {} as never, registry(), probe()).fillFromRegister('admin', 'org'),
     ).resolves.toMatchObject({ legalName: expect.any(String) });
     expect(fillFromRegister).toHaveBeenCalledWith(
       'admin',
@@ -323,5 +328,24 @@ describe('ConsoleOrganizationsService', () => {
       '0100109106',
       expect.objectContaining({ legalName: expect.any(String) }),
     );
+  });
+
+  it('writes the invitation email with the link to the business console and when it stops working', async () => {
+    vi.stubEnv('BUSINESS_CONSOLE_URL', 'https://dash.octap.example/');
+    const { invitationEmailText } = await import('#domain/identity/console-organizations.service.js');
+    const email = invitationEmailText(
+      {
+        invitationId: 'i',
+        organizationId: 'o',
+        organizationName: 'Thread & Co',
+        inviterName: 'Lan',
+        expiresAt: new Date('2026-12-19T10:00:00Z'),
+      },
+      'a'.repeat(64),
+    );
+    expect(email.subject).toBe('Lan invited you to Thread & Co on OctaP');
+    expect(email.text).toContain(`Accept the invitation: https://dash.octap.example/?invitation=${'a'.repeat(64)}`);
+    expect(email.text).toContain('until 2026-12-19');
+    vi.unstubAllEnvs();
   });
 });

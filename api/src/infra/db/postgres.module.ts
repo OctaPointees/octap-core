@@ -42,6 +42,7 @@ import { AnnouncementsRepository } from './repositories/announcements.repository
 import { LicenseOrdersRepository } from './repositories/license-orders.repository.js';
 import { PaymentTransfersRepository } from './repositories/payment-transfers.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
+import { EvidenceDriveRepository } from './repositories/evidence-drive.repository.js';
 import { LedgerRecordsRepository } from './repositories/ledger-records.repository.js';
 import { VoucherCopiesRepository } from './repositories/voucher-copies.repository.js';
 import { TraceRepository } from './repositories/trace.repository.js';
@@ -50,6 +51,7 @@ import { ExportsRepository } from './repositories/exports.repository.js';
 import { ExportJobsRepository } from './repositories/export-jobs.repository.js';
 import { MemberInsightsRepository } from './repositories/member-insights.repository.js';
 import { OneTimeCodesRepository } from './repositories/one-time-codes.repository.js';
+import { OutboundEmailsRepository } from './repositories/outbound-emails.repository.js';
 import { PublicReceiptsRepository } from './repositories/public-receipts.repository.js';
 import { MemberPortalRepository } from './repositories/member-portal.repository.js';
 const repositories = [
@@ -91,9 +93,11 @@ const repositories = [
   AssistantUsageRepository,
   AssistantChatsRepository,
   OneTimeCodesRepository,
+  OutboundEmailsRepository,
   PublicReceiptsRepository,
   MemberPortalRepository,
   EvidenceRepository,
+  EvidenceDriveRepository,
   LedgerRecordsRepository,
   VoucherCopiesRepository,
   ProgramAnalyticsRepository,

@@ -17,6 +17,7 @@ import {
   organizations,
 } from '../schema/organizations.schema.js';
 import { ConsoleConflictError, ConsoleNotFoundError, requireSystemAdmin } from './console-access.js';
+import { queueEmail, type NewOutboundEmail } from './outbound-emails.repository.js';
 
 type Tx = DrizzleDb;
 const DAY_MS = 86_400_000;
@@ -274,6 +275,49 @@ export class IdentityAlertsRepository {
       resolvedByEmail: resolverEmail,
       resolution: alert.resolution,
     }));
+  }
+
+  /** Alerts not emailed yet, oldest first, with who raised them and the organization's name. */
+  async unemailed(limit = 50) {
+    return this.db
+      .select({
+        id: identityDataAlerts.id,
+        kind: identityDataAlerts.kind,
+        detail: identityDataAlerts.detail,
+        createdAt: identityDataAlerts.createdAt,
+        actorEmail: actor.email,
+        organizationName: organizations.name,
+      })
+      .from(identityDataAlerts)
+      .leftJoin(actor, eq(actor.id, identityDataAlerts.actorId))
+      .leftJoin(organizations, eq(organizations.id, identityDataAlerts.organizationId))
+      .where(isNull(identityDataAlerts.emailedAt))
+      .orderBy(identityDataAlerts.createdAt)
+      .limit(limit);
+  }
+
+  /**
+   * Queues `emails` and marks the alerts emailed, in one transaction: an alert is emailed once, or
+   * not at all while queuing fails. Alerts already marked (another worker) are left, with no email.
+   */
+  async queueAlertEmails(alertIds: string[], emails: NewOutboundEmail[], now = new Date()): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      const marked = await tx
+        .update(identityDataAlerts)
+        .set({ emailedAt: now })
+        .where(and(inArray(identityDataAlerts.id, alertIds), isNull(identityDataAlerts.emailedAt)))
+        .returning({ id: identityDataAlerts.id });
+      if (marked.length !== alertIds.length) throw new ConsoleConflictError('Alerts were emailed already');
+      for (const email of emails) await queueEmail(tx, email);
+      return marked.length;
+    });
+  }
+
+  /** Queues emails that mark nothing (the retention reminder). */
+  async queueEmails(emails: NewOutboundEmail[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      for (const email of emails) await queueEmail(tx, email);
+    });
   }
 
   /** A System Admin closes an alert with what they found. */

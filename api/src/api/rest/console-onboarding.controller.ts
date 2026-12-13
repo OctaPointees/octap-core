@@ -247,7 +247,7 @@ export class ConsoleOnboardingController {
    * The photos: both sides of the CCCD and one per action of the challenge. Passing verifies the
    * organization and approves a pending application; an unsure check goes to a System Admin.
    */
-  @Post('organizations/:organizationId/verification')
+  @Post('organizations/:organizationId/verification/attempts')
   @Header('Cache-Control', 'no-store')
   @UseInterceptors(
     FileFieldsInterceptor(

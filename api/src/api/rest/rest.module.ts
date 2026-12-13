@@ -47,6 +47,7 @@ import { ConsoleEventsController } from './console-events.controller.js';
 import { ConsoleApiCredentialsController } from './console-api-credentials.controller.js';
 import { ConsoleSandboxController } from './console-sandbox.controller.js';
 import { ConsoleChangeRequestsController, PlatformChangeRequestsController } from './administration.controller.js';
+import { ConsoleEmailCodeController } from './console-email-code.controller.js';
 import {
   ConsoleOrganizationSlugsController,
   OrganizationResolutionController,
@@ -84,6 +85,7 @@ import {
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
 import { ConsoleExportsController, PublicExportsController } from './console-exports.controller.js';
 import { ConsoleExportJobsController, PublicExportJobsController } from './export-jobs.controller.js';
+import { EvidenceDriveController } from './evidence-drive.controller.js';
 import { SepayWebhookController } from './sepay-webhook.controller.js';
 @Module({
   imports: [DomainModule, AuthModule, ObservabilityModule, PostgresModule],
@@ -120,6 +122,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleIssuanceBudgetController,
     PlatformIssuanceBudgetController,
     ConsoleChangeRequestsController,
+    ConsoleEmailCodeController,
     PlatformChangeRequestsController,
     MembersController,
     MembersApiController,
@@ -154,6 +157,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PublicExportsController,
     ConsoleExportJobsController,
     PublicExportJobsController,
+    EvidenceDriveController,
     CreditsController,
     RewardsController,
     VoucherBatchesController,

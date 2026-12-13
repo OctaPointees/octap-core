@@ -205,7 +205,7 @@ The steps of the check:
 - `POST /v1/console/organizations/:id/verification/challenge`: Core asks the eKYC service for a
   liveness challenge and keeps who it is for in Redis (`ekyc:challenge:<sha256(token)>`) until it
   expires. It works once, for that person and that organization.
-- `POST /v1/console/organizations/:id/verification` (multipart: `token`, `front`, `back`, `frames` in
+- `POST /v1/console/organizations/:id/verification/attempts` (multipart: `token`, `front`, `back`, `frames` in
   the challenge's order, `mirrored`, and `nationalId` for a household with no CCCD on file): Core
   checks access and that the typed CCCD is not another account's, then takes the challenge, and
   sends the photos with what the card must match: the representative's name, and the household's
@@ -264,6 +264,8 @@ Not open to MCP: these are the person's own steps.
   `READ_OUTSIDE_REVIEW` (files of an organization not in review and with no application waiting).
   Both log `[identity-alert]` and show as `identityDataAlert` open items until resolved
   (`POST /v1/platform/identity-alerts/:id/resolve`). Files past their retention by over 2 hours show
-  as one `identityRetentionOverdue` item. `GET /v1/platform/identity-access?days=` lists who looked
+  as one `identityRetentionOverdue` item. `IdentityAlertEmailWorker` (worker) emails each new alert once, and a daily reminder while
+  files are overdue, to `IDENTITY_ALERT_EMAIL` through the outbound email queue (`domain/mail`);
+  without that setting or email delivery, nothing is emailed. `GET /v1/platform/identity-access?days=` lists who looked
   at what.
 

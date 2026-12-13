@@ -1,7 +1,8 @@
 # Notifications domain (OCT-30)
 
 In-app notifications for the business console (Owner, Business Developer) and the platform portal
-(System Admin). There is no email yet: Core has no email-sending infrastructure.
+(System Admin). Notifications are not emailed yet. Core can send email now (`domain/mail`: codes and
+invitations), so a notification email would be one more kind of queued email.
 
 ## Two layers
 

@@ -1,4 +1,5 @@
 import type {
+  EmailCodeCheck,
   VoucherPlanPreviewRequest,
   ChangeOrganizationSlugInput,
   OrganizationSlugCheckQuery,
@@ -48,6 +49,7 @@ import type {
   McpToolCallSummaryQuery,
   McpSettingsInput,
   McpPersonAccessInput,
+  EvidenceDriveConnectRequest,
   EvidencePeriodQuery,
   MemberSegmentQuery,
   ProgramAnalyticsQuery,
@@ -70,6 +72,7 @@ import type {
 export type Wire<T> = { [K in keyof T]: T[K] };
 
 export type ConsoleGoogleLoginBodyDto = Wire<ConsoleGoogleLoginInput>;
+export type EmailCodeCheckBodyDto = Wire<EmailCodeCheck>;
 export type ConsoleVoucherBodyDto = Wire<ConsoleVoucherInput>;
 export type ConsoleVoucherPatchBodyDto = Wire<ConsoleVoucherPatch>;
 export type ReviewDecisionBodyDto = Wire<ReviewDecisionInput>;
@@ -107,6 +110,7 @@ export type McpToolCallSummaryQueryDto = Wire<McpToolCallSummaryQuery>;
 export type McpSettingsBodyDto = Wire<McpSettingsInput>;
 export type McpPersonAccessBodyDto = Wire<McpPersonAccessInput>;
 export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
+export type EvidenceDriveConnectBodyDto = Wire<EvidenceDriveConnectRequest>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
 export type ExportQueryDto = Wire<ExportQuery>;
 export type ExportLinkBodyDto = Wire<ExportLinkInput>;

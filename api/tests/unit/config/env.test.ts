@@ -13,6 +13,8 @@ describe('validateEnv', () => {
       disabledFeatures: [
         'zkLogin and sponsored transactions (ENOKI_API_KEY)',
         'console Google sign-in (CONSOLE_GOOGLE_CLIENT_ID)',
+        'Google Drive copies (CONSOLE_GOOGLE_CLIENT_SECRET)',
+        'Google Drive copies (EVIDENCE_DRIVE_TOKEN_KEY)',
         'customer sign-in (CUSTOMER_GOOGLE_CLIENT_ID)',
         'customer sign-in (CUSTOMER_TOKEN_SIGNING_KEY)',
         'public receipts (RECEIPT_LINK_KEY)',
@@ -36,6 +38,13 @@ describe('validateEnv', () => {
         'identity verification (eKYC) (EKYC_URL)',
         'identity verification (eKYC) (EKYC_SERVICE_KEY)',
         'the email shown for documents when eKYC fails (VERIFICATION_REVIEW_EMAIL)',
+        'email delivery (SMTP_HOST)',
+        'email delivery (SMTP_PORT)',
+        'email delivery (SMTP_USER)',
+        'email delivery (SMTP_PASSWORD)',
+        'email delivery (MAIL_FROM)',
+        'invitation emails (OUTBOUND_EMAIL_KEY)',
+        'invitation emails (BUSINESS_CONSOLE_URL)',
       ],
     });
   });
@@ -120,6 +129,8 @@ describe('validateEnv', () => {
         SUI_NETWORK: 'mainnet',
         ENOKI_API_KEY: 'enoki',
         CONSOLE_GOOGLE_CLIENT_ID: 'google',
+        CONSOLE_GOOGLE_CLIENT_SECRET: 'google-secret',
+        EVIDENCE_DRIVE_TOKEN_KEY: KEY_32,
         CUSTOMER_GOOGLE_CLIENT_ID: 'customer-google',
         CUSTOMER_TOKEN_SIGNING_KEY: KEY_32,
         RECEIPT_LINK_KEY: KEY_32,
@@ -143,8 +154,15 @@ describe('validateEnv', () => {
         EKYC_URL: 'http://ekyc.octap.internal:8080',
         EKYC_SERVICE_KEY: 'ekyc-key',
         VERIFICATION_REVIEW_EMAIL: 'review@octap.example',
+        SMTP_HOST: 'smtp.gmail.com',
+        SMTP_PORT: '587',
+        SMTP_USER: 'octap@example.com',
+        SMTP_PASSWORD: 'app-password',
+        MAIL_FROM: 'OctaP <octap@example.com>',
+        OUTBOUND_EMAIL_KEY: KEY_32,
+        BUSINESS_CONSOLE_URL: 'https://business.octap.example',
       }),
-      // On mainnet there is no delivery for codes yet: mock is refused there.
+      // On mainnet mock delivery is refused, so codes stay off here unless OTP_DELIVERY=smtp.
     ).toEqual({ errors: [], disabledFeatures: ['one-time codes (OTP_DELIVERY)'] });
   });
 
@@ -156,8 +174,24 @@ describe('validateEnv', () => {
       'OTP_DELIVERY=mock is refused on mainnet: codes would be readable on the test-message page',
     ]);
     expect(validateEnv('api', { ...otp, OTP_DELIVERY: 'sms' }).errors).toEqual([
-      'OTP_DELIVERY must be one of mock, got "sms"',
+      'OTP_DELIVERY must be one of mock, smtp, got "sms"',
     ]);
+  });
+
+  it('allows smtp delivery of codes on mainnet only with SMTP set up', () => {
+    const otp = { ...DB, OTP_DELIVERY: 'smtp', OTP_CODE_KEY: KEY_32, SUI_NETWORK: 'mainnet' };
+    expect(validateEnv('api', otp).errors).toEqual([
+      'OTP_DELIVERY=smtp needs SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM',
+    ]);
+    const smtp = {
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_PORT: '587',
+      SMTP_USER: 'octap@example.com',
+      SMTP_PASSWORD: 'app-password',
+      MAIL_FROM: 'OctaP <octap@example.com>',
+    };
+    expect(validateEnv('api', { ...otp, ...smtp }).errors).toEqual([]);
+    expect(validateEnv('api', { ...otp, ...smtp, SMTP_PORT: '70000' }).errors).toHaveLength(1);
   });
 
   it('checks a variable only for the process that reads it', () => {
@@ -239,6 +273,8 @@ describe('assertValidEnv', () => {
 
   it('returns the disabled features when the environment is valid', () => {
     expect(assertValidEnv('api', { ...DB, ENOKI_API_KEY: 'e', CONSOLE_GOOGLE_CLIENT_ID: 'g' })).toEqual([
+      'Google Drive copies (CONSOLE_GOOGLE_CLIENT_SECRET)',
+      'Google Drive copies (EVIDENCE_DRIVE_TOKEN_KEY)',
       'customer sign-in (CUSTOMER_GOOGLE_CLIENT_ID)',
       'customer sign-in (CUSTOMER_TOKEN_SIGNING_KEY)',
       'public receipts (RECEIPT_LINK_KEY)',
@@ -262,6 +298,13 @@ describe('assertValidEnv', () => {
       'identity verification (eKYC) (EKYC_URL)',
       'identity verification (eKYC) (EKYC_SERVICE_KEY)',
       'the email shown for documents when eKYC fails (VERIFICATION_REVIEW_EMAIL)',
+      'email delivery (SMTP_HOST)',
+      'email delivery (SMTP_PORT)',
+      'email delivery (SMTP_USER)',
+      'email delivery (SMTP_PASSWORD)',
+      'email delivery (MAIL_FROM)',
+      'invitation emails (OUTBOUND_EMAIL_KEY)',
+      'invitation emails (BUSINESS_CONSOLE_URL)',
     ]);
   });
 });

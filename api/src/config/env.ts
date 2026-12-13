@@ -70,7 +70,16 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'SUI_PROGRAM_ADMIN_PRIVATE_KEY', kind: text, readBy: WORKER },
   // HTTP-process feature secrets
   { name: 'ENOKI_API_KEY', kind: text, readBy: API, optionalFeature: 'zkLogin and sponsored transactions' },
-  { name: 'CONSOLE_GOOGLE_CLIENT_ID', kind: text, readBy: API, optionalFeature: 'console Google sign-in' },
+  { name: 'CONSOLE_GOOGLE_CLIENT_ID', kind: text, readBy: BOTH, optionalFeature: 'console Google sign-in' },
+  // The Owner's own copy of each sealed period in their Google Drive: the console's Google client
+  // secret (the same Web client), and the key the stored Drive tokens are encrypted with.
+  { name: 'CONSOLE_GOOGLE_CLIENT_SECRET', kind: text, readBy: BOTH, optionalFeature: 'Google Drive copies' },
+  {
+    name: 'EVIDENCE_DRIVE_TOKEN_KEY',
+    kind: { type: 'base64Key32' },
+    readBy: BOTH,
+    optionalFeature: 'Google Drive copies',
+  },
   // Console sessions (OCT-432): the console origins allowed to send the session cookie, and its lifetimes
   { name: 'CONSOLE_ORIGINS', kind: text, readBy: API },
   { name: 'CONSOLE_SESSION_IDLE_MINUTES', kind: positive, readBy: API },
@@ -121,6 +130,8 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     readBy: BOTH,
   },
   { name: 'IDENTITY_READS_ALERT_PER_HOUR', kind: { type: 'int', min: 1, max: 1000 }, readBy: API },
+  // Who gets identity alerts by email (comma-separated), through the outbound email queue.
+  { name: 'IDENTITY_ALERT_EMAIL', kind: text, readBy: WORKER },
   {
     name: 'MCP_OAUTH_ISSUER_URL',
     kind: { type: 'url', protocols: ['https:', 'http:'] },
@@ -161,7 +172,13 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'SEPAY_WEBHOOK_SECRET', kind: text, readBy: API, optionalFeature: 'license payments' },
   // One-time codes (OCT-423): how they are delivered (`mock` keeps them as test messages, refused on
   // mainnet) and the key their hashes are made with
-  { name: 'OTP_DELIVERY', kind: { type: 'enum', values: ['mock'] }, readBy: API, optionalFeature: 'one-time codes' },
+  // `smtp` emails EMAIL codes (SMTP_* below) and still keeps SMS codes as test messages off mainnet.
+  {
+    name: 'OTP_DELIVERY',
+    kind: { type: 'enum', values: ['mock', 'smtp'] },
+    readBy: API,
+    optionalFeature: 'one-time codes',
+  },
   { name: 'OTP_CODE_KEY', kind: { type: 'base64Key32' }, readBy: API, optionalFeature: 'one-time codes' },
   // The internal eKYC service (ekyc/, infra/staging/ekyc.tf): its address inside the VPC and the
   // bearer key it shares with Core. Unset, identity verification answers 503.
@@ -181,7 +198,25 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     readBy: API,
     optionalFeature: 'the email shown for documents when eKYC fails',
   },
+  // Email over SMTP (Gmail: smtp.gmail.com, port 587, the account and an App Password). The API sends
+  // codes and tries invitations at once; the worker sends the queue (`outbound_emails`).
+  { name: 'SMTP_HOST', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
+  { name: 'SMTP_PORT', kind: { type: 'int', min: 1, max: 65535 }, readBy: BOTH, optionalFeature: 'email delivery' },
+  { name: 'SMTP_USER', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
+  { name: 'SMTP_PASSWORD', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
+  { name: 'MAIL_FROM', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
+  // Encrypts queued emails, whose text can hold a one-time link (an invitation).
+  { name: 'OUTBOUND_EMAIL_KEY', kind: { type: 'base64Key32' }, readBy: BOTH, optionalFeature: 'invitation emails' },
+  // The business console's origin, which invitation emails link to (`/?invitation=…`).
+  {
+    name: 'BUSINESS_CONSOLE_URL',
+    kind: { type: 'url', protocols: ['https:', 'http:'] },
+    readBy: API,
+    optionalFeature: 'invitation emails',
+  },
   // Worker tuning
+  { name: 'OUTBOUND_EMAIL_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'IDENTITY_ALERT_EMAIL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_STALE_PROCESSING_MS', kind: positive, readBy: WORKER },
@@ -342,6 +377,12 @@ export function validateEnv(process: ProcessKind, env: NodeJS.ProcessEnv): EnvVa
   if (!env.DATABASE_URL) errors.push('DATABASE_URL is required');
 
   // Mock delivery shows every code to System Admins: never where real customers sign up.
+  if (
+    process === 'api' &&
+    env.OTP_DELIVERY === 'smtp' &&
+    !(env.SMTP_HOST && env.SMTP_PORT && env.SMTP_USER && env.SMTP_PASSWORD && env.MAIL_FROM)
+  )
+    errors.push('OTP_DELIVERY=smtp needs SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM');
   if (process === 'api' && env.OTP_DELIVERY === 'mock' && env.SUI_NETWORK === 'mainnet')
     errors.push('OTP_DELIVERY=mock is refused on mainnet: codes would be readable on the test-message page');
 

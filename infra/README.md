@@ -54,7 +54,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    `db_password_version` and apply. If an apply fails halfway, bump `db_password_version` again:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
-3. **The other secrets** (`CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `MEMBER_PORTAL_TOKEN_SIGNING_KEY`, `OPENAI_API_KEY`,
+3. **The other secrets** (`CONSOLE_GOOGLE_CLIENT_SECRET`, `CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `EVIDENCE_DRIVE_TOKEN_KEY`, `MCP_OAUTH_SIGNING_KEY`, `MEMBER_PORTAL_TOKEN_SIGNING_KEY`, `OPENAI_API_KEY`,
    `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `OTP_CODE_KEY`, `RECEIPT_LINK_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`, `WALRUS_CONSOLE_API_KEY`; what each one is: `.env.example`):
 
    ```sh
@@ -163,6 +163,20 @@ sealed bundle there.
 
 The Console's bundle also holds a service private key and account addresses: Core uses neither. Keep
 them in a password manager, never in `terraform.tfvars`, a secret or a chat.
+
+**Owners' own copies in Google Drive, optional.** An Owner can connect their Google Drive on the
+Audit page; the main worker then saves each sealed period there. It uses the console's Google client.
+
+1. In the Google Cloud project of that client: enable the Google Drive API; on the OAuth consent screen
+   add the `https://www.googleapis.com/auth/drive.file` scope (only files OctaP makes); on the Web
+   client add the redirect URI `https://api.<domain>/v1/evidence-drive/callback`.
+2. Set `CONSOLE_GOOGLE_CLIENT_SECRET` to that client's secret, and `EVIDENCE_DRIVE_TOKEN_KEY` to 32
+   random bytes in base64 (`openssl rand -base64 32`), the same way as above.
+3. Add both names to `api_feature_secrets` and to `worker_feature_secrets`, and apply. Without them
+   the console says saving to Google Drive is not available.
+
+While the consent screen is in Testing, only its test users can connect, and Google ends each
+connection after 7 days: the Audit page then asks the Owner to connect again.
 
 Check it: `curl https://api.octap.biz/health` returns 200. A deploy rolls the service out; a
 version that never turns healthy is rolled back by ECS.
@@ -347,9 +361,28 @@ aws secretsmanager put-secret-value --secret-id octap-staging/OTP_CODE_KEY --sec
 ```
 
 Then add `OTP_CODE_KEY` to `api_feature_secrets` and apply: Terraform then also sets
-`OTP_DELIVERY=mock`. Until then, sending a code answers 503 and a new customer can't finish signing
-up. Changing the key only makes the codes already sent stop working. Core refuses mock delivery on
-mainnet.
+`OTP_DELIVERY=mock`, or `smtp` once email is on (below). Until then, sending a code answers 503 and a
+new customer can't finish signing up. Changing the key only makes the codes already sent stop
+working. Core refuses mock delivery on mainnet.
+
+## Email (Gmail SMTP)
+
+Core sends email through a Gmail account: email codes (the budget cap raise) within the request,
+and invitation emails through a queue the worker retries. Turn on 2-Step Verification on that Google
+account, create an App Password (Google Account, Security, App passwords), then store it, and a key
+for the queue (an invitation's link is a one-time secret, kept encrypted until sent):
+
+```sh
+aws secretsmanager put-secret-value --secret-id octap-staging/SMTP_PASSWORD --secret-string '<the 16-letter app password>'
+aws secretsmanager put-secret-value --secret-id octap-staging/OUTBOUND_EMAIL_KEY --secret-string "$(openssl rand -base64 32)"
+```
+
+Set `smtp_user` in `terraform.tfvars` to the Gmail address, add `SMTP_PASSWORD` and
+`OUTBOUND_EMAIL_KEY` to both `api_feature_secrets` and `worker_feature_secrets`, and apply.
+Terraform sets `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `MAIL_FROM`, and on the API
+`BUSINESS_CONSOLE_URL` (the links) and `OTP_DELIVERY=smtp`: email codes are emailed, SMS codes are
+still test messages. A personal Gmail account sends about 500 emails a day, and its mail can land in
+Spam.
 
 ## The eKYC service (ekyc/)
 
@@ -421,7 +454,9 @@ When it reports success, empty `_PREVIOUS_KEYS` and deploy again.
 
 **Alerts**: Core shows identity alerts (a System Admin's unusual looks at identity files, the
 retention sweep failing) as open items in the admin console, and logs them as `[identity-alert]`
-(API) and `[identity-retention]` (worker). No AWS alarm: emailing them waits for Core's mailer.
+(API) and `[identity-retention]` (worker). With email set up (`smtp_user`, `SMTP_PASSWORD` and
+`OUTBOUND_EMAIL_KEY`), the worker also emails each new alert, and a daily reminder while files are past
+their retention, to `identity_alert_emails` in `terraform.tfvars`. No AWS alarm or SNS.
 
 ## Deploys (OCT-322)
 

@@ -8,6 +8,7 @@ import type { ConsoleAssistantUsageController } from '../rest/console-assistant-
 import type { ConsoleAssistantController } from '../rest/console-assistant.controller.js';
 import type { ConsoleAuditLogController } from '../rest/console-audit-log.controller.js';
 import type { ConsoleCampaignsController } from '../rest/console-campaigns.controller.js';
+import type { ConsoleEmailCodeController } from '../rest/console-email-code.controller.js';
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
 import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
@@ -24,6 +25,7 @@ import type { ConsoleTraceController } from '../rest/console-trace.controller.js
 import type { ConsoleVoucherBatchesController } from '../rest/console-voucher-batches.controller.js';
 import type { ConsoleWebhooksController } from '../rest/console-webhooks.controller.js';
 import type { CreditsController } from '../rest/credits.controller.js';
+import type { EvidenceDriveController } from '../rest/evidence-drive.controller.js';
 import type { ConsoleExportJobsController } from '../rest/export-jobs.controller.js';
 import type { HealthController, PlatformHealthController } from '../rest/health.controller.js';
 import type { CustomerPhoneController, CustomerVerificationController, IdentityController } from '../rest/identity.controller.js';
@@ -114,9 +116,16 @@ export type ConsoleCampaignsController_activateVouchers_Body = Parameters<Consol
 export type ConsoleCampaignsController_pauseVouchers_Response = Awaited<ReturnType<ConsoleCampaignsController['pauseVouchers']>>;
 export type ConsoleCampaignsController_resumeVouchers_Response = Awaited<ReturnType<ConsoleCampaignsController['resumeVouchers']>>;
 export type ConsoleCampaignsController_archiveVouchers_Response = Awaited<ReturnType<ConsoleCampaignsController['archiveVouchers']>>;
+export type ConsoleEmailCodeController_sendEmailCode_Response = Awaited<ReturnType<ConsoleEmailCodeController['sendEmailCode']>>;
+export type ConsoleEmailCodeController_verifyEmailCode_Response = Awaited<ReturnType<ConsoleEmailCodeController['verifyEmailCode']>>;
+export type ConsoleEmailCodeController_verifyEmailCode_Body = Parameters<ConsoleEmailCodeController['verifyEmailCode']>[2];
 export type ConsoleEvidenceController_list_Response = Awaited<ReturnType<ConsoleEvidenceController['list']>>;
 export type ConsoleEvidenceController_list_Query = Parameters<ConsoleEvidenceController['list']>[2];
 export type ConsoleEvidenceController_fullHistory_Response = Awaited<ReturnType<ConsoleEvidenceController['fullHistory']>>;
+export type ConsoleEvidenceController_driveStatus_Response = Awaited<ReturnType<ConsoleEvidenceController['driveStatus']>>;
+export type ConsoleEvidenceController_connectDrive_Response = Awaited<ReturnType<ConsoleEvidenceController['connectDrive']>>;
+export type ConsoleEvidenceController_connectDrive_Body = Parameters<ConsoleEvidenceController['connectDrive']>[2];
+export type ConsoleEvidenceController_disconnectDrive_Response = Awaited<ReturnType<ConsoleEvidenceController['disconnectDrive']>>;
 export type ConsoleEvidenceController_detail_Response = Awaited<ReturnType<ConsoleEvidenceController['detail']>>;
 export type ConsoleEvidenceController_verification_Response = Awaited<ReturnType<ConsoleEvidenceController['verification']>>;
 export type ConsoleEvidenceController_bundle_Response = Awaited<ReturnType<ConsoleEvidenceController['bundle']>>;
@@ -207,6 +216,7 @@ export type ConsoleOrganizationsController_staffAccess_Body = Parameters<Console
 export type ConsoleOrganizationsController_invite_Response = Awaited<ReturnType<ConsoleOrganizationsController['invite']>>;
 export type ConsoleOrganizationsController_invite_Body = Parameters<ConsoleOrganizationsController['invite']>[2];
 export type ConsoleOrganizationsController_invitations_Response = Awaited<ReturnType<ConsoleOrganizationsController['invitations']>>;
+export type ConsoleOrganizationsController_resendInvitation_Response = Awaited<ReturnType<ConsoleOrganizationsController['resendInvitation']>>;
 export type ConsoleOrganizationsController_revoke_Response = Awaited<ReturnType<ConsoleOrganizationsController['revoke']>>;
 export type ConsoleOrganizationsController_accept_Response = Awaited<ReturnType<ConsoleOrganizationsController['accept']>>;
 export type PlatformOrganizationRequestsController_list_Response = Awaited<ReturnType<PlatformOrganizationRequestsController['list']>>;
@@ -303,6 +313,7 @@ export type CreditsController_getBalance_Response = Awaited<ReturnType<CreditsCo
 export type CreditsController_getBalance_Query = { "programId"?: Parameters<CreditsController['getBalance']>[2] };
 export type CreditsController_getTransactions_Response = Awaited<ReturnType<CreditsController['getTransactions']>>;
 export type CreditsController_getTransactions_Query = { "limit"?: Parameters<CreditsController['getTransactions']>[2]; "cursor"?: Parameters<CreditsController['getTransactions']>[3]; "from"?: Parameters<CreditsController['getTransactions']>[4]; "to"?: Parameters<CreditsController['getTransactions']>[5] };
+export type EvidenceDriveController_callback_Query = { "code": Parameters<EvidenceDriveController['callback']>[0]; "state": Parameters<EvidenceDriveController['callback']>[1]; "error": Parameters<EvidenceDriveController['callback']>[2] };
 export type ConsoleExportJobsController_startExportJob_Response = Awaited<ReturnType<ConsoleExportJobsController['startExportJob']>>;
 export type ConsoleExportJobsController_startExportJob_Body = Parameters<ConsoleExportJobsController['startExportJob']>[2];
 export type ConsoleExportJobsController_listExportJobs_Response = Awaited<ReturnType<ConsoleExportJobsController['listExportJobs']>>;

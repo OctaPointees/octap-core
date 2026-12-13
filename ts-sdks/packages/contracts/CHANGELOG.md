@@ -7,6 +7,20 @@
 
 ### Added
 
+- A code from the console user's own sign-in email before changes that affect customers (#229):
+  `EmailCodeSent`, `EmailCodeCheck`, `EmailCodeVerified`, `EmailCodeRequiredError`,
+  `EMAIL_CODE_REQUIRED` and `EMAIL_CODE_WINDOW_MS`, for `POST …/verification-code` and
+  `POST …/verification`. A guarded change without an open window is a 403 with
+  `code: 'EMAIL_CODE_REQUIRED'`.
+- `OneTimeCodePurpose` `SENSITIVE_CHANGE`; `'smtp'` delivery.
+- `ConsoleInvitation.emailDelivery` (required): `SENDING`, `SENT`, `FAILED`, or null when email isn't
+  set up. `POST …/invitations/{id}/resend`.
+- The Owner's own copy in Google Drive: `EvidenceDriveState`, `EvidenceDriveStatus` and
+  `EvidenceDriveConnectRequest`/`EvidenceDriveConnectStart` for `GET`/`DELETE /v1/console/organizations/{id}/evidence/drive` and
+  `POST …/evidence/drive/connect`.
+- `EvidencePeriodSummary` gains `driveSavedAt`, `checkResult` (`EvidenceCheckResult`: `MATCH` or
+  `MISMATCH`) and `checkedAt`: OctaP checks every sealed period against its seal about once a day.
+  `EvidencePeriodPage` gains `changedPeriodCount` and `lastCheckedAt`.
 - `SignInProfileField` gains `OCCUPATION`, `MONTHLY_INCOME` and `MARITAL_STATUS`, with
   `CustomerIncomeBand` and `CustomerMaritalStatus`. It also gains `MARKETING_EMAIL`, `MARKETING_SMS`
   and `MARKETING_ZALO`, with `MarketingChannel` (`EMAIL`, `SMS`, `ZALO`).
@@ -18,6 +32,9 @@
   `PUT /v1/me/programs/{membershipId}/marketing`.
 
 ### Removed
+
+- `CapChangeCode`, `GovernanceProposal.verificationCode` and the `CAP_CHANGE` purpose: the budget cap
+  change uses the shared email code check.
 
 - `externalMemberId` from `MemberProfile`, `MemberProfilePatch`, `MemberDirectoryQuery`,
   `InsightMember`, the voucher copy's `member` and `MemberCreatedEventData`. The members and

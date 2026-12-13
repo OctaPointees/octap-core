@@ -621,8 +621,22 @@
     {
       "idx": 88,
       "version": "7",
-      "when": 1797157300592,
-      "tag": "0088_ekyc_onboarding",
+      "when": 1797157450866,
+      "tag": "0088_evidence_drive_copies",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797160048478,
+      "tag": "0089_outbound_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1797172285707,
+      "tag": "0090_ekyc_onboarding",
       "breakpoints": true
     }
   ]

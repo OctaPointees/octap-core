@@ -11,6 +11,9 @@ import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.
 import { IdentityFileStore } from '#infra/clients/identity-files/identity-file-store.js';
 import { OrganizationIdentityCipher } from '#infra/db/organization-identity.cipher.js';
 import { rotateIdentityKey } from '#infra/db/identity-key-rotation.js';
+import { IdentityAlertEmailWorker } from '#domain/identity/identity-alert-email.worker.js';
+import { IdentityAlertsRepository } from '#infra/db/repositories/identity-alerts.repository.js';
+import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
 
 const ALL_CONSENTS = { BIOMETRIC_CHECK: true, REVIEW_PHOTOS: true, CERTIFICATE: true };
 const ACTIONS = ['neutral', 'smile', 'turn_left', 'eyes_closed'];
@@ -186,7 +189,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
   const submit = (orgId: string, token: string, actor = 'applicant', extra: Record<string, string> = {}) => {
     let req = ctx
       .http()
-      .post(`/v1/console/organizations/${orgId}/verification`)
+      .post(`/v1/console/organizations/${orgId}/verification/attempts`)
       .set('Authorization', bearer(actor))
       .field('token', token)
       .attach('front', png('front'), { filename: 'front.png', contentType: 'image/png' })
@@ -1637,6 +1640,29 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       });
       await resolve(many[0].id, { resolution: 'again' }).expect(409);
       await resolve('00000000-0000-4000-8000-000000000000', { resolution: 'x' }).expect(404);
+
+      // Emailed through the outbound queue, each alert once, once email and a recipient are set up.
+      const mailer = new IdentityAlertEmailWorker(
+        ctx.app.get(IdentityAlertsRepository),
+        ctx.app.get(OutboundEmailsService),
+      );
+      expect(await mailer.pollOnce()).toBe(0);
+      vi.stubEnv('IDENTITY_ALERT_EMAIL', 'security@octap.example');
+      vi.stubEnv('SMTP_HOST', 'smtp.example');
+      vi.stubEnv('SMTP_PORT', '587');
+      vi.stubEnv('SMTP_USER', 'octap@example.com');
+      vi.stubEnv('SMTP_PASSWORD', 'app-password');
+      vi.stubEnv('MAIL_FROM', 'OctaP <octap@example.com>');
+      vi.stubEnv('OUTBOUND_EMAIL_KEY', Buffer.alloc(32, 3).toString('base64'));
+      expect(await mailer.pollOnce()).toBe(2);
+      expect(await mailer.pollOnce()).toBe(0);
+      const queued = await ctx.db.select().from(schema.outboundEmails);
+      expect(queued.map((row) => row.subject).sort()).toEqual([
+        '[OctaP] Identity alert: a look outside a review',
+        '[OctaP] Identity alert: many looks at identity files',
+      ]);
+      expect(queued.every((row) => row.toAddress === 'security@octap.example')).toBe(true);
+      expect((await ctx.db.select().from(schema.identityDataAlerts)).every((row) => row.emailedAt)).toBe(true);
     });
 
     it('rotates the key: rewrites every CCCD and file under the new one, lookups unchanged', async () => {

@@ -355,6 +355,8 @@ export const identityDataAlerts = pgTable(
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     resolvedById: uuid('resolved_by_id'),
     resolution: text('resolution'),
+    /** When it was queued to `IDENTITY_ALERT_EMAIL`; null until then (or while that is not set). */
+    emailedAt: timestamp('emailed_at', { withTimezone: true }),
   },
   (t) => [index('identity_data_alerts_open_idx').on(t.resolvedAt, t.createdAt)],
 ).enableRLS();

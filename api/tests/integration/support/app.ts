@@ -10,6 +10,7 @@ import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.
 import { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
 import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
 import { DRIZZLE_DB, type DrizzleDb } from '#infra/db/postgres.provider.js';
+import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 
 /** Stand-ins for the two external services the HTTP process talks to; everything else is real. */
 export function fakeChainAdapters() {
@@ -105,7 +106,19 @@ export async function createTestApp(
   const app: INestApplication = moduleRef.createNestApplication({ logger: false, rawBody: true });
   beforeInit?.(app);
   await app.init();
+  // Changes that need a code from the user's email (`EMAIL_CODE_CHANGES`) go through without one
+  // unless a test turns the check on: tests of other features make those changes all the time. MCP
+  // is refused them either way.
+  // Assigned, not spied: `restoreMocks` would undo a spy before each test.
+  const emailCodes = app.get(ConsoleEmailCodeService);
+  const isOpen = emailCodes.isOpen.bind(emailCodes);
+  let emailCodesRequired = false;
+  emailCodes.isOpen = async (holder, organizationId) => (emailCodesRequired ? isOpen(holder, organizationId) : true);
   return {
+    /** Turns on the email code check, as in production. */
+    requireEmailCodes: () => {
+      emailCodesRequired = true;
+    },
     app,
     adapters,
     db: app.get<DrizzleDb>(DRIZZLE_DB),

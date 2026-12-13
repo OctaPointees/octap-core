@@ -142,7 +142,25 @@ receipt went with which chain transaction. Sealing makes any later change to the
     facts as the database holds them now. `npx @octap/verify <file>` checks it against Sui.
   - `GET /:periodId/verification`: for the Console's Verify button, the manifest as sealed and the
     period recomputed now. The browser checks both against the seal read straight from Sui
-    (`verifyRecomputation`), so the verdict never rests on OctaP's word.
+    (`verifyRecomputation`). Both hashes come from OctaP's server, so this is OctaP checking its own
+    data: it catches a change made behind OctaP's back, not one OctaP makes itself. The check that
+    needs no trust in OctaP is the bundle, or the files in the Owner's Drive, against Sui.
+  - `GET /history`: every sealed period, for `npx @octap/verify history <file>`.
+- **The Owner's own copy in Google Drive** (`evidence-drive.*`). The Owner connects their Drive
+  (`GET`/`DELETE /drive`, `POST /drive/connect`, then Google comes back to the public
+  `GET /v1/evidence-drive/callback`). Only the `drive.file` scope: OctaP sees only files it made. The
+  refresh token is stored encrypted (`EVIDENCE_DRIVE_TOKEN_KEY`). After each sealing run the worker
+  saves every sealed period not saved yet into its own folder, under an "OctaP records" folder:
+  `summary.json` (the manifest as sealed, in canonical JSON, so a plain SHA-256 of the file is the
+  seal's `manifest_hash`), one `.jsonl` file per section (each one's SHA-256 is its section's hash),
+  CSV files for Excel, `evidence.json` and a `README.txt` on checking it all without OctaP. Then
+  it rewrites `history.json` in the root folder. Only data that still gives the sealed hash is
+  saved. Saving stops (`BROKEN`, with a reason for the Owner) when Google refuses the grant, the root
+  folder is deleted, or the Owner who connected it is no longer the Owner; connecting again starts a
+  new folder and saves every period into it. Connecting, disconnecting and stopping are audited.
+- **The daily check.** The worker rebuilds every sealed period about once a day and records whether
+  it still matches its seal (`check_matches`, `checked_at`), so a change after sealing shows on the
+  Audit page without anyone pressing Verify.
 
 A Postgres reset that keeps an organization's id while the chain keeps its seals would leave that
 organization unable to seal (its first new seal names no previous one). Testnet data is disposable:

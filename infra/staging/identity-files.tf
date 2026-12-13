@@ -8,8 +8,8 @@
 # - worker (WORKER_JOBS=all, the retention sweep): deletes under the same prefixes.
 #
 # Also here: a customer-managed key for the CCCD encryption key's secret. Identity alerts (unusual
-# looks at identity files, a failed retention sweep) are open items in the admin console and log
-# lines (`[identity-alert]`, `[identity-retention]`); emailing them waits for Core's mailer.
+# looks at identity files, a failed retention sweep) are open items in the admin console, log lines
+# (`[identity-alert]`, `[identity-retention]`), and emails to var.identity_alert_emails (workers.tf).
 
 resource "aws_kms_key" "identity_files" {
   description             = "${var.name} identity files (eKYC photos, registration certificates)"

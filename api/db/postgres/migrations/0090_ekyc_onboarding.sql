@@ -25,7 +25,8 @@ CREATE TABLE "identity_data_alerts" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"resolved_at" timestamp with time zone,
 	"resolved_by_id" uuid,
-	"resolution" text
+	"resolution" text,
+	"emailed_at" timestamp with time zone
 );
 --> statement-breakpoint
 ALTER TABLE "identity_data_alerts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

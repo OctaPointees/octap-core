@@ -74,9 +74,9 @@ variable "api_feature_secrets" {
   validation {
     condition = alltrue([
       for s in var.api_feature_secrets :
-      contains(["CUSTOMER_TOKEN_SIGNING_KEY", "EKYC_SERVICE_KEY", "ENOKI_API_KEY", "MCP_OAUTH_SIGNING_KEY", "MEMBER_PORTAL_TOKEN_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "OTP_CODE_KEY", "RECEIPT_LINK_KEY", "SEPAY_WEBHOOK_SECRET"], s)
+      contains(["CONSOLE_GOOGLE_CLIENT_SECRET", "CUSTOMER_TOKEN_SIGNING_KEY", "EKYC_SERVICE_KEY", "ENOKI_API_KEY", "EVIDENCE_DRIVE_TOKEN_KEY", "MCP_OAUTH_SIGNING_KEY", "MEMBER_PORTAL_TOKEN_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "ORGANIZATION_IDENTITY_LOOKUP_KEY", "ORGANIZATION_IDENTITY_PREVIOUS_KEYS", "OTP_CODE_KEY", "OUTBOUND_EMAIL_KEY", "RECEIPT_LINK_KEY", "SEPAY_WEBHOOK_SECRET", "SMTP_PASSWORD"], s)
     ])
-    error_message = "Each entry must be one of the API's feature secrets: CUSTOMER_TOKEN_SIGNING_KEY, EKYC_SERVICE_KEY, ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, MEMBER_PORTAL_TOKEN_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, OTP_CODE_KEY, RECEIPT_LINK_KEY, SEPAY_WEBHOOK_SECRET."
+    error_message = "Each entry must be one of the API's feature secrets: CONSOLE_GOOGLE_CLIENT_SECRET, CUSTOMER_TOKEN_SIGNING_KEY, EKYC_SERVICE_KEY, ENOKI_API_KEY, EVIDENCE_DRIVE_TOKEN_KEY, MCP_OAUTH_SIGNING_KEY, MEMBER_PORTAL_TOKEN_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, ORGANIZATION_IDENTITY_LOOKUP_KEY, ORGANIZATION_IDENTITY_PREVIOUS_KEYS, OTP_CODE_KEY, OUTBOUND_EMAIL_KEY, RECEIPT_LINK_KEY, SEPAY_WEBHOOK_SECRET, SMTP_PASSWORD."
   }
 }
 
@@ -102,6 +102,17 @@ variable "sepay_bank_code" {
   default     = ""
 }
 
+variable "smtp_user" {
+  description = <<-EOT
+    The Gmail address Core sends email from over SMTP (smtp.gmail.com:587), with an App Password as
+    the SMTP_PASSWORD secret. Not secret. Empty keeps email off: codes stay test messages and
+    invitations are shared by link. Email also needs SMTP_PASSWORD, and OUTBOUND_EMAIL_KEY for
+    invitations, in api_feature_secrets and worker_feature_secrets.
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "worker_feature_secrets" {
   description = <<-EOT
     The main worker's optional secrets (secrets.tf) to pass to it, like api_feature_secrets for the
@@ -112,9 +123,9 @@ variable "worker_feature_secrets" {
   default     = []
   validation {
     condition = alltrue([
-      for s in var.worker_feature_secrets : contains(["SEPAY_API_TOKEN", "WALRUS_CONSOLE_API_KEY"], s)
+      for s in var.worker_feature_secrets : contains(["CONSOLE_GOOGLE_CLIENT_SECRET", "EVIDENCE_DRIVE_TOKEN_KEY", "OUTBOUND_EMAIL_KEY", "SEPAY_API_TOKEN", "SMTP_PASSWORD", "WALRUS_CONSOLE_API_KEY"], s)
     ])
-    error_message = "Each entry must be one of the worker's feature secrets: SEPAY_API_TOKEN, WALRUS_CONSOLE_API_KEY."
+    error_message = "Each entry must be one of the worker's feature secrets: CONSOLE_GOOGLE_CLIENT_SECRET, EVIDENCE_DRIVE_TOKEN_KEY, OUTBOUND_EMAIL_KEY, SEPAY_API_TOKEN, SMTP_PASSWORD, WALRUS_CONSOLE_API_KEY."
   }
 }
 
@@ -223,4 +234,15 @@ variable "ekyc_image_tag" {
   description = "The first octap-ekyc image the service runs: only seeds /<name>/ekyc-image-tag. After that infra/deploy-ekyc.sh sets it."
   type        = string
   default     = "unset"
+}
+
+variable "identity_alert_emails" {
+  description = <<-EOT
+    Who gets Core's identity alerts by email: a System Admin's unusual looks at eKYC photos or
+    certificates, and identity files the retention sweep left past their time. Sent by the worker
+    through the email queue, so it also needs email set up (smtp_user, SMTP_PASSWORD and
+    OUTBOUND_EMAIL_KEY in worker_feature_secrets). Empty: the alerts show in the admin console only.
+  EOT
+  type        = list(string)
+  default     = []
 }

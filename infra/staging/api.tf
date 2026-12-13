@@ -181,6 +181,9 @@ resource "aws_ecs_task_definition" "api" {
       { name = "SUI_NETWORK", value = "testnet" },
       { name = "REDIS_URL", value = "rediss://${aws_elasticache_replication_group.redis.primary_endpoint_address}:6379" },
       { name = "CONSOLE_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
+      # Owners' own copies in Google Drive use the same client: they also need CONSOLE_GOOGLE_CLIENT_SECRET
+      # and EVIDENCE_DRIVE_TOKEN_KEY in api_feature_secrets (and worker_feature_secrets); until then the
+      # console says saving to Google Drive is not available. Google redirects to PUBLIC_API_URL below.
       # The consoles call this API from their own hosts, on the same site: only they may send the console
       # session cookie (OCT-432). That includes the internal OTP site (System Admins, /v1/platform). A
       # *.pages.dev preview is another site, so it signs in with Google each load.
@@ -216,11 +219,17 @@ resource "aws_ecs_task_definition" "api" {
       var.openai_model == "" ? [] : [
         { name = "OPENAI_MODEL", value = var.openai_model },
       ],
-      # One-time codes (OCT-423): staging has no SMS or email provider, so codes are mock-delivered,
-      # kept as test messages the team reads on the internal-otp site. On once OTP_CODE_KEY is in
-      # api_feature_secrets; until then, codes answer 503. Testnet only: Core refuses mock on mainnet.
+      # Email over Gmail SMTP (local.smtp_environment): on once smtp_user is set and SMTP_PASSWORD is
+      # in api_feature_secrets. Invitation emails also need OUTBOUND_EMAIL_KEY there; they link to the
+      # business console.
+      local.email_enabled ? concat(local.smtp_environment, [
+        { name = "BUSINESS_CONSOLE_URL", value = "https://dash.${var.domain}" },
+      ]) : [],
+      # One-time codes (OCT-423): with email on, email codes are emailed (smtp) and SMS codes are still
+      # kept as test messages, read on the internal-otp site; without it, every code is (mock). On once
+      # OTP_CODE_KEY is in api_feature_secrets; until then, codes answer 503. Mock is refused on mainnet.
       contains(var.api_feature_secrets, "OTP_CODE_KEY") ? [
-        { name = "OTP_DELIVERY", value = "mock" },
+        { name = "OTP_DELIVERY", value = local.email_enabled ? "smtp" : "mock" },
       ] : [],
       # Identity verification (eKYC) of the person behind a new organization: the internal service
       # (ekyc.tf). Only once it runs and the API has its key; until then verification answers 503 and

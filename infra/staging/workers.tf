@@ -19,6 +19,15 @@ data "aws_kms_alias" "program_admin" {
 }
 
 locals {
+  # Gmail SMTP, for the API (codes, invitations tried at once) and the worker (the email queue).
+  smtp_environment = [
+    { name = "SMTP_HOST", value = "smtp.gmail.com" },
+    { name = "SMTP_PORT", value = "587" },
+    { name = "SMTP_USER", value = var.smtp_user },
+    { name = "MAIL_FROM", value = "OctaP <${var.smtp_user}>" },
+  ]
+  email_enabled = var.smtp_user != "" && contains(var.api_feature_secrets, "SMTP_PASSWORD")
+
   workers = {
     worker = {
       environment = concat([
@@ -31,6 +40,10 @@ locals {
         # Seals each organization's audit evidence on Sui (OCT-77), signed by the issuer key, which
         # holds the testnet octap_audit SealerCap (contracts/audit/DEPLOYMENTS.md).
         { name = "EVIDENCE_SEAL_ENABLED", value = "true" },
+        # Saves each sealed period to the Owner's Google Drive, if they connected one: the console's
+        # Google client, with CONSOLE_GOOGLE_CLIENT_SECRET and EVIDENCE_DRIVE_TOKEN_KEY in
+        # worker_feature_secrets. Sealing never waits on it.
+        { name = "CONSOLE_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
         ],
         # The encrypted copy of each sealed bundle in a Walrus Console private folder: on once the folder
         # is set here and WALRUS_CONSOLE_API_KEY is in worker_feature_secrets. Sealing never waits on it.
@@ -41,6 +54,12 @@ locals {
         var.sepay_api_base_url == "" ? [] : [{ name = "SEPAY_API_BASE_URL", value = var.sepay_api_base_url }],
         # How often it runs; empty keeps Core's default (once a day).
         var.sepay_reconcile_interval_ms == "" ? [] : [{ name = "SEPAY_RECONCILE_INTERVAL_MS", value = var.sepay_reconcile_interval_ms }],
+        # Sends queued email (invitations) and its retries: on with SMTP_PASSWORD and OUTBOUND_EMAIL_KEY
+        # in worker_feature_secrets.
+        var.smtp_user != "" && contains(var.worker_feature_secrets, "SMTP_PASSWORD") ? local.smtp_environment : [],
+        # Emails identity alerts (unusual looks at identity files, files past their retention) through
+        # that queue; empty keeps them in the admin console only.
+        length(var.identity_alert_emails) == 0 ? [] : [{ name = "IDENTITY_ALERT_EMAIL", value = join(",", var.identity_alert_emails) }],
       )
       # Optional secrets, only once their value is set (var.worker_feature_secrets).
       secrets    = var.worker_feature_secrets
