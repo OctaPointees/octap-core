@@ -9,7 +9,7 @@ import {
 } from '@octap/contracts';
 import type { VoucherBatchValues } from '#infra/db/repositories/rewards.repository.js';
 import type { vouchers } from '#infra/db/schema/rewards.schema.js';
-import { assertCampaignId, validateVoucher } from './voucher-validation.js';
+import { assertCampaignId, assertVoucherDatesAhead, validateVoucher } from './voucher-validation.js';
 
 type Voucher = typeof vouchers.$inferSelect;
 
@@ -129,6 +129,7 @@ export function checkBatchItems(items: unknown[]): { valid: ValidBatchItem[]; in
     }
     try {
       validateVoucher(item);
+      assertVoucherDatesAhead(item);
     } catch (error) {
       if (!(error instanceof BadRequestException)) throw error;
       fail({ code: 'INVALID', field: errorField(error.message), message: error.message });

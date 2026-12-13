@@ -1117,11 +1117,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "startsAt": {
-        "description": "ISO 8601.",
+        "description": "ISO 8601. Now or later: a start in the past is refused (a few minutes are allowed for clock differences).",
         "type": "string"
       },
       "endsAt": {
-        "description": "ISO 8601, after `startsAt`.",
+        "description": "ISO 8601, after `startsAt` and in the future.",
         "type": "string"
       },
       "multiplierBps": {
@@ -5271,13 +5271,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"
@@ -5481,13 +5482,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"
@@ -13032,13 +13034,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"
@@ -13617,13 +13620,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"
@@ -19731,13 +19735,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"

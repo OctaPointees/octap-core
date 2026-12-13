@@ -447,11 +447,11 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     };
 
     // Without a confirmation, a campaign route refuses an MCP token like any other.
-    await apply(token, 'post', campaigns, { name: 'x', startsAt: at(-1), endsAt: at(48) }).expect(403);
+    await apply(token, 'post', campaigns, { name: 'x', startsAt: at(0), endsAt: at(48) }).expect(403);
 
     const created = await confirmed(campaigns, {
       name: 'Weekend 2x',
-      startsAt: at(-1),
+      startsAt: at(0),
       endsAt: at(48),
       multiplierBps: 20_000,
     });
@@ -489,7 +489,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     const theirs = `/v1/console/organizations/${developerOf}/campaigns`;
     const draft = await confirmed(
       theirs,
-      { name: 'Draft', startsAt: at(-1), endsAt: at(48) },
+      { name: 'Draft', startsAt: at(0), endsAt: at(48) },
       developer.token,
       developerOf,
     );
