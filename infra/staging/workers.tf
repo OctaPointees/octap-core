@@ -27,6 +27,11 @@ locals {
     { name = "MAIL_FROM", value = "OctaP <${var.smtp_user}>" },
   ]
   email_enabled = var.smtp_user != "" && contains(var.api_feature_secrets, "SMTP_PASSWORD")
+  # OCTAP_SUPPORT_EMAIL (OCT-439), for the API and the main worker, which applies scheduled suspensions.
+  support_email = var.support_email != "" ? var.support_email : var.smtp_user
+  support_environment = local.support_email == "" ? [] : [
+    { name = "OCTAP_SUPPORT_EMAIL", value = local.support_email },
+  ]
 
   workers = {
     worker = {
@@ -60,6 +65,8 @@ locals {
         # Emails identity alerts (unusual looks at identity files, files past their retention) through
         # that queue; empty keeps them in the admin console only.
         length(var.identity_alert_emails) == 0 ? [] : [{ name = "IDENTITY_ALERT_EMAIL", value = join(",", var.identity_alert_emails) }],
+        # Whom a suspended business writes to (OCT-439): in the suspension events and emails.
+        local.support_environment,
       )
       # Optional secrets, only once their value is set (var.worker_feature_secrets).
       secrets    = var.worker_feature_secrets

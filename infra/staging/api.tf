@@ -225,6 +225,8 @@ resource "aws_ecs_task_definition" "api" {
       local.email_enabled ? concat(local.smtp_environment, [
         { name = "BUSINESS_CONSOLE_URL", value = "https://dash.${var.domain}" },
       ]) : [],
+      # Whom a suspended business writes to (OCT-439): the console banner and suspension webhooks.
+      local.support_environment,
       # One-time codes (OCT-423): with email on, email codes are emailed (smtp) and SMS codes are still
       # kept as test messages, read on the internal-otp site; without it, every code is (mock). On once
       # OTP_CODE_KEY is in api_feature_secrets; until then, codes answer 503. Mock is refused on mainnet.

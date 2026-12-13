@@ -31,6 +31,8 @@ import type {
   OrganizationSettingsInput,
   PlatformOrganizationInput,
   PlatformOrganizationListQuery,
+  OrganizationReinstateInput,
+  OrganizationSuspendInput,
   ReviewDecisionInput,
   ActivateVoucherBatchRequest,
   CreateCampaignRequest,
@@ -76,6 +78,8 @@ export type EmailCodeCheckBodyDto = Wire<EmailCodeCheck>;
 export type ConsoleVoucherBodyDto = Wire<ConsoleVoucherInput>;
 export type ConsoleVoucherPatchBodyDto = Wire<ConsoleVoucherPatch>;
 export type ReviewDecisionBodyDto = Wire<ReviewDecisionInput>;
+export type OrganizationSuspendBodyDto = Wire<OrganizationSuspendInput>;
+export type OrganizationReinstateBodyDto = Wire<OrganizationReinstateInput>;
 export type GovernanceProposalBodyDto = Wire<GovernanceProposal>;
 export type GovernanceRequestListQueryDto = Wire<GovernanceRequestListQuery>;
 export type ConsoleChangeRequestListQueryDto = Wire<ConsoleChangeRequestListQuery>;

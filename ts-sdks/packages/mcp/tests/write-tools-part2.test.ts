@@ -200,21 +200,10 @@ describe('MCP write tools, part 2 (OCT-314)', () => {
       body: { metadata: { tier: 'gold' } },
       summary: 'Change member Lan (33333333…): metadata: {"tier":"gold"}.',
     });
-    expect(await prepared(mcp, writes, 'block_member', { memberId: MEMBER })).toMatchObject({
-      body: { status: 'BLOCKED' },
-    });
-    expect(await prepared(mcp, writes, 'unblock_member', { memberId: MEMBER })).toMatchObject({
-      body: { status: 'ACTIVE' },
-    });
-
-    const active = fakeCore({
-      getMember: vi.fn(async () => ({ id: MEMBER, displayName: null, status: 'ACTIVE' }) as never),
-    });
-    expect(
-      await prepared(await connect(active.client), active.writes, 'unblock_member', { memberId: MEMBER }),
-    ).toMatchObject({
-      error: expect.stringContaining('not BLOCKED'),
-    });
+    // Blocking or unblocking needs a code from the user's email: only in the console (core#229).
+    const names = (await mcp.listTools()).tools.map((tool) => tool.name);
+    expect(names).not.toContain('block_member');
+    expect(names).not.toContain('unblock_member');
     expect(await prepared(mcp, writes, 'update_member_details', { memberId: MEMBER })).toHaveProperty('error');
   });
 
@@ -372,7 +361,6 @@ describe('MCP write tools, part 2 (OCT-314)', () => {
       expect(names).toContain(tool);
     for (const tool of [
       'pause_voucher_batch',
-      'block_member',
       'set_refund_policy',
       'disable_webhook_endpoint',
       'set_webhook_endpoint_events',

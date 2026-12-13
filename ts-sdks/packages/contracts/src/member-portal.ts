@@ -32,8 +32,12 @@ export interface MemberPortalShop {
   verifiedBusiness: boolean;
   /** "Go to <Shop>'s website": the first website the shop signs customers in on. Null when none, or closed. */
   websiteUrl: string | null;
-  /** CLOSED: the shop no longer runs rewards (suspended or archived); its history stays readable. */
-  status: 'ACTIVE' | 'CLOSED';
+  /**
+   * PAUSED: OctaP suspended the shop (OCT-439). Points, vouchers and history stay readable and are
+   * kept, but nothing can be earned or redeemed until it is back. OctaP doesn't tell members; the shop
+   * does. CLOSED: the shop no longer runs rewards (archived); its history stays readable.
+   */
+  status: 'ACTIVE' | 'PAUSED' | 'CLOSED';
 }
 
 export interface MemberPortalExpiring {

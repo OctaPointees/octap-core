@@ -72,7 +72,8 @@ export class MemberPortalService {
           // Verified only once the business's identity check (KYB) reports it; it doesn't exist yet.
           verifiedBusiness: false,
           websiteUrl: open ? websiteOf(membership.signInOrigins) : null,
-          status: open ? 'ACTIVE' : 'CLOSED',
+          // Suspended: paused, the points kept for when it's back (OCT-439 D6). Archived: closed.
+          status: open ? 'ACTIVE' : membership.shopStatus === 'SUSPENDED' ? 'PAUSED' : 'CLOSED',
         },
         points: membership.points,
         pointsOnTheWay: membership.pointsOnTheWay,

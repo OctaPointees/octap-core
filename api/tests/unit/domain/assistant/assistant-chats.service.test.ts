@@ -30,6 +30,7 @@ const identity: ConsoleIdentity = {
       logoUrl: null,
     },
   ],
+  suspendedOrganizations: [],
   expiresAt: new Date(NOW + 3_600_000).toISOString(),
 };
 

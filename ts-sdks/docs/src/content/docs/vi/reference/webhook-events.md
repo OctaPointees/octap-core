@@ -42,6 +42,7 @@ Endpoint nhận mọi loại event trừ khi Owner đã chọn một số loại
 | [`program.provisioned` và các thay đổi chương trình, ngân sách khác](#thay-đổi-chương-trình-và-ngân-sách) | Một thay đổi Owner yêu cầu và OctaP đã duyệt được áp dụng, hoặc không | Xếp hàng khi worker xử lý xong |
 | [`license.activated`, `license.renewed`, `license.upgraded`](#licenseactivated-licenserenewed-và-licenseupgraded) | Chuyển khoản của bạn đã trả cho một đơn license | Xếp hàng cùng lần thanh toán, mỗi đơn một lần |
 | [`license.payment_needs_attention`](#licensepayment_needs_attention) | Một chuyển khoản cho đơn của bạn không trả được đơn đó | Xếp hàng cùng chuyển khoản |
+| [`organization.suspension_scheduled` và các event tạm ngưng khác](#event-tạm-ngưng-tổ-chức) | OctaP lên lịch, huỷ, áp dụng hoặc gỡ việc tạm ngưng tổ chức của bạn | Xếp hàng cùng thay đổi |
 | [`voucher.created` và các event voucher khác](#event-vòng-đời-voucher) | Voucher được tạo, gửi duyệt, trả về, activate, publish thất bại, tạm dừng hoặc archive | Xếp hàng cùng thay đổi |
 
 Event đã xếp hàng vẫn có thể được retry, nên phía nhận có thể thấy cùng `id` nhiều lần.
@@ -323,6 +324,25 @@ Một chuyển khoản mang mã của một đơn của bạn nhưng không tr�
 | `reason` | `'UNDERPAID' \| 'ORDER_EXPIRED' \| 'ORDER_CANCELED' \| 'ORDER_ALREADY_PAID'` | Thiếu tiền; đơn đã quá 24 giờ; đơn đã huỷ; hoặc đơn đã được trả |
 | `receivedVnd` | `number` | |
 | `expectedVnd` | `number` | Số tiền của đơn |
+## Event tạm ngưng tổ chức
+
+OctaP có thể tạm ngưng một tổ chức: license chưa trả, vi phạm quy định, nghi gian lận, sự cố bảo mật hoặc yêu cầu pháp lý. Thường OctaP báo trước, 7 ngày nếu không nói khác; chỉ tạm ngưng ngay với nghi gian lận, sự cố bảo mật hoặc yêu cầu pháp lý. Trong lúc tạm ngưng, API key của bạn trả 403 với `code: ORGANIZATION_SUSPENDED`, và khách hàng không tích hay đổi điểm với bạn được. Webhook vẫn gửi.
+
+| Event | Gửi khi |
+| --- | --- |
+| `organization.suspension_scheduled` | OctaP sẽ tạm ngưng tổ chức của bạn lúc `effectiveAt`. Đến lúc đó mọi thứ vẫn chạy |
+| `organization.suspension_cancelled` | Việc tạm ngưng đã lên lịch sẽ không xảy ra |
+| `organization.suspended` | Tổ chức của bạn đã bị tạm ngưng, ngay hoặc khi hết thời gian báo trước |
+| `organization.reinstated` | Việc tạm ngưng đã được gỡ: key của bạn chạy lại |
+
+| Field | Kiểu | Mô tả |
+| --- | --- | --- |
+| `changeRequestId` | `string` | Mọi event |
+| `effectiveAt` | `string` | `organization.suspension_scheduled`: lúc có hiệu lực |
+| `suspendedAt` | `string` | `organization.suspended` |
+| `notice` | `string \| null` | Lên lịch và tạm ngưng: lời OctaP viết cho đội của bạn, hoặc null |
+| `contactEmail` | `string \| null` | Lên lịch và tạm ngưng: nơi viết cho OctaP nếu bạn nghĩ đây là nhầm lẫn |
+
 ## Event vòng đời voucher
 
 `voucher.created`, `voucher.submitted`, `voucher.returned`, `voucher.activated`, `voucher.publish.failed`, `voucher.paused`, `voucher.archived` và `voucher.expired` giúp catalog của bạn khớp với OctaP. Mỗi event được xếp hàng trong cùng database transaction với thay đổi mà nó báo. Mỗi event mang voucher đúng như ngay sau thay đổi đó:

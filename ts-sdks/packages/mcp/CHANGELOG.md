@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- `block_member`, `unblock_member`, `end_campaign` and `archive_campaign`: these changes need a code from
+  the user's own sign-in email (core#229), so they are made in the OctaP console, never through an AI
+  app. Core refused them anyway; the AI app now sends the user to the console instead of trying.
+
 ## 0.6.0
 
 ### Added

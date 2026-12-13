@@ -36,6 +36,7 @@ import { AssistantChatsRepository } from './repositories/assistant-chats.reposit
 import { OrganizationEventsRepository } from './repositories/events.repository.js';
 import { RequestLogsRepository } from './repositories/request-logs.repository.js';
 import { LicensesRepository } from './repositories/licenses.repository.js';
+import { OrganizationSuspensionsRepository } from './repositories/organization-suspensions.repository.js';
 import { NotificationsRepository } from './repositories/notifications.repository.js';
 import { OrganizationSlugsRepository } from './repositories/organization-slugs.repository.js';
 import { AnnouncementsRepository } from './repositories/announcements.repository.js';
@@ -83,6 +84,7 @@ const repositories = [
   RequestLogsRepository,
   SandboxRepository,
   LicensesRepository,
+  OrganizationSuspensionsRepository,
   NotificationsRepository,
   OrganizationSlugsRepository,
   AnnouncementsRepository,

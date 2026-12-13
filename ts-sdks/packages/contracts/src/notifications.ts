@@ -169,6 +169,11 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
     resolves: ['paymentUnderpaid'],
   },
   'webhook.test': null,
+  // OctaP suspends the organization (OCT-439): every member of its team is told, before and when.
+  'organization.suspension_scheduled': { console: { audience: 'MEMBER', severity: always('ACTION') } },
+  'organization.suspension_cancelled': { console: { audience: 'MEMBER', severity: always('INFO') } },
+  'organization.suspended': { console: { audience: 'MEMBER', severity: always('ACTION') } },
+  'organization.reinstated': { console: { audience: 'MEMBER', severity: always('INFO') } },
   // Events stop reaching the business's systems until someone turns the endpoint back on (OCT-429).
   'webhook.endpoint.auto_disabled': { console: { audience: 'MEMBER', severity: always('ACTION') } },
   'organization.change_request.decided': {

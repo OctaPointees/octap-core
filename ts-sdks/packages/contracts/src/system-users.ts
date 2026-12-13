@@ -7,6 +7,62 @@ export type SystemRole = (typeof SYSTEM_ROLES)[number];
 
 export type OrganizationPersona = 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
 
+/** Why OctaP suspended an organization (OCT-439). */
+export const ORGANIZATION_SUSPENSION_REASONS = [
+  'UNPAID_LICENSE',
+  'TERMS_VIOLATION',
+  'SUSPECTED_FRAUD',
+  'SECURITY_INCIDENT',
+  'LEGAL_REQUEST',
+  'OTHER',
+] as const;
+
+export type OrganizationSuspensionReason = (typeof ORGANIZATION_SUSPENSION_REASONS)[number];
+
+/**
+ * The reasons OctaP may suspend for at once (`noticeDays: 0`): waiting would let the harm go on. Any
+ * other reason gives the organization notice first.
+ */
+export const IMMEDIATE_SUSPENSION_REASONS = [
+  'SUSPECTED_FRAUD',
+  'SECURITY_INCIDENT',
+  'LEGAL_REQUEST',
+] as const satisfies readonly OrganizationSuspensionReason[];
+
+/** Days of notice a suspension gives when the System Admin names none. */
+export const DEFAULT_SUSPENSION_NOTICE_DAYS = 7;
+/** The most days of notice a suspension may give. */
+export const MAX_SUSPENSION_NOTICE_DAYS = 30;
+
+/**
+ * A suspension OctaP scheduled for an organization that is still active: its team keeps working
+ * until `effectiveAt`, and sees this in the console meanwhile. Why OctaP decided it stays internal.
+ */
+export interface ScheduledSuspension {
+  effectiveAt: string;
+  /** What OctaP wrote for the organization's team, or null when it wrote nothing. */
+  notice: string | null;
+  /** Where to write if they think it is a mistake (`OCTAP_SUPPORT_EMAIL`), or null when not set. */
+  contactEmail: string | null;
+}
+
+/**
+ * An organization OctaP suspended that the user belongs to. Its pages stay closed; this says when,
+ * with the notice written for its team. Why OctaP decided it (its reason code and its own reason)
+ * stays internal.
+ */
+export interface SuspendedOrganization {
+  organizationId: string;
+  name: string;
+  slug: string;
+  persona: OrganizationPersona;
+  suspendedAt: string;
+  /** What OctaP wrote for the organization's team, or null when it wrote nothing. */
+  notice: string | null;
+  /** Where to write if they think it is a mistake (`OCTAP_SUPPORT_EMAIL`), or null when not set. */
+  contactEmail: string | null;
+}
+
 export interface ConsoleIdentity {
   user: { id: string; email: string; fullName: string; avatarUrl: string | null; systemRole: SystemRole };
   organizations: Array<{
@@ -20,7 +76,11 @@ export interface ConsoleIdentity {
     representativeName: string | null;
     /** The display logo, an https URL the Owner hosts, or null when none is set. */
     logoUrl: string | null;
+    /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */
+    scheduledSuspension?: ScheduledSuspension;
   }>;
+  /** Organizations the user belongs to that OctaP suspended, apart from the active ones above. */
+  suspendedOrganizations: SuspendedOrganization[];
   /** Expiration of the Google credential; Core does not issue a separate console token. */
   expiresAt: string;
 }

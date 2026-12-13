@@ -413,8 +413,6 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
       ['PATCH', `${org}/members/${memberId}`, { status: 'BLOCKED' }],
       ['POST', `${org}/webhooks/endpoints`, { url: 'https://merchant.example/x' }],
       ['POST', `${org}/webhooks/endpoints/${endpoint.id}/rotate-secret`, {}],
-      ['POST', `${org}/webhooks/endpoints/${endpoint.id}/enable`, {}],
-      ['PATCH', `${org}/webhooks/endpoints/${endpoint.id}`, { eventTypes: ['credits.earned'] }],
     ] as const)
       expect(
         (await prepare(token, ownerOf, { method, path, body, summary: 'Change' }).expect(403)).body.message,
@@ -443,18 +441,18 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     expect([200, 204]).toContain((await confirmed('delete', `${org}/api-credentials/${credential.id}`, {})).status);
     const tested = await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/test`, { message: 'Till 2' });
     expect(tested.body).toMatchObject({ eventType: 'webhook.test', status: 'PENDING' });
-    // Turning a webhook off reduces exposure: no code, so MCP may.
+    // Turning a webhook off and on, and choosing its events, need no code: MCP may.
     expect((await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/disable`, {})).status).toBe(201);
+    expect((await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/enable`, {})).status).toBe(201);
+    expect(
+      (await confirmed('patch', `${org}/webhooks/endpoints/${endpoint.id}`, { eventTypes: ['credits.earned'] })).status,
+    ).toBe(200);
 
     const imported = await confirmed('post', `${org}/voucher-batches`, { name: 'Tet', items: [reward] });
     expect(imported.status).toBe(201);
     expect(imported.body.items).toMatchObject([{ code: 'coffee', status: 'created' }]);
-    // Archiving a batch needs a code from the user's email: only in the console.
-    await prepare(token, ownerOf, {
-      method: 'POST',
-      path: `${org}/voucher-batches/${imported.body.batch.id}/archive`,
-      summary: 'Archive',
-    }).expect(403);
+    // Archiving a batch needs no code: MCP may.
+    expect((await confirmed('post', `${org}/voucher-batches/${imported.body.batch.id}/archive`, {})).status).toBe(201);
 
     const audit = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.organizationId, ownerOf));
     expect(audit.map((row) => row.action)).toEqual(
@@ -465,6 +463,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
         'api_key.renamed',
         'api_key.revoked',
         'webhook_endpoint.disabled',
+        'webhook_endpoint.enabled',
       ]),
     );
     expect(audit.every((row) => row.actorType === 'USER' && row.actorId === userId)).toBe(true);
@@ -506,8 +505,10 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
       expect(moved.status).toBe(201);
       expect(moved.body.status).toBe(status);
     }
-    // Archiving its vouchers and ending it need a code from the user's email: only in the console.
-    for (const action of ['vouchers/archive', 'end'])
+    // Archiving its vouchers needs no code: MCP may.
+    expect((await confirmed(`${campaigns}/${id}/vouchers/archive`, {})).status).toBe(201);
+    // Ending or archiving it needs a code from the user's email: only in the console.
+    for (const action of ['end', 'archive'])
       await prepare(token, ownerOf, { method: 'POST', path: `${campaigns}/${id}/${action}`, summary: 'x' }).expect(403);
 
     const audit = await ctx.db

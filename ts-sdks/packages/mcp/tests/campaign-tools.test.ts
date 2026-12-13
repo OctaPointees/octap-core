@@ -186,8 +186,6 @@ describe('campaign and program tools (OCT-314 part 3)', () => {
       ['activate_campaign', 'activate', 'DRAFT'],
       ['pause_campaign', 'pause', 'ACTIVE'],
       ['resume_campaign', 'resume', 'PAUSED'],
-      ['end_campaign', 'end', 'PAUSED'],
-      ['archive_campaign', 'archive', 'ENDED'],
     ]) {
       vi.mocked(client.consoleCampaign!).mockResolvedValueOnce(campaign({ status }));
       expect(await prepared(mcp, writes, tool, { campaignId: CAMPAIGN })).toMatchObject({
@@ -232,8 +230,6 @@ describe('campaign and program tools (OCT-314 part 3)', () => {
     expect(await refused('activate_campaign', { status: 'ACTIVE' })).toContain("can't activate while it is ACTIVE");
     expect(await refused('activate_campaign', { status: 'DRAFT', ...past })).toContain('reached its end time');
     expect(await refused('pause_campaign', { status: 'ACTIVE', ...past })).toContain('past its end time');
-    expect(await refused('end_campaign', { status: 'DRAFT' })).toContain("can't end while it is DRAFT");
-    expect(await refused('archive_campaign', { status: 'ARCHIVED' })).toContain("can't archive while it is ARCHIVED");
     expect(writes.prepareChange).not.toHaveBeenCalled();
   });
 
@@ -322,15 +318,17 @@ describe('campaign and program tools (OCT-314 part 3)', () => {
       'activate_campaign',
       'pause_campaign',
       'resume_campaign',
-      'end_campaign',
-      'archive_campaign',
       'pause_campaign_vouchers',
       'resume_campaign_vouchers',
     ])
       expect(developer).not.toContain(ownerOnly);
     expect(toolsForPersona('BUSINESS_OWNER', true)).toEqual(
-      expect.arrayContaining(['activate_campaign', 'end_campaign', 'pause_campaign_vouchers']),
+      expect.arrayContaining(['activate_campaign', 'pause_campaign', 'pause_campaign_vouchers']),
     );
+    // Ending or archiving a campaign needs a code from the user's email: only in the console (core#229).
+    for (const persona of ['BUSINESS_OWNER', 'BUSINESS_DEVELOPER'] as const)
+      for (const gone of ['end_campaign', 'archive_campaign'])
+        expect(toolsForPersona(persona, true)).not.toContain(gone);
   });
 });
 

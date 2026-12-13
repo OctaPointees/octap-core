@@ -2559,6 +2559,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "null",
                 "string"
               ]
+            },
+            "scheduledSuspension": {
+              "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
+              "$ref": "#/components/schemas/ScheduledSuspension"
             }
           },
           "required": [
@@ -2572,6 +2576,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           ]
         }
       },
+      "suspendedOrganizations": {
+        "description": "Organizations the user belongs to that OctaP suspended, apart from the active ones above.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SuspendedOrganization"
+        }
+      },
       "expiresAt": {
         "description": "Expiration of the Google credential; Core does not issue a separate console token.",
         "type": "string"
@@ -2580,6 +2591,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "expiresAt",
       "organizations",
+      "suspendedOrganizations",
       "user"
     ]
   },
@@ -2661,6 +2673,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "null",
                 "string"
               ]
+            },
+            "scheduledSuspension": {
+              "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
+              "$ref": "#/components/schemas/ScheduledSuspension"
             }
           },
           "required": [
@@ -2674,6 +2690,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           ]
         }
       },
+      "suspendedOrganizations": {
+        "description": "Organizations the user belongs to that OctaP suspended, apart from the active ones above.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SuspendedOrganization"
+        }
+      },
       "expiresAt": {
         "description": "Expiration of the Google credential; Core does not issue a separate console token.",
         "type": "string"
@@ -2682,6 +2705,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "expiresAt",
       "organizations",
+      "suspendedOrganizations",
       "user"
     ]
   },
@@ -11525,6 +11549,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "membership.level.changed",
       "membership.settings.changed",
       "organization.change_request.decided",
+      "organization.reinstated",
+      "organization.suspended",
+      "organization.suspension_cancelled",
+      "organization.suspension_scheduled",
       "platform.announcement",
       "program.earn_rate.changed",
       "program.earn_rate.failed",
@@ -11582,6 +11610,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId",
       "slug"
     ]
+  },
+  "OrganizationSuspensionReason": {
+    "enum": [
+      "LEGAL_REQUEST",
+      "OTHER",
+      "SECURITY_INCIDENT",
+      "SUSPECTED_FRAUD",
+      "TERMS_VIOLATION",
+      "UNPAID_LICENSE"
+    ],
+    "type": "string"
   },
   "OrganizationType": {
     "enum": [
@@ -11998,6 +12037,38 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId"
     ]
   },
+  "PlatformChangeRequestsController_cancelSuspension_Body": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "description": "1–1000 characters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformChangeRequestsController_cancelSuspension_Response": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "const": "ACTIVE"
+      },
+      "changeRequestId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "changeRequestId",
+      "organizationId",
+      "status"
+    ]
+  },
   "PlatformChangeRequestsController_list_Query": {
     "type": "object",
     "properties": {
@@ -12341,6 +12412,42 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "updatedAt"
     ]
   },
+  "PlatformChangeRequestsController_reinstate_Body": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "description": "1–1000 characters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformChangeRequestsController_reinstate_Response": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "const": "ACTIVE"
+      },
+      "changeRequestId": {
+        "type": "string"
+      },
+      "changedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "changeRequestId",
+      "changedAt",
+      "organizationId",
+      "status"
+    ]
+  },
   "PlatformChangeRequestsController_reject_Body": {
     "type": "object",
     "properties": {
@@ -12362,6 +12469,212 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "organizationId"
+    ]
+  },
+  "PlatformChangeRequestsController_suspend_Body": {
+    "type": "object",
+    "properties": {
+      "reasonCode": {
+        "$ref": "#/components/schemas/OrganizationSuspensionReason",
+        "description": "Internal to OctaP: never shown to the organization."
+      },
+      "reason": {
+        "description": "For OctaP's own record and audit, 1–1000 characters. Never shown to the organization.",
+        "type": "string"
+      },
+      "notice": {
+        "description": "For the organization's team, up to 1000 characters; omit or leave empty for none.",
+        "type": "string"
+      },
+      "noticeDays": {
+        "description": "Days before it takes effect, 0–30; 7 when omitted. Meanwhile the organization works as usual and\nits team is told when it will stop. 0 suspends at once, only for `IMMEDIATE_SUSPENSION_REASONS`.\nA new suspension replaces one still scheduled.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "reason",
+      "reasonCode"
+    ]
+  },
+  "PlatformChangeRequestsController_suspend_Response": {
+    "description": "What `POST …/suspend` did: suspended at once (`SUSPENDED`) or scheduled (`ACTIVE` until `effectiveAt`).",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "SUSPENDED"
+        ],
+        "type": "string"
+      },
+      "changeRequestId": {
+        "type": "string"
+      },
+      "effectiveAt": {
+        "description": "When the organization is, or will be, suspended.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "changeRequestId",
+      "effectiveAt",
+      "organizationId",
+      "status"
+    ]
+  },
+  "PlatformChangeRequestsController_suspensionImpact_Response": {
+    "description": "`GET /v1/platform/organizations/:id/suspension-impact`: what suspending the organization would\nstop, for the System Admin to weigh first. A suspended organization's customers can't earn or\nredeem with it, its console and API keys stop, and its webhooks keep going out.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "customers": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "description": "Active members.",
+            "type": "number"
+          },
+          "activeLast30Days": {
+            "description": "Members with a points transaction in the last 30 days.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "activeLast30Days",
+          "total"
+        ]
+      },
+      "points": {
+        "type": "object",
+        "properties": {
+          "held": {
+            "description": "Confirmed points members hold, which they can't use while it is suspended.",
+            "type": "number"
+          },
+          "valueVnd": {
+            "description": "What they are worth in ₫ at the program's point value; 0 without a program.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "held",
+          "valueVnd"
+        ]
+      },
+      "vouchers": {
+        "type": "object",
+        "properties": {
+          "live": {
+            "description": "Vouchers customers can claim now.",
+            "type": "number"
+          },
+          "heldUnused": {
+            "description": "Vouchers customers hold and haven't used.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "heldUnused",
+          "live"
+        ]
+      },
+      "campaigns": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "active"
+        ]
+      },
+      "money": {
+        "type": "object",
+        "properties": {
+          "openLicenseOrders": {
+            "description": "License orders waiting for payment, and their total in ₫.",
+            "type": "number"
+          },
+          "openLicenseOrdersVnd": {
+            "type": "number"
+          },
+          "licenseEndsAt": {
+            "description": "When the license in force ends, or null with none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "licenseEndsAt",
+          "openLicenseOrders",
+          "openLicenseOrdersVnd"
+        ]
+      },
+      "integrations": {
+        "type": "object",
+        "properties": {
+          "activeApiKeys": {
+            "description": "Live API keys that will be refused (`ORGANIZATION_SUSPENDED`).",
+            "type": "number"
+          },
+          "activeWebhookEndpoints": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "activeApiKeys",
+          "activeWebhookEndpoints"
+        ]
+      },
+      "scheduledSuspension": {
+        "description": "A suspension already scheduled, with its date.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "changeRequestId": {
+                "type": "string"
+              },
+              "effectiveAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "changeRequestId",
+              "effectiveAt"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "campaigns",
+      "customers",
+      "integrations",
+      "money",
+      "name",
+      "organizationId",
+      "points",
+      "scheduledSuspension",
+      "status",
+      "vouchers"
     ]
   },
   "PlatformHealthController_report_Response": {
@@ -21160,10 +21473,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "status": {
-        "description": "CLOSED: the shop no longer runs rewards (suspended or archived); its history stays readable.",
+        "description": "PAUSED: OctaP suspended the shop (OCT-439). Points, vouchers and history stay readable and are\nkept, but nothing can be earned or redeemed until it is back. OctaP doesn't tell members; the shop\ndoes. CLOSED: the shop no longer runs rewards (archived); its history stays readable.",
         "enum": [
           "ACTIVE",
-          "CLOSED"
+          "CLOSED",
+          "PAUSED"
         ],
         "type": "string"
       }
@@ -24662,6 +24976,78 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherId",
       "voucherOwnershipId",
       "voucherTitle"
+    ]
+  },
+  "ScheduledSuspension": {
+    "description": "A suspension OctaP scheduled for an organization that is still active: its team keeps working\nuntil `effectiveAt`, and sees this in the console meanwhile. Why OctaP decided it stays internal.",
+    "type": "object",
+    "properties": {
+      "effectiveAt": {
+        "type": "string"
+      },
+      "notice": {
+        "description": "What OctaP wrote for the organization's team, or null when it wrote nothing.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "contactEmail": {
+        "description": "Where to write if they think it is a mistake (`OCTAP_SUPPORT_EMAIL`), or null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "contactEmail",
+      "effectiveAt",
+      "notice"
+    ]
+  },
+  "SuspendedOrganization": {
+    "description": "An organization OctaP suspended that the user belongs to. Its pages stay closed; this says when,\nwith the notice written for its team. Why OctaP decided it (its reason code and its own reason)\nstays internal.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "slug": {
+        "type": "string"
+      },
+      "persona": {
+        "$ref": "#/components/schemas/OrganizationPersona"
+      },
+      "suspendedAt": {
+        "type": "string"
+      },
+      "notice": {
+        "description": "What OctaP wrote for the organization's team, or null when it wrote nothing.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "contactEmail": {
+        "description": "Where to write if they think it is a mistake (`OCTAP_SUPPORT_EMAIL`), or null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "contactEmail",
+      "name",
+      "notice",
+      "organizationId",
+      "persona",
+      "slug",
+      "suspendedAt"
     ]
   },
   "Trace": {

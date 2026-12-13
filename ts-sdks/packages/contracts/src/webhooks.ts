@@ -149,6 +149,32 @@ export interface WebhookDeliveryDto {
   updatedAt: string;
 }
 
+/**
+ * `organization.suspension_scheduled`: OctaP will suspend the organization at `effectiveAt` (OCT-439).
+ * Until then everything works; then its API keys answer 403 `ORGANIZATION_SUSPENDED`. `notice` is
+ * what OctaP wrote for the team (null for none), `contactEmail` where to write if it is a mistake.
+ */
+export interface OrganizationSuspensionScheduledEventData {
+  changeRequestId: string;
+  effectiveAt: string;
+  notice: string | null;
+  contactEmail: string | null;
+}
+/** `organization.suspended`: OctaP suspended the organization, at once or once its notice ran out. */
+export interface OrganizationSuspendedEventData {
+  changeRequestId: string;
+  suspendedAt: string;
+  notice: string | null;
+  contactEmail: string | null;
+}
+/**
+ * `organization.suspension_cancelled`: a scheduled suspension won't happen. `organization.reinstated`:
+ * OctaP lifted a suspension, and the API keys work again.
+ */
+export interface OrganizationSuspensionEventData {
+  changeRequestId: string;
+}
+
 /** Every event OctaP delivers; sent as `x-octap-event-type` and as the body's `type`. */
 export type WebhookEventType =
   | 'credits.earned'
@@ -184,6 +210,10 @@ export type WebhookEventType =
   | 'license.renewed'
   | 'license.upgraded'
   | 'license.payment_needs_attention'
+  | 'organization.suspension_scheduled'
+  | 'organization.suspension_cancelled'
+  | 'organization.suspended'
+  | 'organization.reinstated'
   | 'membership.level.changed'
   | 'membership.settings.changed'
   | 'member.created'
@@ -628,6 +658,10 @@ export type WebhookEvent =
   | WebhookEventOf<'license.renewed', LicensePurchasedEventData>
   | WebhookEventOf<'license.upgraded', LicensePurchasedEventData>
   | WebhookEventOf<'license.payment_needs_attention', LicensePaymentNeedsAttentionEventData>
+  | WebhookEventOf<'organization.suspension_scheduled', OrganizationSuspensionScheduledEventData>
+  | WebhookEventOf<'organization.suspension_cancelled', OrganizationSuspensionEventData>
+  | WebhookEventOf<'organization.suspended', OrganizationSuspendedEventData>
+  | WebhookEventOf<'organization.reinstated', OrganizationSuspensionEventData>
   | WebhookEventOf<'membership.level.changed', MembershipLevelChangedEventData>
   | WebhookEventOf<'membership.settings.changed', MembershipSettingsChangedEventData>
   | WebhookEventOf<'member.created', MemberCreatedEventData>
@@ -672,6 +706,10 @@ export const WEBHOOK_EVENT_TYPES = [
   'license.renewed',
   'license.upgraded',
   'license.payment_needs_attention',
+  'organization.suspension_scheduled',
+  'organization.suspension_cancelled',
+  'organization.suspended',
+  'organization.reinstated',
   'membership.level.changed',
   'membership.settings.changed',
   'member.created',

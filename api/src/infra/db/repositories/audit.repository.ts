@@ -109,7 +109,8 @@ export async function recordPlatformRead(
     | 'platform.request_log.read'
     | 'platform.notifications.read'
     | 'platform.license_history.read'
-    | 'platform.license_orders.read',
+    | 'platform.license_orders.read'
+    | 'platform.suspension_impact.read',
   changes: Record<string, unknown>,
 ): Promise<void> {
   await recordAudit(tx, { organizationId, action, targetType: 'organization', targetId: organizationId, changes });
@@ -138,7 +139,7 @@ export function auditTargetOfEvent(
   if (type === 'member.created' || type === 'membership.level.changed' || type === 'activity.unrecognised')
     return { type: 'member', id: id('organizationEndUserId') };
   if (type.startsWith('webhook.')) return { type: 'webhook_endpoint', id: id('endpointId') };
-  if (type.startsWith('program.') || type.startsWith('budget.top'))
+  if (type.startsWith('program.') || type.startsWith('budget.top') || type.startsWith('organization.'))
     return { type: 'change_request', id: id('changeRequestId') };
   return { type: 'organization', id: null };
 }

@@ -36,6 +36,7 @@ const identity = (persona: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER' = 'BUSINESS_O
       logoUrl: null,
     },
   ],
+  suspendedOrganizations: [],
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
