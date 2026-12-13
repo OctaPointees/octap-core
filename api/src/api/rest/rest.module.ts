@@ -1,4 +1,8 @@
-import { ConsoleOnboardingController, PlatformVerificationsController } from './console-onboarding.controller.js';
+import {
+  ConsoleOnboardingController,
+  PlatformOnboardingController,
+  PlatformVerificationsController,
+} from './console-onboarding.controller.js';
 import { Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { LicenseRefusalInterceptor } from './license-refusal.interceptor.js';
@@ -158,6 +162,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PlatformOrganizationRequestsController,
     ConsoleOnboardingController,
     PlatformVerificationsController,
+    PlatformOnboardingController,
     PlatformOrganizationOwnersController,
   ],
 })

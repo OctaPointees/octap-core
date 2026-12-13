@@ -12,7 +12,7 @@ import type { ConsoleIdentityController } from '../rest/console-identity.control
 import type { ConsoleLedgerController, PlatformLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpSettingsController } from '../rest/console-mcp-settings.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
-import type { ConsoleOnboardingController, PlatformVerificationsController } from '../rest/console-onboarding.controller.js';
+import type { ConsoleOnboardingController, PlatformOnboardingController, PlatformVerificationsController } from '../rest/console-onboarding.controller.js';
 import type { ConsoleOrganizationsController, PlatformOrganizationOwnersController, PlatformOrganizationRequestsController } from '../rest/console-organizations.controller.js';
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
 import type { ConsoleRequestLogsController } from '../rest/console-request-logs.controller.js';
@@ -135,6 +135,8 @@ export type ConsoleMcpToolCallsController_list_Response = Awaited<ReturnType<Con
 export type ConsoleMcpToolCallsController_list_Query = Parameters<ConsoleMcpToolCallsController['list']>[2];
 export type ConsoleMcpToolCallsController_mcpToolCallSummary_Response = Awaited<ReturnType<ConsoleMcpToolCallsController['mcpToolCallSummary']>>;
 export type ConsoleMcpToolCallsController_mcpToolCallSummary_Query = Parameters<ConsoleMcpToolCallsController['mcpToolCallSummary']>[2];
+export type ConsoleOnboardingController_onboardingStep_Response = Awaited<ReturnType<ConsoleOnboardingController['onboardingStep']>>;
+export type ConsoleOnboardingController_onboardingStep_Body = Parameters<ConsoleOnboardingController['onboardingStep']>[1];
 export type ConsoleOnboardingController_setProfile_Response = Awaited<ReturnType<ConsoleOnboardingController['setProfile']>>;
 export type ConsoleOnboardingController_setProfile_Body = Parameters<ConsoleOnboardingController['setProfile']>[1];
 export type ConsoleOnboardingController_applicationCheck_Response = Awaited<ReturnType<ConsoleOnboardingController['applicationCheck']>>;
@@ -157,6 +159,8 @@ export type PlatformVerificationsController_approve_Response = Awaited<ReturnTyp
 export type PlatformVerificationsController_approve_Body = Parameters<PlatformVerificationsController['approve']>[2];
 export type PlatformVerificationsController_reject_Response = Awaited<ReturnType<PlatformVerificationsController['reject']>>;
 export type PlatformVerificationsController_reject_Body = Parameters<PlatformVerificationsController['reject']>[2];
+export type PlatformOnboardingController_metrics_Response = Awaited<ReturnType<PlatformOnboardingController['metrics']>>;
+export type PlatformOnboardingController_metrics_Query = Parameters<PlatformOnboardingController['metrics']>[1];
 export type ConsoleOrganizationsController_apply_Response = Awaited<ReturnType<ConsoleOrganizationsController['apply']>>;
 export type ConsoleOrganizationsController_apply_Body = Parameters<ConsoleOrganizationsController['apply']>[1];
 export type ConsoleOrganizationsController_applications_Response = Awaited<ReturnType<ConsoleOrganizationsController['applications']>>;

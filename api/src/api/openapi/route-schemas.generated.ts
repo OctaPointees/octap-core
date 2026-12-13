@@ -3904,6 +3904,33 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "ok"
     ]
   },
+  "ConsoleOnboardingController_onboardingStep_Body": {
+    "type": "object",
+    "properties": {
+      "step": {
+        "$ref": "#/components/schemas/OnboardingWizardStep"
+      },
+      "organizationId": {
+        "description": "The organization being verified, for `VERIFY`.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "step"
+    ]
+  },
+  "ConsoleOnboardingController_onboardingStep_Response": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
   "ConsoleOnboardingController_onboarding_Response": {
     "description": "`GET /v1/console/me/onboarding`: what the signed-in user still has to do before applying.",
     "type": "object",
@@ -10244,6 +10271,35 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "OnboardingFunnelStep": {
+    "description": "The steps of business onboarding in order, from signing in to a verified organization.",
+    "enum": [
+      "APPLIED",
+      "DETAILS_PASSED",
+      "EKYC_ATTEMPTED",
+      "EKYC_PASSED",
+      "EKYC_STARTED",
+      "PHONE_CODE_SENT",
+      "PHONE_VERIFIED",
+      "SIGNED_IN",
+      "VERIFIED",
+      "VERIFY_OPENED",
+      "WIZARD_DETAILS",
+      "WIZARD_REVIEW",
+      "WIZARD_TYPE"
+    ],
+    "type": "string"
+  },
+  "OnboardingWizardStep": {
+    "description": "A page of the setup wizard the console reports reaching (`POST /v1/console/me/onboarding/steps`).",
+    "enum": [
+      "DETAILS",
+      "REVIEW",
+      "TYPE",
+      "VERIFY"
+    ],
+    "type": "string"
+  },
   "OneTimeCodeChannel": {
     "description": "One-time codes (OCT-423): a 6-digit code sent to a phone number by SMS or to an email address,\nvalid 5 minutes and usable once. Core keeps only a hash of the code. Until a real provider is set\nup, delivery is mocked: each message is kept as a test message, which a System Admin reads on dev\nand staging (`GET /v1/platform/test-messages`). Mock delivery is refused on mainnet.",
     "enum": [
@@ -12204,6 +12260,303 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       {
         "$ref": "#/components/schemas/PlatformOrganizationRef"
       }
+    ]
+  },
+  "PlatformOnboardingController_metrics_Query": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "description": "The last N days, 1–90; default 30.",
+        "type": "number"
+      }
+    }
+  },
+  "PlatformOnboardingController_metrics_Response": {
+    "description": "The System Admin's onboarding monitor (`GET /v1/platform/onboarding/metrics?days=`): where people\nwho signed in during the period stopped, and how eKYC, the certificates and the review queue did.",
+    "type": "object",
+    "properties": {
+      "since": {
+        "type": "string"
+      },
+      "until": {
+        "type": "string"
+      },
+      "funnel": {
+        "description": "The accounts that signed in during the period, and how many of them reached each step since\n(a later step counts as reaching every earlier one). Accounts made before the wizard reported\nits pages count from what they did.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "step": {
+              "$ref": "#/components/schemas/OnboardingFunnelStep"
+            },
+            "accounts": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "accounts",
+            "step"
+          ]
+        }
+      },
+      "detailsRefusals": {
+        "description": "Why the details-step check refused, in the period.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OnboardingCount"
+        }
+      },
+      "ekyc": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "description": "Liveness challenges issued: the camera opened.",
+            "type": "number"
+          },
+          "attempts": {
+            "type": "number"
+          },
+          "passed": {
+            "type": "number"
+          },
+          "review": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "firstTryPassRate": {
+            "description": "The share of people whose first attempt for an organization passed, 0 to 1.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "averageAttemptsToPass": {
+            "description": "How many attempts a pass took, on average.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "reasons": {
+            "description": "Why attempts did not pass.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCount"
+            }
+          },
+          "scores": {
+            "description": "Average face match and liveness scores (0 to 1) by outcome.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "FAILED",
+                    "PASSED",
+                    "REVIEW"
+                  ],
+                  "type": "string"
+                },
+                "faceMatch": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "liveness": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "faceMatch",
+                "liveness",
+                "outcome"
+              ]
+            }
+          },
+          "service": {
+            "description": "Calls to the eKYC service: how many failed, and how long they took.",
+            "type": "object",
+            "properties": {
+              "calls": {
+                "type": "number"
+              },
+              "errors": {
+                "type": "number"
+              },
+              "averageMs": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "p95Ms": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "averageMs",
+              "calls",
+              "errors",
+              "p95Ms"
+            ]
+          }
+        },
+        "required": [
+          "attempts",
+          "averageAttemptsToPass",
+          "failed",
+          "firstTryPassRate",
+          "passed",
+          "reasons",
+          "review",
+          "scores",
+          "service",
+          "started"
+        ]
+      },
+      "reviews": {
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "description": "Organizations waiting for a System Admin now, whatever the period.",
+            "type": "number"
+          },
+          "oldestWaitingSince": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approved": {
+            "type": "number"
+          },
+          "rejected": {
+            "type": "number"
+          },
+          "averageHoursToDecision": {
+            "description": "From the attempt or certificate to the decision, on average.",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "approved",
+          "averageHoursToDecision",
+          "oldestWaitingSince",
+          "rejected",
+          "waiting"
+        ]
+      },
+      "certificates": {
+        "description": "Business registration certificates sent in the period, by what became of them.",
+        "type": "object",
+        "properties": {
+          "pending": {
+            "type": "number"
+          },
+          "accepted": {
+            "type": "number"
+          },
+          "rejected": {
+            "type": "number"
+          },
+          "replaced": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "accepted",
+          "pending",
+          "rejected",
+          "replaced"
+        ]
+      },
+      "daily": {
+        "description": "Day by day in the period (UTC).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "day": {
+              "type": "string"
+            },
+            "signedIn": {
+              "type": "number"
+            },
+            "applied": {
+              "type": "number"
+            },
+            "ekycPassed": {
+              "type": "number"
+            },
+            "ekycFailed": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "applied",
+            "day",
+            "ekycFailed",
+            "ekycPassed",
+            "signedIn"
+          ]
+        }
+      },
+      "stuck": {
+        "description": "Accounts from the period that stopped before a verified organization, most recent first (50).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "lastStep": {
+              "$ref": "#/components/schemas/OnboardingFunnelStep"
+            },
+            "since": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email",
+            "lastStep",
+            "name",
+            "since",
+            "userId"
+          ]
+        }
+      }
+    },
+    "required": [
+      "certificates",
+      "daily",
+      "detailsRefusals",
+      "ekyc",
+      "funnel",
+      "reviews",
+      "since",
+      "stuck",
+      "until"
     ]
   },
   "PlatformOrganizationLicenseController_history_Response": {
@@ -19457,6 +19810,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items",
       "organizationId",
       "organizationName"
+    ]
+  },
+  "OnboardingCount": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "description": "A short code: a check's refusal (`tax_id_taken`) or an eKYC reason (`face_mismatch`).",
+        "type": "string"
+      },
+      "count": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "count",
+      "reason"
     ]
   },
   "PlatformVerification": {

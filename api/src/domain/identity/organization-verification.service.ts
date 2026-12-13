@@ -5,7 +5,9 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { createHash } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
@@ -104,7 +106,36 @@ export class OrganizationVerificationService {
     private readonly verifications: OrganizationVerificationsRepository,
     private readonly ekyc: EkycClient,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    @Optional() private readonly monitor?: OnboardingMonitorService,
   ) {}
+
+  /** A call to the eKYC service, timed and kept for the onboarding monitor (`EKYC_CHECKED`). */
+  private async timed<T>(userId: string, organizationId: string, call: string, action: () => Promise<T>): Promise<T> {
+    const started = Date.now();
+    try {
+      const result = await action();
+      await this.monitor?.record({
+        userId,
+        organizationId,
+        step: 'EKYC_CHECKED',
+        detail: call,
+        durationMs: Date.now() - started,
+      });
+      return result;
+    } catch (error) {
+      // A refusal of the photos is the person's; only the service failing is an error.
+      const outcome = error instanceof EkycRequestError ? 'REFUSED' : 'ERROR';
+      await this.monitor?.record({
+        userId,
+        organizationId,
+        step: 'EKYC_CHECKED',
+        outcome,
+        detail: error instanceof EkycRequestError ? `${call}_${error.code}`.slice(0, 80) : `${call}_unavailable`,
+        durationMs: Date.now() - started,
+      });
+      throw error;
+    }
+  }
 
   private async run<T>(action: () => Promise<T>): Promise<T> {
     try {
@@ -172,7 +203,7 @@ export class OrganizationVerificationService {
 
   async challenge(userId: string, organizationId: string): Promise<VerificationChallenge> {
     await this.run(() => this.verifications.begin(userId, organizationId));
-    const issued = await this.ekyc.challenge();
+    const issued = await this.timed(userId, organizationId, 'challenge', () => this.ekyc.challenge());
     const binding: ChallengeBinding = {
       challengeId: issued.challengeId,
       organizationId,
@@ -181,6 +212,7 @@ export class OrganizationVerificationService {
     };
     const ttl = Math.max(1, issued.expiresAt - Math.floor(Date.now() / 1000));
     await this.redis.set(challengeKey(issued.token), JSON.stringify(binding), 'EX', ttl);
+    await this.monitor?.record({ userId, organizationId, step: 'EKYC_STARTED' });
     return {
       challengeId: issued.challengeId,
       actions: issued.actions,
@@ -235,15 +267,17 @@ export class OrganizationVerificationService {
 
     let result: EkycVerification;
     try {
-      result = await this.ekyc.verify({
-        token,
-        frames,
-        front,
-        back,
-        mirrored,
-        expectedNationalId: nationalId,
-        expectedFullName: fullName,
-      });
+      result = await this.timed(userId, organizationId, 'verify', () =>
+        this.ekyc.verify({
+          token,
+          frames,
+          front,
+          back,
+          mirrored,
+          expectedNationalId: nationalId,
+          expectedFullName: fullName,
+        }),
+      );
     } catch (error) {
       if (error instanceof EkycRequestError) throw new BadRequestException(error.message);
       throw error;

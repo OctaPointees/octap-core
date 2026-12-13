@@ -1010,4 +1010,111 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect(await organization(orgId)).toMatchObject({ verificationStatus: 'IN_REVIEW' });
     });
   });
+
+  describe('the System Admin’s onboarding monitor', () => {
+    const metrics = (actor = 'admin', days = '30') =>
+      ctx.http().get(`/v1/platform/onboarding/metrics?days=${days}`).set('Authorization', bearer(actor));
+    const step = (body: object, actor = 'applicant') =>
+      ctx.http().post('/v1/console/me/onboarding/steps').set('Authorization', bearer(actor)).send(body);
+    const check = (body: object, actor = 'applicant') =>
+      ctx.http().post('/v1/console/organization-requests/check').set('Authorization', bearer(actor)).send(body);
+    const links = { website: 'https://shop.example/', termsUrl: 'https://shop.example/terms' };
+
+    it('shows where people stop, why the details step refused them, and how eKYC did', async () => {
+      // The applicant goes all the way; "other" stops after a refused details step; "stranger"
+      // only signs in (the test accounts start with a verified phone).
+      await ctx.db
+        .update(schema.systemUsers)
+        .set({ phoneVerifiedAt: null })
+        .where(eq(schema.systemUsers.id, ids.stranger));
+      await ctx
+        .http()
+        .post('/v1/console/me/phone/code')
+        .set('Authorization', bearer('applicant'))
+        .send({ phoneNumber: '0912345001' })
+        .expect(201);
+      for (const page of ['TYPE', 'DETAILS', 'REVIEW']) await step({ step: page }).expect(200);
+      await step({ step: 'TYPE' }).expect(200); // a reload: counted once
+      await check({ ...links, taxId: '0100109106' }).expect(200);
+      const created = (await apply(household('shop-a')).expect(201)).body;
+      const orgId = await organizationOf(created.id);
+      await step({ step: 'VERIFY', organizationId: orgId }).expect(200);
+      answers.push(answer('failed', ['face_mismatch']), answer('passed'));
+      await attempt(orgId);
+      await attempt(orgId);
+
+      await step({ step: 'TYPE' }, 'other').expect(200);
+      await step({ step: 'DETAILS' }, 'other').expect(200);
+      await check({ ...links, taxId: '9999999999' }, 'other').expect(400);
+      await check({ ...links, taxId: '9999999999' }, 'other').expect(400);
+
+      const body = (await metrics().expect(200)).body;
+      const funnel = Object.fromEntries(
+        (body.funnel as { step: string; accounts: number }[]).map((row) => [row.step, row.accounts]),
+      );
+      // Three accounts signed in (System Admins are not counted); the applicant reached every step,
+      // to a verified organization (a household passing eKYC is verified at once).
+      expect(funnel).toMatchObject({
+        SIGNED_IN: 3,
+        PHONE_CODE_SENT: 2,
+        PHONE_VERIFIED: 2,
+        WIZARD_TYPE: 2,
+        WIZARD_DETAILS: 2,
+        DETAILS_PASSED: 1,
+        APPLIED: 1,
+        EKYC_STARTED: 1,
+        EKYC_ATTEMPTED: 1,
+        EKYC_PASSED: 1,
+        VERIFIED: 1,
+      });
+      expect(body.detailsRefusals).toEqual([{ reason: 'tax_id_not_registered', count: 2 }]);
+      expect(body.ekyc).toMatchObject({
+        started: 2,
+        attempts: 2,
+        passed: 1,
+        failed: 1,
+        firstTryPassRate: 0,
+        averageAttemptsToPass: 2,
+        reasons: [{ reason: 'face_mismatch', count: 1 }],
+      });
+      // Two challenges and two checks, none failing.
+      expect(body.ekyc.service).toMatchObject({ calls: 4, errors: 0 });
+      expect(body.ekyc.scores).toEqual(
+        expect.arrayContaining([{ outcome: 'PASSED', faceMatch: 0.52, liveness: 0.91 }]),
+      );
+      expect(body.reviews).toMatchObject({ waiting: 0, approved: 0, rejected: 0 });
+      expect(body.daily.length).toBeGreaterThanOrEqual(30);
+      expect(body.daily.at(-1)).toMatchObject({ signedIn: 3, applied: 1, ekycPassed: 1, ekycFailed: 1 });
+      // Who stopped, and where: never the one who finished.
+      const stuck = Object.fromEntries(
+        (body.stuck as { userId: string; lastStep: string }[]).map((row) => [row.userId, row.lastStep]),
+      );
+      expect(stuck).toEqual({ [ids.other]: 'WIZARD_DETAILS', [ids.stranger]: 'SIGNED_IN' });
+    });
+
+    it('is for System Admins only, and refuses a bad period or page', async () => {
+      await metrics('applicant').expect(403);
+      await metrics('admin', '0').expect(400);
+      await metrics('admin', '91').expect(400);
+      await metrics('admin', 'week').expect(400);
+      await step({ step: 'PAY' }).expect(400);
+      await step({ step: 'toString' }).expect(400);
+      await step({}).expect(400);
+    });
+
+    it('counts a failing eKYC service as an error, without losing the person’s request', async () => {
+      const created = (await apply(household('shop-b')).expect(201)).body;
+      const orgId = await organizationOf(created.id);
+      const original = ekyc.challenge;
+      ekyc.challenge = async () => {
+        throw new (await import('@nestjs/common')).ServiceUnavailableException('down');
+      };
+      try {
+        await challenge(orgId).expect(503);
+      } finally {
+        ekyc.challenge = original;
+      }
+      expect((await metrics().expect(200)).body.ekyc.service).toMatchObject({ calls: 1, errors: 1 });
+    });
+  });
 });

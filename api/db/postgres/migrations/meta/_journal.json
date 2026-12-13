@@ -596,6 +596,13 @@
       "when": 1797102226927,
       "tag": "0084_company_registration_certificate",
       "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1797147444723,
+      "tag": "0085_onboarding_events",
+      "breakpoints": true
     }
   ]
 }

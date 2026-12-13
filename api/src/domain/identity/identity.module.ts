@@ -19,6 +19,7 @@ import { EkycClient } from '#infra/clients/ekyc/ekyc.client.js';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
 import { ConsolePhoneService } from './console-phone.service.js';
+import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { OrganizationVerificationService } from './organization-verification.service.js';
 
 @Module({
@@ -39,8 +40,10 @@ import { OrganizationVerificationService } from './organization-verification.ser
     WebsiteProbeClient,
     ConsolePhoneService,
     OrganizationVerificationService,
+    OnboardingMonitorService,
   ],
   exports: [
+    OnboardingMonitorService,
     ConsolePhoneService,
     OrganizationVerificationService,
     IdentityService,

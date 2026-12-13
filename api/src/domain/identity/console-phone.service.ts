@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Optional } from '@nestjs/common';
+import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { ConsoleConflictError } from '#infra/db/repositories/console-access.js';
 import type { ConsoleOnboarding, ConsolePhone, ConsoleProfile, SentPhoneCode } from '@octap/contracts';
 import { ConsoleOnboardingRepository } from '#infra/db/repositories/console-onboarding.repository.js';
@@ -17,6 +18,7 @@ export class ConsolePhoneService {
   constructor(
     private readonly onboardingRepo: ConsoleOnboardingRepository,
     private readonly codes: OneTimeCodesService,
+    @Optional() private readonly monitor?: OnboardingMonitorService,
   ) {}
 
   onboarding(userId: string): Promise<ConsoleOnboarding> {
@@ -46,6 +48,7 @@ export class ConsolePhoneService {
     if (phoneNumber === (await this.onboardingRepo.phoneNumberOf(userId)))
       throw new BadRequestException('This is already your phone number.');
     const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: userId, ip });
+    await this.monitor?.record({ userId, step: 'PHONE_CODE_SENT' });
     return {
       phoneNumber,
       expiresAt: issued.expiresAt.toISOString(),

@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
   Req,
   Res,
   UploadedFiles,
@@ -21,6 +22,7 @@ import type {
   ConsolePhone,
   ConsoleProfile,
   OrganizationVerification,
+  PlatformOnboardingMetrics,
   PlatformVerification,
   RegisteredBusiness,
   ApplicationCheck,
@@ -30,6 +32,7 @@ import type {
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsolePhoneService } from '#domain/identity/console-phone.service.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
+import { OnboardingMonitorService } from '#domain/identity/onboarding-monitor.service.js';
 import {
   MAX_CERTIFICATE_BYTES,
   MAX_FRAMES,
@@ -48,6 +51,8 @@ import type {
   ApplicationCheckBodyDto,
   VerificationReviewBodyDto,
   VerificationSubmitBodyDto,
+  OnboardingStepBodyDto,
+  PlatformOnboardingMetricsQueryDto,
 } from '../dto/onboarding.dto.js';
 
 interface ImageResponse {
@@ -67,7 +72,20 @@ export class ConsoleOnboardingController {
     private readonly phone: ConsolePhoneService,
     private readonly verification: OrganizationVerificationService,
     private readonly organizations: ConsoleOrganizationsService,
+    private readonly monitor: OnboardingMonitorService,
   ) {}
+
+  /**
+   * A page of the setup wizard reached (`TYPE`, `DETAILS`, `REVIEW`, `VERIFY`), for the System
+   * Admin's onboarding monitor: where people stop. The same page within half an hour counts once.
+   */
+  @Post('me/onboarding/steps')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async onboardingStep(@Req() request: ConsoleRequest, @Body() body: OnboardingStepBodyDto): Promise<{ ok: true }> {
+    await this.monitor.page(request.consoleIdentity.user.id, body ?? {});
+    return { ok: true };
+  }
 
   /** The person's own first and last name: applying needs them. */
   @Put('me/profile')
@@ -299,5 +317,27 @@ export class PlatformVerificationsController {
     @Body() body: VerificationReviewBodyDto,
   ) {
     return this.verification.review(request.consoleIdentity.user.id, orgId, false, body?.reason);
+  }
+}
+
+/**
+ * System Admins: the onboarding monitor. Where people who signed in stop (the steps from signing in
+ * to a verified organization), why the details step refused them, how eKYC and its service did, the
+ * certificates and the review queue.
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@PlatformAdminOnly()
+@Controller('v1/platform/onboarding')
+export class PlatformOnboardingController {
+  constructor(private readonly monitor: OnboardingMonitorService) {}
+
+  @Get('metrics')
+  @Header('Cache-Control', 'no-store')
+  metrics(
+    @Req() request: ConsoleRequest,
+    @Query() query: PlatformOnboardingMetricsQueryDto,
+  ): Promise<PlatformOnboardingMetrics> {
+    return this.monitor.metrics(request.consoleIdentity.user.id, query?.days);
   }
 }

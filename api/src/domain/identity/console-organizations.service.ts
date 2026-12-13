@@ -5,6 +5,7 @@ import {
   GoneException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
@@ -19,6 +20,7 @@ import type { RegisteredBusiness } from '@octap/contracts';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import { WebsiteProbeClient, sameSite } from '#infra/clients/web/website-probe.client.js';
 import { portalOrigins } from './member-portal-sign-in.service.js';
+import { OnboardingMonitorService, refusalCode } from './onboarding-monitor.service.js';
 import { isLocalOrigin, signInOrigins } from './sign-in-origins.js';
 import {
   ConsoleAccessError,
@@ -122,6 +124,7 @@ export class ConsoleOrganizationsService {
     private readonly organizations: ConsoleOrganizationsRepository,
     private readonly registry: BusinessRegistryClient,
     private readonly probe: WebsiteProbeClient,
+    @Optional() private readonly monitor?: OnboardingMonitorService,
   ) {}
 
   /**
@@ -146,6 +149,17 @@ export class ConsoleOrganizationsService {
    * all of it again.
    */
   async applicationCheck(userId: string, input: Record<string, unknown>): Promise<{ ok: true }> {
+    // Each result is kept for the onboarding monitor: where the details step stops people, and why.
+    try {
+      await this.checkApplication(userId, input);
+    } catch (error) {
+      await this.monitor?.record({ userId, step: 'DETAILS_CHECKED', outcome: 'REFUSED', detail: refusalCode(error) });
+      throw error;
+    }
+    await this.monitor?.record({ userId, step: 'DETAILS_CHECKED' });
+    return { ok: true };
+  }
+  private async checkApplication(userId: string, input: Record<string, unknown>): Promise<void> {
     if (input?.termsUrl === undefined || input.termsUrl === null || input.termsUrl === '')
       throw new BadRequestException('Add the link to your terms of use');
     const termsUrl = httpsUrl(input.termsUrl, 'The terms of use link');
@@ -161,13 +175,8 @@ export class ConsoleOrganizationsService {
     // As applying does: a tax ID the register lacks, or a company no longer operating, can't apply.
     if (taxId) await this.operatingBusiness(taxId);
     await this.requireSites(website, termsUrl);
-    return { ok: true };
   }
 
-  /**
-   * A company as the national tax register lists it, for the application form to fill in its name
-   * and address. 404 when the register has no such tax ID, 503 when it can't be reached.
-   */
   /** The register's entry for a company that may apply: in the register, and operating. */
   private async operatingBusiness(taxId: string): Promise<RegisteredBusiness> {
     const registered = await this.registry.lookup(taxId);
@@ -179,6 +188,10 @@ export class ConsoleOrganizationsService {
     requireOperating(registered.business);
     return registered.business;
   }
+  /**
+   * A company as the national tax register lists it, for the application form to fill in its name
+   * and address. 404 when the register has no such tax ID, 503 when it can't be reached.
+   */
   async registeredBusiness(taxId: string): Promise<RegisteredBusiness> {
     const id = taxId.trim();
     if (!TAX_ID_PATTERN.test(id)) throw new BadRequestException('Invalid tax ID');

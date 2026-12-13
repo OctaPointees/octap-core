@@ -234,3 +234,109 @@ export interface VerificationReviewRequest {
   /** 1–1000 characters, shown to the applicant. */
   reason: string;
 }
+
+/** A page of the setup wizard the console reports reaching (`POST /v1/console/me/onboarding/steps`). */
+export type OnboardingWizardStep = 'TYPE' | 'DETAILS' | 'REVIEW' | 'VERIFY';
+export interface OnboardingStepInput {
+  step: OnboardingWizardStep;
+  /** The organization being verified, for `VERIFY`. */
+  organizationId?: string;
+}
+
+/** The steps of business onboarding in order, from signing in to a verified organization. */
+export type OnboardingFunnelStep =
+  | 'SIGNED_IN'
+  | 'PHONE_CODE_SENT'
+  | 'PHONE_VERIFIED'
+  | 'WIZARD_TYPE'
+  | 'WIZARD_DETAILS'
+  | 'DETAILS_PASSED'
+  | 'WIZARD_REVIEW'
+  | 'APPLIED'
+  | 'VERIFY_OPENED'
+  | 'EKYC_STARTED'
+  | 'EKYC_ATTEMPTED'
+  | 'EKYC_PASSED'
+  | 'VERIFIED';
+export const ONBOARDING_FUNNEL_STEPS: readonly OnboardingFunnelStep[] = [
+  'SIGNED_IN',
+  'PHONE_CODE_SENT',
+  'PHONE_VERIFIED',
+  'WIZARD_TYPE',
+  'WIZARD_DETAILS',
+  'DETAILS_PASSED',
+  'WIZARD_REVIEW',
+  'APPLIED',
+  'VERIFY_OPENED',
+  'EKYC_STARTED',
+  'EKYC_ATTEMPTED',
+  'EKYC_PASSED',
+  'VERIFIED',
+];
+
+export interface OnboardingCount {
+  /** A short code: a check's refusal (`tax_id_taken`) or an eKYC reason (`face_mismatch`). */
+  reason: string;
+  count: number;
+}
+
+/**
+ * The System Admin's onboarding monitor (`GET /v1/platform/onboarding/metrics?days=`): where people
+ * who signed in during the period stopped, and how eKYC, the certificates and the review queue did.
+ */
+export interface PlatformOnboardingMetrics {
+  since: string;
+  until: string;
+  /**
+   * The accounts that signed in during the period, and how many of them reached each step since
+   * (a later step counts as reaching every earlier one). Accounts made before the wizard reported
+   * its pages count from what they did.
+   */
+  funnel: { step: OnboardingFunnelStep; accounts: number }[];
+  /** Why the details-step check refused, in the period. */
+  detailsRefusals: OnboardingCount[];
+  ekyc: {
+    /** Liveness challenges issued: the camera opened. */
+    started: number;
+    attempts: number;
+    passed: number;
+    review: number;
+    failed: number;
+    /** The share of people whose first attempt for an organization passed, 0 to 1. */
+    firstTryPassRate: number | null;
+    /** How many attempts a pass took, on average. */
+    averageAttemptsToPass: number | null;
+    /** Why attempts did not pass. */
+    reasons: OnboardingCount[];
+    /** Average face match and liveness scores (0 to 1) by outcome. */
+    scores: { outcome: 'PASSED' | 'REVIEW' | 'FAILED'; faceMatch: number | null; liveness: number | null }[];
+    /** Calls to the eKYC service: how many failed, and how long they took. */
+    service: { calls: number; errors: number; averageMs: number | null; p95Ms: number | null };
+  };
+  reviews: {
+    /** Organizations waiting for a System Admin now, whatever the period. */
+    waiting: number;
+    oldestWaitingSince: string | null;
+    approved: number;
+    rejected: number;
+    /** From the attempt or certificate to the decision, on average. */
+    averageHoursToDecision: number | null;
+  };
+  /** Business registration certificates sent in the period, by what became of them. */
+  certificates: { pending: number; accepted: number; rejected: number; replaced: number };
+  /** Day by day in the period (UTC). */
+  daily: { day: string; signedIn: number; applied: number; ekycPassed: number; ekycFailed: number }[];
+  /** Accounts from the period that stopped before a verified organization, most recent first (50). */
+  stuck: {
+    userId: string;
+    email: string;
+    name: string;
+    lastStep: OnboardingFunnelStep;
+    since: string;
+  }[];
+}
+
+export interface PlatformOnboardingMetricsQuery {
+  /** The last N days, 1–90; default 30. */
+  days?: number;
+}
