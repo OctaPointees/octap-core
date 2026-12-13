@@ -1,5 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
-import { VOUCHER_BATCH_MAX_ITEMS, VOUCHER_GIVE_MAX_REASON_LENGTH } from '@octap/contracts';
+import {
+  VOUCHER_BATCH_MAX_ITEMS,
+  VOUCHER_GIVE_MAX_REASON_LENGTH,
+  VOUCHER_REVOKE_MAX_REASON_LENGTH,
+} from '@octap/contracts';
 import type {
   ClaimVoucherResponse,
   VoucherBatchActionResponse,
@@ -44,11 +48,12 @@ export class ConsoleRewardsService {
     }
   }
 
-  list(userId: string, orgId: string): Promise<VoucherDto[]> {
+  /** Revoked vouchers only with `?revoked=true` (`RewardsService.listVouchers`). */
+  list(userId: string, orgId: string, query: unknown): Promise<VoucherDto[]> {
     return this.run(READ_DENIED, async () => {
       // Checked, then read after the check's transaction ends: one pooled connection at a time.
       await this.organizations.withAccess(userId, orgId, false, async () => undefined);
-      return this.rewards.listVouchers(orgId);
+      return this.rewards.listVouchers(orgId, query);
     });
   }
 
@@ -166,6 +171,23 @@ export class ConsoleRewardsService {
     return this.run(REVIEW_DENIED, () =>
       this.organizations.withOwnerAccess(userId, orgId, (tx) =>
         this.rewards.approveVoucher(orgId, voucherId, userId, approvalRequestId, tx),
+      ),
+    );
+  }
+
+  /**
+   * The Owner takes back a published voucher nobody ever claimed or was given (a soft delete), with a
+   * reason. Its terms stay on-chain; nothing can claim, grant, edit or restore it afterwards.
+   */
+  revoke(userId: string, orgId: string, voucherId: string, input: { reason?: unknown } | null): Promise<VoucherDto> {
+    const body = bodyOf(input);
+    if (Object.keys(body).some((key) => key !== 'reason')) throw new BadRequestException('Only reason may be sent');
+    const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    if (!reason || reason.length > VOUCHER_REVOKE_MAX_REASON_LENGTH)
+      throw new BadRequestException(`A reason is required (up to ${VOUCHER_REVOKE_MAX_REASON_LENGTH} characters)`);
+    return this.run(REVOKE_DENIED, () =>
+      this.organizations.withOwnerAccess(userId, orgId, (tx) =>
+        this.rewards.revokeVoucher(orgId, voucherId, userId, reason, tx),
       ),
     );
   }
@@ -326,3 +348,4 @@ const WRITE_DENIED =
 const PAUSE_DENIED = 'Only an active Owner of an active organization can pause or resume its rewards';
 const REVIEW_DENIED = 'Only an active Owner of an active organization can approve or reject its rewards';
 const GIVE_DENIED = 'Only an active Owner of an active organization can give its vouchers to members';
+const REVOKE_DENIED = 'Only an active Owner of an active organization can revoke its vouchers';

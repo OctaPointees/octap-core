@@ -100,6 +100,8 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   },
   'voucher.paused': null,
   'voucher.archived': { resolves: ['voucherPublishFailed'] },
+  // The Owner did it in the console; nobody else needs telling there.
+  'voucher.revoked': null,
   'voucher.expired': { console: { audience: 'MEMBER', severity: always('INFO') } },
   'voucher.member_expired': null,
   'voucher.member_expiring': null,

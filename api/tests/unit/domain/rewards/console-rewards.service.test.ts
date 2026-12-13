@@ -21,6 +21,7 @@ function setup(access: 'granted' | 'denied' = 'granted', role: 'OWNER' | 'BUSINE
     withdrawVoucher: vi.fn(async () => ({ id: 'v-1' })),
     approveVoucher: vi.fn(async () => ({ id: 'v-1' })),
     rejectVoucher: vi.fn(async () => ({ id: 'v-1' })),
+    revokeVoucher: vi.fn(async () => ({ id: 'v-1', status: 'REVOKED' })),
     grantVoucher: vi.fn(async () => ({ voucherOwnershipId: 'own-1' })),
   };
   const service = new ConsoleRewardsService(
@@ -77,10 +78,10 @@ describe('ConsoleRewardsService', () => {
     await service.update('user', 'org', 'v-1', { status: 'PAUSED' });
     expect(rewards.updateVoucher).toHaveBeenCalledWith('org', 'v-1', { status: 'PAUSED' }, owner, 'tx', null);
 
-    await service.list('user', 'org');
+    await service.list('user', 'org', { revoked: 'true' });
     await service.detail('user', 'org', 'v-1');
     expect(organizations.withAccess).toHaveBeenCalledWith('user', 'org', false, expect.any(Function));
-    expect(rewards.listVouchers).toHaveBeenCalledWith('org');
+    expect(rewards.listVouchers).toHaveBeenCalledWith('org', { revoked: 'true' });
     expect(rewards.getVoucher).toHaveBeenCalledWith('org', 'v-1');
   });
 
@@ -114,6 +115,32 @@ describe('ConsoleRewardsService', () => {
       );
     }
     expect(rewards.rejectVoucher).not.toHaveBeenCalled();
+  });
+
+  it('revokes inside the Owner check with a trimmed reason, and requires one', async () => {
+    const { service, organizations, rewards } = setup();
+    await service.revoke('user', 'org', 'v-1', { reason: '  Wrong price ' });
+    expect(organizations.withOwnerAccess).toHaveBeenCalledWith('user', 'org', expect.any(Function));
+    expect(rewards.revokeVoucher).toHaveBeenCalledWith('org', 'v-1', 'user', 'Wrong price', 'tx');
+
+    rewards.revokeVoucher.mockClear();
+    for (const body of [{}, { reason: '  ' }, { reason: 'x'.repeat(501) }, { reason: 7 }, null]) {
+      expect(() => service.revoke('user', 'org', 'v-1', body as never)).toThrow(/A reason is required \(up to 500/);
+    }
+    expect(() => service.revoke('user', 'org', 'v-1', { reason: 'ok', extra: 1 } as never)).toThrow(
+      /Only reason may be sent/,
+    );
+    expect(rewards.revokeVoucher).not.toHaveBeenCalled();
+    await expect(service.revoke('user', 'org', 'v-1', { reason: 'x'.repeat(500) })).resolves.toMatchObject({
+      status: 'REVOKED',
+    });
+  });
+
+  it('refuses a revoke by anyone but an active Owner', async () => {
+    const { service } = setup('denied');
+    await expect(service.revoke('user', 'org', 'v-1', { reason: 'Wrong price' })).rejects.toThrow(
+      /Only an active Owner of an active organization can revoke its vouchers/,
+    );
   });
 
   it('says which keys a rejection may send', () => {
@@ -174,7 +201,7 @@ describe('ConsoleRewardsService', () => {
     await expect(service.reject('user', 'org', 'v-1', { approvalRequestId, reason: 'no' })).rejects.toThrow(
       /approve or reject/,
     );
-    await expect(service.list('user', 'org')).rejects.toThrow(/Owner or Business Developer/);
+    await expect(service.list('user', 'org', {})).rejects.toThrow(/Owner or Business Developer/);
     await expect(service.detail('user', 'org', 'v-1')).rejects.toThrow(/Owner or Business Developer/);
     expect(rewards.createVoucher).not.toHaveBeenCalled();
     expect(rewards.updateVoucher).not.toHaveBeenCalled();

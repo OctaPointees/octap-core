@@ -2,6 +2,7 @@ import type {
   VoucherActorRef,
   VoucherLifecycleEventData,
   VoucherReturnedEventData,
+  VoucherRevokedEventData,
   VoucherSubmittedEventData,
 } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
@@ -78,4 +79,19 @@ export function recordVoucherReturned(
     reviewedById,
   };
   return recordEvent(tx, { organizationId: voucher.organizationId, type: 'voucher.returned', payload });
+}
+
+/** `voucher.revoked`: `voucher` is the row the revoke just wrote, `REVOKED` at `revokedAt` by `userId`. */
+export function recordVoucherRevoked(
+  tx: DrizzleDb,
+  voucher: Voucher,
+  revocation: { revokedAt: Date; userId: string; reason: string },
+) {
+  const payload: VoucherRevokedEventData = {
+    ...lifecycleData(voucher),
+    revokedAt: revocation.revokedAt.toISOString(),
+    revokedBy: voucherActorRef(revocation.userId, null),
+    reason: revocation.reason,
+  };
+  return recordEvent(tx, { organizationId: voucher.organizationId, type: 'voucher.revoked', payload });
 }

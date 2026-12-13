@@ -219,8 +219,59 @@ describe('RewardsService.listVouchers / getVoucher', () => {
   it('lists the organization’s vouchers as DTOs', async () => {
     const list = await service({
       listVouchersByOrganization: async () => [buildVoucher(), buildVoucher({ id: 'v-2' })],
-    }).listVouchers('org-1');
+    }).listVouchers('org-1', {});
     expect(list.map((v) => v.id)).toEqual(['v-1', 'v-2']);
+  });
+
+  it('leaves revoked vouchers out unless revoked=true asks for only them', async () => {
+    const listVouchersByOrganization = vi.fn(async () => [buildVoucher()]);
+    const svc = service({ listVouchersByOrganization });
+    await svc.listVouchers('org-1', {});
+    await svc.listVouchers('org-1', { revoked: 'false' });
+    await svc.listVouchers('org-1', { revoked: 'true' });
+    expect(listVouchersByOrganization.mock.calls).toEqual([
+      ['org-1', { revoked: false }],
+      ['org-1', { revoked: false }],
+      ['org-1', { revoked: true }],
+    ]);
+    await expect(svc.listVouchers('org-1', { revoked: 'yes' })).rejects.toThrow(/revoked must be true or false/);
+    await expect(svc.listVouchers('org-1', { status: 'REVOKED' })).rejects.toThrow(/Only revoked may be sent/);
+  });
+
+  it('shows a revoked voucher with when, who and why, and every other with no revocation', async () => {
+    const revokedAt = new Date('2026-12-13T10:00:00.000Z');
+    const [revoked, live] = await service({
+      listVouchersByOrganization: async () => [
+        buildVoucher({ status: 'REVOKED', revokedAt, revokedByUserId: 'owner-1', revokeReason: 'Wrong price' }),
+        buildVoucher({ id: 'v-2' }),
+      ],
+    }).listVouchers('org-1', { revoked: 'true' });
+    expect(revoked.revocation).toEqual({
+      revokedAt: '2026-12-13T10:00:00.000Z',
+      revokedBy: { type: 'USER', id: 'owner-1' },
+      reason: 'Wrong price',
+    });
+    expect(live.revocation).toBeNull();
+  });
+
+  it('revokes through the repository and turns its refusal into a 409', async () => {
+    const revokeVoucher = vi.fn(async () => buildVoucher({ status: 'REVOKED' }));
+    const svc = service({ revokeVoucher });
+    await expect(svc.revokeVoucher('org-1', 'v-1', 'owner-1', 'Wrong price')).resolves.toMatchObject({
+      status: 'REVOKED',
+    });
+    expect(revokeVoucher).toHaveBeenCalledWith('org-1', 'v-1', 'owner-1', 'Wrong price', undefined);
+    const refused = service({
+      revokeVoucher: async () => {
+        throw new RewardsRuleError(
+          'CONFLICT',
+          'Customers already claimed or were given this voucher; pause it instead',
+        );
+      },
+    });
+    await expect(refused.revokeVoucher('org-1', 'v-1', 'owner-1', 'Wrong price')).rejects.toMatchObject({
+      status: 409,
+    });
   });
 
   it('a voucher belonging to another organization is treated as not found', async () => {

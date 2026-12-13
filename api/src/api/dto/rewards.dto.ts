@@ -27,3 +27,8 @@ export type CreateVoucherBatchBodyDto = CreateVoucherBatchRequest;
 
 /** The query string as it arrives; `RewardsService.listVoucherCopies` checks it. */
 export type VoucherCopyQueryDto = { [K in keyof VoucherCopyQuery]: VoucherCopyQuery[K] };
+
+/** `GET …/vouchers` (API key and console): `revoked=true` lists only the revoked ones. */
+export interface VoucherListQueryDto {
+  revoked?: 'true' | 'false';
+}

@@ -29,6 +29,7 @@ import type {
   PrepareVoucherUseBodyDto,
   FinalizeVoucherUseBodyDto,
   VoucherCopyQueryDto,
+  VoucherListQueryDto,
 } from '../dto/rewards.dto.js';
 import type {
   VoucherDto,
@@ -80,8 +81,9 @@ export class RewardsController {
 
   @Get('vouchers')
   @Scopes('read')
-  async listVouchers(@Tenant() tenant: TenantContext): Promise<VoucherDto[]> {
-    return this.rewardsService.listVouchers(tenant.organizationId);
+  /** Revoked vouchers are left out; `?revoked=true` lists only them. */
+  async listVouchers(@Tenant() tenant: TenantContext, @Query() query: VoucherListQueryDto): Promise<VoucherDto[]> {
+    return this.rewardsService.listVouchers(tenant.organizationId, query);
   }
 
   @Get('vouchers/:id')

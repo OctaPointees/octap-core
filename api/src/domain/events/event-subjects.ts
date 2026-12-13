@@ -66,6 +66,7 @@ const SUBJECT_OF: SubjectOf = {
   'voucher.publish.failed': voucher,
   'voucher.paused': voucher,
   'voucher.archived': voucher,
+  'voucher.revoked': voucher,
   'voucher.expired': voucher,
   'voucher.member_expired': (data) => ({
     kind: 'voucherOwnership',
