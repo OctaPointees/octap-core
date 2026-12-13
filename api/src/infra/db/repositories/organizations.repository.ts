@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, lt, or } from 'drizzle-orm';
 import { describeExpiryMs, type ProgramChangeFailureOutcome, type ProgramTerms } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { organizations } from '../schema/organizations.schema.js';
+import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
 import { programs } from '../schema/programs.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { operations } from '../schema/operations.schema.js';
@@ -169,13 +169,28 @@ export class OrganizationsRepository {
       };
     });
   }
+  /**
+   * The list's fields, and what the organization applied with, for a System Admin reviewing its
+   * application: the website, terms page, description, a company's registered address, the last 4
+   * digits of a household owner's CCCD (never the whole number) and the identity check's status.
+   */
   detail(actor: string, orgId: string) {
     return this.db.transaction(async (tx) => {
       await this.admin(tx, actor);
       const [org] = await tx
-        .select(fields)
+        .select({
+          ...fields,
+          website: organizations.website,
+          termsUrl: organizations.termsUrl,
+          description: organizations.description,
+          address: organizations.address,
+          verificationStatus: organizations.verificationStatus,
+          verifiedAt: organizations.verifiedAt,
+          nationalIdLast4: organizationIdentityDetails.nationalIdLast4,
+        })
         .from(organizations)
         .leftJoin(programs, eq(programs.organizationId, organizations.id))
+        .leftJoin(organizationIdentityDetails, eq(organizationIdentityDetails.organizationId, organizations.id))
         .where(eq(organizations.id, orgId));
       if (!org) throw new ConsoleNotFoundError('Organization not found');
       return { ...withProgram(org), provisioning: (await this.progress(tx, [orgId]))[0] ?? null };

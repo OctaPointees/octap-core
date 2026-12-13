@@ -17,6 +17,14 @@ import { ConsoleOrganizationsService } from './console-organizations.service.js'
 import { ConsoleApiCredentialsService } from './console-api-credentials.service.js';
 import { MemberPortalSignInService } from './member-portal-sign-in.service.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
+import { EkycClient } from '#infra/clients/ekyc/ekyc.client.js';
+import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
+import { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
+import { ConsolePhoneService } from './console-phone.service.js';
+import { OnboardingMonitorService } from './onboarding-monitor.service.js';
+import { AccountLimitsService } from './account-limits.service.js';
+import { IdentityAccessService } from './identity-access.service.js';
+import { OrganizationVerificationService } from './organization-verification.service.js';
 
 @Module({
   imports: [
@@ -40,8 +48,21 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
     ConsoleApiCredentialsService,
     SignerService,
     MemberPortalSignInService,
+    EkycClient,
+    BusinessRegistryClient,
+    WebsiteProbeClient,
+    ConsolePhoneService,
+    OrganizationVerificationService,
+    OnboardingMonitorService,
+    AccountLimitsService,
+    IdentityAccessService,
   ],
   exports: [
+    OnboardingMonitorService,
+    AccountLimitsService,
+    IdentityAccessService,
+    ConsolePhoneService,
+    OrganizationVerificationService,
     IdentityService,
     CustomerPhoneService,
     SponsoredTransactionService,

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedLicensePlans, seedOrganization } from './support/db.js';
+import { resetDb, schema, seedLicensePlans, seedOrganization, testNationalId } from './support/db.js';
 import { SLUG_CHECK_RATE_LIMIT_PER_MINUTE } from '#domain/organizations/organization-slugs.service.js';
 
 /** OCT-367: one set of slug rules, an availability check with suggestions, and Owner renames that redirect. */
@@ -20,6 +20,10 @@ describe('organization slugs', () => {
       name: 'New Business',
       slug,
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      nationalId: testNationalId(),
+      website: 'https://shop.example/',
+      termsUrl: 'https://shop.example/terms',
+      description: 'A shop that sells things',
       representativeName: 'Business Owner',
     });
   const changeSlug = (slug: unknown, actor = 'owner') =>

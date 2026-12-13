@@ -31,6 +31,7 @@
     "check:bootstrap": "node scripts/check-bootstrap.mjs",
     "openapi:schemas": "node scripts/openapi-schemas.mjs",
     "openapi:generate": "node scripts/openapi.mjs",
+    "identity:rotate-key": "node --env-file-if-exists=.env scripts/rotate-identity-key.mjs",
     "openapi:check": "node scripts/openapi-schemas.mjs --check && node scripts/openapi.mjs --check",
     "seed:dev-credential": "node scripts/seed-dev-credential.mjs",
     "test": "vitest run --project unit",

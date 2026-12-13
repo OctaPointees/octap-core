@@ -27,6 +27,7 @@ const identity: ConsoleIdentity = {
       persona: 'BUSINESS_DEVELOPER',
       organizationType: null,
       representativeName: null,
+      logoUrl: null,
     },
   ],
   suspendedOrganizations: [],

@@ -1666,6 +1666,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "reason": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "requestedById": {
         "type": "string"
       },
@@ -1695,12 +1701,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {},
-      "reason": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
       "reviewedAt": {
         "anyOf": [
           {
@@ -2553,12 +2553,20 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "string"
               ]
             },
+            "logoUrl": {
+              "description": "The display logo, an https URL the Owner hosts, or null when none is set.",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
             }
           },
           "required": [
+            "logoUrl",
             "name",
             "organizationId",
             "organizationType",
@@ -2659,12 +2667,20 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "string"
               ]
             },
+            "logoUrl": {
+              "description": "The display logo, an https URL the Owner hosts, or null when none is set.",
+              "type": [
+                "null",
+                "string"
+              ]
+            },
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
             }
           },
           "required": [
+            "logoUrl",
             "name",
             "organizationId",
             "organizationType",
@@ -4386,6 +4402,1190 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "unread"
     ]
   },
+  "ConsoleOnboardingController_applicationCheck_Body": {
+    "type": "object",
+    "properties": {
+      "website": {
+        "type": "string"
+      },
+      "termsUrl": {
+        "type": "string"
+      },
+      "taxId": {
+        "description": "A company's tax ID.",
+        "type": "string"
+      },
+      "nationalId": {
+        "description": "A household owner's CCCD, 12 digits.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "termsUrl",
+      "website"
+    ]
+  },
+  "ConsoleOnboardingController_applicationCheck_Response": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "ConsoleOnboardingController_onboardingStep_Body": {
+    "type": "object",
+    "properties": {
+      "step": {
+        "$ref": "#/components/schemas/OnboardingWizardStep"
+      },
+      "organizationId": {
+        "description": "The organization being verified, for `VERIFY`.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "step"
+    ]
+  },
+  "ConsoleOnboardingController_onboardingStep_Response": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "ok"
+    ]
+  },
+  "ConsoleOnboardingController_onboarding_Response": {
+    "description": "`GET /v1/console/me/onboarding`: what the signed-in user still has to do before applying.",
+    "type": "object",
+    "properties": {
+      "firstName": {
+        "description": "Given and family name the person typed; null until they did. Applying needs both.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneNumber": {
+        "description": "The verified phone number, `+84…`, or null. Applying for an organization needs one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneVerifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "verifiedIdentity": {
+        "description": "The person's identity, once eKYC proved it for one of their organizations: the name read from the\ncard and the CCCD's last 4. Their later organizations are verified with it, without eKYC again.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationCount": {
+        "description": "Organizations the user owns or has waiting for approval.",
+        "type": "number"
+      },
+      "organizationLimit": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "firstName",
+      "lastName",
+      "organizationCount",
+      "organizationLimit",
+      "phoneNumber",
+      "phoneVerifiedAt",
+      "verifiedIdentity"
+    ]
+  },
+  "ConsoleOnboardingController_registeredBusiness_Response": {
+    "description": "`GET /v1/console/tax-ids/:taxId`: a company as the national tax register lists it (through\nVietQR's public lookup). 404 when the register has no such tax ID; 503 when it can't be reached.",
+    "type": "object",
+    "properties": {
+      "taxId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "internationalName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "shortName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "description": "The tax office's own words for its state, e.g. `NNT đang hoạt động`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "address",
+      "internationalName",
+      "name",
+      "shortName",
+      "status",
+      "taxId"
+    ]
+  },
+  "ConsoleOnboardingController_sendPhoneCode_Body": {
+    "type": "object",
+    "properties": {
+      "phoneNumber": {
+        "description": "A Vietnamese mobile number, `0912 345 678` or `+84 912 345 678`.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "phoneNumber"
+    ]
+  },
+  "ConsoleOnboardingController_sendPhoneCode_Response": {
+    "description": "A phone code was sent: to this number, kept as `+84…`.",
+    "type": "object",
+    "properties": {
+      "phoneNumber": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "resendAfter": {
+        "description": "When another code can be asked for.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiresAt",
+      "phoneNumber",
+      "resendAfter"
+    ]
+  },
+  "ConsoleOnboardingController_setConsents_Body": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "description": "Must be `IDENTITY_CONSENT_VERSION`: the wording the person saw.",
+        "type": "string"
+      },
+      "BIOMETRIC_CHECK": {
+        "type": "boolean"
+      },
+      "REVIEW_PHOTOS": {
+        "type": "boolean"
+      },
+      "CERTIFICATE": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "version"
+    ]
+  },
+  "ConsoleOnboardingController_setConsents_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "certificate",
+      "consents",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
+    ]
+  },
+  "ConsoleOnboardingController_setProfile_Body": {
+    "type": "object",
+    "properties": {
+      "firstName": {
+        "type": "string"
+      },
+      "lastName": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "firstName",
+      "lastName"
+    ]
+  },
+  "ConsoleOnboardingController_setProfile_Response": {
+    "type": "object",
+    "properties": {
+      "firstName": {
+        "type": "string"
+      },
+      "lastName": {
+        "type": "string"
+      },
+      "fullName": {
+        "description": "`lastName firstName`, the Vietnamese order.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "firstName",
+      "fullName",
+      "lastName"
+    ]
+  },
+  "ConsoleOnboardingController_submitVerification_Body": {
+    "description": "The text fields of the multipart body; the photos come as files.",
+    "type": "object",
+    "properties": {
+      "token": {
+        "description": "The challenge token.",
+        "type": "string"
+      },
+      "mirrored": {
+        "description": "`true` if the photos were flipped like a mirror.",
+        "type": "string"
+      },
+      "nationalId": {
+        "description": "The legal representative's CCCD, 12 digits, for a company.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "token"
+    ]
+  },
+  "ConsoleOnboardingController_submitVerification_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "certificate",
+      "consents",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
+    ]
+  },
+  "ConsoleOnboardingController_uploadCertificate_Body": {
+    "type": "object",
+    "properties": {
+      "taxId": {
+        "type": "string"
+      },
+      "representativeName": {
+        "description": "The legal representative's full name, as on the certificate.",
+        "type": "string"
+      },
+      "nationalId": {
+        "description": "The legal representative's CCCD, 12 digits, as on the certificate.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "nationalId",
+      "representativeName",
+      "taxId"
+    ]
+  },
+  "ConsoleOnboardingController_uploadCertificate_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "certificate",
+      "consents",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
+    ]
+  },
+  "ConsoleOnboardingController_verificationChallenge_Response": {
+    "description": "`POST /v1/console/organizations/:id/verification/challenge`: the actions to photograph, in order,\none photo each. Always `neutral` (look at the camera) first, then 3 of `turn_left`, `turn_right`,\n`eyes_closed`, `smile`. Turns are the person's own left and right. Send `token` back with the\nphotos before `expiresAt`; it works once.",
+    "type": "object",
+    "properties": {
+      "challengeId": {
+        "type": "string"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "token": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "actions",
+      "challengeId",
+      "expiresAt",
+      "token"
+    ]
+  },
+  "ConsoleOnboardingController_verificationState_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "certificate",
+      "consents",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
+    ]
+  },
+  "ConsoleOnboardingController_verifyPhone_Body": {
+    "type": "object",
+    "properties": {
+      "phoneNumber": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "code",
+      "phoneNumber"
+    ]
+  },
+  "ConsoleOnboardingController_verifyPhone_Response": {
+    "type": "object",
+    "properties": {
+      "phoneNumber": {
+        "type": "string"
+      },
+      "phoneVerifiedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "phoneNumber",
+      "phoneVerifiedAt"
+    ]
+  },
+  "ConsoleOnboardingController_verifyWithIdentity_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "certificate",
+      "consents",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
+    ]
+  },
   "ConsoleOrganizationSlugsController_checkSlug_Query": {
     "type": "object",
     "properties": {
@@ -4534,6 +5734,39 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "string"
           ]
         },
+        "verificationStatus": {
+          "enum": [
+            "IN_REVIEW",
+            "NOT_VERIFIED",
+            "REJECTED",
+            "VERIFIED"
+          ],
+          "type": "string"
+        },
+        "termsUrl": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "description": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "address": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "website": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
         "initialOwnerName": {
           "type": [
             "null",
@@ -4548,8 +5781,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         }
       },
       "required": [
+        "address",
         "applicantEmail",
         "createdAt",
+        "description",
         "id",
         "initialOwnerEmail",
         "initialOwnerName",
@@ -4563,7 +5798,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "requestedById",
         "slug",
         "status",
-        "taxId"
+        "taxId",
+        "termsUrl",
+        "verificationStatus",
+        "website"
       ]
     }
   },
@@ -4578,6 +5816,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "organizationType": {
         "$ref": "#/components/schemas/OrganizationType"
+      },
+      "termsUrl": {
+        "description": "The business's terms of use: an `https:` URL of up to 2048 characters. Required.",
+        "type": "string"
+      },
+      "description": {
+        "description": "What the business does: 1 to 1000 characters. Required.",
+        "type": "string"
+      },
+      "website": {
+        "description": "The business's website: an `https:` URL of up to 2048 characters. Required. It and the terms page\nmust open with content, the terms on the website's domain.\n\nHousehold: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` only. Its name and address are the\nnational register's (`GET /v1/console/tax-ids/:taxId` shows them), never typed: a `legalName` sent\nis ignored, a tax ID the register lacks or lists as not operating is refused, and the register out\nof reach is a 503. Its legal representative is the account holder, named by their certificate.",
+        "type": "string"
+      },
+      "address": {
+        "description": "Ignored when sent: a company's registered address, which Core takes from the national register.",
+        "type": "string"
       },
       "legalName": {
         "type": "string"
@@ -4594,9 +5848,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "description",
       "name",
       "organizationType",
-      "slug"
+      "slug",
+      "termsUrl",
+      "website"
     ]
   },
   "ConsoleOrganizationsController_apply_Response": {
@@ -4604,10 +5861,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "properties": {
       "id": {
         "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "enum": [
+          "IN_REVIEW",
+          "NOT_VERIFIED",
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
       }
     },
     "required": [
-      "id"
+      "id",
+      "organizationId",
+      "verificationStatus"
     ]
   },
   "ConsoleOrganizationsController_changeSlug_Body": {
@@ -4798,6 +6069,39 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "termsUrl": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "description": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "website": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "verificationStatus": {
+        "enum": [
+          "IN_REVIEW",
+          "NOT_VERIFIED",
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
+      },
       "voucherApprovalRequired": {
         "type": "boolean"
       },
@@ -4809,7 +6113,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "address",
       "currency",
+      "description",
       "id",
       "legalName",
       "logoUrl",
@@ -4821,8 +6127,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "slug",
       "status",
       "taxId",
+      "termsUrl",
       "timeZone",
-      "voucherApprovalRequired"
+      "verificationStatus",
+      "voucherApprovalRequired",
+      "website"
     ]
   },
   "ConsoleOrganizationsController_profile_Body": {
@@ -4838,6 +6147,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "termsUrl": {
+        "description": "The business's terms of use: an `https:` URL of up to 2048 characters.",
+        "type": "string"
+      },
+      "description": {
+        "description": "What the business does: 1 to 1000 characters. It can be changed, not removed.",
+        "type": "string"
+      },
+      "website": {
+        "description": "The business's website: an `https:` URL of up to 2048 characters. It can be changed, not removed.",
+        "type": "string"
       }
     }
   },
@@ -10158,6 +11479,35 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "OnboardingFunnelStep": {
+    "description": "The steps of business onboarding in order, from signing in to a verified organization.",
+    "enum": [
+      "APPLIED",
+      "DETAILS_PASSED",
+      "EKYC_ATTEMPTED",
+      "EKYC_PASSED",
+      "EKYC_STARTED",
+      "PHONE_CODE_SENT",
+      "PHONE_VERIFIED",
+      "SIGNED_IN",
+      "VERIFIED",
+      "VERIFY_OPENED",
+      "WIZARD_DETAILS",
+      "WIZARD_REVIEW",
+      "WIZARD_TYPE"
+    ],
+    "type": "string"
+  },
+  "OnboardingWizardStep": {
+    "description": "A page of the setup wizard the console reports reaching (`POST /v1/console/me/onboarding/steps`).",
+    "enum": [
+      "DETAILS",
+      "REVIEW",
+      "TYPE",
+      "VERIFY"
+    ],
+    "type": "string"
+  },
   "OneTimeCodeChannel": {
     "description": "One-time codes (OCT-423): a 6-digit code sent to a phone number by SMS or to an email address,\nvalid 5 minutes and usable once. Core keeps only a hash of the code. Until a real provider is set\nup, delivery is mocked: each message is kept as a test message, which a System Admin reads on dev\nand staging (`GET /v1/platform/test-messages`). Mock delivery is refused on mainnet.",
     "enum": [
@@ -10279,6 +11629,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "OrganizationVerificationStatus": {
+    "description": "Whether OctaP checked who is behind the organization. `NOT_VERIFIED` until eKYC passes;\n`IN_REVIEW` while a System Admin looks at an unsure or repeatedly failed check; `VERIFIED` once\neKYC passed or the System Admin accepted it; `REJECTED` when the System Admin refused it.",
+    "enum": [
+      "IN_REVIEW",
+      "NOT_VERIFIED",
+      "REJECTED",
+      "VERIFIED"
+    ],
+    "type": "string"
+  },
   "PaymentTransferAction": {
     "description": "What a System Admin did to a transfer (OCT-330 part 3).",
     "enum": [
@@ -10306,6 +11666,208 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "UNMATCHED"
     ],
     "type": "string"
+  },
+  "PlatformAccountLimitsController_find_Query": {
+    "type": "object",
+    "properties": {
+      "email": {
+        "description": "The account's Google email, any case.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "email"
+    ]
+  },
+  "PlatformAccountLimitsController_find_Response": {
+    "description": "One account's organization limit: what it holds, the limit it has and why.",
+    "type": "object",
+    "properties": {
+      "userId": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "fullName": {
+        "type": "string"
+      },
+      "organizationCount": {
+        "description": "Organizations it owns or has waiting for approval.",
+        "type": "number"
+      },
+      "organizationLimit": {
+        "description": "The limit that applies: its own, or the default.",
+        "type": "number"
+      },
+      "customLimit": {
+        "description": "Its own limit, set by a System Admin; null when it has the default.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "defaultLimit": {
+        "description": "Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (5 unless set).",
+        "type": "number"
+      },
+      "history": {
+        "description": "Changes to its own limit, newest first (20).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "description": "null: the default.",
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "to": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "changedBy": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "changedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "changedAt",
+            "changedBy",
+            "from",
+            "reason",
+            "to"
+          ]
+        }
+      }
+    },
+    "required": [
+      "customLimit",
+      "defaultLimit",
+      "email",
+      "fullName",
+      "history",
+      "organizationCount",
+      "organizationLimit",
+      "userId"
+    ]
+  },
+  "PlatformAccountLimitsController_setLimit_Body": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "description": "1–50, at least what the account holds now; null gives it the default again.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "reason": {
+        "description": "Why, kept with the change (1–1000 characters).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "limit",
+      "reason"
+    ]
+  },
+  "PlatformAccountLimitsController_setLimit_Response": {
+    "description": "One account's organization limit: what it holds, the limit it has and why.",
+    "type": "object",
+    "properties": {
+      "userId": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "fullName": {
+        "type": "string"
+      },
+      "organizationCount": {
+        "description": "Organizations it owns or has waiting for approval.",
+        "type": "number"
+      },
+      "organizationLimit": {
+        "description": "The limit that applies: its own, or the default.",
+        "type": "number"
+      },
+      "customLimit": {
+        "description": "Its own limit, set by a System Admin; null when it has the default.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "defaultLimit": {
+        "description": "Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (5 unless set).",
+        "type": "number"
+      },
+      "history": {
+        "description": "Changes to its own limit, newest first (20).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "description": "null: the default.",
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "to": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "changedBy": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "changedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "changedAt",
+            "changedBy",
+            "from",
+            "reason",
+            "to"
+          ]
+        }
+      }
+    },
+    "required": [
+      "customLimit",
+      "defaultLimit",
+      "email",
+      "fullName",
+      "history",
+      "organizationCount",
+      "organizationLimit",
+      "userId"
+    ]
   },
   "PlatformAnnouncementsController_list_Query": {
     "type": "object",
@@ -10789,6 +12351,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "reason": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "requestedById": {
         "type": "string"
       },
@@ -10818,12 +12386,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {},
-      "reason": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
       "reviewedAt": {
         "anyOf": [
           {
@@ -11145,6 +12707,159 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status",
       "workerLag"
     ]
+  },
+  "PlatformIdentityAccessController_identityAccess_Query": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "description": "The last N days, 1–90; default 30.",
+        "type": "number"
+      }
+    }
+  },
+  "PlatformIdentityAccessController_identityAccess_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "byActor": {
+        "description": "Looks by System Admin, most first.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "actorEmail": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "photos": {
+              "type": "number"
+            },
+            "certificates": {
+              "type": "number"
+            },
+            "organizations": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "actorEmail",
+            "certificates",
+            "organizations",
+            "photos"
+          ]
+        }
+      },
+      "reads": {
+        "description": "Every look, newest first (500).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "actorEmail": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "organizationId": {
+              "type": "string"
+            },
+            "organizationName": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "file": {
+              "enum": [
+                "certificate",
+                "photo"
+              ],
+              "type": "string"
+            },
+            "name": {
+              "description": "The photo's name (`front`, `back`, `frame-N`); null for a certificate.",
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          "required": [
+            "actorEmail",
+            "at",
+            "file",
+            "name",
+            "organizationId",
+            "organizationName"
+          ]
+        }
+      },
+      "openAlerts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/IdentityDataAlert"
+        }
+      },
+      "resolvedAlerts": {
+        "description": "Resolved in the period, newest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/IdentityDataAlert"
+        }
+      },
+      "overdue": {
+        "description": "Identity files past their retention still stored (should be 0).",
+        "type": "object",
+        "properties": {
+          "photos": {
+            "type": "number"
+          },
+          "certificates": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "certificates",
+          "photos"
+        ]
+      }
+    },
+    "required": [
+      "byActor",
+      "from",
+      "openAlerts",
+      "overdue",
+      "reads",
+      "resolvedAlerts",
+      "to"
+    ]
+  },
+  "PlatformIdentityAccessController_resolveIdentityAlert_Body": {
+    "type": "object",
+    "properties": {
+      "resolution": {
+        "description": "What was found (1–1000 characters).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "resolution"
+    ]
+  },
+  "PlatformIdentityAccessController_resolveIdentityAlert_Response": {
+    "$ref": "#/components/schemas/IdentityDataAlert",
+    "description": "One open or resolved alert about a System Admin's looks at identity files."
   },
   "PlatformIssuanceBudgetController_read_Response": {
     "description": "How many more points a program may issue. Points, not money: no payment is involved.",
@@ -12400,6 +14115,303 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     ]
   },
+  "PlatformOnboardingController_metrics_Query": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "description": "The last N days, 1–90; default 30.",
+        "type": "number"
+      }
+    }
+  },
+  "PlatformOnboardingController_metrics_Response": {
+    "description": "The System Admin's onboarding monitor (`GET /v1/platform/onboarding/metrics?days=`): where people\nwho signed in during the period stopped, and how eKYC, the certificates and the review queue did.",
+    "type": "object",
+    "properties": {
+      "since": {
+        "type": "string"
+      },
+      "until": {
+        "type": "string"
+      },
+      "funnel": {
+        "description": "The accounts that signed in during the period, and how many of them reached each step since\n(a later step counts as reaching every earlier one). Accounts made before the wizard reported\nits pages count from what they did.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "step": {
+              "$ref": "#/components/schemas/OnboardingFunnelStep"
+            },
+            "accounts": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "accounts",
+            "step"
+          ]
+        }
+      },
+      "detailsRefusals": {
+        "description": "Why the details-step check refused, in the period.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OnboardingCount"
+        }
+      },
+      "ekyc": {
+        "type": "object",
+        "properties": {
+          "started": {
+            "description": "Liveness challenges issued: the camera opened.",
+            "type": "number"
+          },
+          "attempts": {
+            "type": "number"
+          },
+          "passed": {
+            "type": "number"
+          },
+          "review": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "firstTryPassRate": {
+            "description": "The share of people whose first attempt for an organization passed, 0 to 1.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "averageAttemptsToPass": {
+            "description": "How many attempts a pass took, on average.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "reasons": {
+            "description": "Why attempts did not pass.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCount"
+            }
+          },
+          "scores": {
+            "description": "Average face match and liveness scores (0 to 1) by outcome.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "FAILED",
+                    "PASSED",
+                    "REVIEW"
+                  ],
+                  "type": "string"
+                },
+                "faceMatch": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                },
+                "liveness": {
+                  "type": [
+                    "null",
+                    "number"
+                  ]
+                }
+              },
+              "required": [
+                "faceMatch",
+                "liveness",
+                "outcome"
+              ]
+            }
+          },
+          "service": {
+            "description": "Calls to the eKYC service: how many failed, and how long they took.",
+            "type": "object",
+            "properties": {
+              "calls": {
+                "type": "number"
+              },
+              "errors": {
+                "type": "number"
+              },
+              "averageMs": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              },
+              "p95Ms": {
+                "type": [
+                  "null",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "averageMs",
+              "calls",
+              "errors",
+              "p95Ms"
+            ]
+          }
+        },
+        "required": [
+          "attempts",
+          "averageAttemptsToPass",
+          "failed",
+          "firstTryPassRate",
+          "passed",
+          "reasons",
+          "review",
+          "scores",
+          "service",
+          "started"
+        ]
+      },
+      "reviews": {
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "description": "Organizations waiting for a System Admin now, whatever the period.",
+            "type": "number"
+          },
+          "oldestWaitingSince": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approved": {
+            "type": "number"
+          },
+          "rejected": {
+            "type": "number"
+          },
+          "averageHoursToDecision": {
+            "description": "From the attempt or certificate to the decision, on average.",
+            "type": [
+              "null",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "approved",
+          "averageHoursToDecision",
+          "oldestWaitingSince",
+          "rejected",
+          "waiting"
+        ]
+      },
+      "certificates": {
+        "description": "Business registration certificates sent in the period, by what became of them.",
+        "type": "object",
+        "properties": {
+          "pending": {
+            "type": "number"
+          },
+          "accepted": {
+            "type": "number"
+          },
+          "rejected": {
+            "type": "number"
+          },
+          "replaced": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "accepted",
+          "pending",
+          "rejected",
+          "replaced"
+        ]
+      },
+      "daily": {
+        "description": "Day by day in the period (UTC).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "day": {
+              "type": "string"
+            },
+            "signedIn": {
+              "type": "number"
+            },
+            "applied": {
+              "type": "number"
+            },
+            "ekycPassed": {
+              "type": "number"
+            },
+            "ekycFailed": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "applied",
+            "day",
+            "ekycFailed",
+            "ekycPassed",
+            "signedIn"
+          ]
+        }
+      },
+      "stuck": {
+        "description": "Accounts from the period that stopped before a verified organization, most recent first (50).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "lastStep": {
+              "$ref": "#/components/schemas/OnboardingFunnelStep"
+            },
+            "since": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email",
+            "lastStep",
+            "name",
+            "since",
+            "userId"
+          ]
+        }
+      }
+    },
+    "required": [
+      "certificates",
+      "daily",
+      "detailsRefusals",
+      "ekyc",
+      "funnel",
+      "reviews",
+      "since",
+      "stuck",
+      "until"
+    ]
+  },
   "PlatformOrganizationLicenseController_history_Response": {
     "description": "`GET /v1/platform/organizations/:organizationId/license/history` (OCT-346).",
     "type": "object",
@@ -12525,6 +14537,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "created"
     ]
   },
+  "PlatformOrganizationOwnersController_fillFromRegister_Response": {
+    "type": "object",
+    "properties": {
+      "legalName": {
+        "type": "string"
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "address",
+      "legalName"
+    ]
+  },
   "PlatformOrganizationRequestsController_approve_Body": {
     "type": "object",
     "properties": {
@@ -12628,6 +14658,39 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "string"
           ]
         },
+        "verificationStatus": {
+          "enum": [
+            "IN_REVIEW",
+            "NOT_VERIFIED",
+            "REJECTED",
+            "VERIFIED"
+          ],
+          "type": "string"
+        },
+        "termsUrl": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "description": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "address": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "website": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
         "initialOwnerName": {
           "type": [
             "null",
@@ -12642,8 +14705,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         }
       },
       "required": [
+        "address",
         "applicantEmail",
         "createdAt",
+        "description",
         "id",
         "initialOwnerEmail",
         "initialOwnerName",
@@ -12657,7 +14722,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "requestedById",
         "slug",
         "status",
-        "taxId"
+        "taxId",
+        "termsUrl",
+        "verificationStatus",
+        "website"
       ]
     }
   },
@@ -12700,6 +14768,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationType": {
         "$ref": "#/components/schemas/OrganizationType"
       },
+      "termsUrl": {
+        "description": "The business's terms of use: an `https:` URL of up to 2048 characters. Required.",
+        "type": "string"
+      },
+      "description": {
+        "description": "What the business does: 1 to 1000 characters. Required.",
+        "type": "string"
+      },
+      "website": {
+        "description": "The business's website: an `https:` URL of up to 2048 characters. Required. It and the terms page\nmust open with content, the terms on the website's domain.\n\nHousehold: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` only. Its name and address are the\nnational register's (`GET /v1/console/tax-ids/:taxId` shows them), never typed: a `legalName` sent\nis ignored, a tax ID the register lacks or lists as not operating is refused, and the register out\nof reach is a 503. Its legal representative is the account holder, named by their certificate.",
+        "type": "string"
+      },
+      "address": {
+        "description": "Ignored when sent: a company's registered address, which Core takes from the national register.",
+        "type": "string"
+      },
       "legalName": {
         "type": "string"
       },
@@ -12715,10 +14799,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "description",
       "name",
       "organizationType",
       "ownerUserId",
-      "slug"
+      "slug",
+      "termsUrl",
+      "website"
     ]
   },
   "PlatformOrganizationsController_create_Response": {
@@ -12726,10 +14813,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "properties": {
       "id": {
         "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "enum": [
+          "IN_REVIEW",
+          "NOT_VERIFIED",
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
       }
     },
     "required": [
-      "id"
+      "id",
+      "organizationId",
+      "verificationStatus"
     ]
   },
   "PlatformOrganizationsController_detail_Response": {
@@ -12807,7 +14908,31 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "website": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "logoUrl": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "termsUrl": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "description": {
         "type": [
           "null",
           "string"
@@ -12822,9 +14947,35 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ],
         "type": "string"
       },
+      "verificationStatus": {
+        "enum": [
+          "IN_REVIEW",
+          "NOT_VERIFIED",
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
+      },
+      "verifiedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "createdAt": {
         "type": "string",
         "format": "date-time"
+      },
+      "nationalIdLast4": {
+        "type": [
+          "null",
+          "string"
+        ]
       },
       "programControlId": {
         "type": [
@@ -12850,11 +15001,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "address",
       "createdAt",
+      "description",
       "id",
       "legalName",
       "logoUrl",
       "name",
+      "nationalIdLast4",
       "organizationType",
       "program",
       "programControlId",
@@ -12863,7 +15017,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "representativeName",
       "slug",
       "status",
-      "taxId"
+      "taxId",
+      "termsUrl",
+      "verificationStatus",
+      "verifiedAt",
+      "website"
     ]
   },
   "PlatformOrganizationsController_list_Query": {
@@ -13848,6 +16006,148 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "valid"
+    ]
+  },
+  "PlatformVerificationsController_approve_Body": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "description": "1–1000 characters, shown to the applicant.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformVerificationsController_approve_Response": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "enum": [
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "organizationId",
+      "verificationStatus"
+    ]
+  },
+  "PlatformVerificationsController_detail_Response": {
+    "description": "`GET /v1/platform/verifications/:organizationId`: one organization's identity check (eKYC, and\neKYB for a company), whatever its state, for a System Admin reviewing its request.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "check": {
+        "description": "The latest check as Identity checks shows it; null before any attempt or certificate.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PlatformVerification"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "history": {
+        "description": "Every eKYC attempt, newest first (up to 20).",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/VerificationAttempt"
+        }
+      },
+      "reviews": {
+        "description": "System Admins' decisions on it, newest first.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "approved": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "reviewerEmail": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "decidedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "approved",
+            "decidedAt",
+            "reason",
+            "reviewerEmail"
+          ]
+        }
+      }
+    },
+    "required": [
+      "check",
+      "history",
+      "organizationId",
+      "reviews",
+      "verificationStatus",
+      "verifiedAt"
+    ]
+  },
+  "PlatformVerificationsController_list_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/PlatformVerification"
+    }
+  },
+  "PlatformVerificationsController_reject_Body": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "description": "1–1000 characters, shown to the applicant.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "PlatformVerificationsController_reject_Response": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "enum": [
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "organizationId",
+      "verificationStatus"
     ]
   },
   "ProgramRuleChange": {
@@ -14897,6 +17197,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reversal",
       "transfer",
       "use"
+    ],
+    "type": "string"
+  },
+  "VerificationOutcome": {
+    "description": "One eKYC attempt's outcome, as the eKYC service decided it.",
+    "enum": [
+      "FAILED",
+      "PASSED",
+      "REVIEW"
     ],
     "type": "string"
   },
@@ -20018,6 +22327,86 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "reason",
           "status"
         ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "A System Admin's looks at identity files that need another System Admin's eye.",
+            "type": "string",
+            "const": "identityDataAlert"
+          },
+          "id": {
+            "description": "The alert.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "alertKind": {
+            "enum": [
+              "MANY_READS",
+              "READ_OUTSIDE_REVIEW"
+            ],
+            "type": "string"
+          },
+          "actorEmail": {
+            "description": "The System Admin whose reads raised it.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "actorEmail",
+          "alertKind",
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Identity files past their retention still stored: the sweep that deletes them has stopped or\nfails. Gone once they are deleted.",
+            "type": "string",
+            "const": "identityRetentionOverdue"
+          },
+          "id": {
+            "description": "Always `identity-retention`: there is one.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "null"
+          },
+          "createdAt": {
+            "description": "When the oldest overdue file should have gone.",
+            "type": "string"
+          },
+          "photos": {
+            "type": "number"
+          },
+          "certificates": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "certificates",
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId",
+          "photos"
+        ]
       }
     ]
   },
@@ -20063,6 +22452,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "paymentTransfer": {
         "type": "number"
+      },
+      "identityDataAlert": {
+        "type": "number"
+      },
+      "identityRetentionOverdue": {
+        "type": "number"
       }
     }
   },
@@ -20093,6 +22488,418 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items",
       "organizationId",
       "organizationName"
+    ]
+  },
+  "IdentityConsent": {
+    "description": "One purpose's consent in force: given, to which wording, when.",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string"
+      },
+      "givenAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "givenAt",
+      "version"
+    ]
+  },
+  "IdentityDataAlert": {
+    "description": "One open or resolved alert about a System Admin's looks at identity files.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "MANY_READS",
+          "READ_OUTSIDE_REVIEW"
+        ],
+        "type": "string"
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "actorEmail": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "detail": {
+        "$ref": "#/components/schemas/Record_string_unknown",
+        "description": "`MANY_READS`: `{ reads, minutes }`; `READ_OUTSIDE_REVIEW`: `{ file, verificationStatus }`."
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "resolvedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolvedByEmail": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolution": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "actorEmail",
+      "createdAt",
+      "detail",
+      "id",
+      "kind",
+      "organizationId",
+      "organizationName",
+      "resolution",
+      "resolvedAt",
+      "resolvedByEmail"
+    ]
+  },
+  "OnboardingCount": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "description": "A short code: a check's refusal (`tax_id_taken`) or an eKYC reason (`face_mismatch`).",
+        "type": "string"
+      },
+      "count": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "count",
+      "reason"
+    ]
+  },
+  "PlatformVerification": {
+    "description": "One organization waiting for a System Admin's eKYC review (`GET /v1/platform/verifications`).",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationName": {
+        "type": "string"
+      },
+      "organizationSlug": {
+        "type": "string"
+      },
+      "organizationStatus": {
+        "type": "string"
+      },
+      "organizationType": {
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "legalName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "taxId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "representativeName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "nationalIdLast4": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "applicantName": {
+        "type": "string"
+      },
+      "applicantEmail": {
+        "type": "string"
+      },
+      "attempt": {
+        "description": "The newest eKYC attempt, with its photos while they are kept. Null for a company whose certificate\nnamed an account holder verified before: only the certificate is to review.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's certificate to confirm: that it is genuine, and says what was typed. The file is at\n`GET /v1/platform/verifications/:organizationId/certificate`.",
+        "anyOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RegistrationCertificate"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mimetype": {
+                    "type": "string"
+                  },
+                  "fileExpiresAt": {
+                    "description": "When its file goes (`CERTIFICATE_FILE_RETENTION_DAYS` after the decision); null before one.",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "fileDeletedAt": {
+                    "description": "When its file was deleted (retention, or consent withdrawn); what was typed stays.",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "fileDeletedAt",
+                  "fileExpiresAt",
+                  "mimetype"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "photos": {
+        "description": "Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, …",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "actions": {
+        "description": "Actions of the liveness check, in the order of the `frame-N` photos.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "photosExpireAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attempts": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "actions",
+      "applicantEmail",
+      "applicantName",
+      "attempt",
+      "attempts",
+      "certificate",
+      "legalName",
+      "nationalIdLast4",
+      "organizationId",
+      "organizationName",
+      "organizationSlug",
+      "organizationStatus",
+      "organizationType",
+      "photos",
+      "photosExpireAt",
+      "representativeName",
+      "taxId",
+      "verificationStatus"
+    ]
+  },
+  "RegistrationCertificate": {
+    "description": "A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as typed from\nit: `PENDING` until a System Admin decides.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "enum": [
+          "ACCEPTED",
+          "PENDING",
+          "REJECTED"
+        ],
+        "type": "string"
+      },
+      "taxId": {
+        "type": "string"
+      },
+      "representativeName": {
+        "description": "The legal representative, as the certificate names them.",
+        "type": "string"
+      },
+      "nationalIdLast4": {
+        "description": "The last 4 digits of the legal representative's CCCD.",
+        "type": "string"
+      },
+      "uploadedAt": {
+        "type": "string"
+      },
+      "reason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "nationalIdLast4",
+      "reason",
+      "representativeName",
+      "status",
+      "taxId",
+      "uploadedAt"
+    ]
+  },
+  "VerificationAttempt": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "outcome": {
+        "$ref": "#/components/schemas/VerificationOutcome"
+      },
+      "reasons": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "idCard": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationIdCard"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "faceMatchScore": {
+        "description": "Selfie against the card's portrait, cosine similarity; null when there was no face to compare.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "liveScore": {
+        "description": "Passive anti-spoofing score of the photos facing the camera, lowest; null when none.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "createdAt",
+      "faceMatchScore",
+      "id",
+      "idCard",
+      "liveScore",
+      "outcome",
+      "reasons"
+    ]
+  },
+  "VerificationIdCard": {
+    "description": "The card as the eKYC service read it. Never the full CCCD number or the address.",
+    "type": "object",
+    "properties": {
+      "nationalIdLast4": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "fullName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "dateOfBirth": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "expiryDate": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "sources": {
+        "description": "Where the details came from: `qr`, `mrz`, `ocr`.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "conflicts": {
+        "description": "Fields the QR code and the MRZ disagree on.",
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "conflicts",
+      "dateOfBirth",
+      "expiryDate",
+      "fullName",
+      "nationalIdLast4",
+      "sources"
     ]
   },
   "TestMessage": {

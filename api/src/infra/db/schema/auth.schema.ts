@@ -1,5 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { check, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  jsonb,
+  pgEnum,
+  pgPolicy,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  integer,
+} from 'drizzle-orm/pg-core';
 import type { McpPersonAccess } from '@octap/contracts';
 import { authenticatedRole, authUid } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
@@ -49,7 +60,36 @@ export const systemUsers = pgTable(
     googleSubject: text('google_subject').unique(),
     passwordHash: text('password_hash'),
     fullName: text('full_name').notNull(),
+    /**
+     * Given and family name the person typed at onboarding. Null until they did: `fullName` is then
+     * Google's. Once set, `fullName` is `lastName firstName`, the Vietnamese order.
+     */
+    firstName: text('first_name'),
+    lastName: text('last_name'),
     avatarUrl: text('avatar_url'),
+    /**
+     * A verified Vietnamese mobile number, `+84…`: a business user needs one before applying for an
+     * organization. One account per number.
+     */
+    phoneNumber: text('phone_number').unique(),
+    phoneVerifiedAt: timestamp('phone_verified_at', { withTimezone: true }),
+    /**
+     * The person's own identity, once eKYC proved it for one of their organizations: when, the name
+     * read from the card, and the CCCD (encrypted with the user's id as associated data, its last 4,
+     * and an HMAC lookup). Later organizations of theirs are verified with it, without eKYC again.
+     * One account per CCCD.
+     */
+    identityVerifiedAt: timestamp('identity_verified_at', { withTimezone: true }),
+    identityFullName: text('identity_full_name'),
+    identityNationalIdEncrypted: text('identity_national_id_encrypted'),
+    identityNationalIdLast4: text('identity_national_id_last4'),
+    identityNationalIdLookup: text('identity_national_id_lookup').unique(),
+    /**
+     * How many organizations this account may hold at once, when a System Admin gave it its own
+     * limit; null: the default (`ORGANIZATIONS_PER_ACCOUNT`). Changes are kept in
+     * `account_organization_limit_changes`.
+     */
+    organizationLimit: integer('organization_limit'),
     systemRole: systemUserRoleEnum('system_role').default('SYSTEM_USER').notNull(),
     metadata: jsonb('metadata').default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

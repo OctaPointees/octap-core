@@ -74,6 +74,8 @@ export interface ConsoleIdentity {
     organizationType: OrganizationType | null;
     /** The registered legal representative, or null when the organization has none yet. */
     representativeName: string | null;
+    /** The display logo, an https URL the Owner hosts, or null when none is set. */
+    logoUrl: string | null;
     /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */
     scheduledSuspension?: ScheduledSuspension;
   }>;

@@ -110,6 +110,28 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     readBy: API,
     optionalFeature: 'CCCD storage',
   },
+  // Key rotation (README): keys rotated out, comma-separated, still read until the rotation script
+  // rewrote everything; and the key CCCD lookups are made with, which must not change with the other.
+  {
+    name: 'ORGANIZATION_IDENTITY_PREVIOUS_KEYS',
+    kind: text,
+    readBy: API,
+  },
+  {
+    name: 'ORGANIZATION_IDENTITY_LOOKUP_KEY',
+    kind: { type: 'base64Key32' },
+    readBy: API,
+  },
+  // eKYC photos and certificates in a private bucket instead of Postgres (identity-files.tf).
+  { name: 'IDENTITY_FILES_BUCKET', kind: text, readBy: BOTH, optionalFeature: 'identity files on S3' },
+  {
+    name: 'IDENTITY_FILES_S3_ENDPOINT',
+    kind: { type: 'url', protocols: ['https:', 'http:'] },
+    readBy: BOTH,
+  },
+  { name: 'IDENTITY_READS_ALERT_PER_HOUR', kind: { type: 'int', min: 1, max: 1000 }, readBy: API },
+  // Who gets identity alerts by email (comma-separated), through the outbound email queue.
+  { name: 'IDENTITY_ALERT_EMAIL', kind: text, readBy: WORKER },
   {
     name: 'MCP_OAUTH_ISSUER_URL',
     kind: { type: 'url', protocols: ['https:', 'http:'] },
@@ -158,6 +180,24 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     optionalFeature: 'one-time codes',
   },
   { name: 'OTP_CODE_KEY', kind: { type: 'base64Key32' }, readBy: API, optionalFeature: 'one-time codes' },
+  // The internal eKYC service (ekyc/, infra/staging/ekyc.tf): its address inside the VPC and the
+  // bearer key it shares with Core. Unset, identity verification answers 503.
+  {
+    name: 'EKYC_URL',
+    kind: { type: 'url', protocols: ['http:', 'https:'] },
+    readBy: API,
+    optionalFeature: 'identity verification (eKYC)',
+  },
+  { name: 'EKYC_SERVICE_KEY', kind: text, readBy: API, optionalFeature: 'identity verification (eKYC)' },
+  // How many organizations an account may hold at once (owned or waiting for approval), unless a
+  // System Admin gave it its own limit. Unset: 5.
+  { name: 'ORGANIZATIONS_PER_ACCOUNT', kind: { type: 'int', min: 1, max: 50 }, readBy: API },
+  {
+    name: 'VERIFICATION_REVIEW_EMAIL',
+    kind: text,
+    readBy: API,
+    optionalFeature: 'the email shown for documents when eKYC fails',
+  },
   // Email over SMTP (Gmail: smtp.gmail.com, port 587, the account and an App Password). The API sends
   // codes and tries invitations at once; the worker sends the queue (`outbound_emails`).
   { name: 'SMTP_HOST', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
@@ -176,6 +216,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   },
   // Worker tuning
   { name: 'OUTBOUND_EMAIL_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'IDENTITY_ALERT_EMAIL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_BATCH_SIZE', kind: positive, readBy: WORKER },
   { name: 'CHAIN_SUBMIT_STALE_PROCESSING_MS', kind: positive, readBy: WORKER },
@@ -189,6 +230,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'REQUEST_LOG_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'MCP_TOOL_CALL_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'ONE_TIME_CODE_RETENTION_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'VERIFICATION_EVIDENCE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'VOUCHER_EXPIRY_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'CAMPAIGN_CLOSE_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'MEMBERSHIP_LEVEL_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },

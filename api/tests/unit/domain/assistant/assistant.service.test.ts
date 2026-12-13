@@ -26,7 +26,15 @@ const usage = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, modelCalls
 const identity = (persona: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER' = 'BUSINESS_OWNER'): ConsoleIdentity => ({
   user: { id: 'user-1', email: 'owner@example.com', fullName: 'Owner', avatarUrl: null, systemRole: 'SYSTEM_USER' },
   organizations: [
-    { organizationId: ORG, name: 'Coffee', slug: 'coffee', persona, organizationType: null, representativeName: null },
+    {
+      organizationId: ORG,
+      name: 'Coffee',
+      slug: 'coffee',
+      persona,
+      organizationType: null,
+      representativeName: null,
+      logoUrl: null,
+    },
   ],
   suspendedOrganizations: [],
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),

@@ -34,7 +34,9 @@ export type OpenItemKind =
   // Platform
   | 'organizationApplication'
   | 'changeRequest'
-  | 'paymentTransfer';
+  | 'paymentTransfer'
+  | 'identityDataAlert'
+  | 'identityRetentionOverdue';
 
 /** How long a grouped notification's bucket lasts, aligned to the clock (14:00, 14:15, …). */
 export const NOTIFICATION_GROUP_WINDOW_MINUTES = 15;
@@ -347,6 +349,31 @@ export type OpenItem =
       amountVnd: number;
       /** For a MATCHED transfer: what was paid above the order and not yet sent back. */
       owedRefundVnd: number;
+    }
+  | {
+      /** A System Admin's looks at identity files that need another System Admin's eye. */
+      kind: 'identityDataAlert';
+      /** The alert. */
+      id: string;
+      organizationId: string | null;
+      createdAt: string;
+      alertKind: 'MANY_READS' | 'READ_OUTSIDE_REVIEW';
+      /** The System Admin whose reads raised it. */
+      actorEmail: string | null;
+    }
+  | {
+      /**
+       * Identity files past their retention still stored: the sweep that deletes them has stopped or
+       * fails. Gone once they are deleted.
+       */
+      kind: 'identityRetentionOverdue';
+      /** Always `identity-retention`: there is one. */
+      id: string;
+      organizationId: null;
+      /** When the oldest overdue file should have gone. */
+      createdAt: string;
+      photos: number;
+      certificates: number;
     };
 
 /**
@@ -362,6 +389,8 @@ export interface OpenItemCountsByKind {
   organizationApplication?: number;
   changeRequest?: number;
   paymentTransfer?: number;
+  identityDataAlert?: number;
+  identityRetentionOverdue?: number;
 }
 
 export interface OpenItemCounts {

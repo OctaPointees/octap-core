@@ -43,7 +43,8 @@ export default defineConfig({
           name: 'integration',
           include: ['api/tests/integration/**/*.integration.test.ts'],
           // Every request comes from one IP and Redis is not reset between tests. Customer sign-in is
-          // configured everywhere, so any test can sign a customer token (support/customer.ts).
+          // configured everywhere, so any test can sign a customer token (support/customer.ts). CCCD
+          // storage too: a household applies with its owner's CCCD.
           env: {
             PUBLIC_RATE_LIMIT_MAX_REQUESTS: '100000',
             CUSTOMER_GOOGLE_CLIENT_ID: 'customer-client',
@@ -51,6 +52,7 @@ export default defineConfig({
             RECEIPT_LINK_KEY: Buffer.alloc(32, 7).toString('base64'),
             MEMBER_PORTAL_ORIGINS: 'https://me.octap.test',
             MEMBER_PORTAL_TOKEN_SIGNING_KEY: Buffer.alloc(32, 8).toString('base64'),
+            ORGANIZATION_IDENTITY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
           },
           globalSetup: [fromRoot('./api/tests/integration/support/global-setup.ts')],
           // Every file shares one Postgres/Redis and truncates between tests, so files run one at a time.

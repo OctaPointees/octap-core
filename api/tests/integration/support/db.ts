@@ -323,3 +323,13 @@ export async function seedLicense(
     .returning();
   return license;
 }
+
+let nationalIdSeed = 100_000_000_000 + Math.floor(Math.random() * 800_000_000_000);
+/**
+ * A fresh 12-digit CCCD: a household applies with its owner's (required), and one account per CCCD
+ * means two accounts in a test can't share one.
+ */
+export function testNationalId(): string {
+  nationalIdSeed += 1;
+  return String(nationalIdSeed);
+}

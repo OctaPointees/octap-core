@@ -3,7 +3,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedLicensePlans } from './support/db.js';
+import { resetDb, schema, seedLicensePlans, seedOrganization } from './support/db.js';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { Mailer, MailError, type Email } from '#infra/clients/mail/mailer.js';
 import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
@@ -128,25 +128,13 @@ describe('email delivery: codes in the request, invitations through the queue', 
   });
 
   describe('invitation emails', () => {
+    /** An approved organization the Owner runs; applying has its own tests. */
     async function organization() {
-      const request = await ctx
-        .http()
-        .post('/v1/console/organization-requests')
-        .set('Authorization', bearer('owner'))
-        .send({
-          name: 'Thread & Co',
-          slug: 'thread-co',
-          organizationType: 'INDIVIDUAL_HOUSEHOLD',
-          representativeName: 'Business Owner',
-        })
-        .expect(201);
-      const approval = await ctx
-        .http()
-        .post(`/v1/platform/organization-requests/${request.body.id}/approve`)
-        .set('Authorization', bearer('admin'))
-        .send({ reason: 'Reviewed application' })
-        .expect(201);
-      return approval.body.organizationId as string;
+      const org = await seedOrganization(ctx.db, { name: 'Thread & Co', slug: 'thread-co', status: 'ACTIVE' });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.owner, role: 'OWNER' });
+      return org.id;
     }
     const invite = (orgId: string) =>
       ctx

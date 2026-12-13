@@ -145,6 +145,10 @@ describe('OpenAPI request and response schemas', () => {
     'ConsoleExportsController_downloadExport',
     'PublicExportsController_downloadLinkedExport',
   ]);
+  /** Handlers that answer with an image (`@ImageFile`). */
+  const IMAGE_FILES = new Set(['PlatformVerificationsController_photo']);
+  /** Handlers that answer with a document (`@DocumentFile`): a PDF or a photo. */
+  const DOCUMENT_FILES = new Set(['PlatformVerificationsController_certificate']);
   /** Handlers that redirect to a short-lived file URL (`@FileRedirect`): a 302, no body. */
   const REDIRECTS = new Set([
     'ConsoleExportJobsController_downloadExportJob',
@@ -164,7 +168,7 @@ describe('OpenAPI request and response schemas', () => {
     }
   });
 
-  it('gives every operation a success response schema: JSON, text/event-stream for a stream, text/csv for a file', () => {
+  it('gives every operation a success response schema: JSON, text/event-stream for a stream, text/csv for a file, an image for a photo, a PDF or image for a document', () => {
     for (const { operation: op } of operations()) {
       if (REDIRECTS.has(op.operationId!)) continue;
       const success = Object.entries(op.responses).find(([status]) => /^2\d\d$/.test(status));
@@ -175,7 +179,11 @@ describe('OpenAPI request and response schemas', () => {
           ? ['text/event-stream']
           : CSV_FILES.has(op.operationId!)
             ? ['text/csv']
-            : ['application/json'],
+            : IMAGE_FILES.has(op.operationId!)
+              ? ['image/jpeg', 'image/png', 'image/webp']
+              : DOCUMENT_FILES.has(op.operationId!)
+                ? ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+                : ['application/json'],
       );
     }
   });

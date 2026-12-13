@@ -1,6 +1,7 @@
 import type { ProgramTerms } from './organizations.js';
 import type { CreateVoucherRequest, UpdateVoucherRequest } from './rewards.js';
 import type { OrganizationPersona } from './system-users.js';
+import type { OrganizationVerificationStatus } from './onboarding.js';
 
 export type OrganizationType = 'INDIVIDUAL_HOUSEHOLD' | 'COMPANY';
 /**
@@ -13,6 +14,12 @@ export interface OrganizationProfileInput {
   name?: string;
   /** An `https:` URL of up to 2048 characters, or `null` to remove the logo. */
   logoUrl?: string | null;
+  /** The business's terms of use: an `https:` URL of up to 2048 characters. */
+  termsUrl?: string;
+  /** What the business does: 1 to 1000 characters. It can be changed, not removed. */
+  description?: string;
+  /** The business's website: an `https:` URL of up to 2048 characters. It can be changed, not removed. */
+  website?: string;
 }
 /** The legal details an organization is registered with. */
 export interface OrganizationIdentityInput {
@@ -26,6 +33,50 @@ export interface OrganizationApplicationInput extends OrganizationIdentityInput 
   name: string;
   slug: string;
   organizationType: OrganizationType;
+  /** The business's terms of use: an `https:` URL of up to 2048 characters. Required. */
+  termsUrl: string;
+  /** What the business does: 1 to 1000 characters. Required. */
+  description: string;
+  /**
+   * The business's website: an `https:` URL of up to 2048 characters. Required. It and the terms page
+   * must open with content, the terms on the website's domain.
+   *
+   * Household: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is
+   * theirs) and `representativeName` are required. Company: `taxId` only. Its name and address are the
+   * national register's (`GET /v1/console/tax-ids/:taxId` shows them), never typed: a `legalName` sent
+   * is ignored, a tax ID the register lacks or lists as not operating is refused, and the register out
+   * of reach is a 503. Its legal representative is the account holder, named by their certificate.
+   */
+  website: string;
+  /** Ignored when sent: a company's registered address, which Core takes from the national register. */
+  address?: string;
+}
+/** `POST /v1/console/organization-requests`: the request, and the organization it created. */
+export interface OrganizationApplicationCreated {
+  id: string;
+  organizationId: string;
+  /**
+   * `VERIFIED` when the account holder's identity was verified by eKYC before: the organization is
+   * approved at once. `NOT_VERIFIED` otherwise: it waits for its eKYC check.
+   */
+  verificationStatus: 'NOT_VERIFIED' | 'VERIFIED';
+}
+/**
+ * `POST /v1/console/organization-requests/check`: the application form's details step. The website and
+ * terms of use page, both required, and the tax ID (company) or CCCD (household) when given: no
+ * other account may have them. Both must
+ * be public `https:` pages with content, the terms on the website's domain.
+ */
+export interface ApplicationCheckInput {
+  website: string;
+  termsUrl: string;
+  /** A company's tax ID. */
+  taxId?: string;
+  /** A household owner's CCCD, 12 digits. */
+  nationalId?: string;
+}
+export interface ApplicationCheck {
+  ok: true;
 }
 export interface OrganizationApplication {
   id: string;
@@ -43,6 +94,12 @@ export interface OrganizationApplication {
   taxId: string | null;
   representativeName: string | null;
   nationalIdLast4: string | null;
+  termsUrl: string | null;
+  description: string | null;
+  address: string | null;
+  website: string | null;
+  /** The eKYC check of the applicant: `VERIFIED` approves the application without a System Admin. */
+  verificationStatus: OrganizationVerificationStatus;
 }
 export interface ConsoleOrganization {
   id: string;
@@ -55,6 +112,10 @@ export interface ConsoleOrganization {
   organizationType: OrganizationType | null;
   representativeName: string | null;
   logoUrl: string | null;
+  termsUrl: string | null;
+  description: string | null;
+  address: string | null;
+  website: string | null;
   /** Business Developers' vouchers need an Owner's approval before they go live. */
   voucherApprovalRequired: boolean;
   /** IANA time zone its days start in, e.g. `Asia/Ho_Chi_Minh`. */
@@ -63,6 +124,8 @@ export interface ConsoleOrganization {
   currency: string;
   /** Returned only to Business Owners. Never the full CCCD. */
   nationalIdLast4?: string | null;
+  /** Whether OctaP checked who is behind the organization (eKYC). */
+  verificationStatus: OrganizationVerificationStatus;
   /** The loyalty program's current terms; null until a `PROVISION_PROGRAM` request is approved and run. */
   program: ProgramTerms | null;
 }

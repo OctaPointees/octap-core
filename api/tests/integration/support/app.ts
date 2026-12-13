@@ -6,6 +6,8 @@ import { AppModule } from '../../../src/app.module.js';
 import { EnokiClient } from '#infra/clients/enoki/enoki.client.js';
 import { drainRequestLogWrites } from '#domain/developer/request-log.middleware.js';
 import { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
+import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
+import { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
 import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
 import { DRIZZLE_DB, type DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
@@ -82,6 +84,22 @@ export async function createTestApp(
     .overrideProvider(SuiTransactionBuilderClient)
     .useValue(adapters.suiBuilder);
   if (google) builder.overrideProvider(GoogleIdentityClient).useValue(google);
+  // Never the real register: every tax ID is an operating company, named after it.
+  builder.overrideProvider(BusinessRegistryClient).useValue({
+    lookup: async (taxId: string) => ({
+      found: true,
+      business: {
+        taxId,
+        name: `CÔNG TY ${taxId}`,
+        internationalName: null,
+        shortName: null,
+        address: `${taxId} Registered Street`,
+        status: 'NNT đang hoạt động',
+      },
+    }),
+  });
+  // Tests don't reach the internet: every website and terms page opens with content.
+  builder.overrideProvider(WebsiteProbeClient).useValue({ problem: async () => null });
   for (const { provide, useValue } of overrides) builder.overrideProvider(provide).useValue(useValue);
   const moduleRef = await builder.compile();
   // rawBody as in main.ts: the SePay webhook signs the body's exact bytes.

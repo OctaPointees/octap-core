@@ -203,6 +203,8 @@ resource "aws_ecs_task_definition" "api" {
       # Background exports (OCT-402): the API signs 60-second download URLs for the worker's files.
       { name = "EXPORTS_BUCKET", value = aws_s3_bucket.exports.bucket },
       { name = "AWS_REGION", value = var.region },
+      # eKYC photos and certificates, sealed by Core, in their own bucket (identity-files.tf).
+      { name = "IDENTITY_FILES_BUCKET", value = aws_s3_bucket.identity_files.bucket },
       # The MCP server the dashboard assistant's model calls (mcp.tf).
       { name = "OCTAP_MCP_PUBLIC_URL", value = local.mcp_public_url },
       ],
@@ -230,6 +232,12 @@ resource "aws_ecs_task_definition" "api" {
       # OTP_CODE_KEY is in api_feature_secrets; until then, codes answer 503. Mock is refused on mainnet.
       contains(var.api_feature_secrets, "OTP_CODE_KEY") ? [
         { name = "OTP_DELIVERY", value = local.email_enabled ? "smtp" : "mock" },
+      ] : [],
+      # Identity verification (eKYC) of the person behind a new organization: the internal service
+      # (ekyc.tf). Only once it runs and the API has its key; until then verification answers 503 and
+      # new organizations wait for a System Admin.
+      var.ekyc_enabled && contains(var.api_feature_secrets, "EKYC_SERVICE_KEY") ? [
+        { name = "EKYC_URL", value = local.ekyc_url },
     ] : [])
     # A task can't start while a secret it names has no value, so only the ones already set are
     # named here: DATABASE_URL always, the others once filled in (var.api_feature_secrets).

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { eq } from 'drizzle-orm';
 import { MONTH_MS } from '@octap/contracts';
 import { createTestApp } from './support/app.js';
-import { eventsOfType, resetDb, schema, seedOrganization, seedLicensePlans } from './support/db.js';
+import { eventsOfType, resetDb, schema, seedOrganization, seedLicensePlans, testNationalId } from './support/db.js';
 import {
   OrganizationsRepository,
   ORGANIZATION_PROVISION_COMMAND,
@@ -92,6 +92,10 @@ describe('organization management and program set-up through change requests', (
         name: 'Second Tenant',
         slug: 'second-tenant',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        nationalId: testNationalId(),
+        website: 'https://shop.example/',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         representativeName: 'Owner Person',
         ...overrides,
       });

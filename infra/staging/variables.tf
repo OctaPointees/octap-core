@@ -74,9 +74,9 @@ variable "api_feature_secrets" {
   validation {
     condition = alltrue([
       for s in var.api_feature_secrets :
-      contains(["CONSOLE_GOOGLE_CLIENT_SECRET", "CUSTOMER_TOKEN_SIGNING_KEY", "ENOKI_API_KEY", "EVIDENCE_DRIVE_TOKEN_KEY", "MCP_OAUTH_SIGNING_KEY", "MEMBER_PORTAL_TOKEN_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "OTP_CODE_KEY", "OUTBOUND_EMAIL_KEY", "RECEIPT_LINK_KEY", "SEPAY_WEBHOOK_SECRET", "SMTP_PASSWORD"], s)
+      contains(["CONSOLE_GOOGLE_CLIENT_SECRET", "CUSTOMER_TOKEN_SIGNING_KEY", "EKYC_SERVICE_KEY", "ENOKI_API_KEY", "EVIDENCE_DRIVE_TOKEN_KEY", "MCP_OAUTH_SIGNING_KEY", "MEMBER_PORTAL_TOKEN_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "ORGANIZATION_IDENTITY_LOOKUP_KEY", "ORGANIZATION_IDENTITY_PREVIOUS_KEYS", "OTP_CODE_KEY", "OUTBOUND_EMAIL_KEY", "RECEIPT_LINK_KEY", "SEPAY_WEBHOOK_SECRET", "SMTP_PASSWORD"], s)
     ])
-    error_message = "Each entry must be one of the API's feature secrets: CONSOLE_GOOGLE_CLIENT_SECRET, CUSTOMER_TOKEN_SIGNING_KEY, ENOKI_API_KEY, EVIDENCE_DRIVE_TOKEN_KEY, MCP_OAUTH_SIGNING_KEY, MEMBER_PORTAL_TOKEN_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, OTP_CODE_KEY, OUTBOUND_EMAIL_KEY, RECEIPT_LINK_KEY, SEPAY_WEBHOOK_SECRET, SMTP_PASSWORD."
+    error_message = "Each entry must be one of the API's feature secrets: CONSOLE_GOOGLE_CLIENT_SECRET, CUSTOMER_TOKEN_SIGNING_KEY, EKYC_SERVICE_KEY, ENOKI_API_KEY, EVIDENCE_DRIVE_TOKEN_KEY, MCP_OAUTH_SIGNING_KEY, MEMBER_PORTAL_TOKEN_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, ORGANIZATION_IDENTITY_LOOKUP_KEY, ORGANIZATION_IDENTITY_PREVIOUS_KEYS, OTP_CODE_KEY, OUTBOUND_EMAIL_KEY, RECEIPT_LINK_KEY, SEPAY_WEBHOOK_SECRET, SMTP_PASSWORD."
   }
 }
 
@@ -245,4 +245,15 @@ variable "ekyc_image_tag" {
   description = "The first octap-ekyc image the service runs: only seeds /<name>/ekyc-image-tag. After that infra/deploy-ekyc.sh sets it."
   type        = string
   default     = "unset"
+}
+
+variable "identity_alert_emails" {
+  description = <<-EOT
+    Who gets Core's identity alerts by email: a System Admin's unusual looks at eKYC photos or
+    certificates, and identity files the retention sweep left past their time. Sent by the worker
+    through the email queue, so it also needs email set up (smtp_user, SMTP_PASSWORD and
+    OUTBOUND_EMAIL_KEY in worker_feature_secrets). Empty: the alerts show in the admin console only.
+  EOT
+  type        = list(string)
+  default     = []
 }

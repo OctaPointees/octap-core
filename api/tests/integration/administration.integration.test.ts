@@ -8,6 +8,7 @@ import {
   seedMember,
   seedCredential,
   seedLicensePlans,
+  testNationalId,
   seedProgram,
   setOwnership,
 } from './support/db.js';
@@ -638,6 +639,10 @@ describe('platform organization governance', () => {
         name: 'New Tenant',
         slug: 'new-tenant',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        nationalId: testNationalId(),
+        website: 'https://shop.example/',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         representativeName: 'Owner Name',
       })
       .expect(201);

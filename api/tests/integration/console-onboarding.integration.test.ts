@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, afterAll, describe, expect, it, vi } from 'vites
 import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedOrganization, seedCredential, seedLicensePlans } from './support/db.js';
+import { resetDb, schema, seedOrganization, seedCredential, seedLicensePlans, testNationalId } from './support/db.js';
 import { withRls } from '#infra/db/rls.js';
 
 describe('console onboarding and protected portal operations', () => {
@@ -46,6 +46,10 @@ describe('console onboarding and protected portal operations', () => {
       name: 'New Business',
       slug,
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      nationalId: testNationalId(),
+      website: 'https://shop.example/',
+      termsUrl: 'https://shop.example/terms',
+      description: 'A shop that sells things',
       representativeName: 'Business Owner',
       systemRole: 'SYSTEM_ADMIN',
       role: 'OWNER',
@@ -483,7 +487,12 @@ describe('console onboarding and protected portal operations', () => {
     await ctx.http().get(path).set('Authorization', bearer('admin')).expect(403);
   });
   it('validates the selected organization type and company/individual fields on the server', async () => {
-    const base = { name: 'Business', slug: 'business' };
+    const base = {
+      name: 'Business',
+      slug: 'business',
+      website: 'https://shop.example/',
+      termsUrl: 'https://shop.example/terms',
+    };
     const cases = [
       base,
       { ...base, organizationType: 'ADMIN' },
@@ -508,6 +517,9 @@ describe('console onboarding and protected portal operations', () => {
       name: 'Household',
       slug: 'household',
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      website: 'https://shop.example/',
+      termsUrl: 'https://shop.example/terms',
+      description: 'A shop that sells things',
       representativeName: 'Legal Owner',
       nationalId,
     };
@@ -524,12 +536,15 @@ describe('console onboarding and protected portal operations', () => {
       .expect(200);
     expect(listed.body[0]).toMatchObject({
       organizationType: 'INDIVIDUAL_HOUSEHOLD',
+      website: 'https://shop.example/',
+      termsUrl: 'https://shop.example/terms',
+      description: 'A shop that sells things',
       representativeName: 'Legal Owner',
       nationalIdLast4: '0001',
     });
     expect(JSON.stringify(listed.body)).not.toContain(nationalId);
     const [stored] = await ctx.db.select().from(schema.organizationIdentityDetails);
-    expect(stored.nationalIdEncrypted).toMatch(/^v1\./);
+    expect(stored.nationalIdEncrypted).toMatch(/^v2\./);
     expect(stored.nationalIdEncrypted).not.toContain(nationalId);
     expect(JSON.stringify(await ctx.db.select().from(schema.organizationChangeRequests))).not.toContain(nationalId);
     await withRls(ctx.db, { userId: ids.owner }, async (tx) => {
@@ -575,7 +590,7 @@ describe('console onboarding and protected portal operations', () => {
     expect(proposal.body.payload).toMatchObject({ nationalIdLast4: '0002' });
     expect(JSON.stringify(await ctx.db.select().from(schema.organizationChangeRequests))).not.toContain('000000000002');
     const [secret] = await ctx.db.select().from(schema.organizationChangeRequestSecrets);
-    expect(secret.nationalIdEncrypted).toMatch(/^v1\./);
+    expect(secret.nationalIdEncrypted).toMatch(/^v2\./);
     await withRls(ctx.db, { userId: ids.owner }, async (tx) => {
       expect(await tx.select().from(schema.organizationChangeRequestSecrets)).toEqual([]);
     });
@@ -606,6 +621,10 @@ describe('console onboarding and protected portal operations', () => {
         name: 'Brand',
         slug: 'company',
         organizationType: 'COMPANY',
+        representativeName: 'Legal Representative',
+        website: 'https://shop.example/',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         legalName: 'Registered Company',
         taxId: '0123456789',
       })
@@ -613,7 +632,8 @@ describe('console onboarding and protected portal operations', () => {
     expect(
       (await ctx.http().get('/v1/platform/organization-requests').set('Authorization', bearer('admin')).expect(200))
         .body[0],
-    ).toMatchObject({ organizationType: 'COMPANY', legalName: 'Registered Company', taxId: '0123456789' });
+      // The register's name, not the one typed (the test register names a company after its MST).
+    ).toMatchObject({ organizationType: 'COMPANY', legalName: 'CÔNG TY 0123456789', taxId: '0123456789' });
     const approval = await ctx
       .http()
       .post(`/v1/platform/organization-requests/${request.body.id}/approve`)
@@ -678,7 +698,17 @@ describe('console onboarding and protected portal operations', () => {
       .http()
       .post('/v1/console/organization-requests')
       .set('Authorization', bearer('owner'))
-      .send({ name: 'Brand', slug: 'brand', organizationType: 'COMPANY', legalName: 'Brand Co', taxId: '0123456789' })
+      .send({
+        name: 'Brand',
+        slug: 'brand',
+        organizationType: 'COMPANY',
+        representativeName: 'Legal Representative',
+        legalName: 'Brand Co',
+        taxId: '0123456789',
+        website: 'https://shop.example/',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
+      })
       .expect(201);
     const approval = await ctx
       .http()
@@ -689,11 +719,11 @@ describe('console onboarding and protected portal operations', () => {
     const path = `/v1/console/organizations/${approval.body.organizationId}`;
     const patch = (body: object) =>
       ctx.http().patch(`${path}/profile`).set('Authorization', bearer('owner')).send(body);
-    await patch({ name: 'Brand Renamed', legalName: 'Brand Co', taxId: ' 0123456789 ' }).expect(200);
+    await patch({ name: 'Brand Renamed', legalName: 'CÔNG TY 0123456789', taxId: ' 0123456789 ' }).expect(200);
     await patch({ logoUrl: 'https://cdn.example.com/brand.png' }).expect(200);
     expect((await ctx.http().get(path).set('Authorization', bearer('owner')).expect(200)).body).toMatchObject({
       name: 'Brand Renamed',
-      legalName: 'Brand Co',
+      legalName: 'CÔNG TY 0123456789',
       logoUrl: 'https://cdn.example.com/brand.png',
     });
     for (const body of [
@@ -721,6 +751,9 @@ describe('console onboarding and protected portal operations', () => {
         name: 'Household',
         slug: 'household',
         organizationType: 'INDIVIDUAL_HOUSEHOLD',
+        website: 'https://shop.example/',
+        termsUrl: 'https://shop.example/terms',
+        description: 'A shop that sells things',
         representativeName: 'Owner',
         nationalId: '000000000001',
       })

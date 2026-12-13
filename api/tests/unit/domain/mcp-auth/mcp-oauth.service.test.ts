@@ -73,6 +73,7 @@ const org = (organizationId: string, persona: Organization['persona'] = 'BUSINES
   persona,
   organizationType: null,
   representativeName: null,
+  logoUrl: null,
 });
 
 const REDIRECT = 'http://localhost:6274/oauth/callback';

@@ -47,6 +47,7 @@ import {
   flagReasonsProblem,
 } from '@octap/contracts';
 import { addRuleChange, cancelScheduled, policyRotationInFlight, queuePolicyRotation } from './program-rule-changes.js';
+import { organizationsOfOwners, requireNationalIdFree, requireTaxIdFree } from './onboarding-rules.js';
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 /** The idempotency key prefix of the worker command each program request queues on approval. */
 const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
@@ -521,16 +522,33 @@ export class GovernanceRepository {
     if (nationalIdLast4 && !secret) throw new ConsoleConflictError('Request is missing its CCCD; ask for a new one');
     const problem = identityProblem(applyIdentityChange(current, change), secret !== undefined);
     if (problem) throw new ConsoleConflictError(problem);
-    if (Object.keys(change).length > 0)
+    // A new tax ID or CCCD may be one the same account already uses, never another account's.
+    const nationalIdLookup = secret
+      ? this.identityCipher.lookup(this.identityCipher.decrypt(secret.nationalIdEncrypted, org.id))
+      : undefined;
+    if (change.taxId || nationalIdLookup) {
+      const { owners, own } = await organizationsOfOwners(tx, org.id);
+      if (change.taxId) await requireTaxIdFree(tx, own, change.taxId);
+      if (nationalIdLookup) await requireNationalIdFree(tx, own, owners, nationalIdLookup);
+    }
+    // eKYC checked a person against the representative and the CCCD: a new one must be checked again.
+    const newPerson =
+      secret !== undefined || change.representativeName !== undefined || change.organizationType !== undefined;
+    if (Object.keys(change).length > 0 || newPerson)
       await tx
         .update(organizations)
-        .set({ ...change, updatedAt: new Date() })
+        .set({
+          ...change,
+          ...(newPerson ? { verificationStatus: 'NOT_VERIFIED' as const, verifiedAt: null } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(organizations.id, org.id));
     if (secret) {
       // Encrypted with the organization id as associated data, so it moves here unchanged.
       const details = {
         nationalIdEncrypted: secret.nationalIdEncrypted,
         nationalIdLast4: secret.nationalIdLast4,
+        nationalIdLookup: nationalIdLookup!,
         updatedAt: new Date(),
       };
       await tx

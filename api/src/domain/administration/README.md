@@ -17,6 +17,8 @@ The payload never holds a CCCD (`UPDATE_IDENTITY` keeps only its last four digit
 supports status, organizationId, limit 1–100 and UUID cursor. POST `/:id/approve|reject`
 under that path requires `{reason}`. CREATE_ORGANIZATION decisions delegate to the
 existing onboarding transaction, including initial Owner assignment and rejected slug release.
+The same decision (`settleApplication`) runs with no reviewer when the applicant passes eKYC, and
+with the System Admin's eKYC review (`/v1/platform/verifications`); see the identity README.
 
 Other proposal bodies are `{requestType,reason,payload}`.
 

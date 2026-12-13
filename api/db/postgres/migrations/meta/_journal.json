@@ -631,6 +631,13 @@
       "when": 1797160048478,
       "tag": "0089_outbound_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1797172285707,
+      "tag": "0090_ekyc_onboarding",
+      "breakpoints": true
     }
   ]
 }

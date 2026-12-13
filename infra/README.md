@@ -419,7 +419,44 @@ The power switch stops and starts it with the rest of staging.
 
 Check it: `aws ecs describe-services --cluster octap-staging --services ekyc --query 'services[0].[runningCount,desiredCount]'`
 and `MSYS_NO_PATHCONV=1 aws logs tail /octap/staging/ekyc --since 15m`. It has no public address, so
-test it from a task in the VPC, or locally with Docker (`ekyc/README.md`). Core doesn't call it yet.
+test it from a task in the VPC, or locally with Docker (`ekyc/README.md`).
+
+**Core calls it** for business onboarding (organization verification, `api/src/domain/identity/README.md`)
+once the API has the same key: add `EKYC_SERVICE_KEY` to `api_feature_secrets` and apply. The API task
+then gets `EKYC_URL` (`local.ekyc_url`) too. Until then verification answers 503 and new
+organizations wait for a System Admin, as before. Photos kept for a review are encrypted with a key
+derived from `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, which the API needs as well.
+
+## Identity files, the CCCD key and identity alarms
+
+`identity-files.tf`. eKYC photos kept for a review and business registration certificates go to a
+private bucket (`IDENTITY_FILES_BUCKET` on the API and the worker), with SSE-KMS under its own key.
+Core seals each file itself before upload, so the bucket holds only ciphertext. Core deletes a file
+when its retention ends; the lifecycle rules (`evidence/` 31 days, `certificates/` 400) are the
+backstop. Without the setting, files stay in Postgres as before. Moving files already in Postgres
+isn't needed: they age out within 30 days of their decision.
+
+**The CCCD key's secrets** (`ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `_LOOKUP_KEY`, `_PREVIOUS_KEYS`)
+are under their own KMS key. Secrets Manager uses it for versions written after the apply, so put
+the current value once more:
+
+```sh
+V=$(aws secretsmanager get-secret-value --secret-id octap-staging/ORGANIZATION_IDENTITY_ENCRYPTION_KEY --query SecretString --output text)
+aws secretsmanager put-secret-value --secret-id octap-staging/ORGANIZATION_IDENTITY_ENCRYPTION_KEY --secret-string "$V"
+```
+
+**Before the first rotation**, set the lookup key to the encryption key in use, and add
+`ORGANIZATION_IDENTITY_LOOKUP_KEY` to `api_feature_secrets` (same `$V`). It never changes after that.
+**Rotating** (`api/src/domain/identity/README.md`): set `_PREVIOUS_KEYS` to the current key, put a new
+`openssl rand -base64 32` as the encryption key, add both to `api_feature_secrets`, deploy, then run
+`npm run identity:rotate-key` once as a one-off task with the API's settings (as for SQL on staging).
+When it reports success, empty `_PREVIOUS_KEYS` and deploy again.
+
+**Alerts**: Core shows identity alerts (a System Admin's unusual looks at identity files, the
+retention sweep failing) as open items in the admin console, and logs them as `[identity-alert]`
+(API) and `[identity-retention]` (worker). With email set up (`smtp_user`, `SMTP_PASSWORD` and
+`OUTBOUND_EMAIL_KEY`), the worker also emails each new alert, and a daily reminder while files are past
+their retention, to `identity_alert_emails` in `terraform.tfvars`. No AWS alarm or SNS.
 
 ## Deploys (OCT-322)
 

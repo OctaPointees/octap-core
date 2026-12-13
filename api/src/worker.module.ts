@@ -22,7 +22,9 @@ import { EarnRateChangeProcessor } from './domain/organizations/earn-rate-change
 import { EventRetentionWorker } from './domain/events/event-retention.worker.js';
 import { RequestLogRetentionWorker } from './domain/developer/request-log-retention.worker.js';
 import { OneTimeCodeRetentionWorker } from './domain/otp/one-time-code-retention.worker.js';
+import { VerificationEvidenceRetentionWorker } from './domain/identity/verification-evidence-retention.worker.js';
 import { OutboundEmailWorker } from './domain/mail/outbound-email.worker.js';
+import { IdentityAlertEmailWorker } from './domain/identity/identity-alert-email.worker.js';
 import { McpToolCallRetentionWorker } from './domain/mcp-auth/mcp-tool-call-retention.worker.js';
 import { EvidenceSealWorker } from './domain/audit/evidence-seal.worker.js';
 import { VoucherExpiryWorker } from './domain/rewards/voucher-expiry.worker.js';
@@ -70,7 +72,9 @@ const EVERYTHING_ELSE: Provider[] = [
   UnrecognisedRefundProcessor,
   RequestLogRetentionWorker,
   OneTimeCodeRetentionWorker,
+  VerificationEvidenceRetentionWorker,
   OutboundEmailWorker,
+  IdentityAlertEmailWorker,
   McpToolCallRetentionWorker,
   EvidenceSealWorker,
   VoucherExpiryWorker,

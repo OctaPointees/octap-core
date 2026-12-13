@@ -20,6 +20,7 @@ import {
 import { recordPlatformRead } from '#infra/db/repositories/audit.repository.js';
 import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
+import { IdentityAlertsRepository } from '#infra/db/repositories/identity-alerts.repository.js';
 import { LicensesRepository } from '#infra/db/repositories/licenses.repository.js';
 import { graceEndsAt, licenseState } from '#infra/db/repositories/license-period.js';
 import {
@@ -100,6 +101,7 @@ export class NotificationsService {
     private readonly organizations: ConsoleOrganizationsRepository,
     private readonly notifications: NotificationsRepository,
     private readonly licenses: LicensesRepository,
+    private readonly identityAlerts: IdentityAlertsRepository,
   ) {}
 
   // Console
@@ -256,6 +258,7 @@ export class NotificationsService {
     const items = [
       ...(await this.notifications.pendingChangeRequests(tx, organizationId)),
       ...(await this.notifications.transfersNeedingAction(tx, organizationId)),
+      ...(await this.identityAlerts.openItems(tx, organizationId)),
     ];
     const byOrganization = new Map<string | null, OpenItem[]>();
     for (const item of items) {
