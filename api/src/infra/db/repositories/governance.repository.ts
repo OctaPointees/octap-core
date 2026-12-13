@@ -528,7 +528,7 @@ export class GovernanceRepository {
     }
   }
   /**
-   * `ownerVerified`: the caller already checked the Owner's email code (`CAP_CHANGE`), which a budget
+   * `ownerVerified`: the caller already checked the Owner's email code (`SENSITIVE_CHANGE`, checked by the console guard), which a budget
    * cap change needs, and nothing else accepts.
    */
   async propose(
@@ -580,7 +580,7 @@ export class GovernanceRepository {
         throw new ConsoleValidationError(
           ownerVerified
             ? 'A verification code is only for changing the budget cap'
-            : 'Changing the budget cap needs the code sent to your sign-in email: ask for one, then send it as verificationCode',
+            : 'Changing the budget cap needs the code sent to your sign-in email: ask for one and send it back first',
         );
       const ownerConfirmed = input.requestType === 'UPDATE_EARN_RATE' || ruleChange !== undefined;
       if (ownerConfirmed && input.confirmation !== org.slug)

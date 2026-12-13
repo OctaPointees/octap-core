@@ -12,9 +12,16 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { ConsoleIdentity, McpTokenIntrospection } from '@octap/contracts';
+import {
+  EMAIL_CODE_REQUIRED,
+  type ConsoleIdentity,
+  type EmailCodeRequiredError,
+  type McpTokenIntrospection,
+} from '@octap/contracts';
 import { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
 import { ConsoleSessionService } from '#domain/identity/console-session.service.js';
+import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
+import { emailCodeChangeOf, emailCodeNeeded, emailCodeOnlyInConsole } from '#domain/identity/email-code-changes.js';
 import {
   ASSISTANT_CONFIRMATION_HEADER,
   MCP_CONFIRMATION_HEADER,
@@ -45,6 +52,8 @@ export interface ConsoleRequest {
   /** HTTPS, as Express sees it behind `trust proxy`. */
   secure?: boolean;
   consoleIdentity: ConsoleIdentity;
+  /** The console session's id (the cookie's value), when the request signed in with one. */
+  consoleSessionId?: string;
   /** Set when the caller used an MCP access token rather than a Google ID token. */
   mcpToken?: McpTokenIntrospection;
   /** The MCP tool call the request serves (OCT-296), for `McpToolCallInterceptor` to record. */
@@ -128,6 +137,7 @@ export class ConsoleAccessGuard implements CanActivate {
     private readonly confirmations: McpConfirmationService,
     private readonly toolCalls: McpToolCallsService,
     private readonly reflector: Reflector,
+    private readonly emailCodes: ConsoleEmailCodeService,
   ) {}
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<ConsoleRequest>();
@@ -142,6 +152,7 @@ export class ConsoleAccessGuard implements CanActivate {
       if (!sessionId) throw new UnauthorizedException('Sign in to the console first');
       requireConsoleHeader(request);
       request.consoleIdentity = await this.sessions.authenticate(sessionId);
+      request.consoleSessionId = sessionId;
       return this.afterConsoleSignIn(request, platformAdminOnly, flag);
     }
     if (credential.startsWith(MCP_TOKEN_PREFIX)) {
@@ -198,10 +209,35 @@ export class ConsoleAccessGuard implements CanActivate {
     setRequestActor({ type: 'USER', id: request.consoleIdentity.user.id });
     if (platformAdminOnly && request.consoleIdentity.user.systemRole !== 'SYSTEM_ADMIN')
       throw new ForbiddenException('System Admin access is required');
+    await this.requireEmailCode(request);
     const assistantConfirmation = request.headers[ASSISTANT_CONFIRMATION_HEADER];
     if (assistantConfirmation !== undefined)
       await this.consumeAssistantConfirmation(request, assistantConfirmation, flag(MCP_WRITABLE_KEY));
     return true;
+  }
+
+  /**
+   * A change that affects the business's customers (`EMAIL_CODE_CHANGES`) needs a code from the
+   * user's own sign-in email first, checked within the last `EMAIL_CODE_WINDOW_MS`, in this session
+   * and for this business. Without it the request is refused before anything runs.
+   */
+  private async requireEmailCode(request: ConsoleRequest) {
+    const organizationId = request.params?.organizationId;
+    if (organizationId === undefined) return;
+    const change = emailCodeChangeOf(request.method, request.path, organizationId, request.body);
+    if (change === undefined) return;
+    // Someone outside the business gets the route's own refusal, not an offer of a code.
+    const id = organizationId.toLowerCase();
+    if (!request.consoleIdentity.organizations.some((org) => org.organizationId.toLowerCase() === id)) return;
+    const holder = { identity: request.consoleIdentity, sessionId: request.consoleSessionId };
+    if (await this.emailCodes.isOpen(holder, organizationId)) return;
+    const body: EmailCodeRequiredError = {
+      statusCode: 403,
+      error: 'Forbidden',
+      code: EMAIL_CODE_REQUIRED,
+      message: emailCodeNeeded(change),
+    };
+    throw new ForbiddenException(body);
   }
 
   /**
@@ -246,6 +282,12 @@ export class ConsoleAccessGuard implements CanActivate {
     const writable = writing && flag(MCP_WRITABLE_KEY);
     if (writing) {
       if (!writable && !flag(MCP_PREPARE_KEY)) throw new ForbiddenException('MCP access cannot make this change');
+      const organizationId = request.params?.organizationId;
+      const change =
+        organizationId === undefined
+          ? undefined
+          : emailCodeChangeOf(request.method, request.path, organizationId, request.body);
+      if (change !== undefined) throw new ForbiddenException(emailCodeOnlyInConsole(change));
       if (!token.scopes.includes(MCP_WRITE_SCOPE)) {
         if (readOnlyBecause === 'ORGANIZATION') throw new ForbiddenException(MCP_READ_ONLY_ORGANIZATION_MESSAGE);
         if (readOnlyBecause === 'PERSON') throw new ForbiddenException(MCP_READ_ONLY_PERSON_MESSAGE);

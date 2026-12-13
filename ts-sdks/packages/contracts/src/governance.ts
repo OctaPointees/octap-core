@@ -53,8 +53,7 @@ export interface GovernanceProposal {
    *   ended UNKNOWN, another is a 409.
    * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, with no
    *   bound but never below what the program is already funded with. No chain call and no review: it
-   *   needs `verificationCode`, the code sent to the Owner's own sign-in email
-   *   (`POST …/change-requests/cap-change-code`), and applies at once.
+   *   needs a code from the Owner's own sign-in email first (`EMAIL_CODE_REQUIRED`), and applies at once.
    *
    * Changes after launch are versions of the program's rules (`ProgramRules`), each with an effective
    * date: a change good for members applies at once, one that gives them less is announced first and
@@ -93,23 +92,10 @@ export interface GovernanceProposal {
    * The organization's slug, typed exactly by the Owner, for a change that applies without review: an
    * `UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without
    * it such a change is a 400. It guards against a slip, not a taken-over session, so a cap change
-   * needs `verificationCode` instead, and an ownership transfer still waits for a System Admin. Only
-   * those request types accept it.
+   * needs a code from the Owner's email instead, and an ownership transfer still waits for a System
+   * Admin. Only those request types accept it.
    */
   confirmation?: string;
-  /**
-   * The 6-digit code sent to the Owner's own sign-in email (`CAP_CHANGE`), which a
-   * `PROGRAM_CAP_CHANGE` needs, up or down. A wrong, expired or used code is a 400 and nothing is
-   * recorded. Only that request type accepts it.
-   */
-  verificationCode?: string;
-}
-
-/** Where the code to change the cap went: the Owner's sign-in email, masked. */
-export interface CapChangeCode {
-  sentTo: string;
-  expiresAt: string;
-  resendAfter: string;
 }
 export interface GovernanceRequest {
   id: string;

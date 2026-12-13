@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Query, Req, 
 import { AdministrationService } from '#domain/administration/administration.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
-import type { CapChangeCode, ConsoleChangeRequestPage } from '@octap/contracts';
+import type { ConsoleChangeRequestPage } from '@octap/contracts';
 import type {
   ConsoleChangeRequestListQueryDto,
   GovernanceProposalBodyDto,
@@ -21,20 +21,7 @@ export class ConsoleChangeRequestsController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Body() body: GovernanceProposalBodyDto,
   ) {
-    const { user } = req.consoleIdentity;
-    return this.administration.propose(user.id, orgId, body, false, user.email);
-  }
-  /**
-   * Sends the Owner a code at their own sign-in email. A `PROGRAM_CAP_CHANGE`, up or down, carries it
-   * as `verificationCode` and applies at once.
-   */
-  @Post('cap-change-code')
-  @Header('Cache-Control', 'no-store')
-  capChangeCode(
-    @Req() req: ConsoleRequest & { ip?: string },
-    @Param('organizationId', ParseUUIDPipe) orgId: string,
-  ): Promise<CapChangeCode> {
-    return this.administration.capChangeCode(req.consoleIdentity, orgId, req.ip);
+    return this.administration.propose(req.consoleIdentity.user.id, orgId, body, false);
   }
   /** The organization's own requests, for its Owner and Business Developers. */
   @Get()

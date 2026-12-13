@@ -76,6 +76,7 @@ describe('issuance budget', () => {
         expiresAt: Math.floor(Date.now() / 1000) + 3600,
       }),
     });
+    ctx.requireEmailCodes();
   });
   afterAll(async () => {
     await ctx?.close();
@@ -295,13 +296,22 @@ describe('issuance budget', () => {
     const cap = async () =>
       (await ctx.db.query.programs.findFirst({ where: eq(schema.programs.organizationId, orgId) }))!.budgetCap;
     const askCode = (actor = 'owner') =>
+      ctx.http().post(`/v1/console/organizations/${orgId}/verification-code`).set('Authorization', session(actor));
+    const checkCode = (code: string, actor = 'owner') =>
       ctx
         .http()
-        .post(`/v1/console/organizations/${orgId}/change-requests/cap-change-code`)
-        .set('Authorization', session(actor));
+        .post(`/v1/console/organizations/${orgId}/verification`)
+        .set('Authorization', session(actor))
+        .send({ code });
     const clearOtpLimits = async () => {
       const redis = ctx.app.get<Redis>(REDIS_CLIENT);
       const keys = await redis.keys('otp:*');
+      if (keys.length) await redis.del(...keys);
+    };
+    /** Closes every open window, as if 10 minutes had passed. */
+    const closeWindows = async () => {
+      const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+      const keys = await redis.keys('email-code:*');
       if (keys.length) await redis.del(...keys);
     };
     /** The code mock delivery kept for the last one sent, with the resend wait cleared for the next. */
@@ -314,27 +324,22 @@ describe('issuance budget', () => {
       await clearOtpLimits();
       return message.code;
     };
-    /** A fresh code, asked for and read back. */
-    const freshCode = async () => {
-      await askCode().expect(201);
-      return sentCode();
+    /** Asks for a code, reads it back and sends it: changes that need one go through for a while. */
+    const unlock = async (actor = 'owner') => {
+      await askCode(actor).expect(201);
+      await checkCode(await sentCode(), actor).expect(200);
     };
-    const changeCap = (budgetCap: unknown, verificationCode?: string, extra: Record<string, unknown> = {}) =>
+    const changeCap = (budgetCap: unknown, extra: Record<string, unknown> = {}) =>
       ctx
         .http()
         .post(`/v1/console/organizations/${orgId}/change-requests`)
         .set('Authorization', session('owner'))
-        .send({
-          requestType: 'PROGRAM_CAP_CHANGE',
-          payload: { budgetCap },
-          reason: 'Season plan',
-          verificationCode,
-          ...extra,
-        });
+        .send({ requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap }, reason: 'Season plan', ...extra });
     beforeEach(async () => {
       process.env.OTP_DELIVERY = 'mock';
       process.env.OTP_CODE_KEY = Buffer.alloc(32, 7).toString('base64');
       await clearOtpLimits();
+      await closeWindows();
     });
     afterEach(() => {
       for (const [name, value] of [
@@ -345,23 +350,31 @@ describe('issuance budget', () => {
         else process.env[name] = value;
     });
 
-    it('sends the code to the Owner only, at their own sign-in email', async () => {
-      await askCode('developer').expect(403);
+    it('sends the code to the person asking, at their own sign-in email, and never to an outsider', async () => {
       await askCode('outsider').expect(403);
       const sent = await askCode().expect(201);
       expect(sent.body).toMatchObject({ sentTo: 'o***@example.com' });
       const [target] = await ctx.db.select().from(schema.oneTimeCodes);
-      expect(target).toMatchObject({ channel: 'EMAIL', destination: 'owner@example.com', purpose: 'CAP_CHANGE' });
+      expect(target).toMatchObject({ channel: 'EMAIL', destination: 'owner@example.com', purpose: 'SENSITIVE_CHANGE' });
+      expect((await askCode('developer').expect(201)).body).toMatchObject({ sentTo: 'd***@example.com' });
     });
 
-    it('raises the cap at once with the right code, with no bound and no review, and a code works once', async () => {
-      const code = await freshCode();
-      const wrong = code === '000000' ? '111111' : '000000';
-      expect((await changeCap(50_000_000, wrong).expect(400)).body.message).toContain('wrong or has expired');
+    it('raises the cap at once once a code checked out, with no bound and no review', async () => {
+      const refused = await changeCap(50_000_000).expect(403);
+      expect(refused.body).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      expect(refused.body.message).toContain('Changing the budget cap needs a code from your sign-in email');
       expect(await cap()).toBe(3_000_000);
 
+      await askCode().expect(201);
+      const code = await sentCode();
+      const wrong = code === '000000' ? '111111' : '000000';
+      expect((await checkCode(wrong).expect(400)).body.message).toContain('wrong or has expired');
+      await changeCap(50_000_000).expect(403);
+      const verified = await checkCode(code).expect(200);
+      expect(Date.parse(verified.body.verifiedUntil) - Date.now()).toBeGreaterThan(9 * 60_000);
+
       // Far past twice the cap: the business sets its own budget.
-      const raised = await changeCap(50_000_000, code).expect(201);
+      const raised = await changeCap(50_000_000).expect(201);
       expect(raised.body).toMatchObject({
         status: 'APPROVED',
         reviewedById: null,
@@ -372,20 +385,32 @@ describe('issuance budget', () => {
       await propose(40_000_000).expect(201);
       // Nothing for the chain to do: the cap is Core's alone.
       expect(await topUpOperations()).toMatchObject([{ payload: { amount: 40_000_000 } }]);
-      // Used: the same code changes nothing more.
-      await changeCap(60_000_000, code).expect(400);
-      // And again the same day, with a new code.
-      await changeCap(60_000_000, await freshCode()).expect(201);
+      // One code for several changes in a row; a code itself works once.
+      await changeCap(60_000_000).expect(201);
       expect(await cap()).toBe(60_000_000);
+      await checkCode(code).expect(400);
+      const audit = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'console.email_code_verified'));
+      expect(audit).toMatchObject([{ organizationId: orgId, targetType: 'system_user', targetId: ids.owner }]);
+
+      // Once the window closes, the next change needs a new code.
+      await closeWindows();
+      await changeCap(70_000_000).expect(403);
+      await unlock();
+      await changeCap(70_000_000).expect(201);
     });
 
-    it('lowers the cap at once with a code too, never below what is funded', async () => {
+    it('lowers the cap at once too, never below what is funded', async () => {
       await propose(500_000).expect(201);
+      await changeCap(2_000_000).expect(403);
+      await unlock();
       // Funded with 1,500,000: the initial budget plus a queued top-up.
-      expect((await changeCap(1_499_999, await freshCode()).expect(400)).body.message).toContain('1500000 points');
+      expect((await changeCap(1_499_999).expect(400)).body.message).toContain('1500000 points');
       expect(await cap()).toBe(3_000_000);
 
-      const lower = await changeCap(2_000_000, await freshCode()).expect(201);
+      const lower = await changeCap(2_000_000).expect(201);
       expect(lower.body).toMatchObject({ status: 'APPROVED', reviewedById: null, reason: OWNER_VERIFIED_REASON });
       expect(await cap()).toBe(2_000_000);
       await decide(lower.body.id).expect(409);
@@ -394,22 +419,28 @@ describe('issuance budget', () => {
 
       // Down to exactly what is funded: nothing more fits.
       await propose(400_000).expect(201);
-      await changeCap(1_900_000, await freshCode()).expect(201);
+      await changeCap(1_900_000).expect(201);
       expect(await cap()).toBe(1_900_000);
       await settleTopUps();
       expect((await propose(1).expect(409)).body.message).toContain('at most 0 more fit');
     });
 
-    it('needs the code on every cap change, and takes it on nothing else', async () => {
-      for (const bad of [0, 1.5, '5000000', undefined]) await changeCap(bad, '123456').expect(400);
+    it('needs the code on every cap change, and nothing else of the program does', async () => {
       // Without a code there is no review to fall back on: nothing is recorded.
       for (const budgetCap of [5_000_000, 2_000_000])
-        expect((await changeCap(budgetCap).expect(400)).body.message).toContain('code sent to your sign-in email');
-      // The typed slug no longer stands in for it.
-      expect((await changeCap(2_000_000, undefined, { confirmation: 'any-slug' }).expect(400)).body.message).toContain(
+        expect((await changeCap(budgetCap).expect(403)).body.code).toBe('EMAIL_CODE_REQUIRED');
+      // The typed slug doesn't stand in for it.
+      await changeCap(2_000_000, { confirmation: 'any-slug' }).expect(403);
+      // A top-up within the cap needs none.
+      await propose(1).expect(201);
+      await unlock();
+      for (const bad of [0, 1.5, '5000000', undefined]) await changeCap(bad).expect(400);
+      expect((await changeCap(2_000_000, { confirmation: 'any-slug' }).expect(400)).body.message).toContain(
         'only for a change to the program rules',
       );
-      // A Developer can't change the cap at all, and a System Admin neither proposes nor approves one.
+      // A Developer can't change the cap at all, even with a code, and a System Admin neither proposes
+      // nor approves one.
+      await unlock('developer');
       await ctx
         .http()
         .post(`/v1/console/organizations/${orgId}/change-requests`)
@@ -422,15 +453,7 @@ describe('issuance budget', () => {
         .set('Authorization', session('admin'))
         .send({ requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap: 5_000_000 }, reason: 'x' })
         .expect(403);
-      const code = await freshCode();
-      expect((await changeCap(3_000_000, code).expect(400)).body.message).toContain('already this value');
-      const topUp = await ctx
-        .http()
-        .post(`/v1/console/organizations/${orgId}/change-requests`)
-        .set('Authorization', session('owner'))
-        .send({ requestType: 'BUDGET_TOP_UP', payload: { amount: 1 }, reason: 'x', verificationCode: code })
-        .expect(400);
-      expect(topUp.body.message).toContain('only for an Owner changing the budget cap');
+      expect((await changeCap(3_000_000).expect(400)).body.message).toContain('already this value');
       expect(await cap()).toBe(3_000_000);
       expect(
         await ctx.db
@@ -438,12 +461,12 @@ describe('issuance budget', () => {
           .from(schema.organizationChangeRequests)
           .where(eq(schema.organizationChangeRequests.requestType, 'PROGRAM_CAP_CHANGE')),
       ).toEqual([]);
-      expect(await topUpOperations()).toEqual([]);
     });
 
     it('refuses a change once the program is gone', async () => {
+      await unlock();
       await ctx.db.delete(schema.programs).where(eq(schema.programs.organizationId, orgId));
-      await changeCap(4_000_000, await freshCode()).expect(409);
+      await changeCap(4_000_000).expect(409);
     });
   });
 

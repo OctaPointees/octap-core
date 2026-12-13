@@ -12,6 +12,7 @@ import { SponsoredTransactionService } from './sponsored-transaction.service.js'
 import { SignerService } from './signer.service.js';
 import { ConsoleIdentityService } from './console-identity.service.js';
 import { ConsoleSessionService } from './console-session.service.js';
+import { ConsoleEmailCodeService } from './console-email-code.service.js';
 import { ConsoleOrganizationsService } from './console-organizations.service.js';
 import { ConsoleApiCredentialsService } from './console-api-credentials.service.js';
 import { MemberPortalSignInService } from './member-portal-sign-in.service.js';
@@ -33,6 +34,7 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
     SponsoredTransactionService,
     ConsoleIdentityService,
     ConsoleSessionService,
+    ConsoleEmailCodeService,
     GoogleIdentityClient,
     ConsoleOrganizationsService,
     ConsoleApiCredentialsService,
@@ -45,6 +47,7 @@ import { GoogleIdentityClient } from '#infra/clients/google/google-identity.clie
     SponsoredTransactionService,
     ConsoleIdentityService,
     ConsoleSessionService,
+    ConsoleEmailCodeService,
     GoogleIdentityClient,
     ConsoleOrganizationsService,
     ConsoleApiCredentialsService,

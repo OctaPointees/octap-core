@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OneTimeCodesService, oneTimeCodeDelivery, type CodeTarget } from '#domain/otp/one-time-codes.service.js';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
-const EMAIL: CodeTarget = { channel: 'EMAIL', destination: 'person@example.com', purpose: 'CAP_CHANGE' };
-const SMS: CodeTarget = { channel: 'SMS', destination: '+84900000000', purpose: 'CAP_CHANGE' };
+const EMAIL: CodeTarget = { channel: 'EMAIL', destination: 'person@example.com', purpose: 'SENSITIVE_CHANGE' };
+const SMS: CodeTarget = { channel: 'SMS', destination: '+84900000000', purpose: 'SENSITIVE_CHANGE' };
 
 function smtpEnv() {
   vi.stubEnv('OTP_CODE_KEY', KEY);

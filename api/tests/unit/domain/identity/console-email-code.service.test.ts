@@ -1,0 +1,132 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Redis } from 'ioredis';
+import type { ConsoleIdentity } from '@octap/contracts';
+import { ConsoleEmailCodeService, maskEmail } from '#domain/identity/console-email-code.service.js';
+import {
+  EMAIL_CODE_CHANGES,
+  emailCodeChangeOf,
+  emailCodeNeeded,
+  emailCodeOnlyInConsole,
+} from '#domain/identity/email-code-changes.js';
+import type { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
+import type { AuditRepository } from '#infra/db/repositories/audit.repository.js';
+
+const ORG = 'a1b2c3d4-0000-4000-8000-000000000001';
+const identity = {
+  user: { id: 'user-1', email: 'Minh@Example.com' },
+  organizations: [{ organizationId: ORG, persona: 'BUSINESS_DEVELOPER' }],
+} as unknown as ConsoleIdentity;
+
+function setup(verified = true) {
+  const codes = {
+    issue: vi.fn(async () => ({
+      id: 'c',
+      expiresAt: new Date('2026-12-13T10:05:00Z'),
+      resendAfter: new Date('2026-12-13T10:01:00Z'),
+    })),
+    verify: vi.fn(async () => verified),
+  };
+  const redis = { set: vi.fn(async () => 'OK'), exists: vi.fn(async () => 1) };
+  const audit = { recordEmailCodeVerified: vi.fn(async () => undefined) };
+  const service = new ConsoleEmailCodeService(
+    codes as unknown as OneTimeCodesService,
+    redis as unknown as Redis,
+    audit as unknown as AuditRepository,
+  );
+  return { service, codes, redis, audit };
+}
+
+describe('ConsoleEmailCodeService', () => {
+  it('sends the code to the user’s own sign-in email, for any member of the business', async () => {
+    const { service, codes } = setup();
+    await expect(service.send(identity, ORG, '10.0.0.1')).resolves.toEqual({
+      sentTo: 'M***@Example.com',
+      expiresAt: '2026-12-13T10:05:00.000Z',
+      resendAfter: '2026-12-13T10:01:00.000Z',
+    });
+    expect(codes.issue).toHaveBeenCalledWith(
+      { channel: 'EMAIL', destination: 'minh@example.com', purpose: 'SENSITIVE_CHANGE' },
+      { id: 'user-1', ip: '10.0.0.1' },
+    );
+    await expect(service.send(identity, 'another-org')).rejects.toThrow('Organization access required');
+  });
+
+  it('opens a 10-minute window per session and business for a right code, and audits it', async () => {
+    const { service, redis, audit } = setup();
+    const before = Date.now();
+    const { verifiedUntil } = await service.verify(
+      { identity, sessionId: 'secret-session' },
+      ORG.toUpperCase(),
+      '123456',
+    );
+    expect(Date.parse(verifiedUntil) - before).toBeGreaterThanOrEqual(10 * 60_000);
+    const [key, , , ttl] = redis.set.mock.calls[0] as unknown as [string, string, string, number];
+    expect(key).toMatch(new RegExp(`^email-code:session:[0-9a-f]{64}:${ORG}$`));
+    expect(key).not.toContain('secret-session');
+    expect(ttl).toBe(10 * 60_000);
+    expect(audit.recordEmailCodeVerified).toHaveBeenCalledWith(ORG, 'user-1');
+
+    await service.verify({ identity }, ORG, '123456');
+    expect((redis.set.mock.calls[1] as unknown as string[])[0]).toBe(`email-code:user:user-1:${ORG}`);
+  });
+
+  it('refuses a wrong code, a code that isn’t text, and someone outside the business', async () => {
+    const { service, redis, audit } = setup(false);
+    await expect(service.verify({ identity }, ORG, '000000')).rejects.toThrow('wrong or has expired');
+    await expect(service.verify({ identity }, ORG, 123456)).rejects.toThrow('6-digit code');
+    await expect(service.verify({ identity }, 'another-org', '000000')).rejects.toThrow('Organization access');
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(audit.recordEmailCodeVerified).not.toHaveBeenCalled();
+  });
+
+  it('tells whether a window is open', async () => {
+    const { service, redis } = setup();
+    await expect(service.isOpen({ identity, sessionId: 's' }, ORG)).resolves.toBe(true);
+    redis.exists.mockResolvedValueOnce(0);
+    await expect(service.isOpen({ identity }, ORG)).resolves.toBe(false);
+  });
+
+  it('masks an address that has nothing before the @', () => {
+    expect(maskEmail('@example.com')).toBe('***');
+    expect(maskEmail('no-at-sign')).toBe('***');
+  });
+});
+
+describe('emailCodeChangeOf', () => {
+  const at = (path: string) => `/v1/console/organizations/${ORG}/${path}`;
+
+  it('names each listed change, whatever the case or a trailing slash', () => {
+    expect(emailCodeChangeOf('patch', at('members/m-1'), ORG, { status: 'BLOCKED' })).toBe(
+      'blocking or unblocking a member',
+    );
+    expect(emailCodeChangeOf('PUT', at('Members/M-1/Level/'), ORG, {})).toBe("setting a member's level by hand");
+    expect(
+      emailCodeChangeOf('POST', at('change-requests'), ORG.toUpperCase(), { requestType: 'PROGRAM_CAP_CHANGE' }),
+    ).toBe('changing the budget cap');
+    expect(emailCodeChangeOf('PATCH', at('staff/u-1'), ORG, { status: 'ACTIVE' })).toBe(
+      'giving a staff member access again',
+    );
+    expect(EMAIL_CODE_CHANGES.length).toBeGreaterThanOrEqual(13);
+  });
+
+  it('leaves everything else alone', () => {
+    expect(emailCodeChangeOf('PATCH', at('members/m-1'), ORG, { metadata: {} })).toBeUndefined();
+    expect(emailCodeChangeOf('PATCH', at('members/m-1'), ORG, null)).toBeUndefined();
+    expect(emailCodeChangeOf('PATCH', at('members/m-1'), ORG, ['status'])).toBeUndefined();
+    expect(emailCodeChangeOf('POST', at('change-requests'), ORG, { requestType: 'BUDGET_TOP_UP' })).toBeUndefined();
+    expect(emailCodeChangeOf('PATCH', at('staff/u-1'), ORG, { status: 'SUSPENDED' })).toBeUndefined();
+    expect(emailCodeChangeOf('PATCH', at('api-credentials/k-1'), ORG, { name: 'x' })).toBeUndefined();
+    expect(emailCodeChangeOf('GET', at('membership'), ORG, {})).toBeUndefined();
+    expect(emailCodeChangeOf('PUT', at('membership/extra'), ORG, {})).toBeUndefined();
+    expect(emailCodeChangeOf('PUT', `/v1/console/organizations/other/membership`, ORG, {})).toBeUndefined();
+    expect(emailCodeChangeOf(undefined, at('membership'), ORG, {})).toBeUndefined();
+    expect(emailCodeChangeOf('PUT', undefined, ORG, {})).toBeUndefined();
+  });
+
+  it('says what to do instead', () => {
+    expect(emailCodeNeeded('ending a campaign')).toBe(
+      'Ending a campaign needs a code from your sign-in email first. Nothing was changed.',
+    );
+    expect(emailCodeOnlyInConsole('ending a campaign')).toContain('Do it in the OctaP console.');
+  });
+});

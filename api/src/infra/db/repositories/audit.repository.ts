@@ -166,6 +166,21 @@ export class AuditRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
 
   /**
+   * A console user proved, with a code from their sign-in email, that it is them: changes that need
+   * one are allowed for a while (`console.email_code_verified`).
+   */
+  async recordEmailCodeVerified(organizationId: string, userId: string): Promise<void> {
+    await withTenant(this.db, organizationId, (tx) =>
+      recordAudit(tx, {
+        organizationId,
+        action: 'console.email_code_verified',
+        targetType: 'system_user',
+        targetId: userId,
+      }),
+    );
+  }
+
+  /**
    * Newest first. `cursor` is the last row's id, so it is opaque: `sequence` is shared by every
    * organization, and two cursors compared would tell how many actions others took in between.
    * `null` for a cursor outside this organization.

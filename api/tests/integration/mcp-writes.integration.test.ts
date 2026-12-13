@@ -331,6 +331,31 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     ).toBe(true);
   });
 
+  it('refuses a change that needs an email code before the user is asked to confirm it', async () => {
+    const { token } = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: ownerOf });
+    const member = `/v1/console/organizations/${ownerOf}/members/${memberId}`;
+    for (const change of [
+      { method: 'PATCH', path: member, body: { status: 'BLOCKED' } },
+      // Express routes regardless of case, so the check does too.
+      { method: 'PATCH', path: `/v1/console/organizations/${ownerOf}/MEMBERS/${memberId}`, body: { status: 'ACTIVE' } },
+      { method: 'POST', path: `/v1/console/organizations/${ownerOf}/campaigns/${NO_SUBMISSION}/end` },
+      { method: 'POST', path: `/v1/console/organizations/${ownerOf}/api-credentials`, body: { name: 'x' } },
+    ]) {
+      const refused = await prepare(token, ownerOf, { ...change, summary: 'x' }).expect(403);
+      expect(refused.body.message).toContain('Do it in the OctaP console');
+    }
+    // Made directly, it is refused the same way, whatever confirmation it carries.
+    const direct = await apply(token, 'patch', member, { status: 'BLOCKED' }, 'anything').expect(403);
+    expect(direct.body.message).toContain("can't be done through an AI app");
+    // A member's metadata needs no code.
+    await prepare(token, ownerOf, {
+      method: 'PATCH',
+      path: member,
+      body: { metadata: { tier: 'vip' } },
+      summary: 'x',
+    }).expect(201);
+  });
+
   it('lets an Owner activate a voucher as they saw it while approval is required', async () => {
     const { token } = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: ownerOf });
     await ctx
@@ -381,11 +406,18 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
         .send({ url: 'https://merchant.example/hooks' })
         .expect(201)
     ).body as { id: string };
+    // Those that need a code from the user's email are refused before the user is asked to confirm.
     for (const [method, path, body] of [
-      ['post', `${org}/api-credentials`, { name: 'k', scopes: ['read'] }],
+      ['POST', `${org}/api-credentials`, { name: 'k', scopes: ['read'] }],
+      ['POST', `${org}/invitations`, { email: 'new@example.com' }],
+      ['PATCH', `${org}/members/${memberId}`, { status: 'BLOCKED' }],
+    ] as const)
+      expect(
+        (await prepare(token, ownerOf, { method, path, body, summary: 'Change' }).expect(403)).body.message,
+      ).toContain('Do it in the OctaP console');
+    for (const [method, path, body] of [
       ['post', `${org}/webhooks/endpoints`, { url: 'https://merchant.example/x' }],
       ['post', `${org}/webhooks/endpoints/${endpoint.id}/rotate-secret`, {}],
-      ['post', `${org}/invitations`, { email: 'new@example.com' }],
       ['patch', `${org}/staff/${userId}`, { status: 'SUSPENDED' }],
     ] as const) {
       const refused = await confirmed(method, path, body);
@@ -406,7 +438,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
       allowExpired: true,
       refundWindowDays: 30,
     });
-    expect((await confirmed('patch', `${org}/members/${memberId}`, { status: 'BLOCKED' })).status).toBe(200);
+    expect((await confirmed('patch', `${org}/members/${memberId}`, { metadata: { tier: 'vip' } })).status).toBe(200);
     expect((await confirmed('patch', `${org}/api-credentials/${credential.id}`, { name: 'Till 2' })).status).toBe(200);
     expect([200, 204]).toContain((await confirmed('delete', `${org}/api-credentials/${credential.id}`, {})).status);
     expect((await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/disable`, {})).status).toBe(201);
@@ -417,8 +449,12 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     const imported = await confirmed('post', `${org}/voucher-batches`, { name: 'Tet', items: [reward] });
     expect(imported.status).toBe(201);
     expect(imported.body.items).toMatchObject([{ code: 'coffee', status: 'created' }]);
-    const archived = await confirmed('post', `${org}/voucher-batches/${imported.body.batch.id}/archive`, {});
-    expect(archived.status).toBe(201);
+    // Archiving a batch needs a code from the user's email: only in the console.
+    await prepare(token, ownerOf, {
+      method: 'POST',
+      path: `${org}/voucher-batches/${imported.body.batch.id}/archive`,
+      summary: 'Archive',
+    }).expect(403);
 
     const audit = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.organizationId, ownerOf));
     expect(audit.map((row) => row.action)).toEqual(
@@ -426,7 +462,6 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
         'organization.settings_updated',
         'organization.profile_updated',
         'refund_policy.published',
-        'member.blocked',
         'api_key.renamed',
         'api_key.revoked',
         'webhook_endpoint.disabled',
@@ -472,10 +507,9 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
       expect(moved.status).toBe(201);
       expect(moved.body.status).toBe(status);
     }
-    const archived = await confirmed(`${campaigns}/${id}/vouchers/archive`, {});
-    expect(archived.status).toBe(201);
-    expect(archived.body.vouchers).toMatchObject([{ code: 'coffee', outcome: 'archived' }]);
-    expect((await confirmed(`${campaigns}/${id}/end`, {})).body.status).toBe('ENDED');
+    // Archiving its vouchers and ending it need a code from the user's email: only in the console.
+    for (const action of ['vouchers/archive', 'end'])
+      await prepare(token, ownerOf, { method: 'POST', path: `${campaigns}/${id}/${action}`, summary: 'x' }).expect(403);
 
     const audit = await ctx.db
       .select()
@@ -552,6 +586,6 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     // Issuing a key returns its secret: never through MCP, sandbox or not.
     const keyPath = `/v1/console/organizations/${developerOf}/api-credentials`;
     const key = { name: 'demo', scope: 'write', environment: 'SANDBOX' };
-    expect((await confirmed('post', keyPath, key)).status).toBe(403);
+    await prepare(token, developerOf, { method: 'POST', path: keyPath, body: key, summary: 'Change' }).expect(403);
   });
 });

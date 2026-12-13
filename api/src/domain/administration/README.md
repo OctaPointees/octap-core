@@ -69,13 +69,12 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   number of points, different from the current cap, and not below what the program is already funded
   with (the sum above); otherwise 400. There is no other bound, up or down, and no limit on how
   often. Owner-only, and it needs an active program. Every change, up or down, needs the Owner to
-  prove it is them: `POST /v1/console/organizations/:id/change-requests/cap-change-code` sends a
-  `CAP_CHANGE` one-time code to their own sign-in email (Owner only, 403 otherwise; the OTP limits
-  apply), and the change carries it as `verificationCode`. Without one, or with a wrong, expired or
-  used one, it is a 400 and nothing is recorded. It applies on submission: inserted `APPROVED`
-  (reason "Applied without review: changed by the Owner after email verification", no reviewer),
-  `programs.budget_cap` updated in the same transaction, `expectedBudgetCap` kept in the payload. No
-  worker and no chain call. `verificationCode` is refused on any other request type. A cap change
+  prove it is them with a code from their own sign-in email, like every change in
+  `EMAIL_CODE_CHANGES` (see "Email code before sensitive changes" below): without an open window the
+  request is a 403 `EMAIL_CODE_REQUIRED` and nothing is recorded. It applies on submission: inserted
+  `APPROVED` (reason "Applied without review: changed by the Owner after email verification", no
+  reviewer), `programs.budget_cap` updated in the same transaction, `expectedBudgetCap` kept in the
+  payload. No worker and no chain call. A cap change
   still `PENDING` from before has no new path: a System Admin's approval applies it only if the cap
   hasn't moved since (409 otherwise).
 
@@ -109,6 +108,41 @@ when the decision replaces the request reason. An unexpected current status reje
 Rejection changes only the request. There is no maker/checker restriction beyond System Admin
 authorization: an admin may review their own platform proposal under this scoped policy. Program
 terms cannot be a System Admin's own proposal, since only the Owner proposes them.
+
+## Email code before sensitive changes
+
+A console change that affects the business's customers, or opens a way to their data, needs a code
+from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGES`
+(`domain/identity/email-code-changes.ts`), under `/v1/console/organizations/:id/`:
+
+| Change | Route |
+| --- | --- |
+| Block or unblock a member | `PATCH members/:memberId` with `status` (metadata alone: no code) |
+| A member's level by hand | `PUT members/:memberId/level`, `DELETE members/:memberId/level/manual` |
+| The budget cap | `POST change-requests` with `PROGRAM_CAP_CHANGE` |
+| Membership levels and thresholds | `PUT membership` |
+| What the sign-in page asks customers | `PUT sign-in-profile-fields` |
+| Ending or archiving a campaign, archiving its vouchers or a batch | `POST campaigns/:id/end`, `…/archive`, `…/vouchers/archive`, `POST voucher-batches/:id/archive` |
+| Creating an API key | `POST api-credentials` (renaming: no code) |
+| Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code) |
+
+1. `POST …/verification-code` sends a 6-digit `SENSITIVE_CHANGE` code to the user's own sign-in
+   email (any active member of the business; the one-time code limits apply). It answers the masked
+   address, `expiresAt` and `resendAfter`.
+2. `POST …/verification` with `{ code }` checks it: a wrong, expired or used code is a 400. A right one
+   opens a 10-minute window (`EMAIL_CODE_WINDOW_MS`) for that user, that business and that console
+   session (with a Google ID token instead of a session: that user), answers `{ verifiedUntil }`, and
+   is audited as `console.email_code_verified`. Several changes in a row need one code.
+3. Without an open window, `ConsoleAccessGuard` refuses a listed change with 403
+   `{ code: 'EMAIL_CODE_REQUIRED' }` before the route runs, so nothing changes. Someone outside the
+   business gets the route's own refusal instead. The console asks for the code, then repeats the
+   request.
+4. An MCP token never makes a listed change: preparing one is a 403 that says to use the console, and
+   so is the change itself. An AI app passing a code along would weaken the check. The routes above
+   that merchant servers call with an API key (`/v1/campaigns`, `/v1/rewards/voucher-batches`,
+   `/v1/membership`) have no person to type a code and are not guarded.
+5. Where codes are off (`OTP_DELIVERY` unset), asking for a code is a 503, so these changes can't be
+   made there. A local Core uses `OTP_DELIVERY=mock`.
 
 ## Results
 

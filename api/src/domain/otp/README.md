@@ -16,6 +16,9 @@ them (OCT-280's phone step) doesn't care which.
   Vietnamese `0912 345 678` read as `+84912345678`.
 - `test-messages.service.ts`, behind `GET`/`POST /v1/platform/test-messages` (System Admins only):
   the messages mock delivery kept, with their codes and state, and a `TEST` code to send and check.
+- Purposes: `TEST` (the test-message page), `PHONE_VERIFY` (a customer's number), and
+  `SENSITIVE_CHANGE`: the code a console user gets at their own sign-in email before a change that
+  affects the business's customers (`domain/identity/console-email-code.service.ts`).
 - `one-time-code-retention.worker.ts` (worker): deletes codes, and their test messages, a day after
   they were sent.
 

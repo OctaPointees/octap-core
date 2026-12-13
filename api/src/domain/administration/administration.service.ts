@@ -5,9 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { CapChangeCode, ConsoleIdentity, GovernanceProposal } from '@octap/contracts';
-import { normalizeDestination } from '#domain/otp/destination.js';
-import { OneTimeCodesService, type CodeTarget } from '#domain/otp/one-time-codes.service.js';
+import type { GovernanceProposal } from '@octap/contracts';
 import { GovernanceRepository } from '#infra/db/repositories/governance.repository.js';
 import {
   ConsoleAccessError,
@@ -57,47 +55,18 @@ const OWNER_PROPOSED = [
 ];
 /**
  * The requests an Owner may confirm by typing the organization's slug, so they apply without review
- * (OCT-407): every change to the program's rules, and a budget cap change.
+ * (OCT-407): every change to the program's rules.
  */
 const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', ...PROGRAM_RULE_REQUESTS];
-/** The code an Owner needs to change the budget cap goes to their own sign-in email. */
-const capChangeTarget = (email: string): CodeTarget => ({
-  channel: 'EMAIL',
-  destination: normalizeDestination('EMAIL', email),
-  purpose: 'CAP_CHANGE',
-});
-/** `minh@example.com` → `m***@example.com`: enough for the Owner to know which inbox to open. */
-function maskEmail(email: string): string {
-  const at = email.indexOf('@');
-  return at <= 0 ? '***' : `${email[0]}***${email.slice(at)}`;
-}
 @Injectable()
 export class AdministrationService {
-  constructor(
-    private readonly governance: GovernanceRepository,
-    private readonly codes: OneTimeCodesService,
-  ) {}
-  /**
-   * Sends the Owner a code at their own sign-in email, which a budget cap change needs
-   * (`verificationCode` on a `PROGRAM_CAP_CHANGE`). Only the organization's Owner may ask.
-   */
-  async capChangeCode(identity: ConsoleIdentity, orgId: string, ip?: string): Promise<CapChangeCode> {
-    const membership = identity.organizations.find((org) => org.organizationId === orgId);
-    if (membership?.persona !== 'BUSINESS_OWNER') throw new ForbiddenException('Owner access required');
-    const issued = await this.codes.issue(capChangeTarget(identity.user.email), { id: identity.user.id, ip });
-    return {
-      sentTo: maskEmail(identity.user.email),
-      expiresAt: issued.expiresAt.toISOString(),
-      resendAfter: issued.resendAfter.toISOString(),
-    };
-  }
+  constructor(private readonly governance: GovernanceRepository) {}
   private reason(value: unknown) {
     if (typeof value !== 'string' || !value.trim() || value.length > 1000)
       throw new BadRequestException('A reason of 1–1000 characters is required');
     return value.trim();
   }
-  /** `email`: the console user's sign-in email, where a `verificationCode` was sent. */
-  async propose(actor: string, orgId: string, body: Record<string, unknown>, platform: boolean, email?: string) {
+  async propose(actor: string, orgId: string, body: Record<string, unknown>, platform: boolean) {
     const reason = this.reason(body?.reason);
     if (!platform && body?.requestType === 'UPDATE_PROFILE')
       throw new BadRequestException('Use the organization profile endpoint to change the display name directly');
@@ -113,12 +82,6 @@ export class AdministrationService {
       if (typeof confirmation !== 'string' || confirmation.length > 100)
         throw new BadRequestException('confirmation must be the organization slug');
     }
-    const verificationCode = body.verificationCode;
-    if (
-      verificationCode !== undefined &&
-      (typeof verificationCode !== 'string' || platform || body.requestType !== 'PROGRAM_CAP_CHANGE' || !email)
-    )
-      throw new BadRequestException('verificationCode is only for an Owner changing the budget cap');
     const payload = body.payload ?? {};
     if (!payload || typeof payload !== 'object' || Array.isArray(payload))
       throw new BadRequestException('Invalid payload');
@@ -189,9 +152,6 @@ export class AdministrationService {
       }
       if (Object.keys(identity).length === 0) throw new BadRequestException('Send at least one legal detail to change');
     }
-    // Checked last, once the request is well formed, since checking spends the code.
-    if (verificationCode !== undefined && !(await this.codes.verify(capChangeTarget(email!), verificationCode)))
-      throw new BadRequestException('That code is wrong or has expired. Check it, or ask for a new code.');
     try {
       return await this.governance.propose(
         actor,
@@ -203,7 +163,9 @@ export class AdministrationService {
           ...(confirmation !== undefined ? { confirmation } : {}),
         } as GovernanceProposal,
         platform,
-        { ownerVerified: verificationCode !== undefined },
+        // The console guard let a budget cap change through only with a code from the Owner's own
+        // sign-in email (`EMAIL_CODE_CHANGES`); a System Admin can't propose one.
+        { ownerVerified: !platform && body.requestType === 'PROGRAM_CAP_CHANGE' },
       );
     } catch (error) {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException('Owner access required');
