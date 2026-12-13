@@ -15,8 +15,8 @@ A key's scopes are what it can do, whoever holds it: a route never checks the ro
 
 | Scope | SDK methods |
 | --- | --- |
-| `read` | `verifyCustomer`, `getBalance`, `listTransactions`, `getIssuanceBudget`, `getLicense`, `getVoucherRefundPolicy`, `listVoucherRefundPolicyHistory`, `listVouchers`, `getVoucher`, `getVoucherClaim`, `listMemberVouchers`, `listVoucherCopies`, `listWebhookEndpoints`, `listWebhookDeliveries` |
-| `write` | `earnPoints`, `reservePosRedemption`, `reverseTransaction`, `createVoucher`, `updateVoucher`, `claimVoucher`, `grantVoucher`, `prepareVoucherUse` |
+| `read` | `verifyCustomer`, `getBalance`, `listTransactions`, `listOrganizationTransactions`, `getIssuanceBudget`, `getLicense`, `getProgram`, `getProgramRules`, `getBalanceReconciliation`, `listCampaigns`, `getCampaign`, `getMembership`, `getMemberProfile`, `getMemberLevel`, `getVoucherRefundPolicy`, `listVoucherRefundPolicyHistory`, `listVouchers`, `getVoucher`, `listVoucherBatches`, `getVoucherBatch`, `getVoucherClaim`, `listMemberVouchers`, `listVoucherCopies`, `getVoucherTermsLedger`, `getVoucherOwnershipLedger`, `listWebhookEndpoints`, `listWebhookDeliveries`, `listEvents` |
+| `write` | `earnPoints`, `reservePosRedemption`, `reverseTransaction`, `setMemberLevel`, `createVoucher`, `updateVoucher`, `createVouchers`, `activateVoucherBatch`, `pauseVoucherBatch`, `resumeVoucherBatch`, `archiveVoucherBatch`, `claimVoucher`, `grantVoucher`, `reissueVoucher`, `prepareVoucherUse` |
 | None | `finalizePosRedemption`, `finalizeVoucherClaim`, `finalizeVoucherUse`: the customer's signature authorizes these |
 
 `reverseTransaction` refunds whatever the organization's refund policy allows, including an expired or already redeemed voucher when the policy says so. The policy is the only gate, and only the Owner sets it.

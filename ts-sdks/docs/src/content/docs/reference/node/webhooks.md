@@ -25,6 +25,18 @@ listWebhookDeliveries(options?): Promise<WebhookDeliveryDto[]>
 
 Each delivery has `id`, `endpointId`, `eventType`, `status`, `attemptCount`, `nextAttemptAt`, `lastResponseStatus`, `lastError`, `createdAt` and `updatedAt`.
 
+## listEvents
+
+Reads your organization's webhook events in order, with the same `data` their deliveries carry. Use it to catch up after your receiver was down.
+
+`GET /v1/events` · Scope: `read`
+
+```ts
+listEvents(params?: { after?: number; limit?: number }, options?): Promise<OrganizationWebhookEventPage>
+```
+
+Pass the last `sequence` you handled as `after`, then each page's `nextAfter` until it is `null`. An event shows a minute after it happens and is kept for 30 days. A sandbox key always gets an empty page. See [Catch up after downtime](/guides/receive-webhooks/#catch-up-after-downtime).
+
 ## constructWebhookEvent
 
 Verifies the signature and returns the typed event. Use this on your receiver. Throws `OctaSdkError` if the signature is missing or wrong.
