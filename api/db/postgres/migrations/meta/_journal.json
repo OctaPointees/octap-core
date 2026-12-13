@@ -603,6 +603,20 @@
       "when": 1797146806395,
       "tag": "0085_drop_external_member_id",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1797151109869,
+      "tag": "0086_assistant_turn_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1797151114167,
+      "tag": "0087_assistant_chats",
+      "breakpoints": true
     }
   ]
 }

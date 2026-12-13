@@ -17,6 +17,7 @@ import type {
   AssistantStopReason,
   AssistantStreamEvent,
   AssistantTurn,
+  AssistantUsageOutcome,
   ConsoleIdentity,
   OrganizationPersona,
   McpConfirmation,
@@ -27,6 +28,7 @@ import { OpenAiAssistantClient, openAiModel } from '#infra/clients/openai/openai
 import type { AssistantUsage } from '#infra/clients/assistant-model.js';
 import { McpConfirmationService } from '../mcp-auth/mcp-confirmation.service.js';
 import { ASSISTANT_CLIENT_ID, McpOAuthService } from '../mcp-auth/mcp-oauth.service.js';
+import { AssistantUsageService } from './assistant-usage.service.js';
 import { describeResults, loadResults, saveResults, type ResultsScope, type ToolResult } from './tool-results.js';
 
 export const MAX_MESSAGE_CHARS = 4_000;
@@ -65,9 +67,11 @@ export interface AssistantTurnRequest {
  * The model is OpenAI's (`OPENAI_MODEL`), through the Responses API's hosted MCP tool: OpenAI calls the
  * MCP server from its side with that token.
  *
- * No conversation is stored: the browser sends the history. What tools returned is kept for a short
+ * The browser sends the history with each message; the chats the console saves (`AssistantChatsService`)
+ * are its own record, not read here. What tools returned is kept for a short
  * while for follow-ups (`tool-results.ts`). Logs carry ids, persona, tool names, token usage
- * and the outcome, never message text, tool results or the token.
+ * and the outcome, never message text, tool results or the token. Each turn that reached the model
+ * also leaves its token counts in `assistant_turn_usage` (`AssistantUsageService`).
  */
 @Injectable()
 export class AssistantService {
@@ -78,6 +82,7 @@ export class AssistantService {
     private readonly oauth: McpOAuthService,
     private readonly confirmations: McpConfirmationService,
     private readonly openai: OpenAiAssistantClient,
+    private readonly usageRecords: AssistantUsageService,
   ) {}
 
   /**
@@ -140,7 +145,7 @@ export class AssistantService {
     // Kept for follow-ups, except what a failed call returned: a refusal or an error is not data.
     const outputs = new Map<string, ToolResult>();
     const failedIds = new Set<string>();
-    let outcome = 'aborted';
+    let outcome: AssistantUsageOutcome = 'aborted';
     let usage: AssistantUsage | undefined;
     let unpreparedClaims = 0;
     let stop: AssistantStopReason | undefined;
@@ -274,6 +279,39 @@ export class AssistantService {
           outcome,
           durationMs: Date.now() - started,
         }),
+      );
+      if (usage) await this.recordUsage(turn, usage, outcome, tools.size);
+    }
+  }
+
+  /**
+   * Keeps the turn's token counts. Only a model call that ended reports usage, so a turn cut off before
+   * any did leaves none. A failure is logged, not thrown: the answer was already sent.
+   */
+  private async recordUsage(
+    turn: AssistantTurnRequest,
+    usage: AssistantUsage,
+    outcome: AssistantUsageOutcome,
+    toolCalls: number,
+  ): Promise<void> {
+    try {
+      await this.usageRecords.record({
+        organizationId: turn.organizationId,
+        userId: turn.userId,
+        persona: turn.persona,
+        requestId: turn.requestId,
+        model: openAiModel() ?? 'unknown',
+        outcome,
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        cacheReadTokens: usage.cacheReadTokens,
+        modelCalls: usage.modelCalls,
+        partial: usage.partial === true,
+        toolCalls,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `assistant ${turn.requestId}: usage not recorded: ${error instanceof Error ? error.message : 'unknown error'}`,
       );
     }
   }
