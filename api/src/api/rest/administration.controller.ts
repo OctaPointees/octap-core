@@ -21,7 +21,7 @@ export class ConsoleChangeRequestsController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Body() body: GovernanceProposalBodyDto,
   ) {
-    return this.administration.propose(req.consoleIdentity.user.id, orgId, body, false);
+    return this.administration.propose(req.consoleIdentity.user.id, orgId, body, false, req.emailCodeVerified === true);
   }
   /** The organization's own requests, for its Owner and Business Developers. */
   @Get()

@@ -1,4 +1,5 @@
 import type {
+  EmailCodeCheck,
   VoucherPlanPreviewRequest,
   ChangeOrganizationSlugInput,
   OrganizationSlugCheckQuery,
@@ -71,6 +72,7 @@ import type {
 export type Wire<T> = { [K in keyof T]: T[K] };
 
 export type ConsoleGoogleLoginBodyDto = Wire<ConsoleGoogleLoginInput>;
+export type EmailCodeCheckBodyDto = Wire<EmailCodeCheck>;
 export type ConsoleVoucherBodyDto = Wire<ConsoleVoucherInput>;
 export type ConsoleVoucherPatchBodyDto = Wire<ConsoleVoucherPatch>;
 export type ReviewDecisionBodyDto = Wire<ReviewDecisionInput>;

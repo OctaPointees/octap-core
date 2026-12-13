@@ -16,6 +16,7 @@ import type { ConsoleIdentityService } from '#domain/identity/console-identity.s
 import type { ConsoleSessionService } from '#domain/identity/console-session.service.js';
 import type { McpConfirmationService } from '#domain/mcp-auth/mcp-confirmation.service.js';
 import type { McpOAuthService } from '#domain/mcp-auth/mcp-oauth.service.js';
+import type { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 import { McpToolCallsService } from '#domain/mcp-auth/mcp-tool-calls.service.js';
 
 const googleIdentity = { user: { id: 'u', systemRole: 'SYSTEM_ADMIN' }, organizations: [] };
@@ -32,11 +33,15 @@ interface Options {
   mcpOutsideToolCall?: boolean;
   token?: typeof mcpToken;
   readOnlyBecause?: 'ORGANIZATION' | 'PERSON' | null;
+  /** Whether the person has an open email-code window. */
+  emailCodeOpen?: boolean;
+  identity?: unknown;
 }
 
 function setup(platformAdminOnly = false, mcpWithoutOrganization = false, options: Options = {}) {
-  const identity = { authenticate: vi.fn(async () => googleIdentity) };
-  const sessions = { authenticate: vi.fn(async () => googleIdentity) };
+  const identity = { authenticate: vi.fn(async () => options.identity ?? googleIdentity) };
+  const sessions = { authenticate: vi.fn(async () => options.identity ?? googleIdentity) };
+  const emailCodes = { isOpen: vi.fn(async () => options.emailCodeOpen ?? false) };
   const token = options.token ?? mcpToken;
   const mcp = {
     authenticate: vi.fn(async () => ({
@@ -67,6 +72,7 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
     confirmations as unknown as McpConfirmationService,
     toolCalls,
     reflector as unknown as Reflector,
+    emailCodes as unknown as ConsoleEmailCodeService,
   );
   const run = (request: Partial<ConsoleRequest>) => {
     const full = { headers: {}, ...request } as ConsoleRequest;
@@ -77,7 +83,7 @@ function setup(platformAdminOnly = false, mcpWithoutOrganization = false, option
     } as unknown as ExecutionContext;
     return { result: guard.canActivate(context), request: full };
   };
-  return { run, identity, sessions, mcp, confirmations, record };
+  return { run, identity, sessions, mcp, confirmations, record, emailCodes };
 }
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
@@ -289,6 +295,93 @@ describe('ConsoleAccessGuard', () => {
       await expect(write.run({ method: 'POST', params, headers }).result).rejects.toThrow(
         'MCP access cannot make this change',
       );
+    });
+  });
+
+  describe('a change that needs a code from the sign-in email', () => {
+    const member = { user: { id: 'u', systemRole: 'NONE' }, organizations: [{ organizationId: 'org-a' }] };
+    const block = {
+      method: 'PATCH',
+      path: '/v1/console/organizations/org-a/members/m-1',
+      params: { organizationId: 'org-a' },
+      body: { status: 'BLOCKED' },
+    };
+
+    it('is refused without an open window, with EMAIL_CODE_REQUIRED', async () => {
+      const { run, emailCodes } = setup(false, false, { identity: member });
+      const refused = await run({ ...block, headers: bearer('google') }).result.catch((error) => error);
+      expect(refused.getStatus()).toBe(403);
+      expect(refused.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      expect(refused.getResponse().message).toContain('Blocking or unblocking a member needs a code');
+      expect(emailCodes.isOpen).toHaveBeenCalledWith({ identity: member, sessionId: undefined }, 'org-a');
+    });
+
+    it('goes through with an open window, for the session it signed in with', async () => {
+      const { run, emailCodes } = setup(false, false, { identity: member, emailCodeOpen: true });
+      const cookie = 'octap_console_session=session-1';
+      const { result, request } = run({ ...block, headers: { cookie, 'x-octap-console': '1' } });
+      await expect(result).resolves.toBe(true);
+      expect(request.consoleSessionId).toBe('session-1');
+      expect(request.emailCodeVerified).toBe(true);
+      expect(emailCodes.isOpen).toHaveBeenCalledWith({ identity: member, sessionId: 'session-1' }, 'org-a');
+    });
+
+    it('tells the route nothing was verified for a change that needs no code', async () => {
+      const { run } = setup(false, false, { identity: member, emailCodeOpen: true });
+      const { result, request } = run({ ...block, body: { metadata: {} }, headers: bearer('google') });
+      await expect(result).resolves.toBe(true);
+      expect(request.emailCodeVerified).toBeUndefined();
+    });
+
+    it('leaves an Owner-only change to the route for a Business Developer, but asks the Owner for a code', async () => {
+      const invite = {
+        method: 'POST',
+        path: '/v1/console/organizations/org-a/invitations',
+        params: { organizationId: 'org-a' },
+        body: { email: 'new@example.com' },
+        headers: bearer('google'),
+      };
+      const developer = {
+        ...member,
+        organizations: [{ organizationId: 'org-a', persona: 'BUSINESS_DEVELOPER' }],
+      };
+      const asDeveloper = setup(false, false, { identity: developer });
+      const { result, request } = asDeveloper.run(invite);
+      await expect(result).resolves.toBe(true);
+      expect(request.emailCodeVerified).toBeUndefined();
+      expect(asDeveloper.emailCodes.isOpen).not.toHaveBeenCalled();
+
+      const owner = { ...member, organizations: [{ organizationId: 'org-a', persona: 'BUSINESS_OWNER' }] };
+      const refused = await setup(false, false, { identity: owner })
+        .run(invite)
+        .result.catch((error) => error);
+      expect(refused.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      // A change both may make still asks a Developer for a code.
+      const blocked = await asDeveloper.run({ ...block, headers: bearer('google') }).result.catch((error) => error);
+      expect(blocked.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+    });
+
+    it('is left to the route for someone outside the business, and for other changes', async () => {
+      const { run, emailCodes } = setup(false, false, { identity: member });
+      await expect(
+        run({
+          ...block,
+          path: '/v1/console/organizations/org-b/members/m-1',
+          params: { organizationId: 'org-b' },
+          headers: bearer('google'),
+        }).result,
+      ).resolves.toBe(true);
+      await expect(run({ ...block, body: { metadata: {} }, headers: bearer('google') }).result).resolves.toBe(true);
+      await expect(run({ method: 'GET', path: '/v1/console/me', headers: bearer('google') }).result).resolves.toBe(
+        true,
+      );
+      expect(emailCodes.isOpen).not.toHaveBeenCalled();
+    });
+
+    it('is refused to an MCP token, which is sent to the console', async () => {
+      const { run, emailCodes } = setup(false, false, { writable: true, token: writeToken });
+      await expect(run({ ...block, headers: mcpHeaders() }).result).rejects.toThrow('Do it in the OctaP console');
+      expect(emailCodes.isOpen).not.toHaveBeenCalled();
     });
   });
 });

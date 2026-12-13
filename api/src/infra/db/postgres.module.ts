@@ -45,6 +45,7 @@ import { ExportsRepository } from './repositories/exports.repository.js';
 import { ExportJobsRepository } from './repositories/export-jobs.repository.js';
 import { MemberInsightsRepository } from './repositories/member-insights.repository.js';
 import { OneTimeCodesRepository } from './repositories/one-time-codes.repository.js';
+import { OutboundEmailsRepository } from './repositories/outbound-emails.repository.js';
 import { PublicReceiptsRepository } from './repositories/public-receipts.repository.js';
 import { MemberPortalRepository } from './repositories/member-portal.repository.js';
 const repositories = [
@@ -81,6 +82,7 @@ const repositories = [
   AssistantUsageRepository,
   AssistantChatsRepository,
   OneTimeCodesRepository,
+  OutboundEmailsRepository,
   PublicReceiptsRepository,
   MemberPortalRepository,
   EvidenceRepository,
