@@ -171,4 +171,22 @@ describe('EvidenceDriveDelivery.checkDue', () => {
     expect(evidence.recordCheck).toHaveBeenCalledWith(good.id, true, now);
     expect(evidence.recordCheck).toHaveBeenCalledWith('changed', false, now);
   });
+
+  it('goes on to the next period when one check fails, and counts it as neither', async () => {
+    const { period: first } = await sealedPeriod();
+    const second = { ...first, id: 'second' };
+    const { delivery, evidence } = await setup({ periods: [first, second] });
+    evidence.recordCheck.mockRejectedValueOnce(new Error('database away'));
+    await expect(delivery.checkDue()).resolves.toBe(0);
+    expect(evidence.recordCheck).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('EvidenceDriveDelivery when everything is saved', () => {
+  it('clears an earlier delay notice once nothing is left to save', async () => {
+    const { delivery, connections, drive } = await setup({ periods: [], connection: { problem: 'delayed' } });
+    await expect(delivery.saveAll()).resolves.toBe(0);
+    expect(connections.setProblem).toHaveBeenCalledWith(ORG, null);
+    expect(drive.accessToken).not.toHaveBeenCalled();
+  });
 });

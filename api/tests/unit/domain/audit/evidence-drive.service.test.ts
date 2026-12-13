@@ -77,6 +77,7 @@ function setup(
   );
   return {
     google,
+    organizations,
     service,
     connections,
     drive,
@@ -160,6 +161,14 @@ describe('EvidenceDriveService.callback', () => {
     ).resolves.toBeNull();
   });
 
+  it('goes back failed without a code, or when Google refuses the code', async () => {
+    const { service, drive, connections } = setup();
+    await expect(service.callback({ state: state() })).resolves.toBe(`${AUDIT_PAGE}?drive=failed`);
+    vi.mocked(drive.exchangeCode).mockRejectedValueOnce(new Error('invalid_request'));
+    await expect(service.callback({ code: 'c', state: state() })).resolves.toBe(`${AUDIT_PAGE}?drive=failed`);
+    expect(connections.connect).not.toHaveBeenCalled();
+  });
+
   it('goes back cancelled when the Owner refused on Google', async () => {
     const { service, connections } = setup();
     await expect(service.callback({ error: 'access_denied', state: state() })).resolves.toBe(
@@ -194,6 +203,14 @@ describe('EvidenceDriveService.callback', () => {
     await expect(service.callback({ code: 'c', state: state() })).resolves.toBe(`${AUDIT_PAGE}?drive=failed`);
     expect(connections.connect).not.toHaveBeenCalled();
     expect(google).not.toHaveBeenCalled();
+  });
+});
+
+describe('EvidenceDriveService errors', () => {
+  it('passes on a failure that is not about access', async () => {
+    const { service, organizations } = setup();
+    vi.mocked(organizations.withOwnerAccess).mockRejectedValueOnce(new Error('database away'));
+    await expect(service.disconnect('user-1', ORG)).rejects.toThrow('database away');
   });
 });
 
