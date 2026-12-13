@@ -328,9 +328,11 @@ export class ExportsService {
         return;
       }
       case 'audit-log': {
-        // The rows as counted, no more. Planning recorded this export in the same log after counting
-        // it, and later actions may land in the range while the file streams; the log only grows at
-        // the end (by sequence), so the first `plan.rows` are exactly the ones counted.
+        // As many rows as counted, no more. Planning recorded this export in the same log after
+        // counting it, and later actions may land in the range while the file streams. The log grows at
+        // the end (by sequence), so the first `plan.rows` are the ones counted, almost always: a
+        // sequence is taken at insert, not commit, so an entry inserted before the count but committed
+        // after it can still take the place of the last counted one.
         let left = plan.rows;
         let afterSequence: number | undefined;
         while (left > 0) {
