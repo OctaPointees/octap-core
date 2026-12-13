@@ -71,7 +71,7 @@ describe('trace: one key followed to the chain', () => {
       .returning();
     const tx = await insertLoyaltyTransaction(ctx.db, {
       organizationId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'EARN',
       pointsAmount: 400,
       idempotencyKey: `earn-${randomUUID()}`,
@@ -167,7 +167,7 @@ describe('trace: one key followed to the chain', () => {
         .returning();
       const [theirCopy] = await ctx.db
         .insert(schema.voucherOwnerships)
-        .values({ voucherId: theirVoucher.id, organizationEndUserId: bob, serialCode: 'BOOK-0123456789ABCDEF' })
+        .values({ voucherId: theirVoucher.id, organizationCustomerId: bob, serialCode: 'BOOK-0123456789ABCDEF' })
         .returning();
       // Ours, on the same order number.
       const ours = await confirmedEarn(orgId, alice, { receiptReference: 'A-1029' });
@@ -345,7 +345,7 @@ describe('trace: one key followed to the chain', () => {
       // A write the chain has not confirmed is not sealed, whatever its day.
       const pending = await insertLoyaltyTransaction(ctx.db, {
         organizationId: orgId,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         transactionType: 'EARN',
         pointsAmount: 100,
         idempotencyKey: `earn-${randomUUID()}`,
@@ -549,7 +549,7 @@ describe('trace: one key followed to the chain', () => {
         .returning();
       const claim = await insertLoyaltyTransaction(ctx.db, {
         organizationId: orgId,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         transactionType: 'REDEEM',
         pointsAmount: 50,
         idempotencyKey: `claim-${randomUUID()}`,
@@ -560,7 +560,7 @@ describe('trace: one key followed to the chain', () => {
         .insert(schema.voucherOwnerships)
         .values({
           voucherId: voucher.id,
-          organizationEndUserId: alice,
+          organizationCustomerId: alice,
           loyaltyTransactionId: claim.id,
           serialCode: 'LATTE-0123456789ABCDEF',
           status: 'REDEEMED',

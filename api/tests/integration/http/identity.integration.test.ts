@@ -1,18 +1,17 @@
 import { createHash } from 'node:crypto';
 import { Redis } from 'ioredis';
-import { readFileSync } from 'node:fs';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { UnauthorizedException } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PUBLIC_RATE_LIMIT_MAX_REQUESTS } from '#infra/auth/public-rate-limit.guard.js';
 import { EnokiTokenRejectedError } from '#infra/clients/enoki/enoki.client.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
-import { endUsers, organizationEndUsers } from '#infra/db/schema/members.schema.js';
+import { customers, organizationCustomers } from '#infra/db/schema/members.schema.js';
 import { organizations } from '#infra/db/schema/organizations.schema.js';
 import { createTestApp } from '../support/app.js';
 import { EPHEMERAL_PUBLIC_KEY, customerToken } from '../support/customer.js';
-import { resetDb, schema, seedCredential, seedOrganization } from '../support/db.js';
+import { resetDb, schema, seedCredential, seedMember, seedOrganization } from '../support/db.js';
 
 const SHOP = 'https://shop.example';
 const CONSOLE_ACTORS = ['owner', 'developer', 'staff'] as const;
@@ -128,34 +127,36 @@ async function lastCode(phoneNumber = PHONE) {
   return row?.code;
 }
 
-const sharePhone = (requestId: string, share: unknown) =>
-  ctx.http().post('/v1/identity/sign-in/phone/share').send({ requestId, share });
-
-/**
- * Signs in as the popup would, through the phone step when Core asks for it, sharing a verified
- * number with a business joined for the first time when `share` says so (OCT-424).
- */
-async function signIn(
-  query: Record<string, string> = {},
-  credential = 'google-jwt',
-  phoneNumber = PHONE,
-  share = true,
-) {
+/** Signs in as the popup would, through the phone step when Core asks for it. */
+async function signIn(query: Record<string, string> = {}, credential = 'google-jwt', phoneNumber = PHONE) {
   const requestId = await start(query);
   const { body } = await complete(requestId, credential).expect(200);
-  if (body.phoneShareRequired) return (await sharePhone(requestId, share).expect(200)).body as SignedIn;
   if (!body.phoneRequired) return body as SignedIn;
   const sent = await sendPhone(requestId, phoneNumber).expect(200);
   return (await verifyPhone(requestId, (await lastCode(sent.body.phoneNumber))!).expect(200)).body as SignedIn;
 }
 
-/** A customer from before OCT-280: already a member somewhere, with no number. */
-async function existingCustomer(suiAddress = '0xzklogin') {
-  const [endUser] = await ctx.db.insert(endUsers).values({ suiAddress }).returning();
-  const elsewhere = await seedOrganization(ctx.db);
-  await ctx.db.insert(organizationEndUsers).values({ organizationId: elsewhere.id, endUserId: endUser.id });
-  return endUser;
+/** A member of `organizationId` from before OCT-280: no number there. */
+async function existingMember(organizationId = orgId, suiAddress = '0xzklogin') {
+  const [customer] = await ctx.db.insert(customers).values({ suiAddress }).returning();
+  await ctx.db.insert(organizationCustomers).values({ organizationId, customerId: customer.id });
+  return customer;
 }
+
+/** Another customer, a member of `organizationId` with `phoneNumber` there. */
+async function memberWithNumber(organizationId: string, phoneNumber: string) {
+  const { member } = await seedMember(ctx.db, organizationId);
+  await ctx.db
+    .update(organizationCustomers)
+    .set({ phoneNumber, phoneVerifiedAt: new Date(), infoConsentAt: new Date() })
+    .where(eq(organizationCustomers.id, member.id));
+}
+
+/** The customer's membership of `organizationId`. */
+const membershipAt = async (organizationId = orgId) =>
+  (
+    await ctx.db.select().from(organizationCustomers).where(eq(organizationCustomers.organizationId, organizationId))
+  )[0];
 
 describe("Core's hosted sign-in page", () => {
   it('shows the organization and carries the Google client and the nonce, never framed or cached', async () => {
@@ -203,25 +204,30 @@ describe('POST /v1/identity/sign-in/complete', () => {
     expect(ctx.adapters.enoki.createZkLoginProof).toHaveBeenCalledWith(
       expect.objectContaining({ jwt: 'google-jwt', ephemeralPublicKey: EPHEMERAL_PUBLIC_KEY, randomness: 'rand' }),
     );
-    const [member] = await ctx.db.select().from(organizationEndUsers);
-    expect(member).toMatchObject({ id: result.user.memberId, organizationId: orgId, externalMemberId: null });
+    const [member] = await ctx.db.select().from(organizationCustomers);
+    expect(member).toMatchObject({ id: result.user.memberId, organizationId: orgId });
   });
 
   it('enrolls once: a later sign-in returns the same member, also under concurrent sign-ins', async () => {
     const first = await signIn();
     expect((await signIn()).user.memberId).toBe(first.user.memberId);
 
-    // The same customer joining another business, three times at once.
+    // The same customer joining another business in three tabs at once, each with its own number.
     orgId = (await seedOrganization(ctx.db, { signInOrigins: [SHOP] })).id;
     const requests = await Promise.all([1, 2, 3].map(() => start()));
-    // Each is asked whether to share the number with it first (OCT-424).
     const asked = await Promise.all(requests.map((id) => complete(id).expect(200)));
-    expect(asked.map((res) => res.body.phoneShareRequired)).toEqual([true, true, true]);
-    const results = await Promise.all(requests.map((id, i) => sharePhone(id, i === 0).expect(200)));
+    expect(asked.map((res) => res.body.phoneRequired)).toEqual([true, true, true]);
+    const numbers = ['+84911111111', '+84922222222', '+84933333333'];
+    for (const [i, id] of requests.entries()) await sendPhone(id, numbers[i]).expect(200);
+    const codes = await Promise.all(numbers.map((number) => lastCode(number)));
+    const results = await Promise.all(requests.map((id, i) => verifyPhone(id, codes[i]!).expect(200)));
     expect(new Set(results.map((res) => res.body.user.memberId)).size).toBe(1);
-    expect(
-      await ctx.db.select().from(organizationEndUsers).where(eq(organizationEndUsers.organizationId, orgId)),
-    ).toHaveLength(1);
+    const joined = await ctx.db
+      .select()
+      .from(organizationCustomers)
+      .where(eq(organizationCustomers.organizationId, orgId));
+    expect(joined).toHaveLength(1);
+    expect(numbers).toContain(joined[0].phoneNumber);
   });
 
   it('works once per request, and refuses a Google sign-in made for another request', async () => {
@@ -240,7 +246,7 @@ describe('POST /v1/identity/sign-in/complete', () => {
     const requestId = await start();
     await ctx.db.update(organizations).set({ signInOrigins: [] }).where(eq(organizations.id, orgId));
     await complete(requestId).expect(403);
-    expect(await ctx.db.select().from(organizationEndUsers)).toEqual([]);
+    expect(await ctx.db.select().from(organizationCustomers)).toEqual([]);
   });
 
   it('answers 401, not 5xx, for a token Enoki rejects, and 500 for anything else', async () => {
@@ -253,51 +259,41 @@ describe('POST /v1/identity/sign-in/complete', () => {
 
   it('refuses a blocked customer', async () => {
     await signIn();
-    await ctx.db.update(endUsers).set({ status: 'BLOCKED' });
+    await ctx.db.update(customers).set({ status: 'BLOCKED' });
     await complete(await start()).expect(403);
   });
 
-  describe('when the organization is suspended during token resolution', () => {
-    type Resolved = { address: string; publicKey: string; salt: string };
-    const resolved: Resolved = { address: '0xrace', publicKey: 'pk', salt: 'salt' };
-
-    /** Starts a sign-in and returns once it is paused inside Enoki. */
-    async function completePausedInEnoki() {
-      // An existing customer: they join at once, with no phone step.
-      await existingCustomer(resolved.address);
+  describe('when the organization is suspended while a new customer signs up', () => {
+    /** Signs up as far as the code, and returns the call that verifies it. */
+    async function readyToVerify() {
       const requestId = await start();
-      let release: (value: Resolved) => void = () => {};
-      const resolve = ctx.adapters.enoki.resolveZkLoginAddress;
-      resolve.mockClear();
-      resolve.mockImplementationOnce(() => new Promise<Resolved>((done) => (release = done)));
-      const response = complete(requestId).then((res) => res);
-      await vi.waitFor(() => expect(resolve).toHaveBeenCalled());
-      return { response, release: () => release(resolved) };
+      await complete(requestId).expect(200);
+      await sendPhone(requestId).expect(200);
+      const code = (await lastCode())!;
+      return () => verifyPhone(requestId, code).then((res) => res);
     }
 
     const memberships = () =>
-      ctx.db.select().from(organizationEndUsers).where(eq(organizationEndUsers.organizationId, orgId));
+      ctx.db.select().from(organizationCustomers).where(eq(organizationCustomers.organizationId, orgId));
     const suspend = (db: DrizzleDb) =>
       db.update(organizations).set({ status: 'SUSPENDED' }).where(eq(organizations.id, orgId));
 
     it('creates no membership after a committed suspension', async () => {
-      const { response, release } = await completePausedInEnoki();
-
+      const verify = await readyToVerify();
       await suspend(ctx.db);
-      release();
-
-      expect((await response).status).toBe(409);
+      expect((await verify()).status).toBe(409);
       expect(await memberships()).toEqual([]);
     });
 
     it('waits for a suspension still in progress, then refuses', async () => {
-      const { response, release } = await completePausedInEnoki();
+      const verify = await readyToVerify();
+      let response!: ReturnType<typeof verify>;
       let settled = false;
-      void response.then(() => (settled = true));
 
       await ctx.db.transaction(async (tx) => {
         await suspend(tx as unknown as DrizzleDb);
-        release();
+        response = verify();
+        void response.then(() => (settled = true));
         await new Promise((done) => setTimeout(done, 300));
         expect(settled).toBe(false);
       });
@@ -323,21 +319,17 @@ describe('POST /v1/identity/sign-in/complete', () => {
   });
 });
 
-describe('the phone step of a new customer (OCT-280)', () => {
-  const memberships = () => ctx.db.select().from(organizationEndUsers);
-  const customer = async () => (await ctx.db.select().from(endUsers))[0];
+describe('the phone step of a customer new to the business (OCT-280)', () => {
+  const memberships = () => ctx.db.select().from(organizationCustomers);
+  const customer = async () => (await ctx.db.select().from(customers))[0];
 
-  it('finishes sign-in only once the number is verified, and joins the business then', async () => {
+  it('finishes sign-in only once the number is verified, and joins the business with it then', async () => {
     const requestId = await start();
     const first = await complete(requestId).expect(200);
     expect(first.body).toEqual({ phoneRequired: true, displayName: 'Sam Shopper' });
     expect(await memberships()).toEqual([]);
-    // Google's profile is kept on the customer already.
-    expect(await customer()).toMatchObject({
-      email: 'shopper@example.com',
-      displayName: 'Sam Shopper',
-      phoneNumber: null,
-    });
+    // Google's email is kept on the customer already; a name and a number are the business's.
+    expect(await customer()).toMatchObject({ email: 'shopper@example.com' });
 
     await verifyPhone(requestId, '123456').expect(400);
     const sent = await sendPhone(requestId, '0912 345 678').expect(200);
@@ -355,11 +347,13 @@ describe('the phone step of a new customer (OCT-280)', () => {
     });
     expect(JSON.stringify(done.body)).not.toContain('google-jwt');
     const [member] = await memberships();
-    expect(member).toMatchObject({ id: done.body.user.memberId, organizationId: orgId });
-    expect(await customer()).toMatchObject({
+    expect(member).toMatchObject({
+      id: done.body.user.memberId,
+      organizationId: orgId,
+      displayName: 'Sam Shopper',
       phoneNumber: PHONE,
       phoneVerifiedAt: expect.any(Date),
-      phoneConsentAt: expect.any(Date),
+      infoConsentAt: expect.any(Date),
     });
 
     // Used once; the next sign-in isn't asked again.
@@ -378,8 +372,8 @@ describe('the phone step of a new customer (OCT-280)', () => {
     await sendPhone('made-up').expect(404);
   });
 
-  it("refuses another customer's number only after its right code, so the page tells no one whose it is", async () => {
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: PHONE, phoneVerifiedAt: new Date() });
+  it("refuses another member's number only after its right code, so the page tells no one whose it is", async () => {
+    await memberWithNumber(orgId, PHONE);
     const requestId = await start();
     await complete(requestId).expect(200);
 
@@ -389,11 +383,18 @@ describe('the phone step of a new customer (OCT-280)', () => {
     await verifyPhone(requestId, code === '000000' ? '111111' : '000000').expect(400);
     await waitResend();
     await sendPhone(requestId, '0912345678').expect(200);
-    expect((await verifyPhone(requestId, (await lastCode())!).expect(409)).body.message).toMatch(/another account/);
+    expect((await verifyPhone(requestId, (await lastCode())!).expect(409)).body.message).toMatch(/another member/);
     // The step stays: another number works.
     await waitResend();
     await sendPhone(requestId, '0987 654 321').expect(200);
     await verifyPhone(requestId, (await lastCode('+84987654321'))!).expect(200);
+  });
+
+  it("takes a number another business's member has: a number is unique within one business only", async () => {
+    const elsewhere = (await seedOrganization(ctx.db)).id;
+    await memberWithNumber(elsewhere, PHONE);
+    await signIn();
+    expect(await membershipAt()).toMatchObject({ phoneNumber: PHONE });
   });
 
   it('tells a new customer at once, in plain words, when codes are off here', async () => {
@@ -401,7 +402,7 @@ describe('the phone step of a new customer (OCT-280)', () => {
     try {
       const refused = await complete(await start()).expect(503);
       expect(refused.body.message).toBe("New accounts can't be created here right now. Please try again later.");
-      expect(await ctx.db.select().from(schema.organizationEndUsers)).toEqual([]);
+      expect(await ctx.db.select().from(schema.organizationCustomers)).toEqual([]);
     } finally {
       process.env.OTP_DELIVERY = 'mock';
     }
@@ -443,33 +444,50 @@ describe('the phone step of a new customer (OCT-280)', () => {
     expect(await memberships()).toEqual([]);
   });
 
-  it('does not ask an existing customer, who can add a number later', async () => {
-    await existingCustomer();
-    const result = (await complete(await start()).expect(200)).body;
-    expect(result.customerToken).toEqual(expect.any(String));
-    expect(await customer()).toMatchObject({ phoneNumber: null, email: 'shopper@example.com' });
-  });
-
-  it("keeps Google's name up to date", async () => {
-    await signIn();
-    googleName = 'Samantha Shopper';
-    await signIn();
-    expect(await customer()).toMatchObject({ displayName: 'Samantha Shopper' });
-  });
-
-  /** Signs up with the name typed in the phone step. */
-  const signUpAs = async (displayName: unknown) => {
+  it('refuses a share step left from before this release: that sign-in starts again', async () => {
     const requestId = await start();
     await complete(requestId).expect(200);
+    const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+    const key = `customer-sign-in:phone:${createHash('sha256').update(requestId).digest('hex')}`;
+    await redis.set(key, JSON.stringify({ ...JSON.parse((await redis.get(key))!), step: 'SHARE' }), 'EX', 60);
+    await sendPhone(requestId).expect(404);
+    await ctx.http().post('/v1/identity/sign-in/phone/share').send({ requestId, share: true }).expect(404);
+  });
+
+  it('does not ask a member of this business again, who can add a number later', async () => {
+    await existingMember();
+    const result = (await complete(await start()).expect(200)).body;
+    expect(result.customerToken).toEqual(expect.any(String));
+    expect(await membershipAt()).toMatchObject({ phoneNumber: null });
+  });
+
+  it('asks a customer of another business too: each business keeps its own name and number', async () => {
+    await signIn();
+    const other = (await seedOrganization(ctx.db, { signInOrigins: [SHOP] })).id;
+    const requestId = await start({ organizationId: other });
+    expect((await complete(requestId).expect(200)).body).toEqual({ phoneRequired: true, displayName: 'Sam Shopper' });
     await ctx
       .http()
       .post('/v1/identity/sign-in/phone')
-      .send({ requestId, phoneNumber: PHONE, consent: true, displayName })
+      .send({ requestId, phoneNumber: '0987 654 321', consent: true, displayName: 'Sam N.' })
       .expect(200);
-    await verifyPhone(requestId, (await lastCode())!).expect(200);
-  };
+    await verifyPhone(requestId, (await lastCode('+84987654321'))!).expect(200);
+    expect(await membershipAt(orgId)).toMatchObject({ displayName: 'Sam Shopper', phoneNumber: PHONE });
+    expect(await membershipAt(other)).toMatchObject({ displayName: 'Sam N.', phoneNumber: '+84987654321' });
+  });
 
-  it('saves the name typed at sign-up once the number is verified, and Google no longer replaces it', async () => {
+  it("offers Google's current name at each sign-up, and never renames a member", async () => {
+    await signIn();
+    googleName = 'Samantha Shopper';
+    await signIn();
+    expect(await membershipAt()).toMatchObject({ displayName: 'Sam Shopper' });
+    const other = (await seedOrganization(ctx.db, { signInOrigins: [SHOP] })).id;
+    expect((await complete(await start({ organizationId: other })).expect(200)).body).toMatchObject({
+      displayName: 'Samantha Shopper',
+    });
+  });
+
+  it('gives the business the name typed at sign-up once the number is verified', async () => {
     const requestId = await start();
     await complete(requestId).expect(200);
     await ctx
@@ -478,21 +496,9 @@ describe('the phone step of a new customer (OCT-280)', () => {
       .send({ requestId, phoneNumber: PHONE, consent: true, displayName: '  Sam   Nguyen ' })
       .expect(200);
     // Nothing is saved before the code.
-    expect(await customer()).toMatchObject({ displayName: 'Sam Shopper' });
+    expect(await memberships()).toEqual([]);
     await verifyPhone(requestId, (await lastCode())!).expect(200);
-    expect(await customer()).toMatchObject({ displayName: 'Sam Nguyen', metadata: { ownName: true } });
-
-    googleName = 'Samantha Shopper';
-    await signIn();
-    expect(await customer()).toMatchObject({ displayName: 'Sam Nguyen' });
-  });
-
-  it("keeps following Google when the customer kept Google's name", async () => {
-    await signUpAs('Sam Shopper');
-    expect((await customer()).metadata).toEqual({});
-    googleName = 'Samantha Shopper';
-    await signIn();
-    expect(await customer()).toMatchObject({ displayName: 'Samantha Shopper' });
+    expect(await membershipAt()).toMatchObject({ displayName: 'Sam Nguyen' });
   });
 
   it('refuses an empty or too long name before sending a code', async () => {
@@ -510,18 +516,18 @@ describe('the phone step of a new customer (OCT-280)', () => {
   });
 
   it('never stores an email another customer already has', async () => {
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', email: 'shopper@example.com' });
+    await ctx.db.insert(customers).values({ suiAddress: '0xother', email: 'shopper@example.com' });
     await signIn();
-    const mine = await ctx.db.select().from(endUsers).where(eq(endUsers.suiAddress, '0xzklogin'));
-    expect(mine[0]).toMatchObject({ email: null, displayName: 'Sam Shopper' });
+    const mine = await ctx.db.select().from(customers).where(eq(customers.suiAddress, '0xzklogin'));
+    expect(mine[0]).toMatchObject({ email: null });
     // Nothing else changed: the next sign-in writes nothing.
     await signIn();
-    const again = await ctx.db.select().from(endUsers).where(eq(endUsers.suiAddress, '0xzklogin'));
+    const again = await ctx.db.select().from(customers).where(eq(customers.suiAddress, '0xzklogin'));
     expect(again[0].updatedAt).toEqual(mine[0].updatedAt);
   });
 });
 
-describe('a signed-in customer changes their number (OCT-280)', () => {
+describe('a signed-in member changes their number at a business (OCT-280)', () => {
   const send = (body: object) => ctx.http().post('/v1/identity/phone/send').send(body);
   const confirm = (body: object) => ctx.http().post('/v1/identity/phone/confirm').send(body);
   const NEW = '+84987654321';
@@ -535,29 +541,27 @@ describe('a signed-in customer changes their number (OCT-280)', () => {
     );
     const done = await confirm({ customerToken, phoneNumber: '0987 654 321', code }).expect(200);
     expect(done.body).toEqual({ phoneNumber: NEW, phoneVerifiedAt: expect.any(String) });
-
-    const [me] = await ctx.db.select().from(endUsers);
-    expect(me.phoneNumber).toBe(NEW);
-    // The old number is free: another customer can take it.
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: PHONE });
+    expect(await membershipAt()).toMatchObject({ phoneNumber: NEW });
+    // The old number is free: another member of the business can have it.
+    await memberWithNumber(orgId, PHONE);
   });
 
-  it('refuses a number another customer has, the number they already have, and a bad sign-in', async () => {
+  it('refuses a number another member has, the number they already have, and a bad sign-in', async () => {
     const { customerToken } = await signIn();
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: NEW });
+    await memberWithNumber(orgId, NEW);
 
     // A code goes out like for any number; the number is refused only after the right code.
     await send({ customerToken, phoneNumber: NEW, consent: true }).expect(200);
     expect(
       (await confirm({ customerToken, phoneNumber: NEW, code: (await lastCode(NEW))! }).expect(409)).body.message,
-    ).toMatch(/another account/);
+    ).toMatch(/another member/);
     await send({ customerToken, phoneNumber: PHONE, consent: true }).expect(400);
     await send({ customerToken, phoneNumber: '0911 111 111', consent: false }).expect(400);
     await send({ customerToken: `${customerToken}x`, phoneNumber: '0911 111 111', consent: true }).expect(401);
     await send({ phoneNumber: '0911 111 111', consent: true }).expect(401);
     await confirm({ customerToken: 'nope', phoneNumber: NEW, code: '123456' }).expect(401);
 
-    await ctx.db.update(endUsers).set({ status: 'BLOCKED' }).where(eq(endUsers.suiAddress, '0xzklogin'));
+    await ctx.db.update(customers).set({ status: 'BLOCKED' }).where(eq(customers.suiAddress, '0xzklogin'));
     await send({ customerToken, phoneNumber: '0911 111 111', consent: true }).expect(403);
   });
 
@@ -565,12 +569,22 @@ describe('a signed-in customer changes their number (OCT-280)', () => {
     const { customerToken } = await signIn();
     await send({ customerToken, phoneNumber: NEW, consent: true }).expect(200);
     const code = (await lastCode(NEW))!;
-    await ctx.db.insert(endUsers).values({ suiAddress: '0xother', phoneNumber: NEW });
+    await memberWithNumber(orgId, NEW);
     await confirm({ customerToken, phoneNumber: NEW, code }).expect(409);
+  });
+
+  it('changes the number at the business whose sign-in the customer used only', async () => {
+    await signIn();
+    const other = (await seedOrganization(ctx.db, { signInOrigins: [SHOP] })).id;
+    const { customerToken } = await signIn({ organizationId: other }, 'google-jwt', '+84911111111');
+    await send({ customerToken, phoneNumber: NEW, consent: true }).expect(200);
+    await confirm({ customerToken, phoneNumber: NEW, code: (await lastCode(NEW))! }).expect(200);
+    expect(await membershipAt(orgId)).toMatchObject({ phoneNumber: PHONE });
+    expect(await membershipAt(other)).toMatchObject({ phoneNumber: NEW });
   });
 });
 
-describe('phone consent per business (OCT-424)', () => {
+describe('what each business sees of a member (OCT-424)', () => {
   let otherId: string;
   const as = { Authorization: 'Bearer owner' };
   const members = (organizationId: string, q?: string) =>
@@ -594,12 +608,8 @@ describe('phone consent per business (OCT-424)', () => {
       .split('\r\n')
       .filter(Boolean)
       .slice(1)
-      .map((line) => line.split(',').slice(4, 6));
+      .map((line) => line.split(',').slice(3, 5));
   };
-  const membership = async (organizationId: string) =>
-    (
-      await ctx.db.select().from(organizationEndUsers).where(eq(organizationEndUsers.organizationId, organizationId))
-    )[0];
 
   beforeEach(async () => {
     otherId = (await seedOrganization(ctx.db, { name: 'Tea House', signInOrigins: [SHOP] })).id;
@@ -611,70 +621,27 @@ describe('phone consent per business (OCT-424)', () => {
     ]);
   });
 
-  it('asks once, without a code, when a customer with a number joins another business; declining hides it there', async () => {
+  it('shows each business only the number given to it, and finds the member by it there only', async () => {
     await signIn();
-    expect((await membership(orgId)).phoneConsentAt).toEqual(expect.any(Date));
+    await signIn({ organizationId: otherId }, 'google-jwt', '+84987654321');
 
-    const requestId = await start({ organizationId: otherId });
-    expect((await complete(requestId).expect(200)).body).toEqual({
-      phoneShareRequired: true,
-      phoneNumberEnding: '5678',
-    });
-    expect(await membership(otherId)).toBeUndefined();
-    // This step takes no code, and the code routes take no share.
-    await sendPhone(requestId).expect(400);
-    await verifyPhone(requestId, '123456').expect(400);
-    await sharePhone(requestId, 'yes').expect(400);
-
-    const declined = await sharePhone(requestId, false).expect(200);
-    expect(declined.body.customerToken).toEqual(expect.any(String));
-    expect(await membership(otherId)).toMatchObject({ id: declined.body.user.memberId, phoneConsentAt: null });
-    await sharePhone(requestId, true).expect(404);
-
-    // The business they signed up with sees the number; the other one doesn't, nor finds them by it.
     expect(await members(orgId)).toEqual([
       expect.objectContaining({ phoneNumber: PHONE, phoneVerifiedAt: expect.any(String) }),
     ]);
-    expect(await members(otherId)).toEqual([expect.objectContaining({ phoneNumber: null, phoneVerifiedAt: null })]);
+    expect(await members(otherId)).toEqual([expect.objectContaining({ phoneNumber: '+84987654321' })]);
     expect(await members(orgId, '912345678')).toHaveLength(1);
     expect(await members(otherId, '912345678')).toEqual([]);
+    expect(await members(otherId, '987654321')).toHaveLength(1);
     expect(await members(otherId, 'Sam')).toHaveLength(1);
     expect(await csvPhones(orgId)).toEqual([["'" + PHONE, expect.stringMatching(/^\d{4}-/)]]);
-    expect(await csvPhones(otherId)).toEqual([['', '']]);
-
-    // Asked once: the next sign-in there goes straight through.
-    expect((await complete(await start({ organizationId: otherId })).expect(200)).body.customerToken).toEqual(
-      expect.any(String),
-    );
+    expect(await csvPhones(otherId)).toEqual([["'+84987654321", expect.stringMatching(/^\d{4}-/)]]);
   });
 
-  it('shows the number to both businesses once the customer agrees, and a new number too', async () => {
-    await signIn();
-    const { customerToken } = await signIn({ organizationId: otherId }, 'google-jwt', PHONE, true);
-    expect(await members(otherId)).toEqual([expect.objectContaining({ phoneNumber: PHONE })]);
-    expect(await csvPhones(otherId)).toEqual([["'" + PHONE, expect.stringMatching(/^\d{4}-/)]]);
-
-    // Changed through the second business: both still see it, now the new one.
-    const NEW = '+84987654321';
-    await ctx
-      .http()
-      .post('/v1/identity/phone/send')
-      .send({ customerToken, phoneNumber: NEW, consent: true })
-      .expect(200);
-    await ctx
-      .http()
-      .post('/v1/identity/phone/confirm')
-      .send({ customerToken, phoneNumber: NEW, code: (await lastCode(NEW))! })
-      .expect(200);
-    expect(await members(orgId)).toEqual([expect.objectContaining({ phoneNumber: NEW })]);
-    expect(await members(otherId)).toEqual([expect.objectContaining({ phoneNumber: NEW })]);
-  });
-
-  it('shares a number added later only with the business whose sign-in the customer used', async () => {
-    // A customer from before OCT-280, a member of `orgId` and of another business, with no number.
-    const endUser = await existingCustomer();
-    await ctx.db.insert(organizationEndUsers).values({ organizationId: otherId, endUserId: endUser.id });
+  it('shows no number for a member from before who gave none, until they add one there', async () => {
+    await existingMember(otherId);
     const { customerToken } = await signIn({ organizationId: otherId });
+    expect(await members(otherId)).toEqual([expect.objectContaining({ phoneNumber: null })]);
+    expect(await csvPhones(otherId)).toEqual([['', '']]);
 
     await ctx
       .http()
@@ -687,29 +654,6 @@ describe('phone consent per business (OCT-424)', () => {
       .send({ customerToken, phoneNumber: PHONE, code: (await lastCode())! })
       .expect(200);
     expect(await members(otherId)).toEqual([expect.objectContaining({ phoneNumber: PHONE })]);
-    // Joining `orgId` now asks, like any business they never shared it with.
-    const requestId = await start();
-    expect((await complete(requestId).expect(200)).body).toMatchObject({ phoneShareRequired: true });
-    await sharePhone(requestId, false).expect(200);
-    expect(await members(orgId)).toEqual([expect.objectContaining({ phoneNumber: null })]);
-  });
-
-  it('backfills the consent a customer gave at sign-up onto the first business they joined', async () => {
-    const [endUser] = await ctx.db
-      .insert(endUsers)
-      .values({ suiAddress: '0xold', phoneNumber: PHONE, phoneVerifiedAt: new Date(), phoneConsentAt: new Date() })
-      .returning();
-    await ctx.db.insert(organizationEndUsers).values([
-      { organizationId: orgId, endUserId: endUser.id, joinedAt: new Date(Date.now() - 60_000) },
-      { organizationId: otherId, endUserId: endUser.id },
-    ]);
-    const migration = readFileSync(
-      new URL('../../../db/postgres/migrations/0066_organization_phone_consent.sql', import.meta.url),
-      'utf8',
-    );
-    await ctx.db.execute(sql.raw(migration.split('--> statement-breakpoint')[1]));
-    expect((await membership(orgId)).phoneConsentAt).toEqual(endUser.phoneConsentAt);
-    expect((await membership(otherId)).phoneConsentAt).toBeNull();
   });
 });
 
@@ -753,9 +697,9 @@ describe('POST /v1/identity/verify (merchant API key)', () => {
     const { rawKey } = await seedCredential(ctx.db, orgId, { scopes: ['read'] });
     const { customerToken: token, user } = await signIn();
     await ctx.db
-      .update(organizationEndUsers)
+      .update(organizationCustomers)
       .set({ status: 'BLOCKED' })
-      .where(and(eq(organizationEndUsers.id, user.memberId)));
+      .where(and(eq(organizationCustomers.id, user.memberId)));
 
     expect((await verify(rawKey, token).expect(200)).body).toMatchObject({ memberId: user.memberId, active: false });
   });
@@ -917,6 +861,238 @@ describe('sign-in origins in the console', () => {
         .send({ origins: ['https://contested.example'] });
     const statuses = (await Promise.all([claim(orgId), claim(other.id)])).map((res) => res.status).sort();
     expect(statuses).toEqual([200, 409]);
+  });
+});
+
+describe('sign-in profile fields: what a new customer is asked besides name and phone', () => {
+  let ids: Record<ConsoleActor, string>;
+  const path = () => `/v1/console/organizations/${orgId}/sign-in-profile-fields`;
+  const as = (actor: ConsoleActor) => ({ Authorization: `Bearer ${actor}` });
+  const membership = async () => (await ctx.db.select().from(organizationCustomers))[0];
+
+  /** A new customer signs up through the phone step with `details`, and is joined to the business. */
+  async function signUp(details: Record<string, unknown>) {
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    await ctx
+      .http()
+      .post('/v1/identity/sign-in/phone')
+      .send({ requestId, phoneNumber: PHONE, consent: true, ...details })
+      .expect(200);
+    return (await verifyPhone(requestId, (await lastCode())!).expect(200)).body as SignedIn;
+  }
+
+  beforeEach(async () => {
+    ids = {} as Record<ConsoleActor, string>;
+    for (const actor of CONSOLE_ACTORS) {
+      ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor }).expect(201)).body.user.id;
+    }
+    await ctx.db.insert(schema.organizationMemberships).values([
+      { organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' },
+      { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
+      { organizationId: orgId, systemUserId: ids.staff, role: 'STAFF' },
+    ]);
+  });
+
+  it('asks for nothing more by default, and shows only the details the business turns on', async () => {
+    expect((await ctx.http().get(path()).set(as('owner')).expect(200)).body).toEqual({ fields: [] });
+    const plain = (await page().expect(200)).text;
+    expect(plain).not.toContain('id="date-of-birth"');
+    expect(plain).not.toContain('id="gender"');
+    expect(plain).not.toContain('id="address"');
+
+    const saved = await ctx
+      .http()
+      .put(path())
+      .set(as('developer'))
+      .send({ fields: ['ADDRESS', 'DATE_OF_BIRTH'] })
+      .expect(200);
+    // Kept in the page's order, whatever order they were sent in.
+    expect(saved.body).toEqual({ fields: ['DATE_OF_BIRTH', 'ADDRESS'] });
+    const asking = (await page().expect(200)).text;
+    expect(asking).toContain('id="date-of-birth"');
+    expect(asking).toContain('id="address"');
+    expect(asking).not.toContain('id="gender"');
+    expect(asking.indexOf('id="date-of-birth"')).toBeLessThan(asking.indexOf('id="address"'));
+
+    const [audit] = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'organization.sign_in_profile_fields_updated'));
+    expect(audit).toMatchObject({
+      organizationId: orgId,
+      actorId: ids.developer,
+      changes: { signInProfileFields: { from: [], to: ['DATE_OF_BIRTH', 'ADDRESS'] } },
+    });
+  });
+
+  it('refuses staff, strangers and invalid lists', async () => {
+    await ctx.http().get(path()).set(as('staff')).expect(403);
+    await ctx.http().put(path()).set(as('staff')).send({ fields: [] }).expect(403);
+    await ctx.http().get(path()).expect(401);
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['SHOE_SIZE'] })
+      .expect(400);
+    await ctx.http().put(path()).set(as('owner')).send({ fields: 'GENDER' }).expect(400);
+    await ctx.http().put(path()).set(as('owner')).send({ fields: [], extra: true }).expect(400);
+    expect((await ctx.http().get(path()).set(as('owner')).expect(200)).body).toEqual({ fields: [] });
+  });
+
+  it('gives what the customer typed to this business once the number is verified', async () => {
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['DATE_OF_BIRTH', 'GENDER', 'ADDRESS'] })
+      .expect(200);
+    // Every detail is optional: this customer leaves the address empty.
+    const done = await signUp({ dateOfBirth: '1995-08-24', gender: 'FEMALE', address: '  ' });
+    expect(await membership()).toMatchObject({
+      id: done.user.memberId,
+      dateOfBirth: '1995-08-24',
+      gender: 'FEMALE',
+      address: null,
+    });
+
+    const members = await ctx.http().get(`/v1/console/organizations/${orgId}/members`).set(as('owner')).expect(200);
+    expect(members.body.items[0]).toMatchObject({ dateOfBirth: '1995-08-24', gender: 'FEMALE', address: null });
+  });
+
+  it('asks for occupation, monthly income and marital status when the business turns them on', async () => {
+    const saved = await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['MARITAL_STATUS', 'OCCUPATION', 'MONTHLY_INCOME'] })
+      .expect(200);
+    expect(saved.body).toEqual({ fields: ['OCCUPATION', 'MONTHLY_INCOME', 'MARITAL_STATUS'] });
+    const asking = (await page().expect(200)).text;
+    const at = (id: string) => asking.indexOf(`id="${id}"`);
+    expect(at('occupation')).toBeGreaterThan(0);
+    expect(at('occupation')).toBeLessThan(at('monthly-income'));
+    expect(at('monthly-income')).toBeLessThan(at('marital-status'));
+
+    await signUp({ occupation: '  Kỹ sư   phần mềm ', monthlyIncome: 'FROM_20M_TO_50M', maritalStatus: 'MARRIED' });
+    const given = { occupation: 'Kỹ sư phần mềm', monthlyIncome: 'FROM_20M_TO_50M', maritalStatus: 'MARRIED' };
+    expect(await membership()).toMatchObject(given);
+    const members = await ctx.http().get(`/v1/console/organizations/${orgId}/members`).set(as('owner')).expect(200);
+    expect(members.body.items[0]).toMatchObject(given);
+    // In the members CSV after the earlier details, before the marketing consents.
+    const csv = await ctx
+      .http()
+      .get(`/v1/console/organizations/${orgId}/exports/members.csv`)
+      .set(as('owner'))
+      .buffer(true)
+      .expect(200);
+    const [header, row] = csv.text.replace(/^\uFEFF/, '').split('\r\n');
+    expect(header.split(',').slice(-6, -3)).toEqual(['occupation', 'monthly_income', 'marital_status']);
+    expect(row.split(',').slice(-6, -3)).toEqual(['Kỹ sư phần mềm', 'FROM_20M_TO_50M', 'MARRIED']);
+  });
+
+  it('asks about offers per channel, unticked, and records each yes with the time the customer agreed', async () => {
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['MARKETING_ZALO', 'MARKETING_EMAIL'] })
+      .expect(200);
+    const asking = (await page().expect(200)).text;
+    expect(asking).toContain('<input id="marketing-email" type="checkbox">');
+    expect(asking).toContain('<input id="marketing-zalo" type="checkbox">');
+    expect(asking).not.toContain('id="marketing-sms"');
+    // Only boxes: the page asks for no other detail.
+    expect(asking).not.toContain('a few details');
+
+    // An unticked box says no; a ticked one for a channel the business doesn't ask about is refused.
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    const send = (details: Record<string, unknown>) =>
+      ctx
+        .http()
+        .post('/v1/identity/sign-in/phone')
+        .send({ requestId, phoneNumber: PHONE, consent: true, ...details });
+    expect((await send({ marketingSms: true }).expect(400)).body.message).toMatch(/doesn't ask for MARKETING_SMS/);
+    await send({ marketingEmail: 'yes' }).expect(400);
+    expect(await lastCode()).toBeUndefined();
+    await send({ marketingEmail: true, marketingSms: false, marketingZalo: false }).expect(200);
+    await verifyPhone(requestId, (await lastCode())!).expect(200);
+
+    const joined = await membership();
+    expect(joined.emailMarketingConsentAt).toEqual(joined.infoConsentAt);
+    expect(joined).toMatchObject({ smsMarketingConsentAt: null, zaloMarketingConsentAt: null });
+    const members = await ctx.http().get(`/v1/console/organizations/${orgId}/members`).set(as('owner')).expect(200);
+    expect(members.body.items[0].marketingConsent).toEqual({
+      email: joined.infoConsentAt!.toISOString(),
+      sms: null,
+      zalo: null,
+    });
+    const csv = await ctx
+      .http()
+      .get(`/v1/console/organizations/${orgId}/exports/members.csv`)
+      .set(as('owner'))
+      .buffer(true)
+      .expect(200);
+    const [header, row] = csv.text.replace(/^\uFEFF/, '').split('\r\n');
+    expect(header.split(',').slice(-3)).toEqual([
+      'email_marketing_consent_at',
+      'sms_marketing_consent_at',
+      'zalo_marketing_consent_at',
+    ]);
+    const [email, sms, zalo] = row.split(',').slice(-3);
+    expect(email).toMatch(/^\d{4}-\d{2}-\d{2}/);
+    expect([sms, zalo]).toEqual(['', '']);
+  });
+
+  it("keeps each business's details apart", async () => {
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['GENDER'] })
+      .expect(200);
+    await signUp({ gender: 'MALE' });
+    const other = (await seedOrganization(ctx.db, { signInOrigins: [SHOP], signInProfileFields: ['GENDER'] })).id;
+    const requestId = await start({ organizationId: other });
+    await complete(requestId).expect(200);
+    await waitResend();
+    await ctx
+      .http()
+      .post('/v1/identity/sign-in/phone')
+      .send({ requestId, phoneNumber: PHONE, consent: true, gender: 'OTHER' })
+      .expect(200);
+    await verifyPhone(requestId, (await lastCode())!).expect(200);
+
+    const members = await ctx.http().get(`/v1/console/organizations/${orgId}/members`).set(as('owner')).expect(200);
+    expect(members.body.items[0]).toMatchObject({ gender: 'MALE', dateOfBirth: null, address: null });
+    const there = await ctx.db
+      .select()
+      .from(organizationCustomers)
+      .where(eq(organizationCustomers.organizationId, other));
+    expect(there[0]).toMatchObject({ gender: 'OTHER' });
+  });
+
+  it('refuses, before sending a code, a detail the business does not ask for and one that is not valid', async () => {
+    await ctx
+      .http()
+      .put(path())
+      .set(as('owner'))
+      .send({ fields: ['DATE_OF_BIRTH', 'GENDER'] })
+      .expect(200);
+    const requestId = await start();
+    await complete(requestId).expect(200);
+    const send = (details: Record<string, unknown>) =>
+      ctx
+        .http()
+        .post('/v1/identity/sign-in/phone')
+        .send({ requestId, phoneNumber: PHONE, consent: true, ...details });
+    expect((await send({ address: '1 Main St' }).expect(400)).body.message).toMatch(/doesn't ask for ADDRESS/);
+    await send({ dateOfBirth: '1995-02-30' }).expect(400);
+    await send({ dateOfBirth: '2999-01-01' }).expect(400);
+    await send({ gender: 'UNKNOWN' }).expect(400);
+    expect(await lastCode()).toBeUndefined();
   });
 });
 

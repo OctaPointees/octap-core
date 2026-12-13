@@ -11,7 +11,7 @@ import type {
   OrganizationSettingsBodyDto,
   ReviewDecisionBodyDto,
 } from '../dto/console.dto.js';
-import type { SignInOriginsBodyDto } from '../dto/identity.dto.js';
+import type { SignInOriginsBodyDto, SignInProfileFieldsBodyDto } from '../dto/identity.dto.js';
 
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -79,6 +79,26 @@ export class ConsoleOrganizationsController {
     @Body() body: SignInOriginsBodyDto,
   ) {
     return this.organizations.setSignInOrigins(
+      request.consoleIdentity.user.id,
+      orgId,
+      body as unknown as Record<string, unknown>,
+    );
+  }
+  /** What the sign-in page asks a new customer for besides name and phone. Owner or Business Developer. */
+  @Get('organizations/:organizationId/sign-in-profile-fields')
+  @Header('Cache-Control', 'no-store')
+  signInProfileFields(@Req() request: ConsoleRequest, @Param('organizationId', ParseUUIDPipe) orgId: string) {
+    return this.organizations.signInProfileFields(request.consoleIdentity.user.id, orgId);
+  }
+  /** Replaces the list. */
+  @Put('organizations/:organizationId/sign-in-profile-fields')
+  @Header('Cache-Control', 'no-store')
+  setSignInProfileFields(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: SignInProfileFieldsBodyDto,
+  ) {
+    return this.organizations.setSignInProfileFields(
       request.consoleIdentity.user.id,
       orgId,
       body as unknown as Record<string, unknown>,

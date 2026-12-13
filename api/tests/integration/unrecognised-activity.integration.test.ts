@@ -61,7 +61,7 @@ beforeEach(async () => {
   const earn = (points: number, key: string) =>
     insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'EARN',
       status: 'CONFIRMED',
       pointsAmount: points,
@@ -176,7 +176,7 @@ const lines = () =>
   ctx.db
     .select()
     .from(schema.loyaltyTransactions)
-    .where(eq(schema.loyaltyTransactions.organizationEndUserId, memberId));
+    .where(eq(schema.loyaltyTransactions.organizationCustomerId, memberId));
 const balance = async () =>
   (
     await ctx.db
@@ -215,7 +215,7 @@ async function usedVoucher(withCommand?: 'FAILED' | 'SUBMITTED') {
     .insert(schema.voucherOwnerships)
     .values({
       voucherId: voucher.id,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       serialCode: `S-${randomUUID().slice(0, 8).toUpperCase()}`,
       status: 'AVAILABLE',
       issuedVia: 'GRANT',
@@ -240,7 +240,7 @@ describe('finding activity OctaP did not prepare', () => {
     const [activity] = await activities();
     expect(activity).toMatchObject({
       organizationId: orgId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       kind: 'SPEND',
       digest: 'ROGUE-1',
       eventIndex: 0,
@@ -300,7 +300,7 @@ describe('finding activity OctaP did not prepare', () => {
     await insertLoyaltyTransaction(ctx.db, {
       id: posId,
       organizationId: orgId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'REDEEM',
       pointsAmount: 100,
       idempotencyKey: 'pos-late',
@@ -465,7 +465,7 @@ describe("what the customer's history and receipts say", () => {
   it('leaves every other adjustment unmarked', async () => {
     const plain = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'ADJUSTMENT',
       pointsAmount: 10,
       idempotencyKey: 'plain',

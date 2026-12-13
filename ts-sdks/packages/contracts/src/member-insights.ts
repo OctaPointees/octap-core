@@ -13,8 +13,6 @@ export interface InsightMember {
   memberId: string;
   /** The customer's display name, when they have one. */
   name: string | null;
-  /** The merchant's own id for this member, when it has one. */
-  externalMemberId: string | null;
   status: string;
   /** Confirmed points they can spend now, whatever the window. */
   balance: number;

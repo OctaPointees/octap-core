@@ -163,7 +163,7 @@ export class VoucherUseService {
       }
     }
 
-    const organizationEndUserId = items[0].ownership.organizationEndUserId;
+    const organizationEndUserId = items[0].ownership.organizationCustomerId;
     const beneficiaryAddress = await this.creditsRepo.findBeneficiaryAddress(organizationId, organizationEndUserId);
     const account = await this.creditsRepo.getCreditOwnershipByEndUserId(organizationId, organizationEndUserId);
     if (!beneficiaryAddress || !account?.suiCreditAccountId || items.some(({ voucher }) => !voucher.suiTermsId)) {

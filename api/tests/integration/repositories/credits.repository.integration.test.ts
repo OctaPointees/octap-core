@@ -204,7 +204,7 @@ describe('earn', () => {
     await unhashedCommand('old-redeem');
     await insertLoyaltyTransaction(db, {
       organizationId: orgId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'REDEEM',
       pointsAmount: 40,
       status: 'CONFIRMED',
@@ -220,7 +220,7 @@ describe('earn', () => {
   it('rejects a key an operation without a durable command already used', async () => {
     await insertLoyaltyTransaction(db, {
       organizationId: orgId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'REVERSAL',
       pointsAmount: 40,
       status: 'CONFIRMED',
@@ -443,7 +443,7 @@ describe('earn', () => {
   it('stores and resolves the on-chain account id', async () => {
     const ownership = await repo.getOrCreateCreditOwnership(orgId, memberId);
     await repo.setSuiCreditAccountId(ownership.id, '0xacc');
-    expect((await repo.findCreditOwnershipBySuiAccountId('0xacc'))?.organizationEndUserId).toBe(memberId);
+    expect((await repo.findCreditOwnershipBySuiAccountId('0xacc'))?.organizationCustomerId).toBe(memberId);
   });
 });
 
@@ -1006,7 +1006,7 @@ describe('reversal', () => {
     await confirmedEarn(100);
     const transaction = await insertLoyaltyTransaction(db, {
       organizationId: orgId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'REDEEM',
       pointsAmount: 40,
       status: 'CONFIRMED',
@@ -1060,7 +1060,7 @@ describe('reversal', () => {
     const { memberId: fresh } = await seedMember(db, orgId);
     const orphan = await insertLoyaltyTransaction(db, {
       organizationId: orgId,
-      organizationEndUserId: fresh,
+      organizationCustomerId: fresh,
       // A REDEEM: an EARN without a bucket is already refused before the ownership is looked up.
       transactionType: 'REDEEM',
       pointsAmount: 5,

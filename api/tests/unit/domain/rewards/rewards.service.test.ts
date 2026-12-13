@@ -500,7 +500,7 @@ describe('RewardsService.listVoucherCopies', () => {
       reissueReason: null,
       ...patch,
     },
-    member: { id: 'm-1', externalMemberId: 'CUS-1', displayName: 'Lan' },
+    member: { id: 'm-1', displayName: 'Lan' },
     pointsPaid: 0,
     claimDigest: 'ClaimD',
     useDigest: null,

@@ -8,7 +8,7 @@ import type {
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests } from '../schema/auth.schema.js';
 import { apiCredentials, organizations } from '../schema/organizations.schema.js';
-import { organizationEndUsers } from '../schema/members.schema.js';
+import { organizationCustomers } from '../schema/members.schema.js';
 import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { campaigns } from '../schema/campaigns.schema.js';
@@ -325,11 +325,11 @@ export class OrganizationSuspensionsRepository {
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId));
       if (!org) throw new ConsoleNotFoundError('Organization not found');
       const one = async <T>(query: Promise<T[]>): Promise<T> => (await query)[0];
-      const members = and(eq(organizationEndUsers.organizationId, orgId), eq(organizationEndUsers.status, 'ACTIVE'));
-      const customers = await one(tx.select({ total: count() }).from(organizationEndUsers).where(members));
+      const members = and(eq(organizationCustomers.organizationId, orgId), eq(organizationCustomers.status, 'ACTIVE'));
+      const customers = await one(tx.select({ total: count() }).from(organizationCustomers).where(members));
       const active = await one(
         tx
-          .select({ active: countDistinct(loyaltyTransactions.organizationEndUserId) })
+          .select({ active: countDistinct(loyaltyTransactions.organizationCustomerId) })
           .from(loyaltyTransactions)
           .where(
             and(
@@ -342,8 +342,8 @@ export class OrganizationSuspensionsRepository {
         tx
           .select({ held: sum(creditOwnerships.confirmedBalance).mapWith(Number) })
           .from(creditOwnerships)
-          .innerJoin(organizationEndUsers, eq(organizationEndUsers.id, creditOwnerships.organizationEndUserId))
-          .where(eq(organizationEndUsers.organizationId, orgId)),
+          .innerJoin(organizationCustomers, eq(organizationCustomers.id, creditOwnerships.organizationCustomerId))
+          .where(eq(organizationCustomers.organizationId, orgId)),
       );
       const program = await one(
         tx.select({ pointValueVnd: programs.pointValueVnd }).from(programs).where(eq(programs.organizationId, orgId)),

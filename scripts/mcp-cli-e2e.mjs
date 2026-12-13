@@ -82,15 +82,15 @@ try {
   const { raw: validKey, prefix, hash } = generateApiKey();
   await database.begin(async (tx) => {
     await tx`insert into organizations (id, slug, name) values (${organizationId}, 'mcp-e2e', 'MCP E2E')`;
-    await tx`insert into end_users (id, display_name, sui_address) values (${endUserId}, 'MCP E2E member', '0xmcpdemo')`;
-    await tx`insert into organization_end_users (id, organization_id, end_user_id) values (${memberId}, ${organizationId}, ${endUserId})`;
-    await tx`insert into credit_ownerships (organization_end_user_id, confirmed_balance, sui_credit_account_id) values (${memberId}, 120, '0xmcpaccount')`;
-    await tx`insert into loyalty_transactions (organization_id, organization_end_user_id, transaction_type, points_amount, idempotency_key, status, metadata)
+    await tx`insert into customers (id, sui_address) values (${endUserId}, '0xmcpdemo')`;
+    await tx`insert into organization_customers (id, organization_id, customer_id, display_name) values (${memberId}, ${organizationId}, ${endUserId}, 'MCP E2E member')`;
+    await tx`insert into credit_ownerships (organization_customer_id, confirmed_balance, sui_credit_account_id) values (${memberId}, 120, '0xmcpaccount')`;
+    await tx`insert into loyalty_transactions (organization_id, organization_customer_id, transaction_type, points_amount, idempotency_key, status, metadata)
       values (${organizationId}, ${memberId}, 'ADJUSTMENT', 120, 'mcp-e2e-seed', 'CONFIRMED', '{"demo":true}')`;
     await tx`insert into organizations (id, slug, name) values (${otherOrganizationId}, 'mcp-e2e-other', 'MCP E2E Other')`;
-    await tx`insert into end_users (id, display_name, sui_address) values (${otherEndUserId}, 'Other organization member', '0xmcpdemoother')`;
-    await tx`insert into organization_end_users (id, organization_id, end_user_id) values (${otherMemberId}, ${otherOrganizationId}, ${otherEndUserId})`;
-    await tx`insert into credit_ownerships (organization_end_user_id, confirmed_balance, sui_credit_account_id) values (${otherMemberId}, 999, '0xmcpaccountother')`;
+    await tx`insert into customers (id, sui_address) values (${otherEndUserId}, '0xmcpdemoother')`;
+    await tx`insert into organization_customers (id, organization_id, customer_id, display_name) values (${otherMemberId}, ${otherOrganizationId}, ${otherEndUserId}, 'Other organization member')`;
+    await tx`insert into credit_ownerships (organization_customer_id, confirmed_balance, sui_credit_account_id) values (${otherMemberId}, 999, '0xmcpaccountother')`;
     await tx`insert into api_credentials (organization_id, name, key_prefix, key_hash, scopes)
       values (${organizationId}, 'disposable-mcp-e2e', ${prefix}, ${hash}, '["read"]')`;
   });

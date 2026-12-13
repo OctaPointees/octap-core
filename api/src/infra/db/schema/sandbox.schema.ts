@@ -13,7 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { apiCredentials, organizations } from './organizations.schema.js';
-import { organizationEndUsers } from './members.schema.js';
+import { organizationCustomers } from './members.schema.js';
 import { loyaltyTxStatusEnum, loyaltyTxTypeEnum } from './credits.schema.js';
 
 const tenantPolicy = (organizationId: unknown) =>
@@ -27,9 +27,9 @@ const tenantPolicy = (organizationId: unknown) =>
 export const sandboxCreditBalances = pgTable(
   'sandbox_credit_balances',
   {
-    organizationEndUserId: uuid('organization_end_user_id')
+    organizationCustomerId: uuid('organization_customer_id')
       .primaryKey()
-      .references(() => organizationEndUsers.id, { onDelete: 'cascade' }),
+      .references(() => organizationCustomers.id, { onDelete: 'cascade' }),
     organizationId: uuid('organization_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
@@ -63,9 +63,9 @@ export const sandboxLoyaltyTransactions = pgTable(
     organizationId: uuid('organization_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    organizationEndUserId: uuid('organization_end_user_id')
+    organizationCustomerId: uuid('organization_customer_id')
       .notNull()
-      .references(() => organizationEndUsers.id, { onDelete: 'cascade' }),
+      .references(() => organizationCustomers.id, { onDelete: 'cascade' }),
     credentialId: uuid('credential_id')
       .notNull()
       .references(() => apiCredentials.id, { onDelete: 'cascade' }),
@@ -83,7 +83,7 @@ export const sandboxLoyaltyTransactions = pgTable(
   },
   (t) => [
     uniqueIndex('sandbox_loyalty_tx_org_idempotency_idx').on(t.organizationId, t.idempotencyKey),
-    index('sandbox_loyalty_tx_member_created_idx').on(t.organizationEndUserId, t.createdAt),
+    index('sandbox_loyalty_tx_member_created_idx').on(t.organizationCustomerId, t.createdAt),
     check('sandbox_tx_type', sql`${t.transactionType} in ('EARN', 'REDEEM')`),
     check('sandbox_tx_digest', sql`${t.digest} like 'sandbox\\_%'`),
     pgPolicy('tenant_manage_sandbox_loyalty_transactions', {

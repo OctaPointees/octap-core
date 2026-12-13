@@ -2,11 +2,23 @@
 
 ## Unreleased
 
+**Breaking on the wire.** `externalMemberId` is gone from every response and request, and from the
+`member.created` webhook. The sign-in share step is gone. A name and a phone number are per business.
+
 Breaking for code that reads `SuspendedOrganization.reasonCode`, which is gone: why OctaP suspends
 an organization stays internal.
 
 ### Added
 
+- `SignInProfileField` gains `OCCUPATION`, `MONTHLY_INCOME` and `MARITAL_STATUS`, with
+  `CustomerIncomeBand` and `CustomerMaritalStatus`. It also gains `MARKETING_EMAIL`, `MARKETING_SMS`
+  and `MARKETING_ZALO`, with `MarketingChannel` (`EMAIL`, `SMS`, `ZALO`).
+- `SendSignInPhoneCodeRequest` gains the profile details and `marketingEmail`, `marketingSms` and
+  `marketingZalo`.
+- `MemberProfile` gains `occupation`, `monthlyIncome`, `maritalStatus` and `marketingConsent`
+  (`{ email, sms, zalo }`, each the time the member agreed, or null).
+- `MemberPortalProgram.marketing`, and `MemberPortalMarketingRequest` / `MemberPortalMarketing` for
+  `PUT /v1/me/programs/{membershipId}/marketing`.
 - OctaP suspends an organization with notice (OCT-439): `OrganizationSuspendInput.noticeDays`,
   `OrganizationSuspendResult`, `OrganizationSuspensionImpact`, `ScheduledSuspension` (on
   `ConsoleIdentity.organizations[]` while one is scheduled), `IMMEDIATE_SUSPENSION_REASONS`,
@@ -17,7 +29,15 @@ an organization stays internal.
 
 ### Removed
 
+- `externalMemberId` from `MemberProfile`, `MemberProfilePatch`, `MemberDirectoryQuery`,
+  `InsightMember`, the voucher copy's `member` and `MemberCreatedEventData`. The members and
+  transactions CSVs lose `pos_id`.
 - `SuspendedOrganization.reasonCode`.
+
+### Deprecated
+
+- `CustomerSignInPhoneShare` and `ShareSignInPhoneRequest`: `POST /v1/identity/sign-in/phone/share`
+  is gone. Every customer new to a business gets the phone step there.
 
 ## 0.6.10
 

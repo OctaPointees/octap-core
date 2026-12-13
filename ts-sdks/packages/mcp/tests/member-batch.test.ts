@@ -13,7 +13,6 @@ const member = (id: string) => ({
   email: null,
   phoneNumber: null,
   status: 'ACTIVE',
-  externalMemberId: null,
   joinedAt: '2026-10-01T00:00:00.000Z',
   balance: { confirmedBalance: '100', pendingDelta: '0', availableBalance: '100' },
 });

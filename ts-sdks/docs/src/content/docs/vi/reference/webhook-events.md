@@ -198,7 +198,6 @@ Một khách tham gia chương trình của bạn lần đầu, bằng cách đ�
 | Field | Kiểu | Mô tả |
 | --- | --- | --- |
 | `organizationEndUserId` | `string` | |
-| `externalMemberId` | `string \| null` | Mã khách hàng của riêng bạn, nếu có |
 | `phoneShared` | `boolean` | Khách có đồng ý chia sẻ số điện thoại với bạn khi tham gia không |
 | `joinedAt` | `string` | |
 
