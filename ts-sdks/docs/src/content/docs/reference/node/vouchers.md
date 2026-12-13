@@ -333,7 +333,7 @@ listMemberVouchers(memberId: string, options?): Promise<VoucherOwnershipDto[]>
 
 ## listVoucherCopies
 
-The copies your members hold of one voucher, newest first. Each names its member (id, your POS id and name; never contact details), how they got it, the points they paid, the order it was used on, and the Sui transactions that issued and used it. The voucher's `copyCounts` (on `listVouchers` and `getVoucher`) gives the totals by status.
+The copies your members hold of one voucher, newest first. Each names its member (id and name; never contact details), how they got it, the points they paid, the order it was used on, and the Sui transactions that issued and used it. The voucher's `copyCounts` (on `listVouchers` and `getVoucher`) gives the totals by status.
 
 `GET /v1/rewards/vouchers/:voucherId/copies` · Scope: `read`
 
@@ -350,7 +350,7 @@ listVoucherCopies(voucherId: string, query?: VoucherCopyQuery, options?): Promis
 
 | Returned field (each of `items`) | Type | Description |
 | --- | --- | --- |
-| `member` | `{ id, externalMemberId, displayName }` | Who holds it. |
+| `member` | `{ id, displayName }` | Who holds it. |
 | `issuedVia` | `'PAID_CLAIM' \| 'FREE_CLAIM' \| 'GRANT' \| 'REISSUE' \| null` | How they got it. `null` only for a copy of a free voucher issued before this was recorded. |
 | `pointsPaid` | `number` | Points paid for it, 0 for every other way. |
 | `orderReference` | `string \| null` | Your order on the use. |

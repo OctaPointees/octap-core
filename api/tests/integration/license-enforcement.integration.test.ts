@@ -296,8 +296,8 @@ describe('license enforcement (OCT-329, part 2)', () => {
       const refused = await patch(first.memberId, { status: 'ACTIVE' }).expect(402);
       expect(refused.body).toMatchObject({ code: 'LICENSE_LIMIT_REACHED', limit: 'members', used: 2, allowed: 2 });
       // A member already active, or a change that leaves the status alone, takes no place.
-      await patch(second.memberId, { status: 'ACTIVE', externalMemberId: 'still-here' }).expect(200);
-      await patch(first.memberId, { externalMemberId: 'blocked-one' }).expect(200);
+      await patch(second.memberId, { status: 'ACTIVE', metadata: { note: 'still here' } }).expect(200);
+      await patch(first.memberId, { metadata: { note: 'blocked one' } }).expect(200);
       // With a place free, it comes back.
       await patch(second.memberId, { status: 'BLOCKED' }).expect(200);
       await patch(first.memberId, { status: 'ACTIVE' }).expect(200);

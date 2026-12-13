@@ -7,8 +7,8 @@ SYSTEM_ADMIN alone grants no tenant access. All database operations recheck perm
 inside a transaction and constrain every enrollment query by organization ID.
 
 GET list supports `limit` 1–100 (default 25), UUID `cursor`, text `q`,
-`status=ACTIVE|BLOCKED`, exact `externalMemberId` and `levelId`. Results use ascending enrollment UUID
-and return `{items,nextCursor}`. `q` searches display name/email/phone/external ID with
+`status=ACTIVE|BLOCKED` and `levelId`. Results use ascending enrollment UUID
+and return `{items,nextCursor}`. `q` searches display name/email/phone with
 literal wildcard escaping. GET `/:memberId` adds the current CreditsService balance,
 including pending amounts, expiry handling, observation/checkpoint and stale indicators.
 
@@ -22,10 +22,9 @@ GET `/:memberId/vouchers` lists every voucher the member holds with its ownershi
 shape as the API-key `GET /v1/rewards/members/:memberId/vouchers`. Both are Owner or Developer reads;
 another organization's member is a 404.
 
-PATCH `/:memberId` accepts status, externalMemberId (null clears), and tenant
-metadata. It cannot change global customer identity, staff roles, organization, or balance.
-External IDs are bound after enrollment; the existing per-organization unique constraint
-returns 409 on collisions. Directory rows carry the customer's membership `level`, or null when they have
+PATCH `/:memberId` accepts status and tenant metadata. It cannot change global customer identity,
+staff roles, organization, or balance. Members have no merchant-side id: `externalMemberId` (the
+"POS id") was removed in #244, from the API, the CSVs, `member.created` and MCP. Directory rows carry the customer's membership `level`, or null when they have
 none or the organization's levels are off (see [membership](../membership/README.md)). The old
 enrollment `tier` column is empty and unused; a later release drops it.
 

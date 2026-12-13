@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, lte, max, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type { LoyaltyTxType } from '@octap/contracts';
+import type { LoyaltyTxType, MarketingChannel } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { creditBuckets, creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
@@ -25,13 +25,19 @@ export interface MemberPortalMembershipRow {
   /** "1 point = X ₫ off" at this shop; 1 until its program is set up. */
   pointValueVnd: number;
   sharesPhone: boolean;
+  /** The shop's sign-in fields: which marketing channels it asks about. */
+  signInProfileFields: string[];
+  /** Whether the customer agreed to offers from this shop on each channel. */
+  marketingEmail: boolean;
+  marketingSms: boolean;
+  marketingZalo: boolean;
   joinedAt: Date;
   /** This customer's own `CreditAccount` with the shop; null before it exists. */
   creditAccountId: string | null;
 }
 
 /**
- * The member portal's reads and its one write, for one customer (`customers.id`) across every shop.
+ * The member portal's reads and its writes (phone sharing, marketing consent), for one customer (`customers.id`) across every shop.
  * They run as the connection's own role because no shop is the tenant here: every query is bound
  * to that customer instead, so nothing of another customer can come back. Nothing here creates a
  * customer or a membership.
@@ -40,18 +46,33 @@ export interface MemberPortalMembershipRow {
 export class MemberPortalRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
 
-  async activeCustomer(endUserId: string) {
+  /**
+   * The customer, when active. A name and a number are per shop: the portal shows the name from the
+   * newest shop that has one, and the verified number from the newest shop that has one.
+   */
+  async activeCustomer(customerId: string) {
     const [row] = await this.db
-      .select({
-        displayName: customers.displayName,
-        email: customers.email,
-        avatarUrl: customers.avatarUrl,
-        phoneNumber: customers.phoneNumber,
-        phoneVerifiedAt: customers.phoneVerifiedAt,
-      })
+      .select({ email: customers.email, avatarUrl: customers.avatarUrl })
       .from(customers)
-      .where(and(eq(customers.id, endUserId), eq(customers.status, 'ACTIVE')));
-    return row ?? null;
+      .where(and(eq(customers.id, customerId), eq(customers.status, 'ACTIVE')));
+    if (!row) return null;
+    const shops = await this.db
+      .select({
+        displayName: organizationCustomers.displayName,
+        phoneNumber: organizationCustomers.phoneNumber,
+        phoneVerifiedAt: organizationCustomers.phoneVerifiedAt,
+      })
+      .from(organizationCustomers)
+      .where(eq(organizationCustomers.customerId, customerId))
+      .orderBy(desc(organizationCustomers.joinedAt), desc(organizationCustomers.id));
+    const named = shops.find((shop) => shop.displayName);
+    const phoned = shops.find((shop) => shop.phoneNumber && shop.phoneVerifiedAt);
+    return {
+      ...row,
+      displayName: named?.displayName ?? null,
+      phoneNumber: phoned?.phoneNumber ?? null,
+      phoneVerifiedAt: phoned?.phoneVerifiedAt ?? null,
+    };
   }
 
   async memberships(endUserId: string, membershipId?: string): Promise<MemberPortalMembershipRow[]> {
@@ -67,7 +88,11 @@ export class MemberPortalRepository {
         pointsOnTheWay: creditOwnerships.pendingEarn,
         levelName: membershipLevels.name,
         pointValueVnd: programs.pointValueVnd,
-        sharesPhone: sql<boolean>`${organizationCustomers.phoneConsentAt} is not null`,
+        sharesPhone: sql<boolean>`${organizationCustomers.phoneNumber} is not null`,
+        signInProfileFields: organizations.signInProfileFields,
+        marketingEmail: sql<boolean>`${organizationCustomers.emailMarketingConsentAt} is not null`,
+        marketingSms: sql<boolean>`${organizationCustomers.smsMarketingConsentAt} is not null`,
+        marketingZalo: sql<boolean>`${organizationCustomers.zaloMarketingConsentAt} is not null`,
         joinedAt: organizationCustomers.joinedAt,
         creditAccountId: creditOwnerships.suiCreditAccountId,
       })
@@ -197,9 +222,10 @@ export class MemberPortalRepository {
   }
 
   /**
-   * Stops one shop seeing the customer's number. Only a membership of this customer, and only while
-   * it shares: a second call changes nothing and records nothing. The shop's Owner sees the audit row
-   * (the shop holds the number and must stop using it); it names the member, never the number.
+   * Takes the customer's number away from one shop: OctaP no longer keeps it for that shop, nor finds
+   * them by it there. Only a membership of this customer, and only while it has a number: a second call
+   * changes nothing and records nothing. The shop's Owner sees the audit row (a copy they exported must
+   * stop being used too); it names the member, never the number.
    * False when the membership is not this customer's.
    */
   async stopSharingPhone(endUserId: string, membershipId: string): Promise<boolean> {
@@ -207,7 +233,7 @@ export class MemberPortalRepository {
       const [membership] = await tx
         .select({
           organizationId: organizationCustomers.organizationId,
-          sharing: sql<boolean>`${organizationCustomers.phoneConsentAt} is not null`,
+          sharing: sql<boolean>`${organizationCustomers.phoneNumber} is not null`,
         })
         .from(organizationCustomers)
         .where(and(eq(organizationCustomers.id, membershipId), eq(organizationCustomers.customerId, endUserId)))
@@ -216,7 +242,7 @@ export class MemberPortalRepository {
       if (!membership.sharing) return true;
       await tx
         .update(organizationCustomers)
-        .set({ phoneConsentAt: null, updatedAt: new Date() })
+        .set({ phoneNumber: null, phoneVerifiedAt: null, updatedAt: new Date() })
         .where(eq(organizationCustomers.id, membershipId));
       await tx.insert(auditLog).values({
         organizationId: membership.organizationId,
@@ -230,4 +256,60 @@ export class MemberPortalRepository {
       return true;
     });
   }
+
+  /**
+   * Turns one channel's offers from one shop on or off for this customer. Only a membership of this
+   * customer; turning it on needs the shop to ask about the channel (`allowOn`). Setting it to what it
+   * already is changes nothing and records nothing. The shop's Owner sees the audit row.
+   * 'NOT_MEMBER' when the membership is not this customer's; 'NOT_ASKED' to turn on a channel the
+   * shop doesn't ask about.
+   */
+  async setMarketing(
+    endUserId: string,
+    membershipId: string,
+    channel: MarketingChannel,
+    consent: boolean,
+  ): Promise<'SET' | 'NOT_MEMBER' | 'NOT_ASKED'> {
+    const column = MARKETING_COLUMN[channel];
+    return this.db.transaction(async (tx) => {
+      const [membership] = await tx
+        .select({
+          organizationId: organizationCustomers.organizationId,
+          fields: organizations.signInProfileFields,
+          consentAt: column,
+        })
+        .from(organizationCustomers)
+        .innerJoin(organizations, eq(organizations.id, organizationCustomers.organizationId))
+        .where(and(eq(organizationCustomers.id, membershipId), eq(organizationCustomers.customerId, endUserId)))
+        .for('update', { of: organizationCustomers });
+      if (!membership) return 'NOT_MEMBER';
+      if (consent === (membership.consentAt !== null)) return 'SET';
+      if (consent && !membership.fields.includes(`MARKETING_${channel}`)) return 'NOT_ASKED';
+      await tx
+        .update(organizationCustomers)
+        .set({ [MARKETING_KEY[channel]]: consent ? new Date() : null, updatedAt: new Date() })
+        .where(eq(organizationCustomers.id, membershipId));
+      await tx.insert(auditLog).values({
+        organizationId: membership.organizationId,
+        actorType: 'MEMBER',
+        actorId: membershipId,
+        action: consent ? 'member.marketing_consent_given' : 'member.marketing_consent_withdrawn',
+        targetType: 'member',
+        targetId: membershipId,
+        changes: { [`marketing${channel[0]}${channel.slice(1).toLowerCase()}`]: { from: !consent, to: consent } },
+      });
+      return 'SET';
+    });
+  }
 }
+
+const MARKETING_KEY = {
+  EMAIL: 'emailMarketingConsentAt',
+  SMS: 'smsMarketingConsentAt',
+  ZALO: 'zaloMarketingConsentAt',
+} as const satisfies Record<MarketingChannel, keyof typeof organizationCustomers.$inferInsert>;
+const MARKETING_COLUMN = {
+  EMAIL: organizationCustomers.emailMarketingConsentAt,
+  SMS: organizationCustomers.smsMarketingConsentAt,
+  ZALO: organizationCustomers.zaloMarketingConsentAt,
+};

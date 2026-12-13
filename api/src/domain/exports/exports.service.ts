@@ -46,7 +46,6 @@ const DATASETS: Record<ExportDataset, { ownerOnly: boolean; keys: string[]; head
       'created_at',
       'transaction_id',
       'member_id',
-      'pos_id',
       'type',
       'status',
       'points',
@@ -60,7 +59,6 @@ const DATASETS: Record<ExportDataset, { ownerOnly: boolean; keys: string[]; head
     keys: [],
     header: [
       'member_id',
-      'pos_id',
       'name',
       'email',
       'phone',
@@ -71,10 +69,18 @@ const DATASETS: Record<ExportDataset, { ownerOnly: boolean; keys: string[]; head
       'lifetime_earned',
       'lifetime_redeemed',
       'last_activity_at',
-      // Last, so a sheet built on the earlier columns keeps working. Empty unless shared (sign-in fields).
+      // Last, so a sheet built on the earlier columns keeps working. Empty unless the member gave it to
+      // this business at sign-up (sign-in fields).
       'date_of_birth',
       'gender',
       'address',
+      'occupation',
+      'monthly_income',
+      'marital_status',
+      // When the member agreed to offers on each channel; empty while they haven't.
+      'email_marketing_consent_at',
+      'sms_marketing_consent_at',
+      'zalo_marketing_consent_at',
     ],
   },
   vouchers: {
@@ -245,7 +251,6 @@ export class ExportsService {
                 row.createdAt,
                 row.id,
                 row.memberId,
-                row.posId,
                 row.type,
                 row.status,
                 row.pointsAmount,
@@ -267,7 +272,6 @@ export class ExportsService {
             yield csvLine(
               [
                 row.id,
-                row.posId,
                 row.displayName,
                 row.email,
                 row.phoneNumber,
@@ -281,6 +285,12 @@ export class ExportsService {
                 row.dateOfBirth,
                 row.gender,
                 row.address,
+                row.occupation,
+                row.monthlyIncome,
+                row.maritalStatus,
+                row.emailMarketingConsentAt,
+                row.smsMarketingConsentAt,
+                row.zaloMarketingConsentAt,
               ],
               zone,
             );

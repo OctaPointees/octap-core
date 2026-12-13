@@ -11,35 +11,50 @@ export interface SignInOriginsBodyDto {
   origins: string[];
 }
 
-/** `DATE_OF_BIRTH`, `GENDER`, `ADDRESS`: what a new customer is asked for besides name and phone. */
+/** What a customer new to the business is asked for besides name and phone, in the page's order. */
 export interface SignInProfileFieldsBodyDto {
-  fields: Array<'DATE_OF_BIRTH' | 'GENDER' | 'ADDRESS'>;
+  fields: Array<
+    | 'DATE_OF_BIRTH'
+    | 'GENDER'
+    | 'ADDRESS'
+    | 'OCCUPATION'
+    | 'MONTHLY_INCOME'
+    | 'MARITAL_STATUS'
+    | 'MARKETING_EMAIL'
+    | 'MARKETING_SMS'
+    | 'MARKETING_ZALO'
+  >;
 }
 
-/** The phone step of a new customer's sign-in (OCT-280). */
+/** The phone step of a sign-in by a customer new to the business (OCT-280). */
 export interface SignInPhoneBodyDto {
   requestId: string;
   /** A Vietnamese mobile number: `0912 345 678` or `+84 912 345 678`. */
   phoneNumber: string;
-  /** The customer agrees to share the number with the business. Must be `true`. */
+  /** The customer agrees to give the business the number and the details below. Must be `true`. */
   consent: boolean;
-  /** The customer's name, 1 to 80 characters, saved once the number is verified. Google's name when left out. */
+  /** The name the business keeps for them, 1 to 80 characters, once the number is verified. Google's name when left out. */
   displayName?: string;
   /**
-   * `YYYY-MM-DD`, from 1900 to today. Like `gender` and `address`: optional, accepted only when the
-   * business's sign-in page asks for it, saved and shared with the business once the number is verified.
+   * `YYYY-MM-DD`, from 1900 to today. Like the details after it: optional, accepted only when the
+   * business's sign-in page asks for it, and given to the business once the number is verified.
    */
   dateOfBirth?: string;
   gender?: 'MALE' | 'FEMALE' | 'OTHER';
   /** Up to 200 characters. */
   address?: string;
-}
-
-/** A returning customer joining a business (OCT-424): share their verified number with it or not. */
-export interface SignInPhoneShareBodyDto {
-  requestId: string;
-  /** `true` to share the number with this business; `false` joins it without the number. */
-  share: boolean;
+  /** Up to 100 characters. */
+  occupation?: string;
+  /** A band in VND (millions). */
+  monthlyIncome?: 'UNDER_5M' | 'FROM_5M_TO_10M' | 'FROM_10M_TO_20M' | 'FROM_20M_TO_50M' | 'OVER_50M';
+  maritalStatus?: 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED';
+  /**
+   * `true`: the customer agrees to get offers from the business by email. Like SMS and Zalo after it:
+   * separate from `consent`, never required, and `true` only for a channel the page asks about.
+   */
+  marketingEmail?: boolean;
+  marketingSms?: boolean;
+  marketingZalo?: boolean;
 }
 
 export interface SignInPhoneVerifyBodyDto {

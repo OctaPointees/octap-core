@@ -1,4 +1,5 @@
 import type { LedgerRecord } from './ledger.js';
+import type { MarketingChannel } from './identity.js';
 import type { ReceiptChain, ReceiptStepKind, ReceiptVoucherStatus } from './receipts.js';
 
 /**
@@ -56,6 +57,11 @@ export interface MemberPortalProgram {
   expiring: MemberPortalExpiring[];
   /** Whether this shop may see the customer's phone number. */
   sharesPhone: boolean;
+  /**
+   * Whether this shop may send the customer offers on each channel. A channel the shop doesn't ask
+   * about can only be turned off here, never on.
+   */
+  marketing: { email: boolean; sms: boolean; zalo: boolean; channels: MarketingChannel[] };
   /** The latest points change or voucher here: shops are listed by it, newest first. */
   lastActivityAt: string;
   /**
@@ -102,6 +108,20 @@ export interface MemberPortalVoucher {
   serialCode: string;
   /** The voucher's public receipt page (`/r/<serial>`). */
   receiptPath: string;
+}
+
+/**
+ * `PUT /v1/me/programs/:membershipId/marketing`: the customer turns one channel's offers from this
+ * shop on or off.
+ */
+export interface MemberPortalMarketingRequest {
+  channel: MarketingChannel;
+  consent: boolean;
+}
+
+export interface MemberPortalMarketing {
+  membershipId: string;
+  marketing: { email: boolean; sms: boolean; zalo: boolean; channels: MarketingChannel[] };
 }
 
 /** `DELETE /v1/me/programs/:membershipId/phone-sharing`: this shop no longer sees the number. */

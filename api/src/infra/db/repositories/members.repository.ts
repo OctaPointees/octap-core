@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, ilike, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, ilike, ne, or } from 'drizzle-orm';
 import type {
-  CustomerGender,
   MemberDirectoryQuery,
   MemberProfile,
   MemberProfilePatch,
@@ -18,53 +17,31 @@ import { canonicalJson } from './operations.repository.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 
 /**
- * A member's phone number and when it was verified, as one business may read them: only when the
- * customer agreed to share the number with that business (OCT-424), otherwise null. Select it with
- * `organization_customers` joined to `customers`, as here and in the members CSV.
+ * What a member told one business: the number they gave it and verified, and the sign-up details its
+ * page asked for. Each business has its own; another business's never shows. Spread into a select on
+ * `organization_customers`, as here and in the members CSV.
  */
-export const sharedPhone = {
-  phoneNumber: sql<
-    string | null
-  >`case when ${organizationCustomers.phoneConsentAt} is not null then ${customers.phoneNumber} end`.mapWith(
-    customers.phoneNumber,
-  ),
-  phoneVerifiedAt:
-    sql<Date | null>`case when ${organizationCustomers.phoneConsentAt} is not null then ${customers.phoneVerifiedAt} end`.mapWith(
-      customers.phoneVerifiedAt,
-    ),
-};
-
-/**
- * A member's date of birth, gender and address, as one business may read them: each only when the
- * customer shared that detail with that business at sign-up (`shared_profile_fields`), otherwise null.
- * Select it with `organization_customers` joined to `customers`, as here and in the members CSV.
- */
-export const sharedProfile = {
-  dateOfBirth: sql<
-    string | null
-  >`case when 'DATE_OF_BIRTH' = any(${organizationCustomers.sharedProfileFields}) then ${customers.dateOfBirth} end`.mapWith(
-    customers.dateOfBirth,
-  ),
-  gender:
-    sql<CustomerGender | null>`case when 'GENDER' = any(${organizationCustomers.sharedProfileFields}) then ${customers.gender} end`.mapWith(
-      customers.gender,
-    ),
-  address: sql<
-    string | null
-  >`case when 'ADDRESS' = any(${organizationCustomers.sharedProfileFields}) then ${customers.address} end`.mapWith(
-    customers.address,
-  ),
+export const memberDetails = {
+  phoneNumber: organizationCustomers.phoneNumber,
+  phoneVerifiedAt: organizationCustomers.phoneVerifiedAt,
+  dateOfBirth: organizationCustomers.dateOfBirth,
+  gender: organizationCustomers.gender,
+  address: organizationCustomers.address,
+  occupation: organizationCustomers.occupation,
+  monthlyIncome: organizationCustomers.monthlyIncome,
+  maritalStatus: organizationCustomers.maritalStatus,
+  emailMarketingConsentAt: organizationCustomers.emailMarketingConsentAt,
+  smsMarketingConsentAt: organizationCustomers.smsMarketingConsentAt,
+  zaloMarketingConsentAt: organizationCustomers.zaloMarketingConsentAt,
 };
 
 const fields = {
   id: organizationCustomers.id,
   endUserId: organizationCustomers.customerId,
-  displayName: customers.displayName,
+  displayName: organizationCustomers.displayName,
   email: customers.email,
-  ...sharedPhone,
-  ...sharedProfile,
+  ...memberDetails,
   status: organizationCustomers.status,
-  externalMemberId: organizationCustomers.externalMemberId,
   metadata: organizationCustomers.metadata,
   joinedAt: organizationCustomers.joinedAt,
   levelId: levelColumns.id,
@@ -74,8 +51,11 @@ const fields = {
   levelMultiplierBps: levelColumns.multiplierBps,
   levelMode: levelColumns.mode,
 };
-type Row = Omit<MemberProfile, 'joinedAt' | 'phoneVerifiedAt' | 'level'> & {
+type Row = Omit<MemberProfile, 'joinedAt' | 'phoneVerifiedAt' | 'level' | 'marketingConsent'> & {
   joinedAt: Date;
+  emailMarketingConsentAt: Date | null;
+  smsMarketingConsentAt: Date | null;
+  zaloMarketingConsentAt: Date | null;
   phoneVerifiedAt: Date | null;
   levelId: string | null;
   levelName: string | null;
@@ -91,10 +71,18 @@ function toProfile({
   levelReachedAt,
   levelMultiplierBps,
   levelMode,
+  emailMarketingConsentAt,
+  smsMarketingConsentAt,
+  zaloMarketingConsentAt,
   ...row
 }: Row): MemberProfile {
   return {
     ...row,
+    marketingConsent: {
+      email: emailMarketingConsentAt?.toISOString() ?? null,
+      sms: smsMarketingConsentAt?.toISOString() ?? null,
+      zalo: zaloMarketingConsentAt?.toISOString() ?? null,
+    },
     joinedAt: row.joinedAt.toISOString(),
     phoneVerifiedAt: row.phoneVerifiedAt?.toISOString() ?? null,
     level: toCustomerLevel({
@@ -128,17 +116,15 @@ export class MembersRepository {
             eq(organizationCustomers.organizationId, organizationId),
             query.cursor ? gt(organizationCustomers.id, query.cursor) : undefined,
             query.status ? eq(organizationCustomers.status, query.status) : undefined,
-            query.externalMemberId ? eq(organizationCustomers.externalMemberId, query.externalMemberId) : undefined,
             query.levelId
               ? and(eq(membershipCustomerLevels.levelId, query.levelId), ne(membershipSettings.mode, 'OFF'))
               : undefined,
             pattern
               ? or(
-                  ilike(customers.displayName, pattern),
+                  ilike(organizationCustomers.displayName, pattern),
                   ilike(customers.email, pattern),
-                  // Only a number the customer shared with this business finds them (OCT-424).
-                  and(isNotNull(organizationCustomers.phoneConsentAt), ilike(customers.phoneNumber, pattern)),
-                  ilike(organizationCustomers.externalMemberId, pattern),
+                  // Only the number the customer gave this business finds them.
+                  ilike(organizationCustomers.phoneNumber, pattern),
                 )
               : undefined,
           ),

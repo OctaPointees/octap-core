@@ -582,6 +582,20 @@
       "when": 1797102539490,
       "tag": "0082_customers",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1797103920117,
+      "tag": "0083_customer_details_per_business",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797106245513,
+      "tag": "0084_drop_external_member_id",
+      "breakpoints": true
     }
   ]
 }

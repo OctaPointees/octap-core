@@ -3,7 +3,7 @@ import { and, asc, count, eq, gt, gte, inArray, like, lt, sql, type SQL } from '
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { loyaltyTransactions } from '../schema/credits.schema.js';
 import { customers, organizationCustomers } from '../schema/members.schema.js';
-import { sharedPhone, sharedProfile } from './members.repository.js';
+import { memberDetails } from './members.repository.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
@@ -82,7 +82,6 @@ export class ExportsRepository {
           id: loyaltyTransactions.id,
           createdAt: loyaltyTransactions.createdAt,
           memberId: loyaltyTransactions.organizationCustomerId,
-          posId: organizationCustomers.externalMemberId,
           type: loyaltyTransactions.transactionType,
           status: loyaltyTransactions.status,
           pointsAmount: loyaltyTransactions.pointsAmount,
@@ -91,7 +90,6 @@ export class ExportsRepository {
           reversesTransactionId: loyaltyTransactions.reversesTransactionId,
         })
         .from(loyaltyTransactions)
-        .leftJoin(organizationCustomers, eq(organizationCustomers.id, loyaltyTransactions.organizationCustomerId))
         .where(
           and(
             this.transactionWhere(organizationId, filters),
@@ -125,11 +123,9 @@ export class ExportsRepository {
     const rows = await db
       .select({
         id: organizationCustomers.id,
-        posId: organizationCustomers.externalMemberId,
-        displayName: customers.displayName,
+        displayName: organizationCustomers.displayName,
         email: customers.email,
-        ...sharedPhone,
-        ...sharedProfile,
+        ...memberDetails,
         status: organizationCustomers.status,
         levelName: levelColumns.name,
         levelMode: levelColumns.mode,

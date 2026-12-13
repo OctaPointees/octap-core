@@ -1,14 +1,30 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
-import { customerProfile, profileFieldsOf, signInProfileFields } from '#domain/identity/sign-in-profile.js';
+import { customerProfile, marketingChannelsOf, signInProfileFields } from '#domain/identity/sign-in-profile.js';
 
 const TODAY = new Date('2026-12-12T08:00:00Z');
-const ALL = ['DATE_OF_BIRTH', 'GENDER', 'ADDRESS'] as const;
+const ALL = [
+  'DATE_OF_BIRTH',
+  'GENDER',
+  'ADDRESS',
+  'OCCUPATION',
+  'MONTHLY_INCOME',
+  'MARITAL_STATUS',
+  'MARKETING_EMAIL',
+  'MARKETING_SMS',
+  'MARKETING_ZALO',
+] as const;
 
 describe('signInProfileFields', () => {
   it("keeps known fields once each, in the page's order", () => {
     expect(signInProfileFields(['ADDRESS', 'DATE_OF_BIRTH', 'ADDRESS'])).toEqual(['DATE_OF_BIRTH', 'ADDRESS']);
     expect(signInProfileFields([])).toEqual([]);
+    expect(signInProfileFields(['MARITAL_STATUS', 'GENDER', 'OCCUPATION', 'MONTHLY_INCOME'])).toEqual([
+      'GENDER',
+      'OCCUPATION',
+      'MONTHLY_INCOME',
+      'MARITAL_STATUS',
+    ]);
   });
 
   it('refuses anything else', () => {
@@ -44,11 +60,50 @@ describe('customerProfile', () => {
     expect(() => customerProfile({ address: 'one\u0000two' }, ALL, TODAY)).toThrow(BadRequestException);
     expect(() => customerProfile({ address: 42 }, ALL, TODAY)).toThrow(BadRequestException);
   });
+
+  it('takes an occupation up to 100 characters, tidied, with no control characters', () => {
+    expect(customerProfile({ occupation: '  Kỹ sư   phần mềm ' }, ALL, TODAY)).toEqual({
+      occupation: 'Kỹ sư phần mềm',
+    });
+    expect(customerProfile({ occupation: 'a'.repeat(100) }, ALL, TODAY).occupation).toHaveLength(100);
+    for (const occupation of ['a'.repeat(101), 'one\u0000two', 42])
+      expect(() => customerProfile({ occupation }, ALL, TODAY)).toThrow(BadRequestException);
+  });
+
+  it('takes only the listed income bands and marital statuses, and leaves out an empty one', () => {
+    expect(customerProfile({ monthlyIncome: 'UNDER_5M', maritalStatus: 'WIDOWED' }, ALL, TODAY)).toEqual({
+      monthlyIncome: 'UNDER_5M',
+      maritalStatus: 'WIDOWED',
+    });
+    expect(customerProfile({ monthlyIncome: '', maritalStatus: null }, ALL, TODAY)).toEqual({});
+    for (const details of [{ monthlyIncome: '5000000' }, { monthlyIncome: 'under_5m' }, { maritalStatus: 'ENGAGED' }])
+      expect(() => customerProfile(details, ALL, TODAY)).toThrow(BadRequestException);
+    expect(() => customerProfile({ maritalStatus: 'SINGLE' }, ['GENDER'], TODAY)).toThrow(
+      /doesn't ask for MARITAL_STATUS/,
+    );
+  });
+
+  it('keeps the channels the customer ticked; an unticked box says nothing', () => {
+    expect(customerProfile({ marketingZalo: true, marketingEmail: true, marketingSms: false }, ALL, TODAY)).toEqual({
+      marketing: ['EMAIL', 'ZALO'],
+    });
+    expect(customerProfile({ marketingEmail: false, marketingSms: null }, ['GENDER'], TODAY)).toEqual({});
+  });
+
+  it('refuses a ticked channel the business does not ask about, and anything but true or false', () => {
+    expect(() => customerProfile({ marketingSms: true }, ['MARKETING_EMAIL'], TODAY)).toThrow(
+      /doesn't ask for MARKETING_SMS/,
+    );
+    for (const value of ['true', 1, 'yes'])
+      expect(() => customerProfile({ marketingEmail: value }, ALL, TODAY)).toThrow(
+        /marketingEmail must be true or false/,
+      );
+  });
 });
 
-describe('profileFieldsOf', () => {
-  it('names the details a profile holds: what the customer shares with the business', () => {
-    expect(profileFieldsOf({ address: 'x', dateOfBirth: '1990-01-01' })).toEqual(['DATE_OF_BIRTH', 'ADDRESS']);
-    expect(profileFieldsOf({})).toEqual([]);
+describe('marketingChannelsOf', () => {
+  it("names the channels a business's sign-in fields ask about, in the page's order", () => {
+    expect(marketingChannelsOf(['MARKETING_ZALO', 'GENDER', 'MARKETING_EMAIL'])).toEqual(['EMAIL', 'ZALO']);
+    expect(marketingChannelsOf(['GENDER'])).toEqual([]);
   });
 });

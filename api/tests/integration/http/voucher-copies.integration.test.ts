@@ -173,11 +173,11 @@ beforeEach(async () => {
   alice = seededAlice.memberId;
   await ctx.db
     .update(schema.customers)
-    .set({ displayName: 'Alice', email: 'alice@example.com', phoneNumber: '+84900000001' })
+    .set({ email: 'alice@example.com' })
     .where(eq(schema.customers.id, seededAlice.endUser.id));
   await ctx.db
     .update(schema.organizationCustomers)
-    .set({ externalMemberId: 'POS-ALICE' })
+    .set({ displayName: 'Alice', phoneNumber: '+84900000001' })
     .where(eq(schema.organizationCustomers.id, alice));
   bob = (await seedMember(ctx.db, orgId)).memberId;
   stranger = (await seedMember(ctx.db, otherOrgId)).memberId;
@@ -241,7 +241,7 @@ describe('a voucher’s copies (C1)', () => {
       claimDigest: 'GrantD',
       useDigest: null,
       orderReference: null,
-      member: { id: bob, externalMemberId: null, displayName: null },
+      member: { id: bob, displayName: null },
     });
     expect(alices).toMatchObject({
       id: paid.voucherOwnershipId,
@@ -253,11 +253,11 @@ describe('a voucher’s copies (C1)', () => {
       useDigest: expect.any(String),
       orderReference: 'ORDER-7',
       redeemedAt: expect.any(String),
-      member: { id: alice, externalMemberId: 'POS-ALICE', displayName: 'Alice' },
+      member: { id: alice, displayName: 'Alice' },
     });
     // Never a member's contact details, and no copy embeds the voucher again.
     for (const item of items(page)) {
-      expect(Object.keys(item.member as object).sort()).toEqual(['displayName', 'externalMemberId', 'id']);
+      expect(Object.keys(item.member as object).sort()).toEqual(['displayName', 'id']);
       expect(item).not.toHaveProperty('voucher');
       expect(item).not.toHaveProperty('organizationEndUserId');
     }

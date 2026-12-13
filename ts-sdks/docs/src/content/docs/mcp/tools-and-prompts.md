@@ -66,7 +66,7 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 
 | Tool | Persona | Inputs | What it returns |
 | --- | --- | --- | --- |
-| `find_member` | Developer, Owner | `query` (name/email/phone), `posId`, `status`, `levelId` (from `get_membership`), `limit` (1–50), `cursor` | Paged member profiles (`items`, `nextCursor`), each with its membership level, and member UUIDs for other member tools |
+| `find_member` | Developer, Owner | `query` (name/email/phone), `status`, `levelId` (from `get_membership`), `limit` (1–50), `cursor` | Paged member profiles (`items`, `nextCursor`), each with its membership level, and member UUIDs for other member tools |
 | `get_member` | Developer, Owner | `memberId` (UUID), optional flags to include recent transactions and vouchers | Member profile, status, points balance, and optional transactions/vouchers (serial codes omitted) |
 | `get_membership` | Developer, Owner | None | Membership levels: mode (`OFF`, `OCTAP`, `OWN_CODE`), the rule and its unit (points, money in the organization's currency, purchases), how customers move down, and each level's target, extra points and customers now |
 | `get_member_level` | Developer, Owner | `memberIds` (1–20 UUIDs), `includeHistory` (one member only) | Each member's level and how far they are from the next one, closest first; with one member, their latest level changes (who and why, never a user id) |
@@ -141,7 +141,7 @@ Each change takes two steps. The tool named for it only **prepares** the change 
 | `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Approve, pause, resume, end or put away a campaign | ✅ | — |
 | `activate_campaign_vouchers`, `archive_campaign_vouchers` | A campaign's vouchers, like a batch; refused once the campaign is over | ✅ | ✅ |
 | `pause_campaign_vouchers`, `resume_campaign_vouchers` | Stop or restart claims on a campaign's vouchers | ✅ | — |
-| `update_member_details` | A member's POS id or metadata | ✅ | — |
+| `update_member_details` | A member's metadata | ✅ | — |
 | `block_member`, `unblock_member` | Stop or allow a member taking part here | ✅ | — |
 | `rename_api_key`, `revoke_api_key` | By key prefix; creating a key is never offered (its secret would land in the chat) | ✅ | ✅ read-only keys |
 | `set_refund_policy` | A new policy version from the current one, showing only what changes | ✅ | — |
@@ -165,7 +165,7 @@ MCP hosts can surface these prompts directly to users:
 
 | Prompt | Persona | Arguments | Purpose |
 | --- | --- | --- | --- |
-| `find_customer` | Developer, Owner | `who` (name, email, phone or POS id) | Look up a customer and summarize their status |
+| `find_customer` | Developer, Owner | `who` (name, email or phone) | Look up a customer and summarize their status |
 | `summarize_member` | Developer, Owner | `memberId` | Summarize balance, recent points activity and vouchers held |
 | `check_member_transactions` | Developer, Owner | `memberId` | Find pending or failed points transactions for debugging |
 | `review_api_keys` | Developer, Owner | None | Spot unused, stale, or write-scoped API keys |

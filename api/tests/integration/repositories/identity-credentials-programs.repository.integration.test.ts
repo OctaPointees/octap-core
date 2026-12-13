@@ -49,7 +49,6 @@ describe('IdentityRepository', () => {
         organizationId: orgId,
         payload: {
           organizationEndUserId: enrollment.id,
-          externalMemberId: null,
           phoneShared: false,
           joinedAt: enrollment.joinedAt.toISOString(),
         },

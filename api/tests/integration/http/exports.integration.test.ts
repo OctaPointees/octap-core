@@ -57,12 +57,17 @@ describe('CSV exports for the console and the assistant', () => {
     alice = seeded.memberId;
     await ctx.db
       .update(schema.customers)
-      .set({ displayName: 'Alice Tran', email: 'alice@example.test', phoneNumber: '+84900000001' })
+      .set({ email: 'alice@example.test' })
       .where(eq(schema.customers.id, seeded.endUser.id));
-    // Text a merchant typed: a spreadsheet must not run it. Alice shared her number with this business.
+    // Alice gave this business her name and number, and an occupation a spreadsheet must not run.
     await ctx.db
       .update(schema.organizationCustomers)
-      .set({ externalMemberId: '=HYPERLINK("http://x")', phoneConsentAt: new Date() })
+      .set({
+        occupation: '=HYPERLINK("http://x")',
+        displayName: 'Alice Tran',
+        phoneNumber: '+84900000001',
+        infoConsentAt: new Date(),
+      })
       .where(eq(schema.organizationCustomers.id, alice));
     const ids = {} as Record<Actor, string>;
     for (const actor of ACTORS)
@@ -100,7 +105,6 @@ describe('CSV exports for the console and the assistant', () => {
       'created_at',
       'transaction_id',
       'member_id',
-      'pos_id',
       'type',
       'status',
       'points',
@@ -111,7 +115,6 @@ describe('CSV exports for the console and the assistant', () => {
     expect(rows).toHaveLength(1005);
     expect(new Set(rows.map((row) => row[1])).size).toBe(1005);
     expect(rows[0][0]).toMatch(/\+07:00$/);
-    expect(response.text).toContain(`'=HYPERLINK(""http://x"")`);
 
     // Filtered: only redemptions.
     expect(rowsOf((await download('owner', 'transactions.csv', { type: 'REDEEM' }).expect(200)).text)).toHaveLength(
@@ -132,23 +135,21 @@ describe('CSV exports for the console and the assistant', () => {
       idempotencyKey: 'earn',
       status: 'CONFIRMED',
     });
-    // A member whose number this business may not see: they never shared it with it (OCT-424).
+    // A member who gave this business no number (one who joined before OCT-424 without sharing it).
     const bob = await seedMember(ctx.db, orgId);
-    await ctx.db
-      .update(schema.customers)
-      .set({ phoneNumber: '+84900000002', phoneVerifiedAt: new Date() })
-      .where(eq(schema.customers.id, bob.endUser.id));
     await download('developer', 'members.csv').expect(403);
     const response = await download('owner', 'members.csv').expect(200);
     const [header, ...rows] = rowsOf(response.text);
     expect(header).toContain('email');
     expect(rows).toHaveLength(2);
     const row = rows.find((cells) => cells[0] === alice)!;
-    expect(row.slice(2, 5)).toEqual(['Alice Tran', 'alice@example.test', "'+84900000001"]);
-    expect(row[5]).toBe('');
-    expect(row[9]).toBe('120');
-    expect(rows.find((cells) => cells[0] === bob.memberId)!.slice(4, 6)).toEqual(['', '']);
-    expect(response.text).not.toContain('+84900000002');
+    expect(row.slice(1, 4)).toEqual(['Alice Tran', 'alice@example.test', "'+84900000001"]);
+    expect(row[4]).toBe('');
+    expect(row[8]).toBe('120');
+    expect(rows.find((cells) => cells[0] === bob.memberId)!.slice(3, 5)).toEqual(['', '']);
+    // Text a person typed is never a formula in a spreadsheet.
+    expect(response.text).toContain(`'=HYPERLINK(""http://x"")`);
+    expect(header).not.toContain('pos_id');
     await download('owner', 'members.csv', { from: new Date().toISOString() }).expect(400);
   });
 

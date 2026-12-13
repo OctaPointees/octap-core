@@ -1,7 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  MarketingChannel,
   MemberPortalActivity,
+  SignInProfileField,
   MemberPortalActivityResponse,
+  MemberPortalMarketing,
   MemberPortalProfile,
   MemberPortalProgram,
   MemberPortalProgramsResponse,
@@ -10,6 +13,7 @@ import type {
 import { CreditsService } from '#domain/credits/credits.service.js';
 import { ledgerNetwork, transactionStep, voucherStatusOf } from '#domain/receipts/public-receipts.service.js';
 import { isLocalOrigin } from '#domain/identity/sign-in-origins.js';
+import { marketingChannelsOf } from '#domain/identity/sign-in-profile.js';
 import { signReceiptToken } from '#domain/receipts/receipt-links.js';
 import { MemberPortalRepository } from '#infra/db/repositories/member-portal.repository.js';
 
@@ -23,7 +27,8 @@ const noMembership = () => new NotFoundException('No membership matches this lin
 /**
  * The member portal: one customer's own points and vouchers at each shop, side by side and never
  * added up. Another customer's membership reads exactly like one that doesn't exist. Reading the
- * portal tells no shop anything; stopping phone sharing is its only write.
+ * portal tells no shop anything; its only writes are stopping phone sharing and turning a shop's
+ * offers on or off.
  */
 @Injectable()
 export class MemberPortalService {
@@ -77,6 +82,7 @@ export class MemberPortalService {
           .filter((bucket) => bucket.membershipId === membership.membershipId)
           .map((bucket) => ({ points: bucket.points, expiresAt: new Date(bucket.expiresAtMs).toISOString() })),
         sharesPhone: membership.sharesPhone,
+        marketing: marketingOf(membership),
         lastActivityAt: (lastActivity.get(membership.membershipId) ?? membership.joinedAt).toISOString(),
         chain: { network, creditAccountId: membership.creditAccountId },
       };
@@ -144,6 +150,28 @@ export class MemberPortalService {
     if (!UUID.test(membershipId) || !(await this.repo.stopSharingPhone(endUserId, membershipId))) throw noMembership();
   }
 
+  /**
+   * Turns one channel's offers from one shop on or off. Withdrawing always works; agreeing only on a
+   * channel the shop asks about. Setting what is already set answers the same and records nothing.
+   */
+  async setMarketing(
+    endUserId: string,
+    membershipId: string,
+    body: { channel?: unknown; consent?: unknown },
+  ): Promise<MemberPortalMarketing> {
+    if (!UUID.test(membershipId)) throw noMembership();
+    const channel = body.channel as MarketingChannel;
+    if (!(MARKETING_CHANNELS as readonly unknown[]).includes(channel))
+      throw new BadRequestException(`channel must be ${MARKETING_CHANNELS.join(', ')}.`);
+    if (typeof body.consent !== 'boolean') throw new BadRequestException('consent must be true or false.');
+    const result = await this.repo.setMarketing(endUserId, membershipId, channel, body.consent);
+    if (result === 'NOT_MEMBER') throw noMembership();
+    if (result === 'NOT_ASKED')
+      throw new BadRequestException("This shop doesn't send offers on this channel, so it can't be turned on.");
+    const [membership] = await this.repo.memberships(endUserId, membershipId);
+    return { membershipId, marketing: marketingOf(membership!) };
+  }
+
   private async membershipOf(endUserId: string, membershipId: string) {
     if (!UUID.test(membershipId)) throw noMembership();
     const [membership] = await this.repo.memberships(endUserId, membershipId);
@@ -155,4 +183,21 @@ export class MemberPortalService {
 /** Receipt links need their key; without it the lines simply have none. */
 function receiptLinksOn(): boolean {
   return !!process.env.RECEIPT_LINK_KEY?.trim();
+}
+
+const MARKETING_CHANNELS: readonly MarketingChannel[] = ['EMAIL', 'SMS', 'ZALO'];
+
+/** What the customer agreed to at one shop, and the channels that shop asks about. */
+function marketingOf(membership: {
+  signInProfileFields: string[];
+  marketingEmail: boolean;
+  marketingSms: boolean;
+  marketingZalo: boolean;
+}): MemberPortalMarketing['marketing'] {
+  return {
+    email: membership.marketingEmail,
+    sms: membership.marketingSms,
+    zalo: membership.marketingZalo,
+    channels: marketingChannelsOf(membership.signInProfileFields as SignInProfileField[]),
+  };
 }

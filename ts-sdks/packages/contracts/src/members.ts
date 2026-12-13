@@ -5,7 +5,6 @@ export interface MemberDirectoryQuery {
   cursor?: string;
   q?: string;
   status?: 'ACTIVE' | 'BLOCKED';
-  externalMemberId?: string;
   /** Only customers with this membership level. Empty while the organization's levels are off. */
   levelId?: string;
 }
@@ -24,21 +23,35 @@ export interface MemberTransactionQuery {
 export interface MemberProfile {
   id: string;
   endUserId: string;
+  /** The name the customer gave this organization when they joined it. */
   displayName: string | null;
+  /** Their Google email, the same at every organization. */
   email: string | null;
-  /** The full number, `+84…`. The console shows only its last 4 digits. */
+  /**
+   * The number the customer gave and verified at this organization, `+84…`; another organization may
+   * have another one for them. Null when they gave none here, or stopped sharing it. The console shows
+   * only its last 4 digits.
+   */
   phoneNumber: string | null;
   /** When the customer verified `phoneNumber` with a code (OCT-280); null without one. */
   phoneVerifiedAt: string | null;
   /**
-   * `YYYY-MM-DD`. Like `gender` and `address`: given at sign-up when this organization's sign-in page
-   * asked for it, and null unless the customer shared it with this organization.
+   * `YYYY-MM-DD`. Like the details after it: what the customer gave this organization at sign-up, when
+   * its sign-in page asked for it; null when it didn't, or they left it empty.
    */
   dateOfBirth: string | null;
   gender: 'MALE' | 'FEMALE' | 'OTHER' | null;
   address: string | null;
+  occupation: string | null;
+  /** A band in VND (millions). */
+  monthlyIncome: 'UNDER_5M' | 'FROM_5M_TO_10M' | 'FROM_10M_TO_20M' | 'FROM_20M_TO_50M' | 'OVER_50M' | null;
+  maritalStatus: 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED' | null;
+  /**
+   * When the member agreed to get offers from this organization on each channel; null while they
+   * haven't, or after they withdrew it. Send offers only on a channel with a time here.
+   */
+  marketingConsent: { email: string | null; sms: string | null; zalo: string | null };
   status: string;
-  externalMemberId: string | null;
   metadata: unknown;
   joinedAt: string;
   /** `null`: no level, or the organization's levels are off. */
@@ -46,7 +59,6 @@ export interface MemberProfile {
 }
 export interface MemberProfilePatch {
   status?: 'ACTIVE' | 'BLOCKED';
-  externalMemberId?: string | null;
   metadata?: Record<string, unknown>;
 }
 export interface MemberDirectoryPage {

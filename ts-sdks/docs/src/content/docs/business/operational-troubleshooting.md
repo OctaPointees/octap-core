@@ -65,7 +65,7 @@ When a customer requests a points refund for a voucher:
 
 Include only safe identifiers:
 - Organization slug / ID
-- Member UUID (`organizationEndUserId`) or POS ID
+- Member UUID (`organizationEndUserId`)
 - `transactionId`, `ownershipId`, or `X-Request-Id`
 
 In your Console, you can also check:

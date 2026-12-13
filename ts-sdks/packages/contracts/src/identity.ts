@@ -24,20 +24,20 @@ export interface CustomerSignInResult {
 }
 
 /**
- * `POST /v1/identity/sign-in/complete` for a new customer (OCT-280): Google is done, but sign-in
- * finishes only once they verify a phone number on the same page. Nothing is enrolled or returned
- * until then.
+ * `POST /v1/identity/sign-in/complete` for a customer new to this business: Google is done, but sign-in
+ * finishes only once they give this business a name and verify a phone number on the same page. A
+ * customer of other businesses is asked too: each business keeps its own name and number for them.
+ * Nothing is enrolled or returned until then.
  */
 export interface CustomerSignInPhoneRequired {
   phoneRequired: true;
-  /** The name on the customer, from Google, that the page offers to keep or change. */
+  /** Google's name for the customer, that the page offers to keep or change. */
   displayName: string | null;
 }
 
 /**
- * `POST /v1/identity/sign-in/complete` for a customer who has a verified number and joins this business
- * for the first time (OCT-424): the page asks once whether to share the number with it, with no new
- * code, then posts `…/sign-in/phone/share`. Nothing is enrolled or returned until then.
+ * @deprecated Core no longer answers with it: a customer new to a business now gives it a number and
+ * verifies it (`CustomerSignInPhoneRequired`), even when another business has one for them.
  */
 export interface CustomerSignInPhoneShare {
   phoneShareRequired: true;
@@ -45,7 +45,7 @@ export interface CustomerSignInPhoneShare {
   phoneNumberEnding: string;
 }
 
-/** `POST /v1/identity/sign-in/phone/share`: whether the customer shares their number with this business. */
+/** @deprecated `POST /v1/identity/sign-in/phone/share` is gone, with `CustomerSignInPhoneShare`. */
 export interface ShareSignInPhoneRequest {
   requestId: string;
   /** `true` to share it; `false` joins the business without it. */
@@ -57,13 +57,23 @@ export interface SendSignInPhoneCodeRequest {
   requestId: string;
   /** A Vietnamese mobile number: `0912 345 678` or `+84 912 345 678`. */
   phoneNumber: string;
-  /** The customer agrees to share the number with the business. Must be `true`. */
+  /** The customer agrees to give the business their name, number and details. Must be `true`. */
   consent: boolean;
-  /**
-   * The customer's name, 1 to 80 characters. Saved only once the number is verified. A name that
-   * differs from Google's is the customer's own from then on: later sign-ins don't replace it.
-   */
+  /** The name to give this business, 1 to 80 characters. Saved only once the number is verified. */
   displayName?: string;
+  dateOfBirth?: string;
+  gender?: CustomerGender;
+  address?: string;
+  occupation?: string;
+  monthlyIncome?: CustomerIncomeBand;
+  maritalStatus?: CustomerMaritalStatus;
+  /**
+   * `true`: the customer agrees to get offers from this business by email, SMS or Zalo. Separate from
+   * `consent`, and never required. Only for a channel the business asks about.
+   */
+  marketingEmail?: boolean;
+  marketingSms?: boolean;
+  marketingZalo?: boolean;
 }
 
 /** A phone code was sent: to this number, kept as `+84…`. */
@@ -125,18 +135,50 @@ export interface VerifyCustomerResponse {
 }
 
 /**
- * A detail a business may ask a new customer for on the sign-in page, besides their name and phone
- * number. The customer may leave any of them empty.
+ * What a business may ask a customer new to it on the sign-in page, besides their name and phone
+ * number, in the page's order: details the customer may leave empty, then whether it may send them
+ * offers on each `MARKETING_*` channel, a box each, unticked until the customer ticks it.
  */
-export type SignInProfileField = 'DATE_OF_BIRTH' | 'GENDER' | 'ADDRESS';
+export type SignInProfileField =
+  | 'DATE_OF_BIRTH'
+  | 'GENDER'
+  | 'ADDRESS'
+  | 'OCCUPATION'
+  | 'MONTHLY_INCOME'
+  | 'MARITAL_STATUS'
+  | 'MARKETING_EMAIL'
+  | 'MARKETING_SMS'
+  | 'MARKETING_ZALO';
+
+/** A channel a business may send a member offers on, once the member agreed to it there. */
+export type MarketingChannel = 'EMAIL' | 'SMS' | 'ZALO';
 
 /** How a customer describes their gender, when a business asks. */
 export type CustomerGender = 'MALE' | 'FEMALE' | 'OTHER';
 
+/** A customer's monthly income, as a band in VND (millions), when a business asks. */
+export type CustomerIncomeBand = 'UNDER_5M' | 'FROM_5M_TO_10M' | 'FROM_10M_TO_20M' | 'FROM_20M_TO_50M' | 'OVER_50M';
+
+/** A customer's marital status, when a business asks. Left empty: they'd rather not say. */
+export type CustomerMaritalStatus = 'SINGLE' | 'MARRIED' | 'DIVORCED' | 'WIDOWED';
+
 /** The details an organization's sign-in page asks a new customer for, besides name and phone. */
 export interface SignInProfileFieldsDto {
-  /** In the page's order (date of birth, gender, address); empty asks for name and phone only. */
-  fields: Array<'DATE_OF_BIRTH' | 'GENDER' | 'ADDRESS'>;
+  /**
+   * In the page's order (date of birth, gender, address, occupation, monthly income, marital status,
+   * then the marketing channels: email, SMS, Zalo); empty asks for name and phone only.
+   */
+  fields: Array<
+    | 'DATE_OF_BIRTH'
+    | 'GENDER'
+    | 'ADDRESS'
+    | 'OCCUPATION'
+    | 'MONTHLY_INCOME'
+    | 'MARITAL_STATUS'
+    | 'MARKETING_EMAIL'
+    | 'MARKETING_SMS'
+    | 'MARKETING_ZALO'
+  >;
 }
 
 /** The web origins whose pages may receive a customer's sign-in for one organization (OCT-394). */

@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, exists, gt, gte, inArray, lt, not, sql, type
 import type { InsightMember, MemberSegment, TopMember, TopMembersMetric } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
-import { customers, organizationCustomers } from '../schema/members.schema.js';
+import { organizationCustomers } from '../schema/members.schema.js';
 import { CONFIRMED_IN_RANGE, type AnalyticsRange } from './program-analytics.repository.js';
 
 const balance = sql<string>`coalesce(${creditOwnerships.confirmedBalance}, 0)`;
@@ -11,8 +11,7 @@ const balance = sql<string>`coalesce(${creditOwnerships.confirmedBalance}, 0)`;
 /** What a ranking or a segment says about a member. No email or phone number. */
 const member = {
   memberId: organizationCustomers.id,
-  name: customers.displayName,
-  externalMemberId: organizationCustomers.externalMemberId,
+  name: organizationCustomers.displayName,
   status: organizationCustomers.status,
   balance,
   joinedAt: organizationCustomers.joinedAt,
@@ -22,7 +21,6 @@ type MemberRow = Omit<InsightMember, 'balance' | 'joinedAt'> & { balance: string
 const memberOf = (row: MemberRow): InsightMember => ({
   memberId: row.memberId,
   name: row.name,
-  externalMemberId: row.externalMemberId,
   status: row.status,
   balance: Number(row.balance),
   joinedAt: row.joinedAt.toISOString(),
@@ -32,9 +30,8 @@ const memberOf = (row: MemberRow): InsightMember => ({
  * The rankings and segments behind `@octap/contracts`' member insights. Activity is the analytics
  * summary's own: CONFIRMED earns and redemptions (`CONFIRMED_IN_RANGE`).
  *
- * A member's name is on the global `customers`, which the tenant role cannot read, so like the member
- * directory (`MembersRepository`) these run inside `withAccess` on the connection's own role, and
- * every table is filtered by the organization here.
+ * Like the member directory (`MembersRepository`) these run inside `withAccess` on the connection's
+ * own role, and every table is filtered by the organization here.
  */
 @Injectable()
 export class MemberInsightsRepository {
@@ -66,7 +63,6 @@ export class MemberInsightsRepository {
     const rows = await tx
       .select({ ...member, ...figures })
       .from(organizationCustomers)
-      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
       .leftJoin(creditOwnerships, eq(creditOwnerships.organizationCustomerId, organizationCustomers.id))
       .leftJoin(activity, eq(activity.memberId, organizationCustomers.id))
       .where(and(eq(organizationCustomers.organizationId, organizationId), sql`${figures[metric]} > 0`))
@@ -118,7 +114,6 @@ export class MemberInsightsRepository {
     const rows = await tx
       .select(member)
       .from(organizationCustomers)
-      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
       .leftJoin(creditOwnerships, eq(creditOwnerships.organizationCustomerId, organizationCustomers.id))
       .where(where)
       .orderBy(segment === 'new' ? desc(organizationCustomers.joinedAt) : desc(balance), asc(organizationCustomers.id))

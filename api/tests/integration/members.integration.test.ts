@@ -53,11 +53,11 @@ describe('tenant customer member directory', () => {
     memberId = member.id;
     await ctx.db
       .update(schema.customers)
-      .set({ displayName: 'Alice Customer', email: 'alice@example.com' })
+      .set({ email: 'alice@example.com' })
       .where(eq(schema.customers.id, member.customerId));
     await ctx.db
       .update(schema.organizationCustomers)
-      .set({ externalMemberId: 'POS-1' })
+      .set({ displayName: 'Alice Customer' })
       .where(eq(schema.organizationCustomers.id, memberId));
     await setOwnership(ctx.db, memberId, { confirmedBalance: 123, pendingEarn: 5 });
     await seedMember(ctx.db, otherId);
@@ -75,7 +75,7 @@ describe('tenant customer member directory', () => {
     expect(second.body.items).toHaveLength(1);
     expect(second.body.items[0].id).not.toBe(first.body.items[0].id);
     expect(second.body.nextCursor).toBeNull();
-    for (const query of ['q=alice', 'externalMemberId=POS-1', 'status=ACTIVE']) {
+    for (const query of ['q=alice', 'status=ACTIVE']) {
       const result = await ctx.http().get(`${path()}?${query}`).set('Authorization', bearer()).expect(200);
       expect(result.body.items.some((item: { id: string }) => item.id === memberId)).toBe(true);
     }
@@ -102,26 +102,27 @@ describe('tenant customer member directory', () => {
       id: memberId,
       displayName: 'Alice Customer',
       email: 'alice@example.com',
-      externalMemberId: 'POS-1',
       status: 'ACTIVE',
       phoneNumber: null,
       level: null,
     });
     expect(profile).not.toHaveProperty('balance');
 
-    // The phone number only once the customer shared it with this business (OCT-424).
-    const [row] = await ctx.db
-      .select({ endUserId: schema.organizationCustomers.customerId })
+    // The number the customer gave this business; another business's number for them never shows.
+    expect((await get(memberId).expect(200)).body.phoneNumber).toBeNull();
+    const [{ customerId }] = await ctx.db
+      .select({ customerId: schema.organizationCustomers.customerId })
       .from(schema.organizationCustomers)
       .where(eq(schema.organizationCustomers.id, memberId));
+    const { member: elsewhere } = await seedMember(ctx.db, otherId);
     await ctx.db
-      .update(schema.customers)
-      .set({ phoneNumber: '+84901234567' })
-      .where(eq(schema.customers.id, row!.endUserId));
+      .update(schema.organizationCustomers)
+      .set({ customerId, phoneNumber: '+84907654321', infoConsentAt: new Date() })
+      .where(eq(schema.organizationCustomers.id, elsewhere.id));
     expect((await get(memberId).expect(200)).body.phoneNumber).toBeNull();
     await ctx.db
       .update(schema.organizationCustomers)
-      .set({ phoneConsentAt: new Date() })
+      .set({ phoneNumber: '+84901234567', infoConsentAt: new Date() })
       .where(eq(schema.organizationCustomers.id, memberId));
     expect((await get(memberId).expect(200)).body.phoneNumber).toBe('+84901234567');
 
@@ -135,31 +136,34 @@ describe('tenant customer member directory', () => {
     await get('not-a-uuid').expect(400);
     await ctx.http().get(`/v1/members/${memberId}`).expect(401);
   });
-  it('permits only Owners to edit scoped membership and enforces external ID uniqueness', async () => {
+  it('permits only Owners to edit a member, and only their status and metadata', async () => {
     const patch = (body: object, actor = 'owner', id = memberId) =>
       ctx.http().patch(`${path()}/${id}`).set('Authorization', bearer(actor)).send(body);
     await patch({ status: 'BLOCKED' }, 'developer').expect(403);
-    await patch({ status: 'BLOCKED', externalMemberId: ' POS-2 ', metadata: { source: 'POS' } }).expect(200);
+    await patch({ status: 'BLOCKED', metadata: { source: 'shop' } }).expect(200);
     const row = await ctx.http().get(`${path()}/${memberId}`).set('Authorization', bearer()).expect(200);
-    expect(row.body).toMatchObject({
-      status: 'BLOCKED',
-      externalMemberId: 'POS-2',
-      metadata: { source: 'POS' },
-    });
-    const { member: another } = await seedMember(ctx.db, orgId);
-    await patch({ externalMemberId: 'POS-2' }, 'owner', another.id).expect(409);
+    expect(row.body).toMatchObject({ status: 'BLOCKED', metadata: { source: 'shop' } });
+    expect(row.body).not.toHaveProperty('externalMemberId');
     for (const body of [
       {},
       { role: 'OWNER' },
       { tier: 'GOLD' },
       { status: 'DELETED' },
       { metadata: [] },
-      { externalMemberId: '' },
+      // The store's own id for a member is gone (#244): neither kept nor searched.
+      { externalMemberId: 'POS-2' },
     ])
       await patch(body).expect(400);
-    for (const query of ['tier=BRONZE', 'limit=0', 'cursor=bad', 'status=DELETED', `q=${'a'.repeat(161)}`])
+    for (const query of [
+      'tier=BRONZE',
+      'limit=0',
+      'cursor=bad',
+      'status=DELETED',
+      `q=${'a'.repeat(161)}`,
+      'externalMemberId=POS-1',
+    ])
       await ctx.http().get(`${path()}?${query}`).set('Authorization', bearer()).expect(400);
-    await patch({ externalMemberId: null, status: 'ACTIVE' }).expect(200);
+    await patch({ status: 'ACTIVE' }).expect(200);
     expect(
       (await ctx.db.query.organizationCustomers.findFirst({ where: eq(schema.organizationCustomers.id, memberId) }))
         ?.tier,

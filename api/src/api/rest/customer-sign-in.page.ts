@@ -1,23 +1,44 @@
-import type { SignInProfileField } from '@octap/contracts';
+import type { MarketingChannel, SignInProfileField } from '@octap/contracts';
 import type { SignInPageView } from '#domain/identity/identity.service.js';
+import { SIGN_IN_PROFILE_FIELDS, marketingChannelsOf } from '#domain/identity/sign-in-profile.js';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
 /** JSON inside a `<script>` must not be able to close the tag. */
 const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
 
-/** The new-customer step's optional inputs, one per detail a business may ask for, in this order. */
+/** The new-member step's optional inputs, one per detail a business may ask for, in this order. */
 const OPTIONAL = '<span class="optional">(optional)</span>';
-const PROFILE_INPUTS: Record<SignInProfileField, string> = {
+type DetailField = Exclude<SignInProfileField, `MARKETING_${string}`>;
+const PROFILE_INPUTS: Record<DetailField, string> = {
   DATE_OF_BIRTH: `<label class="field"><span>Date of birth ${OPTIONAL}</span><input id="date-of-birth" type="date" autocomplete="bday" min="1900-01-01"></label>`,
   GENDER: `<label class="field"><span>Gender ${OPTIONAL}</span><select id="gender"><option value="">Prefer not to say</option><option value="MALE">Male</option><option value="FEMALE">Female</option><option value="OTHER">Other</option></select></label>`,
   ADDRESS: `<label class="field"><span>Address ${OPTIONAL}</span><input id="address" type="text" autocomplete="street-address" maxlength="200"></label>`,
+  OCCUPATION: `<label class="field"><span>Occupation ${OPTIONAL}</span><input id="occupation" type="text" autocomplete="organization-title" maxlength="100"></label>`,
+  MONTHLY_INCOME: `<label class="field"><span>Monthly income ${OPTIONAL}</span><select id="monthly-income"><option value="">Prefer not to say</option><option value="UNDER_5M">Under 5 million ₫</option><option value="FROM_5M_TO_10M">5–10 million ₫</option><option value="FROM_10M_TO_20M">10–20 million ₫</option><option value="FROM_20M_TO_50M">20–50 million ₫</option><option value="OVER_50M">Over 50 million ₫</option></select></label>`,
+  MARITAL_STATUS: `<label class="field"><span>Marital status ${OPTIONAL}</span><select id="marital-status"><option value="">Prefer not to say</option><option value="SINGLE">Single</option><option value="MARRIED">Married</option><option value="DIVORCED">Divorced</option><option value="WIDOWED">Widowed</option></select></label>`,
 };
 const profileInputs = (fields: readonly SignInProfileField[]) =>
-  (['DATE_OF_BIRTH', 'GENDER', 'ADDRESS'] as const)
-    .filter((field) => fields.includes(field))
-    .map((field) => `\n  ${PROFILE_INPUTS[field]}`)
+  SIGN_IN_PROFILE_FIELDS.filter((field): field is DetailField => fields.includes(field) && field in PROFILE_INPUTS)
+    .map((field) => `\n  ${PROFILE_INPUTS[field as DetailField]}`)
     .join('');
+
+/**
+ * A box for each channel the business asks about, after the required agreement and apart from it:
+ * never ticked for the customer, and never needed to continue.
+ */
+const MARKETING_LABELS: Record<MarketingChannel, string> = { EMAIL: 'email', SMS: 'SMS', ZALO: 'Zalo' };
+const marketingInputs = (fields: readonly SignInProfileField[], name: string) => {
+  const channels = marketingChannelsOf(fields);
+  if (!channels.length) return '';
+  const boxes = channels
+    .map(
+      (channel) =>
+        `\n    <label class="consent"><input id="marketing-${channel.toLowerCase()}" type="checkbox"><span>Send me offers by ${MARKETING_LABELS[channel]}</span></label>`,
+    )
+    .join('');
+  return `\n  <fieldset class="marketing"><legend>Offers from ${name} ${OPTIONAL}</legend>${boxes}\n  </fieldset>`;
+};
 
 /** The message type `@octap/browser-sdk` listens for. */
 export const SIGN_IN_MESSAGE = 'octap:sign-in';
@@ -86,6 +107,8 @@ const STYLE = `
   .field input:focus, .field select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
   .field input[inputmode=numeric] { font: 500 22px var(--mono); letter-spacing: 0.4em; text-align: center; padding-left: calc(12px + 0.4em); }
   .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .marketing { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .marketing legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
   .consent input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--primary); }
   .step button { font: 600 14px var(--sans); border-radius: 8px; cursor: pointer; }
   .step button[type=submit] { height: 44px; border: 0; background: var(--primary); color: #fff; }
@@ -159,7 +182,7 @@ export function renderSignInError(message: string) {
  * Google sign-in for one organization (OCT-394), opened by `@octap/browser-sdk` in a popup. The
  * credential goes to Core only; the result is posted to the opener, and only if the opener's origin
  * is the one the organization allowed (`postMessage`'s target origin), then the window closes.
- * A customer without a phone number shared with this organization verifies or shares one first (OCT-280, OCT-424).
+ * A customer new to this organization gives it a name and a phone number, and verifies the number, first (OCT-280).
  */
 export function renderSignInPage(view: SignInPageView) {
   const name = escapeHtml(view.organizationName);
@@ -174,16 +197,11 @@ Signing in the first time joins its loyalty program.</p>
 <div id="google"></div>
 <div id="status" role="status" hidden><span class="spinner" aria-hidden="true"></span>Finishing sign-in...</div>
 <form id="phone" class="step" hidden novalidate>
-  <p>One more step: your name and phone number${view.profileFields.length ? ', and a few details if you like' : ''}. We'll verify the number with a code by SMS.</p>
+  <p>One more step: your name and phone number${profileInputs(view.profileFields) ? ', and a few details if you like' : ''}. We'll verify the number with a code by SMS.</p>
   <label class="field">Your name<input id="display-name" type="text" autocomplete="name" maxlength="80" required></label>
   <label class="field">Phone number<input id="phone-number" type="tel" autocomplete="tel" placeholder="0912 345 678" required></label>${profileInputs(view.profileFields)}
-  <label class="consent"><input id="consent" type="checkbox" required><span>I agree to share the above information with ${name}.</span></label>
+  <label class="consent"><input id="consent" type="checkbox" required><span>I agree to share the above information with ${name}.</span></label>${marketingInputs(view.profileFields, name)}
   <button type="submit">Send code</button>
-</form>
-<form id="share" class="step" hidden novalidate>
-  <p>One more step: your phone number <strong id="share-ending"></strong> is verified with OctaP. You choose whether ${name} gets it.</p>
-  <label class="consent"><input id="share-consent" type="checkbox"><span>I agree to share the above information with ${name}.</span></label>
-  <button type="submit">Continue</button>
 </form>
 <form id="code" class="step" hidden novalidate>
   <p id="code-sent"></p>
@@ -212,8 +230,8 @@ Signing in the first time joins its loyalty program.</p>
   if ($('date-of-birth')) $('date-of-birth').max = new Date().toISOString().slice(0, 10);
   // One step shows at a time: the Google button, the wait after it, or a phone form.
   const step = (shown) => {
-    for (const id of ['google', 'status', 'phone', 'share', 'code']) $(id).hidden = id !== shown;
-    const form = shown === 'phone' || shown === 'share' || shown === 'code';
+    for (const id of ['google', 'status', 'phone', 'code']) $(id).hidden = id !== shown;
+    const form = shown === 'phone' || shown === 'code';
     $('intro').hidden = form;
     document.body.classList.toggle('compact', form);
   };
@@ -273,7 +291,14 @@ Signing in the first time joins its loyalty program.</p>
         dateOfBirth: optional('date-of-birth'),
         gender: optional('gender'),
         address: optional('address'),
+        occupation: optional('occupation'),
+        monthlyIncome: optional('monthly-income'),
+        maritalStatus: optional('marital-status'),
         consent: $('consent').checked,
+        // A box the page doesn't show is left out; one it shows says yes or no.
+        marketingEmail: $('marketing-email') ? $('marketing-email').checked : undefined,
+        marketingSms: $('marketing-sms') ? $('marketing-sms').checked : undefined,
+        marketingZalo: $('marketing-zalo') ? $('marketing-zalo').checked : undefined,
       });
       if (response.status === 404) fail(response, data);
       if (!response.ok) { error.textContent = data.message || 'The code could not be sent. Try again.'; return; }
@@ -313,16 +338,6 @@ Signing in the first time joins its loyalty program.</p>
       .catch((cause) => { error.textContent = cause.message; })
       .finally(() => { busy(form, false); if ($('resend').dataset.after) countdown($('resend').dataset.after); });
   });
-  $('share').addEventListener('submit', (event) => {
-    event.preventDefault();
-    error.textContent = '';
-    const form = $('share');
-    busy(form, true);
-    post('/v1/identity/sign-in/phone/share', { share: $('share-consent').checked })
-      .then(({ response, data }) => (response.ok ? finish(data) : fail(response, data)))
-      .catch((cause) => { error.textContent = cause.message; })
-      .finally(() => { busy(form, false); });
-  });
   const complete = async (credential) => {
     error.textContent = '';
     step('status');
@@ -333,11 +348,6 @@ Signing in the first time joins its loyalty program.</p>
       $('display-name').value = data.displayName || '';
       step('phone');
       ($('display-name').value ? $('phone-number') : $('display-name')).focus();
-      return;
-    }
-    if (data.phoneShareRequired) {
-      $('share-ending').textContent = 'ending in ' + data.phoneNumberEnding;
-      step('share');
       return;
     }
     finish(data);

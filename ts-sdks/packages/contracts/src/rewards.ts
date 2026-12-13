@@ -398,7 +398,7 @@ export interface VoucherCopyDto {
   expiresAt: string | null;
   /** The used copy this one was given back for (`reissueVoucher`), `null` otherwise. */
   reissuedFromOwnershipId: string | null;
-  member: { id: string; externalMemberId: string | null; displayName: string | null };
+  member: { id: string; displayName: string | null };
   /** `null` for a copy of a free voucher issued before this was recorded: a grant and a free claim looked alike. */
   issuedVia: VoucherCopyIssuedVia | null;
   /**
