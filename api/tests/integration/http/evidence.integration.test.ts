@@ -151,6 +151,8 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     expect(body).toEqual({
       sealedThrough: DAY_END.toISOString(),
       periodCount: 1,
+      changedPeriodCount: 0,
+      lastCheckedAt: null,
       nextCursor: null,
       items: [
         {
