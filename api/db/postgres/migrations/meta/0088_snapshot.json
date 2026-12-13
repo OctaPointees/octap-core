@@ -1,6 +1,6 @@
 {
-  "id": "fbe61869-c3cd-459e-bc63-b177e9c53820",
-  "prevId": "fbec7dd9-86b1-45af-b31b-a046ff8fe9a6",
+  "id": "5302874d-1ab1-454c-b8f1-89244bdeaf0d",
+  "prevId": "06158845-59a2-4e97-9b4f-5de65c12adcd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7479,6 +7479,384 @@
         "mcp_tool_calls_persona": {
           "name": "mcp_tool_calls_persona",
           "value": "\"mcp_tool_calls\".\"persona\" in ('BUSINESS_OWNER', 'BUSINESS_DEVELOPER')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.assistant_turn_usage": {
+      "name": "assistant_turn_usage",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "persona": {
+          "name": "persona",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cache_read_tokens": {
+          "name": "cache_read_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_calls": {
+          "name": "model_calls",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "partial": {
+          "name": "partial",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "tool_calls": {
+          "name": "tool_calls",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "assistant_turn_usage_org_occurred_idx": {
+          "name": "assistant_turn_usage_org_occurred_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "assistant_turn_usage_org_user_idx": {
+          "name": "assistant_turn_usage_org_user_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assistant_turn_usage_organization_id_organizations_id_fk": {
+          "name": "assistant_turn_usage_organization_id_organizations_id_fk",
+          "tableFrom": "assistant_turn_usage",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "assistant_turn_usage_request_id_unique": {
+          "name": "assistant_turn_usage_request_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "request_id"
+          ]
+        }
+      },
+      "policies": {
+        "tenant_read_assistant_turn_usage": {
+          "name": "tenant_read_assistant_turn_usage",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"assistant_turn_usage\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+        },
+        "tenant_insert_assistant_turn_usage": {
+          "name": "tenant_insert_assistant_turn_usage",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "authenticated"
+          ],
+          "withCheck": "\"assistant_turn_usage\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+        }
+      },
+      "checkConstraints": {
+        "assistant_turn_usage_persona": {
+          "name": "assistant_turn_usage_persona",
+          "value": "\"assistant_turn_usage\".\"persona\" in ('BUSINESS_OWNER', 'BUSINESS_DEVELOPER')"
+        },
+        "assistant_turn_usage_outcome": {
+          "name": "assistant_turn_usage_outcome",
+          "value": "\"assistant_turn_usage\".\"outcome\" in ('complete', 'tool_limit', 'length', 'refused', 'error', 'aborted')"
+        },
+        "assistant_turn_usage_counts": {
+          "name": "assistant_turn_usage_counts",
+          "value": "\"assistant_turn_usage\".\"input_tokens\" >= 0 and \"assistant_turn_usage\".\"output_tokens\" >= 0 and \"assistant_turn_usage\".\"cache_read_tokens\" >= 0 and \"assistant_turn_usage\".\"model_calls\" >= 0 and \"assistant_turn_usage\".\"tool_calls\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.assistant_chats": {
+      "name": "assistant_chats",
+      "schema": "",
+      "columns": {
+        "organization_id": {
+          "name": "organization_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chat_id": {
+          "name": "chat_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "archived": {
+          "name": "archived",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "turns": {
+          "name": "turns",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_count": {
+          "name": "turn_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saved_at": {
+          "name": "saved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "assistant_chats_owner_updated_idx": {
+          "name": "assistant_chats_owner_updated_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "chat_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "assistant_chats_organization_id_organizations_id_fk": {
+          "name": "assistant_chats_organization_id_organizations_id_fk",
+          "tableFrom": "assistant_chats",
+          "tableTo": "organizations",
+          "columnsFrom": [
+            "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "assistant_chats_pk": {
+          "name": "assistant_chats_pk",
+          "columns": [
+            "organization_id",
+            "user_id",
+            "chat_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "tenant_read_assistant_chats": {
+          "name": "tenant_read_assistant_chats",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"assistant_chats\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+        },
+        "tenant_insert_assistant_chats": {
+          "name": "tenant_insert_assistant_chats",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "authenticated"
+          ],
+          "withCheck": "\"assistant_chats\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+        },
+        "tenant_update_assistant_chats": {
+          "name": "tenant_update_assistant_chats",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"assistant_chats\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))",
+          "withCheck": "\"assistant_chats\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+        },
+        "tenant_delete_assistant_chats": {
+          "name": "tenant_delete_assistant_chats",
+          "as": "PERMISSIVE",
+          "for": "DELETE",
+          "to": [
+            "authenticated"
+          ],
+          "using": "\"assistant_chats\".\"organization_id\"::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))"
+        }
+      },
+      "checkConstraints": {
+        "assistant_chats_turn_count": {
+          "name": "assistant_chats_turn_count",
+          "value": "\"assistant_chats\".\"turn_count\" >= 0"
         }
       },
       "isRLSEnabled": false

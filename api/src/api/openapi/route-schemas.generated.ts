@@ -901,6 +901,142 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "revoked"
     ]
   },
+  "ConsoleAssistantChatsController_deleteChat_Response": {
+    "description": "`DELETE .../assistant/chats/{chatId}`: `deleted` is false when there was no such chat, which is fine.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "deleted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "deleted",
+      "id"
+    ]
+  },
+  "ConsoleAssistantChatsController_getChat_Response": {
+    "type": "object",
+    "properties": {
+      "turns": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantChatTurn"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "description": "When a question was last asked in it, as the console says: the list is newest first.",
+        "type": "string"
+      },
+      "turnCount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "archived",
+      "createdAt",
+      "id",
+      "title",
+      "turnCount",
+      "turns",
+      "updatedAt"
+    ]
+  },
+  "ConsoleAssistantChatsController_listChats_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleAssistantChatsController_listChats_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantChatSummary"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "ConsoleAssistantChatsController_saveChatDetails_Body": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "createdAt": {
+        "description": "ISO 8601 with an offset or Z, not in the future.",
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "createdAt",
+      "title",
+      "updatedAt"
+    ]
+  },
+  "ConsoleAssistantChatsController_saveChatDetails_Response": {
+    "$ref": "#/components/schemas/AssistantChatSummary",
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
+  },
+  "ConsoleAssistantChatsController_saveChatTurns_Body": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "number"
+      },
+      "turns": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantChatTurn"
+        }
+      }
+    },
+    "required": [
+      "from",
+      "turns"
+    ]
+  },
+  "ConsoleAssistantChatsController_saveChatTurns_Response": {
+    "$ref": "#/components/schemas/AssistantChatSummary",
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
+  },
   "ConsoleAssistantController_cancelConfirmation_Response": {
     "description": "`DELETE /v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}` (OCT-422):\nthe user pressed Cancel, and the change the assistant prepared can't be made any more.",
     "type": "object",
@@ -985,6 +1121,70 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "message"
+    ]
+  },
+  "ConsoleAssistantUsageController_assistantUsage_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "userId": {
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleAssistantUsageController_assistantUsage_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "totals": {
+        "$ref": "#/components/schemas/AssistantUsageTotals"
+      },
+      "byDay": {
+        "description": "Oldest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantUsageDay"
+        }
+      },
+      "byUser": {
+        "description": "Most tokens (input plus output) first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantUsageUser"
+        }
+      },
+      "byModel": {
+        "description": "Most tokens (input plus output) first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantUsageModel"
+        }
+      }
+    },
+    "required": [
+      "byDay",
+      "byModel",
+      "byUser",
+      "from",
+      "timeZone",
+      "to",
+      "totals"
     ]
   },
   "ConsoleAuditLogController_list_Query": {
@@ -9710,9 +9910,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "credential": {
         "type": "string"
-      },
-      "allowWrite": {
-        "type": "boolean"
       }
     }
   },
@@ -9838,6 +10035,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "organizationId": {
         "type": "string"
+      },
+      "allowWrite": {
+        "type": "boolean"
       }
     }
   },
@@ -17414,6 +17614,249 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "role",
       "text"
+    ]
+  },
+  "AssistantChatSummary": {
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "description": "When a question was last asked in it, as the console says: the list is newest first.",
+        "type": "string"
+      },
+      "turnCount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "archived",
+      "createdAt",
+      "id",
+      "title",
+      "turnCount",
+      "updatedAt"
+    ]
+  },
+  "AssistantChatTurn": {
+    "description": "One turn as the console records it. Fields other than `role` and `text` are the console's own.",
+    "type": "object",
+    "properties": {
+      "role": {
+        "enum": [
+          "assistant",
+          "user"
+        ],
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "tools": {
+        "description": "The tools an answer read with, as the console shows them.",
+        "type": "array",
+        "items": {}
+      },
+      "confirmations": {
+        "description": "Changes an answer prepared, and what became of each, as the console shows them.",
+        "type": "array",
+        "items": {}
+      },
+      "at": {
+        "description": "Epoch ms, as the console records them.",
+        "type": "number"
+      },
+      "startedAt": {
+        "type": "number"
+      },
+      "durationMs": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "role",
+      "text"
+    ]
+  },
+  "AssistantUsageDay": {
+    "type": "object",
+    "properties": {
+      "date": {
+        "description": "`YYYY-MM-DD` in the query's time zone. Days with no turns are left out.",
+        "type": "string"
+      },
+      "turns": {
+        "description": "Assistant turns that reached the model.",
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadTokens": {
+        "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+        "type": "number"
+      },
+      "modelCalls": {
+        "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+        "type": "number"
+      },
+      "partialTurns": {
+        "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "cacheReadTokens",
+      "date",
+      "inputTokens",
+      "modelCalls",
+      "outputTokens",
+      "partialTurns",
+      "turns"
+    ]
+  },
+  "AssistantUsageModel": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "description": "The provider's model id, such as `gpt-5`.",
+        "type": "string"
+      },
+      "turns": {
+        "description": "Assistant turns that reached the model.",
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadTokens": {
+        "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+        "type": "number"
+      },
+      "modelCalls": {
+        "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+        "type": "number"
+      },
+      "partialTurns": {
+        "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "cacheReadTokens",
+      "inputTokens",
+      "model",
+      "modelCalls",
+      "outputTokens",
+      "partialTurns",
+      "turns"
+    ]
+  },
+  "AssistantUsageTotals": {
+    "type": "object",
+    "properties": {
+      "turns": {
+        "description": "Assistant turns that reached the model.",
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadTokens": {
+        "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+        "type": "number"
+      },
+      "modelCalls": {
+        "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+        "type": "number"
+      },
+      "partialTurns": {
+        "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "cacheReadTokens",
+      "inputTokens",
+      "modelCalls",
+      "outputTokens",
+      "partialTurns",
+      "turns"
+    ]
+  },
+  "AssistantUsageUser": {
+    "type": "object",
+    "properties": {
+      "user": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "description": "The user's name or email as it is now; null once the user is removed.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "turns": {
+        "description": "Assistant turns that reached the model.",
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadTokens": {
+        "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+        "type": "number"
+      },
+      "modelCalls": {
+        "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+        "type": "number"
+      },
+      "partialTurns": {
+        "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "cacheReadTokens",
+      "inputTokens",
+      "modelCalls",
+      "outputTokens",
+      "partialTurns",
+      "turns",
+      "user"
     ]
   },
   "AuditActorRef": {

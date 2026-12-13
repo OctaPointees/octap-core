@@ -607,22 +607,22 @@
     {
       "idx": 86,
       "version": "7",
-      "when": 1797151298375,
-      "tag": "0086_ekyc_onboarding",
+      "when": 1797151109869,
+      "tag": "0086_assistant_turn_usage",
       "breakpoints": true
     },
     {
       "idx": 87,
       "version": "7",
-      "when": 1797151610379,
-      "tag": "0087_account_organization_limits",
+      "when": 1797154507544,
+      "tag": "0087_assistant_chats",
       "breakpoints": true
     },
     {
       "idx": 88,
       "version": "7",
-      "when": 1797154040494,
-      "tag": "0088_identity_data_protection",
+      "when": 1797157300592,
+      "tag": "0088_ekyc_onboarding",
       "breakpoints": true
     }
   ]

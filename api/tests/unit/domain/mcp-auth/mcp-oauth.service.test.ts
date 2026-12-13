@@ -162,7 +162,10 @@ function setup(organizations: Organization[] = [org('org-a')]) {
   /** Runs the whole flow for a one-organization user and returns the access token. */
   const signIn = async (allowWrite = false) => {
     const { requestId } = await authorize(allowWrite ? { scope: 'mcp mcp:write' } : {});
-    const step = await service.completeGoogleSignIn(requestId, requestId, allowWrite);
+    let step = await service.completeGoogleSignIn(requestId, requestId);
+    // A host that asks to make changes goes on to the organization step, where the user ticks it.
+    if ('organizations' in step)
+      step = await service.chooseOrganization(requestId, step.organizations[0].organizationId, allowWrite);
     if (!('redirectTo' in step)) throw new Error('expected a redirect');
     return (await exchange(codeFrom(step.redirectTo))).access_token;
   };
@@ -417,6 +420,25 @@ describe('McpOAuthService organization MCP settings (OCT-437)', () => {
     expect((await service.listConnections('user-1')).items[0].canMakeChanges).toBe(false);
     setMcp('org-a', { writesEnabled: true });
     expect((await service.authenticate(token)).token.scopes).toEqual(['mcp', 'mcp:write']);
+  });
+
+  it('asks a host that wants to make changes on the organization step, even with one organization', async () => {
+    const { service, authorize, codeFrom, exchange } = setup();
+    const scopesAfter = async (allowWrite: unknown) => {
+      const { requestId } = await authorize({ scope: 'mcp mcp:write' });
+      const step = await service.completeGoogleSignIn(requestId, requestId);
+      expect(step).toEqual({
+        organizations: [{ organizationId: 'org-a', name: 'Org org-a', persona: 'BUSINESS_OWNER' }],
+      });
+      const chosen = (await service.chooseOrganization(requestId, 'org-a', allowWrite)) as { redirectTo: string };
+      const { access_token } = await exchange(codeFrom(chosen.redirectTo));
+      return (await service.authenticate(access_token)).token.scopes;
+    };
+    // Only a tick (true, not anything truthy) gives it changes.
+    expect(await scopesAfter(true)).toEqual(['mcp', 'mcp:write']);
+    expect(await scopesAfter(false)).toEqual(['mcp']);
+    expect(await scopesAfter('true')).toEqual(['mcp']);
+    expect(await scopesAfter(undefined)).toEqual(['mcp']);
   });
 
   it('issues read-only tokens while writes are off, even once they are back on', async () => {

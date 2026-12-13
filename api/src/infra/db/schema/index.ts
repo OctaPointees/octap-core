@@ -13,6 +13,8 @@ export * from './request-logs.schema.js';
 export * from './sandbox.schema.js';
 export * from './audit.schema.js';
 export * from './mcp-tool-calls.schema.js';
+export * from './assistant-usage.schema.js';
+export * from './assistant-chats.schema.js';
 export * from './webhooks.schema.js';
 export * from './programs.schema.js';
 export * from './documents.schema.js';

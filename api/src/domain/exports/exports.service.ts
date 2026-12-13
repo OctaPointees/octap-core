@@ -328,9 +328,16 @@ export class ExportsService {
         return;
       }
       case 'audit-log': {
+        // As many rows as counted, no more. Planning recorded this export in the same log after
+        // counting it, and later actions may land in the range while the file streams. The log grows at
+        // the end (by sequence), so the first `plan.rows` are the ones counted, almost always: a
+        // sequence is taken at insert, not commit, so an entry inserted before the count but committed
+        // after it can still take the place of the last counted one.
+        let left = plan.rows;
         let afterSequence: number | undefined;
-        for (;;) {
-          const rows = await this.exports.auditPage(org, plan.range, PAGE, plan.filters.action, afterSequence);
+        while (left > 0) {
+          const want = Math.min(PAGE, left);
+          const rows = await this.exports.auditPage(org, plan.range, want, plan.filters.action, afterSequence);
           for (const row of rows)
             yield csvLine(
               [
@@ -345,9 +352,11 @@ export class ExportsService {
               ],
               zone,
             );
-          if (rows.length < PAGE) return;
+          if (rows.length < want) return;
+          left -= rows.length;
           afterSequence = rows.at(-1)!.sequence;
         }
+        return;
       }
     }
   }
