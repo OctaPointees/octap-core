@@ -1,13 +1,18 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { desc, eq } from 'drizzle-orm';
-import { ORGANIZATIONS_PER_ACCOUNT, VERIFICATION_ATTEMPTS } from '@octap/contracts';
+import { IDENTITY_CONSENT_VERSION, ORGANIZATIONS_PER_ACCOUNT, VERIFICATION_ATTEMPTS } from '@octap/contracts';
+import type { Test } from 'supertest';
 import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedLicensePlans, seedOrganization } from './support/db.js';
 import { EkycClient, type EkycVerification } from '#infra/clients/ekyc/ekyc.client.js';
 import { VerificationEvidenceRetentionWorker } from '#domain/identity/verification-evidence-retention.worker.js';
 import { OrganizationVerificationsRepository } from '#infra/db/repositories/organization-verifications.repository.js';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
+import { IdentityFileStore } from '#infra/clients/identity-files/identity-file-store.js';
+import { OrganizationIdentityCipher } from '#infra/db/organization-identity.cipher.js';
+import { rotateIdentityKey } from '#infra/db/identity-key-rotation.js';
 
+const ALL_CONSENTS = { BIOMETRIC_CHECK: true, REVIEW_PHOTOS: true, CERTIFICATE: true };
 const ACTIONS = ['neutral', 'smile', 'turn_left', 'eyes_closed'];
 /** A tiny "PNG": the eKYC service is faked, so only the bytes and the type matter. */
 const png = (label: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(label)]);
@@ -92,10 +97,26 @@ describe('organization onboarding: phone, limits and eKYC', () => {
           : { found: false as const },
   };
 
+  /** The identity-files bucket, in memory: off (files in Postgres) unless a test turns it on. */
+  const objects = new Map<string, { body: Buffer; at: Date }>();
+  const bucket = {
+    configured: false,
+    put: async (key: string, body: Buffer) => void objects.set(key, { body, at: new Date() }),
+    get: async (key: string) => {
+      const object = objects.get(key);
+      if (!object) throw new Error(`no ${key}`);
+      return object.body;
+    },
+    delete: async (keys: string[]) => keys.forEach((key) => objects.delete(key)),
+    list: async (prefix: string, before: Date) =>
+      [...objects.entries()].filter(([key, o]) => key.startsWith(prefix) && o.at < before).map(([key]) => key),
+  };
+
   beforeAll(async () => {
     ctx = await createTestApp(undefined, google, undefined, [
       { provide: EkycClient, useValue: ekyc },
       { provide: BusinessRegistryClient, useValue: registry },
+      { provide: IdentityFileStore, useValue: bucket },
     ]);
   });
   afterAll(async () => {
@@ -109,6 +130,8 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     await seedLicensePlans(ctx.db);
     answers.length = 0;
     sent.length = 0;
+    objects.clear();
+    bucket.configured = false;
     ids = {};
     for (const actor of ['applicant', 'other', 'stranger', 'admin']) {
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor }).expect(201)).body.user.id;
@@ -143,8 +166,23 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     )[0].id!;
   const organization = async (id: string) =>
     (await ctx.db.select().from(schema.organizations).where(eq(schema.organizations.id, id)))[0];
+  const consents = (orgId: string, actor = 'applicant', given: Record<string, boolean> = ALL_CONSENTS) =>
+    ctx
+      .http()
+      .put(`/v1/console/organizations/${orgId}/verification/consents`)
+      .set('Authorization', bearer(actor))
+      .send({ version: IDENTITY_CONSENT_VERSION, ...given });
+  /** Sends `request` once `actor` agreed to everything, as the console asks before each step. */
+  const consenting = (orgId: string, actor: string, request: () => Test) => ({
+    expect: async (status: number) => {
+      await consents(orgId, actor);
+      return request().expect(status);
+    },
+  });
   const challenge = (orgId: string, actor = 'applicant') =>
-    ctx.http().post(`/v1/console/organizations/${orgId}/verification/challenge`).set('Authorization', bearer(actor));
+    consenting(orgId, actor, () =>
+      ctx.http().post(`/v1/console/organizations/${orgId}/verification/challenge`).set('Authorization', bearer(actor)),
+    );
   const submit = (orgId: string, token: string, actor = 'applicant', extra: Record<string, string> = {}) => {
     let req = ctx
       .http()
@@ -166,15 +204,16 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     actor = 'applicant',
     file = pdf,
     contentType = 'application/pdf',
-  ) => {
-    let req = ctx
-      .http()
-      .post(`/v1/console/organizations/${orgId}/verification/certificate`)
-      .set('Authorization', bearer(actor))
-      .attach('file', file, { filename: 'certificate.pdf', contentType });
-    for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
-    return req;
-  };
+  ) =>
+    consenting(orgId, actor, () => {
+      let req = ctx
+        .http()
+        .post(`/v1/console/organizations/${orgId}/verification/certificate`)
+        .set('Authorization', bearer(actor))
+        .attach('file', file, { filename: 'certificate.pdf', contentType });
+      for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
+      return req;
+    });
   const attempt = async (orgId: string, status = 201, extra: Record<string, string> = {}) => {
     const { token } = (await challenge(orgId).expect(201)).body as { token: string };
     return submit(orgId, token, 'applicant', extra).expect(status);
@@ -768,7 +807,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
 
       const [evidence] = await ctx.db.select().from(schema.organizationVerificationEvidence);
       expect(evidence.organizationId).toBe(orgId);
-      expect(evidence.encrypted.includes(Buffer.from('frame-0'))).toBe(false);
+      expect(evidence.encrypted!.includes(Buffer.from('frame-0'))).toBe(false);
 
       const queue = await ctx
         .http()
@@ -1022,7 +1061,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .expect(201);
       const [certificate] = await ctx.db.select().from(schema.organizationRegistrationCertificates);
       expect(certificate).toMatchObject({ status: 'REJECTED', reason: 'The card is not the representative’s' });
-      expect(certificate.fileEncrypted.includes(pdf)).toBe(false); // Encrypted.
+      expect(certificate.fileEncrypted!.includes(pdf)).toBe(false); // Encrypted.
     });
 
     it('takes a household with no certificate, and a new certificate in place of one waiting', async () => {
@@ -1298,5 +1337,329 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       .get('/v1/platform/verifications/00000000-0000-4000-8000-000000000000')
       .set('Authorization', bearer('admin'))
       .expect(404);
+  });
+  describe('protecting identity data', () => {
+    const state = (orgId: string) =>
+      ctx.http().get(`/v1/console/organizations/${orgId}/verification`).set('Authorization', bearer('applicant'));
+    const photo = (orgId: string, actor = 'admin') =>
+      ctx.http().get(`/v1/platform/verifications/${orgId}/photos/front`).set('Authorization', bearer(actor));
+    const certificateFile = (orgId: string) =>
+      ctx.http().get(`/v1/platform/verifications/${orgId}/certificate`).set('Authorization', bearer('admin'));
+    const decide = (orgId: string, decision: 'approve' | 'reject', reason = 'Checked') =>
+      ctx
+        .http()
+        .post(`/v1/platform/verifications/${orgId}/${decision}`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason });
+    const company = async () => {
+      const org = await seedOrganization(ctx.db, {
+        organizationType: 'COMPANY',
+        legalName: 'An Co',
+        taxId: '0312345678',
+        representativeName: 'Someone Typed',
+      });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.applicant, role: 'OWNER' });
+      return org.id;
+    };
+    const fields = { taxId: '0312345678', representativeName: 'Nguyễn Văn An', nationalId: '079200009999' };
+    const certificates = () => ctx.db.select().from(schema.organizationRegistrationCertificates);
+    const platformItems = async () =>
+      (await ctx.http().get('/v1/platform/notifications/open-items').set('Authorization', bearer('admin')).expect(200))
+        .body.groups as { items: { kind: string; alertKind?: string; photos?: number }[] }[];
+
+    it('asks for consent to each purpose, records it, and refuses a check or a certificate without it', async () => {
+      const orgId = await organizationOf((await apply(household('consent')).expect(201)).body.id);
+      expect((await state(orgId).expect(200)).body.consents).toEqual({
+        BIOMETRIC_CHECK: null,
+        REVIEW_PHOTOS: null,
+        CERTIFICATE: null,
+      });
+      const bare = () =>
+        ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/verification/challenge`)
+          .set('Authorization', bearer('applicant'));
+      expect((await bare().expect(409)).body.message).toMatch(/face and liveness check/);
+      await consents(orgId, 'applicant', {}).expect(400);
+      await ctx
+        .http()
+        .put(`/v1/console/organizations/${orgId}/verification/consents`)
+        .set('Authorization', bearer('applicant'))
+        .send({ version: 'old', BIOMETRIC_CHECK: true })
+        .expect(400);
+      await consents(orgId, 'applicant', { BIOMETRIC_CHECK: 'yes' as unknown as boolean }).expect(400);
+      await consents(orgId, 'stranger', { BIOMETRIC_CHECK: true }).expect(403);
+      const given = await consents(orgId, 'applicant', { BIOMETRIC_CHECK: true }).expect(200);
+      expect(given.body.consents).toMatchObject({
+        BIOMETRIC_CHECK: { version: IDENTITY_CONSENT_VERSION, givenAt: expect.any(String) },
+        REVIEW_PHOTOS: null,
+      });
+      await bare().expect(201);
+      // Giving it again records nothing new.
+      await consents(orgId, 'applicant', { BIOMETRIC_CHECK: true }).expect(200);
+      expect(await ctx.db.select().from(schema.identityConsents)).toEqual([
+        expect.objectContaining({ userId: ids.applicant, purpose: 'BIOMETRIC_CHECK', granted: true }),
+      ]);
+      const audit = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'organization.identity_consent'));
+      expect(audit).toEqual([
+        expect.objectContaining({ changes: { version: IDENTITY_CONSENT_VERSION, BIOMETRIC_CHECK: true } }),
+      ]);
+
+      const companyId = await company();
+      const upload = ctx
+        .http()
+        .post(`/v1/console/organizations/${companyId}/verification/certificate`)
+        .set('Authorization', bearer('applicant'))
+        .attach('file', pdf, { filename: 'certificate.pdf', contentType: 'application/pdf' });
+      for (const [key, value] of Object.entries(fields)) upload.field(key, value);
+      expect((await upload.expect(409)).body.message).toMatch(/keeping the certificate/);
+    });
+
+    it('keeps no photos for review without that consent, and deletes them when it is withdrawn', async () => {
+      const orgId = await organizationOf((await apply(household('nophotos')).expect(201)).body.id);
+      await consents(orgId, 'applicant', { BIOMETRIC_CHECK: true, REVIEW_PHOTOS: false }).expect(200);
+      answers.push(answer('review', ['face_match_uncertain']));
+      const token = (
+        await ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/verification/challenge`)
+          .set('Authorization', bearer('applicant'))
+          .expect(201)
+      ).body.token as string;
+      expect((await submit(orgId, token).expect(201)).body).toMatchObject({ verificationStatus: 'IN_REVIEW' });
+      expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toEqual([]);
+      await photo(orgId).expect(404);
+
+      const kept = await organizationOf((await apply(household('withdraw', '079200005678')).expect(201)).body.id);
+      answers.push(answer('review', ['face_match_uncertain']));
+      await attempt(kept);
+      expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toHaveLength(1);
+      await consents(kept, 'applicant', { REVIEW_PHOTOS: false }).expect(200);
+      expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toEqual([]);
+      expect(await organization(kept)).toMatchObject({ verificationStatus: 'IN_REVIEW' });
+    });
+
+    it('deletes a replaced certificate’s file at once, a decided one’s after its retention, and on withdrawal', async () => {
+      const orgId = await company();
+      await uploadCertificate(orgId, fields).expect(201);
+      await uploadCertificate(orgId, fields).expect(201);
+      const [first, second] = (await certificates()).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      expect(first).toMatchObject({ status: 'REPLACED', fileEncrypted: null, fileDeletedAt: expect.any(Date) });
+      expect(second.fileEncrypted).not.toBeNull();
+
+      await attempt(orgId);
+      await decide(orgId, 'approve').expect(201);
+      await certificateFile(orgId).expect(200);
+      // The date of birth read from the card goes with the decision.
+      const [checked] = await ctx.db.select().from(schema.organizationVerifications);
+      expect(checked.idCard).not.toHaveProperty('dateOfBirth');
+      const detail = await ctx
+        .http()
+        .get(`/v1/platform/verifications/${orgId}`)
+        .set('Authorization', bearer('admin'))
+        .expect(200);
+      expect(detail.body.check.certificate).toMatchObject({ fileExpiresAt: expect.any(String), fileDeletedAt: null });
+
+      const worker = new VerificationEvidenceRetentionWorker(ctx.app.get(OrganizationVerificationsRepository));
+      expect(await worker.sweepOnce(new Date())).toBe(0);
+      expect(await worker.sweepOnce(new Date(Date.now() + 31 * 86_400_000))).toBe(1);
+      expect((await certificateFile(orgId).expect(404)).body.message).toMatch(/deleted/);
+      const [kept] = (await certificates()).filter((row) => row.status === 'ACCEPTED');
+      expect(kept).toMatchObject({ fileEncrypted: null, representativeNationalIdLast4: '9999' });
+
+      // Withdrawing the consent: the file goes. The person's identity is verified, so this certificate
+      // went straight to review: a System Admin decides from what was typed.
+      const other = await company();
+      await uploadCertificate(other, fields, 'applicant').expect(201);
+      expect(await organization(other)).toMatchObject({ verificationStatus: 'IN_REVIEW' });
+      await consents(other, 'applicant', { CERTIFICATE: false }).expect(200);
+      const withdrawn = (await certificates()).find((row) => row.organizationId === other)!;
+      expect(withdrawn).toMatchObject({ status: 'PENDING', fileEncrypted: null, fileDeletedAt: expect.any(Date) });
+      await certificateFile(other).expect(404);
+
+      // Before any check, withdrawing takes the certificate back too: it is uploaded again to go on.
+      const fresh = await seedOrganization(ctx.db, { organizationType: 'COMPANY', taxId: '0312345679' });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: fresh.id, systemUserId: ids.other, role: 'OWNER' });
+      await uploadCertificate(fresh.id, { ...fields, taxId: '0312345679', nationalId: '079200007777' }, 'other').expect(
+        201,
+      );
+      await consents(fresh.id, 'other', { CERTIFICATE: false }).expect(200);
+      expect((await certificates()).find((row) => row.organizationId === fresh.id)).toMatchObject({
+        status: 'REPLACED',
+        fileEncrypted: null,
+      });
+    });
+
+    it('removes the date of birth from attempts past their retention, but not while in review', async () => {
+      const orgId = await organizationOf((await apply(household('dob')).expect(201)).body.id);
+      answers.push(answer('failed', ['id_unreadable']));
+      await attempt(orgId);
+      const later = new Date(Date.now() + 31 * 86_400_000);
+      const repo = ctx.app.get(OrganizationVerificationsRepository);
+      const [before] = await ctx.db.select().from(schema.organizationVerifications);
+      expect(before.idCard).toHaveProperty('dateOfBirth');
+      expect(await repo.stripExpiredDetails(new Date())).toBe(0);
+      await ctx.db
+        .update(schema.organizations)
+        .set({ verificationStatus: 'IN_REVIEW' })
+        .where(eq(schema.organizations.id, orgId));
+      expect(await repo.stripExpiredDetails(later)).toBe(0);
+      await ctx.db
+        .update(schema.organizations)
+        .set({ verificationStatus: 'NOT_VERIFIED' })
+        .where(eq(schema.organizations.id, orgId));
+      expect(await repo.stripExpiredDetails(later)).toBe(1);
+      const [after] = await ctx.db.select().from(schema.organizationVerifications);
+      expect(after.idCard).not.toHaveProperty('dateOfBirth');
+      expect(after.idCard).toHaveProperty('fullName');
+    });
+
+    it('keeps files in the identity-files bucket when one is set up, sealed, and deletes them there', async () => {
+      bucket.configured = true;
+      const orgId = await organizationOf((await apply(household('bucket')).expect(201)).body.id);
+      answers.push(answer('review', ['face_match_uncertain']));
+      await attempt(orgId);
+      const [evidence] = await ctx.db.select().from(schema.organizationVerificationEvidence);
+      expect(evidence).toMatchObject({ encrypted: null, objectKey: `evidence/${evidence.verificationId}` });
+      expect(objects.get(evidence.objectKey!)!.body.includes(Buffer.from('front'))).toBe(false);
+      const front = await photo(orgId)
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => done(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(front.body).toEqual(png('front'));
+      await decide(orgId, 'approve').expect(201);
+      expect(objects.size).toBe(0);
+
+      const companyId = await company();
+      await uploadCertificate(companyId, fields).expect(201);
+      const [certificate] = await certificates();
+      expect(certificate).toMatchObject({ fileEncrypted: null, fileKey: `certificates/${certificate.id}` });
+      expect(objects.has(certificate.fileKey!)).toBe(true);
+      await certificateFile(companyId).expect(200);
+      await uploadCertificate(companyId, fields).expect(201);
+      expect(objects.has(certificate.fileKey!)).toBe(false);
+    });
+
+    it('raises alerts for looks outside a review and for many looks, for another System Admin to resolve', async () => {
+      vi.stubEnv('IDENTITY_READS_ALERT_PER_HOUR', '3');
+      const orgId = await organizationOf((await apply(household('looks')).expect(201)).body.id);
+      answers.push(answer('review', ['face_match_uncertain']));
+      await attempt(orgId);
+      // In review: looking is the job, until there are many looks.
+      await photo(orgId).expect(200);
+      await photo(orgId).expect(200);
+      expect(await ctx.db.select().from(schema.identityDataAlerts)).toEqual([]);
+      await photo(orgId).expect(200);
+      await photo(orgId).expect(200);
+      const many = await ctx.db.select().from(schema.identityDataAlerts);
+      expect(many).toEqual([
+        expect.objectContaining({ kind: 'MANY_READS', actorId: ids.admin, detail: { reads: 3, minutes: 60 } }),
+      ]);
+
+      // Not in review any more (and no application waiting): a look raises its own alert.
+      await ctx.db
+        .update(schema.organizations)
+        .set({ verificationStatus: 'NOT_VERIFIED', status: 'ACTIVE' })
+        .where(eq(schema.organizations.id, orgId));
+      await photo(orgId).expect(200);
+      await photo(orgId).expect(200);
+      const outside = (await ctx.db.select().from(schema.identityDataAlerts)).filter(
+        (alert) => alert.kind === 'READ_OUTSIDE_REVIEW',
+      );
+      expect(outside).toEqual([expect.objectContaining({ organizationId: orgId, detail: { file: 'photo' } })]);
+
+      const items = (await platformItems()).flatMap((group) => group.items);
+      expect(
+        items
+          .filter((item) => item.kind === 'identityDataAlert')
+          .map((item) => item.alertKind)
+          .sort(),
+      ).toEqual(['MANY_READS', 'READ_OUTSIDE_REVIEW']);
+
+      const report = await ctx
+        .http()
+        .get('/v1/platform/identity-access?days=7')
+        .set('Authorization', bearer('admin'))
+        .expect(200);
+      expect(report.body).toMatchObject({
+        byActor: [{ actorEmail: 'admin@example.com', photos: 6, certificates: 0, organizations: 1 }],
+        overdue: { photos: 0, certificates: 0 },
+      });
+      expect(report.body.reads[0]).toMatchObject({ file: 'photo', name: 'front', organizationId: orgId });
+      expect(report.body.openAlerts).toHaveLength(2);
+      await ctx.http().get('/v1/platform/identity-access?days=0').set('Authorization', bearer('admin')).expect(400);
+      await ctx.http().get('/v1/platform/identity-access').set('Authorization', bearer('applicant')).expect(403);
+
+      const resolve = (id: string, body: object) =>
+        ctx.http().post(`/v1/platform/identity-alerts/${id}/resolve`).set('Authorization', bearer('admin')).send(body);
+      await resolve(many[0].id, {}).expect(400);
+      expect((await resolve(many[0].id, { resolution: 'Reviewing a hard case' }).expect(200)).body).toMatchObject({
+        resolvedByEmail: 'admin@example.com',
+        resolution: 'Reviewing a hard case',
+      });
+      await resolve(many[0].id, { resolution: 'again' }).expect(409);
+      await resolve('00000000-0000-4000-8000-000000000000', { resolution: 'x' }).expect(404);
+    });
+
+    it('rotates the key: rewrites every CCCD and file under the new one, lookups unchanged', async () => {
+      const oldKey = Buffer.alloc(32, 7).toString('base64');
+      vi.stubEnv('ORGANIZATION_IDENTITY_LOOKUP_KEY', oldKey);
+      bucket.configured = true;
+      const orgId = await organizationOf((await apply(household('rotate')).expect(201)).body.id);
+      answers.push(answer('review', ['face_match_uncertain']));
+      await attempt(orgId);
+      const companyId = await company();
+      await uploadCertificate(companyId, fields).expect(201);
+      const lookupsBefore = (await ctx.db.select().from(schema.organizationIdentityDetails)).map(
+        (row) => row.nationalIdLookup,
+      );
+
+      vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', Buffer.alloc(32, 9).toString('base64'));
+      vi.stubEnv('ORGANIZATION_IDENTITY_PREVIOUS_KEYS', oldKey);
+      const cipher = new OrganizationIdentityCipher();
+      const count = await rotateIdentityKey(ctx.db, cipher, ctx.app.get(IdentityFileStore));
+      expect(count).toMatchObject({ files: 2, lookups: 0 });
+      expect(count.nationalIds).toBeGreaterThanOrEqual(2);
+      expect(await rotateIdentityKey(ctx.db, cipher, ctx.app.get(IdentityFileStore))).toEqual({
+        nationalIds: 0,
+        files: 0,
+        lookups: 0,
+      });
+
+      // Without the old key, everything still reads.
+      vi.stubEnv('ORGANIZATION_IDENTITY_PREVIOUS_KEYS', '');
+      const details = await ctx.db.select().from(schema.organizationIdentityDetails);
+      expect(details.map((row) => row.nationalIdLookup)).toEqual(lookupsBefore);
+      for (const row of details) expect(cipher.isCurrent(row.nationalIdEncrypted!)).toBe(true);
+      await photo(orgId).expect(200);
+      await certificateFile(companyId).expect(200);
+    });
+
+    it('shows System Admins identity files the sweep left past their retention', async () => {
+      const orgId = await organizationOf((await apply(household('overdue')).expect(201)).body.id);
+      answers.push(answer('review', ['face_match_uncertain']));
+      await attempt(orgId);
+      expect((await platformItems()).flatMap((group) => group.items).map((item) => item.kind)).not.toContain(
+        'identityRetentionOverdue',
+      );
+      await ctx.db
+        .update(schema.organizationVerificationEvidence)
+        .set({ expiresAt: new Date(Date.now() - 3 * 3_600_000) });
+      const overdue = (await platformItems())
+        .flatMap((group) => group.items)
+        .find((item) => item.kind === 'identityRetentionOverdue');
+      expect(overdue).toMatchObject({ photos: 1, certificates: 0 });
+    });
   });
 });

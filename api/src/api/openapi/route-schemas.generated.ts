@@ -4146,6 +4146,190 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "resendAfter"
     ]
   },
+  "ConsoleOnboardingController_setConsents_Body": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "description": "Must be `IDENTITY_CONSENT_VERSION`: the wording the person saw.",
+        "type": "string"
+      },
+      "BIOMETRIC_CHECK": {
+        "type": "boolean"
+      },
+      "REVIEW_PHOTOS": {
+        "type": "boolean"
+      },
+      "CERTIFICATE": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "version"
+    ]
+  },
+  "ConsoleOnboardingController_setConsents_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "certificate",
+      "consents",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
+    ]
+  },
   "ConsoleOnboardingController_setProfile_Body": {
     "type": "object",
     "properties": {
@@ -4306,11 +4490,53 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
       }
     },
     "required": [
       "attemptsLeft",
       "certificate",
+      "consents",
       "latest",
       "nationalIdOnFile",
       "organizationId",
@@ -4448,11 +4674,53 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
       }
     },
     "required": [
       "attemptsLeft",
       "certificate",
+      "consents",
       "latest",
       "nationalIdOnFile",
       "organizationId",
@@ -4596,11 +4864,53 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
       }
     },
     "required": [
       "attemptsLeft",
       "certificate",
+      "consents",
       "latest",
       "nationalIdOnFile",
       "organizationId",
@@ -4747,11 +5057,53 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
       }
     },
     "required": [
       "attemptsLeft",
       "certificate",
+      "consents",
       "latest",
       "nationalIdOnFile",
       "organizationId",
@@ -11526,6 +11878,159 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status",
       "workerLag"
     ]
+  },
+  "PlatformIdentityAccessController_identityAccess_Query": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "description": "The last N days, 1–90; default 30.",
+        "type": "number"
+      }
+    }
+  },
+  "PlatformIdentityAccessController_identityAccess_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "byActor": {
+        "description": "Looks by System Admin, most first.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "actorEmail": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "photos": {
+              "type": "number"
+            },
+            "certificates": {
+              "type": "number"
+            },
+            "organizations": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "actorEmail",
+            "certificates",
+            "organizations",
+            "photos"
+          ]
+        }
+      },
+      "reads": {
+        "description": "Every look, newest first (500).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "actorEmail": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "organizationId": {
+              "type": "string"
+            },
+            "organizationName": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "file": {
+              "enum": [
+                "certificate",
+                "photo"
+              ],
+              "type": "string"
+            },
+            "name": {
+              "description": "The photo's name (`front`, `back`, `frame-N`); null for a certificate.",
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          "required": [
+            "actorEmail",
+            "at",
+            "file",
+            "name",
+            "organizationId",
+            "organizationName"
+          ]
+        }
+      },
+      "openAlerts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/IdentityDataAlert"
+        }
+      },
+      "resolvedAlerts": {
+        "description": "Resolved in the period, newest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/IdentityDataAlert"
+        }
+      },
+      "overdue": {
+        "description": "Identity files past their retention still stored (should be 0).",
+        "type": "object",
+        "properties": {
+          "photos": {
+            "type": "number"
+          },
+          "certificates": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "certificates",
+          "photos"
+        ]
+      }
+    },
+    "required": [
+      "byActor",
+      "from",
+      "openAlerts",
+      "overdue",
+      "reads",
+      "resolvedAlerts",
+      "to"
+    ]
+  },
+  "PlatformIdentityAccessController_resolveIdentityAlert_Body": {
+    "type": "object",
+    "properties": {
+      "resolution": {
+        "description": "What was found (1–1000 characters).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "resolution"
+    ]
+  },
+  "PlatformIdentityAccessController_resolveIdentityAlert_Response": {
+    "$ref": "#/components/schemas/IdentityDataAlert",
+    "description": "One open or resolved alert about a System Admin's looks at identity files."
   },
   "PlatformIssuanceBudgetController_read_Response": {
     "description": "How many more points a program may issue. Points, not money: no payment is involved.",
@@ -20667,6 +21172,86 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "reason",
           "status"
         ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "A System Admin's looks at identity files that need another System Admin's eye.",
+            "type": "string",
+            "const": "identityDataAlert"
+          },
+          "id": {
+            "description": "The alert.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "alertKind": {
+            "enum": [
+              "MANY_READS",
+              "READ_OUTSIDE_REVIEW"
+            ],
+            "type": "string"
+          },
+          "actorEmail": {
+            "description": "The System Admin whose reads raised it.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "actorEmail",
+          "alertKind",
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Identity files past their retention still stored: the sweep that deletes them has stopped or\nfails. Gone once they are deleted.",
+            "type": "string",
+            "const": "identityRetentionOverdue"
+          },
+          "id": {
+            "description": "Always `identity-retention`: there is one.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "null"
+          },
+          "createdAt": {
+            "description": "When the oldest overdue file should have gone.",
+            "type": "string"
+          },
+          "photos": {
+            "type": "number"
+          },
+          "certificates": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "certificates",
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId",
+          "photos"
+        ]
       }
     ]
   },
@@ -20712,6 +21297,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "paymentTransfer": {
         "type": "number"
+      },
+      "identityDataAlert": {
+        "type": "number"
+      },
+      "identityRetentionOverdue": {
+        "type": "number"
       }
     }
   },
@@ -20742,6 +21333,93 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items",
       "organizationId",
       "organizationName"
+    ]
+  },
+  "IdentityConsent": {
+    "description": "One purpose's consent in force: given, to which wording, when.",
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "string"
+      },
+      "givenAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "givenAt",
+      "version"
+    ]
+  },
+  "IdentityDataAlert": {
+    "description": "One open or resolved alert about a System Admin's looks at identity files.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "MANY_READS",
+          "READ_OUTSIDE_REVIEW"
+        ],
+        "type": "string"
+      },
+      "organizationId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "organizationName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "actorEmail": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "detail": {
+        "$ref": "#/components/schemas/Record_string_unknown",
+        "description": "`MANY_READS`: `{ reads, minutes }`; `READ_OUTSIDE_REVIEW`: `{ file, verificationStatus }`."
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "resolvedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolvedByEmail": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolution": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "actorEmail",
+      "createdAt",
+      "detail",
+      "id",
+      "kind",
+      "organizationId",
+      "organizationName",
+      "resolution",
+      "resolvedAt",
+      "resolvedByEmail"
     ]
   },
   "OnboardingCount": {
@@ -20847,9 +21525,25 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "properties": {
                   "mimetype": {
                     "type": "string"
+                  },
+                  "fileExpiresAt": {
+                    "description": "When its file goes (`CERTIFICATE_FILE_RETENTION_DAYS` after the decision); null before one.",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "fileDeletedAt": {
+                    "description": "When its file was deleted (retention, or consent withdrawn); what was typed stays.",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 },
                 "required": [
+                  "fileDeletedAt",
+                  "fileExpiresAt",
                   "mimetype"
                 ]
               }

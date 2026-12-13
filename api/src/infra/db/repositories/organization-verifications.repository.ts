@@ -1,9 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import {
+  CERTIFICATE_FILE_RETENTION_DAYS,
+  IDENTITY_CONSENT_VERSION,
   VERIFICATION_ATTEMPTS,
+  VERIFICATION_DETAILS_RETENTION_DAYS,
   VERIFICATION_EVIDENCE_RETENTION_DAYS,
+  type IdentityConsent,
+  type IdentityConsentInput,
+  type IdentityConsentPurpose,
   type OrganizationVerification,
   type PlatformVerification,
   type PlatformVerificationDetail,
@@ -15,6 +21,7 @@ import {
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import {
+  identityConsents,
   organizationIdentityDetails,
   organizationRegistrationCertificates,
   organizationVerificationEvidence,
@@ -23,6 +30,8 @@ import {
   organizations,
 } from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
+import { IdentityFileStore, certificateKey, evidenceKey } from '#infra/clients/identity-files/identity-file-store.js';
+import { IdentityAlertsRepository } from './identity-alerts.repository.js';
 import { recordAudit } from './audit.repository.js';
 import {
   ConsoleAccessError,
@@ -34,6 +43,12 @@ import {
 } from './console-access.js';
 import { settleApplication } from './console-organizations.repository.js';
 import { organizationsOfAccount, requireNationalIdFree } from './onboarding-rules.js';
+
+const DAY_MS = 86_400_000;
+
+/** Whether a System Admin has reason to look at an organization's identity files now. */
+const needsReview = (org: Organization | undefined) =>
+  !!org && (org.verificationStatus === 'IN_REVIEW' || org.status === 'PENDING_APPROVAL');
 
 /** Core's reason for a company whose CCCD is not its legal representative's: straight to a System Admin. */
 export const NOT_LEGAL_REPRESENTATIVE = 'not_legal_representative';
@@ -167,7 +182,131 @@ export class OrganizationVerificationsRepository {
   constructor(
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
     private readonly cipher: OrganizationIdentityCipher,
+    private readonly files: IdentityFileStore,
+    private readonly alerts: IdentityAlertsRepository,
   ) {}
+
+  /** Stores a sealed file: in the identity-files bucket when one is set up (its key), else in the row. */
+  private async store(key: string, sealed: Buffer): Promise<{ inline: Buffer | null; key: string | null }> {
+    if (!this.files.configured) return { inline: sealed, key: null };
+    await this.files.put(key, sealed);
+    return { inline: null, key };
+  }
+
+  private async load(inline: Buffer | null, key: string | null): Promise<Buffer | null> {
+    if (inline) return inline;
+    return key ? this.files.get(key) : null;
+  }
+
+  /** Deletes objects from the bucket after the rows went; a failure leaves them to its lifecycle rule. */
+  private async discard(keys: (string | null)[]) {
+    const present = keys.filter((key): key is string => !!key);
+    if (present.length === 0 || !this.files.configured) return;
+    try {
+      await this.files.delete(present);
+    } catch {
+      // The bucket's lifecycle deletes evidence/ and certificates/ objects in any case.
+    }
+  }
+
+  /** The consents in force for one person and organization: the newest row per purpose, if a grant to this wording. */
+  private async consents(tx: Tx, userId: string, organizationId: string) {
+    const rows = await tx
+      .select()
+      .from(identityConsents)
+      .where(and(eq(identityConsents.userId, userId), eq(identityConsents.organizationId, organizationId)))
+      .orderBy(desc(identityConsents.createdAt));
+    const result: Record<IdentityConsentPurpose, IdentityConsent | null> = {
+      BIOMETRIC_CHECK: null,
+      REVIEW_PHOTOS: null,
+      CERTIFICATE: null,
+    };
+    const seen = new Set<string>();
+    for (const row of rows) {
+      if (seen.has(row.purpose)) continue;
+      seen.add(row.purpose);
+      if (row.granted && row.version === IDENTITY_CONSENT_VERSION)
+        result[row.purpose] = { version: row.version, givenAt: row.createdAt.toISOString() };
+    }
+    return result;
+  }
+
+  private async requireConsent(tx: Tx, userId: string, organizationId: string, purpose: IdentityConsentPurpose) {
+    if (!(await this.consents(tx, userId, organizationId))[purpose])
+      throw new ConsoleConflictError(
+        purpose === 'CERTIFICATE'
+          ? 'Agree to OctaP keeping the certificate and the CCCD it names first'
+          : 'Agree to the face and liveness check first',
+      );
+  }
+
+  /**
+   * Gives or withdraws consents, each a new row with the wording's version. Withdrawing deletes what the
+   * purpose covered: `REVIEW_PHOTOS` or `BIOMETRIC_CHECK`, the photos kept for review; `CERTIFICATE`,
+   * the certificates' files, and a certificate not yet decided (upload it again to go on).
+   */
+  async setConsents(
+    userId: string,
+    organizationId: string,
+    input: IdentityConsentInput,
+    now = new Date(),
+  ): Promise<VerificationView> {
+    if (input.version !== IDENTITY_CONSENT_VERSION)
+      throw new ConsoleValidationError(`The consent wording has changed: read version ${IDENTITY_CONSENT_VERSION}`);
+    const purposes = (['BIOMETRIC_CHECK', 'REVIEW_PHOTOS', 'CERTIFICATE'] as const).filter(
+      (purpose) => typeof input[purpose] === 'boolean',
+    );
+    if (purposes.length === 0) throw new ConsoleValidationError('Give or withdraw at least one consent');
+    const removed: (string | null)[] = [];
+    const view = await this.db.transaction(async (tx) => {
+      const { org } = await this.subject(tx, userId, organizationId, 'update');
+      const before = await this.consents(tx, userId, organizationId);
+      const changed = purposes.filter((purpose) => !!before[purpose] !== input[purpose]);
+      for (const purpose of changed)
+        await tx.insert(identityConsents).values({
+          userId,
+          organizationId,
+          purpose,
+          granted: input[purpose]!,
+          version: input.version,
+          createdAt: now,
+        });
+      const withdrawn = changed.filter((purpose) => !input[purpose]);
+      if (withdrawn.includes('REVIEW_PHOTOS') || withdrawn.includes('BIOMETRIC_CHECK')) {
+        const gone = await tx
+          .delete(organizationVerificationEvidence)
+          .where(eq(organizationVerificationEvidence.organizationId, organizationId))
+          .returning({ key: organizationVerificationEvidence.objectKey });
+        removed.push(...gone.map((row) => row.key));
+      }
+      if (withdrawn.includes('CERTIFICATE')) {
+        const c = organizationRegistrationCertificates;
+        const held = and(eq(c.organizationId, organizationId), isNull(c.fileDeletedAt));
+        const gone = await tx.select({ key: c.fileKey }).from(c).where(held);
+        await tx.update(c).set({ fileEncrypted: null, fileKey: null, fileDeletedAt: now }).where(held);
+        removed.push(...gone.map((row) => row.key));
+        if (org.verificationStatus === 'NOT_VERIFIED')
+          await tx
+            .update(c)
+            .set({ status: 'REPLACED' })
+            .where(and(eq(c.organizationId, organizationId), eq(c.status, 'PENDING')));
+      }
+      if (changed.length > 0)
+        await recordAudit(tx, {
+          organizationId,
+          action: 'organization.identity_consent',
+          targetType: 'organization',
+          targetId: organizationId,
+          changes: {
+            version: input.version,
+            ...Object.fromEntries(changed.map((purpose) => [purpose, input[purpose]])),
+          },
+        });
+      return this.view(tx, org, userId);
+    });
+    await this.discard(removed);
+    return view;
+  }
 
   /**
    * The organization, locked, when `userId` may verify it: the initial Owner of its PENDING
@@ -315,6 +454,9 @@ export class OrganizationVerificationsRepository {
         org.verificationStatus === 'VERIFIED' || org.verificationStatus === 'REJECTED'
           ? (review?.reason ?? null)
           : null,
+      consents: userId
+        ? await this.consents(tx, userId, org.id)
+        : { BIOMETRIC_CHECK: null, REVIEW_PHOTOS: null, CERTIFICATE: null },
     };
   }
 
@@ -335,6 +477,7 @@ export class OrganizationVerificationsRepository {
     return this.db.transaction(async (tx) => {
       const { org, application } = await this.subject(tx, userId, organizationId, 'share');
       await this.requireOpen(tx, org);
+      await this.requireConsent(tx, userId, organizationId, 'BIOMETRIC_CHECK');
       // A company's legal representative is who its certificate names: eKYC checks the card against it.
       if (org.organizationType === 'COMPANY') {
         const certificate = await this.certificate(tx, org.id);
@@ -545,11 +688,13 @@ export class OrganizationVerificationsRepository {
     upload: CertificateUpload,
     now = new Date(),
   ): Promise<VerificationView> {
-    return this.db.transaction(async (tx) => {
+    const removed: (string | null)[] = [];
+    const result = await this.db.transaction(async (tx) => {
       const { org } = await this.subject(tx, userId, organizationId, 'update');
       if (org.organizationType !== 'COMPANY')
         throw new ConsoleConflictError('Only a company is verified with a business registration certificate');
       await this.requireOpen(tx, org);
+      await this.requireConsent(tx, userId, organizationId, 'CERTIFICATE');
       if (!org.taxId || org.taxId.toUpperCase() !== upload.taxId.toUpperCase())
         throw new ConsoleValidationError(
           `The tax ID on the certificate must be this company’s: ${org.taxId ?? 'none on file'}`,
@@ -563,16 +708,20 @@ export class OrganizationVerificationsRepository {
         );
       if (identity?.fullName && comparableName(identity.fullName) !== comparableName(upload.representativeName))
         throw new ConsoleConflictError(`The legal representative’s name must be as on your CCCD: ${identity.fullName}`);
-      await tx
+      // A replaced certificate's file is not needed any more: it goes at once.
+      const replaced = await tx
         .update(organizationRegistrationCertificates)
-        .set({ status: 'REPLACED' })
+        .set({ status: 'REPLACED', fileEncrypted: null, fileKey: null, fileDeletedAt: now })
         .where(
           and(
             eq(organizationRegistrationCertificates.organizationId, organizationId),
             eq(organizationRegistrationCertificates.status, 'PENDING'),
           ),
-        );
+        )
+        .returning({ id: organizationRegistrationCertificates.id });
+      removed.push(...replaced.map((row) => certificateKey(row.id)));
       const id = randomUUID();
+      const file = await this.store(certificateKey(id), this.cipher.sealEvidence(upload.file.data, id));
       const [certificate] = await tx
         .insert(organizationRegistrationCertificates)
         .values({
@@ -585,7 +734,8 @@ export class OrganizationVerificationsRepository {
           representativeNationalIdLast4: upload.nationalId.slice(-4),
           representativeNationalIdLookup: lookup,
           mimetype: upload.file.mimetype,
-          fileEncrypted: this.cipher.sealEvidence(upload.file.data, id),
+          fileEncrypted: file.inline,
+          fileKey: file.key,
           createdAt: now,
         })
         .returning();
@@ -600,6 +750,8 @@ export class OrganizationVerificationsRepository {
       const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
       return this.view(tx, current, userId);
     });
+    await this.discard(removed);
+    return result;
   }
 
   private async requireOpen(tx: Tx, org: Organization) {
@@ -669,13 +821,17 @@ export class OrganizationVerificationsRepository {
           .values({ organizationId, ...details })
           .onConflictDoUpdate({ target: organizationIdentityDetails.organizationId, set: details });
       }
-      if (toReview)
+      // Kept only with the person's consent; without it a System Admin decides from the results alone.
+      if (toReview && (await this.consents(tx, userId, organizationId)).REVIEW_PHOTOS) {
+        const sealed = await this.store(evidenceKey(row.id), this.cipher.sealEvidence(packPhotos(photos), row.id));
         await tx.insert(organizationVerificationEvidence).values({
           verificationId: row.id,
           organizationId,
-          encrypted: this.cipher.sealEvidence(packPhotos(photos), row.id),
+          encrypted: sealed.inline,
+          objectKey: sealed.key,
           expiresAt: new Date(now.getTime() + VERIFICATION_EVIDENCE_RETENTION_DAYS * 86_400_000),
         });
+      }
       await recordAudit(tx, {
         organizationId,
         action: 'organization.verification_attempted',
@@ -795,7 +951,16 @@ export class OrganizationVerificationsRepository {
       applicantName: person?.fullName ?? '',
       applicantEmail: person?.email ?? '',
       attempt: attempt ? toAttempt(attempt) : null,
-      certificate: certificate ? { ...toCertificate(certificate), mimetype: certificate.mimetype } : null,
+      certificate: certificate
+        ? {
+            ...toCertificate(certificate),
+            mimetype: certificate.mimetype,
+            fileExpiresAt: certificate.decidedAt
+              ? new Date(certificate.decidedAt.getTime() + CERTIFICATE_FILE_RETENTION_DAYS * DAY_MS).toISOString()
+              : null,
+            fileDeletedAt: certificate.fileDeletedAt?.toISOString() ?? null,
+          }
+        : null,
       photos:
         attempt && evidence
           ? ['front', 'back', ...Array.from({ length: attempt.frameCount }, (_, index) => `frame-${index}`)]
@@ -813,14 +978,16 @@ export class OrganizationVerificationsRepository {
   async photo(adminId: string, organizationId: string, name: string): Promise<EvidencePhoto> {
     return this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, adminId);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
       const [evidence] = await tx
         .select()
         .from(organizationVerificationEvidence)
         .where(eq(organizationVerificationEvidence.organizationId, organizationId))
         .orderBy(desc(organizationVerificationEvidence.createdAt))
         .limit(1);
-      if (!evidence) throw new ConsoleNotFoundError('No photos are kept for this organization');
-      const photo = unpackPhotos(this.cipher.openEvidence(evidence.encrypted, evidence.verificationId)).find(
+      const sealed = evidence ? await this.load(evidence.encrypted, evidence.objectKey) : null;
+      if (!evidence || !sealed) throw new ConsoleNotFoundError('No photos are kept for this organization');
+      const photo = unpackPhotos(this.cipher.openEvidence(sealed, evidence.verificationId)).find(
         (candidate) => candidate.name === name,
       );
       if (!photo) throw new ConsoleNotFoundError('No such photo');
@@ -831,6 +998,7 @@ export class OrganizationVerificationsRepository {
         targetId: evidence.verificationId,
         changes: { photo: name },
       });
+      await this.alerts.noteRead(tx, { actorId: adminId, organizationId, file: 'photo', inReview: needsReview(org) });
       return photo;
     });
   }
@@ -842,8 +1010,14 @@ export class OrganizationVerificationsRepository {
   async certificateFile(adminId: string, organizationId: string): Promise<{ mimetype: string; data: Buffer }> {
     return this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, adminId);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
       const certificate = await this.certificate(tx, organizationId);
       if (!certificate) throw new ConsoleNotFoundError('This organization has no business registration certificate');
+      const sealed = await this.load(certificate.fileEncrypted, certificate.fileKey);
+      if (!sealed)
+        throw new ConsoleNotFoundError(
+          'The certificate’s file was deleted: it is kept only for a while after the decision',
+        );
       await recordAudit(tx, {
         organizationId,
         action: 'platform.registration_certificate.read',
@@ -851,10 +1025,13 @@ export class OrganizationVerificationsRepository {
         targetId: certificate.id,
         changes: {},
       });
-      return {
-        mimetype: certificate.mimetype,
-        data: this.cipher.openEvidence(certificate.fileEncrypted, certificate.id),
-      };
+      await this.alerts.noteRead(tx, {
+        actorId: adminId,
+        organizationId,
+        file: 'certificate',
+        inReview: needsReview(org),
+      });
+      return { mimetype: certificate.mimetype, data: this.cipher.openEvidence(sealed, certificate.id) };
     });
   }
 
@@ -864,7 +1041,8 @@ export class OrganizationVerificationsRepository {
    * application). The photos are deleted either way.
    */
   async review(adminId: string, organizationId: string, approve: boolean, reason: string, now = new Date()) {
-    return this.db.transaction(async (tx) => {
+    const removed: (string | null)[] = [];
+    const result = await this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, adminId);
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId)).for('update');
       if (!org) throw new ConsoleNotFoundError('Organization not found');
@@ -888,9 +1066,21 @@ export class OrganizationVerificationsRepository {
         approved: approve,
         reason,
       });
-      await tx
+      const gone = await tx
         .delete(organizationVerificationEvidence)
-        .where(eq(organizationVerificationEvidence.organizationId, organizationId));
+        .where(eq(organizationVerificationEvidence.organizationId, organizationId))
+        .returning({ key: organizationVerificationEvidence.objectKey });
+      removed.push(...gone.map((row) => row.key));
+      // Decided: the date of birth read from the card is not needed any more.
+      await tx
+        .update(organizationVerifications)
+        .set({ idCard: sql`${organizationVerifications.idCard} - 'dateOfBirth'` })
+        .where(
+          and(
+            eq(organizationVerifications.organizationId, organizationId),
+            sql`${organizationVerifications.idCard} ? 'dateOfBirth'`,
+          ),
+        );
       // A company's certificate is decided with it: accepted, its legal representative is on file.
       const certificate = org.organizationType === 'COMPANY' ? await this.certificate(tx, organizationId) : null;
       if (certificate?.status === 'PENDING') {
@@ -926,12 +1116,14 @@ export class OrganizationVerificationsRepository {
       }
       return { organizationId, verificationStatus: status };
     });
+    await this.discard(removed);
+    return result;
   }
 
   /** Deletes photos past their retention, up to `limit` rows; returns how many. */
   async deleteExpiredEvidence(now: Date, limit: number): Promise<number> {
     const expired = await this.db
-      .select({ id: organizationVerificationEvidence.verificationId })
+      .select({ id: organizationVerificationEvidence.verificationId, key: organizationVerificationEvidence.objectKey })
       .from(organizationVerificationEvidence)
       .where(lt(organizationVerificationEvidence.expiresAt, now))
       .limit(limit);
@@ -944,7 +1136,66 @@ export class OrganizationVerificationsRepository {
           expired.map((row) => row.id),
         ),
       )
-      .returning({ id: organizationVerificationEvidence.verificationId });
+      .returning({
+        id: organizationVerificationEvidence.verificationId,
+        key: organizationVerificationEvidence.objectKey,
+      });
+    await this.discard(deleted.map((row) => row.key));
     return deleted.length;
+  }
+
+  /**
+   * Deletes the files of certificates decided more than `CERTIFICATE_FILE_RETENTION_DAYS` ago, up to
+   * `limit`; what was typed from them stays. Returns how many.
+   */
+  async deleteExpiredCertificateFiles(now: Date, limit: number): Promise<number> {
+    const c = organizationRegistrationCertificates;
+    const expired = await this.db
+      .select({ id: c.id, key: c.fileKey })
+      .from(c)
+      .where(
+        and(
+          isNull(c.fileDeletedAt),
+          or(isNotNull(c.fileEncrypted), isNotNull(c.fileKey)),
+          inArray(c.status, ['ACCEPTED', 'REJECTED', 'REPLACED']),
+          or(
+            eq(c.status, 'REPLACED'),
+            lt(c.decidedAt, new Date(now.getTime() - CERTIFICATE_FILE_RETENTION_DAYS * DAY_MS)),
+          ),
+        ),
+      )
+      .limit(limit);
+    if (expired.length === 0) return 0;
+    await this.db
+      .update(c)
+      .set({ fileEncrypted: null, fileKey: null, fileDeletedAt: now })
+      .where(
+        inArray(
+          c.id,
+          expired.map((row) => row.id),
+        ),
+      );
+    await this.discard(expired.map((row) => row.key));
+    return expired.length;
+  }
+
+  /**
+   * Removes the date of birth from attempts older than `VERIFICATION_DETAILS_RETENTION_DAYS` of
+   * organizations no longer in review. Returns how many.
+   */
+  async stripExpiredDetails(now: Date): Promise<number> {
+    const v = organizationVerifications;
+    const stripped = await this.db
+      .update(v)
+      .set({ idCard: sql`${v.idCard} - 'dateOfBirth'` })
+      .where(
+        and(
+          sql`${v.idCard} ? 'dateOfBirth'`,
+          lt(v.createdAt, new Date(now.getTime() - VERIFICATION_DETAILS_RETENTION_DAYS * DAY_MS)),
+          sql`not exists (select 1 from ${organizations} where ${organizations.id} = ${v.organizationId} and ${organizations.verificationStatus} = 'IN_REVIEW')`,
+        ),
+      )
+      .returning({ id: v.id });
+    return stripped.length;
   }
 }

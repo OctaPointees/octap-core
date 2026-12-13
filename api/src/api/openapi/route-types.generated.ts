@@ -12,7 +12,7 @@ import type { ConsoleIdentityController } from '../rest/console-identity.control
 import type { ConsoleLedgerController, PlatformLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpSettingsController } from '../rest/console-mcp-settings.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
-import type { ConsoleOnboardingController, PlatformAccountLimitsController, PlatformOnboardingController, PlatformVerificationsController } from '../rest/console-onboarding.controller.js';
+import type { ConsoleOnboardingController, PlatformAccountLimitsController, PlatformIdentityAccessController, PlatformOnboardingController, PlatformVerificationsController } from '../rest/console-onboarding.controller.js';
 import type { ConsoleOrganizationsController, PlatformOrganizationOwnersController, PlatformOrganizationRequestsController } from '../rest/console-organizations.controller.js';
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
 import type { ConsoleRequestLogsController } from '../rest/console-request-logs.controller.js';
@@ -149,6 +149,8 @@ export type ConsoleOnboardingController_sendPhoneCode_Body = Parameters<ConsoleO
 export type ConsoleOnboardingController_verifyPhone_Response = Awaited<ReturnType<ConsoleOnboardingController['verifyPhone']>>;
 export type ConsoleOnboardingController_verifyPhone_Body = Parameters<ConsoleOnboardingController['verifyPhone']>[1];
 export type ConsoleOnboardingController_verificationState_Response = Awaited<ReturnType<ConsoleOnboardingController['verificationState']>>;
+export type ConsoleOnboardingController_setConsents_Response = Awaited<ReturnType<ConsoleOnboardingController['setConsents']>>;
+export type ConsoleOnboardingController_setConsents_Body = Parameters<ConsoleOnboardingController['setConsents']>[2];
 export type ConsoleOnboardingController_verifyWithIdentity_Response = Awaited<ReturnType<ConsoleOnboardingController['verifyWithIdentity']>>;
 export type ConsoleOnboardingController_uploadCertificate_Response = Awaited<ReturnType<ConsoleOnboardingController['uploadCertificate']>>;
 export type ConsoleOnboardingController_uploadCertificate_Body = Parameters<ConsoleOnboardingController['uploadCertificate']>[3];
@@ -167,6 +169,10 @@ export type PlatformAccountLimitsController_find_Response = Awaited<ReturnType<P
 export type PlatformAccountLimitsController_find_Query = Parameters<PlatformAccountLimitsController['find']>[1];
 export type PlatformAccountLimitsController_setLimit_Response = Awaited<ReturnType<PlatformAccountLimitsController['setLimit']>>;
 export type PlatformAccountLimitsController_setLimit_Body = Parameters<PlatformAccountLimitsController['setLimit']>[2];
+export type PlatformIdentityAccessController_identityAccess_Response = Awaited<ReturnType<PlatformIdentityAccessController['identityAccess']>>;
+export type PlatformIdentityAccessController_identityAccess_Query = Parameters<PlatformIdentityAccessController['identityAccess']>[1];
+export type PlatformIdentityAccessController_resolveIdentityAlert_Response = Awaited<ReturnType<PlatformIdentityAccessController['resolveIdentityAlert']>>;
+export type PlatformIdentityAccessController_resolveIdentityAlert_Body = Parameters<PlatformIdentityAccessController['resolveIdentityAlert']>[2];
 export type ConsoleOrganizationsController_apply_Response = Awaited<ReturnType<ConsoleOrganizationsController['apply']>>;
 export type ConsoleOrganizationsController_apply_Body = Parameters<ConsoleOrganizationsController['apply']>[1];
 export type ConsoleOrganizationsController_applications_Response = Awaited<ReturnType<ConsoleOrganizationsController['applications']>>;

@@ -18,6 +18,8 @@ import { ConsoleOnboardingRepository } from './repositories/console-onboarding.r
 import { OrganizationVerificationsRepository } from './repositories/organization-verifications.repository.js';
 import { OnboardingEventsRepository } from './repositories/onboarding-events.repository.js';
 import { AccountLimitsRepository } from './repositories/account-limits.repository.js';
+import { IdentityAlertsRepository } from './repositories/identity-alerts.repository.js';
+import { IdentityFileStore, S3IdentityFileStore } from '../clients/identity-files/identity-file-store.js';
 import { OrganizationIdentityCipher } from './organization-identity.cipher.js';
 
 import { MembersRepository } from './repositories/members.repository.js';
@@ -59,6 +61,7 @@ const repositories = [
   OrganizationVerificationsRepository,
   OnboardingEventsRepository,
   AccountLimitsRepository,
+  IdentityAlertsRepository,
   ConsoleUsersRepository,
   VoucherRefundPoliciesRepository,
   CreditsRepository,
@@ -97,7 +100,14 @@ const repositories = [
 ];
 
 @Module({
-  providers: [postgresClientProvider, drizzleProvider, OrganizationIdentityCipher, ...repositories],
-  exports: [DRIZZLE_DB, POSTGRES_CLIENT, ...repositories],
+  providers: [
+    postgresClientProvider,
+    drizzleProvider,
+    OrganizationIdentityCipher,
+    // eKYC photos and certificates: the identity-files bucket when `IDENTITY_FILES_BUCKET` is set.
+    { provide: IdentityFileStore, useFactory: () => new S3IdentityFileStore() },
+    ...repositories,
+  ],
+  exports: [DRIZZLE_DB, POSTGRES_CLIENT, OrganizationIdentityCipher, IdentityFileStore, ...repositories],
 })
 export class PostgresModule {}

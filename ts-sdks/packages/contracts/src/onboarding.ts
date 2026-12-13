@@ -15,6 +15,43 @@ export const MAX_ORGANIZATIONS_PER_ACCOUNT = 50;
 export const VERIFICATION_ATTEMPTS = 5;
 /** Days the photos of a verification waiting for review are kept, at most. */
 export const VERIFICATION_EVIDENCE_RETENTION_DAYS = 30;
+/**
+ * Days a business registration certificate's file is kept after a System Admin decided on it (a
+ * replaced one goes at once). What was typed from it stays: the decision rests on it.
+ */
+export const CERTIFICATE_FILE_RETENTION_DAYS = 30;
+/** Days an eKYC attempt keeps the date of birth read from the card: enough for any review. */
+export const VERIFICATION_DETAILS_RETENTION_DAYS = 30;
+
+/**
+ * What a person agrees to, separately, before OctaP processes their identity data:
+ * - `BIOMETRIC_CHECK`: comparing their face with their CCCD's portrait and checking they are live
+ *   (required for eKYC; the photos are not kept);
+ * - `REVIEW_PHOTOS`: keeping the photos, encrypted, for at most
+ *   `VERIFICATION_EVIDENCE_RETENTION_DAYS` days, for a System Admin to look at when the check is
+ *   unsure (optional: without it, an unsure check is decided without them);
+ * - `CERTIFICATE`: keeping a company's business registration certificate and the CCCD it names, for
+ *   a System Admin to confirm the legal representative (required for a company).
+ * Withdrawing one deletes what it covered.
+ */
+export type IdentityConsentPurpose = 'BIOMETRIC_CHECK' | 'REVIEW_PHOTOS' | 'CERTIFICATE';
+/** The version of the consent wording; a consent to an older one must be given again. */
+export const IDENTITY_CONSENT_VERSION = '2026-12-13';
+
+/** One purpose's consent in force: given, to which wording, when. */
+export interface IdentityConsent {
+  version: string;
+  givenAt: string;
+}
+
+/** `PUT /v1/console/organizations/:id/verification/consents`: give (`true`) or withdraw (`false`). */
+export interface IdentityConsentInput {
+  /** Must be `IDENTITY_CONSENT_VERSION`: the wording the person saw. */
+  version: string;
+  BIOMETRIC_CHECK?: boolean;
+  REVIEW_PHOTOS?: boolean;
+  CERTIFICATE?: boolean;
+}
 
 /**
  * Whether OctaP checked who is behind the organization. `NOT_VERIFIED` until eKYC passes;
@@ -173,6 +210,12 @@ export interface OrganizationVerification {
    * or null when not set.
    */
   reviewEmail: string | null;
+  /** The consents in force for this organization, by purpose; null when not given (or withdrawn). */
+  consents: {
+    BIOMETRIC_CHECK: IdentityConsent | null;
+    REVIEW_PHOTOS: IdentityConsent | null;
+    CERTIFICATE: IdentityConsent | null;
+  };
 }
 
 /**
@@ -226,7 +269,15 @@ export interface PlatformVerification {
    * A company's certificate to confirm: that it is genuine, and says what was typed. The file is at
    * `GET /v1/platform/verifications/:organizationId/certificate`.
    */
-  certificate: (RegistrationCertificate & { mimetype: string }) | null;
+  certificate:
+    | (RegistrationCertificate & {
+        mimetype: string;
+        /** When its file goes (`CERTIFICATE_FILE_RETENTION_DAYS` after the decision); null before one. */
+        fileExpiresAt: string | null;
+        /** When its file was deleted (retention, or consent withdrawn); what was typed stays. */
+        fileDeletedAt: string | null;
+      })
+    | null;
   /** Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, … */
   photos: string[];
   /** Actions of the liveness check, in the order of the `frame-N` photos. */
@@ -399,4 +450,53 @@ export interface PlatformAccountLimitInput {
 export interface PlatformOnboardingMetricsQuery {
   /** The last N days, 1–90; default 30. */
   days?: number;
+}
+
+/** One open or resolved alert about a System Admin's looks at identity files. */
+export interface IdentityDataAlert {
+  id: string;
+  kind: 'MANY_READS' | 'READ_OUTSIDE_REVIEW';
+  organizationId: string | null;
+  organizationName: string | null;
+  actorEmail: string | null;
+  /** `MANY_READS`: `{ reads, minutes }`; `READ_OUTSIDE_REVIEW`: `{ file, verificationStatus }`. */
+  detail: Record<string, unknown>;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolvedByEmail: string | null;
+  resolution: string | null;
+}
+
+/** `POST /v1/platform/identity-alerts/:id/resolve`. */
+export interface IdentityDataAlertResolution {
+  /** What was found (1–1000 characters). */
+  resolution: string;
+}
+
+/** `GET /v1/platform/identity-access`: who looked at which identity files. */
+export interface IdentityAccessQuery {
+  /** The last N days, 1–90; default 30. */
+  days?: number;
+}
+
+export interface IdentityAccessReport {
+  from: string;
+  to: string;
+  /** Looks by System Admin, most first. */
+  byActor: { actorEmail: string | null; photos: number; certificates: number; organizations: number }[];
+  /** Every look, newest first (500). */
+  reads: {
+    at: string;
+    actorEmail: string | null;
+    organizationId: string;
+    organizationName: string | null;
+    file: 'photo' | 'certificate';
+    /** The photo's name (`front`, `back`, `frame-N`); null for a certificate. */
+    name: string | null;
+  }[];
+  openAlerts: IdentityDataAlert[];
+  /** Resolved in the period, newest first. */
+  resolvedAlerts: IdentityDataAlert[];
+  /** Identity files past their retention still stored (should be 0). */
+  overdue: { photos: number; certificates: number };
 }

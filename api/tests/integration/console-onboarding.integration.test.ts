@@ -544,7 +544,7 @@ describe('console onboarding and protected portal operations', () => {
     });
     expect(JSON.stringify(listed.body)).not.toContain(nationalId);
     const [stored] = await ctx.db.select().from(schema.organizationIdentityDetails);
-    expect(stored.nationalIdEncrypted).toMatch(/^v1\./);
+    expect(stored.nationalIdEncrypted).toMatch(/^v2\./);
     expect(stored.nationalIdEncrypted).not.toContain(nationalId);
     expect(JSON.stringify(await ctx.db.select().from(schema.organizationChangeRequests))).not.toContain(nationalId);
     await withRls(ctx.db, { userId: ids.owner }, async (tx) => {
@@ -590,7 +590,7 @@ describe('console onboarding and protected portal operations', () => {
     expect(proposal.body.payload).toMatchObject({ nationalIdLast4: '0002' });
     expect(JSON.stringify(await ctx.db.select().from(schema.organizationChangeRequests))).not.toContain('000000000002');
     const [secret] = await ctx.db.select().from(schema.organizationChangeRequestSecrets);
-    expect(secret.nationalIdEncrypted).toMatch(/^v1\./);
+    expect(secret.nationalIdEncrypted).toMatch(/^v2\./);
     await withRls(ctx.db, { userId: ids.owner }, async (tx) => {
       expect(await tx.select().from(schema.organizationChangeRequestSecrets)).toEqual([]);
     });

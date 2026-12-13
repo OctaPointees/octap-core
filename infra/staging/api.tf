@@ -200,6 +200,8 @@ resource "aws_ecs_task_definition" "api" {
       # Background exports (OCT-402): the API signs 60-second download URLs for the worker's files.
       { name = "EXPORTS_BUCKET", value = aws_s3_bucket.exports.bucket },
       { name = "AWS_REGION", value = var.region },
+      # eKYC photos and certificates, sealed by Core, in their own bucket (identity-files.tf).
+      { name = "IDENTITY_FILES_BUCKET", value = aws_s3_bucket.identity_files.bucket },
       # The MCP server the dashboard assistant's model calls (mcp.tf).
       { name = "OCTAP_MCP_PUBLIC_URL", value = local.mcp_public_url },
       ],

@@ -12,6 +12,8 @@ locals {
     "MEMBER_PORTAL_TOKEN_SIGNING_KEY",
     "OPENAI_API_KEY",
     "ORGANIZATION_IDENTITY_ENCRYPTION_KEY",
+    "ORGANIZATION_IDENTITY_LOOKUP_KEY",
+    "ORGANIZATION_IDENTITY_PREVIOUS_KEYS",
     "OTP_CODE_KEY",
     "RECEIPT_LINK_KEY",
     "SEPAY_API_TOKEN",
@@ -23,6 +25,8 @@ locals {
 resource "aws_secretsmanager_secret" "core" {
   for_each = local.secret_names
   name     = "${var.name}/${each.key}"
+  # The CCCD keys under their own KMS key (identity-files.tf); the rest under Secrets Manager's default.
+  kms_key_id = startswith(each.key, "ORGANIZATION_IDENTITY_") ? aws_kms_key.identity_secret.arn : null
   # Staging: deleting a secret takes effect at once instead of after a 30-day wait.
   recovery_window_in_days = 0
 }

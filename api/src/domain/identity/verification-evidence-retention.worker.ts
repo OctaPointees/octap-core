@@ -5,8 +5,11 @@ const SWEEP_INTERVAL_MS = Number(process.env.VERIFICATION_EVIDENCE_SWEEP_INTERVA
 const BATCH_SIZE = 100;
 
 /**
- * Deletes eKYC photos kept for review once past their retention (`VERIFICATION_EVIDENCE_RETENTION_DAYS`),
- * even if no System Admin decided: biometric data is not kept longer than it is needed for.
+ * Deletes identity data past its retention, even if no System Admin decided: eKYC photos kept for
+ * review (`VERIFICATION_EVIDENCE_RETENTION_DAYS`), certificate files after their decision
+ * (`CERTIFICATE_FILE_RETENTION_DAYS`, a replaced one at once), and the date of birth read from a card
+ * (`VERIFICATION_DETAILS_RETENTION_DAYS`). A failed sweep logs `[identity-retention]` at error level; a
+ * sweep that stops shows System Admins an `identityRetentionOverdue` open item.
  */
 @Injectable()
 export class VerificationEvidenceRetentionWorker implements OnModuleInit, OnModuleDestroy {
@@ -35,9 +38,19 @@ export class VerificationEvidenceRetentionWorker implements OnModuleInit, OnModu
         total += deleted;
         if (deleted < BATCH_SIZE) break;
       }
+      let files = 0;
+      for (;;) {
+        const deleted = await this.verifications.deleteExpiredCertificateFiles(now, BATCH_SIZE);
+        files += deleted;
+        if (deleted < BATCH_SIZE) break;
+      }
+      const stripped = await this.verifications.stripExpiredDetails(now);
       if (total > 0) this.logger.log(`deleted the photos of ${total} eKYC attempts past their retention`);
+      if (files > 0) this.logger.log(`deleted ${files} certificate files past their retention`);
+      if (stripped > 0) this.logger.log(`removed the date of birth from ${stripped} eKYC attempts`);
+      total += files;
     } catch (error: unknown) {
-      this.logger.error(`sweep failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`[identity-retention] sweep failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       this.sweeping = false;
     }

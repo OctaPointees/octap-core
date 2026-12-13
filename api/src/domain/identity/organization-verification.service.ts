@@ -11,6 +11,7 @@ import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { createHash } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
+  IdentityConsentInput,
   OrganizationVerification,
   PlatformVerification,
   PlatformVerificationDetail,
@@ -153,6 +154,26 @@ export class OrganizationVerificationService {
 
   async state(userId: string, organizationId: string): Promise<OrganizationVerification> {
     return withEmail(await this.run(() => this.verifications.state(userId, organizationId)));
+  }
+
+  /**
+   * Gives or withdraws the person's consents to processing their identity data, one per purpose
+   * (`IdentityConsentPurpose`), to the wording `version` they saw.
+   */
+  async setConsents(
+    userId: string,
+    organizationId: string,
+    body: Record<string, unknown>,
+  ): Promise<OrganizationVerification> {
+    const version = typeof body?.version === 'string' ? body.version : '';
+    const input: IdentityConsentInput = { version };
+    for (const purpose of ['BIOMETRIC_CHECK', 'REVIEW_PHOTOS', 'CERTIFICATE'] as const) {
+      const value = body?.[purpose];
+      if (value === undefined) continue;
+      if (typeof value !== 'boolean') throw new BadRequestException(`${purpose} is true (give) or false (withdraw)`);
+      input[purpose] = value;
+    }
+    return withEmail(await this.run(() => this.verifications.setConsents(userId, organizationId, input)));
   }
 
   /** Verifies the organization with the person's identity, proven by eKYC before: no new check. */

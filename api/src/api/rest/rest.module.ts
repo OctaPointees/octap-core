@@ -2,6 +2,7 @@ import {
   ConsoleOnboardingController,
   PlatformOnboardingController,
   PlatformAccountLimitsController,
+  PlatformIdentityAccessController,
   PlatformVerificationsController,
 } from './console-onboarding.controller.js';
 import { Module } from '@nestjs/common';
@@ -165,6 +166,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PlatformVerificationsController,
     PlatformOnboardingController,
     PlatformAccountLimitsController,
+    PlatformIdentityAccessController,
     PlatformOrganizationOwnersController,
   ],
 })

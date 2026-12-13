@@ -26,6 +26,8 @@ locals {
         { name = "ORG_PROVISION_WORKER_ENABLED", value = "false" },
         # Background CSV exports (OCT-402): this worker writes them (exports.tf).
         { name = "EXPORTS_BUCKET", value = aws_s3_bucket.exports.bucket },
+        # The retention sweep deletes identity files there (identity-files.tf).
+        { name = "IDENTITY_FILES_BUCKET", value = aws_s3_bucket.identity_files.bucket },
         # Seals each organization's audit evidence on Sui (OCT-77), signed by the issuer key, which
         # holds the testnet octap_audit SealerCap (contracts/audit/DEPLOYMENTS.md).
         { name = "EVIDENCE_SEAL_ENABLED", value = "true" },

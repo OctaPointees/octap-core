@@ -9,6 +9,9 @@ import type {
   PlatformOnboardingMetricsQuery,
   PlatformAccountQuery,
   PlatformAccountLimitInput,
+  IdentityConsentInput,
+  IdentityAccessQuery,
+  IdentityDataAlertResolution,
 } from '@octap/contracts';
 import type { Wire } from './console.dto.js';
 
@@ -20,6 +23,9 @@ export type VerificationReviewBodyDto = Wire<VerificationReviewRequest>;
 export type OnboardingStepBodyDto = Wire<OnboardingStepInput>;
 export type PlatformOnboardingMetricsQueryDto = Wire<PlatformOnboardingMetricsQuery>;
 export type PlatformAccountQueryDto = Wire<PlatformAccountQuery>;
+export type IdentityConsentBodyDto = Wire<IdentityConsentInput>;
+export type IdentityAccessQueryDto = Wire<IdentityAccessQuery>;
+export type IdentityDataAlertResolutionBodyDto = Wire<IdentityDataAlertResolution>;
 export type PlatformAccountLimitBodyDto = Wire<PlatformAccountLimitInput>;
 /** The text fields of the certificate's multipart body; the file comes as `file`. */
 export type VerificationCertificateBodyDto = Wire<CertificateSubmission>;

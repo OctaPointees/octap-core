@@ -1,4 +1,4 @@
-import { createDecipheriv } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { OrganizationIdentityCipher } from '#infra/db/organization-identity.cipher.js';
 
@@ -9,8 +9,9 @@ describe('OrganizationIdentityCipher', () => {
     const cipher = new OrganizationIdentityCipher();
     const encrypted = cipher.encrypt('000000000001', 'org-1');
     expect(cipher.encrypt('000000000001', 'org-1')).not.toBe(encrypted);
-    const [version, iv, tag, value] = encrypted.split('.');
-    expect(version).toBe('v1');
+    const [version, id, iv, tag, value] = encrypted.split('.');
+    expect(version).toBe('v2');
+    expect(id).toMatch(/^[0-9a-f]{8}$/);
     const decode = (orgId: string) => {
       const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
       decipher.setAAD(Buffer.from(orgId));
@@ -60,5 +61,64 @@ describe('OrganizationIdentityCipher: reading back, looking up and sealing photo
     expect(sealed.includes(plain)).toBe(false);
     expect(cipher.openEvidence(sealed, 'attempt-1')).toEqual(plain);
     expect(() => cipher.openEvidence(sealed, 'attempt-2')).toThrow();
+  });
+});
+
+describe('OrganizationIdentityCipher: rotating the key', () => {
+  const key = (n: number) => Buffer.alloc(32, n).toString('base64');
+  const legacyV1 = (plain: string, id: string, raw: Buffer) => {
+    // What the first version wrote: v1.<iv>.<tag>.<data>, no key id.
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', raw, iv);
+    cipher.setAAD(Buffer.from(id));
+    const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+    return ['v1', iv.toString('base64'), cipher.getAuthTag().toString('base64'), data.toString('base64')].join('.');
+  };
+
+  it('reads what an old key wrote while it is listed as previous, and writes with the new one', () => {
+    vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', key(1));
+    vi.stubEnv('ORGANIZATION_IDENTITY_PREVIOUS_KEYS', '');
+    const old = new OrganizationIdentityCipher();
+    const stored = old.encrypt('079200001234', 'org-1');
+    const sealed = old.sealEvidence(Buffer.from('photo'), 'attempt-1');
+    const v1 = legacyV1('079200001235', 'org-1', Buffer.alloc(32, 1));
+
+    vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', key(2));
+    const cipher = new OrganizationIdentityCipher();
+    expect(() => cipher.decrypt(stored, 'org-1')).toThrow('not configured');
+    expect(() => cipher.openEvidence(sealed, 'attempt-1')).toThrow('not configured');
+    vi.stubEnv('ORGANIZATION_IDENTITY_PREVIOUS_KEYS', ` ${key(1)} `);
+    expect(cipher.decrypt(stored, 'org-1')).toBe('079200001234');
+    expect(cipher.decrypt(v1, 'org-1')).toBe('079200001235');
+    expect(cipher.openEvidence(sealed, 'attempt-1').toString()).toBe('photo');
+    expect(cipher.isCurrent(stored)).toBe(false);
+    expect(cipher.isCurrentSeal(sealed)).toBe(false);
+    expect(cipher.isCurrent(cipher.encrypt('079200001234', 'org-1'))).toBe(true);
+    expect(cipher.isCurrentSeal(cipher.sealEvidence(Buffer.from('x'), 'a'))).toBe(true);
+    vi.stubEnv('ORGANIZATION_IDENTITY_PREVIOUS_KEYS', 'not-a-key');
+    expect(() => cipher.decrypt(stored, 'org-1')).toThrow('ORGANIZATION_IDENTITY_PREVIOUS_KEYS');
+  });
+
+  it('keeps lookups stable across a rotation once the lookup key is pinned', () => {
+    vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', key(1));
+    vi.stubEnv('ORGANIZATION_IDENTITY_LOOKUP_KEY', '');
+    const before = new OrganizationIdentityCipher().lookup('079200001234');
+    vi.stubEnv('ORGANIZATION_IDENTITY_LOOKUP_KEY', key(1));
+    vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', key(2));
+    expect(new OrganizationIdentityCipher().lookup('079200001234')).toBe(before);
+    vi.stubEnv('ORGANIZATION_IDENTITY_LOOKUP_KEY', '');
+  });
+
+  it('opens a file sealed in the first format, with no key id', () => {
+    vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', key(3));
+    vi.stubEnv('ORGANIZATION_IDENTITY_PREVIOUS_KEYS', '');
+    const derived = Buffer.from(hkdfSync('sha256', Buffer.alloc(32, 3), Buffer.alloc(0), 'octap/ekyc-evidence', 32));
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', derived, iv);
+    cipher.setAAD(Buffer.from('attempt-1'));
+    const body = Buffer.concat([cipher.update(Buffer.from('old photo')), cipher.final()]);
+    const sealed = Buffer.concat([iv, cipher.getAuthTag(), body]);
+    expect(new OrganizationIdentityCipher().openEvidence(sealed, 'attempt-1').toString()).toBe('old photo');
+    expect(() => new OrganizationIdentityCipher().openEvidence(sealed, 'attempt-2')).toThrow('could not be opened');
   });
 });

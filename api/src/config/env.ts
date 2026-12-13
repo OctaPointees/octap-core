@@ -101,6 +101,26 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     readBy: API,
     optionalFeature: 'CCCD storage',
   },
+  // Key rotation (README): keys rotated out, comma-separated, still read until the rotation script
+  // rewrote everything; and the key CCCD lookups are made with, which must not change with the other.
+  {
+    name: 'ORGANIZATION_IDENTITY_PREVIOUS_KEYS',
+    kind: text,
+    readBy: API,
+  },
+  {
+    name: 'ORGANIZATION_IDENTITY_LOOKUP_KEY',
+    kind: { type: 'base64Key32' },
+    readBy: API,
+  },
+  // eKYC photos and certificates in a private bucket instead of Postgres (identity-files.tf).
+  { name: 'IDENTITY_FILES_BUCKET', kind: text, readBy: BOTH, optionalFeature: 'identity files on S3' },
+  {
+    name: 'IDENTITY_FILES_S3_ENDPOINT',
+    kind: { type: 'url', protocols: ['https:', 'http:'] },
+    readBy: BOTH,
+  },
+  { name: 'IDENTITY_READS_ALERT_PER_HOUR', kind: { type: 'int', min: 1, max: 1000 }, readBy: API },
   {
     name: 'MCP_OAUTH_ISSUER_URL',
     kind: { type: 'url', protocols: ['https:', 'http:'] },

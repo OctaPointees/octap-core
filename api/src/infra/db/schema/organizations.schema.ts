@@ -180,7 +180,10 @@ export const organizationVerificationEvidence = pgTable(
     organizationId: uuid('organization_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    encrypted: bytea('encrypted').notNull(),
+    /** The sealed photos, here; null when they are in the identity-files bucket (`object_key`). */
+    encrypted: bytea('encrypted'),
+    /** The sealed photos' key in the identity-files bucket, when one is set up. */
+    objectKey: text('object_key'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -230,7 +233,14 @@ export const organizationRegistrationCertificates = pgTable(
     representativeNationalIdLast4: text('representative_national_id_last4').notNull(),
     representativeNationalIdLookup: text('representative_national_id_lookup').notNull(),
     mimetype: text('mimetype').notNull(),
-    fileEncrypted: bytea('file_encrypted').notNull(),
+    /**
+     * The sealed file, here, or its key in the identity-files bucket (`file_key`). Both null once
+     * deleted (`file_deleted_at`): `CERTIFICATE_FILE_RETENTION_DAYS` after the decision, at once when
+     * replaced, or when the person withdraws their consent.
+     */
+    fileEncrypted: bytea('file_encrypted'),
+    fileKey: text('file_key'),
+    fileDeletedAt: timestamp('file_deleted_at', { withTimezone: true }),
     status: registrationCertificateStatusEnum('status').notNull().default('PENDING'),
     reviewerId: uuid('reviewer_id'),
     reason: text('reason'),
@@ -291,4 +301,60 @@ export const organizationSlugHistory = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('organization_slug_history_org_idx').on(t.organizationId)],
+).enableRLS();
+
+export const identityConsentPurposeEnum = pgEnum('identity_consent_purpose', [
+  'BIOMETRIC_CHECK',
+  'REVIEW_PHOTOS',
+  'CERTIFICATE',
+]);
+
+/**
+ * IDENTITY CONSENTS: each time a person agreed to, or withdrew, one purpose of processing their
+ * identity data for one organization, and the wording's version they saw. Append-only: the newest
+ * row per (user, organization, purpose) is in force. `BIOMETRIC_CHECK`: the face match and liveness
+ * check (required for eKYC). `REVIEW_PHOTOS`: keeping the photos for a System Admin when the check
+ * is unsure (optional). `CERTIFICATE`: keeping the business registration certificate and the CCCD
+ * it names (required for a company). RLS on with no policy: Core only.
+ */
+export const identityConsents = pgTable(
+  'identity_consents',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id').notNull(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    purpose: identityConsentPurposeEnum('purpose').notNull(),
+    granted: boolean('granted').notNull(),
+    /** The version of the wording shown (`IDENTITY_CONSENT_VERSION`). */
+    version: text('version').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('identity_consents_subject_idx').on(t.organizationId, t.userId, t.purpose, t.createdAt)],
+).enableRLS();
+
+export const identityDataAlertKindEnum = pgEnum('identity_data_alert_kind', ['MANY_READS', 'READ_OUTSIDE_REVIEW']);
+
+/**
+ * IDENTITY DATA ALERTS: a System Admin's looks at identity files that need another System Admin's
+ * eye: many in a short time (`MANY_READS`), or files of an organization not waiting for review
+ * (`READ_OUTSIDE_REVIEW`). Open until a System Admin resolves it with a note. Platform-wide: RLS on
+ * with no policy, read only by the trusted connection for System Admins.
+ */
+export const identityDataAlerts = pgTable(
+  'identity_data_alerts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    kind: identityDataAlertKindEnum('kind').notNull(),
+    organizationId: uuid('organization_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    /** The System Admin whose reads raised it. */
+    actorId: uuid('actor_id'),
+    detail: jsonb('detail').notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedById: uuid('resolved_by_id'),
+    resolution: text('resolution'),
+  },
+  (t) => [index('identity_data_alerts_open_idx').on(t.resolvedAt, t.createdAt)],
 ).enableRLS();

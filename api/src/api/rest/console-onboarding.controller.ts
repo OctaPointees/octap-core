@@ -30,7 +30,10 @@ import type {
   ApplicationCheck,
   SentPhoneCode,
   VerificationChallenge,
+  IdentityAccessReport,
+  IdentityDataAlert,
 } from '@octap/contracts';
+import { IdentityAccessService } from '#domain/identity/identity-access.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsolePhoneService } from '#domain/identity/console-phone.service.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
@@ -56,6 +59,9 @@ import type {
   OnboardingStepBodyDto,
   PlatformOnboardingMetricsQueryDto,
   PlatformAccountQueryDto,
+  IdentityConsentBodyDto,
+  IdentityAccessQueryDto,
+  IdentityDataAlertResolutionBodyDto,
   PlatformAccountLimitBodyDto,
 } from '../dto/onboarding.dto.js';
 import { AccountLimitsService } from '#domain/identity/account-limits.service.js';
@@ -153,6 +159,24 @@ export class ConsoleOnboardingController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
   ): Promise<OrganizationVerification> {
     return this.verification.state(request.consoleIdentity.user.id, orgId);
+  }
+
+  /**
+   * Gives (`true`) or withdraws (`false`) consent to each purpose of processing the person's identity
+   * data, to the wording `version` they saw. Withdrawing deletes what the purpose covered.
+   */
+  @Put('organizations/:organizationId/verification/consents')
+  @Header('Cache-Control', 'no-store')
+  setConsents(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: IdentityConsentBodyDto,
+  ): Promise<OrganizationVerification> {
+    return this.verification.setConsents(
+      request.consoleIdentity.user.id,
+      orgId,
+      body as unknown as Record<string, unknown>,
+    );
   }
 
   /** Verifies the organization with the person's identity, already proven by eKYC: no new check. */
@@ -387,5 +411,37 @@ export class PlatformAccountLimitsController {
     @Body() body: PlatformAccountLimitBodyDto,
   ): Promise<PlatformAccountLimit> {
     return this.accounts.setLimit(request.consoleIdentity.user.id, userId, body as unknown as Record<string, unknown>);
+  }
+}
+
+/**
+ * System Admins: who looked at identity files (eKYC photos, registration certificates), and the
+ * alerts raised for many looks in an hour or looks outside a review, to resolve with what was found.
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@PlatformAdminOnly()
+@Controller('v1/platform')
+export class PlatformIdentityAccessController {
+  constructor(private readonly access: IdentityAccessService) {}
+
+  @Get('identity-access')
+  @Header('Cache-Control', 'no-store')
+  identityAccess(
+    @Req() request: ConsoleRequest,
+    @Query() query: IdentityAccessQueryDto,
+  ): Promise<IdentityAccessReport> {
+    return this.access.report(request.consoleIdentity.user.id, query?.days);
+  }
+
+  @Post('identity-alerts/:alertId/resolve')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  resolveIdentityAlert(
+    @Req() request: ConsoleRequest,
+    @Param('alertId', ParseUUIDPipe) alertId: string,
+    @Body() body: IdentityDataAlertResolutionBodyDto,
+  ): Promise<IdentityDataAlert> {
+    return this.access.resolve(request.consoleIdentity.user.id, alertId, body as unknown as Record<string, unknown>);
   }
 }

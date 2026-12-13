@@ -394,6 +394,36 @@ then gets `EKYC_URL` (`local.ekyc_url`) too. Until then verification answers 503
 organizations wait for a System Admin, as before. Photos kept for a review are encrypted with a key
 derived from `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, which the API needs as well.
 
+## Identity files, the CCCD key and identity alarms
+
+`identity-files.tf`. eKYC photos kept for a review and business registration certificates go to a
+private bucket (`IDENTITY_FILES_BUCKET` on the API and the worker), with SSE-KMS under its own key.
+Core seals each file itself before upload, so the bucket holds only ciphertext. Core deletes a file
+when its retention ends; the lifecycle rules (`evidence/` 31 days, `certificates/` 400) are the
+backstop. Without the setting, files stay in Postgres as before. Moving files already in Postgres
+isn't needed: they age out within 30 days of their decision.
+
+**The CCCD key's secrets** (`ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `_LOOKUP_KEY`, `_PREVIOUS_KEYS`)
+are under their own KMS key. Secrets Manager uses it for versions written after the apply, so put
+the current value once more:
+
+```sh
+V=$(aws secretsmanager get-secret-value --secret-id octap-staging/ORGANIZATION_IDENTITY_ENCRYPTION_KEY --query SecretString --output text)
+aws secretsmanager put-secret-value --secret-id octap-staging/ORGANIZATION_IDENTITY_ENCRYPTION_KEY --secret-string "$V"
+```
+
+**Before the first rotation**, set the lookup key to the encryption key in use, and add
+`ORGANIZATION_IDENTITY_LOOKUP_KEY` to `api_feature_secrets` (same `$V`). It never changes after that.
+**Rotating** (`api/src/domain/identity/README.md`): set `_PREVIOUS_KEYS` to the current key, put a new
+`openssl rand -base64 32` as the encryption key, add both to `api_feature_secrets`, deploy, then run
+`npm run identity:rotate-key` once as a one-off task with the API's settings (as for SQL on staging).
+When it reports success, empty `_PREVIOUS_KEYS` and deploy again.
+
+**Alarms**: CloudWatch counts `[identity-alert]` in the API's logs (a System Admin's unusual looks
+at identity files) and `[identity-retention]` in the worker's (the retention sweep failed), and emails
+`budget_alert_emails` through the `octap-staging-identity-alerts` topic. Each address confirms the
+subscription once from the email AWS sends. The admin console shows the same alerts as open items.
+
 ## Deploys (OCT-322)
 
 A push to `main` deploys that commit, once every check in `.github/workflows/check.yml` passes (its

@@ -237,3 +237,33 @@ A changed representative, CCCD or type (an approved `UPDATE_IDENTITY`) sets the 
 that is `VERIFIED` (409 otherwise).
 
 Not open to MCP: these are the person's own steps.
+
+### Protecting identity data
+
+- **Consent, per purpose** (`PUT /v1/console/organizations/:id/verification/consents`, version
+  `IDENTITY_CONSENT_VERSION`). `BIOMETRIC_CHECK` (face match and liveness) is required to start a
+  check. `REVIEW_PHOTOS` is optional: without it an unsure check still goes to a System Admin, but
+  no photos are kept. `CERTIFICATE` is required to upload one. Each give or withdraw is a row in
+  `identity_consents` (append-only) and an `organization.identity_consent` audit entry. Withdrawing
+  deletes what the purpose covered: the kept photos, or the certificates' files (and a certificate
+  not decided yet, before any check). A new wording version asks again.
+- **Retention.** Photos: deleted on the decision, or after `VERIFICATION_EVIDENCE_RETENTION_DAYS`.
+  A certificate's file: at once when replaced, `CERTIFICATE_FILE_RETENTION_DAYS` after its decision;
+  what was typed from it stays. The date of birth read from a card: removed on the decision, or after
+  `VERIFICATION_DETAILS_RETENTION_DAYS` when not in review. `VerificationEvidenceRetentionWorker`
+  does all three hourly.
+- **Storage.** `IdentityFileStore`: the identity-files bucket when `IDENTITY_FILES_BUCKET` is set
+  (`evidence/<attempt>`, `certificates/<certificate>`), else the row. Sealed by Core either way.
+- **Encryption and rotation.** `OrganizationIdentityCipher` writes `v2` CCCDs and `OIK2` files that
+  carry the key's id, and reads older keys from `ORGANIZATION_IDENTITY_PREVIOUS_KEYS`. Lookups use
+  `ORGANIZATION_IDENTITY_LOOKUP_KEY` when set, so they survive a rotation. `npm run identity:rotate-key`
+  (`identity-key-rotation.ts`) rewrites every CCCD and file under the current key and recomputes
+  lookups; running it twice is harmless. Staging steps: infra/README.md.
+- **Watching looks.** Each look at a photo or certificate is audited. `IdentityAlertsRepository`
+  raises `MANY_READS` (one System Admin past `IDENTITY_READS_ALERT_PER_HOUR`, default 30) and
+  `READ_OUTSIDE_REVIEW` (files of an organization not in review and with no application waiting).
+  Both log `[identity-alert]` and show as `identityDataAlert` open items until resolved
+  (`POST /v1/platform/identity-alerts/:id/resolve`). Files past their retention by over 2 hours show
+  as one `identityRetentionOverdue` item. `GET /v1/platform/identity-access?days=` lists who looked
+  at what.
+
