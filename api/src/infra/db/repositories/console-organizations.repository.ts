@@ -470,6 +470,11 @@ export class ConsoleOrganizationsRepository {
         .for('update');
       if (org.status !== 'PENDING_APPROVAL')
         throw new ConsoleConflictError('Organization is no longer pending approval');
+      // Applied while the register was down: its legal name and address must come from it first.
+      if (approve && org.organizationType === 'COMPANY' && !org.legalName)
+        throw new ConsoleConflictError(
+          'This company’s legal name and address are not filled in from the national business register yet: look it up again before approving',
+        );
       await settleApplication(tx, request, org, approve, userId, reason ?? null);
       return { organizationId: org.id };
     });
@@ -922,6 +927,52 @@ export class ConsoleOrganizationsRepository {
             changes: { reason: 'staff_suspended' },
           });
       }
+    });
+  }
+  /** A company the System Admin is filling in from the register: its tax ID, while it may still change. */
+  async registerTarget(adminId: string, organizationId: string): Promise<{ taxId: string }> {
+    return this.db.transaction(async (tx) => {
+      await this.admin(tx, adminId);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+      if (!org) throw new ConsoleNotFoundError();
+      if (org.organizationType !== 'COMPANY' || !org.taxId)
+        throw new ConsoleValidationError('Only a company with a tax ID is in the national business register');
+      if (org.status !== 'PENDING_APPROVAL')
+        throw new ConsoleConflictError('Only a company still applying is filled in from the register here');
+      return { taxId: org.taxId };
+    });
+  }
+  /**
+   * Writes the register's legal name and address on an application the register couldn't fill when
+   * it was sent. Audited, with what it replaced.
+   */
+  async fillFromRegister(
+    adminId: string,
+    organizationId: string,
+    taxId: string,
+    registered: { legalName: string; address: string | null },
+  ) {
+    return this.db.transaction(async (tx) => {
+      await this.admin(tx, adminId);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId)).for('update');
+      if (!org) throw new ConsoleNotFoundError();
+      if (org.status !== 'PENDING_APPROVAL' || org.taxId !== taxId)
+        throw new ConsoleConflictError('The application changed while the register was being asked: try again');
+      await tx
+        .update(organizations)
+        .set({ legalName: registered.legalName, address: registered.address, updatedAt: new Date() })
+        .where(eq(organizations.id, organizationId));
+      await recordAudit(tx, {
+        organizationId,
+        action: 'organization.register_filled',
+        targetType: 'organization',
+        targetId: organizationId,
+        changes: {
+          legalName: { from: org.legalName, to: registered.legalName },
+          address: { from: org.address, to: registered.address },
+        },
+      });
+      return { legalName: registered.legalName, address: registered.address };
     });
   }
   async bootstrapOwner(userId: string, organizationId: string, targetId: string) {

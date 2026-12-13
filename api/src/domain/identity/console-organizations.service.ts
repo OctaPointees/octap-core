@@ -173,20 +173,40 @@ export class ConsoleOrganizationsService {
     // The account's own details first: cheap, and no page is fetched for an application that can't go on.
     await this.run(() => this.organizations.requireIdentifiersFree(userId, { taxId, nationalId }));
     // As applying does: a tax ID the register lacks, or a company no longer operating, can't apply.
+    // The register being down stops no one: a System Admin fills the company in from it later.
     if (taxId) await this.operatingBusiness(taxId);
     await this.requireSites(website, termsUrl);
   }
 
-  /** The register's entry for a company that may apply: in the register, and operating. */
-  private async operatingBusiness(taxId: string): Promise<RegisteredBusiness> {
+  /**
+   * The register's entry for a company that may apply: in the register, and operating. `null` when
+   * the register can't be reached (and no earlier answer is kept): the application goes on without
+   * its legal name and address, and can't be approved until a System Admin fills them in from it.
+   */
+  private async operatingBusiness(taxId: string): Promise<RegisteredBusiness | null> {
     const registered = await this.registry.lookup(taxId);
-    if (!registered)
-      throw new ServiceUnavailableException(
-        'The national business register could not be reached, and a company’s name and address come from it: try again',
-      );
+    if (!registered) return null;
     if (!registered.found) throw new BadRequestException('This tax ID is not in the national business register');
     requireOperating(registered.business);
     return registered.business;
+  }
+
+  /**
+   * `POST /v1/platform/organizations/:id/register`: a System Admin fills in, from the national
+   * register, the legal name and address of a company that applied while it was down. 503 while it
+   * still is; 400 when it lacks the tax ID or lists the company as not operating (reject it then).
+   */
+  async fillFromRegister(adminId: string, organizationId: string) {
+    const { taxId } = await this.run(() => this.organizations.registerTarget(adminId, organizationId));
+    const business = await this.operatingBusiness(taxId);
+    if (!business)
+      throw new ServiceUnavailableException('The national business register still can’t be reached: try again later');
+    return this.run(() =>
+      this.organizations.fillFromRegister(adminId, organizationId, taxId, {
+        legalName: business.name,
+        address: business.address,
+      }),
+    );
   }
   /**
    * A company as the national tax register lists it, for the application form to fill in its name
@@ -228,15 +248,18 @@ export class ConsoleOrganizationsService {
     }
     const organizationType = identity.organizationType;
     if (!organizationType) throw new BadRequestException('Choose Individual / Household business or Company');
-    // A company's name and address are the register's, never typed: no register, no application.
-    const business =
-      organizationType === 'COMPANY' && identity.taxId ? await this.operatingBusiness(identity.taxId) : null;
-    const legalName = business?.name ?? identity.legalName ?? undefined;
+    // A company's name and address are the register's, never typed. With the register down they stay
+    // empty, and the application waits for a System Admin to fill them in from it.
+    const company = organizationType === 'COMPANY';
+    const business = company && identity.taxId ? await this.operatingBusiness(identity.taxId) : null;
+    const awaitingRegister = company && Boolean(identity.taxId) && !business;
+    const legalName = company ? (business?.name ?? undefined) : (identity.legalName ?? undefined);
     const registeredAddress = business?.address ?? undefined;
     const problem = identityProblem(
       {
         organizationType,
-        legalName: legalName ?? null,
+        // Only for the rules' sake: nothing typed stands in for the register's name.
+        legalName: legalName ?? (awaitingRegister ? 'awaiting the register' : null),
         taxId: identity.taxId ?? null,
         representativeName: identity.representativeName ?? null,
       },

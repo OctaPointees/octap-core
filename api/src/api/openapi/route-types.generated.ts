@@ -190,6 +190,7 @@ export type PlatformOrganizationRequestsController_reject_Response = Awaited<Ret
 export type PlatformOrganizationRequestsController_reject_Body = Parameters<PlatformOrganizationRequestsController['reject']>[2];
 export type PlatformOrganizationOwnersController_bootstrap_Response = Awaited<ReturnType<PlatformOrganizationOwnersController['bootstrap']>>;
 export type PlatformOrganizationOwnersController_bootstrap_Body = { "systemUserId": Parameters<PlatformOrganizationOwnersController['bootstrap']>[2] };
+export type PlatformOrganizationOwnersController_fillFromRegister_Response = Awaited<ReturnType<PlatformOrganizationOwnersController['fillFromRegister']>>;
 export type ConsoleRefundPolicyController_current_Response = Awaited<ReturnType<ConsoleRefundPolicyController['current']>>;
 export type ConsoleRefundPolicyController_history_Response = Awaited<ReturnType<ConsoleRefundPolicyController['history']>>;
 export type ConsoleRefundPolicyController_history_Query = { "limit"?: Parameters<ConsoleRefundPolicyController['history']>[2]; "beforeVersion"?: Parameters<ConsoleRefundPolicyController['history']>[3] };

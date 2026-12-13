@@ -103,14 +103,18 @@ user holds against the limit.
 - for a household, the owner's `nationalId` (CCCD) and `representativeName`, unless the person's
   identity is verified already (see "A verified person" below); for a company, `taxId` and
   `legalName`. A company's legal representative is the account holder: a `representativeName` sent
-  is ignored, and their name (as their card reads, once verified) is kept. A company may add
-  `address` (up to 500 characters);
+  is ignored, and their name (as their card reads, once verified) is kept. A company's `address`
+  sent is ignored: it is the register's;
 - `website`, the business's https website, required for both types: the Owner can change it
   through the profile route but not remove it. A company sends only its tax ID: Core looks it up
   in the national business register (`infra/clients/vietqr`, VietQR's public lookup) and takes the
   company's name and address from it, never typed ones. An unknown tax ID, or a company the
-  register doesn't list as operating, is refused; when the register can't be reached the
-  application is refused too (503), as there is no name to use. `GET /v1/console/tax-ids/:taxId`
+  register doesn't list as operating, is refused. Answers are kept in Redis: a day before asking
+  again, and up to 30 days as a fallback while the register can't be reached. With the register
+  down and nothing kept, the application still goes in, with no legal name or address, and can't
+  be approved (409) until a System Admin fills them in from the register
+  (`POST /v1/platform/organizations/:id/register`: 503 while it is still down, 400 if it now
+  refuses the company; audited as `organization.register_filled`). `GET /v1/console/tax-ids/:taxId`
   shows the register's entry before applying (404 unknown, 503 unreachable);
 - `termsUrl`, an https link to the business's terms of use, and `description`, what the business
   does (1 to 1000 characters). Core opens the terms page and the website (`infra/clients/web`): each

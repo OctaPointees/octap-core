@@ -18194,6 +18194,56 @@
           }
         }
       }
+    },
+    "/v1/platform/organizations/{organizationId}/register": {
+      "post": {
+        "operationId": "PlatformOrganizationOwnersController_fillFromRegister",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformOrganizationOwnersController_fillFromRegister_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Organization Owners"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
     }
   },
   "info": {
@@ -31128,6 +31178,24 @@
         },
         "required": [
           "created"
+        ]
+      },
+      "PlatformOrganizationOwnersController_fillFromRegister_Response": {
+        "type": "object",
+        "properties": {
+          "legalName": {
+            "type": "string"
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "address",
+          "legalName"
         ]
       },
       "PlatformOrganizationRequestsController_approve_Body": {

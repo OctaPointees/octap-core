@@ -157,11 +157,19 @@ describe('ConsoleOrganizationsService', () => {
     await expect(new ConsoleOrganizationsService(repository, missing, probe()).apply('user', company)).rejects.toThrow(
       'not in the national business register',
     );
-    // The register unreachable: no name or address to use, so no application.
+    // The register unreachable: the application goes in with no name or address (none typed is
+    // kept), for a System Admin to fill in from the register before approving it.
+    await new ConsoleOrganizationsService(repository, unreachable(), probe()).apply('user', {
+      ...company,
+      legalName: 'TYPED NAME',
+      address: 'Typed Street',
+    });
+    expect(apply.mock.calls.at(-1)?.[1]).toMatchObject({
+      legalName: undefined,
+      address: undefined,
+      taxId: '0100109106',
+    });
     const calls = apply.mock.calls.length;
-    await expect(
-      new ConsoleOrganizationsService(repository, unreachable(), probe()).apply('user', company),
-    ).rejects.toThrow('could not be reached');
     // A company sends only its tax ID: no name typed is needed.
     await new ConsoleOrganizationsService(repository, registry(), probe()).apply('user', {
       ...company,
@@ -250,13 +258,13 @@ describe('ConsoleOrganizationsService', () => {
     await expect(unknown.applicationCheck('user', { ...links, taxId: '0100109106' })).rejects.toThrow(
       'not in the national business register',
     );
-    // The register out of reach: refused, as applying is.
+    // The register out of reach stops no one: a System Admin fills the company in later.
     await expect(
       new ConsoleOrganizationsService(repository, unreachable(), probe()).applicationCheck('user', {
         ...links,
         taxId: '0100109106',
       }),
-    ).rejects.toThrow('could not be reached');
+    ).resolves.toEqual({ ok: true });
   });
 
   it('answers a tax ID lookup: the register’s entry, 404 when unknown, 503 when unreachable', async () => {
@@ -279,5 +287,41 @@ describe('ConsoleOrganizationsService', () => {
     await expect(service.registeredBusiness('0100109106')).rejects.toThrow('not in the national business register');
     await expect(service.registeredBusiness('0100109106')).rejects.toThrow('could not be reached');
     await expect(service.registeredBusiness('bad id!')).rejects.toThrow('Invalid tax ID');
+  });
+
+  it('lets a System Admin fill in a company from the register, once it answers', async () => {
+    const registerTarget = vi.fn().mockResolvedValue({ taxId: '0100109106' });
+    const fillFromRegister = vi.fn(async (_admin, _org, _tax, registered) => registered);
+    const repository = { registerTarget, fillFromRegister } as unknown as ConsoleOrganizationsRepository;
+    await expect(
+      new ConsoleOrganizationsService(repository, unreachable(), probe()).fillFromRegister('admin', 'org'),
+    ).rejects.toThrow('still can’t be reached');
+    expect(fillFromRegister).not.toHaveBeenCalled();
+    await expect(
+      new ConsoleOrganizationsService(
+        repository,
+        registry(
+          vi.fn().mockResolvedValue({
+            found: true,
+            business: {
+              taxId: '0100109106',
+              name: 'CÔNG TY',
+              address: null,
+              status: 'NNT tạm nghỉ kinh doanh có thời hạn',
+            },
+          }),
+        ),
+        probe(),
+      ).fillFromRegister('admin', 'org'),
+    ).rejects.toThrow('only an operating company');
+    await expect(
+      new ConsoleOrganizationsService(repository, registry(), probe()).fillFromRegister('admin', 'org'),
+    ).resolves.toMatchObject({ legalName: expect.any(String) });
+    expect(fillFromRegister).toHaveBeenCalledWith(
+      'admin',
+      'org',
+      '0100109106',
+      expect.objectContaining({ legalName: expect.any(String) }),
+    );
   });
 });

@@ -1,4 +1,17 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import { ConsoleAccessGuard, McpWritable, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
@@ -166,5 +179,19 @@ export class PlatformOrganizationOwnersController {
     @Body('systemUserId', ParseUUIDPipe) userId: string,
   ) {
     return this.organizations.bootstrapOwner(request.consoleIdentity.user.id, orgId, userId);
+  }
+
+  /**
+   * Fills in a company's legal name and address from the national business register, for one that
+   * applied while the register was down. Its application can't be approved until then.
+   */
+  @Post(':organizationId/register')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  fillFromRegister(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<{ legalName: string; address: string | null }> {
+    return this.organizations.fillFromRegister(request.consoleIdentity.user.id, orgId);
   }
 }

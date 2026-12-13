@@ -71,22 +71,25 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     }),
   };
   const bearer = (actor: string) => `Bearer ${actor}`;
-  /** The tax register: one known company, `0100109106`; anything else is unknown. */
+  /** The tax register: one known company, `0100109106`; anything else is unknown. `down` unreachable. */
+  const register = { down: false };
   const registry = {
     lookup: async (taxId: string) =>
-      taxId === '0100109106'
-        ? {
-            found: true as const,
-            business: {
-              taxId,
-              name: 'CÔNG TY TNHH AN',
-              internationalName: null,
-              shortName: null,
-              address: '1 Lê Lợi, Hà Nội',
-              status: 'NNT đang hoạt động',
-            },
-          }
-        : { found: false as const },
+      register.down
+        ? null
+        : taxId === '0100109106'
+          ? {
+              found: true as const,
+              business: {
+                taxId,
+                name: 'CÔNG TY TNHH AN',
+                internationalName: null,
+                shortName: null,
+                address: '1 Lê Lợi, Hà Nội',
+                status: 'NNT đang hoạt động',
+              },
+            }
+          : { found: false as const },
   };
 
   beforeAll(async () => {
@@ -474,6 +477,61 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect((await apply({ ...company, slug: 'other', taxId: '0312345678' }).expect(400)).body.message).toMatch(
         /not in the national business register/,
       );
+    });
+
+    it('takes an application while the register is down, approved only once filled in from it', async () => {
+      register.down = true;
+      try {
+        const company = {
+          name: 'An Co',
+          slug: 'an-down',
+          organizationType: 'COMPANY',
+          legalName: 'Typed Name',
+          address: 'Typed Street',
+          taxId: '0100109106',
+          website: 'https://an.example',
+          termsUrl: 'https://an.example/terms',
+          description: 'Imports',
+        };
+        await ctx
+          .http()
+          .post('/v1/console/organization-requests/check')
+          .set('Authorization', bearer('applicant'))
+          .send(company)
+          .expect(200);
+        const created = (await apply(company).expect(201)).body as { id: string; organizationId: string };
+        // Nothing typed stands in for the register.
+        expect(await organization(created.organizationId)).toMatchObject({ legalName: null, address: null });
+        const decide = () =>
+          ctx
+            .http()
+            .post(`/v1/platform/organization-requests/${created.id}/approve`)
+            .set('Authorization', bearer('admin'))
+            .send({ reason: 'ok' });
+        expect((await decide().expect(409)).body.message).toMatch(/not filled in from the national business register/);
+        const fill = (actor = 'admin') =>
+          ctx
+            .http()
+            .post(`/v1/platform/organizations/${created.organizationId}/register`)
+            .set('Authorization', bearer(actor));
+        await fill('applicant').expect(403);
+        await fill().expect(503);
+        register.down = false;
+        expect((await fill().expect(200)).body).toEqual({
+          legalName: 'CÔNG TY TNHH AN',
+          address: '1 Lê Lợi, Hà Nội',
+        });
+        const [audit] = await ctx.db
+          .select()
+          .from(schema.auditLog)
+          .where(eq(schema.auditLog.action, 'organization.register_filled'));
+        expect(audit).toMatchObject({ organizationId: created.organizationId });
+        await decide().expect(201);
+        // Approved: nothing is left to fill in here.
+        await fill().expect(409);
+      } finally {
+        register.down = false;
+      }
     });
 
     it('keeps a CCCD and a tax ID to one account', async () => {

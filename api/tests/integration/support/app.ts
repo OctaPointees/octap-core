@@ -83,7 +83,6 @@ export async function createTestApp(
     .overrideProvider(SuiTransactionBuilderClient)
     .useValue(adapters.suiBuilder);
   if (google) builder.overrideProvider(GoogleIdentityClient).useValue(google);
-  // Never the real tax register from tests: unreachable by default, so a company's typed name stands.
   // Never the real register: every tax ID is an operating company, named after it.
   builder.overrideProvider(BusinessRegistryClient).useValue({
     lookup: async (taxId: string) => ({

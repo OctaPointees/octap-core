@@ -12684,6 +12684,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "created"
     ]
   },
+  "PlatformOrganizationOwnersController_fillFromRegister_Response": {
+    "type": "object",
+    "properties": {
+      "legalName": {
+        "type": "string"
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "address",
+      "legalName"
+    ]
+  },
   "PlatformOrganizationRequestsController_approve_Body": {
     "type": "object",
     "properties": {
