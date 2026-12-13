@@ -45,6 +45,8 @@ function stored(overrides: Partial<Voucher> = {}): Voucher {
     activatedByUserId: null,
     activatedByCredentialId: null,
     activatedAt: null,
+    endedEarlyAt: null,
+    endedEarlyByUserId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,

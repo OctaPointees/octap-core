@@ -3,7 +3,7 @@ import { VOUCHER_EXPIRING_NOTICE_DAYS, type VoucherMemberExpiredEventData } from
 import type { DrizzleDb } from '../postgres.provider.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { recordEvent } from './events.repository.js';
-import { recordVoucherEvent } from './voucher-events.js';
+import { recordVoucherExpired } from './voucher-events.js';
 
 /**
  * The statuses a closed claim window turns into `EXPIRED`. A `DRAFT` or `PENDING_APPROVAL` voucher
@@ -141,7 +141,7 @@ export async function expireDueVouchers(
             ),
           )
           .returning();
-  for (const voucher of expiredVouchers) await recordVoucherEvent(tx, 'voucher.expired', voucher);
+  for (const voucher of expiredVouchers) await recordVoucherExpired(tx, voucher);
 
   return { vouchers: expiredVouchers.length, memberVouchers: expiredOwnerships.length };
 }

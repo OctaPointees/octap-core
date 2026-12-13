@@ -26,7 +26,13 @@ import { campaigns } from '../schema/campaigns.schema.js';
 import { organizationCustomers, customers } from '../schema/members.schema.js';
 import { recordEvent } from './events.repository.js';
 import { recordAudit } from './audit.repository.js';
-import { recordVoucherEvent, recordVoucherReturned, recordVoucherSubmitted } from './voucher-events.js';
+import {
+  recordVoucherEvent,
+  recordVoucherExpired,
+  recordVoucherReturned,
+  recordVoucherSubmitted,
+} from './voucher-events.js';
+import { classifyEndCopies, endRefusal } from './voucher-end.js';
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
   VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
@@ -587,6 +593,53 @@ export class RewardsRepository {
       .for('update');
     if (!current) throw notFound('Voucher not found');
     return current;
+  }
+
+  /**
+   * The Owner ends a published voucher now ("End now"): it becomes `EXPIRED`, with when and by whom, and
+   * sends `voucher.expired` with `endedEarly`. Claims and grants stop at once: they check the status
+   * under the same lock. Its terms on-chain stay as published, and copies already held keep their own
+   * deadline. Only a live, paused or sold-out voucher whose terms are on-chain and whose claim window is
+   * still open; anything else is refused. Ending one already ended returns it unchanged.
+   */
+  async endVoucherEarly(organizationId: string, id: string, userId: string, db: DrizzleDb = this.db, now = new Date()) {
+    return withTenant(db, organizationId, async (tx) => {
+      const current = await this.lockVoucher(tx, organizationId, id);
+      // Already ended by the Owner: nothing changes and nothing is sent again.
+      if (current.endedEarlyAt) return current;
+      const refusal = endRefusal({ ...current, endedEarly: false }, now);
+      if (refusal) throw conflict(refusal);
+      const [updated] = await tx
+        .update(vouchers)
+        .set({ status: 'EXPIRED', endedEarlyAt: now, endedEarlyByUserId: userId, updatedAt: now })
+        .where(eq(vouchers.id, id))
+        .returning();
+      await recordVoucherExpired(tx, updated);
+      return updated;
+    });
+  }
+
+  /**
+   * The copies of one voucher, by what ending it does to them (`VoucherEndCopies`), and the unused ones
+   * bought with points, which `refundUnused` refunds. "Unused" is `AVAILABLE`, with no grant or use in
+   * flight, before its own deadline; a copy still settling on-chain counts as `pending`.
+   */
+  async voucherEndCopies(organizationId: string, voucherId: string, db: DrizzleDb = this.db, now = new Date()) {
+    return withTenant(db, organizationId, async (tx) => {
+      const rows = await tx
+        .select({
+          id: voucherOwnerships.id,
+          serialCode: voucherOwnerships.serialCode,
+          status: voucherOwnerships.status,
+          loyaltyTransactionId: voucherOwnerships.loyaltyTransactionId,
+          pendingOperationId: voucherOwnerships.pendingOperationId,
+          expiresAt: voucherOwnerships.expiresAt,
+        })
+        .from(voucherOwnerships)
+        .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+        .where(and(eq(voucherOwnerships.voucherId, voucherId), eq(vouchers.organizationId, organizationId)));
+      return classifyEndCopies(rows, now);
+    });
   }
 
   /** A Business Developer asks an Owner to take a draft live. Only while the organization requires it. */

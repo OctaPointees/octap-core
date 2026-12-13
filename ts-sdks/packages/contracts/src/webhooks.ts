@@ -10,6 +10,7 @@ import type { MembershipChangeCause, MembershipDowngrade, MembershipMode, Member
 import type {
   RedeemedVoucher,
   VoucherActorRef,
+  VoucherEndedEarly,
   VoucherOwnershipStatus,
   VoucherPublishStatus,
   VoucherStatus,
@@ -564,9 +565,9 @@ export interface VoucherRedeemedEventData extends RedeemedVoucher {
  *   activate it again.
  * - `voucher.paused`: an Owner or an API key paused it; claims stop.
  * - `voucher.archived`: its batch was archived before it went live; it can no longer be used.
- * - `voucher.expired`: its claim window (`expiresAt`) closed while it was live, paused or sold out, so
- *   it is `EXPIRED` and nobody can claim it any more. Vouchers customers already hold keep their own
- *   deadline (`voucher.member_expired`).
+ * - `voucher.expired`: its claim window (`expiresAt`) closed while it was live, paused or sold out, or
+ *   the Owner ended it early (`VoucherExpiredEventData.endedEarly`), so it is `EXPIRED` and nobody can
+ *   claim it any more. Vouchers customers already hold keep their own deadline (`voucher.member_expired`).
  */
 export interface VoucherLifecycleEventData {
   voucherId: string;
@@ -598,6 +599,12 @@ export interface VoucherSubmittedEventData extends VoucherLifecycleEventData {
  * (`reason` says why) or it was withdrawn. The voucher is back to `DRAFT`. An approval sends no
  * `voucher.returned`; it starts publishing, and `voucher.activated` follows.
  */
+/** `voucher.expired`: status `EXPIRED`. */
+export interface VoucherExpiredEventData extends VoucherLifecycleEventData {
+  /** Set when the Owner ended it early; `null` when its claim window closed by itself. */
+  endedEarly: VoucherEndedEarly | null;
+}
+
 export interface VoucherReturnedEventData extends VoucherLifecycleEventData {
   approvalRequestId: string;
   outcome: 'REJECTED' | 'WITHDRAWN';
@@ -640,7 +647,7 @@ export type WebhookEvent =
   | WebhookEventOf<'voucher.publish.failed', VoucherLifecycleEventData>
   | WebhookEventOf<'voucher.paused', VoucherLifecycleEventData>
   | WebhookEventOf<'voucher.archived', VoucherLifecycleEventData>
-  | WebhookEventOf<'voucher.expired', VoucherLifecycleEventData>
+  | WebhookEventOf<'voucher.expired', VoucherExpiredEventData>
   | WebhookEventOf<'voucher.member_expired', VoucherMemberExpiredEventData>
   | WebhookEventOf<'budget.low', BudgetLowEventData>
   | WebhookEventOf<'license.usage_threshold', LicenseUsageThresholdEventData>

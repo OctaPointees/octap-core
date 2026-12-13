@@ -369,6 +369,6 @@ OctaP may suspend an organization: an unpaid license, a broken rule, suspected f
 | `voucher.publish.failed` | Its terms never reached the chain. Fix the voucher and activate it again. |
 | `voucher.paused` | An Owner or an API key paused it. Claims stop. |
 | `voucher.archived` | Its batch was archived before it went live. It can't be used any more. |
-| `voucher.expired` | Its claim window (`expiresAt`) closed while it was live, paused or sold out. It is `EXPIRED`: nobody can claim it, and it can't be paused or resumed. Vouchers customers already hold keep their own deadline (`voucher.member_expired`). |
+| `voucher.expired` | Its claim window (`expiresAt`) closed while it was live, paused or sold out, or the Owner ended it early: then `endedEarly` says when and who (`{ endedAt, endedBy }`), otherwise it is `null`. It is `EXPIRED`: nobody can claim it, and it can't be paused or resumed. Vouchers customers already hold keep their own deadline (`voucher.member_expired`); ending early may refund unused ones bought with points, each with its own `credits.reversed`. |
 
 An approval sends no event of its own: publishing starts, and `voucher.activated` or `voucher.publish.failed` follows. A voucher paused while publishing stays paused once published, so it sends `voucher.activated` only when it is resumed. Running out of supply sends no event. Expiry events arrive within about a minute of the deadline.

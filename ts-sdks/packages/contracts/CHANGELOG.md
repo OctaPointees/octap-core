@@ -11,6 +11,11 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- "End now" for a published voucher (core #254): `VoucherEndInput`, `VoucherEndResult`,
+  `VoucherEndCopies` and `VoucherEndNotRefunded` for `POST …/vouchers/:id/end`, and
+  `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is
+  a new required field (`null` unless the Owner ended it early). `voucher.expired` now carries
+  `VoucherExpiredEventData`, which adds `endedEarly`.
 - A code from the console user's own sign-in email before changes that affect customers (#229):
   `EmailCodeSent`, `EmailCodeCheck`, `EmailCodeVerified`, `EmailCodeRequiredError`,
   `EMAIL_CODE_REQUIRED` and `EMAIL_CODE_WINDOW_MS`, for `POST …/verification-code` and

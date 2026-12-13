@@ -38,6 +38,7 @@ import type {
   CreateCampaignRequest,
   VoucherApproveInput,
   VoucherGiveInput,
+  VoucherEndInput,
   VoucherRejectInput,
   RequestLogFilters,
   ConsoleSandboxEarnInput,
@@ -89,6 +90,7 @@ export type OrganizationSettingsBodyDto = Wire<OrganizationSettingsInput>;
 export type VoucherApproveBodyDto = Wire<VoucherApproveInput>;
 export type VoucherRejectBodyDto = Wire<VoucherRejectInput>;
 export type VoucherGiveBodyDto = Wire<VoucherGiveInput>;
+export type VoucherEndBodyDto = Wire<VoucherEndInput>;
 export type ActivateVoucherBatchBodyDto = Wire<ActivateVoucherBatchRequest>;
 export type CreateCampaignBodyDto = Wire<CreateCampaignRequest>;
 export type ConsoleStaffAccessBodyDto = Wire<ConsoleStaffAccessPatch>;

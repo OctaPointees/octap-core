@@ -1,5 +1,7 @@
 import type {
   VoucherActorRef,
+  VoucherEndedEarly,
+  VoucherExpiredEventData,
   VoucherLifecycleEventData,
   VoucherReturnedEventData,
   VoucherSubmittedEventData,
@@ -39,16 +41,23 @@ function lifecycleData(voucher: Voucher): VoucherLifecycleEventData {
  */
 export function recordVoucherEvent(
   tx: DrizzleDb,
-  type:
-    | 'voucher.created'
-    | 'voucher.activated'
-    | 'voucher.publish.failed'
-    | 'voucher.paused'
-    | 'voucher.archived'
-    | 'voucher.expired',
+  type: 'voucher.created' | 'voucher.activated' | 'voucher.publish.failed' | 'voucher.paused' | 'voucher.archived',
   voucher: Voucher,
 ) {
   return recordEvent(tx, { organizationId: voucher.organizationId, type, payload: lifecycleData(voucher) });
+}
+
+/** When and by whom the Owner ended `voucher` early, or `null` when it wasn't. */
+export function endedEarlyOf(voucher: Pick<Voucher, 'endedEarlyAt' | 'endedEarlyByUserId'>): VoucherEndedEarly | null {
+  return voucher.endedEarlyAt
+    ? { endedAt: voucher.endedEarlyAt.toISOString(), endedBy: voucherActorRef(voucher.endedEarlyByUserId, null) }
+    : null;
+}
+
+/** `voucher.expired`: its claim window closed, or the Owner ended it early (`endedEarly`). */
+export function recordVoucherExpired(tx: DrizzleDb, voucher: Voucher) {
+  const payload: VoucherExpiredEventData = { ...lifecycleData(voucher), endedEarly: endedEarlyOf(voucher) };
+  return recordEvent(tx, { organizationId: voucher.organizationId, type: 'voucher.expired', payload });
 }
 
 /** `voucher.submitted`: `request` is the approval request just queued for `voucher`. */

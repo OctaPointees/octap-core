@@ -11,6 +11,8 @@ import type {
   VoucherBatchDto,
   VoucherCopyPage,
   VoucherDto,
+  VoucherEndNotRefunded,
+  VoucherEndResult,
 } from '@octap/contracts';
 import {
   ConsoleAccessError,
@@ -18,6 +20,8 @@ import {
 } from '#infra/db/repositories/console-organizations.repository.js';
 import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 import type { VoucherActor } from '#infra/db/repositories/rewards.repository.js';
+import { endRefusal } from '#infra/db/repositories/voucher-end.js';
+import { ReversalService } from '../credits/reversal.service.js';
 import { RewardsService } from './rewards.service.js';
 import { VoucherBatchService } from './voucher-batch.service.js';
 
@@ -33,6 +37,7 @@ export class ConsoleRewardsService {
   constructor(
     private readonly organizations: ConsoleOrganizationsRepository,
     private readonly rewards: RewardsService,
+    private readonly reversals: ReversalService,
   ) {}
 
   private async run<T>(message: string, action: () => Promise<T>): Promise<T> {
@@ -150,6 +155,77 @@ export class ConsoleRewardsService {
       },
       { reason },
     );
+  }
+
+  /**
+   * The Owner ends a published voucher now ("End now", `VoucherEndInput`). It becomes `EXPIRED` and
+   * can't be restored; the on-chain terms stay, and held copies keep their own deadline. With
+   * `refundUnused`, each unused copy bought with points is refunded through the reversal of its claim,
+   * the same path and refund policy as `POST /v1/credits/transactions/:id/reverse`, one at a time
+   * after the voucher has ended, so no new claim can slip in. A copy that can't be refunded is reported,
+   * not fatal. Ending it again is safe: it changes nothing and retries the refunds left. Given, free and
+   * used copies are never touched. `dryRun` answers the counts and changes nothing. Not MCP-writable.
+   */
+  async end(
+    userId: string,
+    orgId: string,
+    voucherId: string,
+    input: { refundUnused?: unknown; dryRun?: unknown } | null,
+  ): Promise<VoucherEndResult> {
+    const body = bodyOf(input);
+    if (Object.keys(body).some((key) => key !== 'refundUnused' && key !== 'dryRun'))
+      throw new BadRequestException('Only refundUnused and dryRun may be sent');
+    for (const key of ['refundUnused', 'dryRun'] as const)
+      if (body[key] !== undefined && typeof body[key] !== 'boolean')
+        throw new BadRequestException(`${key} must be true or false`);
+    if (body.dryRun === true) {
+      return this.run(END_DENIED, async () => {
+        // Checked, then read after the check's transaction ends: one pooled connection at a time.
+        await this.organizations.withOwnerAccess(userId, orgId, async () => undefined);
+        const voucher = await this.rewards.getVoucher(orgId, voucherId);
+        const refusal = endRefusal(
+          {
+            ...voucher,
+            expiresAt: voucher.expiresAt ? new Date(voucher.expiresAt) : null,
+            endedEarly: voucher.endedEarly !== null,
+          },
+          new Date(),
+        );
+        if (refusal) throw new ConflictException(refusal);
+        const { copies } = await this.rewards.voucherEndCopies(orgId, voucherId);
+        return { dryRun: true, voucher, copies, refunded: 0, notRefunded: [] };
+      });
+    }
+    await this.run(END_DENIED, () =>
+      this.organizations.withOwnerAccess(userId, orgId, (tx) =>
+        this.rewards.endVoucherEarly(orgId, voucherId, userId, tx),
+      ),
+    );
+    let refunded = 0;
+    const notRefunded: VoucherEndNotRefunded[] = [];
+    if (body.refundUnused === true) {
+      const { refundable } = await this.rewards.voucherEndCopies(orgId, voucherId);
+      for (const copy of refundable) {
+        try {
+          await this.reversals.reverseTransaction(orgId, {
+            transactionId: copy.loyaltyTransactionId,
+            // One per copy: a retry finds the refund already made rather than making another.
+            idempotencyKey: `voucher-end:${copy.id}`,
+            reason: VOUCHER_END_REFUND_REASON,
+          });
+          refunded += 1;
+        } catch (error) {
+          notRefunded.push({
+            voucherOwnershipId: copy.id,
+            serialCode: copy.serialCode,
+            reason: error instanceof Error ? error.message : 'It could not be refunded',
+          });
+        }
+      }
+    }
+    const { copies } = await this.rewards.voucherEndCopies(orgId, voucherId);
+    const voucher = await this.rewards.getVoucher(orgId, voucherId);
+    return { dryRun: false, voucher, copies, refunded, notRefunded };
   }
 
   /** `approvalRequestId` is the submission the Owner reviewed; a newer one is a 409 (OCT-324). */
@@ -326,3 +402,6 @@ const WRITE_DENIED =
 const PAUSE_DENIED = 'Only an active Owner of an active organization can pause or resume its rewards';
 const REVIEW_DENIED = 'Only an active Owner of an active organization can approve or reject its rewards';
 const GIVE_DENIED = 'Only an active Owner of an active organization can give its vouchers to members';
+const END_DENIED = 'Only an active Owner of an active organization can end its vouchers';
+/** The reason each refund made by "End now" records. */
+const VOUCHER_END_REFUND_REASON = 'Refunded because the Owner ended this voucher early';

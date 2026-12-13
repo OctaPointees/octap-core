@@ -1,5 +1,5 @@
 import type { ProgramTerms } from './organizations.js';
-import type { CreateVoucherRequest, UpdateVoucherRequest } from './rewards.js';
+import type { CreateVoucherRequest, UpdateVoucherRequest, VoucherDto } from './rewards.js';
 import type { OrganizationPersona } from './system-users.js';
 import type { OrganizationVerificationStatus } from './onboarding.js';
 
@@ -243,6 +243,49 @@ export interface VoucherApproveInput {
 }
 /** The longest reason the Owner gives for giving a member a voucher, after trimming. */
 export const VOUCHER_GIVE_MAX_REASON_LENGTH = 500;
+/**
+ * `POST /v1/console/organizations/:id/vouchers/:voucherId/end`: the Owner ends a published voucher now
+ * ("End now"). It becomes `EXPIRED` and can't be restored (`VoucherEndedEarly`). With `refundUnused`,
+ * every unused copy a member bought with points is cancelled and its points refunded, each under the
+ * refund policy it was claimed under; given and free copies, and used ones, are never touched.
+ */
+export interface VoucherEndInput {
+  /** Cancel and refund the unused copies bought with points. Default false. */
+  refundUnused?: boolean;
+  /** Change nothing: answer the copies it would affect, for the confirm dialog. Default false. */
+  dryRun?: boolean;
+}
+
+/** The copies of one voucher, by what ending it does to them. */
+export interface VoucherEndCopies {
+  /** Unused copies bought with points: refundable, under each one's refund policy. */
+  paidUnused: number;
+  /** Unused copies given or claimed for free: they stay usable until their own deadline. */
+  freeUnused: number;
+  /** Used copies: unchanged. */
+  used: number;
+  /** Claims or uses the chain hasn't settled yet: left alone. */
+  pending: number;
+}
+
+/** A copy `refundUnused` couldn't refund, and why (its refund policy, a use in flight, …). */
+export interface VoucherEndNotRefunded {
+  voucherOwnershipId: string;
+  serialCode: string;
+  reason: string;
+}
+
+export interface VoucherEndResult {
+  dryRun: boolean;
+  /** The voucher as it is now: `EXPIRED` with `endedEarly`, unless `dryRun`. */
+  voucher: VoucherDto;
+  /** The copies before ending (dry run), or as they are after it. */
+  copies: VoucherEndCopies;
+  /** Copies cancelled and refunded by this call. */
+  refunded: number;
+  notRefunded: VoucherEndNotRefunded[];
+}
+
 /**
  * `POST /v1/console/organizations/:id/vouchers/:voucherId/give`: the Owner gives one member a copy, on
  * the rules of `POST /v1/rewards/vouchers/:id/grant` (stock, per-member limit, a live voucher, an active
