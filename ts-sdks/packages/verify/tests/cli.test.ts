@@ -37,6 +37,22 @@ describe('octap-verify', () => {
     expect(out).toContain('https://suiscan.xyz/testnet/tx/TX');
   });
 
+  it('says how many earlier copies a v3 bundle names', async () => {
+    readFile.mockResolvedValue(
+      JSON.stringify({
+        ...bundle,
+        format: 'octap.evidence/v3',
+        vouchers: [{}, {}],
+        manifest: { ...bundle.manifest, archives: [{}, {}, {}] },
+      }),
+    );
+    verifyBundle.mockResolvedValue({ result: 'MATCH', seal: { sealedAtMs: 0, transactionDigest: null } });
+    const { code, out } = await run('bundle.json');
+    expect(code).toBe(0);
+    expect(out).toContain('1 ledger facts, 0 audit facts, 2 voucher facts');
+    expect(out).toContain('names 3 Walrus copies of earlier periods');
+  });
+
   it('exits 1 on MISMATCH with its reasons', async () => {
     readFile.mockResolvedValue(JSON.stringify(bundle));
     verifyBundle.mockResolvedValue({ result: 'MISMATCH', mismatched: ['ledger'], reasons: ['changed'], seal: null });

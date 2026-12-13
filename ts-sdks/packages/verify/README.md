@@ -47,7 +47,8 @@ A `MISMATCH` names what disagrees:
 | `mismatched` | Meaning |
 | --- | --- |
 | `ledger`, `audit`, `vouchers` | That section's facts are not the ones sealed |
-| `manifest` | The manifest is not the one sealed: another organization, period or chain link |
+| `archives` | (Recomputation only) the Walrus copies OctaP's record names are not the ones sealed |
+| `manifest` | The manifest is not the one sealed: another organization, period, chain link or copy list |
 | `seal` | There is no genuine seal at that id |
 
 `verifyRecomputation` checks the recomputation the console's Verify button asks Core for, in the
@@ -56,15 +57,22 @@ rebuild the hashes yourself.
 
 ## Formats
 
-A period keeps the format it was sealed in, and both verify:
+A period keeps the format it was sealed in, and every format verifies:
 
 | Bundle `format` | Manifest `format` | Sections |
 | --- | --- | --- |
 | `octap.evidence/v1` | `octap.evidence.manifest/v1` | `ledger`, `audit` |
 | `octap.evidence/v2` | `octap.evidence.manifest/v2` | `ledger`, `audit`, `vouchers` |
+| `octap.evidence/v3` | `octap.evidence.manifest/v3` | `ledger`, `audit`, `vouchers`, and the manifest's `archives` |
 
 `vouchers` holds one fact per voucher chain write on a member's copy: `GRANT`, `CLAIM`, `USE` (one per
 copy) and `REFUND`, each with its Sui digest and confirmation time.
+
+A v3 manifest's `archives` names the encrypted Walrus copies of earlier periods that reached Walrus
+since the last seal, oldest first: `{ periodStart, walrusBlobId }`. A blob id is a content address,
+so once a later seal names a copy, nobody can swap that copy for another file, or claim it never
+existed, without the manifest no longer matching its seal. A copy is named by exactly one later
+seal, and a period never names its own copy.
 
 ## Networks
 

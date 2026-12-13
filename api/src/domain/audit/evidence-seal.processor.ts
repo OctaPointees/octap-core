@@ -3,7 +3,7 @@ import { DRIZZLE_DB, type DrizzleDb } from '#infra/db/postgres.provider.js';
 import { EvidenceRepository, type EvidencePeriodRow } from '#infra/db/repositories/evidence.repository.js';
 import { SuiClientService } from '#infra/clients/sui/sui.client.js';
 import { WalrusConsoleClient } from '#infra/clients/walrus/walrus-console.client.js';
-import { EvidenceBuilder, evidencePeriodMs, periodStartOf } from './evidence-builder.service.js';
+import { EvidenceBuilder, MAX_ARCHIVE_ANCHORS, evidencePeriodMs, periodStartOf } from './evidence-builder.service.js';
 
 /** How many periods one organization may seal in one run, so a backlog never starves the others. */
 const MAX_PERIODS_PER_RUN = 24;
@@ -16,7 +16,9 @@ export function evidenceSealDelayMs(): number {
 
 /**
  * Seals each organization's finished periods on Sui, then keeps an encrypted copy of each on Walrus
- * (OCT-77). An organization's chain starts at the period of its first activity and is contiguous
+ * (OCT-77). Each period's manifest also names the copies that reached Walrus since the last one
+ * (manifest v3), so once a copy is kept its id is itself sealed: swapping or dropping it shows.
+ * A copy is kept only of exactly the data that was sealed. An organization's chain starts at the period of its first activity and is contiguous
  * from then on: the chain refuses a period that does not start where the last one ended
  * (`evidence_seal::seal`), so a period with no activity is sealed too, as empty, and nothing can be
  * left out by skipping it. An empty period has nothing to archive (`SKIPPED`). One that fails to
@@ -67,24 +69,31 @@ export class EvidenceSealProcessor {
       const end = new Date(start.getTime() + periodMs);
       if (end.getTime() + evidenceSealDelayMs() > now.getTime()) return sealed;
 
-      const built = await this.builder.build(this.db, organizationId, start, end, latest?.manifestHash ?? null);
-      const voucherSection = built.manifest.format === 'octap.evidence.manifest/v2' ? built.manifest.vouchers : null;
-      const empty = built.manifest.ledger.count === 0 && built.manifest.audit.count === 0 && !voucherSection?.count;
-      const period = await this.evidence.insert({
-        organizationId,
-        periodStart: start,
-        periodEnd: end,
-        ledgerCount: built.manifest.ledger.count,
-        ledgerHash: built.manifest.ledger.sha256,
-        auditCount: built.manifest.audit.count,
-        auditHash: built.manifest.audit.sha256,
-        voucherCount: voucherSection?.count ?? null,
-        voucherHash: voucherSection?.sha256 ?? null,
-        previousManifestHash: built.manifest.previousManifestHash,
-        manifestHash: built.manifestHash,
-        network: this.sui.evidenceNetwork,
-        archiveStatus: empty ? 'SKIPPED' : this.walrus.enabled ? 'PENDING' : 'DISABLED',
+      const anchors = await this.evidence.unanchoredArchives(organizationId, start, MAX_ARCHIVE_ANCHORS);
+      const built = await this.builder.build(this.db, organizationId, start, end, latest?.manifestHash ?? null, {
+        archives: anchors,
       });
+      const voucherSection = built.manifest.format === 'octap.evidence.manifest/v1' ? null : built.manifest.vouchers;
+      const empty = built.manifest.ledger.count === 0 && built.manifest.audit.count === 0 && !voucherSection?.count;
+      const period = await this.evidence.insert(
+        {
+          organizationId,
+          periodStart: start,
+          periodEnd: end,
+          ledgerCount: built.manifest.ledger.count,
+          ledgerHash: built.manifest.ledger.sha256,
+          auditCount: built.manifest.audit.count,
+          auditHash: built.manifest.audit.sha256,
+          voucherCount: voucherSection?.count ?? null,
+          voucherHash: voucherSection?.sha256 ?? null,
+          archiveAnchors: built.archives,
+          previousManifestHash: built.manifest.previousManifestHash,
+          manifestHash: built.manifestHash,
+          network: this.sui.evidenceNetwork,
+          archiveStatus: empty ? 'SKIPPED' : this.walrus.enabled ? 'PENDING' : 'DISABLED',
+        },
+        anchors.map((anchor) => anchor.periodId),
+      );
       if (!(await this.seal(period))) return sealed;
       sealed++;
     }
@@ -147,7 +156,16 @@ export class EvidenceSealProcessor {
           continue;
         }
         if (!period.archiveFileId) {
-          const bundle = await this.builder.bundle(this.db, period);
+          // Keep a copy only of what was sealed. Data changed since sealing is the very thing the
+          // copy guards against: archiving it would store the changed data as if it were sealed.
+          const built = await this.builder.rebuild(this.db, period);
+          if (built.manifestHash !== period.manifestHash) {
+            const message = `data no longer matches its seal (recomputed ${built.manifestHash}, sealed ${period.manifestHash}); no copy kept`;
+            this.logger.error(`evidence period ${period.id} of ${period.organizationId}: ${message}`);
+            await this.evidence.updateArchive(period.id, { archiveStatus: 'MISMATCH', archiveError: message });
+            continue;
+          }
+          const bundle = this.builder.bundleOf(period, built);
           const name = `octap-evidence-${period.organizationId}-${period.periodStart.toISOString()}.json`;
           const fileId = await this.walrus.upload(name, new TextEncoder().encode(JSON.stringify(bundle, null, 2)));
           await this.evidence.updateArchive(period.id, { archiveFileId: fileId, archiveError: null });

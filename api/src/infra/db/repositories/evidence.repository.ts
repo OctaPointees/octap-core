@@ -1,6 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, max, min, sql } from 'drizzle-orm';
-import type { EvidenceAuditFact, EvidenceLedgerFact, EvidenceVoucherFact } from '@octap/contracts';
+import type {
+  EvidenceArchiveAnchor,
+  EvidenceAuditFact,
+  EvidenceLedgerFact,
+  EvidenceVoucherFact,
+} from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { blockchainTransactions, loyaltyTransactions } from '../schema/credits.schema.js';
@@ -12,10 +17,11 @@ import { withTenant } from '../rls.js';
 import { VOUCHER_GRANT_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
 
 /**
- * Which facts a period holds: `v1`, sealed before vouchers were, or `v2`. A period keeps the
- * format it was sealed in, so a check rebuilds it the same way.
+ * Which facts a period holds: `v1`, sealed before vouchers were; `v2`; or `v3`, which also names
+ * earlier periods' Walrus copies. A period keeps the format it was sealed in, so a check rebuilds
+ * it the same way.
  */
-export type EvidenceFormat = 'v1' | 'v2';
+export type EvidenceFormat = 'v1' | 'v2' | 'v3';
 
 /** The voucher commands a v2 period holds, by the copy their payload names. */
 const VOUCHER_COMMANDS = [VOUCHER_GRANT_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE];
@@ -259,9 +265,61 @@ export class EvidenceRepository {
     return row ?? null;
   }
 
-  async insert(period: NewEvidencePeriod): Promise<EvidencePeriodRow> {
-    const [row] = await this.db.insert(evidencePeriods).values(period).returning();
-    return row;
+  /**
+   * The organization's copies on Walrus that no seal names yet, of periods before `before`, oldest
+   * first. The next period recorded names them (manifest v3).
+   */
+  async unanchoredArchives(
+    organizationId: string,
+    before: Date,
+    limit: number,
+  ): Promise<(EvidenceArchiveAnchor & { periodId: string })[]> {
+    const rows = await this.db
+      .select({
+        periodId: evidencePeriods.id,
+        periodStart: evidencePeriods.periodStart,
+        walrusBlobId: evidencePeriods.walrusBlobId,
+      })
+      .from(evidencePeriods)
+      .where(
+        and(
+          eq(evidencePeriods.organizationId, organizationId),
+          eq(evidencePeriods.archiveStatus, 'ARCHIVED'),
+          isNull(evidencePeriods.anchoredInPeriodId),
+          isNotNull(evidencePeriods.walrusBlobId),
+          lt(evidencePeriods.periodStart, before),
+        ),
+      )
+      .orderBy(asc(evidencePeriods.periodStart))
+      .limit(limit);
+    return rows.map((row) => ({
+      periodId: row.periodId,
+      periodStart: row.periodStart.toISOString(),
+      walrusBlobId: row.walrusBlobId!,
+    }));
+  }
+
+  /**
+   * Records a period about to be sealed, and marks the periods whose copies its manifest names as
+   * named by it, in one transaction: a copy is named by exactly one seal. The period is retried
+   * until sealed with this same manifest, so marking them now is final.
+   */
+  async insert(period: NewEvidencePeriod, anchoredPeriodIds: readonly string[] = []): Promise<EvidencePeriodRow> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx.insert(evidencePeriods).values(period).returning();
+      if (anchoredPeriodIds.length)
+        await tx
+          .update(evidencePeriods)
+          .set({ anchoredInPeriodId: row.id, updatedAt: new Date() })
+          .where(
+            and(
+              eq(evidencePeriods.organizationId, period.organizationId),
+              inArray(evidencePeriods.id, [...anchoredPeriodIds]),
+              isNull(evidencePeriods.anchoredInPeriodId),
+            ),
+          );
+      return row;
+    });
   }
 
   async markSealed(
@@ -332,6 +390,21 @@ export class EvidenceRepository {
         sealedThrough: summary?.sealedThrough ?? null,
         periodCount: Number(summary?.periodCount ?? 0),
       };
+    });
+  }
+
+  /** Where the period is that names a copy, for the period's detail. */
+  async anchoringPeriod(
+    tx: DrizzleDb,
+    organizationId: string,
+    periodId: string,
+  ): Promise<{ periodId: string; periodStart: Date } | null> {
+    return withTenant(tx, organizationId, async (t) => {
+      const [row] = await t
+        .select({ periodId: evidencePeriods.id, periodStart: evidencePeriods.periodStart })
+        .from(evidencePeriods)
+        .where(and(eq(evidencePeriods.organizationId, organizationId), eq(evidencePeriods.id, periodId)));
+      return row ?? null;
     });
   }
 

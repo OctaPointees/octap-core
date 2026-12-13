@@ -11,12 +11,15 @@ const ORG = '0b6c2f1e-1111-4222-8333-444455556666';
 const DAY = 86_400_000;
 const day = (n: number) => new Date(Date.UTC(2026, 10, n));
 
+/** A fixed id per time, so a period rebuilt later gives the same facts. */
+const idAt = (at: Date, tag: string) => `00000000-0000-4000-8${tag}-${String(at.getTime()).padStart(12, '0')}`;
+
 const fact = (confirmedAt: Date): EvidenceLedgerFact => ({
-  id: crypto.randomUUID(),
+  id: idAt(confirmedAt, '000'),
   type: 'EARN',
   pointsAmount: 10,
   purchaseAmount: 1000,
-  memberId: crypto.randomUUID(),
+  memberId: idAt(confirmedAt, '001'),
   receiptReference: null,
   reversesTransactionId: null,
   digest: `Dg-${confirmedAt.getTime()}`,
@@ -25,9 +28,9 @@ const fact = (confirmedAt: Date): EvidenceLedgerFact => ({
 
 const grant = (confirmedAt: Date): EvidenceVoucherFact => ({
   kind: 'GRANT',
-  voucherCopyId: crypto.randomUUID(),
-  voucherId: crypto.randomUUID(),
-  memberId: crypto.randomUUID(),
+  voucherCopyId: idAt(confirmedAt, '002'),
+  voucherId: idAt(confirmedAt, '003'),
+  memberId: idAt(confirmedAt, '004'),
   transactionId: null,
   digest: `Gr-${confirmedAt.getTime()}`,
   confirmedAt: confirmedAt.toISOString(),
@@ -52,8 +55,17 @@ function fakeRepository(activity: Date[], grants: Date[] = []) {
     voucherFacts: vi.fn(async (_db: unknown, _org: string, start: Date, end: Date) =>
       grants.filter((at) => at >= start && at < end).map(grant),
     ),
-    insert: vi.fn(async (row: Partial<EvidencePeriodRow>) => {
+    unanchoredArchives: vi.fn(async (_org: string, before: Date, limit: number) =>
+      periods
+        .filter(
+          (p) => p.archiveStatus === 'ARCHIVED' && !p.anchoredInPeriodId && p.walrusBlobId && p.periodStart < before,
+        )
+        .slice(0, limit)
+        .map((p) => ({ periodId: p.id, periodStart: p.periodStart.toISOString(), walrusBlobId: p.walrusBlobId! })),
+    ),
+    insert: vi.fn(async (row: Partial<EvidencePeriodRow>, anchoredPeriodIds: readonly string[] = []) => {
       const full = {
+        anchoredInPeriodId: null,
         ...row,
         id: crypto.randomUUID(),
         status: 'SEALING',
@@ -65,6 +77,7 @@ function fakeRepository(activity: Date[], grants: Date[] = []) {
         archivedAt: null,
         archiveError: null,
       } as EvidencePeriodRow;
+      for (const p of periods) if (anchoredPeriodIds.includes(p.id)) p.anchoredInPeriodId = full.id;
       periods.push(full);
       return full;
     }),
@@ -156,7 +169,7 @@ describe('EvidenceSealProcessor', () => {
     expect(sui.sealEvidence).toHaveBeenCalledTimes(4);
   });
 
-  it('seals new days as v2 with their voucher facts, and keeps a day of vouchers only', async () => {
+  it('seals new days as v3 with their voucher facts, and keeps a day of vouchers only', async () => {
     const { repo, processor } = setup([new Date(day(20).getTime() + 1)], { enabled: true } as never, [
       new Date(day(21).getTime() + 1),
       new Date(day(21).getTime() + 2),
@@ -170,6 +183,8 @@ describe('EvidenceSealProcessor', () => {
       [day(22), 0, 0, 'SKIPPED'],
     ]);
     expect(repo.periods[1].voucherHash).toMatch(/^[0-9a-f]{64}$/);
+    // No copy reached Walrus yet: each day names none, and is still v3.
+    expect(repo.periods.map((p) => p.archiveAnchors)).toEqual([[], [], []]);
     expect(repo.voucherFacts).toHaveBeenCalledWith(expect.anything(), ORG, day(21), day(22), []);
     // Commands settled without a confirmation time are stamped before anything is sealed.
     expect(repo.stampUnconfirmed.mock.invocationCallOrder[0]).toBeLessThan(repo.insert.mock.invocationCallOrder[0]);
@@ -223,7 +238,11 @@ describe('EvidenceSealProcessor', () => {
     expect(walrus.upload).toHaveBeenCalledTimes(1);
     const [name, body] = walrus.upload.mock.calls[0] as unknown as [string, Uint8Array];
     expect(name).toContain(ORG);
-    expect(JSON.parse(new TextDecoder().decode(body))).toMatchObject({ format: 'octap.evidence/v2', vouchers: [] });
+    expect(JSON.parse(new TextDecoder().decode(body))).toMatchObject({
+      format: 'octap.evidence/v3',
+      vouchers: [],
+      manifest: { archives: [] },
+    });
     expect(repo.periods[0]).toMatchObject({ archiveStatus: 'PENDING', archiveFileId: 'file-1' });
     await processor.archivePending();
     expect(repo.periods[0]).toMatchObject({ archiveStatus: 'ARCHIVED', walrusBlobId: 'blob-1' });
@@ -265,5 +284,52 @@ describe('EvidenceSealProcessor', () => {
     await processor.archivePending();
     expect(repo.periods[0].archiveStatus).toBe('DISABLED');
     expect(walrus.upload).not.toHaveBeenCalled();
+  });
+
+  it('names each copy that reached Walrus in the next seal, and only once', async () => {
+    let uploads = 0;
+    const walrus = {
+      enabled: true,
+      upload: vi.fn(async () => `file-${++uploads}`),
+      fileState: vi.fn(async (fileId: string) => ({ state: 'completed' as const, blobId: `blob-of-${fileId}` })),
+    };
+    const { repo, processor } = setup(
+      [day(20), day(21), day(22), day(23)].map((d) => new Date(d.getTime() + 1)),
+      walrus,
+    );
+    await processor.runOnce(new Date(day(21).getTime() + 3600_000)); // seals day 20, uploads its copy
+    await processor.archivePending(); // day 20's copy is on Walrus
+    expect(repo.periods[0]).toMatchObject({ archiveStatus: 'ARCHIVED', walrusBlobId: 'blob-of-file-1' });
+
+    await processor.runOnce(new Date(day(22).getTime() + 3600_000)); // seals day 21
+    const [day20, day21] = repo.periods;
+    expect(day21.archiveAnchors).toEqual([{ periodStart: day(20).toISOString(), walrusBlobId: 'blob-of-file-1' }]);
+    expect(day20.anchoredInPeriodId).toBe(day21.id);
+    await processor.archivePending();
+
+    await processor.runOnce(new Date(day(23).getTime() + 3600_000)); // seals day 22
+    expect(repo.periods[2].archiveAnchors).toEqual([
+      { periodStart: day(21).toISOString(), walrusBlobId: 'blob-of-file-2' },
+    ]);
+    // A period never names its own copy: day 21's copy names only day 20's.
+    const bundle = JSON.parse(
+      new TextDecoder().decode((walrus.upload.mock.calls[1] as unknown as [string, Uint8Array])[1]),
+    );
+    expect(bundle.manifest.archives).toEqual([{ periodStart: day(20).toISOString(), walrusBlobId: 'blob-of-file-1' }]);
+  });
+
+  it('keeps no copy of a period whose data changed after it was sealed', async () => {
+    const walrus = { enabled: true, upload: vi.fn(async () => 'file-1'), fileState: vi.fn() };
+    const activity = [new Date(day(20).getTime() + 1)];
+    const { repo, processor } = setup(activity, walrus);
+    await processor.sealOrganization(ORG, day(22));
+    expect(repo.periods[0]).toMatchObject({ status: 'SEALED', archiveStatus: 'PENDING' });
+    activity.push(new Date(day(20).getTime() + 2)); // a fact slipped into the sealed day
+    await processor.archivePending();
+    expect(walrus.upload).not.toHaveBeenCalled();
+    expect(repo.periods[0].archiveStatus).toBe('MISMATCH');
+    expect(repo.periods[0].archiveError).toMatch(/no longer matches its seal/);
+    // Not retried: it leaves the queue for good.
+    expect(await repo.pendingArchives()).toHaveLength(0);
   });
 });

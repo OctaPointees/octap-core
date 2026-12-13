@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.10
+
+Additive on the wire. `EvidenceArchiveStatus` gains `MISMATCH`, and `EvidenceManifest` and
+`EvidenceBundle` gain a v3 member: a `switch` over any of them needs the new case.
+
+### Added
+
+- Evidence format v3: `EvidenceManifestV3`, `EvidenceBundleV3` and `EvidenceArchiveAnchor`. A v3
+  manifest names the Walrus copies of earlier periods that reached Walrus since the last seal.
+- `EvidencePeriodDetail.archive.anchoredIn`: the later period whose seal names this period's copy,
+  null until one does.
+- `EvidenceArchiveStatus` `MISMATCH`: the period's data no longer matched its seal when its copy was
+  due, so no copy was kept.
+
 ## 0.6.9
 
 Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it needs an `MCP` case.

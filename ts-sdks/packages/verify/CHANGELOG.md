@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+Needs `@octap/contracts` 0.6.10 or later.
+
+### Added
+
+- Evidence format v3 (`octap.evidence/v3`, manifest `octap.evidence.manifest/v3`): v2 plus
+  `archives`, the Walrus copies of earlier periods that reached Walrus since the last seal, each
+  named by its blob id. Once a later seal names a copy, swapping or dropping it shows: a file or a
+  record that names another copy no longer hashes to the seal. v1 and v2 files still verify.
+- `buildManifest` builds v3 when given `archives` (with `vouchers`), and refuses `archives` without
+  `vouchers`. `MANIFEST_FORMAT_V3` and `BUNDLE_FORMAT_V3` are exported.
+- `EvidenceSectionName` and `mismatched` may name `archives`. The command line also says how many
+  earlier copies a v3 file names.
+
 ## 0.2.0
 
 Needs `@octap/contracts` 0.6.8 or later.

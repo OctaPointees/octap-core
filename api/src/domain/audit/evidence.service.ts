@@ -55,7 +55,13 @@ export class EvidenceService {
   }
 
   async detail(userId: string, organizationId: string, periodId: string): Promise<EvidencePeriodDetail> {
-    const period = await this.asOwner(userId, organizationId, (tx) => this.period(tx, organizationId, periodId));
+    const { period, anchoredIn } = await this.asOwner(userId, organizationId, async (tx) => {
+      const found = await this.period(tx, organizationId, periodId);
+      const anchoring = found.anchoredInPeriodId
+        ? await this.evidence.anchoringPeriod(tx, organizationId, found.anchoredInPeriodId)
+        : null;
+      return { period: found, anchoredIn: anchoring };
+    });
     return {
       ...toSummary(period),
       manifestHash: period.manifestHash,
@@ -65,6 +71,9 @@ export class EvidenceService {
         status: period.archiveStatus,
         walrusBlobId: period.walrusBlobId,
         archivedAt: period.archivedAt?.toISOString() ?? null,
+        anchoredIn: anchoredIn
+          ? { periodId: anchoredIn.periodId, periodStart: anchoredIn.periodStart.toISOString() }
+          : null,
       },
     };
   }

@@ -33,6 +33,8 @@ function row(overrides: Partial<EvidencePeriodRow> = {}): EvidencePeriodRow {
     walrusBlobId: 'blob-1',
     archivedAt: new Date('2026-11-25T00:12:00.000Z'),
     archiveError: null,
+    archiveAnchors: null,
+    anchoredInPeriodId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -48,6 +50,10 @@ function setup(period: EvidencePeriodRow | null = row(), denied = false) {
       periodCount: period ? 1 : 0,
     })),
     get: vi.fn(async () => period),
+    anchoringPeriod: vi.fn(async (_tx: unknown, _org: string, id: string) => ({
+      periodId: id,
+      periodStart: new Date('2026-11-25T00:00:00.000Z'),
+    })),
     ledgerFacts: vi.fn(async () => []),
     auditFacts: vi.fn(async () => []),
     voucherFacts: vi.fn(async () => []),
@@ -101,7 +107,12 @@ describe('EvidenceService', () => {
         transactionDigest: 'TX',
         sealedAt: '2026-11-25T00:10:00.000Z',
       },
-      archive: { status: 'ARCHIVED', walrusBlobId: 'blob-1', archivedAt: '2026-11-25T00:12:00.000Z' },
+      archive: {
+        status: 'ARCHIVED',
+        walrusBlobId: 'blob-1',
+        archivedAt: '2026-11-25T00:12:00.000Z',
+        anchoredIn: null,
+      },
     });
     await expect(
       setup(row({ status: 'SEALING', sealObjectId: null, sealedAt: null, archivedAt: null })).service.detail(
@@ -111,6 +122,11 @@ describe('EvidenceService', () => {
       ),
     ).resolves.toMatchObject({ seal: null, archive: { archivedAt: null } });
     await expect(setup(null).service.detail('u', ORG, PERIOD)).rejects.toThrow(NotFoundException);
+    // Once a later seal names the copy, the detail says which.
+    const later = '7c1b2c3d-1111-4222-8333-444455556666';
+    await expect(setup(row({ anchoredInPeriodId: later })).service.detail('u', ORG, PERIOD)).resolves.toMatchObject({
+      archive: { anchoredIn: { periodId: later, periodStart: '2026-11-25T00:00:00.000Z' } },
+    });
   });
 
   it('gives a bundle only once a period is sealed', async () => {

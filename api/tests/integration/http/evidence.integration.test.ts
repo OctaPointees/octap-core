@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import type { EvidenceBundle, EvidenceBundleV2, EvidenceRecomputation } from '@octap/contracts';
+import type { EvidenceArchiveAnchor, EvidenceBundle, EvidenceBundleV3, EvidenceRecomputation } from '@octap/contracts';
 import { verifyBundle, verifyRecomputation, type OnChainSeal, type SealReader } from '@octap/verify';
 import { EvidenceBuilder } from '#domain/audit/evidence-builder.service.js';
 import { EvidenceRepository, type EvidenceFormat } from '#infra/db/repositories/evidence.repository.js';
@@ -38,13 +38,23 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
   const as = (actor: Actor) => ({ Authorization: `Bearer ${actor}` });
   const path = (p: string) => `/v1/console/organizations/${orgId}/evidence${p}`;
 
-  /** Seals the day as the worker would (in `format`, v2 now), with the chain stood in by `seal`. */
-  async function sealDay(format: EvidenceFormat = 'v2'): Promise<string> {
+  /**
+   * Seals the day as the worker would (in `format`, v3 now, naming `archives`), with the chain stood
+   * in by `seal`.
+   */
+  async function sealDay(format: EvidenceFormat = 'v3', archives: EvidenceArchiveAnchor[] = []): Promise<string> {
     const builder = ctx.app.get(EvidenceBuilder);
     const repo = ctx.app.get(EvidenceRepository);
     await ctx.db.delete(schema.evidencePeriods).where(eq(schema.evidencePeriods.organizationId, orgId));
-    const built = await builder.build(ctx.db, orgId, DAY_START, DAY_END, null, format);
-    const vouchers = built.manifest.format === 'octap.evidence.manifest/v2' ? built.manifest.vouchers : null;
+    const built = await builder.build(
+      ctx.db,
+      orgId,
+      DAY_START,
+      DAY_END,
+      null,
+      format === 'v3' ? { archives } : { format },
+    );
+    const vouchers = built.manifest.format === 'octap.evidence.manifest/v1' ? null : built.manifest.vouchers;
     const row = await repo.insert({
       organizationId: orgId,
       periodStart: DAY_START,
@@ -55,6 +65,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       auditHash: built.manifest.audit.sha256,
       voucherCount: vouchers?.count ?? null,
       voucherHash: vouchers?.sha256 ?? null,
+      archiveAnchors: built.archives,
       previousManifestHash: null,
       manifestHash: built.manifestHash,
       network: 'testnet',
@@ -159,6 +170,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       sealObjectId: seal.sealObjectId,
     });
     expect(body.manifestHash).toBe(seal.manifestHash);
+    expect(body.archive.anchoredIn).toBeNull();
   });
 
   it('gives a bundle that verifies against its seal, and names the ledger once a fact is edited', async () => {
@@ -256,7 +268,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     await ctx.db.update(schema.operations).set({ confirmedAt: at }).where(eq(schema.operations.id, id));
   }
 
-  it("seals the day's voucher writes as v2, and names the vouchers once one changes", async () => {
+  it("seals the day's voucher writes, and names the vouchers once one changes", async () => {
     const at = (hour: number) => new Date(DAY_START.getTime() + hour * 3_600_000);
     // A free grant, and a use of it and another copy in one transaction.
     const granted = await voucherCopy();
@@ -303,8 +315,9 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
         .get(path(`/${periodId}/bundle`))
         .set(as('owner'))
         .expect(200)
-    ).body as EvidenceBundleV2;
-    expect(bundle.format).toBe('octap.evidence/v2');
+    ).body as EvidenceBundleV3;
+    expect(bundle.format).toBe('octap.evidence/v3');
+    expect(bundle.manifest.archives).toEqual([]);
     expect(bundle.ledger.map((fact) => [fact.id, fact.type])).toEqual([
       [earnId, 'EARN'],
       [paid.id, 'REDEEM'],
@@ -379,6 +392,107 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
         .set(as('owner'))
         .expect(200)
     ).body as EvidenceRecomputation;
+    expect(await verifyRecomputation(recomputation, reader)).toMatchObject({ result: 'MATCH' });
+  });
+
+  it('names earlier copies in the seal: the bundle verifies, and a changed copy id is caught', async () => {
+    const archives = [
+      { periodStart: '2026-11-18T00:00:00.000Z', walrusBlobId: 'blob-of-the-18th' },
+      { periodStart: '2026-11-19T00:00:00.000Z', walrusBlobId: 'blob-of-the-19th' },
+    ];
+    periodId = await sealDay('v3', archives);
+    const bundle = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/bundle`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceBundleV3;
+    expect(bundle.manifest).toMatchObject({ format: 'octap.evidence.manifest/v3', archives });
+    expect(await verifyBundle(bundle, reader)).toMatchObject({ result: 'MATCH' });
+
+    // A file that names another copy for a day is not the one sealed.
+    const swapped = structuredClone(bundle);
+    swapped.manifest.archives[1].walrusBlobId = 'another-blob';
+    expect(await verifyBundle(swapped, reader)).toMatchObject({ result: 'MISMATCH', mismatched: ['manifest'] });
+
+    // Nor is OctaP's own record, once the copy id it keeps is changed.
+    await ctx.db
+      .update(schema.evidencePeriods)
+      .set({ archiveAnchors: [archives[0]] })
+      .where(eq(schema.evidencePeriods.id, periodId));
+    const recomputation = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/verification`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceRecomputation;
+    expect(await verifyRecomputation(recomputation, reader)).toMatchObject({
+      result: 'MISMATCH',
+      mismatched: ['manifest'],
+    });
+  });
+
+  it('hands the next period the copies no seal names yet, and marks them named by it', async () => {
+    const repo = ctx.app.get(EvidenceRepository);
+    await ctx.db.delete(schema.evidencePeriods).where(eq(schema.evidencePeriods.organizationId, orgId));
+    const earlier = (start: string, blob: string | null, status: 'ARCHIVED' | 'PENDING') => ({
+      organizationId: orgId,
+      periodStart: new Date(start),
+      periodEnd: new Date(new Date(start).getTime() + 86_400_000),
+      ledgerCount: 1,
+      ledgerHash: 'a'.repeat(64),
+      auditCount: 0,
+      auditHash: 'b'.repeat(64),
+      voucherCount: 0,
+      voucherHash: 'c'.repeat(64),
+      archiveAnchors: [],
+      previousManifestHash: null,
+      manifestHash: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+      network: 'testnet',
+      archiveStatus: status,
+      walrusBlobId: blob,
+    });
+    const the18th = await repo.insert(earlier('2026-11-18T00:00:00.000Z', 'blob-18', 'ARCHIVED'));
+    await repo.insert(earlier('2026-11-19T00:00:00.000Z', null, 'PENDING'));
+    const anchors = await repo.unanchoredArchives(orgId, DAY_START, 200);
+    expect(anchors).toEqual([
+      { periodId: the18th.id, periodStart: '2026-11-18T00:00:00.000Z', walrusBlobId: 'blob-18' },
+    ]);
+    const the20th = await repo.insert(
+      { ...earlier(DAY_START.toISOString(), null, 'PENDING'), archiveAnchors: anchors },
+      anchors.map((a) => a.periodId),
+    );
+    expect(await repo.unanchoredArchives(orgId, DAY_END, 200)).toEqual([]);
+    const { body } = await ctx
+      .http()
+      .get(path(`/${the18th.id}`))
+      .set(as('owner'))
+      .expect(200);
+    expect(body.archive.anchoredIn).toEqual({ periodId: the20th.id, periodStart: DAY_START.toISOString() });
+  });
+
+  it('keeps a day sealed as v2 as v2: it rebuilds and verifies as v2', async () => {
+    periodId = await sealDay('v2');
+    const bundle = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/bundle`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceBundle;
+    expect(bundle).toMatchObject({ format: 'octap.evidence/v2', manifest: { format: 'octap.evidence.manifest/v2' } });
+    expect(bundle.manifest).not.toHaveProperty('archives');
+    expect(await verifyBundle(bundle, reader)).toMatchObject({ result: 'MATCH' });
+    const recomputation = (
+      await ctx
+        .http()
+        .get(path(`/${periodId}/verification`))
+        .set(as('owner'))
+        .expect(200)
+    ).body as EvidenceRecomputation;
+    expect(recomputation.recomputedManifest.format).toBe('octap.evidence.manifest/v2');
     expect(await verifyRecomputation(recomputation, reader)).toMatchObject({ result: 'MATCH' });
   });
 

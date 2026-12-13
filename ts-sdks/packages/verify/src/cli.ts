@@ -29,8 +29,11 @@ async function main(argv: string[]): Promise<number> {
     const digest = result.seal.transactionDigest;
     console.log(`✓ MATCH — ${where}`);
     console.log(`  sealed on-chain at ${new Date(result.seal.sealedAtMs).toISOString()}`);
-    const vouchers = bundle.format === 'octap.evidence/v2' ? `, ${bundle.vouchers.length} voucher facts` : '';
+    const vouchers =
+      bundle.format === 'octap.evidence/v1' || !bundle.vouchers ? '' : `, ${bundle.vouchers.length} voucher facts`;
     console.log(`  ${bundle.ledger.length} ledger facts, ${bundle.audit.length} audit facts${vouchers}`);
+    if (bundle.format === 'octap.evidence/v3' && bundle.manifest.archives.length)
+      console.log(`  names ${bundle.manifest.archives.length} Walrus copies of earlier periods`);
     if (digest) console.log(`  ${suiscanTransactionUrl(bundle.seal.network, digest)}`);
     return 0;
   }

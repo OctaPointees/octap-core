@@ -1,8 +1,10 @@
 export {
   BUNDLE_FORMAT,
   BUNDLE_FORMAT_V2,
+  BUNDLE_FORMAT_V3,
   MANIFEST_FORMAT,
   MANIFEST_FORMAT_V2,
+  MANIFEST_FORMAT_V3,
   buildManifest,
   canonicalJson,
   differingSections,
