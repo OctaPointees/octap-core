@@ -42,7 +42,7 @@ export class ConsoleEvidenceController {
    */
   @Get('history')
   @Header('Cache-Control', 'no-store')
-  async history(
+  async fullHistory(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Res({ passthrough: true }) res: HeaderResponse,

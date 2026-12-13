@@ -1657,7 +1657,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherCount"
     ]
   },
-  "ConsoleEvidenceController_history_Response": {
+  "ConsoleEvidenceController_fullHistory_Response": {
     "description": "Every sealed period of an organization, oldest first, as one file for an auditor\n(`npx",
     "type": "object",
     "properties": {

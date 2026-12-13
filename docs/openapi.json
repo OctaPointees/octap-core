@@ -5808,7 +5808,7 @@
     },
     "/v1/console/organizations/{organizationId}/evidence/history": {
       "get": {
-        "operationId": "ConsoleEvidenceController_history",
+        "operationId": "ConsoleEvidenceController_fullHistory",
         "parameters": [
           {
             "name": "organizationId",
@@ -5825,7 +5825,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConsoleEvidenceController_history_Response"
+                  "$ref": "#/components/schemas/ConsoleEvidenceController_fullHistory_Response"
                 }
               }
             }
@@ -19065,7 +19065,7 @@
           "voucherCount"
         ]
       },
-      "ConsoleEvidenceController_history_Response": {
+      "ConsoleEvidenceController_fullHistory_Response": {
         "description": "Every sealed period of an organization, oldest first, as one file for an auditor\n(`npx",
         "type": "object",
         "properties": {
