@@ -149,6 +149,7 @@ describe('OpenAPI request and response schemas', () => {
   const REDIRECTS = new Set([
     'ConsoleExportJobsController_downloadExportJob',
     'PublicExportJobsController_downloadLinkedExportJob',
+    'EvidenceDriveController_callback',
   ]);
 
   it('describes a file redirect as a 302 with a Location header, and no success body', () => {

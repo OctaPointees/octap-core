@@ -35,6 +35,10 @@ function row(overrides: Partial<EvidencePeriodRow> = {}): EvidencePeriodRow {
     archiveError: null,
     archiveAnchors: null,
     anchoredInPeriodId: null,
+    driveFolderId: null,
+    driveSavedAt: null,
+    checkMatches: null,
+    checkedAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -48,6 +52,8 @@ function setup(period: EvidencePeriodRow | null = row(), denied = false) {
       nextCursor: null,
       sealedThrough: period?.periodEnd ?? null,
       periodCount: period ? 1 : 0,
+      changedPeriodCount: 0,
+      lastCheckedAt: period?.checkedAt ?? null,
     })),
     get: vi.fn(async () => period),
     sealedPeriods: vi.fn(async () => (period ? [period] : [])),
@@ -82,6 +88,17 @@ describe('EvidenceService', () => {
       periodCount: 1,
       items: [{ id: PERIOD, status: 'SEALED', archiveStatus: 'ARCHIVED', ledgerCount: 0 }],
       nextCursor: null,
+    });
+    const checked = row({
+      driveSavedAt: new Date('2026-11-25T00:20:00.000Z'),
+      checkMatches: false,
+      checkedAt: new Date('2026-11-26T02:00:00.000Z'),
+    });
+    await expect(setup(checked).service.list('u', ORG, {})).resolves.toMatchObject({
+      lastCheckedAt: '2026-11-26T02:00:00.000Z',
+      items: [
+        { driveSavedAt: '2026-11-25T00:20:00.000Z', checkResult: 'MISMATCH', checkedAt: '2026-11-26T02:00:00.000Z' },
+      ],
     });
     await expect(setup(null).service.list('u', ORG, {})).resolves.toMatchObject({ sealedThrough: null, items: [] });
   });

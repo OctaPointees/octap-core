@@ -4,10 +4,12 @@
 # the Google client id) are plain task settings instead.
 locals {
   secret_names = toset([
+    "CONSOLE_GOOGLE_CLIENT_SECRET",
     "CUSTOMER_TOKEN_SIGNING_KEY",
     "DATABASE_URL",
     "EKYC_SERVICE_KEY",
     "ENOKI_API_KEY",
+    "EVIDENCE_DRIVE_TOKEN_KEY",
     "MCP_OAUTH_SIGNING_KEY",
     "MEMBER_PORTAL_TOKEN_SIGNING_KEY",
     "OPENAI_API_KEY",
