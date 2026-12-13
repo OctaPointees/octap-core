@@ -155,6 +155,7 @@ export type ConsoleOnboardingController_verificationChallenge_Response = Awaited
 export type ConsoleOnboardingController_submitVerification_Response = Awaited<ReturnType<ConsoleOnboardingController['submitVerification']>>;
 export type ConsoleOnboardingController_submitVerification_Body = Parameters<ConsoleOnboardingController['submitVerification']>[3];
 export type PlatformVerificationsController_list_Response = Awaited<ReturnType<PlatformVerificationsController['list']>>;
+export type PlatformVerificationsController_detail_Response = Awaited<ReturnType<PlatformVerificationsController['detail']>>;
 export type PlatformVerificationsController_approve_Response = Awaited<ReturnType<PlatformVerificationsController['approve']>>;
 export type PlatformVerificationsController_approve_Body = Parameters<PlatformVerificationsController['approve']>[2];
 export type PlatformVerificationsController_reject_Response = Awaited<ReturnType<PlatformVerificationsController['reject']>>;

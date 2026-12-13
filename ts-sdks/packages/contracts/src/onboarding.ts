@@ -229,6 +229,22 @@ export interface PlatformVerification {
   attempts: number;
 }
 
+/**
+ * `GET /v1/platform/verifications/:organizationId`: one organization's identity check (eKYC, and
+ * eKYB for a company), whatever its state, for a System Admin reviewing its request.
+ */
+export interface PlatformVerificationDetail {
+  organizationId: string;
+  verificationStatus: OrganizationVerificationStatus;
+  verifiedAt: string | null;
+  /** The latest check as Identity checks shows it; null before any attempt or certificate. */
+  check: PlatformVerification | null;
+  /** Every eKYC attempt, newest first (up to 20). */
+  history: VerificationAttempt[];
+  /** System Admins' decisions on it, newest first. */
+  reviews: { approved: boolean; reason: string; reviewerEmail: string | null; decidedAt: string }[];
+}
+
 /** `POST /v1/platform/verifications/:organizationId/approve | reject`. */
 export interface VerificationReviewRequest {
   /** 1–1000 characters, shown to the applicant. */

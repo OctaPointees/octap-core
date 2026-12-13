@@ -13,6 +13,7 @@ import type { Redis } from 'ioredis';
 import type {
   OrganizationVerification,
   PlatformVerification,
+  PlatformVerificationDetail,
   VerificationChallenge,
   VerificationOutcome,
 } from '@octap/contracts';
@@ -319,6 +320,11 @@ export class OrganizationVerificationService {
 
   queue(adminId: string): Promise<PlatformVerification[]> {
     return this.run(() => this.verifications.queue(adminId));
+  }
+
+  /** One organization's identity check, whatever its state, for a System Admin. */
+  detail(adminId: string, organizationId: string): Promise<PlatformVerificationDetail> {
+    return this.run(() => this.verifications.detail(adminId, organizationId));
   }
 
   async photo(adminId: string, organizationId: string, name: string): Promise<EvidencePhoto> {

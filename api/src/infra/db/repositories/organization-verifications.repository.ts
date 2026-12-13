@@ -6,6 +6,7 @@ import {
   VERIFICATION_EVIDENCE_RETENTION_DAYS,
   type OrganizationVerification,
   type PlatformVerification,
+  type PlatformVerificationDetail,
   type RegistrationCertificate,
   type VerificationAttempt,
   type VerificationIdCard,
@@ -711,6 +712,45 @@ export class OrganizationVerificationsRepository {
         if (item) items.push(item);
       }
       return items;
+    });
+  }
+
+  /** One organization's identity check, whatever its state: the latest check, every attempt, every decision. */
+  async detail(adminId: string, organizationId: string): Promise<PlatformVerificationDetail> {
+    return this.db.transaction(async (tx) => {
+      await requireSystemAdmin(tx, adminId);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+      if (!org) throw new ConsoleNotFoundError('Organization not found');
+      const history = await tx
+        .select()
+        .from(organizationVerifications)
+        .where(eq(organizationVerifications.organizationId, org.id))
+        .orderBy(desc(organizationVerifications.createdAt))
+        .limit(20);
+      const reviews = await tx
+        .select({
+          approved: organizationVerificationReviews.approved,
+          reason: organizationVerificationReviews.reason,
+          reviewerEmail: systemUsers.email,
+          decidedAt: organizationVerificationReviews.createdAt,
+        })
+        .from(organizationVerificationReviews)
+        .leftJoin(systemUsers, eq(systemUsers.id, organizationVerificationReviews.reviewerId))
+        .where(eq(organizationVerificationReviews.organizationId, org.id))
+        .orderBy(desc(organizationVerificationReviews.createdAt));
+      return {
+        organizationId: org.id,
+        verificationStatus: org.verificationStatus,
+        verifiedAt: org.verifiedAt?.toISOString() ?? null,
+        check: await this.reviewItem(tx, org),
+        history: history.map(toAttempt),
+        reviews: reviews.map((review) => ({
+          approved: review.approved,
+          reason: review.reason,
+          reviewerEmail: review.reviewerEmail ?? null,
+          decidedAt: review.decidedAt.toISOString(),
+        })),
+      };
     });
   }
 

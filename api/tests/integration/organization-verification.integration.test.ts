@@ -1117,4 +1117,66 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect((await metrics().expect(200)).body.ekyc.service).toMatchObject({ calls: 1, errors: 1 });
     });
   });
+
+  it('shows a System Admin what an organization applied with, and only the CCCD’s last 4 digits', async () => {
+    const created = (await apply(household('shop-detail', '079200005678')).expect(201)).body;
+    const orgId = await organizationOf(created.id);
+    const detail = (
+      await ctx.http().get(`/v1/platform/organizations/${orgId}`).set('Authorization', bearer('admin')).expect(200)
+    ).body;
+    expect(detail).toMatchObject({
+      status: 'PENDING_APPROVAL',
+      website: 'https://shop.example/',
+      termsUrl: 'https://shop.example/terms',
+      description: 'Coffee and cakes',
+      address: null,
+      nationalIdLast4: '5678',
+      verificationStatus: 'NOT_VERIFIED',
+      verifiedAt: null,
+    });
+    expect(JSON.stringify(detail)).not.toContain('079200005678');
+    await ctx.http().get(`/v1/platform/organizations/${orgId}`).set('Authorization', bearer('applicant')).expect(403);
+  });
+
+  it('gives a System Admin one organization’s whole identity check: every attempt and decision', async () => {
+    const created = (await apply(household('shop-history')).expect(201)).body;
+    const orgId = await organizationOf(created.id);
+    const detail = async () =>
+      (await ctx.http().get(`/v1/platform/verifications/${orgId}`).set('Authorization', bearer('admin')).expect(200))
+        .body;
+    expect(await detail()).toMatchObject({
+      verificationStatus: 'NOT_VERIFIED',
+      check: null,
+      history: [],
+      reviews: [],
+    });
+    answers.push(answer('failed', ['face_mismatch']), answer('review', ['id_unreadable']));
+    await attempt(orgId);
+    await attempt(orgId);
+    await ctx
+      .http()
+      .post(`/v1/platform/verifications/${orgId}/approve`)
+      .set('Authorization', bearer('admin'))
+      .send({ reason: 'The card is readable in the photos' })
+      .expect(201);
+    const after = await detail();
+    expect(after).toMatchObject({
+      verificationStatus: 'VERIFIED',
+      check: {
+        organizationId: orgId,
+        attempts: 2,
+        attempt: { outcome: 'REVIEW' },
+        applicantEmail: 'applicant@example.com',
+      },
+      reviews: [{ approved: true, reason: 'The card is readable in the photos', reviewerEmail: 'admin@example.com' }],
+    });
+    expect(after.verifiedAt).toEqual(expect.any(String));
+    expect(after.history.map((item: { outcome: string }) => item.outcome)).toEqual(['REVIEW', 'FAILED']);
+    await ctx.http().get(`/v1/platform/verifications/${orgId}`).set('Authorization', bearer('applicant')).expect(403);
+    await ctx
+      .http()
+      .get('/v1/platform/verifications/00000000-0000-4000-8000-000000000000')
+      .set('Authorization', bearer('admin'))
+      .expect(404);
+  });
 });

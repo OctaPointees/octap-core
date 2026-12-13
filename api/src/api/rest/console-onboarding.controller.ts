@@ -24,6 +24,7 @@ import type {
   OrganizationVerification,
   PlatformOnboardingMetrics,
   PlatformVerification,
+  PlatformVerificationDetail,
   RegisteredBusiness,
   ApplicationCheck,
   SentPhoneCode,
@@ -265,6 +266,19 @@ export class PlatformVerificationsController {
   @Header('Cache-Control', 'no-store')
   list(@Req() request: ConsoleRequest): Promise<PlatformVerification[]> {
     return this.verification.queue(request.consoleIdentity.user.id);
+  }
+
+  /**
+   * One organization's identity check, whatever its state: the latest check (as the queue shows it,
+   * with its photos while kept and a company's certificate), every eKYC attempt, and every decision.
+   */
+  @Get(':organizationId')
+  @Header('Cache-Control', 'no-store')
+  detail(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<PlatformVerificationDetail> {
+    return this.verification.detail(request.consoleIdentity.user.id, orgId);
   }
 
   /** One photo kept for review (`front`, `back`, `frame-N`). Each look is in the organization's audit log. */

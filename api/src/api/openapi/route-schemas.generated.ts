@@ -13037,7 +13037,31 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "website": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "logoUrl": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "termsUrl": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "description": {
         "type": [
           "null",
           "string"
@@ -13052,9 +13076,35 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ],
         "type": "string"
       },
+      "verificationStatus": {
+        "enum": [
+          "IN_REVIEW",
+          "NOT_VERIFIED",
+          "REJECTED",
+          "VERIFIED"
+        ],
+        "type": "string"
+      },
+      "verifiedAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "createdAt": {
         "type": "string",
         "format": "date-time"
+      },
+      "nationalIdLast4": {
+        "type": [
+          "null",
+          "string"
+        ]
       },
       "programControlId": {
         "type": [
@@ -13080,11 +13130,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "address",
       "createdAt",
+      "description",
       "id",
       "legalName",
       "logoUrl",
       "name",
+      "nationalIdLast4",
       "organizationType",
       "program",
       "programControlId",
@@ -13093,7 +13146,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "representativeName",
       "slug",
       "status",
-      "taxId"
+      "taxId",
+      "termsUrl",
+      "verificationStatus",
+      "verifiedAt",
+      "website"
     ]
   },
   "PlatformOrganizationsController_list_Query": {
@@ -14108,6 +14165,80 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "organizationId",
       "verificationStatus"
+    ]
+  },
+  "PlatformVerificationsController_detail_Response": {
+    "description": "`GET /v1/platform/verifications/:organizationId`: one organization's identity check (eKYC, and\neKYB for a company), whatever its state, for a System Admin reviewing its request.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "check": {
+        "description": "The latest check as Identity checks shows it; null before any attempt or certificate.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PlatformVerification"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "history": {
+        "description": "Every eKYC attempt, newest first (up to 20).",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/VerificationAttempt"
+        }
+      },
+      "reviews": {
+        "description": "System Admins' decisions on it, newest first.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "approved": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "reviewerEmail": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "decidedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "approved",
+            "decidedAt",
+            "reason",
+            "reviewerEmail"
+          ]
+        }
+      }
+    },
+    "required": [
+      "check",
+      "history",
+      "organizationId",
+      "reviews",
+      "verificationStatus",
+      "verifiedAt"
     ]
   },
   "PlatformVerificationsController_list_Response": {
