@@ -1727,7 +1727,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "updatedAt"
     ]
   },
-  "ConsoleEmailCodeController_send_Response": {
+  "ConsoleEmailCodeController_sendEmailCode_Response": {
     "description": "`POST /v1/console/organizations/:id/verification-code`: where the code went, masked.",
     "type": "object",
     "properties": {
@@ -1748,7 +1748,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "sentTo"
     ]
   },
-  "ConsoleEmailCodeController_verify_Body": {
+  "ConsoleEmailCodeController_verifyEmailCode_Body": {
     "type": "object",
     "properties": {
       "code": {
@@ -1760,7 +1760,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "code"
     ]
   },
-  "ConsoleEmailCodeController_verify_Response": {
+  "ConsoleEmailCodeController_verifyEmailCode_Response": {
     "description": "A right code: changes that need one are allowed until `verifiedUntil`.",
     "type": "object",
     "properties": {

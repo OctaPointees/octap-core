@@ -3242,7 +3242,7 @@
     },
     "/v1/console/organizations/{organizationId}/verification-code": {
       "post": {
-        "operationId": "ConsoleEmailCodeController_send",
+        "operationId": "ConsoleEmailCodeController_sendEmailCode",
         "parameters": [
           {
             "name": "organizationId",
@@ -3259,7 +3259,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConsoleEmailCodeController_send_Response"
+                  "$ref": "#/components/schemas/ConsoleEmailCodeController_sendEmailCode_Response"
                 }
               }
             }
@@ -3292,7 +3292,7 @@
     },
     "/v1/console/organizations/{organizationId}/verification": {
       "post": {
-        "operationId": "ConsoleEmailCodeController_verify",
+        "operationId": "ConsoleEmailCodeController_verifyEmailCode",
         "parameters": [
           {
             "name": "organizationId",
@@ -3309,7 +3309,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConsoleEmailCodeController_verify_Response"
+                  "$ref": "#/components/schemas/ConsoleEmailCodeController_verifyEmailCode_Response"
                 }
               }
             }
@@ -3343,7 +3343,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConsoleEmailCodeController_verify_Body"
+                "$ref": "#/components/schemas/ConsoleEmailCodeController_verifyEmailCode_Body"
               }
             }
           }
@@ -20041,7 +20041,7 @@
           "updatedAt"
         ]
       },
-      "ConsoleEmailCodeController_send_Response": {
+      "ConsoleEmailCodeController_sendEmailCode_Response": {
         "description": "`POST /v1/console/organizations/:id/verification-code`: where the code went, masked.",
         "type": "object",
         "properties": {
@@ -20062,7 +20062,7 @@
           "sentTo"
         ]
       },
-      "ConsoleEmailCodeController_verify_Body": {
+      "ConsoleEmailCodeController_verifyEmailCode_Body": {
         "type": "object",
         "properties": {
           "code": {
@@ -20074,7 +20074,7 @@
           "code"
         ]
       },
-      "ConsoleEmailCodeController_verify_Response": {
+      "ConsoleEmailCodeController_verifyEmailCode_Response": {
         "description": "A right code: changes that need one are allowed until `verifiedUntil`.",
         "type": "object",
         "properties": {

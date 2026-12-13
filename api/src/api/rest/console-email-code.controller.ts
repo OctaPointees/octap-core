@@ -20,7 +20,7 @@ export class ConsoleEmailCodeController {
   /** Sends a 6-digit code to the user's own sign-in email: valid 5 minutes, once. */
   @Post('verification-code')
   @Header('Cache-Control', 'no-store')
-  send(
+  sendEmailCode(
     @Req() req: ConsoleRequest & { ip?: string },
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
   ): Promise<EmailCodeSent> {
@@ -31,7 +31,7 @@ export class ConsoleEmailCodeController {
   @Post('verification')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  verify(
+  verifyEmailCode(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
     @Body() body: EmailCodeCheckBodyDto,
