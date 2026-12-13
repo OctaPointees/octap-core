@@ -936,11 +936,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "createdAt": {
-        "type": "number"
+        "type": "string"
       },
       "updatedAt": {
         "description": "When a question was last asked in it, as the console says: the list is newest first.",
-        "type": "number"
+        "type": "string"
       },
       "turnCount": {
         "type": "number"
@@ -998,10 +998,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "createdAt": {
-        "type": "number"
+        "description": "ISO 8601 with an offset or Z, not in the future.",
+        "type": "string"
       },
       "updatedAt": {
-        "type": "number"
+        "type": "string"
       }
     },
     "required": [
@@ -1012,7 +1013,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleAssistantChatsController_saveChatDetails_Response": {
     "$ref": "#/components/schemas/AssistantChatSummary",
-    "description": "A chat as the list gives it, without its turns. Times are epoch ms."
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
   },
   "ConsoleAssistantChatsController_saveChatTurns_Body": {
     "type": "object",
@@ -1034,7 +1035,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleAssistantChatsController_saveChatTurns_Response": {
     "$ref": "#/components/schemas/AssistantChatSummary",
-    "description": "A chat as the list gives it, without its turns. Times are epoch ms."
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
   },
   "ConsoleAssistantController_cancelConfirmation_Response": {
     "description": "`DELETE /v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}` (OCT-422):\nthe user pressed Cancel, and the change the assistant prepared can't be made any more.",
@@ -15307,7 +15308,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "AssistantChatSummary": {
-    "description": "A chat as the list gives it, without its turns. Times are epoch ms.",
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601.",
     "type": "object",
     "properties": {
       "id": {
@@ -15320,11 +15321,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "createdAt": {
-        "type": "number"
+        "type": "string"
       },
       "updatedAt": {
         "description": "When a question was last asked in it, as the console says: the list is newest first.",
-        "type": "number"
+        "type": "string"
       },
       "turnCount": {
         "type": "number"
@@ -15364,7 +15365,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "items": {}
       },
       "at": {
-        "description": "Epoch ms.",
+        "description": "Epoch ms, as the console records them.",
         "type": "number"
       },
       "startedAt": {

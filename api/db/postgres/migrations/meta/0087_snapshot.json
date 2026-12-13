@@ -1,5 +1,5 @@
 {
-  "id": "03aa50c2-76f2-4692-ab7c-b593ce607b6d",
+  "id": "06158845-59a2-4e97-9b4f-5de65c12adcd",
   "prevId": "5c2586b6-f7eb-4fd4-b293-95f8b38f8ad3",
   "version": "7",
   "dialect": "postgresql",
@@ -6900,15 +6900,15 @@
           "primaryKey": false,
           "notNull": true
         },
-        "created_at_ms": {
-          "name": "created_at_ms",
-          "type": "bigint",
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
-        "updated_at_ms": {
-          "name": "updated_at_ms",
-          "type": "bigint",
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
@@ -6937,7 +6937,7 @@
               "nulls": "last"
             },
             {
-              "expression": "updated_at_ms",
+              "expression": "updated_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

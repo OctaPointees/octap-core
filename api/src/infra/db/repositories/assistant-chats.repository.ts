@@ -1,6 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { and, count, desc, eq, lt, or, sql } from 'drizzle-orm';
-import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
+import type { DrizzleDb } from '../postgres.provider.js';
 import { assistantChats as chats } from '../schema/assistant-chats.schema.js';
 import { withTenant } from '../rls.js';
 
@@ -16,13 +16,13 @@ export interface ChatOwner {
 export interface ChatDetails {
   title: string;
   archived: boolean;
-  createdAtMs: number;
-  updatedAtMs: number;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
-/** Where a page of the list ends: the last chat's `updatedAtMs` and id. */
+/** Where a page of the list ends: the last chat's `updatedAt` and id. */
 export interface ChatCursor {
-  updatedAtMs: number;
+  updatedAt: Date;
   chatId: string;
 }
 
@@ -33,19 +33,21 @@ const summary = {
   chatId: chats.chatId,
   title: chats.title,
   archived: chats.archived,
-  createdAtMs: chats.createdAtMs,
-  updatedAtMs: chats.updatedAtMs,
+  createdAt: chats.createdAt,
+  updatedAt: chats.updatedAt,
   turnCount: chats.turnCount,
 };
 
-/** One user's assistant chats in one organization, under that organization's RLS context. */
+/**
+ * One user's assistant chats in one organization, under that organization's RLS context. Each method
+ * joins the caller's transaction, the one `ConsoleOrganizationsRepository.withAccess` opened after
+ * checking the user is still a member.
+ */
 @Injectable()
 export class AssistantChatsRepository {
-  constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
-
   /** Newest first, then by id, so a page never splits two chats asked at the same millisecond. */
-  async page(owner: ChatOwner, limit: number, cursor?: ChatCursor) {
-    return withTenant(this.db, owner.organizationId, async (db) => {
+  async page(tx: DrizzleDb, owner: ChatOwner, limit: number, cursor?: ChatCursor) {
+    return withTenant(tx, owner.organizationId, async (db) => {
       const rows = await db
         .select(summary)
         .from(chats)
@@ -54,23 +56,23 @@ export class AssistantChatsRepository {
             this.of(owner),
             cursor
               ? or(
-                  lt(chats.updatedAtMs, cursor.updatedAtMs),
-                  and(eq(chats.updatedAtMs, cursor.updatedAtMs), lt(chats.chatId, cursor.chatId)),
+                  lt(chats.updatedAt, cursor.updatedAt),
+                  and(eq(chats.updatedAt, cursor.updatedAt), lt(chats.chatId, cursor.chatId)),
                 )
               : undefined,
           ),
         )
-        .orderBy(desc(chats.updatedAtMs), desc(chats.chatId))
+        .orderBy(desc(chats.updatedAt), desc(chats.chatId))
         .limit(limit + 1);
       const more = rows.length > limit;
       if (more) rows.pop();
       const last = rows.at(-1);
-      return { rows, next: more && last ? { updatedAtMs: last.updatedAtMs, chatId: last.chatId } : null };
+      return { rows, next: more && last ? { updatedAt: last.updatedAt, chatId: last.chatId } : null };
     });
   }
 
-  async get(owner: ChatOwner, chatId: string): Promise<AssistantChatRow | undefined> {
-    return withTenant(this.db, owner.organizationId, async (db) => {
+  async get(tx: DrizzleDb, owner: ChatOwner, chatId: string): Promise<AssistantChatRow | undefined> {
+    return withTenant(tx, owner.organizationId, async (db) => {
       const [row] = await db
         .select()
         .from(chats)
@@ -80,12 +82,12 @@ export class AssistantChatsRepository {
   }
 
   /**
-   * Saves a chat's details, making the chat with no turns when it is new; `createdAtMs` is kept from
+   * Saves a chat's details, making the chat with no turns when it is new; `createdAt` is kept from
    * the first save. `'full'` when it is new and the user already has `maxChats`: checked under a lock
    * on the user's chats in the organization, so two new chats at once can't both pass.
    */
-  async saveDetails(owner: ChatOwner, chatId: string, details: ChatDetails, maxChats: number) {
-    return withTenant(this.db, owner.organizationId, async (db) => {
+  async saveDetails(tx: DrizzleDb, owner: ChatOwner, chatId: string, details: ChatDetails, maxChats: number) {
+    return withTenant(tx, owner.organizationId, async (db) => {
       await db.execute(
         sql`select pg_advisory_xact_lock(hashtext(${`assistant_chats:${owner.organizationId}:${owner.userId}`}))`,
       );
@@ -106,7 +108,7 @@ export class AssistantChatsRepository {
           set: {
             title: details.title,
             archived: details.archived,
-            updatedAtMs: details.updatedAtMs,
+            updatedAt: details.updatedAt,
             savedAt,
           },
         })
@@ -121,13 +123,14 @@ export class AssistantChatsRepository {
    * than `maxBytes` of JSON. The row is locked while it is read and written.
    */
   async spliceTurns(
+    tx: DrizzleDb,
     owner: ChatOwner,
     chatId: string,
     from: number,
     turns: unknown[],
     limits: { maxTurns: number; maxBytes: number },
   ) {
-    return withTenant(this.db, owner.organizationId, async (db) => {
+    return withTenant(tx, owner.organizationId, async (db) => {
       const [row] = await db
         .select({ turns: chats.turns })
         .from(chats)
@@ -148,8 +151,8 @@ export class AssistantChatsRepository {
   }
 
   /** True when there was such a chat. */
-  async remove(owner: ChatOwner, chatId: string): Promise<boolean> {
-    return withTenant(this.db, owner.organizationId, async (db) => {
+  async remove(tx: DrizzleDb, owner: ChatOwner, chatId: string): Promise<boolean> {
+    return withTenant(tx, owner.organizationId, async (db) => {
       const deleted = await db
         .delete(chats)
         .where(and(this.of(owner), eq(chats.chatId, chatId)))

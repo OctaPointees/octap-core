@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint,
   boolean,
   check,
   index,
@@ -41,15 +40,15 @@ export const assistantChats = pgTable(
     archived: boolean('archived').default(false).notNull(),
     turns: jsonb('turns').$type<unknown[]>().notNull(),
     turnCount: integer('turn_count').notNull(),
-    /** The console's times, epoch ms: when the chat started and when a question was last asked. */
-    createdAtMs: bigint('created_at_ms', { mode: 'number' }).notNull(),
-    updatedAtMs: bigint('updated_at_ms', { mode: 'number' }).notNull(),
+    /** The console's times: when the chat started and when a question was last asked. */
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
     /** Core's own time of the last save. */
     savedAt: timestamp('saved_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     primaryKey({ name: 'assistant_chats_pk', columns: [t.organizationId, t.userId, t.chatId] }),
-    index('assistant_chats_owner_updated_idx').on(t.organizationId, t.userId, t.updatedAtMs, t.chatId),
+    index('assistant_chats_owner_updated_idx').on(t.organizationId, t.userId, t.updatedAt, t.chatId),
     check('assistant_chats_turn_count', sql`${t.turnCount} >= 0`),
     pgPolicy('tenant_read_assistant_chats', { for: 'select', to: authenticatedRole, using: tenant(t.organizationId) }),
     pgPolicy('tenant_insert_assistant_chats', {

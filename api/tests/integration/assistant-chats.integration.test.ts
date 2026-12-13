@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AssistantChat, AssistantChatPage } from '@octap/contracts';
+import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedOrganization } from './support/db.js';
 
@@ -40,7 +41,12 @@ describe('Assistant saved chats', () => {
 
   const base = (organizationId: string) => `/v1/console/organizations/${organizationId}/assistant/chats`;
   const as = (user: string) => ({ Authorization: `Bearer ${user}` });
-  const details = (updatedAt = Date.now(), title = 'Top members') => ({ title, createdAt: updatedAt - 1, updatedAt });
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const details = (updatedAt = Date.now(), title = 'Top members') => ({
+    title,
+    createdAt: iso(updatedAt - 1),
+    updatedAt: iso(updatedAt),
+  });
   const question = (text: string) => ({ role: 'user', text, at: Date.now() });
   const answer = (text: string) => ({
     role: 'assistant',
@@ -120,13 +126,13 @@ describe('Assistant saved chats', () => {
       .http()
       .put(`${base(orgA)}/${ids[0]}`)
       .set(as('owner'))
-      .send({ title: 'Renamed', archived: true, createdAt: 0, updatedAt: start + 5 })
+      .send({ title: 'Renamed', archived: true, createdAt: iso(0), updatedAt: iso(start + 5) })
       .expect(200);
 
     const first = (await ctx.http().get(base(orgA)).query({ limit: '2' }).set(as('owner')).expect(200))
       .body as AssistantChatPage;
     expect(first.items.map((chat) => chat.title)).toEqual(['Renamed', 'Chat 2']);
-    expect(first.items[0]).toMatchObject({ archived: true, createdAt: start - 1, turnCount: 0 });
+    expect(first.items[0]).toMatchObject({ archived: true, createdAt: iso(start - 1), turnCount: 0 });
     const second = (
       await ctx.http().get(base(orgA)).query({ limit: '2', cursor: first.nextCursor! }).set(as('owner')).expect(200)
     ).body as AssistantChatPage;
@@ -170,6 +176,16 @@ describe('Assistant saved chats', () => {
       .expect(404);
     // Not a member of B.
     await ctx.http().get(base(orgB)).set(as('owner')).expect(403);
+    // Suspended from A since signing in: refused at once, checked again on every request.
+    await ctx.db
+      .update(schema.organizationMemberships)
+      .set({ status: 'SUSPENDED' })
+      .where(eq(schema.organizationMemberships.systemUserId, owner));
+    await ctx
+      .http()
+      .get(`${base(orgA)}/${id}`)
+      .set(as('owner'))
+      .expect(403);
   });
 
   it('refuses a gap, a missing chat, and a new chat past the limit', async () => {
@@ -202,8 +218,8 @@ describe('Assistant saved chats', () => {
         title: 'x',
         turns: [],
         turnCount: 0,
-        createdAtMs: now,
-        updatedAtMs: now,
+        createdAt: new Date(now),
+        updatedAt: new Date(now),
       })),
     );
     await ctx

@@ -8,11 +8,14 @@ import {
   parseTurnsInput,
 } from '#domain/assistant/assistant-chats.service.js';
 import type { AssistantChatsRepository } from '#infra/db/repositories/assistant-chats.repository.js';
+import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 const CHAT = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
 const NOW = 1_800_000_000_000;
+const iso = (ms: number) => new Date(ms).toISOString();
 
 const identity: ConsoleIdentity = {
   user: { id: 'user-1', email: 'dev@example.com', fullName: 'Dev', avatarUrl: null, systemRole: 'SYSTEM_USER' },
@@ -33,38 +36,59 @@ const row = {
   chatId: CHAT.toLowerCase(),
   title: 'Top members',
   archived: false,
-  createdAtMs: NOW - 10,
-  updatedAtMs: NOW,
+  createdAt: new Date(NOW - 10),
+  updatedAt: new Date(NOW),
   turnCount: 2,
 };
 
 function setup() {
   const repository = {
-    page: vi.fn(async () => ({ rows: [row], next: { updatedAtMs: NOW, chatId: row.chatId } })),
+    page: vi.fn(async () => ({ rows: [row], next: { updatedAt: new Date(NOW), chatId: row.chatId } })),
     get: vi.fn(async () => ({ ...row, turns: [{ role: 'user', text: 'Hi' }] })),
     saveDetails: vi.fn(async (): Promise<typeof row | 'full'> => row),
     spliceTurns: vi.fn(async (): Promise<typeof row | 'missing' | 'gap' | 'too_many' | 'too_large'> => row),
     remove: vi.fn(async () => true),
   };
-  const service = new AssistantChatsService(repository as unknown as AssistantChatsRepository);
-  return { service, repository };
+  // The membership check: the caller belongs to ORG only, and the action gets the transaction.
+  const organizations = {
+    withAccess: vi.fn(
+      async (userId: string, organizationId: string, mutating: boolean, action: (tx: unknown) => unknown) => {
+        if (organizationId !== ORG) throw new ConsoleAccessError();
+        return action('tx');
+      },
+    ),
+  };
+  const service = new AssistantChatsService(
+    repository as unknown as AssistantChatsRepository,
+    organizations as unknown as ConsoleOrganizationsRepository,
+  );
+  return { service, repository, organizations };
 }
 
 describe('AssistantChatsService', () => {
   it("reads and writes only the caller's chats, in an organization they belong to", async () => {
-    const { service, repository } = setup();
+    const { service, repository, organizations } = setup();
     const owner = { organizationId: ORG, userId: 'user-1' };
     const page = await service.list(identity, ORG, {});
     expect(page.items).toEqual([
-      { id: row.chatId, title: 'Top members', archived: false, createdAt: NOW - 10, updatedAt: NOW, turnCount: 2 },
+      {
+        id: row.chatId,
+        title: 'Top members',
+        archived: false,
+        createdAt: iso(NOW - 10),
+        updatedAt: iso(NOW),
+        turnCount: 2,
+      },
     ]);
-    expect(decodeCursor(page.nextCursor!)).toEqual({ updatedAtMs: NOW, chatId: row.chatId });
-    expect(repository.page).toHaveBeenCalledWith(owner, 100, undefined);
+    expect(decodeCursor(page.nextCursor!)).toEqual({ updatedAt: new Date(NOW), chatId: row.chatId });
+    expect(repository.page).toHaveBeenCalledWith('tx', owner, 100, undefined);
+    // Any member may read and save their own chats: not an Owner-only check.
+    expect(organizations.withAccess).toHaveBeenCalledWith('user-1', ORG, false, expect.any(Function));
 
     await expect(service.get(identity, ORG, CHAT)).resolves.toMatchObject({ turns: [{ role: 'user', text: 'Hi' }] });
-    expect(repository.get).toHaveBeenCalledWith(owner, row.chatId);
+    expect(repository.get).toHaveBeenCalledWith('tx', owner, row.chatId);
     await expect(service.remove(identity, ORG, CHAT)).resolves.toEqual({ id: row.chatId, deleted: true });
-    expect(repository.remove).toHaveBeenCalledWith(owner, row.chatId);
+    expect(repository.remove).toHaveBeenCalledWith('tx', owner, row.chatId);
 
     await expect(service.list(identity, OTHER, {})).rejects.toMatchObject({ status: 403 });
     await expect(service.get(identity, ORG, 'not-a-uuid')).rejects.toMatchObject({ status: 400 });
@@ -74,9 +98,12 @@ describe('AssistantChatsService', () => {
 
   it('pages with a cursor it made, and refuses any other', async () => {
     const { service, repository } = setup();
-    const cursor = encodeCursor({ updatedAtMs: 5, chatId: row.chatId });
+    const cursor = encodeCursor({ updatedAt: new Date(5), chatId: row.chatId });
     await service.list(identity, ORG, { limit: '20', cursor });
-    expect(repository.page).toHaveBeenLastCalledWith(expect.anything(), 20, { updatedAtMs: 5, chatId: row.chatId });
+    expect(repository.page).toHaveBeenLastCalledWith('tx', expect.anything(), 20, {
+      updatedAt: new Date(5),
+      chatId: row.chatId,
+    });
     for (const query of [{ limit: '0' }, { limit: '101' }, { cursor: 'nope' }, { cursor: 5 }, { archived: 'true' }])
       await expect(service.list(identity, ORG, query)).rejects.toMatchObject({ status: 400 });
     expect(decodeCursor(Buffer.from(`-1.${row.chatId}`).toString('base64url'))).toBeNull();
@@ -85,12 +112,18 @@ describe('AssistantChatsService', () => {
 
   it("saves a chat's details, and refuses a new chat past the limit", async () => {
     const { service, repository } = setup();
-    const body = { title: '  Top   members ', createdAt: NOW - 10, updatedAt: NOW };
+    const body = { title: '  Top   members ', createdAt: iso(NOW - 10), updatedAt: '2027-01-15T15:00:00+07:00' };
     await expect(service.saveDetails(identity, ORG, CHAT, body, NOW)).resolves.toMatchObject({ id: row.chatId });
     expect(repository.saveDetails).toHaveBeenCalledWith(
+      'tx',
       { organizationId: ORG, userId: 'user-1' },
       row.chatId,
-      { title: 'Top members', archived: false, createdAtMs: NOW - 10, updatedAtMs: NOW },
+      {
+        title: 'Top members',
+        archived: false,
+        createdAt: new Date(NOW - 10),
+        updatedAt: new Date('2027-01-15T08:00:00Z'),
+      },
       500,
     );
     repository.saveDetails.mockResolvedValueOnce('full');
@@ -98,12 +131,17 @@ describe('AssistantChatsService', () => {
   });
 
   it.each([
-    [{ title: '', createdAt: 1, updatedAt: 1 }, 'title must be'],
-    [{ title: 'x'.repeat(121), createdAt: 1, updatedAt: 1 }, 'title must be'],
-    [{ title: 'x', createdAt: NOW + 3_600_000, updatedAt: NOW + 3_600_000 }, 'createdAt must be'],
-    [{ title: 'x', createdAt: 5, updatedAt: 4 }, 'updatedAt must not be before'],
-    [{ title: 'x', createdAt: 1, updatedAt: 1, archived: 'yes' }, 'archived must be'],
-    [{ title: 'x', createdAt: 1, updatedAt: 1, turns: [] }, 'Unsupported fields: turns'],
+    [{ title: '', createdAt: iso(1), updatedAt: iso(1) }, 'title must be'],
+    [{ title: 'x'.repeat(121), createdAt: iso(1), updatedAt: iso(1) }, 'title must be'],
+    [{ title: 'x', createdAt: iso(NOW + 3_600_000), updatedAt: iso(NOW + 3_600_000) }, 'createdAt must be'],
+    // Epoch ms, a date without a time or offset, and nonsense are not ISO date-times.
+    [{ title: 'x', createdAt: 1, updatedAt: iso(1) }, 'createdAt must be an ISO 8601'],
+    [{ title: 'x', createdAt: '2026-12-01', updatedAt: iso(1) }, 'createdAt must be an ISO 8601'],
+    [{ title: 'x', createdAt: '2026-12-01T10:00:00', updatedAt: iso(1) }, 'createdAt must be an ISO 8601'],
+    [{ title: 'x', createdAt: iso(1), updatedAt: 'soon' }, 'updatedAt must be an ISO 8601'],
+    [{ title: 'x', createdAt: iso(5), updatedAt: iso(4) }, 'updatedAt must not be before'],
+    [{ title: 'x', createdAt: iso(1), updatedAt: iso(1), archived: 'yes' }, 'archived must be'],
+    [{ title: 'x', createdAt: iso(1), updatedAt: iso(1), turns: [] }, 'Unsupported fields: turns'],
   ])('refuses the details %j', (body, message) => {
     expect(() => parseDetails(body, NOW)).toThrow(message);
   });
@@ -115,7 +153,7 @@ describe('AssistantChatsService', () => {
       { role: 'assistant', text: 'Hello', tools: [{ name: 'find_member', failed: false }], confirmations: [] },
     ];
     await service.saveTurns(identity, ORG, CHAT, { from: 2, turns });
-    expect(repository.spliceTurns).toHaveBeenCalledWith(expect.anything(), row.chatId, 2, turns, {
+    expect(repository.spliceTurns).toHaveBeenCalledWith('tx', expect.anything(), row.chatId, 2, turns, {
       maxTurns: 400,
       maxBytes: 1_000_000,
     });

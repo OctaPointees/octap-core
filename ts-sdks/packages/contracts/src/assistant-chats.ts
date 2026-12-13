@@ -27,20 +27,20 @@ export interface AssistantChatTurn {
   tools?: unknown[];
   /** Changes an answer prepared, and what became of each, as the console shows them. */
   confirmations?: unknown[];
-  /** Epoch ms. */
+  /** Epoch ms, as the console records them. */
   at?: number;
   startedAt?: number;
   durationMs?: number;
 }
 
-/** A chat as the list gives it, without its turns. Times are epoch ms. */
+/** A chat as the list gives it, without its turns. Times are ISO 8601. */
 export interface AssistantChatSummary {
   id: string;
   title: string;
   archived: boolean;
-  createdAt: number;
+  createdAt: string;
   /** When a question was last asked in it, as the console says: the list is newest first. */
-  updatedAt: number;
+  updatedAt: string;
   turnCount: number;
 }
 
@@ -66,8 +66,9 @@ export interface AssistantChatPage {
 export interface AssistantChatInput {
   title: string;
   archived?: boolean;
-  createdAt: number;
-  updatedAt: number;
+  /** ISO 8601 with an offset or Z, not in the future. */
+  createdAt: string;
+  updatedAt: string;
 }
 
 /**

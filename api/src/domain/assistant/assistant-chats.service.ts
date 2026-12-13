@@ -25,8 +25,12 @@ import {
   type ChatDetails,
   type ChatOwner,
 } from '#infra/db/repositories/assistant-chats.repository.js';
+import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
+import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
 /** How far ahead of Core's clock a console time may be. */
 const CLOCK_SKEW_MS = 5 * 60_000;
 
@@ -37,25 +41,46 @@ interface SummaryRow extends ChatDetails {
 
 /**
  * The dashboard assistant's saved chats. Each is its user's own: every route reads and writes only the
- * caller's chats, in an organization they still belong to.
+ * caller's chats, in an organization they still belong to (`withAccess`, checked in the same
+ * transaction, so a member suspended meanwhile is refused).
  */
 @Injectable()
 export class AssistantChatsService {
-  constructor(private readonly chats: AssistantChatsRepository) {}
+  constructor(
+    private readonly chats: AssistantChatsRepository,
+    private readonly organizations: ConsoleOrganizationsRepository,
+  ) {}
+
+  /** Runs `action` as a member of the organization: Owner or Business Developer, either may save. */
+  private async asMember<T>(
+    identity: ConsoleIdentity,
+    organizationId: string,
+    action: (tx: DrizzleDb, owner: ChatOwner) => Promise<T>,
+  ): Promise<T> {
+    const owner = { organizationId, userId: identity.user.id };
+    try {
+      return await this.organizations.withAccess(owner.userId, organizationId, false, (tx) => action(tx, owner));
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('Organization access is required');
+      throw error;
+    }
+  }
 
   async list(
     identity: ConsoleIdentity,
     organizationId: string,
     input: Record<string, unknown>,
   ): Promise<AssistantChatPage> {
-    const owner = ownerOf(identity, organizationId);
     const { limit, cursor } = parseListInput(input);
-    const { rows, next } = await this.chats.page(owner, limit, cursor);
+    const { rows, next } = await this.asMember(identity, organizationId, (tx, owner) =>
+      this.chats.page(tx, owner, limit, cursor),
+    );
     return { items: rows.map(toSummary), nextCursor: next ? encodeCursor(next) : null };
   }
 
   async get(identity: ConsoleIdentity, organizationId: string, chatId: string): Promise<AssistantChat> {
-    const row = await this.chats.get(ownerOf(identity, organizationId), chatIdOf(chatId));
+    const id = chatIdOf(chatId);
+    const row = await this.asMember(identity, organizationId, (tx, owner) => this.chats.get(tx, owner, id));
     if (!row) throw new NotFoundException('No such chat');
     return { ...toSummary(row), turns: row.turns as AssistantChatTurn[] };
   }
@@ -67,9 +92,11 @@ export class AssistantChatsService {
     body: unknown,
     now = Date.now(),
   ): Promise<AssistantChatSummary> {
-    const owner = ownerOf(identity, organizationId);
+    const id = chatIdOf(chatId);
     const details = parseDetails(body, now);
-    const saved = await this.chats.saveDetails(owner, chatIdOf(chatId), details, ASSISTANT_CHAT_MAX_CHATS);
+    const saved = await this.asMember(identity, organizationId, (tx, owner) =>
+      this.chats.saveDetails(tx, owner, id, details, ASSISTANT_CHAT_MAX_CHATS),
+    );
     if (saved === 'full')
       throw new ConflictException(
         `You can keep ${ASSISTANT_CHAT_MAX_CHATS} chats in an organization; delete one to start another`,
@@ -83,12 +110,14 @@ export class AssistantChatsService {
     chatId: string,
     body: unknown,
   ): Promise<AssistantChatSummary> {
-    const owner = ownerOf(identity, organizationId);
+    const id = chatIdOf(chatId);
     const { from, turns } = parseTurnsInput(body);
-    const saved = await this.chats.spliceTurns(owner, chatIdOf(chatId), from, turns, {
-      maxTurns: ASSISTANT_CHAT_MAX_TURNS,
-      maxBytes: ASSISTANT_CHAT_MAX_BYTES,
-    });
+    const saved = await this.asMember(identity, organizationId, (tx, owner) =>
+      this.chats.spliceTurns(tx, owner, id, from, turns, {
+        maxTurns: ASSISTANT_CHAT_MAX_TURNS,
+        maxBytes: ASSISTANT_CHAT_MAX_BYTES,
+      }),
+    );
     switch (saved) {
       case 'missing':
         throw new NotFoundException('No such chat; save its details first');
@@ -108,15 +137,9 @@ export class AssistantChatsService {
   /** Deleting a chat that is already gone is not an error: the result is the same. */
   async remove(identity: ConsoleIdentity, organizationId: string, chatId: string): Promise<AssistantChatDeleted> {
     const id = chatIdOf(chatId);
-    return { id, deleted: await this.chats.remove(ownerOf(identity, organizationId), id) };
+    const deleted = await this.asMember(identity, organizationId, (tx, owner) => this.chats.remove(tx, owner, id));
+    return { id, deleted };
   }
-}
-
-/** The caller, in an organization they belong to: a user who left it no longer reaches their chats. */
-function ownerOf(identity: ConsoleIdentity, organizationId: string): ChatOwner {
-  if (!identity.organizations.some((organization) => organization.organizationId === organizationId))
-    throw new ForbiddenException('Organization access is required');
-  return { organizationId, userId: identity.user.id };
 }
 
 function chatIdOf(chatId: string): string {
@@ -129,8 +152,8 @@ function toSummary(row: SummaryRow): AssistantChatSummary {
     id: row.chatId,
     title: row.title,
     archived: row.archived,
-    createdAt: row.createdAtMs,
-    updatedAt: row.updatedAtMs,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
     turnCount: row.turnCount,
   };
 }
@@ -151,8 +174,9 @@ function parseListInput(input: Record<string, unknown>): { limit: number; cursor
   return { limit, cursor };
 }
 
+/** `updatedAt` in epoch ms (times are saved from ms, so exact), a dot and the chat id. */
 export function encodeCursor(cursor: ChatCursor): string {
-  return Buffer.from(`${cursor.updatedAtMs}.${cursor.chatId}`).toString('base64url');
+  return Buffer.from(`${cursor.updatedAt.getTime()}.${cursor.chatId}`).toString('base64url');
 }
 
 export function decodeCursor(value: string): ChatCursor | null {
@@ -160,7 +184,7 @@ export function decodeCursor(value: string): ChatCursor | null {
   const updatedAtMs = Number(time);
   if (extra !== undefined || !time || !Number.isSafeInteger(updatedAtMs) || updatedAtMs < 0) return null;
   if (!chatId || !UUID.test(chatId)) return null;
-  return { updatedAtMs, chatId: chatId.toLowerCase() };
+  return { updatedAt: new Date(updatedAtMs), chatId: chatId.toLowerCase() };
 }
 
 function readTitle(value: unknown): string {
@@ -170,21 +194,22 @@ function readTitle(value: unknown): string {
   return title;
 }
 
-function readTime(value: unknown, field: string, now: number): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > now + CLOCK_SKEW_MS)
-    throw new BadRequestException(`${field} must be a time in epoch ms, not in the future`);
-  return value;
+function readTime(value: unknown, field: string, now: number): Date {
+  const time = typeof value === 'string' && ISO_DATE_TIME.test(value) ? new Date(value) : new Date(NaN);
+  if (Number.isNaN(time.getTime()) || time.getTime() > now + CLOCK_SKEW_MS)
+    throw new BadRequestException(`${field} must be an ISO 8601 date-time with an offset or Z, not in the future`);
+  return time;
 }
 
 export function parseDetails(body: unknown, now: number): ChatDetails {
   const input = (body ?? {}) as Record<string, unknown>;
   onlyKeys(input, ['title', 'archived', 'createdAt', 'updatedAt']);
-  const createdAtMs = readTime(input.createdAt, 'createdAt', now);
-  const updatedAtMs = readTime(input.updatedAt, 'updatedAt', now);
-  if (updatedAtMs < createdAtMs) throw new BadRequestException('updatedAt must not be before createdAt');
+  const createdAt = readTime(input.createdAt, 'createdAt', now);
+  const updatedAt = readTime(input.updatedAt, 'updatedAt', now);
+  if (updatedAt < createdAt) throw new BadRequestException('updatedAt must not be before createdAt');
   if (input.archived !== undefined && typeof input.archived !== 'boolean')
     throw new BadRequestException('archived must be true or false');
-  return { title: readTitle(input.title), archived: input.archived === true, createdAtMs, updatedAtMs };
+  return { title: readTitle(input.title), archived: input.archived === true, createdAt, updatedAt };
 }
 
 export function parseTurnsInput(body: unknown): { from: number; turns: AssistantChatTurn[] } {
