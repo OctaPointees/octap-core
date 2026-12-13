@@ -19,7 +19,7 @@ import {
 import { PosRedemptionService } from '../credits/pos-redemption.service.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { requireProgramConfig } from '../programs/program-config.js';
-import { validateVoucher } from './voucher-validation.js';
+import { assertVoucherDatesAhead, validateVoucher } from './voucher-validation.js';
 import { mapMemberEligibilityError } from '../credits/member-eligibility-error.js';
 import {
   VOUCHER_MIN_USE_WINDOW_MS,
@@ -91,6 +91,7 @@ export class RewardsService {
       throw new BadRequestException('code, title, and either discountType or terms are required');
     }
     validateVoucher(req);
+    assertVoucherDatesAhead(req);
     const existing = await this.rewardsRepo.findVoucherByCode(organizationId, req.code, tx);
     if (existing) {
       throw new ConflictException(`Voucher with code "${req.code}" already exists for this organization`);
@@ -360,7 +361,7 @@ export class RewardsService {
         organizationId,
         voucherId,
         patch,
-        (merged) => {
+        (merged, current) => {
           validateVoucher({
             code: merged.code,
             title: merged.title,
@@ -375,6 +376,7 @@ export class RewardsService {
             expiresAt: merged.expiresAt?.toISOString(),
             validForDays: merged.validForDays,
           });
+          assertVoucherDatesAhead(merged, current);
         },
         tx,
         actor,

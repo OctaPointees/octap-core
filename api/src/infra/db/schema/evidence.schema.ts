@@ -1,5 +1,18 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, pgEnum, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgPolicy,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
+import type { EvidenceArchiveAnchor } from '@octap/contracts';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
 
@@ -9,6 +22,7 @@ export const evidenceArchiveStatusEnum = pgEnum('evidence_archive_status', [
   'ARCHIVED',
   'DISABLED',
   'SKIPPED',
+  'MISMATCH',
 ]);
 
 /**
@@ -39,6 +53,11 @@ export const evidencePeriods = pgTable(
     /** The vouchers section (manifest v2): null on a period sealed as v1, before vouchers were sealed. */
     voucherCount: integer('voucher_count'),
     voucherHash: text('voucher_hash'),
+    /**
+     * The earlier periods' Walrus copies this period's manifest names (manifest v3), oldest first:
+     * part of what is sealed, so kept exactly as sealed. Null on a period sealed as v1 or v2.
+     */
+    archiveAnchors: jsonb('archive_anchors').$type<EvidenceArchiveAnchor[]>(),
     /** The organization's previous period's manifest hash, null on its first. */
     previousManifestHash: text('previous_manifest_hash'),
     manifestHash: text('manifest_hash').notNull(),
@@ -54,11 +73,16 @@ export const evidencePeriods = pgTable(
     walrusBlobId: text('walrus_blob_id'),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     archiveError: text('archive_error'),
+    /** The later period whose manifest names this period's copy; set when that period is recorded. */
+    anchoredInPeriodId: uuid('anchored_in_period_id').references((): AnyPgColumn => evidencePeriods.id),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex('evidence_periods_org_start_idx').on(t.organizationId, t.periodStart),
+    index('evidence_periods_unanchored_idx')
+      .on(t.organizationId, t.periodStart)
+      .where(sql`${t.archiveStatus} = 'ARCHIVED' and ${t.anchoredInPeriodId} is null`),
     index('evidence_periods_archive_idx')
       .on(t.archiveStatus, t.status)
       .where(sql`${t.archiveStatus} = 'PENDING'`),

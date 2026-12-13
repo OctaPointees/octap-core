@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  EvidenceArchiveAnchor,
   EvidenceAuditFact,
   EvidenceBundle,
   EvidenceLedgerFact,
@@ -12,8 +13,10 @@ import {
   AUDIT_NETWORKS,
   BUNDLE_FORMAT,
   BUNDLE_FORMAT_V2,
+  BUNDLE_FORMAT_V3,
   MANIFEST_FORMAT,
   MANIFEST_FORMAT_V2,
+  MANIFEST_FORMAT_V3,
   buildManifest,
   manifestHash,
 } from '@octap/verify';
@@ -24,12 +27,18 @@ import {
   type EvidencePeriodRow,
 } from '#infra/db/repositories/evidence.repository.js';
 
-/** The format new periods are sealed in. */
-export const CURRENT_EVIDENCE_FORMAT: EvidenceFormat = 'v2';
+/** At most this many copies are named in one manifest; any more wait for the next period. */
+export const MAX_ARCHIVE_ANCHORS = 200;
 
-/** The format a period was sealed in: v1 periods have no vouchers section. */
-export function formatOf(period: Pick<EvidencePeriodRow, 'voucherHash'>): EvidenceFormat {
-  return period.voucherHash === null ? 'v1' : 'v2';
+/**
+ * The format a period was sealed in: v1 periods have no vouchers section, v3 periods name earlier
+ * periods' copies (an empty list included).
+ */
+export function formatOf(
+  period: Pick<EvidencePeriodRow, 'voucherHash'> & Partial<Pick<EvidencePeriodRow, 'archiveAnchors'>>,
+): EvidenceFormat {
+  if (period.voucherHash === null) return 'v1';
+  return period.archiveAnchors == null ? 'v2' : 'v3';
 }
 
 /** How long one evidence period lasts. A day by default; minutes for a demo. */
@@ -49,6 +58,8 @@ export interface BuiltPeriod {
   audit: EvidenceAuditFact[];
   /** Null for a v1 period. */
   vouchers: EvidenceVoucherFact[] | null;
+  /** Null for a v1 or v2 period. */
+  archives: EvidenceArchiveAnchor[] | null;
 }
 
 /**
@@ -60,17 +71,26 @@ export interface BuiltPeriod {
 export class EvidenceBuilder {
   constructor(private readonly evidence: EvidenceRepository) {}
 
+  /**
+   * `archives` makes it a v3 manifest naming those copies; `format` picks v1 or v2 otherwise. The
+   * copies are not facts of the period: the worker chooses them when it records the period, and a
+   * rebuild takes them as recorded.
+   */
   async build(
     db: DrizzleDb,
     organizationId: string,
     start: Date,
     end: Date,
     previousManifestHash: string | null,
-    format: EvidenceFormat = CURRENT_EVIDENCE_FORMAT,
+    options: { format?: Exclude<EvidenceFormat, 'v3'>; archives?: readonly EvidenceArchiveAnchor[] } = {},
   ): Promise<BuiltPeriod> {
+    const archives = options.archives
+      ? options.archives.map(({ periodStart, walrusBlobId }) => ({ periodStart, walrusBlobId }))
+      : null;
+    const withVouchers = archives !== null || (options.format ?? 'v2') === 'v2';
     const ledger = await this.evidence.ledgerFacts(db, organizationId, start, end);
     const audit = await this.evidence.auditFacts(db, organizationId, start, end);
-    const vouchers = format === 'v2' ? await this.evidence.voucherFacts(db, organizationId, start, end, ledger) : null;
+    const vouchers = withVouchers ? await this.evidence.voucherFacts(db, organizationId, start, end, ledger) : null;
     const manifest = buildManifest({
       organizationId,
       periodStart: start.toISOString(),
@@ -78,21 +98,19 @@ export class EvidenceBuilder {
       ledger,
       audit,
       vouchers: vouchers ?? undefined,
+      archives: archives ?? undefined,
       previousManifestHash,
     });
-    return { manifest, manifestHash: manifestHash(manifest), ledger, audit, vouchers };
+    return { manifest, manifestHash: manifestHash(manifest), ledger, audit, vouchers, archives };
   }
 
   /** A sealed period built again from the database now, in the format it was sealed in. */
   rebuild(db: DrizzleDb, period: EvidencePeriodRow): Promise<BuiltPeriod> {
-    return this.build(
-      db,
-      period.organizationId,
-      period.periodStart,
-      period.periodEnd,
-      period.previousManifestHash,
-      formatOf(period),
-    );
+    const format = formatOf(period);
+    return this.build(db, period.organizationId, period.periodStart, period.periodEnd, period.previousManifestHash, {
+      format: format === 'v1' ? 'v1' : 'v2',
+      archives: format === 'v3' ? (period.archiveAnchors ?? []) : undefined,
+    });
   }
 
   /** A period's manifest as it was sealed, from the hashes recorded with it. */
@@ -107,11 +125,13 @@ export class EvidenceBuilder {
       previousManifestHash: period.previousManifestHash,
     };
     if (period.voucherHash === null) return v1;
-    return {
+    const v2 = {
       ...v1,
       format: MANIFEST_FORMAT_V2,
       vouchers: { count: period.voucherCount ?? 0, sha256: period.voucherHash },
-    };
+    } as const;
+    if (period.archiveAnchors == null) return v2;
+    return { ...v2, format: MANIFEST_FORMAT_V3, archives: period.archiveAnchors };
   }
 
   /** Where the period's seal is on Sui, null while it is still SEALING. */
@@ -131,12 +151,19 @@ export class EvidenceBuilder {
    * database holds them now. If a fact changed after sealing, the verifier says which section.
    */
   async bundle(db: DrizzleDb, period: EvidencePeriodRow): Promise<EvidenceBundle> {
+    if (!this.sealReference(period)) throw new Error(`Evidence period ${period.id} is not sealed yet`);
+    return this.bundleOf(period, await this.rebuild(db, period));
+  }
+
+  /** The file of a sealed period from facts already rebuilt (`rebuild`). */
+  bundleOf(period: EvidencePeriodRow, built: BuiltPeriod): EvidenceBundle {
     const seal = this.sealReference(period);
     if (!seal) throw new Error(`Evidence period ${period.id} is not sealed yet`);
-    const built = await this.rebuild(db, period);
     const manifest = this.sealedManifest(period);
     const common = { manifestHash: period.manifestHash, seal, ledger: built.ledger, audit: built.audit };
     if (manifest.format === MANIFEST_FORMAT) return { format: BUNDLE_FORMAT, manifest, ...common };
-    return { format: BUNDLE_FORMAT_V2, manifest, ...common, vouchers: built.vouchers ?? [] };
+    if (manifest.format === MANIFEST_FORMAT_V2)
+      return { format: BUNDLE_FORMAT_V2, manifest, ...common, vouchers: built.vouchers ?? [] };
+    return { format: BUNDLE_FORMAT_V3, manifest, ...common, vouchers: built.vouchers ?? [] };
   }
 }

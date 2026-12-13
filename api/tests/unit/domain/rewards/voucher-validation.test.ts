@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { assertCampaignId, validateVoucher } from '#domain/rewards/voucher-validation.js';
+import {
+  assertCampaignId,
+  assertVoucherDatesAhead,
+  PAST_DATE_GRACE_MS,
+  validateVoucher,
+} from '#domain/rewards/voucher-validation.js';
 import type { CreateVoucherRequest } from '@octap/contracts';
 
 const valid: CreateVoucherRequest = { code: 'COFFEE', title: 'Coffee', discountType: 'FREE_ITEM', pointsCost: 25 };
@@ -79,5 +84,47 @@ describe('assertCampaignId', () => {
     expect(() => assertCampaignId('00000000-0000-4000-8000-000000000001')).not.toThrow();
     for (const value of [null, 42, 'campaign-1', ''])
       expect(() => assertCampaignId(value)).toThrow('campaignId must be a campaign id');
+  });
+});
+
+describe('assertVoucherDatesAhead', () => {
+  const now = Date.parse('2026-12-13T10:00:00Z');
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  const ahead = (ms: number) => new Date(now + ms).toISOString();
+
+  it('takes no dates, a start from now on and an expiry after now', () => {
+    expect(() => assertVoucherDatesAhead({}, undefined, now)).not.toThrow();
+    expect(() => assertVoucherDatesAhead({ startsAt: null, expiresAt: null }, undefined, now)).not.toThrow();
+    expect(() => assertVoucherDatesAhead({ startsAt: ahead(0), expiresAt: ahead(1) }, undefined, now)).not.toThrow();
+    // "Starts now" sent from a browser whose clock is a little behind.
+    expect(() => assertVoucherDatesAhead({ startsAt: ago(PAST_DATE_GRACE_MS) }, undefined, now)).not.toThrow();
+  });
+
+  it('refuses a start in the past and an expiry that is not after now', () => {
+    expect(() => assertVoucherDatesAhead({ startsAt: ago(PAST_DATE_GRACE_MS + 1) }, undefined, now)).toThrow(
+      'startsAt cannot be in the past',
+    );
+    expect(() => assertVoucherDatesAhead({ expiresAt: ago(1) }, undefined, now)).toThrow(
+      'expiresAt must be in the future',
+    );
+    expect(() => assertVoucherDatesAhead({ expiresAt: ahead(0) }, undefined, now)).toThrow(
+      'expiresAt must be in the future',
+    );
+  });
+
+  it('keeps a saved date that is sent back unchanged, and checks one that changed', () => {
+    const saved = { startsAt: new Date(now - 86_400_000), expiresAt: new Date(now - 3_600_000) };
+    expect(() => assertVoucherDatesAhead({ ...saved }, saved, now)).not.toThrow();
+    expect(() =>
+      assertVoucherDatesAhead({ startsAt: ago(86_400_000), expiresAt: ago(3_600_000) }, saved, now),
+    ).not.toThrow();
+    expect(() => assertVoucherDatesAhead({ ...saved, startsAt: new Date(now - 7_200_000) }, saved, now)).toThrow(
+      'startsAt cannot be in the past',
+    );
+    expect(() => assertVoucherDatesAhead({ ...saved, expiresAt: new Date(now - 60_000) }, saved, now)).toThrow(
+      'expiresAt must be in the future',
+    );
+    // Setting a date where there was none is a change.
+    expect(() => assertVoucherDatesAhead({ expiresAt: ago(1) }, { expiresAt: null }, now)).toThrow();
   });
 });

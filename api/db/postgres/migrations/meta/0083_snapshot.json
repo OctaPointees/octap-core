@@ -1215,6 +1215,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "phone_number": {
+          "name": "phone_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phone_verified_at": {
+          "name": "phone_verified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phone_consent_at": {
+          "name": "phone_consent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "avatar_url": {
           "name": "avatar_url",
           "type": "text",
@@ -1267,6 +1291,13 @@
           "nullsNotDistinct": false,
           "columns": [
             "email"
+          ]
+        },
+        "customers_phone_number_unique": {
+          "name": "customers_phone_number_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "phone_number"
           ]
         }
       },
@@ -1397,6 +1428,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "archive_anchors": {
+          "name": "archive_anchors",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "previous_manifest_hash": {
           "name": "previous_manifest_hash",
           "type": "text",
@@ -1473,6 +1510,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "anchored_in_period_id": {
+          "name": "anchored_in_period_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1510,6 +1553,28 @@
           "method": "btree",
           "with": {}
         },
+        "evidence_periods_unanchored_idx": {
+          "name": "evidence_periods_unanchored_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"evidence_periods\".\"archive_status\" = 'ARCHIVED' and \"evidence_periods\".\"anchored_in_period_id\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "evidence_periods_archive_idx": {
           "name": "evidence_periods_archive_idx",
           "columns": [
@@ -1540,6 +1605,19 @@
           "tableTo": "organizations",
           "columnsFrom": [
             "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "evidence_periods_anchored_in_period_id_evidence_periods_id_fk": {
+          "name": "evidence_periods_anchored_in_period_id_evidence_periods_id_fk",
+          "tableFrom": "evidence_periods",
+          "tableTo": "evidence_periods",
+          "columnsFrom": [
+            "anchored_in_period_id"
           ],
           "columnsTo": [
             "id"
@@ -4566,83 +4644,8 @@
           "notNull": false,
           "default": "'{}'::jsonb"
         },
-        "display_name": {
-          "name": "display_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "phone_number": {
-          "name": "phone_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "phone_verified_at": {
-          "name": "phone_verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "info_consent_at": {
-          "name": "info_consent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "date_of_birth": {
-          "name": "date_of_birth",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "gender": {
-          "name": "gender",
-          "type": "customer_gender",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "address": {
-          "name": "address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "occupation": {
-          "name": "occupation",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "monthly_income": {
-          "name": "monthly_income",
-          "type": "customer_income_band",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "marital_status": {
-          "name": "marital_status",
-          "type": "customer_marital_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_marketing_consent_at": {
-          "name": "email_marketing_consent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sms_marketing_consent_at": {
-          "name": "sms_marketing_consent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "zalo_marketing_consent_at": {
-          "name": "zalo_marketing_consent_at",
+        "phone_consent_at": {
+          "name": "phone_consent_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -4723,27 +4726,6 @@
             },
             {
               "expression": "external_member_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "org_customer_phone_idx": {
-          "name": "org_customer_phone_idx",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "phone_number",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -8774,27 +8756,6 @@
         "OTHER"
       ]
     },
-    "public.customer_income_band": {
-      "name": "customer_income_band",
-      "schema": "public",
-      "values": [
-        "UNDER_5M",
-        "FROM_5M_TO_10M",
-        "FROM_10M_TO_20M",
-        "FROM_20M_TO_50M",
-        "OVER_50M"
-      ]
-    },
-    "public.customer_marital_status": {
-      "name": "customer_marital_status",
-      "schema": "public",
-      "values": [
-        "SINGLE",
-        "MARRIED",
-        "DIVORCED",
-        "WIDOWED"
-      ]
-    },
     "public.customer_status": {
       "name": "customer_status",
       "schema": "public",
@@ -8811,7 +8772,8 @@
         "PENDING",
         "ARCHIVED",
         "DISABLED",
-        "SKIPPED"
+        "SKIPPED",
+        "MISMATCH"
       ]
     },
     "public.evidence_period_status": {
@@ -9126,6 +9088,6 @@
     "tables": {},
     "columns": {}
   },
-  "id": "3d4e0ea0-3b38-48fe-9964-aca5689445ab",
-  "prevId": "bacd9dc4-b48c-4fa5-b945-e09d235947a9"
+  "id": "bacd9dc4-b48c-4fa5-b945-e09d235947a9",
+  "prevId": "37cb2a38-92b2-4793-b557-c0fde30cbf92"
 }

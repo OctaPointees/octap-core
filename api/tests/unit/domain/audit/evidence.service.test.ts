@@ -33,6 +33,8 @@ function row(overrides: Partial<EvidencePeriodRow> = {}): EvidencePeriodRow {
     walrusBlobId: 'blob-1',
     archivedAt: new Date('2026-11-25T00:12:00.000Z'),
     archiveError: null,
+    archiveAnchors: null,
+    anchoredInPeriodId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -48,6 +50,11 @@ function setup(period: EvidencePeriodRow | null = row(), denied = false) {
       periodCount: period ? 1 : 0,
     })),
     get: vi.fn(async () => period),
+    sealedPeriods: vi.fn(async () => (period ? [period] : [])),
+    anchoringPeriod: vi.fn(async (_tx: unknown, _org: string, id: string) => ({
+      periodId: id,
+      periodStart: new Date('2026-11-25T00:00:00.000Z'),
+    })),
     ledgerFacts: vi.fn(async () => []),
     auditFacts: vi.fn(async () => []),
     voucherFacts: vi.fn(async () => []),
@@ -79,6 +86,28 @@ describe('EvidenceService', () => {
     await expect(setup(null).service.list('u', ORG, {})).resolves.toMatchObject({ sealedThrough: null, items: [] });
   });
 
+  it('exports the sealed history, oldest first, with where the copies are', async () => {
+    vi.stubEnv('WALRUS_CONSOLE_NETWORK', 'testnet');
+    const history = await setup().service.history('u', ORG);
+    expect(history).toMatchObject({
+      format: 'octap.evidence.history/v1',
+      organizationId: ORG,
+      walrusNetwork: 'testnet',
+      periods: [
+        {
+          manifestHash: 'ab'.repeat(32),
+          manifest: { format: 'octap.evidence.manifest/v1', organizationId: ORG },
+          seal: { sealObjectId: '0xseal', transactionDigest: 'TX' },
+          archive: { status: 'ARCHIVED', walrusBlobId: 'blob-1' },
+        },
+      ],
+    });
+    // No copy anywhere: no Walrus network to name.
+    expect((await setup(row({ walrusBlobId: null })).service.history('u', ORG)).walrusNetwork).toBeNull();
+    await expect(setup(row(), true).service.history('u', ORG)).rejects.toThrow(ForbiddenException);
+    vi.unstubAllEnvs();
+  });
+
   it('validates the query', async () => {
     const { service, evidence } = setup();
     await expect(service.list('u', ORG, { from: 'x' })).rejects.toThrow(/Unsupported query fields: from/);
@@ -101,7 +130,12 @@ describe('EvidenceService', () => {
         transactionDigest: 'TX',
         sealedAt: '2026-11-25T00:10:00.000Z',
       },
-      archive: { status: 'ARCHIVED', walrusBlobId: 'blob-1', archivedAt: '2026-11-25T00:12:00.000Z' },
+      archive: {
+        status: 'ARCHIVED',
+        walrusBlobId: 'blob-1',
+        archivedAt: '2026-11-25T00:12:00.000Z',
+        anchoredIn: null,
+      },
     });
     await expect(
       setup(row({ status: 'SEALING', sealObjectId: null, sealedAt: null, archivedAt: null })).service.detail(
@@ -111,6 +145,11 @@ describe('EvidenceService', () => {
       ),
     ).resolves.toMatchObject({ seal: null, archive: { archivedAt: null } });
     await expect(setup(null).service.detail('u', ORG, PERIOD)).rejects.toThrow(NotFoundException);
+    // Once a later seal names the copy, the detail says which.
+    const later = '7c1b2c3d-1111-4222-8333-444455556666';
+    await expect(setup(row({ anchoredInPeriodId: later })).service.detail('u', ORG, PERIOD)).resolves.toMatchObject({
+      archive: { anchoredIn: { periodId: later, periodStart: '2026-11-25T00:00:00.000Z' } },
+    });
   });
 
   it('gives a bundle only once a period is sealed', async () => {

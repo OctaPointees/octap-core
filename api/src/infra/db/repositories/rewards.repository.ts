@@ -492,7 +492,8 @@ export class RewardsRepository {
     organizationId: string,
     id: string,
     patch: VoucherPatch,
-    validate: (merged: Voucher) => void,
+    /** Throws to refuse the change; `current` is the voucher as it is stored. */
+    validate: (merged: Voucher, current: Voucher) => void,
     db: DrizzleDb = this.db,
     actor: VoucherActor = OWNER,
     /** The `updatedAt` the Owner reviewed, for an activation while approval is required (OCT-324). */
@@ -508,7 +509,7 @@ export class RewardsRepository {
       if (current.status === 'EXPIRED' && patch.status !== undefined)
         throw conflict('This voucher has expired; create a new voucher with a new code instead');
       const merged = { ...current, ...patch };
-      validate(merged);
+      validate(merged, current);
       const onChain = current.publishStatus === 'PUBLISHING' || current.publishStatus === 'PUBLISHED';
       if (actor.role === 'DEVELOPER' && onChain)
         throw forbidden('Only an Owner can change a voucher once it is published');

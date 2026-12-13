@@ -121,9 +121,14 @@ export interface CreateVoucherRequest {
    * @maximum 2147483647
    */
   perMemberLimit?: number | null;
+  /**
+   * When claims open. A new or changed value can't be in the past (a few minutes are allowed for
+   * clock differences); a saved one sent back unchanged is kept.
+   */
   startsAt?: string | null;
   /**
-   * When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.
+   * When claims close. A new or changed value must be in the future, and at least
+   * `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.
    * Without `validForDays` it is also when every customer's voucher expires; with it, the cap on
    * each customer's own deadline.
    */

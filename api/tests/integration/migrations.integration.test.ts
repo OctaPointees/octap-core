@@ -455,9 +455,9 @@ describe('0075_program_rule_changes', () => {
   });
 });
 
-describe('0083_customer_details_per_business', () => {
+describe('0084_customer_details_per_business', () => {
   it('gives every business the name, and the number only to a business the customer shared it with', async () => {
-    await withDatabaseAt(82, async (client) => {
+    await withDatabaseAt(83, async (client) => {
       const shop = async () =>
         (await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`)[0]
           .id as string;
@@ -507,9 +507,9 @@ describe('0083_customer_details_per_business', () => {
   });
 });
 
-describe('0084_drop_external_member_id', () => {
+describe('0085_drop_external_member_id', () => {
   it("drops the store's own member id, and with it its uniqueness", async () => {
-    await withDatabaseAt(83, async (client) => {
+    await withDatabaseAt(84, async (client) => {
       await migrate(drizzle(client), { migrationsFolder: migrations });
       const left = await client`select column_name from information_schema.columns
         where table_name = 'organization_customers' and column_name = 'external_member_id'`;

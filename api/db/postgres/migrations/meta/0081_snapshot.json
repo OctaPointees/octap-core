@@ -1,5 +1,5 @@
 {
-  "id": "37cb2a38-92b2-4793-b557-c0fde30cbf92",
+  "id": "095527e9-b78a-42b7-b3fe-f196d4db145f",
   "prevId": "e4a77dab-12d4-48d7-9e32-da0fa14e55ad",
   "version": "7",
   "dialect": "postgresql",
@@ -906,13 +906,6 @@
         },
         "sign_in_origins": {
           "name": "sign_in_origins",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "sign_in_profile_fields": {
-          "name": "sign_in_profile_fields",
           "type": "text[]",
           "primaryKey": false,
           "notNull": true,
@@ -7561,6 +7554,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "archive_anchors": {
+          "name": "archive_anchors",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "previous_manifest_hash": {
           "name": "previous_manifest_hash",
           "type": "text",
@@ -7637,6 +7636,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "anchored_in_period_id": {
+          "name": "anchored_in_period_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7674,6 +7679,28 @@
           "method": "btree",
           "with": {}
         },
+        "evidence_periods_unanchored_idx": {
+          "name": "evidence_periods_unanchored_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"evidence_periods\".\"archive_status\" = 'ARCHIVED' and \"evidence_periods\".\"anchored_in_period_id\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "evidence_periods_archive_idx": {
           "name": "evidence_periods_archive_idx",
           "columns": [
@@ -7704,6 +7731,19 @@
           "tableTo": "organizations",
           "columnsFrom": [
             "organization_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "evidence_periods_anchored_in_period_id_evidence_periods_id_fk": {
+          "name": "evidence_periods_anchored_in_period_id_evidence_periods_id_fk",
+          "tableFrom": "evidence_periods",
+          "tableTo": "evidence_periods",
+          "columnsFrom": [
+            "anchored_in_period_id"
           ],
           "columnsTo": [
             "id"
@@ -8719,15 +8759,6 @@
         "COMPANY"
       ]
     },
-    "public.customer_gender": {
-      "name": "customer_gender",
-      "schema": "public",
-      "values": [
-        "MALE",
-        "FEMALE",
-        "OTHER"
-      ]
-    },
     "public.end_user_status": {
       "name": "end_user_status",
       "schema": "public",
@@ -9001,7 +9032,8 @@
         "PENDING",
         "ARCHIVED",
         "DISABLED",
-        "SKIPPED"
+        "SKIPPED",
+        "MISMATCH"
       ]
     },
     "public.evidence_period_status": {
