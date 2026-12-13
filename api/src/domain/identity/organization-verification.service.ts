@@ -238,7 +238,12 @@ export class OrganizationVerificationService {
       document(letter, 'The authorization letter');
       const representativeFront = single(files?.representativeFront, 'representativeFront');
       const representativeBack = single(files?.representativeBack, 'representativeBack');
-      for (const photo of [representativeFront, representativeBack]) image(photo);
+      // Kept and served back to a System Admin: the bytes must be the image type they claim.
+      for (const photo of [representativeFront, representativeBack]) {
+        image(photo);
+        if (!CERTIFICATE_SIGNATURES[photo.mimetype]?.(photo.buffer))
+          throw new BadRequestException('The representative’s CCCD photos must be JPEG, PNG or WebP files');
+      }
       const signedOn = text(body?.authorizationSignedOn);
       const expiresOn = text(body?.authorizationExpiresOn);
       const problem = authorizationDatesProblem(signedOn, expiresOn, now);
@@ -290,7 +295,7 @@ export class OrganizationVerificationService {
   }
 
   async challenge(userId: string, organizationId: string): Promise<VerificationChallenge> {
-    await this.run(() => this.verifications.begin(userId, organizationId));
+    await this.run(() => this.verifications.begin(userId, organizationId, undefined, 'challenge'));
     await this.limitChallenges(userId, organizationId);
     const issued = await this.timed(userId, organizationId, 'challenge', () => this.ekyc.challenge());
     const binding: ChallengeBinding = {
@@ -315,8 +320,10 @@ export class OrganizationVerificationService {
     let over = false;
     try {
       for (const key of [`ekyc:challenges:user:${userId}`, `ekyc:challenges:org:${organizationId}`]) {
+        // The window is set when the key is made (SET NX EX), so a crash can't leave a counter with no
+        // expiry; INCR keeps it.
+        await this.redis.set(key, 0, 'EX', HOUR_SECONDS, 'NX');
         const count = await this.redis.incr(key);
-        if (count === 1) await this.redis.expire(key, HOUR_SECONDS);
         if (count > CHALLENGES_PER_HOUR) over = true;
       }
     } catch {
@@ -349,7 +356,7 @@ export class OrganizationVerificationService {
     const candidate = NATIONAL_ID_PATTERN.test(typedInput) ? typedInput : undefined;
     // Access and every check of the input first, so neither someone else's refused attempt nor a
     // missing detail uses up the person's challenge. A typed CCCD must be no other account's.
-    const subject = await this.run(() => this.verifications.begin(userId, organizationId, candidate));
+    const subject = await this.run(() => this.verifications.begin(userId, organizationId, candidate, 'submit'));
     // A company's card must be the legal representative's its certificate names; a household's, the
     // owner's on file (or typed now).
     const company = subject.certificate !== null;

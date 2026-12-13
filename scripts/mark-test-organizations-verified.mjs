@@ -13,6 +13,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { eq, or } from 'drizzle-orm';
 import * as schema from '../api/dist/infra/db/schema/index.js';
 import { recordAudit } from '../api/dist/infra/db/repositories/audit.repository.js';
+import { requireClaimsFreeToVerify } from '../api/dist/infra/db/repositories/onboarding-rules.js';
 
 const ACTION = 'organization.verification.marked_for_testing';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -73,12 +74,15 @@ try {
         console.log(`${org.slug} (${org.id}): already VERIFIED, left as it is`);
         continue;
       }
+      // The same rule as any verification: no tax ID or CCCD another account's organization holds.
+      await requireClaimsFreeToVerify(tx, org.id);
       console.log(`${org.slug} (${org.id}): ${org.status}, ${org.verificationStatus} -> VERIFIED`);
       if (!options.apply) continue;
       const now = new Date();
       await tx
         .update(organizations)
-        .set({ verificationStatus: 'VERIFIED', verifiedAt: now, updatedAt: now })
+        // Not an authorization letter's verification: nothing runs out.
+        .set({ verificationStatus: 'VERIFIED', verifiedAt: now, authorizedUntil: null, updatedAt: now })
         .where(eq(organizations.id, org.id));
       await recordAudit(tx, {
         organizationId: org.id,

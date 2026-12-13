@@ -419,6 +419,7 @@ export class PlatformVerificationsController {
     res.setHeader('Content-Type', photo.mimetype);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', 'sandbox');
     res.end(photo.data);
   }
 

@@ -66,6 +66,12 @@ const LOGO_URL_MAX_LENGTH = 2048;
  * Core) at will. The same figure as the eKYC attempts a minute would never need.
  */
 export const ONBOARDING_CHECKS_PER_MINUTE = 10;
+/**
+ * Register lookups one person may make a minute, kept apart from the checks above: the form looks a tax
+ * ID up as soon as a whole one is typed, so fixing a typo shouldn't use up the details check. Twice the
+ * checks, still far too few to sweep the register.
+ */
+export const TAX_ID_LOOKUPS_PER_MINUTE = 20;
 /** How long an invitation waits for its email before answering; the worker sends it otherwise. */
 const INVITATION_EMAIL_WAIT_MS = 3000;
 
@@ -183,9 +189,12 @@ export class ConsoleOrganizationsService {
   ) {}
 
   /** One onboarding lookup against the person's per-minute allowance; fails closed without Redis. */
-  private async throttle(userId: string): Promise<void> {
+  private async throttle(userId: string, bucket: 'check' | 'tax-id' = 'check'): Promise<void> {
     if (!this.redis) return;
-    const limit = await checkRateLimit(this.redis, `onboarding-check:${userId}`, ONBOARDING_CHECKS_PER_MINUTE);
+    const limit =
+      bucket === 'tax-id'
+        ? await checkRateLimit(this.redis, `onboarding-tax-id:${userId}`, TAX_ID_LOOKUPS_PER_MINUTE)
+        : await checkRateLimit(this.redis, `onboarding-check:${userId}`, ONBOARDING_CHECKS_PER_MINUTE);
     if (limit === 'exceeded')
       throw new HttpException('Too many checks; wait a minute and try again', HttpStatus.TOO_MANY_REQUESTS);
     if (limit === 'unavailable')
@@ -281,7 +290,9 @@ export class ConsoleOrganizationsService {
   async registeredBusiness(userId: string, taxId: string): Promise<RegisteredBusiness> {
     const id = taxId.trim();
     if (!TAX_ID_PATTERN.test(id)) throw new BadRequestException('Invalid tax ID');
-    await this.throttle(userId);
+    // Only an account that may apply asks the register: a verified phone, a name, room under its limit.
+    await this.run(() => this.organizations.requireApplicantReady(userId, true));
+    await this.throttle(userId, 'tax-id');
     const result = await this.registry.lookup(id);
     if (!result)
       throw new ServiceUnavailableException('The national business register could not be reached; try again');

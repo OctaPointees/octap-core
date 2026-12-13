@@ -55,7 +55,12 @@ export class IdentityAlertsRepository {
    */
   async noteRead(
     tx: Tx,
-    look: { actorId: string; organizationId: string; file: 'photo' | 'certificate'; inReview: boolean },
+    look: {
+      actorId: string;
+      organizationId: string;
+      file: 'photo' | 'certificate' | 'authorization';
+      inReview: boolean;
+    },
     now = new Date(),
   ): Promise<void> {
     const hourAgo = new Date(now.getTime() - HOUR_MS);

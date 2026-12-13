@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ConsoleOrganizationsService,
   ONBOARDING_CHECKS_PER_MINUTE,
+  TAX_ID_LOOKUPS_PER_MINUTE,
 } from '#domain/identity/console-organizations.service.js';
 import { ConsoleConflictError } from '#infra/db/repositories/console-access.js';
 import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
@@ -305,23 +306,30 @@ describe('ConsoleOrganizationsService', () => {
       probe(problem),
     );
     await expect(service.apply('user', company)).rejects.toThrow('Verify your phone number');
+    // The register lookup asks the same first.
+    await expect(service.registeredBusiness('user', '0100109106')).rejects.toThrow('Verify your phone number');
     expect(lookup).not.toHaveBeenCalled();
     expect(problem).not.toHaveBeenCalled();
 
-    // Past the allowance a minute: 429, with nothing asked of the register.
+    // Past the lookups' own allowance a minute: 429, with nothing asked of the register.
     let count = 0;
-    const redis = { incr: vi.fn(async () => ++count), expire: vi.fn() };
+    const redis = { incr: vi.fn<(key: string) => Promise<number>>(async () => ++count), expire: vi.fn() };
     const limited = new ConsoleOrganizationsService(
-      {} as ConsoleOrganizationsRepository,
+      { requireApplicantReady: ready() } as unknown as ConsoleOrganizationsRepository,
       {} as never,
       registry(lookup),
       probe(),
       undefined,
       redis as never,
     );
-    for (let i = 0; i < ONBOARDING_CHECKS_PER_MINUTE; i++) await limited.registeredBusiness('user', '0100109106');
+    for (let i = 0; i < TAX_ID_LOOKUPS_PER_MINUTE; i++) await limited.registeredBusiness('user', '0100109106');
     await expect(limited.registeredBusiness('user', '0100109106')).rejects.toThrow('Too many checks');
-    expect(lookup).toHaveBeenCalledTimes(ONBOARDING_CHECKS_PER_MINUTE);
+    expect(lookup).toHaveBeenCalledTimes(TAX_ID_LOOKUPS_PER_MINUTE);
+    // A bucket of its own: typing tax IDs leaves the details check its allowance.
+    expect(redis.incr.mock.calls.every(([key]) => String(key).startsWith('ratelimit:onboarding-tax-id:user:'))).toBe(
+      true,
+    );
+    expect(TAX_ID_LOOKUPS_PER_MINUTE).toBeGreaterThan(ONBOARDING_CHECKS_PER_MINUTE);
   });
 
   it('answers a tax ID lookup: the register’s entry, 404 when unknown, 503 when unreachable', async () => {
@@ -333,7 +341,7 @@ describe('ConsoleOrganizationsService', () => {
       address: null,
       status: null,
     };
-    const repository = {} as ConsoleOrganizationsRepository;
+    const repository = { requireApplicantReady: ready() } as unknown as ConsoleOrganizationsRepository;
     const lookup = vi
       .fn()
       .mockResolvedValueOnce({ found: true, business })

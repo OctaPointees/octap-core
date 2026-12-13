@@ -401,6 +401,12 @@ export class OrganizationVerificationsRepository {
     return { org, application: null };
   }
 
+  /**
+   * The failed tries that count toward `VERIFICATION_ATTEMPTS`: those since the last System Admin
+   * decision or certificate (so a company sending a new certificate, or an authorization that ran out,
+   * starts afresh), and not a company card that only proved its holder isn't the legal representative
+   * (`not_legal_representative`): that Owner sends an authorization letter instead of being locked out.
+   */
   private async failures(tx: Tx, organizationId: string): Promise<number> {
     const [{ failed }] = await tx
       .select({ failed: count() })
@@ -409,6 +415,11 @@ export class OrganizationVerificationsRepository {
         and(
           eq(organizationVerifications.organizationId, organizationId),
           eq(organizationVerifications.outcome, 'FAILED'),
+          sql`not (${NOT_LEGAL_REPRESENTATIVE} = any(${organizationVerifications.reasons}))`,
+          sql`${organizationVerifications.createdAt} > coalesce(greatest(
+            (select max(r.created_at) from organization_verification_reviews r where r.organization_id = ${organizationId}),
+            (select max(c.created_at) from organization_registration_certificates c where c.organization_id = ${organizationId})
+          ), '-infinity'::timestamptz)`,
         ),
       );
     return failed;
@@ -534,7 +545,12 @@ export class OrganizationVerificationsRepository {
    * representative's name, and the CCCD on file for a household. Throws `ConsoleConflictError` when
    * the organization is verified, in review or out of attempts.
    */
-  async begin(userId: string, organizationId: string, typedNationalId?: string): Promise<VerificationSubject> {
+  async begin(
+    userId: string,
+    organizationId: string,
+    typedNationalId?: string,
+    phase: 'challenge' | 'submit' = typedNationalId === undefined ? 'challenge' : 'submit',
+  ): Promise<VerificationSubject> {
     return this.db.transaction(async (tx) => {
       const { org, application } = await this.subject(tx, userId, organizationId, 'share');
       await this.requireOpen(tx, org);
@@ -549,9 +565,12 @@ export class OrganizationVerificationsRepository {
             'Upload the business registration certificate first: eKYC checks the legal representative it names',
           );
         // An Owner the representative authorized proves who they are: their own card, their own CCCD.
+        // Starting the liveness check needs no CCCD; the submit (which carries it) does.
         if (isAuthorized(certificate)) {
-          if (!typedNationalId) throw new ConsoleValidationError('Type your own CCCD: 12 digits');
-          await this.requireNationalIdFree(tx, userId, typedNationalId);
+          if (phase === 'submit') {
+            if (!typedNationalId) throw new ConsoleValidationError('Type your own CCCD: 12 digits');
+            await this.requireNationalIdFree(tx, userId, typedNationalId);
+          }
           return { org, application, nationalId: null, certificate: null, authorizedOwner: true };
         }
         return {
@@ -773,10 +792,12 @@ export class OrganizationVerificationsRepository {
         throw new ConsoleValidationError(
           `The tax ID on the certificate must be this company’s: ${org.taxId ?? 'none on file'}`,
         );
-      await this.requireNationalIdFree(tx, userId, upload.nationalId);
+      const authorization = upload.authorization;
+      // The representative's CCCD is a claim only when the Owner is that representative: with a letter it
+      // is someone else's, who may represent other companies too.
+      if (!authorization) await this.requireNationalIdFree(tx, userId, upload.nationalId);
       const lookup = this.cipher.lookup(upload.nationalId);
       const identity = await this.personIdentity(tx, userId);
-      const authorization = upload.authorization;
       if (authorization) {
         // A letter is for an Owner who is not the representative the certificate names.
         if (identity && identity.lookup === lookup)
@@ -1199,7 +1220,7 @@ export class OrganizationVerificationsRepository {
       await this.alerts.noteRead(tx, {
         actorId: adminId,
         organizationId,
-        file: 'certificate',
+        file: 'authorization',
         inReview: needsReview(org),
       });
       return { mimetype: certificate.authorizationMimetype, data: this.cipher.openEvidence(sealed, certificate.id) };

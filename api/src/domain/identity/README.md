@@ -173,9 +173,11 @@ user holds against the limit.
   verifies with eKYC.
 - **Before any lookup.** The details check (`POST organization-requests/check`), the register lookup
   (`GET tax-ids/:taxId`) and applying first check the account may apply at all (a verified phone, its
-  name, room under its limit), and then count against `ONBOARDING_CHECKS_PER_MINUTE` (10 a person a
-  minute, 429 past it): enough to fix a typo several times, too few to sweep CCCDs or tax IDs, or to
-  use Core to fetch pages or ask VietQR's register at will. The website check ends at its 8-second
+  name, room under its limit), and then count against a per-minute allowance (429 past it): the details
+  check and applying share `ONBOARDING_CHECKS_PER_MINUTE` (10 a person a minute); the register lookup
+  has its own `TAX_ID_LOOKUPS_PER_MINUTE` (20), since the form looks a tax ID up as it is typed and a
+  typo shouldn't use up the details check. Enough to fix a typo several times, too few to sweep CCCDs
+  or tax IDs, or to use Core to fetch pages or ask VietQR's register at will. The website check ends at its 8-second
   deadline whatever the server sends.
 - **Phone codes.** A console user's code is `CONSOLE_PHONE_VERIFY`, bound to their account: a code
   asked for a customer's number (`PHONE_VERIFY`), or for another account, never verifies it.
@@ -237,8 +239,13 @@ again with `authorized=true` and an authorization letter (giấy uỷ quyền) t
   no new consent version), and deleted with it: when replaced, `CERTIFICATE_FILE_RETENTION_DAYS`
   after the decision, or on withdrawn consent.
 - eKYC then checks the Owner's own card against the CCCD they type (no name match against the
-  representative); it stays on their account, not as the company's. A pass sends the company to a
-  System Admin (`IN_REVIEW`). An Owner verified before goes there at once.
+  representative); it stays on their account, not as the company's. Starting the liveness check needs
+  no CCCD; the attempt that carries the photos does. A pass sends the company to a System Admin
+  (`IN_REVIEW`). An Owner verified before goes there at once.
+- The representative's CCCD is not the account's claim: one person can be the legal representative of
+  several companies (Luật Doanh nghiệp 2020) and authorize someone at each, or verify their own. It is
+  filed on the company for the review, but the one-account-per-CCCD rule skips a company whose
+  certificate came with a letter; the Owner's own identity and the tax ID stay exclusive.
 - The System Admin opens the letter at `GET /v1/platform/verifications/:id/authorization` and the
   representative's CCCD at `…/authorization/representative/front|back`. Each look is audited
   (`platform.registration_certificate.read` with `file: authorization`, and
@@ -285,6 +292,10 @@ The steps of the check:
     System Admin in `organization_verification_evidence`, encrypted (AES-256-GCM, a derived key, the
     attempt's id as associated data), for at most 30 days (`VerificationEvidenceRetentionWorker`).
   - An earlier `FAILED`: the person tries again with a new challenge.
+  - What counts towards `VERIFICATION_ATTEMPTS`: `FAILED` tries since the last System Admin decision or
+    certificate (a new certificate, or an authorization that ran out, starts afresh), and not a company
+    card that only showed its holder isn't the legal representative (`not_legal_representative`):
+    that Owner sends an authorization letter instead of being locked out.
 - `GET /v1/console/organizations/:id/verification`: the status, attempts left, the newest attempt,
   the organization's type, whether a CCCD is on file, the System Admin's reason once they decided,
   and `reviewEmail` (`VERIFICATION_REVIEW_EMAIL`, null when unset): where the person can send

@@ -28,6 +28,7 @@ import type { ConsoleOnboardingRepository } from '#infra/db/repositories/console
 import type { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
 
 const photo = (mimetype = 'image/png', size = 10) => ({ buffer: Buffer.alloc(size), mimetype });
+const pngPhoto = { buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]), mimetype: 'image/png' };
 const uploads = (frames = 2) => ({
   front: [photo()],
   back: [photo()],
@@ -77,7 +78,10 @@ function setup(
       return counts.get(key)!;
     }),
     expire: vi.fn(async () => 1),
-    set: vi.fn(async (key: string, value: string) => void store.set(key, value)),
+    // A challenge binding is kept in `store`; a counter's window (SET NX EX) is not.
+    set: vi.fn(async (key: string, value: string, ...options: unknown[]) =>
+      options.includes('NX') ? 'OK' : void store.set(key, value),
+    ),
     getdel: vi.fn(async (key: string) => {
       const value = store.get(key) ?? null;
       store.delete(key);
@@ -151,8 +155,8 @@ describe('OrganizationVerificationService', () => {
     const files = {
       file: [{ mimetype: 'application/pdf', buffer: pdf }],
       authorizationLetter: [{ mimetype: 'application/pdf', buffer: pdf }],
-      representativeFront: [photo()],
-      representativeBack: [photo()],
+      representativeFront: [pngPhoto],
+      representativeBack: [pngPhoto],
     };
     const upload = (sent: Record<string, unknown>, body: Record<string, unknown> = fields) =>
       service.uploadCertificate('user', 'org', sent as never, body, now);
@@ -164,6 +168,8 @@ describe('OrganizationVerificationService', () => {
     ).rejects.toThrow('The authorization letter must be a PDF');
     await expect(upload({ ...files, representativeBack: undefined })).rejects.toThrow('representativeBack');
     await expect(upload({ ...files, representativeFront: [photo('image/gif')] })).rejects.toThrow();
+    // A file that only claims to be a PNG is refused: it would be served back to a System Admin.
+    await expect(upload({ ...files, representativeFront: [photo()] })).rejects.toThrow('JPEG, PNG or WebP files');
     await expect(upload(files, { ...fields, authorizationSignedOn: '2025-11-01' })).rejects.toThrow('last 365 days');
     await expect(upload(files, { ...fields, authorizationExpiresOn: '2026-12-14' })).rejects.toThrow('expired');
     expect(repo.uploadCertificate).not.toHaveBeenCalled();
@@ -236,7 +242,7 @@ describe('OrganizationVerificationService', () => {
     // The same challenge still works once the CCCD is there.
     expect(household.store.size).toBe(1);
     await household.service.submit('user', 'org', uploads(), { token: 't', nationalId: '079200001111' });
-    expect(household.repo.begin).toHaveBeenLastCalledWith('user', 'org', '079200001111');
+    expect(household.repo.begin).toHaveBeenLastCalledWith('user', 'org', '079200001111', 'submit');
     expect(household.repo.record.mock.calls[0][4]).toBe('079200001111');
 
     // A company's card is checked against its certificate's legal representative: nothing typed.

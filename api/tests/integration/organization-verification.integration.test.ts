@@ -1010,8 +1010,15 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await uploadCertificate(org.id, { ...fields, nationalId: '123' }).expect(400);
       await uploadCertificate(org.id, fields, 'applicant', Buffer.from('not a pdf')).expect(400);
       await uploadCertificate(org.id, fields, 'stranger').expect(403);
-      // Another account's CCCD: refused.
-      await apply(household('theirs', '079200008888'), 'other').expect(201);
+      // Another account's CCCD, once its organization is approved: refused (a waiting application holds nothing).
+      const theirs = (await apply(household('theirs', '079200008888'), 'other').expect(201)).body.id as string;
+      await uploadCertificate(org.id, { ...fields, nationalId: '079200008888' }).expect(201);
+      await ctx
+        .http()
+        .post(`/v1/platform/organization-requests/${theirs}/approve`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'ok' })
+        .expect(201);
       await uploadCertificate(org.id, { ...fields, nationalId: '079200008888' }).expect(409);
       expect((await uploadCertificate(org.id, fields).expect(201)).body).toMatchObject({
         verificationStatus: 'NOT_VERIFIED',
@@ -1113,6 +1120,8 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         organizationType: 'COMPANY',
         verificationStatus: 'NOT_VERIFIED',
         latest: { outcome: 'FAILED', reasons: ['name_mismatch', 'not_legal_representative'] },
+        // Not the representative uses up no attempt: the Owner isn't locked out of the letter.
+        attemptsLeft: VERIFICATION_ATTEMPTS,
       });
       expect(await ctx.db.select().from(schema.organizationIdentityDetails)).toEqual([]);
 
@@ -1143,8 +1152,10 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       answers.push(answer('passed', [], '079200005678'));
       const passed = (await attempt(organizationId, 201, { nationalId: '079200005678' })).body;
       expect(passed).toMatchObject({ verificationStatus: 'IN_REVIEW', latest: { outcome: 'PASSED' } });
-      // The Owner's CCCD is theirs, not the company's.
-      expect(await ctx.db.select().from(schema.organizationIdentityDetails)).toEqual([]);
+      // The Owner's CCCD is theirs, not the company's: on file is the representative's, from the certificate.
+      expect(
+        (await ctx.db.select().from(schema.organizationIdentityDetails)).map((row) => row.nationalIdLast4),
+      ).toEqual(['1234']);
 
       const admin = (path: string) =>
         ctx.http().get(`/v1/platform/verifications/${organizationId}${path}`).set('Authorization', bearer('admin'));
@@ -1169,6 +1180,13 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       const verified = await organization(organizationId);
       expect(verified).toMatchObject({ verificationStatus: 'VERIFIED' });
       expect(verified.authorizedUntil!.toISOString().slice(0, 10)).toBe(day(60));
+      // The representative's CCCD isn't this account's claim: they may represent, or own, other businesses.
+      await ctx
+        .http()
+        .post('/v1/console/organization-requests/check')
+        .set('Authorization', bearer('other'))
+        .send({ website: 'https://shop.example/', termsUrl: 'https://shop.example/terms', nationalId: '079200001234' })
+        .expect(200);
 
       // Past the letter's expiry, the sweep asks for a new one.
       const worker = new VerificationEvidenceRetentionWorker(ctx.app.get(OrganizationVerificationsRepository));
