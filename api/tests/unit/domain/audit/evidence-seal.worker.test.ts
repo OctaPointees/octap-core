@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EvidenceSealWorker } from '#domain/audit/evidence-seal.worker.js';
 import type { EvidenceSealProcessor } from '#domain/audit/evidence-seal.processor.js';
+import type { EvidenceDriveDelivery } from '#domain/audit/evidence-drive.delivery.js';
 
 function worker(runOnce: () => Promise<{ sealed: number; archived: number }>) {
   const processor = { runOnce: vi.fn(runOnce) };
-  return { processor, worker: new EvidenceSealWorker(processor as unknown as EvidenceSealProcessor) };
+  const delivery = { saveAll: vi.fn(async () => 0), checkDue: vi.fn(async () => 0) };
+  return {
+    processor,
+    delivery,
+    worker: new EvidenceSealWorker(
+      processor as unknown as EvidenceSealProcessor,
+      delivery as unknown as EvidenceDriveDelivery,
+    ),
+  };
 }
 
 describe('EvidenceSealWorker', () => {
@@ -44,5 +53,13 @@ describe('EvidenceSealWorker', () => {
     processor.runOnce.mockRejectedValueOnce(new Error('db down'));
     await expect(w.tick()).resolves.toBeUndefined();
     expect(processor.runOnce).toHaveBeenCalledTimes(2);
+  });
+
+  it('saves to Google Drive and runs the daily check after sealing, one failing never stopping the other', async () => {
+    const { worker: w, delivery } = worker(async () => ({ sealed: 0, archived: 0 }));
+    delivery.saveAll.mockRejectedValueOnce(new Error('Drive down'));
+    await w.tick();
+    expect(delivery.saveAll).toHaveBeenCalledTimes(1);
+    expect(delivery.checkDue).toHaveBeenCalledTimes(1);
   });
 });

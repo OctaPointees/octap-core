@@ -7,6 +7,12 @@
 
 ### Added
 
+- The Owner's own copy in Google Drive: `EvidenceDriveState`, `EvidenceDriveStatus` and
+  `EvidenceDriveConnectRequest`/`EvidenceDriveConnectStart` for `GET`/`DELETE /v1/console/organizations/{id}/evidence/drive` and
+  `POST …/evidence/drive/connect`.
+- `EvidencePeriodSummary` gains `driveSavedAt`, `checkResult` (`EvidenceCheckResult`: `MATCH` or
+  `MISMATCH`) and `checkedAt`: OctaP checks every sealed period against its seal about once a day.
+  `EvidencePeriodPage` gains `changedPeriodCount` and `lastCheckedAt`.
 - `SignInProfileField` gains `OCCUPATION`, `MONTHLY_INCOME` and `MARITAL_STATUS`, with
   `CustomerIncomeBand` and `CustomerMaritalStatus`. It also gains `MARKETING_EMAIL`, `MARKETING_SMS`
   and `MARKETING_ZALO`, with `MarketingChannel` (`EMAIL`, `SMS`, `ZALO`).

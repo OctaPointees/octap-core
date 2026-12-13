@@ -17,7 +17,6 @@ import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { EvidenceRepository, type EvidencePeriodRow } from '#infra/db/repositories/evidence.repository.js';
-import { walrusConsoleNetwork } from '#infra/clients/walrus/walrus-console.client.js';
 import { EvidenceBuilder } from './evidence-builder.service.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,6 +50,8 @@ export class EvidenceService {
     return {
       sealedThrough: page.sealedThrough?.toISOString() ?? null,
       periodCount: page.periodCount,
+      changedPeriodCount: page.changedPeriodCount,
+      lastCheckedAt: page.lastCheckedAt?.toISOString() ?? null,
       items: page.rows.map(toSummary),
       nextCursor: page.nextCursor,
     };
@@ -91,18 +92,7 @@ export class EvidenceService {
   /** Every sealed period, oldest first, for an auditor to check end to end. */
   async history(userId: string, organizationId: string): Promise<EvidenceHistory> {
     const periods = await this.asOwner(userId, organizationId, (tx) => this.evidence.sealedPeriods(tx, organizationId));
-    return {
-      format: 'octap.evidence.history/v1',
-      organizationId,
-      exportedAt: new Date().toISOString(),
-      walrusNetwork: periods.some((period) => period.walrusBlobId) ? walrusConsoleNetwork() : null,
-      periods: periods.map((period) => ({
-        manifest: this.builder.sealedManifest(period),
-        manifestHash: period.manifestHash,
-        seal: this.builder.sealReference(period)!,
-        archive: { status: period.archiveStatus, walrusBlobId: period.walrusBlobId },
-      })),
-    };
+    return this.builder.historyOf(organizationId, periods);
   }
 
   async recompute(userId: string, organizationId: string, periodId: string): Promise<EvidenceRecomputation> {
@@ -148,5 +138,8 @@ function toSummary(period: EvidencePeriodRow): EvidencePeriodSummary {
     voucherCount: period.voucherCount,
     status: period.status,
     archiveStatus: period.archiveStatus,
+    driveSavedAt: period.driveSavedAt?.toISOString() ?? null,
+    checkResult: period.checkMatches === null ? null : period.checkMatches ? 'MATCH' : 'MISMATCH',
+    checkedAt: period.checkedAt?.toISOString() ?? null,
   };
 }

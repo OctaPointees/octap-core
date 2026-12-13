@@ -172,13 +172,27 @@ export interface EvidencePeriodSummary {
   voucherCount: number | null;
   status: EvidencePeriodStatus;
   archiveStatus: EvidenceArchiveStatus;
+  /** When the period's folder reached the Owner's Google Drive; null while not saved there. */
+  driveSavedAt: string | null;
+  /**
+   * OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed
+   * after sealing), or null before the first check. Every sealed period is checked about once a day.
+   */
+  checkResult: EvidenceCheckResult | null;
+  checkedAt: string | null;
 }
+
+export type EvidenceCheckResult = 'MATCH' | 'MISMATCH';
 
 export interface EvidencePeriodPage {
   /** The end of the organization's latest sealed period, null before its first. */
   sealedThrough: string | null;
   /** How many periods are sealed. */
   periodCount: number;
+  /** How many sealed periods OctaP's last daily check found changed since sealing. */
+  changedPeriodCount: number;
+  /** When OctaP last checked a sealed period of the organization, null before any check. */
+  lastCheckedAt: string | null;
   /** Newest first. */
   items: EvidencePeriodSummary[];
   nextCursor: string | null;
@@ -244,4 +258,47 @@ export interface EvidenceHistory {
 export interface EvidencePeriodQuery {
   limit?: number;
   cursor?: string;
+}
+
+/**
+ * The Owner's own copy in Google Drive: after each seal, Core saves the period's folder there
+ * (the summary that is sealed, its records, CSV files to read them, and how to check them without
+ * OctaP). `GET /v1/console/organizations/{organizationId}/evidence/drive`, Owner only.
+ *
+ * - `NOT_CONNECTED`: no Drive is connected.
+ * - `CONNECTED`: Core saves each sealed period there.
+ * - `BROKEN`: saving stopped (access removed, the folder deleted, the Owner changed); `problem` says
+ *   why. Connecting again starts a new folder and saves every sealed period into it.
+ */
+export type EvidenceDriveState = 'NOT_CONNECTED' | 'CONNECTED' | 'BROKEN';
+
+export interface EvidenceDriveStatus {
+  /** False when this deployment cannot save to Google Drive at all. */
+  available: boolean;
+  state: EvidenceDriveState;
+  /** The Google account the folder is in. */
+  accountEmail: string | null;
+  /** Opens the folder in Google Drive. */
+  folderUrl: string | null;
+  connectedAt: string | null;
+  /** The latest period saved, and when. */
+  lastSavedPeriodStart: string | null;
+  lastSavedAt: string | null;
+  /** Sealed periods not saved yet. */
+  pendingCount: number;
+  /** Why saving stopped, in words for the Owner; null unless `BROKEN`. */
+  problem: string | null;
+}
+
+/**
+ * `POST …/evidence/drive/connect`. `returnUrl` is the console page Google sends the Owner back to,
+ * with `?drive=` set to `connected`, `cancelled`, `no-permission`, `not-owner` or `failed`.
+ */
+export interface EvidenceDriveConnectRequest {
+  returnUrl: string;
+}
+
+/** Where to send the Owner to allow OctaP to save to their Drive. */
+export interface EvidenceDriveConnectStart {
+  url: string;
 }

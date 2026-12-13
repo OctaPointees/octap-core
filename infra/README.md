@@ -54,7 +54,7 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    `db_password_version` and apply. If an apply fails halfway, bump `db_password_version` again:
    rerunning with the same number won't resend the password, and the secret could keep the old one.
 
-3. **The other secrets** (`CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `MCP_OAUTH_SIGNING_KEY`, `MEMBER_PORTAL_TOKEN_SIGNING_KEY`, `OPENAI_API_KEY`,
+3. **The other secrets** (`CONSOLE_GOOGLE_CLIENT_SECRET`, `CUSTOMER_TOKEN_SIGNING_KEY`, `ENOKI_API_KEY`, `EVIDENCE_DRIVE_TOKEN_KEY`, `MCP_OAUTH_SIGNING_KEY`, `MEMBER_PORTAL_TOKEN_SIGNING_KEY`, `OPENAI_API_KEY`,
    `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `OTP_CODE_KEY`, `RECEIPT_LINK_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`, `WALRUS_CONSOLE_API_KEY`; what each one is: `.env.example`):
 
    ```sh
@@ -163,6 +163,20 @@ sealed bundle there.
 
 The Console's bundle also holds a service private key and account addresses: Core uses neither. Keep
 them in a password manager, never in `terraform.tfvars`, a secret or a chat.
+
+**Owners' own copies in Google Drive, optional.** An Owner can connect their Google Drive on the
+Audit page; the main worker then saves each sealed period there. It uses the console's Google client.
+
+1. In the Google Cloud project of that client: enable the Google Drive API; on the OAuth consent screen
+   add the `https://www.googleapis.com/auth/drive.file` scope (only files OctaP makes); on the Web
+   client add the redirect URI `https://api.<domain>/v1/evidence-drive/callback`.
+2. Set `CONSOLE_GOOGLE_CLIENT_SECRET` to that client's secret, and `EVIDENCE_DRIVE_TOKEN_KEY` to 32
+   random bytes in base64 (`openssl rand -base64 32`), the same way as above.
+3. Add both names to `api_feature_secrets` and to `worker_feature_secrets`, and apply. Without them
+   the console says saving to Google Drive is not available.
+
+While the consent screen is in Testing, only its test users can connect, and Google ends each
+connection after 7 days: the Audit page then asks the Owner to connect again.
 
 Check it: `curl https://api.octap.biz/health` returns 200. A deploy rolls the service out; a
 version that never turns healthy is rolled back by ECS.

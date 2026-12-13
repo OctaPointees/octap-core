@@ -42,6 +42,28 @@ A mismatch names the part that disagrees:
 | `manifest` | The bundle claims another organization, another period or another link in the chain |
 | `seal` | There is no genuine seal at the id the bundle gives |
 
+## Without any OctaP tool: from the Owner's Google Drive
+
+An Owner can connect their Google Drive on the **Audit** page. After each seal, OctaP saves the period there, one folder per day, in the Owner's own account:
+
+| File | What it is |
+| --- | --- |
+| `points.csv`, `activity.csv`, `vouchers.csv` | The records, to read in Excel |
+| `summary.json` | The summary that was sealed. Its SHA-256 is the seal's `manifest_hash` |
+| `points.jsonl`, `activity.jsonl`, `vouchers.jsonl` | The records exactly as sealed. Each one's SHA-256 is its section's `sha256` in `summary.json` (`ledger`, `audit`, `vouchers`) |
+| `evidence.json` | The bundle, for `npx @octap/verify` |
+| `README.txt` | These steps, with the link to that day's seal |
+
+`history.json`, next to the day folders, is the whole history, for `npx @octap/verify history history.json`.
+
+So the check needs nothing from OctaP: no account, no tool, not even the OctaP website.
+
+1. Open the seal on a public Sui explorer (the link is in `README.txt`) and note `manifest_hash` in its `EvidenceSealed` event.
+2. Compute the SHA-256 of `summary.json` with what the computer already has: `shasum -a 256 summary.json` (Mac or Linux), or `Get-FileHash summary.json -Algorithm SHA256` (Windows PowerShell). An explorer may show the hash as hex or as base64; `README.txt` gives the command for both forms.
+3. They must be the same. Then check each `.jsonl` file against its section in `summary.json` the same way.
+
+A file in the Drive that someone changed, OctaP included, no longer gives the sealed hash. Google also keeps every file's change history.
+
 ## What the check proves, and what it doesn't
 
 - It proves the records of a sealed day have not changed since they were sealed. Because each day is chained to the one before, a day also can't be swapped for another without the check showing it.

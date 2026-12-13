@@ -77,6 +77,7 @@ import {
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
 import { ConsoleExportsController, PublicExportsController } from './console-exports.controller.js';
 import { ConsoleExportJobsController, PublicExportJobsController } from './export-jobs.controller.js';
+import { EvidenceDriveController } from './evidence-drive.controller.js';
 import { SepayWebhookController } from './sepay-webhook.controller.js';
 @Module({
   imports: [DomainModule, AuthModule, ObservabilityModule, PostgresModule],
@@ -147,6 +148,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PublicExportsController,
     ConsoleExportJobsController,
     PublicExportJobsController,
+    EvidenceDriveController,
     CreditsController,
     RewardsController,
     VoucherBatchesController,

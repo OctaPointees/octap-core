@@ -74,9 +74,9 @@ variable "api_feature_secrets" {
   validation {
     condition = alltrue([
       for s in var.api_feature_secrets :
-      contains(["CUSTOMER_TOKEN_SIGNING_KEY", "ENOKI_API_KEY", "MCP_OAUTH_SIGNING_KEY", "MEMBER_PORTAL_TOKEN_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "OTP_CODE_KEY", "RECEIPT_LINK_KEY", "SEPAY_WEBHOOK_SECRET"], s)
+      contains(["CONSOLE_GOOGLE_CLIENT_SECRET", "CUSTOMER_TOKEN_SIGNING_KEY", "ENOKI_API_KEY", "EVIDENCE_DRIVE_TOKEN_KEY", "MCP_OAUTH_SIGNING_KEY", "MEMBER_PORTAL_TOKEN_SIGNING_KEY", "OPENAI_API_KEY", "ORGANIZATION_IDENTITY_ENCRYPTION_KEY", "OTP_CODE_KEY", "RECEIPT_LINK_KEY", "SEPAY_WEBHOOK_SECRET"], s)
     ])
-    error_message = "Each entry must be one of the API's feature secrets: CUSTOMER_TOKEN_SIGNING_KEY, ENOKI_API_KEY, MCP_OAUTH_SIGNING_KEY, MEMBER_PORTAL_TOKEN_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, OTP_CODE_KEY, RECEIPT_LINK_KEY, SEPAY_WEBHOOK_SECRET."
+    error_message = "Each entry must be one of the API's feature secrets: CONSOLE_GOOGLE_CLIENT_SECRET, CUSTOMER_TOKEN_SIGNING_KEY, ENOKI_API_KEY, EVIDENCE_DRIVE_TOKEN_KEY, MCP_OAUTH_SIGNING_KEY, MEMBER_PORTAL_TOKEN_SIGNING_KEY, OPENAI_API_KEY, ORGANIZATION_IDENTITY_ENCRYPTION_KEY, OTP_CODE_KEY, RECEIPT_LINK_KEY, SEPAY_WEBHOOK_SECRET."
   }
 }
 
@@ -112,9 +112,9 @@ variable "worker_feature_secrets" {
   default     = []
   validation {
     condition = alltrue([
-      for s in var.worker_feature_secrets : contains(["SEPAY_API_TOKEN", "WALRUS_CONSOLE_API_KEY"], s)
+      for s in var.worker_feature_secrets : contains(["CONSOLE_GOOGLE_CLIENT_SECRET", "EVIDENCE_DRIVE_TOKEN_KEY", "SEPAY_API_TOKEN", "WALRUS_CONSOLE_API_KEY"], s)
     ])
-    error_message = "Each entry must be one of the worker's feature secrets: SEPAY_API_TOKEN, WALRUS_CONSOLE_API_KEY."
+    error_message = "Each entry must be one of the worker's feature secrets: CONSOLE_GOOGLE_CLIENT_SECRET, EVIDENCE_DRIVE_TOKEN_KEY, SEPAY_API_TOKEN, WALRUS_CONSOLE_API_KEY."
   }
 }
 

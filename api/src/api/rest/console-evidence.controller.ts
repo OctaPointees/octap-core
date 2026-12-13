@@ -1,15 +1,31 @@
-import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import type {
   EvidenceBundle,
+  EvidenceDriveConnectStart,
+  EvidenceDriveStatus,
   EvidenceHistory,
   EvidencePeriodDetail,
   EvidencePeriodPage,
   EvidenceRecomputation,
 } from '@octap/contracts';
 import { EvidenceService } from '#domain/audit/evidence.service.js';
+import { EvidenceDriveService } from '#domain/audit/evidence-drive.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
-import type { EvidenceQueryDto } from '../dto/console.dto.js';
+import type { EvidenceDriveConnectBodyDto, EvidenceQueryDto } from '../dto/console.dto.js';
 
 interface HeaderResponse {
   setHeader(name: string, value: string): void;
@@ -23,7 +39,10 @@ interface HeaderResponse {
 @UseGuards(ConsoleAccessGuard)
 @Controller('v1/console/organizations/:organizationId/evidence')
 export class ConsoleEvidenceController {
-  constructor(private readonly evidence: EvidenceService) {}
+  constructor(
+    private readonly evidence: EvidenceService,
+    private readonly drive: EvidenceDriveService,
+  ) {}
 
   /** The sealed periods, newest first, with how far sealing has reached. */
   @Get()
@@ -50,6 +69,41 @@ export class ConsoleEvidenceController {
     const history = await this.evidence.history(req.consoleIdentity.user.id, orgId);
     res.setHeader('Content-Disposition', `attachment; filename="octap-evidence-history-${orgId}.json"`);
     return history;
+  }
+
+  /** The Owner's own copy in Google Drive: whether it is connected, and how far saving has got. */
+  @Get('drive')
+  @Header('Cache-Control', 'no-store')
+  driveStatus(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<EvidenceDriveStatus> {
+    return this.drive.status(req.consoleIdentity.user.id, orgId);
+  }
+
+  /**
+   * Starts connecting a Google Drive: the console sends the Owner to `url`, Google's consent page,
+   * which comes back to `returnUrl` with `?drive=` set. Connecting again replaces the Drive and
+   * saves every sealed period into a new folder.
+   */
+  @Post('drive/connect')
+  @Header('Cache-Control', 'no-store')
+  connectDrive(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: EvidenceDriveConnectBodyDto,
+  ): Promise<EvidenceDriveConnectStart> {
+    return this.drive.connect(req.consoleIdentity.user.id, orgId, body?.returnUrl);
+  }
+
+  /** Stops saving to Google Drive, and returns the status after. What is already there stays: it is the Owner's. */
+  @Delete('drive')
+  @Header('Cache-Control', 'no-store')
+  disconnectDrive(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<EvidenceDriveStatus> {
+    return this.drive.disconnect(req.consoleIdentity.user.id, orgId);
   }
 
   /** One period: its hashes, its seal on Sui and its copy on Walrus. */

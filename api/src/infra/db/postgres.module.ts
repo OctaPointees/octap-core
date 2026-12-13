@@ -36,6 +36,7 @@ import { AnnouncementsRepository } from './repositories/announcements.repository
 import { LicenseOrdersRepository } from './repositories/license-orders.repository.js';
 import { PaymentTransfersRepository } from './repositories/payment-transfers.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
+import { EvidenceDriveRepository } from './repositories/evidence-drive.repository.js';
 import { LedgerRecordsRepository } from './repositories/ledger-records.repository.js';
 import { VoucherCopiesRepository } from './repositories/voucher-copies.repository.js';
 import { TraceRepository } from './repositories/trace.repository.js';
@@ -83,6 +84,7 @@ const repositories = [
   PublicReceiptsRepository,
   MemberPortalRepository,
   EvidenceRepository,
+  EvidenceDriveRepository,
   LedgerRecordsRepository,
   VoucherCopiesRepository,
   ProgramAnalyticsRepository,
