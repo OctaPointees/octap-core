@@ -7,8 +7,9 @@
 # - api: puts, reads and deletes, under evidence/ and certificates/ only.
 # - worker (WORKER_JOBS=all, the retention sweep): deletes under the same prefixes.
 #
-# Also here: a customer-managed key for the CCCD encryption key's secret, and alarms on Core's
-# identity log markers, emailed to var.budget_alert_emails.
+# Also here: a customer-managed key for the CCCD encryption key's secret. Identity alerts (unusual
+# looks at identity files, a failed retention sweep) are open items in the admin console and log
+# lines (`[identity-alert]`, `[identity-retention]`); emailing them waits for Core's mailer.
 
 resource "aws_kms_key" "identity_files" {
   description             = "${var.name} identity files (eKYC photos, registration certificates)"
@@ -176,53 +177,4 @@ resource "aws_iam_role_policy" "task_execution_identity_secret" {
   name   = "decrypt-identity-secret"
   role   = aws_iam_role.task_execution.id
   policy = data.aws_iam_policy_document.task_execution_identity_secret.json
-}
-
-# Alarms on Core's log markers: [identity-alert] (a System Admin's unusual looks at identity files, also
-# shown in the admin console) and [identity-retention] (the retention sweep failed).
-resource "aws_sns_topic" "identity_alerts" {
-  name = "${var.name}-identity-alerts"
-}
-
-resource "aws_sns_topic_subscription" "identity_alerts" {
-  for_each  = toset(var.budget_alert_emails)
-  topic_arn = aws_sns_topic.identity_alerts.arn
-  protocol  = "email"
-  endpoint  = each.value
-}
-
-locals {
-  identity_alarms = {
-    reads     = { group = "api", pattern = "\"[identity-alert]\"", what = "unusual looks at identity files" }
-    retention = { group = "worker", pattern = "\"[identity-retention]\"", what = "the identity retention sweep failed" }
-  }
-}
-
-resource "aws_cloudwatch_log_metric_filter" "identity" {
-  for_each       = local.identity_alarms
-  name           = "${var.name}-identity-${each.key}"
-  log_group_name = aws_cloudwatch_log_group.process[each.value.group].name
-  pattern        = each.value.pattern
-  metric_transformation {
-    name          = "identity-${each.key}"
-    namespace     = "${var.name}/identity"
-    value         = "1"
-    default_value = "0"
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "identity" {
-  for_each            = local.identity_alarms
-  alarm_name          = "${var.name}-identity-${each.key}"
-  alarm_description   = "Core: ${each.value.what}. Open the admin console's notifications."
-  namespace           = "${var.name}/identity"
-  metric_name         = "identity-${each.key}"
-  statistic           = "Sum"
-  period              = 3600
-  evaluation_periods  = 1
-  threshold           = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.identity_alerts.arn]
-  depends_on          = [aws_cloudwatch_log_metric_filter.identity]
 }

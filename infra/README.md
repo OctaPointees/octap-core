@@ -419,10 +419,9 @@ aws secretsmanager put-secret-value --secret-id octap-staging/ORGANIZATION_IDENT
 `npm run identity:rotate-key` once as a one-off task with the API's settings (as for SQL on staging).
 When it reports success, empty `_PREVIOUS_KEYS` and deploy again.
 
-**Alarms**: CloudWatch counts `[identity-alert]` in the API's logs (a System Admin's unusual looks
-at identity files) and `[identity-retention]` in the worker's (the retention sweep failed), and emails
-`budget_alert_emails` through the `octap-staging-identity-alerts` topic. Each address confirms the
-subscription once from the email AWS sends. The admin console shows the same alerts as open items.
+**Alerts**: Core shows identity alerts (a System Admin's unusual looks at identity files, the
+retention sweep failing) as open items in the admin console, and logs them as `[identity-alert]`
+(API) and `[identity-retention]` (worker). No AWS alarm: emailing them waits for Core's mailer.
 
 ## Deploys (OCT-322)
 

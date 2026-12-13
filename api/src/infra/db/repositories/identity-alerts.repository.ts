@@ -50,7 +50,7 @@ export class IdentityAlertsRepository {
    * Called in the transaction of a look, after its audit row: raises `MANY_READS` when the System
    * Admin passed the hourly threshold (once an hour), and `READ_OUTSIDE_REVIEW` when the file is not
    * one a review needs now (once a day per organization). Each alert is also logged at warn level
-   * with `[identity-alert]`, for log-based alarms.
+   * with `[identity-alert]`, to find in the logs.
    */
   async noteRead(
     tx: Tx,
