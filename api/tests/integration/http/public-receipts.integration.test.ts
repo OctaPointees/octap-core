@@ -81,7 +81,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
     const coffee = await voucher();
     const claim = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'REDEEM',
       pointsAmount: 50,
       idempotencyKey: `claim-${randomUUID()}`,
@@ -93,7 +93,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
       .insert(schema.voucherOwnerships)
       .values({
         voucherId: coffee.id,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         loyaltyTransactionId: claim.id,
         serialCode: SERIAL,
         status: 'REDEEMED',
@@ -151,7 +151,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
     const coffee = await voucher();
     const [gift] = await ctx.db
       .insert(schema.voucherOwnerships)
-      .values({ voucherId: coffee.id, organizationEndUserId: alice, serialCode: SERIAL, claimedAt: AT })
+      .values({ voucherId: coffee.id, organizationCustomerId: alice, serialCode: SERIAL, claimedAt: AT })
       .returning();
     await command({ status: 'PENDING', payload: { voucherOwnershipId: gift.id } });
     const free = (await ctx.http().get(`/v1/public/receipts/vouchers/${SERIAL}`).expect(200)).body;
@@ -168,7 +168,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
 
     const claim = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'REDEEM',
       pointsAmount: 50,
       idempotencyKey: `claim-${randomUUID()}`,
@@ -178,7 +178,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
     const paidSerial = 'COFFEE-FEDCBA9876543210';
     await ctx.db.insert(schema.voucherOwnerships).values({
       voucherId: coffee.id,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       loyaltyTransactionId: claim.id,
       serialCode: paidSerial,
       status: 'CANCELLED',
@@ -187,7 +187,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
     const refundAt = new Date('2026-12-03T00:00:00Z');
     const refund = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'REVERSAL',
       pointsAmount: 50,
       idempotencyKey: `refund-${randomUUID()}`,
@@ -219,7 +219,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
   it('shows an earn and its take-back by signed link only, never by the bare transaction id', async () => {
     const earn = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'EARN',
       pointsAmount: 400,
       purchaseAmount: 400000,
@@ -257,7 +257,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
 
     const takeBack = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'REVERSAL',
       pointsAmount: 400,
       idempotencyKey: `reverse-${randomUUID()}`,
@@ -292,7 +292,7 @@ describe('public receipts: a voucher by serial, a points change by signed link, 
     const coffee = await voucher();
     await ctx.db
       .insert(schema.voucherOwnerships)
-      .values({ voucherId: coffee.id, organizationEndUserId: alice, serialCode: SERIAL });
+      .values({ voucherId: coffee.id, organizationCustomerId: alice, serialCode: SERIAL });
     await ctx.http().get(`/v1/public/receipts/vouchers/${SERIAL}`).expect(429);
     await clearMisses();
     await ctx.http().get(`/v1/public/receipts/vouchers/${SERIAL}`).expect(200);

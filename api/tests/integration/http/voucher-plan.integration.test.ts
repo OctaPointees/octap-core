@@ -59,7 +59,7 @@ describe('a voucher plan, checked before anything is created (OCT-420)', () => {
   const earn = (member: string, at: Date) =>
     insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: member,
+      organizationCustomerId: member,
       transactionType: 'EARN',
       pointsAmount: 100,
       idempotencyKey: randomUUID(),
@@ -112,7 +112,7 @@ describe('a voucher plan, checked before anything is created (OCT-420)', () => {
     await ctx.db.insert(schema.voucherOwnerships).values(
       Array.from({ length: 12 }, (_, index) => ({
         voucherId: coffee.id,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         serialCode: randomUUID(),
         claimedAt: daysAgo(20 + index),
         ...(index < 6 ? { status: 'REDEEMED' as const, redeemedAt: daysAgo(10 + index) } : {}),
@@ -147,11 +147,11 @@ describe('a voucher plan, checked before anything is created (OCT-420)', () => {
       .insert(schema.vouchers)
       .values({ organizationId: orgId, code: 'SPRING', title: 'Spring sale' })
       .returning();
-    const [member] = await ctx.db.select().from(schema.organizationEndUsers).limit(1);
+    const [member] = await ctx.db.select().from(schema.organizationCustomers).limit(1);
     await ctx.db.insert(schema.voucherOwnerships).values(
       Array.from({ length: 30 }, () => ({
         voucherId: old.id,
-        organizationEndUserId: member.id,
+        organizationCustomerId: member.id,
         serialCode: randomUUID(),
         claimedAt: daysAgo(120),
         status: 'REDEEMED' as const,
@@ -208,6 +208,14 @@ describe('a voucher plan, checked before anything is created (OCT-420)', () => {
     ).body;
     expect(answer.valid).toBe(false);
     expect(answer.errors).toEqual([{ field: 'discountValue', message: 'Percentage discount cannot exceed 100' }]);
+  });
+
+  it('refuses a start in the past, as creating the voucher would', async () => {
+    const answer = (
+      await preview('owner', { ...PLAN, voucher: { ...PLAN.voucher, startsAt: daysAgo(1).toISOString() } }).expect(201)
+    ).body;
+    expect(answer.valid).toBe(false);
+    expect(answer.errors).toContainEqual({ field: 'startsAt', message: 'startsAt cannot be in the past' });
   });
 
   it('says when nothing caps the cost, and when there is too little history to estimate', async () => {

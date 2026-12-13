@@ -85,7 +85,7 @@ async function copy(
     .insert(schema.voucherOwnerships)
     .values({
       voucherId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       serialCode: `S-${randomUUID().slice(0, 8).toUpperCase()}`,
       status: 'AVAILABLE',
       ...values,
@@ -172,13 +172,13 @@ beforeEach(async () => {
   const seededAlice = await seedMember(ctx.db, orgId);
   alice = seededAlice.memberId;
   await ctx.db
-    .update(schema.endUsers)
-    .set({ displayName: 'Alice', email: 'alice@example.com', phoneNumber: '+84900000001' })
-    .where(eq(schema.endUsers.id, seededAlice.endUser.id));
+    .update(schema.customers)
+    .set({ email: 'alice@example.com' })
+    .where(eq(schema.customers.id, seededAlice.endUser.id));
   await ctx.db
-    .update(schema.organizationEndUsers)
-    .set({ externalMemberId: 'POS-ALICE' })
-    .where(eq(schema.organizationEndUsers.id, alice));
+    .update(schema.organizationCustomers)
+    .set({ displayName: 'Alice', phoneNumber: '+84900000001' })
+    .where(eq(schema.organizationCustomers.id, alice));
   bob = (await seedMember(ctx.db, orgId)).memberId;
   stranger = (await seedMember(ctx.db, otherOrgId)).memberId;
   await setOwnership(ctx.db, alice, { confirmedBalance: 500, suiCreditAccountId: '0xalice' });
@@ -241,7 +241,7 @@ describe('a voucher’s copies (C1)', () => {
       claimDigest: 'GrantD',
       useDigest: null,
       orderReference: null,
-      member: { id: bob, externalMemberId: null, displayName: null },
+      member: { id: bob, displayName: null },
     });
     expect(alices).toMatchObject({
       id: paid.voucherOwnershipId,
@@ -253,11 +253,11 @@ describe('a voucher’s copies (C1)', () => {
       useDigest: expect.any(String),
       orderReference: 'ORDER-7',
       redeemedAt: expect.any(String),
-      member: { id: alice, externalMemberId: 'POS-ALICE', displayName: 'Alice' },
+      member: { id: alice, displayName: 'Alice' },
     });
     // Never a member's contact details, and no copy embeds the voucher again.
     for (const item of items(page)) {
-      expect(Object.keys(item.member as object).sort()).toEqual(['displayName', 'externalMemberId', 'id']);
+      expect(Object.keys(item.member as object).sort()).toEqual(['displayName', 'id']);
       expect(item).not.toHaveProperty('voucher');
       expect(item).not.toHaveProperty('organizationEndUserId');
     }
@@ -502,7 +502,7 @@ describe('copy counts on the catalog (C2)', () => {
       (
         await insertLoyaltyTransaction(ctx.db, {
           organizationId: orgId,
-          organizationEndUserId: alice,
+          organizationCustomerId: alice,
           transactionType: 'REDEEM',
           pointsAmount: 50,
           idempotencyKey: `claim-${randomUUID()}`,

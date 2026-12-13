@@ -52,9 +52,9 @@ export interface CampaignDetailDto extends CampaignDto {
 export interface CreateCampaignRequest {
   name: string;
   description?: string | null;
-  /** ISO 8601. */
+  /** ISO 8601. Now or later: a start in the past is refused (a few minutes are allowed for clock differences). */
   startsAt: string;
-  /** ISO 8601, after `startsAt`. */
+  /** ISO 8601, after `startsAt` and in the future. */
   endsAt: string;
   /**
    * The earn boost, above 10000 (1x) and at most `CAMPAIGN_MAX_MULTIPLIER_BPS` (10x). Omit or `null` for

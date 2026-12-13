@@ -43,6 +43,35 @@ export function assertCampaignId(value: unknown): void {
   }
 }
 
+/**
+ * How far before the server's clock a new start may be: the browser's and the server's clocks
+ * differ a little, and "starts now" is sent a moment before it arrives.
+ */
+export const PAST_DATE_GRACE_MS = 5 * 60 * 1000;
+
+type DateFields = { startsAt?: Date | string | null; expiresAt?: Date | string | null };
+
+const timeOf = (value: Date | string | null | undefined): number | null =>
+  value === undefined || value === null ? null : value instanceof Date ? value.getTime() : Date.parse(value);
+
+/**
+ * A voucher's window can't be set in the past: a new or changed `startsAt` is now or later, and a
+ * new or changed `expiresAt` is after now. A date that was already saved and is sent back
+ * unchanged (`before`) stays as it is, so an older draft or a published voucher can still be edited.
+ * Run after `validateVoucher`, so both dates are well formed.
+ */
+export function assertVoucherDatesAhead(next: DateFields, before?: DateFields, now = Date.now()): void {
+  const changed = (key: keyof DateFields) => {
+    const at = timeOf(next[key]);
+    return at !== null && (before === undefined || at !== timeOf(before[key])) ? at : null;
+  };
+  const startsAt = changed('startsAt');
+  if (startsAt !== null && startsAt < now - PAST_DATE_GRACE_MS)
+    throw new BadRequestException('startsAt cannot be in the past');
+  const expiresAt = changed('expiresAt');
+  if (expiresAt !== null && expiresAt <= now) throw new BadRequestException('expiresAt must be in the future');
+}
+
 /** Shared by create and locked updates; reject malformed JSON before PostgreSQL sees it. */
 export function validateVoucher(input: CreateVoucherRequest | UpdateVoucherRequest, partial = false): void {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {

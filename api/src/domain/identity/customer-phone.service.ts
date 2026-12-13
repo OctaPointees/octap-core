@@ -12,10 +12,10 @@ import { readCustomerToken } from './customer-token.js';
 import { customerPhoneNumber, phoneTaken, phoneTarget, requireConsent, wrongCode } from './customer-phone.js';
 
 /**
- * A signed-in customer adds or changes their phone number (OCT-280), from the merchant's page through
- * `@octap/browser-sdk`: a code to the new number, then the code. The customer token Core signed at
- * sign-in says who they are. Verifying a new number replaces the old one, which is then free for
- * another customer.
+ * A signed-in member adds or changes the number a business has for them (OCT-280), from the merchant's
+ * page through `@octap/browser-sdk`: a code to the new number, then the code. The customer token Core
+ * signed at sign-in says who they are and which business. Only that business's number changes; the
+ * old one is then free for another of its members. Other businesses keep the number they have.
  */
 @Injectable()
 export class CustomerPhoneService {
@@ -25,18 +25,18 @@ export class CustomerPhoneService {
   ) {}
 
   /**
-   * A code to the new number. A number another customer has gets one too, and is refused only after
-   * the right code (`confirm`), so this never tells whose number belongs to an OctaP customer.
+   * A code to the new number. A number another member of the business has gets one too, and is
+   * refused only after the right code (`confirm`), so this never tells whose number it is.
    */
   async send(
     body: { customerToken?: unknown; phoneNumber?: unknown; consent?: unknown },
     ip?: string,
   ): Promise<SentPhoneCode> {
-    const endUser = await this.customer(body.customerToken);
+    const { customer, member } = await this.member(body.customerToken);
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     requireConsent(body.consent);
-    if (phoneNumber === endUser.phoneNumber) throw new BadRequestException('This is already your phone number.');
-    const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: endUser.id, ip });
+    if (phoneNumber === member.phoneNumber) throw new BadRequestException('This is already your phone number.');
+    const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: customer.id, ip });
     return {
       phoneNumber,
       expiresAt: issued.expiresAt.toISOString(),
@@ -44,40 +44,35 @@ export class CustomerPhoneService {
     };
   }
 
-  /**
-   * The customer agreed to share the number when they asked for the code: with the business whose
-   * customer token they used (OCT-424). A business they shared their number with before keeps
-   * seeing it, now the new one; any other business doesn't.
-   */
+  /** The customer agreed to give the number to this business when they asked for the code. */
   async confirm(body: { customerToken?: unknown; phoneNumber?: unknown; code?: unknown }): Promise<CustomerPhone> {
-    const { endUser, organizationId } = await this.customerAndBusiness(body.customerToken);
+    const { customer, organizationId } = await this.member(body.customerToken);
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     if (!(await this.codes.verify(phoneTarget(phoneNumber), body.code))) throw wrongCode();
     const now = new Date();
-    const set = await this.repo.setVerifiedPhone(
-      endUser.id,
-      phoneNumber,
-      { verifiedAt: now, consentAt: now },
-      organizationId,
-    );
+    const set = await this.repo.setMemberPhone(organizationId, customer.id, phoneNumber, {
+      verifiedAt: now,
+      consentAt: now,
+    });
     if (set === 'TAKEN') throw phoneTaken();
+    if (set === 'NOT_MEMBER') throw signInAgain();
     return { phoneNumber, phoneVerifiedAt: now.toISOString() };
   }
 
-  private async customer(token: unknown) {
-    return (await this.customerAndBusiness(token)).endUser;
-  }
-
-  /** The customer token Core signed at sign-in, for an active customer, and the business it is for. */
-  private async customerAndBusiness(token: unknown) {
+  /** The customer token Core signed at sign-in, for an active customer who is a member of its business. */
+  private async member(token: unknown) {
     const signingKey = process.env.CUSTOMER_TOKEN_SIGNING_KEY?.trim();
     if (!signingKey) throw new ServiceUnavailableException('Customer sign-in is not configured');
     const key = Buffer.from(signingKey, 'base64');
     const claims = readCustomerToken(key, token);
-    if (!claims) throw new UnauthorizedException('Sign in again: the sign-in is missing, invalid or expired.');
-    const endUser = await this.repo.findEndUserById(claims.sub);
-    if (!endUser) throw new UnauthorizedException('Sign in again: the sign-in is missing, invalid or expired.');
-    if (endUser.status !== 'ACTIVE') throw new ForbiddenException('This customer account is not active');
-    return { endUser, organizationId: claims.aud };
+    if (!claims) throw signInAgain();
+    const customer = await this.repo.findCustomerById(claims.sub);
+    if (!customer) throw signInAgain();
+    if (customer.status !== 'ACTIVE') throw new ForbiddenException('This customer account is not active');
+    const member = await this.repo.findEnrollment(claims.aud, customer.id);
+    if (!member) throw signInAgain();
+    return { customer, member, organizationId: claims.aud };
   }
 }
+
+const signInAgain = () => new UnauthorizedException('Sign in again: the sign-in is missing, invalid or expired.');

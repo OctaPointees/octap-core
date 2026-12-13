@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
-import { organizationEndUsers } from '../schema/members.schema.js';
+import { organizationCustomers } from '../schema/members.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { webhookDeliveries, webhookEndpoints } from '../schema/webhooks.schema.js';
@@ -28,16 +28,16 @@ export const tenantOf = {
   member: (db: DrizzleDb, organizationEndUserId: string) =>
     one(
       db
-        .select({ organizationId: organizationEndUsers.organizationId })
-        .from(organizationEndUsers)
-        .where(eq(organizationEndUsers.id, organizationEndUserId)),
+        .select({ organizationId: organizationCustomers.organizationId })
+        .from(organizationCustomers)
+        .where(eq(organizationCustomers.id, organizationEndUserId)),
     ),
   creditOwnership: (db: DrizzleDb, id: string) =>
     one(
       db
-        .select({ organizationId: organizationEndUsers.organizationId })
+        .select({ organizationId: organizationCustomers.organizationId })
         .from(creditOwnerships)
-        .innerJoin(organizationEndUsers, eq(organizationEndUsers.id, creditOwnerships.organizationEndUserId))
+        .innerJoin(organizationCustomers, eq(organizationCustomers.id, creditOwnerships.organizationCustomerId))
         .where(eq(creditOwnerships.id, id)),
     ),
   loyaltyTransaction: (db: DrizzleDb, id: string) =>

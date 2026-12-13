@@ -211,7 +211,7 @@ describe('OpenAPI request and response schemas', () => {
 
   it('describes bodies that the services validate by hand (Wire<…> DTOs)', () => {
     const patch = bodyOf('patch', '/v1/console/organizations/{organizationId}/members/{memberId}');
-    expect(Object.keys(patch.properties as object).sort()).toEqual(['externalMemberId', 'metadata', 'status']);
+    expect(Object.keys(patch.properties as object).sort()).toEqual(['metadata', 'status']);
     const apply = bodyOf('post', '/v1/console/organization-requests');
     expect(apply.required).toEqual(expect.arrayContaining(['name', 'slug', 'organizationType']));
   });
@@ -229,7 +229,7 @@ describe('OpenAPI request and response schemas', () => {
     const names = (operation('get', '/v1/console/organizations/{organizationId}/members').parameters ?? [])
       .filter((p) => 'in' in p && p.in === 'query')
       .map((p) => ('name' in p ? p.name : ''));
-    expect(names.sort()).toEqual(['cursor', 'externalMemberId', 'levelId', 'limit', 'q', 'status']);
+    expect(names.sort()).toEqual(['cursor', 'levelId', 'limit', 'q', 'status']);
   });
 
   it('documents a keyed @Query param as optional when the handler signature makes it optional', () => {

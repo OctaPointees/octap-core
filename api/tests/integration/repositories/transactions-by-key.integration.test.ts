@@ -78,7 +78,7 @@ async function paidClaim(claimedWith: string) {
     .returning();
   const payment = await insertLoyaltyTransaction(db, {
     organizationId: orgId,
-    organizationEndUserId: alice,
+    organizationCustomerId: alice,
     transactionType: 'REDEEM',
     pointsAmount: 30,
     idempotencyKey: `claim-${randomUUID()}`,
@@ -88,7 +88,7 @@ async function paidClaim(claimedWith: string) {
     .insert(schema.voucherOwnerships)
     .values({
       voucherId: voucher.id,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       serialCode: randomUUID(),
       loyaltyTransactionId: payment.id,
     })

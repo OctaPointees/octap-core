@@ -94,7 +94,7 @@ export class SandboxCreditsService {
       .catch(mapWriteError);
     return {
       transactionId: transaction.id,
-      organizationEndUserId: transaction.organizationEndUserId,
+      organizationEndUserId: transaction.organizationCustomerId,
       purchaseAmount: transaction.purchaseAmount,
       estimatedPoints: null,
       pointsEarned: transaction.pointsAmount,
@@ -148,7 +148,7 @@ export class SandboxCreditsService {
     const { transaction, balance } = settled;
     return {
       transactionId: transaction.id,
-      organizationEndUserId: transaction.organizationEndUserId,
+      organizationEndUserId: transaction.organizationCustomerId,
       pointsRedeemed: transaction.pointsAmount,
       newBalance: balance.confirmedBalance,
       status: transaction.status,
@@ -262,7 +262,7 @@ function toTransactionDto(tx: SandboxTransaction): LoyaltyTransactionDto {
   return {
     id: tx.id,
     organizationId: tx.organizationId,
-    organizationEndUserId: tx.organizationEndUserId,
+    organizationEndUserId: tx.organizationCustomerId,
     createdByMembershipId: null,
     blockchainTransactionId: null,
     blockchainDigest: tx.status === 'CONFIRMED' ? tx.digest : null,

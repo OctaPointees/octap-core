@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased
+
+**Breaking on the wire.** `externalMemberId` is gone from every response and request, and from the
+`member.created` webhook. The sign-in share step is gone. A name and a phone number are per business.
+
+### Added
+
+- `SignInProfileField` gains `OCCUPATION`, `MONTHLY_INCOME` and `MARITAL_STATUS`, with
+  `CustomerIncomeBand` and `CustomerMaritalStatus`. It also gains `MARKETING_EMAIL`, `MARKETING_SMS`
+  and `MARKETING_ZALO`, with `MarketingChannel` (`EMAIL`, `SMS`, `ZALO`).
+- `SendSignInPhoneCodeRequest` gains the profile details and `marketingEmail`, `marketingSms` and
+  `marketingZalo`.
+- `MemberProfile` gains `occupation`, `monthlyIncome`, `maritalStatus` and `marketingConsent`
+  (`{ email, sms, zalo }`, each the time the member agreed, or null).
+- `MemberPortalProgram.marketing`, and `MemberPortalMarketingRequest` / `MemberPortalMarketing` for
+  `PUT /v1/me/programs/{membershipId}/marketing`.
+
+### Removed
+
+- `externalMemberId` from `MemberProfile`, `MemberProfilePatch`, `MemberDirectoryQuery`,
+  `InsightMember`, the voucher copy's `member` and `MemberCreatedEventData`. The members and
+  transactions CSVs lose `pos_id`.
+
+### Deprecated
+
+- `CustomerSignInPhoneShare` and `ShareSignInPhoneRequest`: `POST /v1/identity/sign-in/phone/share`
+  is gone. Every customer new to a business gets the phone step there.
+
+## 0.6.10
+
+Additive on the wire. `EvidenceArchiveStatus` gains `MISMATCH`, and `EvidenceManifest` and
+`EvidenceBundle` gain a v3 member: a `switch` over any of them needs the new case.
+
+### Added
+
+- Evidence format v3: `EvidenceManifestV3`, `EvidenceBundleV3` and `EvidenceArchiveAnchor`. A v3
+  manifest names the Walrus copies of earlier periods that reached Walrus since the last seal.
+- `EvidenceHistory` and `EvidenceHistoryPeriod`, for `GET …/evidence/history`: every sealed period,
+  oldest first, as one file an auditor checks end to end.
+- `EvidencePeriodDetail.archive.anchoredIn`: the later period whose seal names this period's copy,
+  null until one does.
+- `EvidenceArchiveStatus` `MISMATCH`: the period's data no longer matched its seal when its copy was
+  due, so no copy was kept.
+
 ## 0.6.9
 
 Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it needs an `MCP` case.

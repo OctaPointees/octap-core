@@ -1,5 +1,11 @@
 import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req, Res, UseGuards } from '@nestjs/common';
-import type { EvidenceBundle, EvidencePeriodDetail, EvidencePeriodPage, EvidenceRecomputation } from '@octap/contracts';
+import type {
+  EvidenceBundle,
+  EvidenceHistory,
+  EvidencePeriodDetail,
+  EvidencePeriodPage,
+  EvidenceRecomputation,
+} from '@octap/contracts';
 import { EvidenceService } from '#domain/audit/evidence.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
@@ -28,6 +34,22 @@ export class ConsoleEvidenceController {
     @Query() query: EvidenceQueryDto,
   ): Promise<EvidencePeriodPage> {
     return this.evidence.list(req.consoleIdentity.user.id, orgId, query);
+  }
+
+  /**
+   * Every sealed period, oldest first, as a file for an auditor (`npx @octap/verify history <file>`):
+   * each seal, the chain between them, and each Walrus copy are checked without trusting OctaP.
+   */
+  @Get('history')
+  @Header('Cache-Control', 'no-store')
+  async fullHistory(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Res({ passthrough: true }) res: HeaderResponse,
+  ): Promise<EvidenceHistory> {
+    const history = await this.evidence.history(req.consoleIdentity.user.id, orgId);
+    res.setHeader('Content-Disposition', `attachment; filename="octap-evidence-history-${orgId}.json"`);
+    return history;
   }
 
   /** One period: its hashes, its seal on Sui and its copy on Walrus. */

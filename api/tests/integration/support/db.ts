@@ -96,12 +96,12 @@ export async function seedMember(
   }: { suiAddress?: string; withAddress?: boolean } = {},
 ) {
   const [endUser] = await db
-    .insert(schema.endUsers)
+    .insert(schema.customers)
     .values({ suiAddress: withAddress ? suiAddress : null })
     .returning();
   const [member] = await db
-    .insert(schema.organizationEndUsers)
-    .values({ organizationId, endUserId: endUser.id })
+    .insert(schema.organizationCustomers)
+    .values({ organizationId, customerId: endUser.id })
     .returning();
   return { endUser, member, memberId: member.id };
 }
@@ -115,7 +115,7 @@ export async function setOwnership(
   const [existing] = await db
     .select()
     .from(schema.creditOwnerships)
-    .where(eq(schema.creditOwnerships.organizationEndUserId, organizationEndUserId));
+    .where(eq(schema.creditOwnerships.organizationCustomerId, organizationEndUserId));
   if (existing) {
     const [updated] = await db
       .update(schema.creditOwnerships)
@@ -126,7 +126,7 @@ export async function setOwnership(
   }
   const [created] = await db
     .insert(schema.creditOwnerships)
-    .values({ organizationEndUserId, ...values })
+    .values({ organizationCustomerId: organizationEndUserId, ...values })
     .returning();
   return created;
 }
@@ -135,7 +135,7 @@ export async function getOwnership(db: DrizzleDb, organizationEndUserId: string)
   const [row] = await db
     .select()
     .from(schema.creditOwnerships)
-    .where(eq(schema.creditOwnerships.organizationEndUserId, organizationEndUserId));
+    .where(eq(schema.creditOwnerships.organizationCustomerId, organizationEndUserId));
   return row;
 }
 

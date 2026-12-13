@@ -924,31 +924,17 @@ export function registerWriteTools(
 
   prepare(
     'update_member_details',
-    "Change a member's POS id (externalMemberId) or metadata (Owner). Their name, email and phone are their " +
-      'own and cannot be changed here.',
+    "Replace a member's metadata (Owner). Their name, email and phone are their own and cannot be changed here.",
     z
       .object({
         memberId: MEMBER,
-        externalMemberId: z.string().trim().min(1).max(128).nullable().optional().describe('null removes it'),
-        metadata: z.record(z.string(), z.unknown()).optional().describe('Replaces the whole metadata object'),
+        metadata: z.record(z.string(), z.unknown()).describe('Replaces the whole metadata object'),
       })
-      .strict()
-      .refine(
-        (value) => value.externalMemberId !== undefined || value.metadata !== undefined,
-        'Change at least one field',
-      ),
+      .strict(),
     async (args, signal) =>
       memberChange(args.memberId, signal, (label) => ({
-        body: definedOnly({ externalMemberId: args.externalMemberId, metadata: args.metadata }),
-        summary:
-          `Change member ${label}: ` +
-          [
-            args.externalMemberId !== undefined ? `POS id: ${args.externalMemberId ?? 'none'}` : null,
-            args.metadata !== undefined ? `metadata: ${JSON.stringify(args.metadata)}` : null,
-          ]
-            .filter(Boolean)
-            .join('; ') +
-          '.',
+        body: { metadata: args.metadata },
+        summary: `Change member ${label}: metadata: ${JSON.stringify(args.metadata)}.`,
       })),
     ['getMember'],
   );

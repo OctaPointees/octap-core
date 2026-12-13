@@ -144,7 +144,6 @@ export function consoleCoreClient(
       get<MemberPageView>(
         withQuery(`${organization}/members`, {
           q: search.q,
-          externalMemberId: search.externalMemberId,
           status: search.status,
           levelId: search.levelId,
           limit: search.limit,

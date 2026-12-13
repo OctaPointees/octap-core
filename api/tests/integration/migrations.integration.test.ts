@@ -335,10 +335,10 @@ describe('0061_membership_levels', () => {
 
       await migrate(drizzle(client), { migrationsFolder: migrations });
 
-      const members = await client`select id, tier from organization_end_users`;
+      const members = await client`select id, tier from organization_customers`;
       expect(members.map((m) => ({ ...m }))).toEqual([{ id: member.id, tier: null }]);
       // Still written by the release that is being replaced.
-      await client`update organization_end_users set tier = 'BRONZE'`;
+      await client`update organization_customers set tier = 'BRONZE'`;
       for (const table of ['settings', 'levels', 'customer_levels', 'level_changes'])
         expect(await client`select * from ${client(`membership_${table}`)}`).toHaveLength(0);
     });
@@ -352,6 +352,34 @@ describe('0061_membership_levels', () => {
         plans.map((p) => [p.tier, (p.features as string[]).filter((f) => f === 'membership.levels').length]),
       );
       expect(has).toEqual({ TRIAL: 1, STARTER: 0, GROWTH: 1, ENTERPRISE: 1 });
+    });
+  });
+});
+
+describe('0066_organization_phone_consent', () => {
+  it('backfills the consent a customer gave at sign-up onto the first business they joined', async () => {
+    await withDatabaseAt(65, async (client) => {
+      const shop = async () =>
+        (await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`)[0]
+          .id as string;
+      const [first, later] = [await shop(), await shop()];
+      const consentAt = new Date('2026-01-02T03:04:05Z');
+      const at = consentAt.toISOString();
+      const [user] = await client`insert into end_users (sui_address, phone_number, phone_verified_at, phone_consent_at)
+        values ('0xold', '+84912345678', ${at}::timestamptz, ${at}::timestamptz) returning id`;
+      await client`insert into organization_end_users (organization_id, end_user_id, joined_at)
+        values (${first}, ${user.id}, now() - interval '1 minute'), (${later}, ${user.id}, now())`;
+
+      // Only 0066 itself, on the tables as they were then.
+      const journal = JSON.parse(await readFile(join(migrations, 'meta/_journal.json'), 'utf8'));
+      const consent = journal.entries.find((entry: { idx: number }) => entry.idx === 66).tag as string;
+      const sql = await readFile(join(migrations, `${consent}.sql`), 'utf8');
+      for (const statement of sql.split('--> statement-breakpoint')) await client.unsafe(statement);
+
+      const rows = await client`select organization_id, phone_consent_at from organization_end_users`;
+      const byShop = Object.fromEntries(rows.map((row) => [row.organization_id, row.phone_consent_at]));
+      expect(new Date(byShop[first]).toISOString()).toBe(at);
+      expect(byShop[later]).toBeNull();
     });
   });
 });
@@ -423,6 +451,71 @@ describe('0075_program_rule_changes', () => {
       const rows = await client`select organization_id, version, change, status from program_rule_changes`;
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ organization_id: active.id, version: 1, change: 'SET_UP', status: 'APPLIED' });
+    });
+  });
+});
+
+describe('0084_customer_details_per_business', () => {
+  it('gives every business the name, and the number only to a business the customer shared it with', async () => {
+    await withDatabaseAt(83, async (client) => {
+      const shop = async () =>
+        (await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`)[0]
+          .id as string;
+      const [shared, notShared] = [await shop(), await shop()];
+      const at = '2026-01-02T03:04:05.000Z';
+      const [lan] =
+        await client`insert into customers (sui_address, display_name, phone_number, phone_verified_at, phone_consent_at)
+        values ('0xlan', 'Lan', '+84912345678', ${at}::timestamptz, ${at}::timestamptz) returning id`;
+      const [minh] =
+        await client`insert into customers (sui_address, display_name) values ('0xminh', 'Minh') returning id`;
+      await client`insert into organization_customers (organization_id, customer_id, phone_consent_at)
+        values (${shared}, ${lan.id}, ${at}::timestamptz), (${notShared}, ${lan.id}, null), (${shared}, ${minh.id}, null)`;
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const rows =
+        await client`select organization_id, customer_id, display_name, phone_number, phone_verified_at, info_consent_at
+        from organization_customers`;
+      const of = (organizationId: string, customerId: string) => {
+        const row = rows.find((r) => r.organization_id === organizationId && r.customer_id === customerId)!;
+        return {
+          name: row.display_name,
+          phone: row.phone_number,
+          verified: row.phone_verified_at && new Date(row.phone_verified_at).toISOString(),
+          consent: row.info_consent_at && new Date(row.info_consent_at).toISOString(),
+        };
+      };
+      expect(of(shared, lan.id)).toEqual({ name: 'Lan', phone: '+84912345678', verified: at, consent: at });
+      expect(of(notShared, lan.id)).toEqual({ name: 'Lan', phone: null, verified: null, consent: null });
+      expect(of(shared, minh.id)).toEqual({ name: 'Minh', phone: null, verified: null, consent: null });
+
+      const left = await client`select column_name from information_schema.columns
+        where table_name = 'customers' and column_name in ('display_name', 'phone_number', 'phone_verified_at', 'phone_consent_at')`;
+      expect(left).toHaveLength(0);
+      // Nobody agreed to offers before there was a way to: every member starts with none.
+      const [{ agreed }] = await client`select count(*)::int as agreed from organization_customers
+        where email_marketing_consent_at is not null or sms_marketing_consent_at is not null
+          or zalo_marketing_consent_at is not null`;
+      expect(agreed).toBe(0);
+      // One member per number in a business; another business may have the same number.
+      await expect(
+        client`update organization_customers set phone_number = '+84912345678' where customer_id = ${minh.id}`,
+      ).rejects.toThrow(/org_customer_phone_idx/);
+      await client`update organization_customers set phone_number = '+84912345678'
+        where organization_id = ${notShared} and customer_id = ${lan.id}`;
+    });
+  });
+});
+
+describe('0085_drop_external_member_id', () => {
+  it("drops the store's own member id, and with it its uniqueness", async () => {
+    await withDatabaseAt(84, async (client) => {
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+      const left = await client`select column_name from information_schema.columns
+        where table_name = 'organization_customers' and column_name = 'external_member_id'`;
+      expect(left).toHaveLength(0);
+      const index = await client`select indexname from pg_indexes where indexname = 'org_external_member_id_idx'`;
+      expect(index).toHaveLength(0);
     });
   });
 });

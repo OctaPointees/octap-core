@@ -185,9 +185,9 @@ describe('audit log: who did what, durable, Owner-readable (OCT-333)', () => {
   it('calls a pending member activated an update, not an unblock', async () => {
     const { memberId } = await seedMember(ctx.db, orgId);
     await ctx.db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ status: 'PENDING_VERIFICATION' })
-      .where(eq(schema.organizationEndUsers.id, memberId));
+      .where(eq(schema.organizationCustomers.id, memberId));
     await ctx
       .http()
       .patch(consolePath(`/members/${memberId}`))

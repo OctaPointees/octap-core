@@ -50,7 +50,7 @@ describe('member insights: rankings and segments (OCT-376)', () => {
   ) =>
     insertLoyaltyTransaction(ctx.db, {
       organizationId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType,
       pointsAmount,
       idempotencyKey: randomUUID(),
@@ -58,12 +58,12 @@ describe('member insights: rankings and segments (OCT-376)', () => {
       createdAt,
     });
   const joined = (memberId: string, joinedAt: Date) =>
-    ctx.db.update(schema.organizationEndUsers).set({ joinedAt }).where(eq(schema.organizationEndUsers.id, memberId));
+    ctx.db.update(schema.organizationCustomers).set({ joinedAt }).where(eq(schema.organizationCustomers.id, memberId));
   const holds = (memberId: string, confirmedBalance: number) =>
     ctx.db
       .insert(schema.creditOwnerships)
-      .values({ organizationEndUserId: memberId, confirmedBalance })
-      .onConflictDoUpdate({ target: schema.creditOwnerships.organizationEndUserId, set: { confirmedBalance } });
+      .values({ organizationCustomerId: memberId, confirmedBalance })
+      .onConflictDoUpdate({ target: schema.creditOwnerships.organizationCustomerId, set: { confirmedBalance } });
   const ids = (body: { items: { memberId: string }[] }) => body.items.map((item) => item.memberId);
 
   beforeAll(async () => {

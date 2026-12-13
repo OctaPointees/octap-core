@@ -47,9 +47,7 @@ describe('campaigns', () => {
     ctx.http().post(`${path()}/${id}/${action}`).set(as(actor)).send({});
   const live = async (extra: Record<string, unknown> = {}) => {
     const campaign = (
-      await create({ name: 'Weekend 2x', startsAt: at(-1), endsAt: at(48), multiplierBps: 20_000, ...extra }).expect(
-        201,
-      )
+      await create({ name: 'Weekend 2x', startsAt: at(0), endsAt: at(48), multiplierBps: 20_000, ...extra }).expect(201)
     ).body;
     await act(campaign.id, 'activate').expect(201);
     return campaign.id as string;
@@ -92,6 +90,8 @@ describe('campaigns', () => {
         [{ ...base, name: ' ' }, /name must be/],
         [{ ...base, endsAt: at(0) }, /endsAt must be after startsAt/],
         [{ ...base, startsAt: 'soon' }, /startsAt must be an ISO 8601/],
+        [{ ...base, startsAt: at(-1) }, /startsAt cannot be in the past/],
+        [{ ...base, startsAt: at(-48), endsAt: at(-1) }, /endsAt must be in the future/],
         [{ ...base, multiplierBps: 10_000 }, /above 10000/],
         [{ ...base, multiplierBps: 100_001 }, /at most 100000/],
         [{ ...base, multiplierBps: 1.5 }, /whole number/],
@@ -106,7 +106,7 @@ describe('campaigns', () => {
     it('lets a Business Developer draft and only the Owner approve and move it', async () => {
       const draft = (
         await create(
-          { name: 'Weekend 2x', startsAt: at(-1), endsAt: at(48), multiplierBps: 20_000 },
+          { name: 'Weekend 2x', startsAt: at(0), endsAt: at(48), multiplierBps: 20_000 },
           'developer',
         ).expect(201)
       ).body;
@@ -158,7 +158,12 @@ describe('campaigns', () => {
     });
 
     it('refuses to activate a campaign whose window is already over', async () => {
-      const over = (await create({ name: 'Last week', startsAt: at(-48), endsAt: at(-1) }).expect(201)).body;
+      // A new campaign can't be set in the past, so its window is moved there, as time passing would.
+      const over = (await create({ name: 'Last week', startsAt: at(1), endsAt: at(2) }).expect(201)).body;
+      await ctx.db
+        .update(schema.campaigns)
+        .set({ startsAt: new Date(Date.now() - 48 * 3600_000), endsAt: new Date(Date.now() - 3600_000) })
+        .where(eq(schema.campaigns.id, over.id));
       expect((await act(over.id, 'activate').expect(409)).body.message).toMatch(/already ended/);
     });
   });
@@ -209,13 +214,13 @@ describe('campaigns', () => {
     it('refuses an earn naming a campaign that cannot boost it, never earning at the base rate', async () => {
       const otherCampaign = (
         await create(
-          { name: 'Theirs', startsAt: at(-1), endsAt: at(48), multiplierBps: 20_000 },
+          { name: 'Theirs', startsAt: at(0), endsAt: at(48), multiplierBps: 20_000 },
           'outsider',
           otherOrgId,
         ).expect(201)
       ).body.id;
       const draft = (
-        await create({ name: 'Not yet', startsAt: at(-1), endsAt: at(48), multiplierBps: 20_000 }).expect(201)
+        await create({ name: 'Not yet', startsAt: at(0), endsAt: at(48), multiplierBps: 20_000 }).expect(201)
       ).body.id;
       const future = await live({ name: 'Next week', startsAt: at(100), endsAt: at(200) });
       const vouchersOnly = await live({ name: 'Vouchers', multiplierBps: null });
@@ -294,7 +299,7 @@ describe('campaigns', () => {
       const paused = await live({ name: 'Paused' });
       await act(paused, 'pause').expect(201);
       const running = await live({ name: 'Still on' });
-      const draft = (await create({ name: 'Draft', startsAt: at(-1), endsAt: at(48) }).expect(201)).body.id;
+      const draft = (await create({ name: 'Draft', startsAt: at(0), endsAt: at(48) }).expect(201)).body.id;
       for (const id of [active, paused, draft]) await over(id);
 
       expect(await sweep()).toBe(2);
@@ -450,12 +455,12 @@ describe('campaigns', () => {
       await act(paused, 'pause').expect(201);
       const vouchersOnly = await live({ name: 'Vouchers', multiplierBps: null });
       const draft = (
-        await create({ name: 'Draft', startsAt: at(-1), endsAt: at(48), multiplierBps: 20_000 }).expect(201)
+        await create({ name: 'Draft', startsAt: at(0), endsAt: at(48), multiplierBps: 20_000 }).expect(201)
       ).body.id;
       const archived = await live({ name: 'Gone' });
       await act(archived, 'archive').expect(201);
       const theirs = (
-        await create({ name: 'Theirs', startsAt: at(-1), endsAt: at(48) }, 'outsider', otherOrgId).expect(201)
+        await create({ name: 'Theirs', startsAt: at(0), endsAt: at(48) }, 'outsider', otherOrgId).expect(201)
       ).body.id;
 
       const all = (await ctx.http().get('/v1/campaigns').set(key).expect(200)).body;

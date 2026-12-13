@@ -71,7 +71,7 @@ export class PublicReceiptsRepository {
       .from(voucherOwnerships)
       .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
       .innerJoin(organizations, eq(organizations.id, vouchers.organizationId))
-      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, voucherOwnerships.organizationEndUserId))
+      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationCustomerId, voucherOwnerships.organizationCustomerId))
       .leftJoin(loyaltyTransactions, eq(loyaltyTransactions.id, voucherOwnerships.loyaltyTransactionId))
       .where(eq(voucherOwnerships.serialCode, serialCode))
       .limit(1);
@@ -91,7 +91,7 @@ export class PublicReceiptsRepository {
       : [];
     return {
       issuer: { organizationId: row.organizationId, name: row.name, logoUrl: row.logoUrl },
-      organizationEndUserId: ownership.organizationEndUserId,
+      organizationEndUserId: ownership.organizationCustomerId,
       voucherOwnershipId: ownership.id,
       status: ownership.status,
       pendingOperationId: ownership.pendingOperationId,
@@ -115,14 +115,17 @@ export class PublicReceiptsRepository {
         organizationId: organizations.id,
         name: organizations.name,
         logoUrl: organizations.logoUrl,
-        organizationEndUserId: loyaltyTransactions.organizationEndUserId,
+        organizationEndUserId: loyaltyTransactions.organizationCustomerId,
         creditAccountId: creditOwnerships.suiCreditAccountId,
         reversedType: reversed.transactionType,
         unrecognised: unrecognisedSide,
       })
       .from(loyaltyTransactions)
       .innerJoin(organizations, eq(organizations.id, loyaltyTransactions.organizationId))
-      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, loyaltyTransactions.organizationEndUserId))
+      .leftJoin(
+        creditOwnerships,
+        eq(creditOwnerships.organizationCustomerId, loyaltyTransactions.organizationCustomerId),
+      )
       .leftJoin(reversed, eq(reversed.id, loyaltyTransactions.reversesTransactionId))
       .where(eq(loyaltyTransactions.id, transactionId))
       .limit(1);

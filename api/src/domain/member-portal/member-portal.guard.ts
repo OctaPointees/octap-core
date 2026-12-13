@@ -24,7 +24,7 @@ export class MemberPortalGuard implements CanActivate {
     const match = typeof header === 'string' ? /^Bearer (\S+)$/.exec(header) : null;
     if (!match) throw signInAgain();
     const claims = readMemberPortalToken(signingKey(), match[1]);
-    if (!claims || !(await this.repo.activeEndUser(claims.sub))) throw signInAgain();
+    if (!claims || !(await this.repo.activeCustomer(claims.sub))) throw signInAgain();
     request.memberPortal = { endUserId: claims.sub };
     return true;
   }

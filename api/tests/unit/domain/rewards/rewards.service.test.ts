@@ -144,6 +144,20 @@ describe('RewardsService.createVoucher', () => {
     expect(createVoucher).not.toHaveBeenCalled();
   });
 
+  it('refuses a draft whose window is already in the past, before writing anything', async () => {
+    const createVoucher = vi.fn();
+    const svc = service({ findVoucherByCode: async () => undefined, createVoucher });
+    const draft = { code: 'C', title: 'T', discountType: 'FREE_ITEM' as const, status: 'DRAFT' as const };
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    await expect(svc.createVoucher('org-1', { ...draft, expiresAt: hourAgo }, KEY)).rejects.toThrow(
+      'expiresAt must be in the future',
+    );
+    await expect(svc.createVoucher('org-1', { ...draft, startsAt: hourAgo }, KEY)).rejects.toThrow(
+      'startsAt cannot be in the past',
+    );
+    expect(createVoucher).not.toHaveBeenCalled();
+  });
+
   it('passes the caller transaction and actor to the repository on create and update', async () => {
     const tx = { tx: true } as never;
     const owner = { role: 'OWNER', userId: 'user-1' } as const;
@@ -486,7 +500,7 @@ describe('RewardsService.listVoucherCopies', () => {
       reissueReason: null,
       ...patch,
     },
-    member: { id: 'm-1', externalMemberId: 'CUS-1', displayName: 'Lan' },
+    member: { id: 'm-1', displayName: 'Lan' },
     pointsPaid: 0,
     claimDigest: 'ClaimD',
     useDigest: null,
@@ -548,5 +562,39 @@ describe('RewardsService.listVoucherCopies', () => {
     [{ serial: 'x'.repeat(101) }, /serial must be 1-100/],
   ])('refuses the query %o', async (query, message) => {
     await expect(copies([]).rewards.listVoucherCopies('org-1', 'v-1', query)).rejects.toThrow(message);
+  });
+});
+
+describe('RewardsService.updateVoucher: dates in the past', () => {
+  const dayAgo = new Date(Date.now() - 86_400_000);
+  const stored = buildVoucher({ status: 'DRAFT', startsAt: dayAgo, expiresAt: null });
+  // The repository merges the patch into the stored voucher and asks the service to check it.
+  const repo = {
+    updateVoucher: async (
+      _org: string,
+      _id: string,
+      patch: Record<string, unknown>,
+      validate: (merged: unknown, current: unknown) => void,
+    ) => {
+      const merged = { ...stored, ...patch };
+      validate(merged, stored);
+      return merged;
+    },
+  };
+
+  it('keeps a saved start that has passed when it is sent back unchanged', async () => {
+    await expect(
+      service(repo).updateVoucher('org-1', 'v-1', { title: 'New title', startsAt: dayAgo.toISOString() }, KEY),
+    ).resolves.toMatchObject({ title: 'New title' });
+  });
+
+  it('refuses moving a date into the past', async () => {
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    await expect(service(repo).updateVoucher('org-1', 'v-1', { startsAt: hourAgo }, KEY)).rejects.toThrow(
+      'startsAt cannot be in the past',
+    );
+    await expect(service(repo).updateVoucher('org-1', 'v-1', { expiresAt: hourAgo }, KEY)).rejects.toThrow(
+      'expiresAt must be in the future',
+    );
   });
 });

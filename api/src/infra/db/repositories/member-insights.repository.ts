@@ -3,26 +3,24 @@ import { and, asc, count, desc, eq, exists, gt, gte, inArray, lt, not, sql, type
 import type { InsightMember, MemberSegment, TopMember, TopMembersMetric } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { organizationCustomers } from '../schema/members.schema.js';
 import { CONFIRMED_IN_RANGE, type AnalyticsRange } from './program-analytics.repository.js';
 
 const balance = sql<string>`coalesce(${creditOwnerships.confirmedBalance}, 0)`;
 
 /** What a ranking or a segment says about a member. No email or phone number. */
 const member = {
-  memberId: organizationEndUsers.id,
-  name: endUsers.displayName,
-  externalMemberId: organizationEndUsers.externalMemberId,
-  status: organizationEndUsers.status,
+  memberId: organizationCustomers.id,
+  name: organizationCustomers.displayName,
+  status: organizationCustomers.status,
   balance,
-  joinedAt: organizationEndUsers.joinedAt,
+  joinedAt: organizationCustomers.joinedAt,
 };
 
 type MemberRow = Omit<InsightMember, 'balance' | 'joinedAt'> & { balance: string; joinedAt: Date };
 const memberOf = (row: MemberRow): InsightMember => ({
   memberId: row.memberId,
   name: row.name,
-  externalMemberId: row.externalMemberId,
   status: row.status,
   balance: Number(row.balance),
   joinedAt: row.joinedAt.toISOString(),
@@ -32,9 +30,8 @@ const memberOf = (row: MemberRow): InsightMember => ({
  * The rankings and segments behind `@octap/contracts`' member insights. Activity is the analytics
  * summary's own: CONFIRMED earns and redemptions (`CONFIRMED_IN_RANGE`).
  *
- * A member's name is on the global `end_users`, which the tenant role cannot read, so like the member
- * directory (`MembersRepository`) these run inside `withAccess` on the connection's own role, and
- * every table is filtered by the organization here.
+ * Like the member directory (`MembersRepository`) these run inside `withAccess` on the connection's
+ * own role, and every table is filtered by the organization here.
  */
 @Injectable()
 export class MemberInsightsRepository {
@@ -48,14 +45,14 @@ export class MemberInsightsRepository {
       sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}) filter (where ${loyaltyTransactions.transactionType} = ${type}), 0)`;
     const activity = tx
       .select({
-        memberId: loyaltyTransactions.organizationEndUserId,
+        memberId: loyaltyTransactions.organizationCustomerId,
         earned: points('EARN').as('earned'),
         redeemed: points('REDEEM').as('redeemed'),
         transactions: sql<string>`count(*)`.as('transactions'),
       })
       .from(loyaltyTransactions)
       .where(and(CONFIRMED_IN_RANGE(organizationId, range), activityTypes))
-      .groupBy(loyaltyTransactions.organizationEndUserId)
+      .groupBy(loyaltyTransactions.organizationCustomerId)
       .as('activity');
     const figures = {
       earned: sql<string>`coalesce(${activity.earned}, 0)`,
@@ -65,12 +62,11 @@ export class MemberInsightsRepository {
     };
     const rows = await tx
       .select({ ...member, ...figures })
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
-      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, organizationEndUsers.id))
-      .leftJoin(activity, eq(activity.memberId, organizationEndUsers.id))
-      .where(and(eq(organizationEndUsers.organizationId, organizationId), sql`${figures[metric]} > 0`))
-      .orderBy(desc(figures[metric]), asc(organizationEndUsers.id))
+      .from(organizationCustomers)
+      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationCustomerId, organizationCustomers.id))
+      .leftJoin(activity, eq(activity.memberId, organizationCustomers.id))
+      .where(and(eq(organizationCustomers.organizationId, organizationId), sql`${figures[metric]} > 0`))
+      .orderBy(desc(figures[metric]), asc(organizationCustomers.id))
       .limit(limit);
     return rows.map((row) => ({
       ...memberOf(row),
@@ -86,7 +82,7 @@ export class MemberInsightsRepository {
     range: AnalyticsRange,
     { segment, page, limit }: { segment: MemberSegment; page: number; limit: number },
   ): Promise<{ items: InsightMember[]; total: number }> {
-    const ofThisMember = eq(loyaltyTransactions.organizationEndUserId, organizationEndUsers.id);
+    const ofThisMember = eq(loyaltyTransactions.organizationCustomerId, organizationCustomers.id);
     const transactions = (where: SQL | undefined) =>
       exists(
         tx
@@ -104,24 +100,23 @@ export class MemberInsightsRepository {
         ),
       ),
       inactive: and(
-        lt(organizationEndUsers.joinedAt, range.from),
+        lt(organizationCustomers.joinedAt, range.from),
         not(transactions(and(CONFIRMED_IN_RANGE(organizationId, range), activityTypes))),
       ),
-      new: and(gte(organizationEndUsers.joinedAt, range.from), lt(organizationEndUsers.joinedAt, range.to)),
+      new: and(gte(organizationCustomers.joinedAt, range.from), lt(organizationCustomers.joinedAt, range.to)),
     };
-    const where = and(eq(organizationEndUsers.organizationId, organizationId), conditions[segment]);
+    const where = and(eq(organizationCustomers.organizationId, organizationId), conditions[segment]);
     const [{ total }] = await tx
       .select({ total: count() })
-      .from(organizationEndUsers)
-      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, organizationEndUsers.id))
+      .from(organizationCustomers)
+      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationCustomerId, organizationCustomers.id))
       .where(where);
     const rows = await tx
       .select(member)
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
-      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, organizationEndUsers.id))
+      .from(organizationCustomers)
+      .leftJoin(creditOwnerships, eq(creditOwnerships.organizationCustomerId, organizationCustomers.id))
       .where(where)
-      .orderBy(segment === 'new' ? desc(organizationEndUsers.joinedAt) : desc(balance), asc(organizationEndUsers.id))
+      .orderBy(segment === 'new' ? desc(organizationCustomers.joinedAt) : desc(balance), asc(organizationCustomers.id))
       .limit(limit)
       .offset((page - 1) * limit);
     return { items: rows.map(memberOf), total };
