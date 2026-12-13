@@ -26,6 +26,11 @@ const CONSOLE_NETWORKS = {
 } as const;
 
 export type WalrusConsoleNetwork = keyof typeof CONSOLE_NETWORKS;
+
+/** The Walrus network this deployment keeps its copies on. */
+export function walrusConsoleNetwork(): WalrusConsoleNetwork {
+  return (process.env.WALRUS_CONSOLE_NETWORK as WalrusConsoleNetwork | undefined) ?? 'mainnet';
+}
 export const WALRUS_CONSOLE_NETWORKS = Object.keys(CONSOLE_NETWORKS) as WalrusConsoleNetwork[];
 
 /** Console's per-file Seal identity: the folder's policy object, then 32 random bytes. */
@@ -49,8 +54,7 @@ export type ArchivedFileState =
 @Injectable()
 export class WalrusConsoleClient {
   private readonly logger = new Logger(WalrusConsoleClient.name);
-  private readonly network: WalrusConsoleNetwork =
-    (process.env.WALRUS_CONSOLE_NETWORK as WalrusConsoleNetwork | undefined) ?? 'mainnet';
+  private readonly network: WalrusConsoleNetwork = walrusConsoleNetwork();
   private seal?: SealClient;
   private policyId?: string;
 

@@ -14,7 +14,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { licensePlans, licenses, licenseUsage } from '../schema/licensing.schema.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { apiCredentials, organizations } from '../schema/organizations.schema.js';
 import { organizationMemberships } from '../schema/auth.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
@@ -420,11 +420,11 @@ export class LicensesRepository {
       .limit(1)
       .as('current');
     const members = this.db
-      .select({ organizationId: organizationEndUsers.organizationId, n: count().as('members_n') })
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
-      .where(and(eq(organizationEndUsers.status, 'ACTIVE'), eq(endUsers.status, 'ACTIVE')))
-      .groupBy(organizationEndUsers.organizationId)
+      .select({ organizationId: organizationCustomers.organizationId, n: count().as('members_n') })
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
+      .where(and(eq(organizationCustomers.status, 'ACTIVE'), eq(customers.status, 'ACTIVE')))
+      .groupBy(organizationCustomers.organizationId)
       .as('members');
     const keys = this.db
       .select({ organizationId: apiCredentials.organizationId, n: count().as('keys_n') })

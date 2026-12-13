@@ -271,14 +271,17 @@ describe('license enforcement (OCT-329, part 2)', () => {
       await license({ limits: { members: 1 } });
       // A blocked customer doesn't take the place.
       const blocked = await seedMember(ctx.db, orgId);
-      await ctx.db.update(schema.endUsers).set({ status: 'BLOCKED' }).where(eq(schema.endUsers.id, blocked.endUser.id));
+      await ctx.db
+        .update(schema.customers)
+        .set({ status: 'BLOCKED' })
+        .where(eq(schema.customers.id, blocked.endUser.id));
       const first = await seedMember(ctx.db, orgId);
-      const [another] = await ctx.db.insert(schema.endUsers).values({}).returning();
+      const [another] = await ctx.db.insert(schema.customers).values({}).returning();
       const identity = ctx.app.get(IdentityRepository);
-      await expect(identity.enroll({ organizationId: orgId, endUserId: another.id })).rejects.toMatchObject({
+      await expect(identity.enroll({ organizationId: orgId, customerId: another.id })).rejects.toMatchObject({
         status: 402,
       });
-      await expect(identity.enroll({ organizationId: orgId, endUserId: first.endUser.id })).resolves.toBeUndefined();
+      await expect(identity.enroll({ organizationId: orgId, customerId: first.endUser.id })).resolves.toBeUndefined();
     });
 
     it('caps a member put back to ACTIVE, like a new one, and lets other edits through', async () => {
@@ -293,8 +296,8 @@ describe('license enforcement (OCT-329, part 2)', () => {
       const refused = await patch(first.memberId, { status: 'ACTIVE' }).expect(402);
       expect(refused.body).toMatchObject({ code: 'LICENSE_LIMIT_REACHED', limit: 'members', used: 2, allowed: 2 });
       // A member already active, or a change that leaves the status alone, takes no place.
-      await patch(second.memberId, { status: 'ACTIVE', externalMemberId: 'still-here' }).expect(200);
-      await patch(first.memberId, { externalMemberId: 'blocked-one' }).expect(200);
+      await patch(second.memberId, { status: 'ACTIVE', metadata: { note: 'still here' } }).expect(200);
+      await patch(first.memberId, { metadata: { note: 'blocked one' } }).expect(200);
       // With a place free, it comes back.
       await patch(second.memberId, { status: 'BLOCKED' }).expect(200);
       await patch(first.memberId, { status: 'ACTIVE' }).expect(200);

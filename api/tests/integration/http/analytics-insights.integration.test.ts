@@ -39,7 +39,7 @@ describe('analytics for the assistant: performance, segments, a member summary a
   const tx = (member: string, type: 'EARN' | 'REDEEM' | 'REVERSAL', points: number, at: Date, extra = {}) =>
     insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: member,
+      organizationCustomerId: member,
       transactionType: type,
       pointsAmount: points,
       idempotencyKey: randomUUID(),
@@ -89,7 +89,7 @@ describe('analytics for the assistant: performance, segments, a member summary a
       // Claimed and used this window.
       {
         voucherId,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         serialCode: randomUUID(),
         claimedAt: daysAgo(6),
         status: 'REDEEMED',
@@ -98,7 +98,7 @@ describe('analytics for the assistant: performance, segments, a member summary a
       // Claimed this window, still unused, deadline in 3 days.
       {
         voucherId,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         serialCode: randomUUID(),
         claimedAt: daysAgo(6),
         expiresAt: daysAgo(-3),

@@ -35,7 +35,6 @@ const LOG = {
 const MEMBER = {
   memberId: 'member-1',
   name: 'Lan',
-  externalMemberId: null,
   status: 'ACTIVE',
   balance: 320,
   joinedAt: '2026-10-01T00:00:00.000Z',

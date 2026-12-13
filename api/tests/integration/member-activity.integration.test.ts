@@ -56,7 +56,7 @@ describe('console member transactions and vouchers', () => {
     for (const row of rows)
       await insertLoyaltyTransaction(ctx.db, {
         organizationId: orgId,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         transactionType: 'EARN',
         pointsAmount: 10,
         purchaseAmount: 1000,
@@ -66,7 +66,7 @@ describe('console member transactions and vouchers', () => {
       });
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: otherOrgId,
-      organizationEndUserId: otherMemberId,
+      organizationCustomerId: otherMemberId,
       transactionType: 'EARN',
       pointsAmount: 99,
       idempotencyKey: 'other-org',
@@ -125,8 +125,8 @@ describe('console member transactions and vouchers', () => {
       })
       .returning();
     await ctx.db.insert(schema.voucherOwnerships).values([
-      { voucherId: voucher.id, organizationEndUserId: memberId, serialCode: 'WELCOME-0001', status: 'AVAILABLE' },
-      { voucherId: voucher.id, organizationEndUserId: memberId, serialCode: 'WELCOME-0002', status: 'REDEEMED' },
+      { voucherId: voucher.id, organizationCustomerId: memberId, serialCode: 'WELCOME-0001', status: 'AVAILABLE' },
+      { voucherId: voucher.id, organizationCustomerId: memberId, serialCode: 'WELCOME-0002', status: 'REDEEMED' },
     ]);
     for (const actor of ['owner', 'developer']) {
       const res = await get(`${path()}/vouchers`, actor).expect(200);

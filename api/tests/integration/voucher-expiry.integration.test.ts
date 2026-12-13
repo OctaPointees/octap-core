@@ -45,7 +45,7 @@ describe('voucher expiry', () => {
   async function held(voucherId: string, values: Partial<typeof schema.voucherOwnerships.$inferInsert> = {}) {
     const [row] = await ctx.db
       .insert(schema.voucherOwnerships)
-      .values({ voucherId, organizationEndUserId: memberId, serialCode: `S-${randomUUID()}`, ...values })
+      .values({ voucherId, organizationCustomerId: memberId, serialCode: `S-${randomUUID()}`, ...values })
       .returning();
     return row;
   }
@@ -201,7 +201,7 @@ describe('voucher expiry', () => {
     const mineLapsed = await held(open.id, { expiresAt: ago(1) });
     const [theirsLapsed] = await ctx.db
       .insert(schema.voucherOwnerships)
-      .values({ voucherId: open.id, organizationEndUserId: other, serialCode: `S-${randomUUID()}`, expiresAt: ago(1) })
+      .values({ voucherId: open.id, organizationCustomerId: other, serialCode: `S-${randomUUID()}`, expiresAt: ago(1) })
       .returning();
 
     // The catalog list returns vouchers only: no customer's voucher is touched.

@@ -1,6 +1,6 @@
 {
   "name": "@octap/verify",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Check an Octap audit evidence bundle against its seal on Sui, without trusting Octap.",
   "license": "MIT",
   "repository": {
@@ -27,7 +27,7 @@
   "dependencies": {
     "@mysten/sui": "^2.38.0",
     "@noble/hashes": "^2.3.0",
-    "@octap/contracts": "^0.6.8"
+    "@octap/contracts": "^0.6.10"
   },
   "files": [
     "dist",

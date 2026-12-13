@@ -197,7 +197,6 @@ A customer joined your program for the first time, by signing in to it. Signing 
 | Field | Type | Description |
 | --- | --- | --- |
 | `organizationEndUserId` | `string` | |
-| `externalMemberId` | `string \| null` | Your own id for the customer, when there is one |
 | `phoneShared` | `boolean` | Whether the customer agreed to share their phone number with you as they joined |
 | `joinedAt` | `string` | |
 

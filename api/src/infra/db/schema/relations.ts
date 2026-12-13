@@ -1,7 +1,7 @@
 import { relations } from 'drizzle-orm';
 import { systemUsers, invitations, organizationMemberships, organizationChangeRequests } from './auth.schema.js';
 import { organizations, apiCredentials } from './organizations.schema.js';
-import { endUsers, organizationEndUsers } from './members.schema.js';
+import { customers, organizationCustomers } from './members.schema.js';
 import { creditOwnerships, blockchainTransactions, loyaltyTransactions } from './credits.schema.js';
 import { vouchers, voucherOwnerships } from './rewards.schema.js';
 import { licensePlans, licenses, licenseUsage } from './licensing.schema.js';
@@ -47,7 +47,7 @@ export const organizationsRelations = relations(organizations, ({ many }) => ({
   invitations: many(invitations),
   changeRequests: many(organizationChangeRequests),
   apiCredentials: many(apiCredentials),
-  organizationEndUsers: many(organizationEndUsers),
+  organizationCustomers: many(organizationCustomers),
   loyaltyTransactions: many(loyaltyTransactions),
   vouchers: many(vouchers),
   licenses: many(licenses),
@@ -82,19 +82,19 @@ export const apiCredentialsRelations = relations(apiCredentials, ({ one }) => ({
 }));
 
 // END USERS RELATIONS
-export const endUsersRelations = relations(endUsers, ({ many }) => ({
-  organizationProfiles: many(organizationEndUsers),
+export const customersRelations = relations(customers, ({ many }) => ({
+  organizationProfiles: many(organizationCustomers),
 }));
 
 // ORGANIZATION END USERS RELATIONS
-export const organizationEndUsersRelations = relations(organizationEndUsers, ({ one, many }) => ({
+export const organizationCustomersRelations = relations(organizationCustomers, ({ one, many }) => ({
   organization: one(organizations, {
-    fields: [organizationEndUsers.organizationId],
+    fields: [organizationCustomers.organizationId],
     references: [organizations.id],
   }),
-  endUser: one(endUsers, {
-    fields: [organizationEndUsers.endUserId],
-    references: [endUsers.id],
+  customer: one(customers, {
+    fields: [organizationCustomers.customerId],
+    references: [customers.id],
   }),
   creditOwnership: one(creditOwnerships),
   voucherOwnerships: many(voucherOwnerships),
@@ -103,9 +103,9 @@ export const organizationEndUsersRelations = relations(organizationEndUsers, ({ 
 
 // CREDIT OWNERSHIPS RELATIONS
 export const creditOwnershipsRelations = relations(creditOwnerships, ({ one }) => ({
-  organizationEndUser: one(organizationEndUsers, {
-    fields: [creditOwnerships.organizationEndUserId],
-    references: [organizationEndUsers.id],
+  organizationCustomer: one(organizationCustomers, {
+    fields: [creditOwnerships.organizationCustomerId],
+    references: [organizationCustomers.id],
   }),
 }));
 
@@ -120,9 +120,9 @@ export const loyaltyTransactionsRelations = relations(loyaltyTransactions, ({ on
     fields: [loyaltyTransactions.organizationId],
     references: [organizations.id],
   }),
-  organizationEndUser: one(organizationEndUsers, {
-    fields: [loyaltyTransactions.organizationEndUserId],
-    references: [organizationEndUsers.id],
+  organizationCustomer: one(organizationCustomers, {
+    fields: [loyaltyTransactions.organizationCustomerId],
+    references: [organizationCustomers.id],
   }),
   createdByMembership: one(organizationMemberships, {
     fields: [loyaltyTransactions.createdByMembershipId],
@@ -155,9 +155,9 @@ export const voucherOwnershipsRelations = relations(voucherOwnerships, ({ one })
     fields: [voucherOwnerships.voucherId],
     references: [vouchers.id],
   }),
-  organizationEndUser: one(organizationEndUsers, {
-    fields: [voucherOwnerships.organizationEndUserId],
-    references: [organizationEndUsers.id],
+  organizationCustomer: one(organizationCustomers, {
+    fields: [voucherOwnerships.organizationCustomerId],
+    references: [organizationCustomers.id],
   }),
   loyaltyTransaction: one(loyaltyTransactions, {
     fields: [voucherOwnerships.loyaltyTransactionId],

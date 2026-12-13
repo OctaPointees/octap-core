@@ -1,11 +1,13 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type {
+  EvidenceArchiveAnchor,
   EvidenceAuditFact,
   EvidenceLedgerFact,
   EvidenceManifest,
   EvidenceManifestV1,
   EvidenceManifestV2,
+  EvidenceManifestV3,
   EvidenceSection,
   EvidenceVoucherFact,
 } from '@octap/contracts';
@@ -16,9 +18,12 @@ export const BUNDLE_FORMAT = 'octap.evidence/v1' as const;
 /** v2: v1 with a vouchers section. */
 export const MANIFEST_FORMAT_V2 = 'octap.evidence.manifest/v2' as const;
 export const BUNDLE_FORMAT_V2 = 'octap.evidence/v2' as const;
+/** v3: v2 that also names the Walrus copies of earlier periods. */
+export const MANIFEST_FORMAT_V3 = 'octap.evidence.manifest/v3' as const;
+export const BUNDLE_FORMAT_V3 = 'octap.evidence/v3' as const;
 
-/** A section a manifest seals. */
-export type EvidenceSectionName = 'ledger' | 'audit' | 'vouchers';
+/** A part of a manifest that can differ between two manifests of the same period. */
+export type EvidenceSectionName = 'ledger' | 'audit' | 'vouchers' | 'archives';
 
 /**
  * Canonical JSON: object keys sorted, no whitespace, `undefined` fields left out. Numbers and
@@ -57,16 +62,23 @@ export interface ManifestInput {
   periodEnd: string;
   ledger: readonly EvidenceLedgerFact[];
   audit: readonly EvidenceAuditFact[];
-  /** Given for a v2 manifest; left out for v1. */
+  /** Given for a v2 or v3 manifest; left out for v1. */
   vouchers?: readonly EvidenceVoucherFact[];
+  /** Given, with `vouchers`, for a v3 manifest: the earlier periods' copies it names, oldest first. */
+  archives?: readonly EvidenceArchiveAnchor[];
   previousManifestHash: string | null;
 }
 
 /**
- * The manifest of one period: v2 when `vouchers` is given, v1 otherwise. Facts must already be in
- * their canonical order (see Core's builder).
+ * The manifest of one period: v3 when `archives` is given (with `vouchers`), v2 when only
+ * `vouchers` is, v1 otherwise. Facts must already be in their canonical order (see Core's builder).
  */
-export function buildManifest(input: ManifestInput & { vouchers: readonly EvidenceVoucherFact[] }): EvidenceManifestV2;
+export function buildManifest(
+  input: ManifestInput & { vouchers: readonly EvidenceVoucherFact[]; archives: readonly EvidenceArchiveAnchor[] },
+): EvidenceManifestV3;
+export function buildManifest(
+  input: ManifestInput & { vouchers: readonly EvidenceVoucherFact[]; archives?: undefined },
+): EvidenceManifestV2;
 export function buildManifest(input: ManifestInput & { vouchers?: undefined }): EvidenceManifestV1;
 export function buildManifest(input: ManifestInput): EvidenceManifest;
 export function buildManifest(input: ManifestInput): EvidenceManifest {
@@ -79,8 +91,17 @@ export function buildManifest(input: ManifestInput): EvidenceManifest {
     audit: sectionOf(input.audit),
     previousManifestHash: input.previousManifestHash,
   };
-  if (!input.vouchers) return v1;
-  return { ...v1, format: MANIFEST_FORMAT_V2, vouchers: sectionOf(input.vouchers) } satisfies EvidenceManifestV2;
+  if (!input.vouchers) {
+    if (input.archives) throw new Error('buildManifest: archives need vouchers (manifest v3)');
+    return v1;
+  }
+  const v2 = { ...v1, format: MANIFEST_FORMAT_V2, vouchers: sectionOf(input.vouchers) } satisfies EvidenceManifestV2;
+  if (!input.archives) return v2;
+  return {
+    ...v2,
+    format: MANIFEST_FORMAT_V3,
+    archives: input.archives.map(({ periodStart, walrusBlobId }) => ({ periodStart, walrusBlobId })),
+  } satisfies EvidenceManifestV3;
 }
 
 /** The value sealed on-chain. */
@@ -98,7 +119,13 @@ export function differingSections(a: EvidenceManifest, b: EvidenceManifest): Evi
   const out: EvidenceSectionName[] = [];
   if (differs(a.ledger, b.ledger)) out.push('ledger');
   if (differs(a.audit, b.audit)) out.push('audit');
-  if (a.format === MANIFEST_FORMAT_V2 && b.format === MANIFEST_FORMAT_V2 && differs(a.vouchers, b.vouchers))
+  if (a.format !== MANIFEST_FORMAT && b.format !== MANIFEST_FORMAT && differs(a.vouchers, b.vouchers))
     out.push('vouchers');
+  if (
+    a.format === MANIFEST_FORMAT_V3 &&
+    b.format === MANIFEST_FORMAT_V3 &&
+    canonicalJson(a.archives) !== canonicalJson(b.archives)
+  )
+    out.push('archives');
   return out;
 }

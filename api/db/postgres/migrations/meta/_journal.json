@@ -568,6 +568,41 @@
       "when": 1797002443123,
       "tag": "0080_mcp_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1797138483248,
+      "tag": "0081_evidence_archive_anchors",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797146803395,
+      "tag": "0082_sign_in_profile_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1797146804395,
+      "tag": "0083_customers",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797146805395,
+      "tag": "0084_customer_details_per_business",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1797146806395,
+      "tag": "0085_drop_external_member_id",
+      "breakpoints": true
     }
   ]
 }

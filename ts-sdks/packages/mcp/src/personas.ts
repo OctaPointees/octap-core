@@ -245,7 +245,7 @@ export function instructionsForPersona(persona: string, canWrite = false, confir
         'confirm_change only after they clearly agree. Never confirm a change on your own initiative.';
   return (
     `This session is signed in to one OctaP organization as ${role}. ${access} Call get_connection to ` +
-    'see which organization it is. To look a customer up by name, email, phone or POS id, start with ' +
+    'see which organization it is. To look a customer up by name, email or phone, start with ' +
     'find_member. Answer from tool results only; if a tool is refused or fails, say so instead of guessing.'
   );
 }

@@ -59,27 +59,24 @@ async function world() {
   await seedProgram(ctx.db, shopTwo.id);
   const a = await seedMember(ctx.db, shopOne.id, { suiAddress: '0xzklogin' });
   const b = await seedMember(ctx.db, shopOne.id);
-  await ctx.db
-    .update(schema.endUsers)
-    .set({ displayName: 'Lan', email: 'lan@example.com', phoneNumber: PHONE, phoneVerifiedAt: new Date() })
-    .where(eq(schema.endUsers.id, a.endUser.id));
+  await ctx.db.update(schema.customers).set({ email: 'lan@example.com' }).where(eq(schema.customers.id, a.endUser.id));
   const [aTwo] = await ctx.db
-    .insert(schema.organizationEndUsers)
+    .insert(schema.organizationCustomers)
     .values({
       organizationId: shopTwo.id,
-      endUserId: a.endUser.id,
-      externalMemberId: 'EXT-A',
+      customerId: a.endUser.id,
       metadata: { note: 'vip' },
     })
     .returning();
   const [bTwo] = await ctx.db
-    .insert(schema.organizationEndUsers)
-    .values({ organizationId: shopTwo.id, endUserId: b.endUser.id })
+    .insert(schema.organizationCustomers)
+    .values({ organizationId: shopTwo.id, customerId: b.endUser.id })
     .returning();
+  // Lan gave Sáng Coffee her name and number; Bean Shop has neither.
   await ctx.db
-    .update(schema.organizationEndUsers)
-    .set({ phoneConsentAt: new Date() })
-    .where(eq(schema.organizationEndUsers.id, a.memberId));
+    .update(schema.organizationCustomers)
+    .set({ displayName: 'Lan', phoneNumber: PHONE, phoneVerifiedAt: new Date(), infoConsentAt: new Date() })
+    .where(eq(schema.organizationCustomers.id, a.memberId));
 
   const memberships = { aOne: a.memberId, aTwo: aTwo.id, bOne: b.memberId, bTwo: bTwo.id };
   const orgOf = { aOne: shopOne.id, aTwo: shopTwo.id, bOne: shopOne.id, bTwo: shopTwo.id };
@@ -91,7 +88,7 @@ async function world() {
     });
     const earn = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgOf[key],
-      organizationEndUserId: membershipId,
+      organizationCustomerId: membershipId,
       transactionType: 'EARN',
       status: 'CONFIRMED',
       pointsAmount: 400,
@@ -114,8 +111,8 @@ async function world() {
   const [aVoucher, bVoucher] = await ctx.db
     .insert(schema.voucherOwnerships)
     .values([
-      { voucherId: voucher.id, organizationEndUserId: a.memberId, serialCode: 'SANG20-AAAAAAAAAAAAAAAA' },
-      { voucherId: voucher.id, organizationEndUserId: b.memberId, serialCode: 'SANG20-BBBBBBBBBBBBBBBB' },
+      { voucherId: voucher.id, organizationCustomerId: a.memberId, serialCode: 'SANG20-AAAAAAAAAAAAAAAA' },
+      { voucherId: voucher.id, organizationCustomerId: b.memberId, serialCode: 'SANG20-BBBBBBBBBBBBBBBB' },
     ] as (typeof schema.voucherOwnerships.$inferInsert)[])
     .returning();
   return { shopOne, shopTwo, a: a.endUser, b: b.endUser, memberships, aVoucher, bVoucher };
@@ -211,15 +208,33 @@ describe('member A never sees member B', () => {
   });
 
   it("refuses to stop B's phone sharing, and changes nothing for anyone", async () => {
-    await ctx.db.update(schema.organizationEndUsers).set({ phoneConsentAt: new Date() });
+    await ctx.db
+      .update(schema.organizationCustomers)
+      .set({ phoneNumber: '+84900000002' })
+      .where(eq(schema.organizationCustomers.id, w.memberships.bOne));
     NOT_FOUND(
       await ctx
         .http()
         .delete(`/v1/me/programs/${w.memberships.bOne}/phone-sharing`)
         .set(bearer(portalToken(w.a.id))),
     );
-    const rows = await ctx.db.select().from(schema.organizationEndUsers);
-    expect(rows.every((row) => row.phoneConsentAt !== null)).toBe(true);
+    const rows = await ctx.db.select().from(schema.organizationCustomers);
+    expect(rows.find((row) => row.id === w.memberships.bOne)!.phoneNumber).toBe('+84900000002');
+    expect(rows.find((row) => row.id === w.memberships.aOne)!.phoneNumber).toBe(PHONE);
+    expect(await ctx.db.select().from(schema.auditLog)).toEqual([]);
+  });
+
+  it("refuses to change B's offers, and changes nothing for anyone", async () => {
+    await ctx.db.update(schema.organizations).set({ signInProfileFields: ['MARKETING_EMAIL'] });
+    NOT_FOUND(
+      await ctx
+        .http()
+        .put(`/v1/me/programs/${w.memberships.bOne}/marketing`)
+        .set(bearer(portalToken(w.a.id)))
+        .send({ channel: 'EMAIL', consent: true }),
+    );
+    const rows = await ctx.db.select().from(schema.organizationCustomers);
+    expect(rows.every((row) => row.emailMarketingConsentAt === null)).toBe(true);
     expect(await ctx.db.select().from(schema.auditLog)).toEqual([]);
   });
 
@@ -247,6 +262,7 @@ describe('shops never read the portal', () => {
       ['get', `/v1/me/programs/${w.memberships.aOne}/activity`],
       ['get', '/v1/me/vouchers'],
       ['delete', `/v1/me/programs/${w.memberships.aOne}/phone-sharing`],
+      ['put', `/v1/me/programs/${w.memberships.aOne}/marketing`],
     ] as const;
 
   it('refuses a console session, an API key, a customer token and no token on every portal route', async () => {
@@ -329,9 +345,9 @@ describe('shops never read the portal', () => {
       .expect(200);
     const [row] = await ctx.db
       .select()
-      .from(schema.organizationEndUsers)
-      .where(eq(schema.organizationEndUsers.id, w.memberships.aOne));
-    expect(row.phoneConsentAt).toBeNull();
+      .from(schema.organizationCustomers)
+      .where(eq(schema.organizationCustomers.id, w.memberships.aOne));
+    expect(row).toMatchObject({ phoneNumber: null, phoneVerifiedAt: null });
     const audits = await ctx.db.select().from(schema.auditLog);
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({
@@ -355,7 +371,7 @@ describe('shops never read the portal', () => {
     const ownership = await ctx.db
       .select()
       .from(schema.creditOwnerships)
-      .where(eq(schema.creditOwnerships.organizationEndUserId, w.memberships.aOne));
+      .where(eq(schema.creditOwnerships.organizationCustomerId, w.memberships.aOne));
     expect(ownership[0].confirmedBalance).toBe(1240);
   });
 });
@@ -364,7 +380,7 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
   it('never adds points up across shops, nor sends metadata, external ids or another member', async () => {
     for (const path of ['', '/programs', `/programs/${w.memberships.aTwo}/activity`, '/vouchers']) {
       const text = JSON.stringify((await me(path).expect(200)).body);
-      for (const banned of ['2480', 'total', 'metadata', 'externalMemberId', 'EXT-A', 'vip', w.b.id, 'organizationId'])
+      for (const banned of ['2480', 'total', 'metadata', 'externalMemberId', 'vip', w.b.id, 'organizationId'])
         expect(text, `${path} leaks ${banned}`).not.toContain(banned);
     }
   });
@@ -373,10 +389,10 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     const ownership = await ctx.db
       .select()
       .from(schema.creditOwnerships)
-      .where(eq(schema.creditOwnerships.organizationEndUserId, w.memberships.aOne));
+      .where(eq(schema.creditOwnerships.organizationCustomerId, w.memberships.aOne));
     const later = await insertLoyaltyTransaction(ctx.db, {
       organizationId: w.shopOne.id,
-      organizationEndUserId: w.memberships.aOne,
+      organizationCustomerId: w.memberships.aOne,
       transactionType: 'EARN',
       status: 'CONFIRMED',
       pointsAmount: 50,
@@ -405,7 +421,7 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     const line = (values: Partial<typeof schema.loyaltyTransactions.$inferInsert>) =>
       insertLoyaltyTransaction(ctx.db, {
         organizationId: w.shopOne.id,
-        organizationEndUserId: w.memberships.aOne,
+        organizationCustomerId: w.memberships.aOne,
         status: 'CONFIRMED',
         pointsAmount: 10,
         idempotencyKey: `line-${randomUUID()}`,
@@ -514,7 +530,7 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     const before = (await me(`/programs/${w.memberships.aOne}/activity`).expect(200)).body.items.length;
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: w.shopOne.id,
-      organizationEndUserId: w.memberships.aOne,
+      organizationCustomerId: w.memberships.aOne,
       transactionType: 'EARN',
       status: 'CONFIRMED',
       pointsAmount: 0,
@@ -592,15 +608,15 @@ describe('signing in to the portal', () => {
 
   it('creates nobody and no membership for someone who is a member nowhere', async () => {
     const before = await Promise.all([
-      ctx.db.select({ n: count() }).from(schema.endUsers),
-      ctx.db.select({ n: count() }).from(schema.organizationEndUsers),
+      ctx.db.select({ n: count() }).from(schema.customers),
+      ctx.db.select({ n: count() }).from(schema.organizationCustomers),
     ]);
     const res = await signIn('0xnobody');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ token: null, expiresAt: null });
     const after = await Promise.all([
-      ctx.db.select({ n: count() }).from(schema.endUsers),
-      ctx.db.select({ n: count() }).from(schema.organizationEndUsers),
+      ctx.db.select({ n: count() }).from(schema.customers),
+      ctx.db.select({ n: count() }).from(schema.organizationCustomers),
     ]);
     expect(after).toEqual(before);
   });
@@ -636,5 +652,96 @@ describe('signing in to the portal', () => {
       .get('/v1/me')
       .set(bearer(`${header}.${payload}.${signature}`))
       .expect(401);
+  });
+});
+
+describe('offers from a shop, per channel', () => {
+  const marketing = (membershipId: string, body: object) =>
+    ctx
+      .http()
+      .put(`/v1/me/programs/${membershipId}/marketing`)
+      .set(bearer(portalToken(w.a.id)))
+      .send(body);
+  const row = async () =>
+    (
+      await ctx.db
+        .select()
+        .from(schema.organizationCustomers)
+        .where(eq(schema.organizationCustomers.id, w.memberships.aOne))
+    )[0];
+  const audits = () => ctx.db.select().from(schema.auditLog).orderBy(schema.auditLog.occurredAt);
+
+  beforeEach(async () => {
+    // Sáng Coffee asks about email and SMS; Lan agreed to email when she signed up there.
+    await ctx.db
+      .update(schema.organizations)
+      .set({ signInProfileFields: ['DATE_OF_BIRTH', 'MARKETING_EMAIL', 'MARKETING_SMS'] })
+      .where(eq(schema.organizations.id, w.shopOne.id));
+    await ctx.db
+      .update(schema.organizationCustomers)
+      .set({ emailMarketingConsentAt: new Date() })
+      .where(eq(schema.organizationCustomers.id, w.memberships.aOne));
+  });
+
+  it("shows each shop's channels and what the customer agreed to there", async () => {
+    const { programs } = (await me('/programs').expect(200)).body as {
+      programs: { membershipId: string; marketing: unknown }[];
+    };
+    const of = (id: string) => programs.find((program) => program.membershipId === id)!.marketing;
+    expect(of(w.memberships.aOne)).toEqual({ email: true, sms: false, zalo: false, channels: ['EMAIL', 'SMS'] });
+    expect(of(w.memberships.aTwo)).toEqual({ email: false, sms: false, zalo: false, channels: [] });
+  });
+
+  it('turns a channel on or off, tells the Owner in the audit log, and records a repeat once', async () => {
+    const on = await marketing(w.memberships.aOne, { channel: 'SMS', consent: true }).expect(200);
+    expect(on.body).toEqual({
+      membershipId: w.memberships.aOne,
+      marketing: { email: true, sms: true, zalo: false, channels: ['EMAIL', 'SMS'] },
+    });
+    expect((await row()).smsMarketingConsentAt).toEqual(expect.any(Date));
+    await marketing(w.memberships.aOne, { channel: 'SMS', consent: true }).expect(200);
+
+    await marketing(w.memberships.aOne, { channel: 'EMAIL', consent: false }).expect(200);
+    expect(await row()).toMatchObject({ emailMarketingConsentAt: null, smsMarketingConsentAt: expect.any(Date) });
+
+    expect(await audits()).toEqual([
+      expect.objectContaining({
+        organizationId: w.shopOne.id,
+        actorType: 'MEMBER',
+        actorId: w.memberships.aOne,
+        action: 'member.marketing_consent_given',
+        changes: { marketingSms: { from: false, to: true } },
+      }),
+      expect.objectContaining({
+        action: 'member.marketing_consent_withdrawn',
+        changes: { marketingEmail: { from: true, to: false } },
+      }),
+    ]);
+    const [events] = await ctx.db.select({ n: count() }).from(schema.organizationEvents);
+    expect(events.n).toBe(0);
+  });
+
+  it('turns on only a channel the shop asks about, and always lets the customer turn one off', async () => {
+    expect((await marketing(w.memberships.aOne, { channel: 'ZALO', consent: true }).expect(400)).body.message).toMatch(
+      /doesn't send offers on this channel/,
+    );
+    await marketing(w.memberships.aTwo, { channel: 'EMAIL', consent: true }).expect(400);
+    // The shop stopped asking about email: the customer can still withdraw it.
+    await ctx.db
+      .update(schema.organizations)
+      .set({ signInProfileFields: [] })
+      .where(eq(schema.organizations.id, w.shopOne.id));
+    await marketing(w.memberships.aOne, { channel: 'EMAIL', consent: false }).expect(200);
+    expect((await row()).emailMarketingConsentAt).toBeNull();
+  });
+
+  it('refuses an unknown channel, a consent that is not true or false, and a made-up membership', async () => {
+    await marketing(w.memberships.aOne, { channel: 'FAX', consent: true }).expect(400);
+    await marketing(w.memberships.aOne, { channel: 'email', consent: true }).expect(400);
+    await marketing(w.memberships.aOne, { channel: 'SMS', consent: 'yes' }).expect(400);
+    await marketing(w.memberships.aOne, { channel: 'SMS' }).expect(400);
+    await marketing('not-a-uuid', { channel: 'SMS', consent: true }).expect(404);
+    await marketing(randomUUID(), { channel: 'SMS', consent: true }).expect(404);
+    expect(await audits()).toEqual([]);
   });
 });

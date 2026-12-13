@@ -16,7 +16,7 @@ import { currentActor, SYSTEM_ACTOR, type AuditActor } from '#observability/requ
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { loyaltyTransactions } from '../schema/credits.schema.js';
-import { organizationEndUsers } from '../schema/members.schema.js';
+import { organizationCustomers } from '../schema/members.schema.js';
 import {
   membershipCustomerLevels as customerLevels,
   membershipLevelChanges as changes,
@@ -97,14 +97,14 @@ export const levelColumns = {
 };
 export const levelJoins = {
   customer: and(
-    eq(customerLevels.organizationId, organizationEndUsers.organizationId),
-    eq(customerLevels.memberId, organizationEndUsers.id),
+    eq(customerLevels.organizationId, organizationCustomers.organizationId),
+    eq(customerLevels.memberId, organizationCustomers.id),
   ),
   level: and(
     eq(membershipLevels.organizationId, customerLevels.organizationId),
     eq(membershipLevels.id, customerLevels.levelId),
   ),
-  settings: eq(membershipSettings.organizationId, organizationEndUsers.organizationId),
+  settings: eq(membershipSettings.organizationId, organizationCustomers.organizationId),
 };
 export function toCustomerLevel(row: {
   id: string | null;
@@ -150,18 +150,18 @@ async function totalsOf(
     PURCHASE_COUNT: sql<string | null>`count(*)`,
   }[rule];
   const rows = await tx
-    .select({ memberId: loyaltyTransactions.organizationEndUserId, total })
+    .select({ memberId: loyaltyTransactions.organizationCustomerId, total })
     .from(loyaltyTransactions)
     .where(
       and(
         eq(loyaltyTransactions.organizationId, organizationId),
-        inArray(loyaltyTransactions.organizationEndUserId, memberIds),
+        inArray(loyaltyTransactions.organizationCustomerId, memberIds),
         eq(loyaltyTransactions.transactionType, 'EARN'),
         eq(loyaltyTransactions.status, 'CONFIRMED'),
         since ? gte(loyaltyTransactions.createdAt, since) : undefined,
       ),
     )
-    .groupBy(loyaltyTransactions.organizationEndUserId);
+    .groupBy(loyaltyTransactions.organizationCustomerId);
   return new Map(rows.map((row) => [row.memberId, Number(row.total ?? 0)]));
 }
 
@@ -473,7 +473,7 @@ export class MembershipRepository {
     await tx.execute(sql`
       insert into membership_customer_levels (member_id, organization_id, check_requested_at)
       select id, organization_id, ${now.toISOString()}::timestamptz
-      from organization_end_users where organization_id = ${organizationId}
+      from organization_customers where organization_id = ${organizationId}
       order by id
       on conflict (member_id) do update set check_requested_at = excluded.check_requested_at`);
   }
@@ -542,22 +542,22 @@ export class MembershipRepository {
       for (;;) {
         const rows = await tx
           .select({
-            id: organizationEndUsers.id,
+            id: organizationCustomers.id,
             levelId: customerLevels.levelId,
             source: customerLevels.source,
             reachedAt: customerLevels.reachedAt,
             nextDownCheckAt: customerLevels.nextDownCheckAt,
             reversedTransactionId: customerLevels.reversedTransactionId,
           })
-          .from(organizationEndUsers)
-          .leftJoin(customerLevels, eq(customerLevels.memberId, organizationEndUsers.id))
+          .from(organizationCustomers)
+          .leftJoin(customerLevels, eq(customerLevels.memberId, organizationCustomers.id))
           .where(
             and(
-              eq(organizationEndUsers.organizationId, organizationId),
-              afterId ? gt(organizationEndUsers.id, afterId) : undefined,
+              eq(organizationCustomers.organizationId, organizationId),
+              afterId ? gt(organizationCustomers.id, afterId) : undefined,
             ),
           )
-          .orderBy(asc(organizationEndUsers.id))
+          .orderBy(asc(organizationCustomers.id))
           .limit(PAGE);
         const ids = rows.map((row) => row.id);
         const totals = rule ? await totalsOf(tx, organizationId, ids, rule, since) : undefined;
@@ -707,9 +707,9 @@ export class MembershipRepository {
 
   private async requireMember(tx: DrizzleDb, organizationId: string, memberId: string) {
     const [member] = await tx
-      .select({ id: organizationEndUsers.id })
-      .from(organizationEndUsers)
-      .where(and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.id, memberId)));
+      .select({ id: organizationCustomers.id })
+      .from(organizationCustomers)
+      .where(and(eq(organizationCustomers.organizationId, organizationId), eq(organizationCustomers.id, memberId)));
     if (!member) throw new MembershipRuleError('NOT_FOUND', 'Member not found in this organization');
   }
 
