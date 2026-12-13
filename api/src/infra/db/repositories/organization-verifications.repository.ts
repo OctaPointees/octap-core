@@ -32,7 +32,7 @@ import {
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
 import { IdentityFileStore, certificateKey, evidenceKey } from '#infra/clients/identity-files/identity-file-store.js';
 import { IdentityAlertsRepository } from './identity-alerts.repository.js';
-import { recordAudit } from './audit.repository.js';
+import { recordAudit, recordPlatformRead } from './audit.repository.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -42,7 +42,7 @@ import {
   requireSystemAdmin,
 } from './console-access.js';
 import { settleApplication } from './console-organizations.repository.js';
-import { organizationsOfAccount, requireNationalIdFree } from './onboarding-rules.js';
+import { organizationsOfAccount, requireClaimsFreeToVerify, requireNationalIdFree } from './onboarding-rules.js';
 
 const DAY_MS = 86_400_000;
 
@@ -403,7 +403,8 @@ export class OrganizationVerificationsRepository {
 
   /**
    * Whether `identity` verifies `org` without a new check: a company's when its certificate waiting
-   * for review names the person (by CCCD); a household's when the CCCD on file is theirs, or none is.
+   * for review names the person (by CCCD); a household's when the CCCD on file is theirs (by its
+   * lookup), or none is.
    */
   private async identityFits(tx: Tx, org: Organization, identity: { lookup: string }) {
     if (org.organizationType === 'COMPANY') {
@@ -414,7 +415,11 @@ export class OrganizationVerificationsRepository {
       .select({ lookup: organizationIdentityDetails.nationalIdLookup })
       .from(organizationIdentityDetails)
       .where(eq(organizationIdentityDetails.organizationId, org.id));
-    return !details?.lookup || details.lookup === identity.lookup;
+    // None on file: theirs to set. One on file without its lookup (stored before lookups existed, not
+    // yet backfilled by `npm run identity:rotate-key`) can't be compared: verify it with eKYC instead
+    // of overwriting what may be someone else's CCCD.
+    if (!details) return true;
+    return details.lookup !== null && details.lookup === identity.lookup;
   }
 
   private async view(tx: Tx, org: Organization, userId?: string): Promise<VerificationView> {
@@ -478,6 +483,8 @@ export class OrganizationVerificationsRepository {
       const { org, application } = await this.subject(tx, userId, organizationId, 'share');
       await this.requireOpen(tx, org);
       await this.requireConsent(tx, userId, organizationId, 'BIOMETRIC_CHECK');
+      // A tax ID or CCCD another account's verified organization holds won't verify: say so before eKYC.
+      await requireClaimsFreeToVerify(tx, org.id);
       // A company's legal representative is who its certificate names: eKYC checks the card against it.
       if (org.organizationType === 'COMPANY') {
         const certificate = await this.certificate(tx, org.id);
@@ -597,6 +604,7 @@ export class OrganizationVerificationsRepository {
         .insert(organizationIdentityDetails)
         .values({ organizationId, ...details })
         .onConflictDoUpdate({ target: organizationIdentityDetails.organizationId, set: details });
+      await requireClaimsFreeToVerify(tx, organizationId);
       await tx
         .update(organizations)
         .set({
@@ -845,6 +853,7 @@ export class OrganizationVerificationsRepository {
       }
       if (attempt.outcome === 'PASSED')
         await this.rememberIdentity(tx, userId, organizationId, attempt, typedNationalId, org.representativeName, now);
+      if (status === 'VERIFIED') await requireClaimsFreeToVerify(tx, organizationId);
       if (status === 'VERIFIED' && application)
         await settleApplication(tx, application, org, true, null, 'Approved: identity verified by eKYC');
       const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
@@ -877,6 +886,11 @@ export class OrganizationVerificationsRepository {
       await requireSystemAdmin(tx, adminId);
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
       if (!org) throw new ConsoleNotFoundError('Organization not found');
+      // The attempts carry the card's name (and date of birth until decided): the organization sees
+      // in its audit log that OctaP looked (OCT-352).
+      await recordPlatformRead(tx as unknown as DrizzleDb, org.id, 'platform.verification.read', {
+        view: 'verification_detail',
+      });
       const history = await tx
         .select()
         .from(organizationVerifications)
@@ -1093,6 +1107,8 @@ export class OrganizationVerificationsRepository {
           await this.fileRepresentative(tx, org, certificate, nationalId, now);
         }
       }
+      // Approval can't make a second account's verified claim on a tax ID or CCCD (B1).
+      if (approve) await requireClaimsFreeToVerify(tx, organizationId);
       await recordAudit(tx, {
         organizationId,
         action: 'organization.verification_reviewed',
@@ -1151,16 +1167,25 @@ export class OrganizationVerificationsRepository {
   async deleteExpiredCertificateFiles(now: Date, limit: number): Promise<number> {
     const c = organizationRegistrationCertificates;
     const expired = await this.db
-      .select({ id: c.id, key: c.fileKey })
+      .select({ id: c.id, key: c.fileKey, status: c.status })
       .from(c)
       .where(
         and(
           isNull(c.fileDeletedAt),
           or(isNotNull(c.fileEncrypted), isNotNull(c.fileKey)),
-          inArray(c.status, ['ACCEPTED', 'REJECTED', 'REPLACED']),
           or(
             eq(c.status, 'REPLACED'),
-            lt(c.decidedAt, new Date(now.getTime() - CERTIFICATE_FILE_RETENTION_DAYS * DAY_MS)),
+            and(
+              inArray(c.status, ['ACCEPTED', 'REJECTED']),
+              lt(c.decidedAt, new Date(now.getTime() - CERTIFICATE_FILE_RETENTION_DAYS * DAY_MS)),
+            ),
+            // One left waiting, never sent to review (an abandoned application), goes after the
+            // same time from its upload; one a System Admin is reviewing stays.
+            and(
+              eq(c.status, 'PENDING'),
+              lt(c.createdAt, new Date(now.getTime() - CERTIFICATE_FILE_RETENTION_DAYS * DAY_MS)),
+              sql`not exists (select 1 from ${organizations} where ${organizations.id} = ${c.organizationId} and ${organizations.verificationStatus} = 'IN_REVIEW')`,
+            ),
           ),
         ),
       )
@@ -1175,6 +1200,13 @@ export class OrganizationVerificationsRepository {
           expired.map((row) => row.id),
         ),
       );
+    // An abandoned one is decided as expired: it can't be reviewed without its file.
+    const abandoned = expired.filter((row) => row.status === 'PENDING').map((row) => row.id);
+    if (abandoned.length)
+      await this.db
+        .update(c)
+        .set({ status: 'REJECTED', reason: 'Not sent for review within the retention period', decidedAt: now })
+        .where(inArray(c.id, abandoned));
     await this.discard(expired.map((row) => row.key));
     return expired.length;
   }

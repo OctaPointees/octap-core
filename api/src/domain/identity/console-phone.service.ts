@@ -4,7 +4,7 @@ import { ConsoleConflictError } from '#infra/db/repositories/console-access.js';
 import type { ConsoleOnboarding, ConsolePhone, ConsoleProfile, SentPhoneCode } from '@octap/contracts';
 import { ConsoleOnboardingRepository } from '#infra/db/repositories/console-onboarding.repository.js';
 import { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
-import { customerPhoneNumber, phoneTarget, wrongCode } from './customer-phone.js';
+import { consolePhoneTarget, customerPhoneNumber, wrongCode } from './customer-phone.js';
 
 const phoneTaken = () =>
   new ConflictException('This phone number belongs to another OctaP account. Use a different number.');
@@ -47,7 +47,7 @@ export class ConsolePhoneService {
     const phoneNumber = customerPhoneNumber(body?.phoneNumber);
     if (phoneNumber === (await this.onboardingRepo.phoneNumberOf(userId)))
       throw new BadRequestException('This is already your phone number.');
-    const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: userId, ip });
+    const issued = await this.codes.issue(consolePhoneTarget(phoneNumber, userId), { id: userId, ip });
     await this.monitor?.record({ userId, step: 'PHONE_CODE_SENT' });
     return {
       phoneNumber,
@@ -58,7 +58,7 @@ export class ConsolePhoneService {
 
   async confirm(userId: string, body: { phoneNumber?: unknown; code?: unknown }): Promise<ConsolePhone> {
     const phoneNumber = customerPhoneNumber(body?.phoneNumber);
-    if (!(await this.codes.verify(phoneTarget(phoneNumber), body?.code))) throw wrongCode();
+    if (!(await this.codes.verify(consolePhoneTarget(phoneNumber, userId), body?.code))) throw wrongCode();
     const now = new Date();
     let set: 'SET' | 'TAKEN';
     try {

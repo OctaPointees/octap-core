@@ -9,10 +9,12 @@ export type OneTimeCodeChannel = 'SMS' | 'EMAIL';
 
 /**
  * What a code is for. `TEST` is a code a System Admin sends from the test-message page;
- * `PHONE_VERIFY` a customer's code to prove their number; `SENSITIVE_CHANGE` the code a console
- * user gets at their own sign-in email before a change that affects the business's customers.
+ * `PHONE_VERIFY` a customer's code to prove their number; `CONSOLE_PHONE_VERIFY` a console user's
+ * code to prove theirs before applying for an organization (its own purpose, so a code a customer
+ * types elsewhere never verifies a console account); `SENSITIVE_CHANGE` the code a console user gets
+ * at their own sign-in email before a change that affects the business's customers.
  */
-export type OneTimeCodePurpose = 'TEST' | 'PHONE_VERIFY' | 'SENSITIVE_CHANGE';
+export type OneTimeCodePurpose = 'TEST' | 'PHONE_VERIFY' | 'CONSOLE_PHONE_VERIFY' | 'SENSITIVE_CHANGE';
 
 /** How long a code is valid. */
 export const ONE_TIME_CODE_TTL_MS = 5 * 60 * 1000;

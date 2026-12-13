@@ -122,8 +122,8 @@ export class ConsoleOnboardingController {
   /** A company as the national tax register lists it, to fill in its name and address. */
   @Get('tax-ids/:taxId')
   @Header('Cache-Control', 'no-store')
-  registeredBusiness(@Param('taxId') taxId: string): Promise<RegisteredBusiness> {
-    return this.organizations.registeredBusiness(taxId);
+  registeredBusiness(@Req() request: ConsoleRequest, @Param('taxId') taxId: string): Promise<RegisteredBusiness> {
+    return this.organizations.registeredBusiness(request.consoleIdentity.user.id, taxId);
   }
 
   /** What the user still has to do before applying: a verified phone, room under the organization limit. */
@@ -338,6 +338,8 @@ export class PlatformVerificationsController {
     res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Shown inline from the API's origin: a PDF that carries script runs in a sandbox, with no origin.
+    res.setHeader('Content-Security-Policy', 'sandbox');
     res.end(file.data);
   }
 

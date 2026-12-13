@@ -34,6 +34,17 @@ export const phoneTarget = (phoneNumber: string): CodeTarget => ({
   purpose: 'PHONE_VERIFY',
 });
 
+/**
+ * A console user's code for their own number (onboarding): its own purpose, bound to the account, so
+ * a code asked for a customer's number, or for another account, never verifies it.
+ */
+export const consolePhoneTarget = (phoneNumber: string, userId: string): CodeTarget => ({
+  channel: 'SMS',
+  destination: phoneNumber,
+  purpose: 'CONSOLE_PHONE_VERIFY',
+  scope: userId,
+});
+
 export const phoneTaken = () =>
   new ConflictException('This phone number belongs to another member here. Use a different number.');
 

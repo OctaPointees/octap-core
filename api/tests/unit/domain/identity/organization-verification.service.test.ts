@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   OrganizationVerificationService,
+  CHALLENGES_PER_HOUR,
   MAX_CERTIFICATE_BYTES,
   MAX_PHOTO_BYTES,
 } from '#domain/identity/organization-verification.service.js';
@@ -68,7 +69,13 @@ function setup(
     })),
   };
   const store = new Map<string, string>();
+  const counts = new Map<string, number>();
   const redis = {
+    incr: vi.fn(async (key: string) => {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      return counts.get(key)!;
+    }),
+    expire: vi.fn(async () => 1),
     set: vi.fn(async (key: string, value: string) => void store.set(key, value)),
     getdel: vi.fn(async (key: string) => {
       const value = store.get(key) ?? null;
@@ -128,6 +135,15 @@ describe('OrganizationVerificationService', () => {
     const issued = await service.challenge('user', 'org');
     expect(issued.expiresAt).toBe(new Date(10_000).toISOString());
     expect(redis.set).toHaveBeenCalledWith(expect.stringMatching(/^ekyc:challenge:/), expect.any(String), 'EX', 1);
+  });
+
+  it('starts at most CHALLENGES_PER_HOUR liveness checks an hour for one person or organization', async () => {
+    const { service, ekyc } = setup();
+    for (let i = 0; i < CHALLENGES_PER_HOUR; i++) await service.challenge('user', 'org');
+    await expect(service.challenge('user', 'org')).rejects.toThrow('Too many identity checks');
+    // Another organization of the same person is limited too: the person's count is spent.
+    await expect(service.challenge('user', 'other')).rejects.toThrow('Too many identity checks');
+    expect(ekyc.challenge).toHaveBeenCalledTimes(CHALLENGES_PER_HOUR);
   });
 
   it('refuses a submission that is missing pieces before using the challenge', async () => {
@@ -375,9 +391,10 @@ describe('ConsolePhoneService', () => {
       expiresAt: new Date(1000).toISOString(),
       resendAfter: new Date(2000).toISOString(),
     });
-    expect(codes.issue).toHaveBeenCalledWith(expect.objectContaining({ destination: '+84912345678' }), {
-      id: 'u',
-      ip: '1.2.3.4',
-    });
+    // Its own purpose, bound to the account: a customer's code, or another account's, never verifies it.
+    const target = { destination: '+84912345678', purpose: 'CONSOLE_PHONE_VERIFY', scope: 'u' };
+    expect(codes.issue).toHaveBeenCalledWith(expect.objectContaining(target), { id: 'u', ip: '1.2.3.4' });
+    await service.confirm('u', { phoneNumber: '0912345678', code: '123456' });
+    expect(codes.verify).toHaveBeenCalledWith(expect.objectContaining(target), '123456');
   });
 });

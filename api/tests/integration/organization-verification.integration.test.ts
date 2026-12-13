@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { IDENTITY_CONSENT_VERSION, ORGANIZATIONS_PER_ACCOUNT, VERIFICATION_ATTEMPTS } from '@octap/contracts';
 import type { Test } from 'supertest';
 import { createTestApp } from './support/app.js';
@@ -669,32 +669,53 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       }
     });
 
-    it('keeps a CCCD and a tax ID to one account', async () => {
-      await apply(household('mine')).expect(201);
-      await apply(household('mine-too')).expect(201); // The same account may reuse its own.
-      expect((await apply(household('theirs'), 'other').expect(409)).body.message).toMatch(/CCCD/);
-      const company = {
-        name: 'Company',
-        slug: 'company',
-        organizationType: 'COMPANY',
-        representativeName: 'Legal Representative',
-        legalName: 'An Co',
-        taxId: '0100109106',
-        website: 'https://co.example/',
-        termsUrl: 'https://co.example/terms',
-        description: 'Imports',
-      };
-      await apply(company).expect(201);
-      const copy = { ...company, slug: 'copy', taxId: '0100109106'.toLowerCase() };
-      expect((await apply(copy, 'other').expect(409)).body.message).toMatch(/tax ID/);
-      await apply({ ...company, slug: 'company-two' }).expect(201); // The same account may reuse its own.
+    /** A System Admin approves an application (no eKYC). */
+    const approveRequest = (requestId: string) =>
+      ctx
+        .http()
+        .post(`/v1/platform/organization-requests/${requestId}/approve`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'ok' });
+    const companyApplication = (slug: string, taxId = '0100109106') => ({
+      name: `Company ${slug}`,
+      slug,
+      organizationType: 'COMPANY',
+      representativeName: 'Legal Representative',
+      legalName: 'An Co',
+      taxId,
+      website: 'https://co.example/',
+      termsUrl: 'https://co.example/terms',
+      description: 'Imports',
     });
 
-    it('checks the details step before the last one: another account’s CCCD or tax ID is refused', async () => {
+    it('keeps a CCCD and a tax ID to one account once approved, while a waiting application holds neither', async () => {
+      const mine = (await apply(household('mine')).expect(201)).body.id as string;
+      await apply(household('mine-too')).expect(201); // The same account may reuse its own.
+      // Waiting and not verified, the applicant's holds nothing: no one squats a CCCD by applying.
+      const squat = (await apply(household('theirs'), 'other').expect(201)).body.id as string;
+      await approveRequest(mine).expect(201);
+      expect((await apply(household('theirs-again'), 'other').expect(409)).body.message).toMatch(/CCCD/);
+      // The waiting one can't be approved now: a System Admin rejects it.
+      expect((await approveRequest(squat).expect(409)).body.message).toBe('This CCCD is registered to another account');
+
+      const company = (await apply(companyApplication('company')).expect(201)).body.id as string;
+      const copy = (await apply(companyApplication('copy', '0100109106'.toLowerCase()), 'other').expect(201)).body
+        .id as string;
+      await approveRequest(company).expect(201);
+      expect((await apply(companyApplication('copy-two'), 'other').expect(409)).body.message).toMatch(/tax ID/);
+      expect((await approveRequest(copy).expect(409)).body.message).toBe(
+        'This tax ID is registered to another account',
+      );
+      await apply(companyApplication('company-two')).expect(201); // The same account may reuse its own.
+    });
+
+    it('checks the details step before the last one: an approved organization’s CCCD or tax ID is refused', async () => {
       const check = (body: object, actor = 'other') =>
         ctx.http().post('/v1/console/organization-requests/check').set('Authorization', bearer(actor)).send(body);
       const links = { website: 'https://shop.example/', termsUrl: 'https://shop.example/terms' };
-      await apply(household('mine')).expect(201);
+      const mine = (await apply(household('mine')).expect(201)).body.id as string;
+      await check({ ...links, nationalId: '079200001234' }).expect(200); // Waiting: it holds nothing yet.
+      await approveRequest(mine).expect(201);
       expect((await check({ ...links, nationalId: '079200001234' }).expect(409)).body.message).toMatch(
         /another account/,
       );
@@ -704,18 +725,31 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await ctx.http().post('/v1/console/organization-requests/check').send(links).expect(401);
     });
 
-    it('lets only one of two accounts claim a tax ID at the same time', async () => {
-      const company = (slug: string) => ({
-        name: `Company ${slug}`,
-        slug,
-        organizationType: 'COMPANY',
-        legalName: 'An Co',
-        taxId: '0100109106',
-        website: 'https://co.example/',
-        termsUrl: 'https://co.example/terms',
-        description: 'Imports',
-      });
-      const answers = await Promise.all([apply(company('first'), 'applicant'), apply(company('second'), 'other')]);
+    it('checks the account may apply before any lookup, and limits lookups a minute', async () => {
+      const check = (body: object) =>
+        ctx.http().post('/v1/console/organization-requests/check').set('Authorization', bearer('other')).send(body);
+      const links = { website: 'https://shop.example/', termsUrl: 'https://shop.example/terms' };
+      await ctx.db
+        .update(schema.systemUsers)
+        .set({ phoneVerifiedAt: null })
+        .where(eq(schema.systemUsers.id, ids.other));
+      expect((await check({ ...links, nationalId: '079200001234' }).expect(409)).body.message).toMatch(
+        /Verify your phone number/,
+      );
+      await ctx.db
+        .update(schema.systemUsers)
+        .set({ phoneVerifiedAt: new Date() })
+        .where(eq(schema.systemUsers.id, ids.other));
+      const lookup = () => ctx.http().get('/v1/console/tax-ids/0100109106').set('Authorization', bearer('other'));
+      const answers = [];
+      for (let i = 0; i < 21; i++) answers.push((await lookup()).status);
+      expect(answers.filter((status) => status === 429).length).toBeGreaterThan(0);
+    });
+
+    it('lets only one of two accounts be approved for a tax ID, even at the same time', async () => {
+      const first = (await apply(companyApplication('first'), 'applicant').expect(201)).body.id as string;
+      const second = (await apply(companyApplication('second'), 'other').expect(201)).body.id as string;
+      const answers = await Promise.all([approveRequest(first), approveRequest(second)]);
       expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409]);
     });
 
@@ -1365,6 +1399,12 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     });
     expect(after.verifiedAt).toEqual(expect.any(String));
     expect(after.history.map((item: { outcome: string }) => item.outcome)).toEqual(['REVIEW', 'FAILED']);
+    // Each look is in the organization's audit log: OctaP looked (OCT-352).
+    const looks = await ctx.db
+      .select({ actorId: schema.auditLog.actorId })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.organizationId, orgId), eq(schema.auditLog.action, 'platform.verification.read')));
+    expect(looks).toEqual([{ actorId: ids.admin }, { actorId: ids.admin }]);
     await ctx.http().get(`/v1/platform/verifications/${orgId}`).set('Authorization', bearer('applicant')).expect(403);
     await ctx
       .http()
@@ -1528,6 +1568,48 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect((await certificates()).find((row) => row.organizationId === fresh.id)).toMatchObject({
         status: 'REPLACED',
         fileEncrypted: null,
+      });
+    });
+
+    it('decides a certificate with its rejected application, and deletes an abandoned one’s file in time', async () => {
+      const application = (slug: string, actor: string) =>
+        apply(
+          {
+            name: `Company ${slug}`,
+            slug,
+            organizationType: 'COMPANY',
+            legalName: 'An Co',
+            taxId: '0100109106',
+            website: 'https://co.example/',
+            termsUrl: 'https://co.example/terms',
+            description: 'Imports',
+          },
+          actor,
+        ).expect(201);
+      const upload = { taxId: '0100109106', representativeName: 'Nguyễn Văn An' };
+      const rejected = (await application('rejected', 'applicant')).body as { id: string; organizationId: string };
+      await uploadCertificate(rejected.organizationId, { ...upload, nationalId: '079200001111' }).expect(201);
+      const abandoned = (await application('abandoned', 'other')).body as { id: string; organizationId: string };
+      await uploadCertificate(abandoned.organizationId, { ...upload, nationalId: '079200002222' }, 'other').expect(201);
+
+      await ctx
+        .http()
+        .post(`/v1/platform/organization-requests/${rejected.id}/reject`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'Not a real business' })
+        .expect(201);
+      const of = async (orgId: string) => (await certificates()).find((row) => row.organizationId === orgId)!;
+      expect(await of(rejected.organizationId)).toMatchObject({ status: 'REJECTED', decidedAt: expect.any(Date) });
+      expect(await of(abandoned.organizationId)).toMatchObject({ status: 'PENDING' });
+
+      const worker = new VerificationEvidenceRetentionWorker(ctx.app.get(OrganizationVerificationsRepository));
+      expect(await worker.sweepOnce(new Date())).toBe(0);
+      await worker.sweepOnce(new Date(Date.now() + 31 * 86_400_000));
+      expect(await of(rejected.organizationId)).toMatchObject({ fileEncrypted: null, fileDeletedAt: expect.any(Date) });
+      expect(await of(abandoned.organizationId)).toMatchObject({
+        status: 'REJECTED',
+        fileEncrypted: null,
+        fileDeletedAt: expect.any(Date),
       });
     });
 

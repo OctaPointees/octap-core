@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
+import {
+  ConsoleOrganizationsService,
+  ONBOARDING_CHECKS_PER_MINUTE,
+} from '#domain/identity/console-organizations.service.js';
+import { ConsoleConflictError } from '#infra/db/repositories/console-access.js';
 import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import type { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import type { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
@@ -13,6 +17,9 @@ const operating = () =>
 const registry = (lookup: BusinessRegistryClient['lookup'] = operating()) =>
   ({ lookup }) as unknown as BusinessRegistryClient;
 const unreachable = () => registry(vi.fn().mockResolvedValue(null));
+
+/** The account may apply: a verified phone, room under its limit. */
+const ready = () => vi.fn().mockResolvedValue(undefined);
 
 const probe = (problem: WebsiteProbeClient['problem'] = vi.fn().mockResolvedValue(null)) =>
   ({ problem }) as unknown as WebsiteProbeClient;
@@ -80,7 +87,7 @@ describe('ConsoleOrganizationsService', () => {
       .fn()
       .mockResolvedValue({ id: 'request', organizationId: 'org', verificationStatus: 'NOT_VERIFIED' });
     const service = new ConsoleOrganizationsService(
-      { apply } as unknown as ConsoleOrganizationsRepository,
+      { apply, requireApplicantReady: ready() } as unknown as ConsoleOrganizationsRepository,
       {} as never,
       registry(),
       probe(),
@@ -99,7 +106,11 @@ describe('ConsoleOrganizationsService', () => {
       .fn()
       .mockResolvedValue({ id: 'request', organizationId: 'org', verificationStatus: 'NOT_VERIFIED' });
     const requireIdentifiersFree = vi.fn().mockResolvedValue(undefined);
-    const repository = { apply, requireIdentifiersFree } as unknown as ConsoleOrganizationsRepository;
+    const repository = {
+      apply,
+      requireIdentifiersFree,
+      requireApplicantReady: ready(),
+    } as unknown as ConsoleOrganizationsRepository;
     const problem = vi.fn().mockResolvedValue(null);
     await new ConsoleOrganizationsService(repository, {} as never, registry(), probe(problem)).apply('user', company);
     expect(problem.mock.calls).toEqual([
@@ -146,7 +157,7 @@ describe('ConsoleOrganizationsService', () => {
 
   it('takes a company’s name and address from the national register, and refuses an unknown tax ID', async () => {
     const apply = vi.fn().mockResolvedValue({ id: 'request', organizationId: 'org' });
-    const repository = { apply } as unknown as ConsoleOrganizationsRepository;
+    const repository = { apply, requireApplicantReady: ready() } as unknown as ConsoleOrganizationsRepository;
     const found = vi.fn().mockResolvedValue({
       found: true,
       business: { taxId: '0100109106', name: 'REGISTERED NAME', address: 'Hà Nội', status: null },
@@ -191,7 +202,7 @@ describe('ConsoleOrganizationsService', () => {
 
   it('never keeps a typed address: the register’s, or none', async () => {
     const apply = vi.fn().mockResolvedValue({ id: 'request', organizationId: 'org' });
-    const repository = { apply } as unknown as ConsoleOrganizationsRepository;
+    const repository = { apply, requireApplicantReady: ready() } as unknown as ConsoleOrganizationsRepository;
     await new ConsoleOrganizationsService(repository, {} as never, registry(), probe()).apply('user', {
       ...company,
       address: '1 Lê Lợi',
@@ -242,6 +253,7 @@ describe('ConsoleOrganizationsService', () => {
     const apply = vi.fn().mockResolvedValue({ id: 'r', organizationId: 'o', verificationStatus: 'NOT_VERIFIED' });
     const repository = {
       apply,
+      requireApplicantReady: ready(),
       requireIdentifiersFree: vi.fn().mockResolvedValue(undefined),
     } as unknown as ConsoleOrganizationsRepository;
     const links = { termsUrl: 'https://example.vn/terms', website: 'https://example.vn' };
@@ -280,6 +292,38 @@ describe('ConsoleOrganizationsService', () => {
     ).resolves.toEqual({ ok: true });
   });
 
+  it('checks the account may apply before asking the register or fetching a page, and limits lookups', async () => {
+    const lookup = operating();
+    const problem = vi.fn().mockResolvedValue(null);
+    const refused = vi
+      .fn()
+      .mockRejectedValue(new ConsoleConflictError('Verify your phone number before applying for an organization'));
+    const service = new ConsoleOrganizationsService(
+      { apply: vi.fn(), requireApplicantReady: refused } as unknown as ConsoleOrganizationsRepository,
+      {} as never,
+      registry(lookup),
+      probe(problem),
+    );
+    await expect(service.apply('user', company)).rejects.toThrow('Verify your phone number');
+    expect(lookup).not.toHaveBeenCalled();
+    expect(problem).not.toHaveBeenCalled();
+
+    // Past the allowance a minute: 429, with nothing asked of the register.
+    let count = 0;
+    const redis = { incr: vi.fn(async () => ++count), expire: vi.fn() };
+    const limited = new ConsoleOrganizationsService(
+      {} as ConsoleOrganizationsRepository,
+      {} as never,
+      registry(lookup),
+      probe(),
+      undefined,
+      redis as never,
+    );
+    for (let i = 0; i < ONBOARDING_CHECKS_PER_MINUTE; i++) await limited.registeredBusiness('user', '0100109106');
+    await expect(limited.registeredBusiness('user', '0100109106')).rejects.toThrow('Too many checks');
+    expect(lookup).toHaveBeenCalledTimes(ONBOARDING_CHECKS_PER_MINUTE);
+  });
+
   it('answers a tax ID lookup: the register’s entry, 404 when unknown, 503 when unreachable', async () => {
     const business = {
       taxId: '0100109106',
@@ -296,10 +340,12 @@ describe('ConsoleOrganizationsService', () => {
       .mockResolvedValueOnce({ found: false })
       .mockResolvedValueOnce(null);
     const service = new ConsoleOrganizationsService(repository, {} as never, registry(lookup), probe());
-    await expect(service.registeredBusiness('0100109106')).resolves.toBe(business);
-    await expect(service.registeredBusiness('0100109106')).rejects.toThrow('not in the national business register');
-    await expect(service.registeredBusiness('0100109106')).rejects.toThrow('could not be reached');
-    await expect(service.registeredBusiness('bad id!')).rejects.toThrow('Invalid tax ID');
+    await expect(service.registeredBusiness('user', '0100109106')).resolves.toBe(business);
+    await expect(service.registeredBusiness('user', '0100109106')).rejects.toThrow(
+      'not in the national business register',
+    );
+    await expect(service.registeredBusiness('user', '0100109106')).rejects.toThrow('could not be reached');
+    await expect(service.registeredBusiness('user', 'bad id!')).rejects.toThrow('Invalid tax ID');
   });
 
   it('lets a System Admin fill in a company from the register, once it answers', async () => {

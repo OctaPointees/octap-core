@@ -13,6 +13,10 @@ switches over it need a case; `EvidenceDriveStatus` has new required fields `fol
 that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0.7.0**, widening the
 `^0.6.x` ranges in node, verify and api.
 
+**Breaking (#241):** `OrganizationApplicationInput.website`, `termsUrl` and `description` are now
+required, and the `OpenItem` union gains `identityDataAlert` and `identityRetentionOverdue`, so an
+exhaustive `switch` over `OpenItem['kind']` needs the new cases. Covered by the same 0.7.0 bump.
+
 ### Added
 
 - `SignerApproval.summary` (required) and `SignerSummary` / `SignerSummaryVoucher`: what a transaction
@@ -82,6 +86,27 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
   `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is
   a new required field (`null` unless the Owner ended it early). `voucher.expired` now carries
   `VoucherExpiredEventData`, which adds `endedEarly`.
+- Business onboarding with a verified phone and eKYC (#241), in `onboarding.ts`:
+  - limits and retention: `ORGANIZATIONS_PER_ACCOUNT`, `MAX_ORGANIZATIONS_PER_ACCOUNT`,
+    `VERIFICATION_ATTEMPTS`, `VERIFICATION_EVIDENCE_RETENTION_DAYS`, `CERTIFICATE_FILE_RETENTION_DAYS`,
+    `VERIFICATION_DETAILS_RETENTION_DAYS`;
+  - consent: `IdentityConsentPurpose`, `IDENTITY_CONSENT_VERSION`, `IdentityConsent`, `IdentityConsentInput`;
+  - the check: `OrganizationVerificationStatus`, `VerificationOutcome`, `VerificationReason`,
+    `VerificationChallenge`, `VerificationIdCard`, `VerificationAttempt`, `OrganizationVerification`,
+    `RegistrationCertificate`, `CertificateSubmission`;
+  - the applicant: `ConsoleOnboarding`, `ConsoleProfileInput`, `ConsoleProfile`, `RegisteredBusiness`,
+    `ConsolePhoneCodeRequest`, `ConsolePhoneVerifyRequest`, `ConsolePhone`, `OnboardingWizardStep`,
+    `OnboardingStepInput`;
+  - System Admins: `PlatformVerification`, `PlatformVerificationDetail`, `VerificationReviewRequest`,
+    `OnboardingFunnelStep`, `ONBOARDING_FUNNEL_STEPS`, `OnboardingCount`, `PlatformOnboardingMetrics`,
+    `PlatformOnboardingMetricsQuery`, `PlatformAccountQuery`, `PlatformAccountLimit`,
+    `PlatformAccountLimitInput`, `IdentityDataAlert`, `IdentityDataAlertResolution`,
+    `IdentityAccessQuery`, `IdentityAccessReport`.
+- In `console.ts` (#241): `OrganizationApplicationCreated`, `ApplicationCheckInput`, `ApplicationCheck`;
+  the organization and its application gain `termsUrl`, `description`, `address`, `website` and
+  `verificationStatus`. `system-users.ts`: an identity's organization gains `logoUrl`.
+- `OneTimeCodePurpose` `CONSOLE_PHONE_VERIFY`: a console user's own phone code, apart from a
+  customer's `PHONE_VERIFY`.
 - A code from the console user's own sign-in email before changes that affect customers (#229):
   `EmailCodeSent`, `EmailCodeCheck`, `EmailCodeVerified`, `EmailCodeRequiredError`,
   `EMAIL_CODE_REQUIRED` and `EMAIL_CODE_WINDOW_MS`, for `POST …/verification-code` and

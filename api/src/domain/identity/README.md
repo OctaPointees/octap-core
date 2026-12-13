@@ -157,10 +157,28 @@ user holds against the limit.
   `PUT /v1/platform/users/:userId/organization-limit` (`{ limit, reason }`, `limit: null` for the
   default) sets it. Each change is kept in `account_organization_limit_changes` (the account's, not an
   organization's audit log), and `GET /v1/console/me/onboarding` shows the person the limit that applies;
-- a CCCD and a tax ID that no other account has (`onboarding-rules.ts`). A CCCD is compared by
+- a CCCD and a tax ID that no other account's **approved or verified** organization holds
+  (`onboarding-rules.ts`; a CCCD also no other verified person's). An application still waiting and
+  not verified holds nothing, so no one can squat a company's tax ID or a person's CCCD by applying
+  with it and stopping there. The clash is settled when one of them is approved or verified:
+  `requireClaimsFreeToVerify` refuses verifying an organization (an eKYC pass, verifying with an
+  identity, a System Admin's eKYC approval) or approving its application while another account's
+  approved or verified organization holds its tax ID or CCCD, and checks it before starting eKYC, so
+  a squatting application can't go further and a System Admin rejects it. A CCCD is compared by
   `organization_identity_details.national_id_lookup`, an HMAC under a key derived from
   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, since the stored one is encrypted with a random IV. Rows
-  stored before the column existed have no lookup and are not compared until their CCCD is set again.
+  stored before the column existed have no lookup until `npm run identity:rotate-key` fills them in
+  (run it once after deploying); until then they are not compared, and such a household can't be
+  verified with an owner's identity (no silent overwrite of what may be someone else's CCCD): it
+  verifies with eKYC.
+- **Before any lookup.** The details check (`POST organization-requests/check`), the register lookup
+  (`GET tax-ids/:taxId`) and applying first check the account may apply at all (a verified phone, its
+  name, room under its limit), and then count against `ONBOARDING_CHECKS_PER_MINUTE` (10 a person a
+  minute, 429 past it): enough to fix a typo several times, too few to sweep CCCDs or tax IDs, or to
+  use Core to fetch pages or ask VietQR's register at will. The website check ends at its 8-second
+  deadline whatever the server sends.
+- **Phone codes.** A console user's code is `CONSOLE_PHONE_VERIFY`, bound to their account: a code
+  asked for a customer's number (`PHONE_VERIFY`), or for another account, never verifies it.
 
 The answer is `{ id, organizationId, verificationStatus }`: the organization exists from now on.
 It is `NOT_VERIFIED`, and can't be used until step 3 passes or a System Admin approves it, unless
@@ -205,6 +223,10 @@ The steps of the check:
 - `POST /v1/console/organizations/:id/verification/challenge`: Core asks the eKYC service for a
   liveness challenge and keeps who it is for in Redis (`ekyc:challenge:<sha256(token)>`) until it
   expires. It works once, for that person and that organization.
+  A person, and an organization, start at most `CHALLENGES_PER_HOUR` (10, twice
+  `VERIFICATION_ATTEMPTS`: every attempt plus a restart each) an hour; past it a 429. Each start asks
+  the eKYC service for a challenge, and a submission it refuses spends one without counting as an
+  attempt, so without the limit one account could keep the face models busy.
 - `POST /v1/console/organizations/:id/verification/attempts` (multipart: `token`, `front`, `back`, `frames` in
   the challenge's order, `mirrored`, and `nationalId` for a household with no CCCD on file): Core
   checks access and that the typed CCCD is not another account's, then takes the challenge, and
@@ -249,7 +271,9 @@ Not open to MCP: these are the person's own steps.
   not decided yet, before any check). A new wording version asks again.
 - **Retention.** Photos: deleted on the decision, or after `VERIFICATION_EVIDENCE_RETENTION_DAYS`.
   A certificate's file: at once when replaced, `CERTIFICATE_FILE_RETENTION_DAYS` after its decision;
-  what was typed from it stays. The date of birth read from a card: removed on the decision, or after
+  what was typed from it stays. A rejected application decides its waiting certificate (`REJECTED`).
+  One never sent to review (an abandoned application) is marked `REJECTED` and its file deleted
+  `CERTIFICATE_FILE_RETENTION_DAYS` after its upload; one in review stays. The date of birth read from a card: removed on the decision, or after
   `VERIFICATION_DETAILS_RETENTION_DAYS` when not in review. `VerificationEvidenceRetentionWorker`
   does all three hourly.
 - **Storage.** `IdentityFileStore`: the identity-files bucket when `IDENTITY_FILES_BUCKET` is set

@@ -2,10 +2,13 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { createHash } from 'node:crypto';
@@ -18,6 +21,7 @@ import type {
   VerificationChallenge,
   VerificationOutcome,
 } from '@octap/contracts';
+import { VERIFICATION_ATTEMPTS } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import {
   EkycClient,
@@ -102,6 +106,17 @@ export const challengeKey = (token: string) => `ekyc:challenge:${createHash('sha
  * challenge, takes the photos, asks the eKYC service, and decides what its answer means. A challenge
  * is bound to the organization and person it was issued to and works once.
  */
+
+/**
+ * Liveness checks one person, and one organization, may start in an hour: twice the failed attempts
+ * an organization gets (`VERIFICATION_ATTEMPTS`), room for every attempt plus a restart each (a closed
+ * tab, a denied camera). Each start asks the eKYC service for a challenge, and a refused submission
+ * spends a challenge without counting as an attempt, so without this one account could keep the
+ * face models busy at will.
+ */
+export const CHALLENGES_PER_HOUR = 2 * VERIFICATION_ATTEMPTS;
+const HOUR_SECONDS = 3600;
+
 @Injectable()
 export class OrganizationVerificationService {
   constructor(
@@ -225,6 +240,7 @@ export class OrganizationVerificationService {
 
   async challenge(userId: string, organizationId: string): Promise<VerificationChallenge> {
     await this.run(() => this.verifications.begin(userId, organizationId));
+    await this.limitChallenges(userId, organizationId);
     const issued = await this.timed(userId, organizationId, 'challenge', () => this.ekyc.challenge());
     const binding: ChallengeBinding = {
       challengeId: issued.challengeId,
@@ -241,6 +257,25 @@ export class OrganizationVerificationService {
       expiresAt: new Date(issued.expiresAt * 1000).toISOString(),
       token: issued.token,
     };
+  }
+
+  /** One more challenge against the person's and the organization's hourly allowance (M5). */
+  private async limitChallenges(userId: string, organizationId: string): Promise<void> {
+    let over = false;
+    try {
+      for (const key of [`ekyc:challenges:user:${userId}`, `ekyc:challenges:org:${organizationId}`]) {
+        const count = await this.redis.incr(key);
+        if (count === 1) await this.redis.expire(key, HOUR_SECONDS);
+        if (count > CHALLENGES_PER_HOUR) over = true;
+      }
+    } catch {
+      throw new ServiceUnavailableException('Rate limiting is temporarily unavailable; refusing to fail open');
+    }
+    if (over)
+      throw new HttpException(
+        'Too many identity checks started in the last hour. Try again later.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
   }
 
   async submit(

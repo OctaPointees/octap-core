@@ -110,7 +110,8 @@ export async function recordPlatformRead(
     | 'platform.notifications.read'
     | 'platform.license_history.read'
     | 'platform.license_orders.read'
-    | 'platform.suspension_impact.read',
+    | 'platform.suspension_impact.read'
+    | 'platform.verification.read',
   changes: Record<string, unknown>,
 ): Promise<void> {
   await recordAudit(tx, { organizationId, action, targetType: 'organization', targetId: organizationId, changes });
