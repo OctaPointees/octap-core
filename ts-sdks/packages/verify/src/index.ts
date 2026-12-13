@@ -15,6 +15,14 @@ export {
   type ManifestInput,
 } from './manifest.js';
 export {
+  HISTORY_FORMAT,
+  WALRUS_AGGREGATORS,
+  aggregatorBlobChecker,
+  verifyHistory,
+  type BlobChecker,
+  type HistoryVerification,
+} from './history.js';
+export {
   AUDIT_NETWORKS,
   auditNetwork,
   suiscanTransactionUrl,

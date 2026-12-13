@@ -55,6 +55,26 @@ A `MISMATCH` names what disagrees:
 same way. `buildManifest`, `manifestHash`, `canonicalJson` and `sha256Hex` are exported, so you can
 rebuild the hashes yourself.
 
+## A whole history
+
+```sh
+npx @octap/verify history octap-evidence-history-<organization>.json
+```
+
+The Owner downloads the file from the Console's Audit page ("Download full history"). The check
+trusts nothing in it:
+
+- every period's manifest is checked against its seal, read straight from Sui;
+- the periods must form one unbroken chain from the organization's first seal;
+- every Walrus copy id must be the one a later seal names (manifest v3), and every copy a seal names
+  must be in the file;
+- every named copy must still be on Walrus. A public aggregator is asked with `HEAD`, so nothing is
+  downloaded. Use `--walrus <url>` for another aggregator, or `--no-walrus` to skip this check.
+
+A copy kept after the last seal is not named by any seal yet. It is reported as a note, not as a
+mismatch. Opening a copy needs its decryption key; proving that a copy exists and is the sealed one
+does not. In code: `verifyHistory(history, suiSealReader('testnet'), { blobs: aggregatorBlobChecker(url) })`.
+
 ## Formats
 
 A period keeps the format it was sealed in, and every format verifies:

@@ -393,6 +393,17 @@ export class EvidenceRepository {
     });
   }
 
+  /** Every sealed period of the organization, oldest first: its evidence history. */
+  async sealedPeriods(tx: DrizzleDb, organizationId: string): Promise<EvidencePeriodRow[]> {
+    return withTenant(tx, organizationId, (t) =>
+      t
+        .select()
+        .from(evidencePeriods)
+        .where(and(eq(evidencePeriods.organizationId, organizationId), eq(evidencePeriods.status, 'SEALED')))
+        .orderBy(asc(evidencePeriods.periodStart)),
+    );
+  }
+
   /** Where the period is that names a copy, for the period's detail. */
   async anchoringPeriod(
     tx: DrizzleDb,

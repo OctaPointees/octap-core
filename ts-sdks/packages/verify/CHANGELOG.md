@@ -12,6 +12,12 @@ Needs `@octap/contracts` 0.6.10 or later.
   record that names another copy no longer hashes to the seal. v1 and v2 files still verify.
 - `buildManifest` builds v3 when given `archives` (with `vouchers`), and refuses `archives` without
   `vouchers`. `MANIFEST_FORMAT_V3` and `BUNDLE_FORMAT_V3` are exported.
+- `verifyHistory` and `octap-verify history <file>`: check an organization's whole evidence history
+  (the Console's "Download full history" file) without trusting OctaP. Every manifest must match its
+  seal on Sui, the periods must form one unbroken chain from the first seal, every copy id must be the
+  one a later seal names, and, unless `--no-walrus`, every named copy must still be on Walrus
+  (`aggregatorBlobChecker`, a `HEAD` to a public aggregator; `WALRUS_AGGREGATORS`). `HISTORY_FORMAT`,
+  `BlobChecker` and `HistoryVerification` are exported.
 - `EvidenceSectionName` and `mismatched` may name `archives`. The command line also says how many
   earlier copies a v3 file names.
 

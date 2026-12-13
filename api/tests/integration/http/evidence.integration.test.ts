@@ -2,8 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
-import type { EvidenceArchiveAnchor, EvidenceBundle, EvidenceBundleV3, EvidenceRecomputation } from '@octap/contracts';
-import { verifyBundle, verifyRecomputation, type OnChainSeal, type SealReader } from '@octap/verify';
+import type {
+  EvidenceArchiveAnchor,
+  EvidenceBundle,
+  EvidenceBundleV3,
+  EvidenceHistory,
+  EvidenceRecomputation,
+} from '@octap/contracts';
+import { verifyBundle, verifyHistory, verifyRecomputation, type OnChainSeal, type SealReader } from '@octap/verify';
 import { EvidenceBuilder } from '#domain/audit/evidence-builder.service.js';
 import { EvidenceRepository, type EvidenceFormat } from '#infra/db/repositories/evidence.repository.js';
 import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
@@ -471,6 +477,17 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       .set(as('owner'))
       .expect(200);
     expect(body.archive.anchoredIn).toEqual({ periodId: the20th.id, periodStart: DAY_START.toISOString() });
+  });
+
+  it('exports the whole sealed history as a file that verifies end to end', async () => {
+    periodId = await sealDay();
+    const res = await ctx.http().get(path('/history')).set(as('owner')).expect(200);
+    expect(res.headers['content-disposition']).toContain('octap-evidence-history-');
+    const history = res.body as EvidenceHistory;
+    expect(history).toMatchObject({ format: 'octap.evidence.history/v1', organizationId: orgId, walrusNetwork: null });
+    expect(history.periods).toHaveLength(1);
+    expect(await verifyHistory(history, reader)).toMatchObject({ result: 'MATCH', periods: 1 });
+    await ctx.http().get(path('/history')).set(as('developer')).expect(403);
   });
 
   it('keeps a day sealed as v2 as v2: it rebuilds and verifies as v2', async () => {

@@ -50,6 +50,7 @@ function setup(period: EvidencePeriodRow | null = row(), denied = false) {
       periodCount: period ? 1 : 0,
     })),
     get: vi.fn(async () => period),
+    sealedPeriods: vi.fn(async () => (period ? [period] : [])),
     anchoringPeriod: vi.fn(async (_tx: unknown, _org: string, id: string) => ({
       periodId: id,
       periodStart: new Date('2026-11-25T00:00:00.000Z'),
@@ -83,6 +84,28 @@ describe('EvidenceService', () => {
       nextCursor: null,
     });
     await expect(setup(null).service.list('u', ORG, {})).resolves.toMatchObject({ sealedThrough: null, items: [] });
+  });
+
+  it('exports the sealed history, oldest first, with where the copies are', async () => {
+    vi.stubEnv('WALRUS_CONSOLE_NETWORK', 'testnet');
+    const history = await setup().service.history('u', ORG);
+    expect(history).toMatchObject({
+      format: 'octap.evidence.history/v1',
+      organizationId: ORG,
+      walrusNetwork: 'testnet',
+      periods: [
+        {
+          manifestHash: 'ab'.repeat(32),
+          manifest: { format: 'octap.evidence.manifest/v1', organizationId: ORG },
+          seal: { sealObjectId: '0xseal', transactionDigest: 'TX' },
+          archive: { status: 'ARCHIVED', walrusBlobId: 'blob-1' },
+        },
+      ],
+    });
+    // No copy anywhere: no Walrus network to name.
+    expect((await setup(row({ walrusBlobId: null })).service.history('u', ORG)).walrusNetwork).toBeNull();
+    await expect(setup(row(), true).service.history('u', ORG)).rejects.toThrow(ForbiddenException);
+    vi.unstubAllEnvs();
   });
 
   it('validates the query', async () => {

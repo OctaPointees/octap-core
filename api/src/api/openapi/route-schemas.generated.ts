@@ -1657,6 +1657,42 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherCount"
     ]
   },
+  "ConsoleEvidenceController_history_Response": {
+    "description": "Every sealed period of an organization, oldest first, as one file for an auditor\n(`npx",
+    "type": "object",
+    "properties": {
+      "format": {
+        "type": "string",
+        "const": "octap.evidence.history/v1"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "exportedAt": {
+        "type": "string"
+      },
+      "walrusNetwork": {
+        "description": "The Walrus network the copies are on, null when no period has a copy.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "periods": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceHistoryPeriod"
+        }
+      }
+    },
+    "required": [
+      "exportedAt",
+      "format",
+      "organizationId",
+      "periods",
+      "walrusNetwork"
+    ]
+  },
   "ConsoleEvidenceController_list_Query": {
     "type": "object",
     "properties": {
@@ -15243,6 +15279,47 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "manifestHash",
       "seal",
       "vouchers"
+    ]
+  },
+  "EvidenceHistoryPeriod": {
+    "description": "One sealed period in an organization's evidence history.",
+    "type": "object",
+    "properties": {
+      "manifest": {
+        "$ref": "#/components/schemas/EvidenceManifest",
+        "description": "As sealed."
+      },
+      "manifestHash": {
+        "type": "string"
+      },
+      "seal": {
+        "$ref": "#/components/schemas/EvidenceSealReference"
+      },
+      "archive": {
+        "description": "The period's own copy: where OctaP says it is. A later period's seal says whether that is so.",
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/EvidenceArchiveStatus"
+          },
+          "walrusBlobId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "walrusBlobId"
+        ]
+      }
+    },
+    "required": [
+      "archive",
+      "manifest",
+      "manifestHash",
+      "seal"
     ]
   },
   "EvidenceLedgerFact": {

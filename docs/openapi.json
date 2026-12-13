@@ -5806,6 +5806,56 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/console/organizations/{organizationId}/evidence/history": {
+      "get": {
+        "operationId": "ConsoleEvidenceController_history",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleEvidenceController_history_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Evidence"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
     "/v1/console/organizations/{organizationId}/evidence/{periodId}": {
       "get": {
         "operationId": "ConsoleEvidenceController_detail",
@@ -19013,6 +19063,42 @@
           "seal",
           "status",
           "voucherCount"
+        ]
+      },
+      "ConsoleEvidenceController_history_Response": {
+        "description": "Every sealed period of an organization, oldest first, as one file for an auditor\n(`npx",
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "octap.evidence.history/v1"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "exportedAt": {
+            "type": "string"
+          },
+          "walrusNetwork": {
+            "description": "The Walrus network the copies are on, null when no period has a copy.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceHistoryPeriod"
+            }
+          }
+        },
+        "required": [
+          "exportedAt",
+          "format",
+          "organizationId",
+          "periods",
+          "walrusNetwork"
         ]
       },
       "ConsoleEvidenceController_list_Query": {
@@ -32601,6 +32687,47 @@
           "manifestHash",
           "seal",
           "vouchers"
+        ]
+      },
+      "EvidenceHistoryPeriod": {
+        "description": "One sealed period in an organization's evidence history.",
+        "type": "object",
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/EvidenceManifest",
+            "description": "As sealed."
+          },
+          "manifestHash": {
+            "type": "string"
+          },
+          "seal": {
+            "$ref": "#/components/schemas/EvidenceSealReference"
+          },
+          "archive": {
+            "description": "The period's own copy: where OctaP says it is. A later period's seal says whether that is so.",
+            "type": "object",
+            "properties": {
+              "status": {
+                "$ref": "#/components/schemas/EvidenceArchiveStatus"
+              },
+              "walrusBlobId": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "walrusBlobId"
+            ]
+          }
+        },
+        "required": [
+          "archive",
+          "manifest",
+          "manifestHash",
+          "seal"
         ]
       },
       "EvidenceLedgerFact": {

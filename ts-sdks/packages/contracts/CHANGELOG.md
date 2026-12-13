@@ -9,6 +9,8 @@ Additive on the wire. `EvidenceArchiveStatus` gains `MISMATCH`, and `EvidenceMan
 
 - Evidence format v3: `EvidenceManifestV3`, `EvidenceBundleV3` and `EvidenceArchiveAnchor`. A v3
   manifest names the Walrus copies of earlier periods that reached Walrus since the last seal.
+- `EvidenceHistory` and `EvidenceHistoryPeriod`, for `GET …/evidence/history`: every sealed period,
+  oldest first, as one file an auditor checks end to end.
 - `EvidencePeriodDetail.archive.anchoredIn`: the later period whose seal names this period's copy,
   null until one does.
 - `EvidenceArchiveStatus` `MISMATCH`: the period's data no longer matched its seal when its copy was

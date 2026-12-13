@@ -215,6 +215,31 @@ export interface EvidenceRecomputation {
   computedAt: string;
 }
 
+/** One sealed period in an organization's evidence history. */
+export interface EvidenceHistoryPeriod {
+  /** As sealed. */
+  manifest: EvidenceManifest;
+  manifestHash: string;
+  seal: EvidenceSealReference;
+  /** The period's own copy: where OctaP says it is. A later period's seal says whether that is so. */
+  archive: { status: EvidenceArchiveStatus; walrusBlobId: string | null };
+}
+
+/**
+ * Every sealed period of an organization, oldest first, as one file for an auditor
+ * (`npx @octap/verify history <file>`). Nothing in it is taken on trust: each manifest is checked
+ * against its seal on Sui, the chain of seals for gaps, each copy id against the later seal that
+ * names it, and each named copy against Walrus.
+ */
+export interface EvidenceHistory {
+  format: 'octap.evidence.history/v1';
+  organizationId: string;
+  exportedAt: string;
+  /** The Walrus network the copies are on, null when no period has a copy. */
+  walrusNetwork: string | null;
+  periods: EvidenceHistoryPeriod[];
+}
+
 /** Newest first. `limit` 1–100 (default 30), `cursor` from the last page's `nextCursor`. */
 export interface EvidencePeriodQuery {
   limit?: number;

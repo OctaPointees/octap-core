@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type {
   EvidenceBundle,
+  EvidenceHistory,
   EvidencePeriodDetail,
   EvidencePeriodPage,
   EvidencePeriodSummary,
@@ -16,6 +17,7 @@ import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { EvidenceRepository, type EvidencePeriodRow } from '#infra/db/repositories/evidence.repository.js';
+import { walrusConsoleNetwork } from '#infra/clients/walrus/walrus-console.client.js';
 import { EvidenceBuilder } from './evidence-builder.service.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +86,23 @@ export class EvidenceService {
       if (period.status !== 'SEALED') throw new ConflictException('This period is still being sealed');
       return this.builder.bundle(tx, period);
     });
+  }
+
+  /** Every sealed period, oldest first, for an auditor to check end to end. */
+  async history(userId: string, organizationId: string): Promise<EvidenceHistory> {
+    const periods = await this.asOwner(userId, organizationId, (tx) => this.evidence.sealedPeriods(tx, organizationId));
+    return {
+      format: 'octap.evidence.history/v1',
+      organizationId,
+      exportedAt: new Date().toISOString(),
+      walrusNetwork: periods.some((period) => period.walrusBlobId) ? walrusConsoleNetwork() : null,
+      periods: periods.map((period) => ({
+        manifest: this.builder.sealedManifest(period),
+        manifestHash: period.manifestHash,
+        seal: this.builder.sealReference(period)!,
+        archive: { status: period.archiveStatus, walrusBlobId: period.walrusBlobId },
+      })),
+    };
   }
 
   async recompute(userId: string, organizationId: string, periodId: string): Promise<EvidenceRecomputation> {
