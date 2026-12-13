@@ -157,7 +157,7 @@ describe('Assistant saved chats', () => {
       .http()
       .delete(`${base(orgA)}/${id}`)
       .set(as('developer'))
-      .expect(204);
+      .expect(200, { id, deleted: true });
     await ctx
       .http()
       .get(`${base(orgA)}/${id}`)

@@ -25,7 +25,7 @@ describe('AssistantUsageService', () => {
     ).toEqual({
       from: new Date('2026-11-30T17:00:00Z'),
       to: new Date('2026-12-07T17:00:00Z'),
-      timeZone: expect.stringMatching(/^Asia\/(Saigon|Ho_Chi_Minh)$/),
+      timeZone: 'Asia/Saigon',
       userId: USER,
     });
   });
@@ -37,6 +37,7 @@ describe('AssistantUsageService', () => {
     [{ from: '2025-01-01T00:00:00Z', to: '2026-12-01T00:00:00Z' }, 'at most 366 days'],
     [{ timeZone: 'Mars/Olympus' }, 'timeZone must be an IANA time zone'],
     [{ timeZone: '' }, 'timeZone must be an IANA time zone'],
+    [{ timeZone: '+07:00' }, 'timeZone must be an IANA time zone'],
     [{ userId: 'nope' }, 'userId must be a UUID'],
   ])('refuses %j', (input, message) => {
     expect(() => parseInput(input, NOW)).toThrow(message);

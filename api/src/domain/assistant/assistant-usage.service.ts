@@ -83,12 +83,22 @@ function readDate(input: Record<string, unknown>, key: 'from' | 'to'): Date | un
   return date;
 }
 
-/** An IANA time zone as `Intl` names it (so it is safe for Postgres), or UTC when none is given. */
+/** An IANA name: `UTC`, `Area/City`, `Etc/GMT+7`. Offsets such as `+07:00` don't match. */
+const IANA_NAME = /^[A-Za-z][A-Za-z0-9_-]*(\/[A-Za-z0-9_+-]+)*$/;
+
+/**
+ * An IANA time zone, kept as the caller wrote it, or UTC when none is given. `Intl` must know it,
+ * but its own name isn't used: ICU versions differ on which of two aliases is the main one
+ * (Asia/Ho_Chi_Minh or Asia/Saigon), and Postgres knows both. Offsets are refused, since Postgres
+ * reads `+07:00` as seven hours behind UTC.
+ */
 function readTimeZone(value: unknown): string {
   if (value === undefined) return 'UTC';
-  if (typeof value === 'string' && value.trim() && value.length <= 64) {
+  if (typeof value === 'string' && value.length <= 64 && IANA_NAME.test(value.trim())) {
+    const name = value.trim();
     try {
-      return new Intl.DateTimeFormat('en-GB', { timeZone: value.trim() }).resolvedOptions().timeZone;
+      new Intl.DateTimeFormat('en-GB', { timeZone: name });
+      return name;
     } catch {
       // Falls through to the error below.
     }
