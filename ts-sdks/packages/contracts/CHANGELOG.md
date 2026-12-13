@@ -5,8 +5,9 @@
 **Breaking on the wire.** `externalMemberId` is gone from every response and request, and from the
 `member.created` webhook. The sign-in share step is gone. A name and a phone number are per business.
 
-Breaking for code that reads `SuspendedOrganization.reasonCode`, which is gone: why OctaP suspends
-an organization stays internal.
+**Breaking:** `ConsoleIdentity.suspendedOrganizations` is a new required field (OCT-439), so code
+that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0.7.0**, widening the
+`^0.6.x` ranges in node, verify and api.
 
 ### Added
 
@@ -33,23 +34,26 @@ an organization stays internal.
   (`{ email, sms, zalo }`, each the time the member agreed, or null).
 - `MemberPortalProgram.marketing`, and `MemberPortalMarketingRequest` / `MemberPortalMarketing` for
   `PUT /v1/me/programs/{membershipId}/marketing`.
-- OctaP suspends an organization with notice (OCT-439): `OrganizationSuspendInput.noticeDays`,
-  `OrganizationSuspendResult`, `OrganizationSuspensionImpact`, `ScheduledSuspension` (on
-  `ConsoleIdentity.organizations[]` while one is scheduled), `IMMEDIATE_SUSPENSION_REASONS`,
-  `DEFAULT_SUSPENSION_NOTICE_DAYS` and `MAX_SUSPENSION_NOTICE_DAYS`.
+- OctaP suspends an organization with notice (OCT-439):
+  - `SuspendedOrganization` (`suspendedAt`, `notice`, `contactEmail`; never why) and
+    `ConsoleIdentity.suspendedOrganizations` (required): the organizations OctaP suspended, apart
+    from `organizations`.
+  - `ScheduledSuspension`, on `ConsoleIdentity.organizations[]` while one is scheduled.
+  - `ORGANIZATION_SUSPENSION_REASONS` / `OrganizationSuspensionReason`, `IMMEDIATE_SUSPENSION_REASONS`,
+    `DEFAULT_SUSPENSION_NOTICE_DAYS` and `MAX_SUSPENSION_NOTICE_DAYS`.
+  - `OrganizationSuspendInput` (with `noticeDays`), `OrganizationSuspendResult`,
+    `OrganizationReinstateInput` (also the cancel body) and `OrganizationSuspensionImpact`.
 - Webhook events `organization.suspension_scheduled`, `organization.suspension_cancelled`,
-  `organization.suspended` and `organization.reinstated`, with their notification rules.
-- `SuspendedOrganization.contactEmail`.
+  `organization.suspended` and `organization.reinstated`, with `OrganizationSuspensionScheduledEventData`,
+  `OrganizationSuspendedEventData` and `OrganizationSuspensionEventData`, and their notification rules.
 
 ### Removed
 
 - `CapChangeCode`, `GovernanceProposal.verificationCode` and the `CAP_CHANGE` purpose: the budget cap
   change uses the shared email code check.
-
 - `externalMemberId` from `MemberProfile`, `MemberProfilePatch`, `MemberDirectoryQuery`,
   `InsightMember`, the voucher copy's `member` and `MemberCreatedEventData`. The members and
   transactions CSVs lose `pos_id`.
-- `SuspendedOrganization.reasonCode`.
 
 ### Deprecated
 

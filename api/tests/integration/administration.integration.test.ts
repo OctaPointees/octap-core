@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
 import {
   resetDb,
@@ -99,8 +99,14 @@ describe('platform organization governance', () => {
     await ctx.http().get(`/v1/console/organizations/${orgId}`).set('Authorization', auth('owner')).expect(403);
     expect((await ctx.http().get('/v1/console/me').set('Authorization', auth('owner'))).body.organizations).toEqual([]);
     await propose('REINSTATE', {}, false).expect(403);
-    const restore = await propose('REINSTATE', {}, true).expect(201);
-    await decide(restore.body.id).expect(201);
+    // OctaP reinstates in one step (OCT-439), never through a reviewed request.
+    expect((await propose('REINSTATE', {}, true).expect(400)).body.message).toContain('/reinstate');
+    await ctx
+      .http()
+      .post(`/v1/platform/organizations/${orgId}/reinstate`)
+      .set('Authorization', auth())
+      .send({ reason: 'Owner asked to come back' })
+      .expect(201);
     await balance().expect(200);
     await ctx
       .http()
@@ -241,7 +247,7 @@ describe('platform organization governance', () => {
           .select({ type: schema.organizationEvents.type, payload: schema.organizationEvents.payload })
           .from(schema.organizationEvents)
           .where(eq(schema.organizationEvents.organizationId, orgId))
-          .orderBy(schema.organizationEvents.createdAt)
+          .orderBy(schema.organizationEvents.sequence)
       ).filter((event) => event.type.startsWith('organization.suspen') || event.type === 'organization.reinstated');
     const unpaid = {
       reasonCode: 'UNPAID_LICENSE',
@@ -352,8 +358,10 @@ describe('platform organization governance', () => {
       await cancel().expect(201);
       await cancel().expect(409);
       expect((await me()).organizations[0]).not.toHaveProperty('scheduledSuspension');
+      // The replaced schedule is cancelled with an event too, so nothing is dropped silently.
       expect((await events()).map((event) => event.type)).toEqual([
         'organization.suspension_scheduled',
+        'organization.suspension_cancelled',
         'organization.suspension_scheduled',
         'organization.suspension_cancelled',
       ]);
@@ -364,8 +372,9 @@ describe('platform organization governance', () => {
       await new OrganizationSuspensionWorker(ctx.app.get(OrganizationSuspensionsRepository)).pollOnce(
         new Date(Date.now() + 8 * 86_400_000),
       );
-      expect((await events()).map((event) => event.type).slice(-2)).toEqual([
+      expect((await events()).map((event) => event.type).slice(-3)).toEqual([
         'organization.suspension_scheduled',
+        'organization.suspension_cancelled',
         'organization.suspended',
       ]);
     });
@@ -420,12 +429,65 @@ describe('platform organization governance', () => {
       expect(row.status).toBe('CANCELLED');
     });
 
+    it('never lets a stale schedule suspend again: reinstating cancels it, and the old path is closed', async () => {
+      const { rawKey } = await seedCredential(ctx.db, orgId);
+      const scheduled = await suspend({ ...unpaid, noticeDays: 7 }).expect(201);
+      // Day 1: fraud found, suspended at once (this replaces the schedule).
+      await suspend({ ...unpaid, reasonCode: 'SUSPECTED_FRAUD', noticeDays: 0 }).expect(201);
+      // Day 3: reinstated.
+      await ctx
+        .http()
+        .post(`/v1/platform/organizations/${orgId}/reinstate`)
+        .set('Authorization', auth())
+        .send({ reason: 'Checked, all fine' })
+        .expect(201);
+      // Day 7: nothing left to apply, so the organization stays active.
+      const worker = new OrganizationSuspensionWorker(ctx.app.get(OrganizationSuspensionsRepository));
+      expect(await worker.pollOnce(new Date(Date.now() + 8 * 86_400_000))).toBe(0);
+      expect(await status()).toBe('ACTIVE');
+      // Its API key isn't refused as suspended (the 404: this test organization has no program).
+      const keyAnswer = await ctx.http().get('/v1/credits/budget').set('Authorization', `Bearer ${rawKey}`);
+      expect(keyAnswer.body.code).not.toBe('ORGANIZATION_SUSPENDED');
+      expect(keyAnswer.status).not.toBe(403);
+      const [first] = await ctx.db
+        .select({ status: schema.organizationChangeRequests.status })
+        .from(schema.organizationChangeRequests)
+        .where(eq(schema.organizationChangeRequests.id, scheduled.body.changeRequestId));
+      expect(first.status).toBe('CANCELLED');
+      // A System Admin can't suspend through a reviewed request any more.
+      expect((await propose('SUSPEND', {}, true).expect(400)).body.message).toContain('/suspend');
+
+      // A schedule, then an Owner's own SUSPEND request approved the old way: the schedule goes too.
+      await suspend({ ...unpaid, noticeDays: 2 }).expect(201);
+      const own = await propose('SUSPEND').expect(201);
+      await decide(own.body.id).expect(201);
+      expect(await status()).toBe('SUSPENDED');
+      const left = await ctx.db
+        .select({ id: schema.organizationChangeRequests.id })
+        .from(schema.organizationChangeRequests)
+        .where(
+          and(
+            eq(schema.organizationChangeRequests.requestType, 'SUSPEND'),
+            eq(schema.organizationChangeRequests.status, 'APPROVED'),
+            sql`${schema.organizationChangeRequests.payload}->>'appliedAt' is null and ${schema.organizationChangeRequests.payload}->>'effectiveAt' is not null`,
+          ),
+        );
+      expect(left).toEqual([]);
+    });
+
     it('shows a System Admin what a suspension would stop, and nobody else', async () => {
       await seedProgram(ctx.db, orgId);
       await ctx.db.update(schema.programs).set({ pointValueVnd: 100 }).where(eq(schema.programs.organizationId, orgId));
       const { memberId } = await seedMember(ctx.db, orgId);
       await setOwnership(ctx.db, memberId, { confirmedBalance: 1200 });
       await seedMember(ctx.db, orgId);
+      // A blocked customer and their points don't count: a suspension stops nothing for them.
+      const blocked = (await seedMember(ctx.db, orgId)).memberId;
+      await setOwnership(ctx.db, blocked, { confirmedBalance: 5000 });
+      await ctx.db
+        .update(schema.organizationCustomers)
+        .set({ status: 'BLOCKED' })
+        .where(eq(schema.organizationCustomers.id, blocked));
       await seedCredential(ctx.db, orgId);
       await ctx
         .http()
@@ -446,6 +508,14 @@ describe('platform organization governance', () => {
         integrations: { activeApiKeys: 1, activeWebhookEndpoints: 1 },
         scheduledSuspension: null,
       });
+      // OctaP looking at one organization's figures is in that organization's audit log.
+      const reads = await ctx.db
+        .select({ action: schema.auditLog.action, actorId: schema.auditLog.actorId })
+        .from(schema.auditLog)
+        .where(
+          and(eq(schema.auditLog.organizationId, orgId), eq(schema.auditLog.action, 'platform.suspension_impact.read')),
+        );
+      expect(reads).toEqual([{ action: 'platform.suspension_impact.read', actorId: ids.admin }]);
       await ctx
         .http()
         .get(`/v1/platform/organizations/00000000-0000-4000-8000-000000000000/suspension-impact`)

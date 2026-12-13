@@ -113,6 +113,17 @@ variable "smtp_user" {
   default     = ""
 }
 
+variable "support_email" {
+  description = <<-EOT
+    Where a business writes when it thinks OctaP's suspension of it is a mistake (OCT-439): Core's
+    OCTAP_SUPPORT_EMAIL, shown on the console banner, in the suspension webhooks and in the Owner's
+    email. Not secret. Empty falls back to smtp_user, the address those emails come from; with both
+    empty, the team is told to contact OctaP.
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "worker_feature_secrets" {
   description = <<-EOT
     The main worker's optional secrets (secrets.tf) to pass to it, like api_feature_secrets for the

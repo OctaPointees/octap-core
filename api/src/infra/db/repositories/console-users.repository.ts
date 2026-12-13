@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { ConsoleIdentity, SuspendedOrganization } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
@@ -134,8 +134,10 @@ export class ConsoleUsersRepository {
       )
       .orderBy(organizations.name, organizations.id);
     if (rows.length === 0) return [];
+    // The suspension in force for each: its latest approved SUSPEND that took effect (one still
+    // scheduled is not it), one row per organization.
     const requests = await this.db
-      .select({
+      .selectDistinctOn([organizationChangeRequests.organizationId], {
         organizationId: organizationChangeRequests.organizationId,
         payload: organizationChangeRequests.payload,
         reviewedAt: organizationChangeRequests.reviewedAt,
@@ -149,9 +151,10 @@ export class ConsoleUsersRepository {
           ),
           eq(organizationChangeRequests.requestType, 'SUSPEND'),
           eq(organizationChangeRequests.status, 'APPROVED'),
+          sql`not (${organizationChangeRequests.payload} ? 'effectiveAt' and ${organizationChangeRequests.payload}->>'appliedAt' is null)`,
         ),
       )
-      .orderBy(desc(organizationChangeRequests.reviewedAt));
+      .orderBy(organizationChangeRequests.organizationId, desc(organizationChangeRequests.reviewedAt));
     return rows.map((row) => {
       const latest = requests.find((request) => request.organizationId === row.organizationId);
       const payload = (latest?.payload ?? {}) as { appliedAt?: unknown; notice?: unknown };

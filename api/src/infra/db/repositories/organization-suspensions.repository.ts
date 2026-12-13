@@ -17,7 +17,7 @@ import { webhookEndpoints } from '../schema/webhooks.schema.js';
 import { programs } from '../schema/programs.schema.js';
 import { ConsoleConflictError, ConsoleNotFoundError } from './console-organizations.repository.js';
 import { requireSystemAdmin } from './console-access.js';
-import { recordChangeRequestAudit } from './audit.repository.js';
+import { recordChangeRequestAudit, recordPlatformRead } from './audit.repository.js';
 import { recordEvent, recordInternalEvent } from './events.repository.js';
 import { licenseInForce } from './license-enforcement.js';
 import { queueEmail, type NewOutboundEmail } from './outbound-emails.repository.js';
@@ -82,6 +82,31 @@ export const scheduledSuspensions = (...more: SQL[]) =>
   );
 
 /**
+ * Cancels the suspension still scheduled for `orgId`, if any, in the caller's transaction, with an
+ * `organization.suspension_cancelled` event, so a stale schedule never suspends the organization
+ * later without a new decision. `why` is OctaP's own (`cancelReason`), never shown to the team.
+ * Returns the cancelled request's id, or null when none was scheduled.
+ */
+export async function cancelScheduledSuspension(tx: Tx, orgId: string, why: string): Promise<string | null> {
+  const [row] = await tx
+    .update(organizationChangeRequests)
+    .set({
+      status: 'CANCELLED',
+      reviewedAt: new Date(),
+      payload: sql`${organizationChangeRequests.payload} || ${JSON.stringify({ cancelReason: why })}::jsonb`,
+    })
+    .where(scheduledSuspensions(eq(organizationChangeRequests.organizationId, orgId)))
+    .returning({ id: organizationChangeRequests.id });
+  if (!row) return null;
+  await recordEvent(
+    tx,
+    { organizationId: orgId, type: 'organization.suspension_cancelled', payload: { changeRequestId: row.id } },
+    { audit: 'always' },
+  );
+  return row.id;
+}
+
+/**
  * OctaP suspending an organization (OCT-439): with notice, so its team knows when and can write in
  * first, or at once for fraud, a security incident or a legal request. Each is a SUSPEND request
  * already approved by the System Admin, so it reads like every other status change. The team sees
@@ -108,10 +133,7 @@ export class OrganizationSuspensionsRepository {
       const org = await this.lockOrganization(tx, orgId);
       if (org.status !== 'ACTIVE') throw new ConsoleConflictError('Only an active organization can be suspended');
       const now = new Date();
-      await tx
-        .update(organizationChangeRequests)
-        .set({ status: 'CANCELLED', reviewedAt: now })
-        .where(scheduledSuspensions(eq(organizationChangeRequests.organizationId, orgId)));
+      await cancelScheduledSuspension(tx, orgId, 'Replaced by a new suspension');
       const atOnce = input.noticeDays === 0;
       const effectiveAt = atOnce ? now : new Date(now.getTime() + input.noticeDays * DAY_MS);
       const teamReason = input.notice ?? SUSPENDED_BY_OCTAP;
@@ -169,23 +191,10 @@ export class OrganizationSuspensionsRepository {
     return this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, actor);
       const org = await this.lockOrganization(tx, orgId);
-      const [row] = await tx
-        .update(organizationChangeRequests)
-        .set({
-          status: 'CANCELLED',
-          reviewedAt: new Date(),
-          payload: sql`${organizationChangeRequests.payload} || ${JSON.stringify({ cancelReason: reason })}::jsonb`,
-        })
-        .where(scheduledSuspensions(eq(organizationChangeRequests.organizationId, orgId)))
-        .returning({ id: organizationChangeRequests.id });
-      if (!row) throw new ConsoleConflictError('No suspension is scheduled for this organization');
+      const id = await cancelScheduledSuspension(tx, orgId, reason);
+      if (!id) throw new ConsoleConflictError('No suspension is scheduled for this organization');
       await this.emailOwners(tx, org, compose, { kind: 'CANCELLED', effectiveAt: null, notice: null });
-      await recordEvent(tx, {
-        organizationId: orgId,
-        type: 'organization.suspension_cancelled',
-        payload: { changeRequestId: row.id },
-      });
-      return { organizationId: orgId, status: 'ACTIVE' as const, changeRequestId: row.id };
+      return { organizationId: orgId, status: 'ACTIVE' as const, changeRequestId: id };
     });
   }
 
@@ -196,6 +205,8 @@ export class OrganizationSuspensionsRepository {
       const org = await this.lockOrganization(tx, orgId);
       if (org.status !== 'SUSPENDED') throw new ConsoleConflictError('Only a suspended organization can be reinstated');
       const now = new Date();
+      // A schedule left from before this suspension would suspend it again later: it goes.
+      await cancelScheduledSuspension(tx, orgId, 'Reinstated');
       const [row] = await tx
         .insert(organizationChangeRequests)
         .values({
@@ -264,10 +275,7 @@ export class OrganizationSuspensionsRepository {
         .for('update');
       if (!request) return false;
       if (org.status !== 'ACTIVE') {
-        await tx
-          .update(organizationChangeRequests)
-          .set({ status: 'CANCELLED', reviewedAt: now })
-          .where(eq(organizationChangeRequests.id, id));
+        await cancelScheduledSuspension(tx, organizationId, 'Organization no longer active when due');
         return false;
       }
       const payload = request.payload as SuspensionPayload;
@@ -366,31 +374,21 @@ export class OrganizationSuspensionsRepository {
     return org;
   }
 
-  /** The suspensions scheduled for these organizations, by organization. */
-  async scheduledFor(organizationIds: string[]): Promise<Map<string, { effectiveAt: string; notice: string | null }>> {
-    const scheduled = new Map<string, { effectiveAt: string; notice: string | null }>();
-    if (organizationIds.length === 0) return scheduled;
-    const rows = await this.db
-      .select({
-        organizationId: organizationChangeRequests.organizationId,
-        payload: organizationChangeRequests.payload,
-      })
-      .from(organizationChangeRequests)
-      .where(scheduledSuspensions(inArray(organizationChangeRequests.organizationId, organizationIds)));
-    for (const row of rows) {
-      const payload = row.payload as SuspensionPayload;
-      if (row.organizationId && payload.effectiveAt)
-        scheduled.set(row.organizationId, { effectiveAt: payload.effectiveAt, notice: payload.notice ?? null });
-    }
-    return scheduled;
-  }
-
-  /** What suspending the organization would stop, for a System Admin to weigh first. */
+  /**
+   * What suspending the organization would stop, for a System Admin to weigh first. A System Admin
+   * reading one organization's figures is recorded in its audit log (`platform.suspension_impact.read`),
+   * in the same transaction, like every platform read of one organization. Only ACTIVE customers count:
+   * activity is a transaction they started (an earn or a redemption), and a voucher is live while
+   * ACTIVE and not past its end.
+   */
   impact(actor: string, orgId: string, now = new Date()): Promise<OrganizationSuspensionImpact> {
     return this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, actor);
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId));
       if (!org) throw new ConsoleNotFoundError('Organization not found');
+      await recordPlatformRead(tx as unknown as DrizzleDb, orgId, 'platform.suspension_impact.read', {
+        view: 'suspension_impact',
+      });
       const one = async <T>(query: Promise<T[]>): Promise<T> => (await query)[0];
       const members = and(eq(organizationCustomers.organizationId, orgId), eq(organizationCustomers.status, 'ACTIVE'));
       const customers = await one(tx.select({ total: count() }).from(organizationCustomers).where(members));
@@ -398,9 +396,12 @@ export class OrganizationSuspensionsRepository {
         tx
           .select({ active: countDistinct(loyaltyTransactions.organizationCustomerId) })
           .from(loyaltyTransactions)
+          .innerJoin(organizationCustomers, eq(organizationCustomers.id, loyaltyTransactions.organizationCustomerId))
           .where(
             and(
+              members,
               eq(loyaltyTransactions.organizationId, orgId),
+              inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM']),
               gte(loyaltyTransactions.createdAt, new Date(now.getTime() - 30 * DAY_MS)),
             ),
           ),
@@ -410,7 +411,7 @@ export class OrganizationSuspensionsRepository {
           .select({ held: sum(creditOwnerships.confirmedBalance).mapWith(Number) })
           .from(creditOwnerships)
           .innerJoin(organizationCustomers, eq(organizationCustomers.id, creditOwnerships.organizationCustomerId))
-          .where(eq(organizationCustomers.organizationId, orgId)),
+          .where(members),
       );
       const program = await one(
         tx.select({ pointValueVnd: programs.pointValueVnd }).from(programs).where(eq(programs.organizationId, orgId)),
@@ -419,7 +420,13 @@ export class OrganizationSuspensionsRepository {
         tx
           .select({ live: count() })
           .from(vouchers)
-          .where(and(eq(vouchers.organizationId, orgId), eq(vouchers.status, 'ACTIVE'))),
+          .where(
+            and(
+              eq(vouchers.organizationId, orgId),
+              eq(vouchers.status, 'ACTIVE'),
+              or(isNull(vouchers.expiresAt), gt(vouchers.expiresAt, now)),
+            ),
+          ),
       );
       const held = await one(
         tx

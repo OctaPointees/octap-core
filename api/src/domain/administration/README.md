@@ -124,6 +124,17 @@ A System Admin can also suspend or reinstate in one step, without a separate pro
   otherwise). A new suspension replaces one still scheduled, which becomes CANCELLED.
 - POST `/v1/platform/organizations/:id/suspension/cancel` `{reason}` cancels the one scheduled (409
   when there is none).
+- These are a System Admin's only way to suspend or reinstate: a platform-side SUSPEND or REINSTATE
+  proposal is a 400 pointing here, since a reviewed request would skip the notice, the events and the
+  email, and show the team why. An Owner may still ask to suspend their own organization.
+- A schedule never outlives the status it was made for: reinstating, approving an older SUSPEND,
+  REINSTATE or DEACTIVATE request, a new suspension, or the worker finding the organization no longer
+  active, each cancels it in the same transaction (`cancelScheduledSuspension`), with an
+  `organization.suspension_cancelled` event.
+- Reading the impact is recorded in the organization's audit log (`platform.suspension_impact.read`).
+  It counts ACTIVE customers only; activity is an earn or a redemption in the last 30 days; points are
+  the confirmed balances of ACTIVE customers (expired points not yet swept still count); a voucher is
+  live while ACTIVE and not past `expiresAt`.
 - POST `/v1/platform/organizations/:id/reinstate` `{reason}`. SUSPENDED only (409 otherwise). The team
   reads "Reinstated by OctaP".
 
@@ -149,6 +160,9 @@ audit rows and events carry the notice.
   retries; nothing is queued where email isn't set up.
 - While scheduled, the organization works as usual, and `GET /v1/console/me` gives it a
   `scheduledSuspension` (`effectiveAt`, `notice`, `contactEmail`), for the console's banner.
+- Once suspended, every route of the organization is a 403, its notification feed included, so the
+  `organization.suspended` notification can't be opened there: the team reads the notice from
+  `suspendedOrganizations` (below) and the Owner's email instead.
 - Once suspended, `GET /v1/console/me` and sign-in return it under `suspendedOrganizations`
   (`suspendedAt`, `notice`, `contactEmail`), apart from `organizations`, and its routes stay 403. Its
   API keys get 403 with `code: ORGANIZATION_SUSPENDED` and work again after reinstatement.

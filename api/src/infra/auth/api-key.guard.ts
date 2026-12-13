@@ -70,7 +70,7 @@ export class ApiKeyGuard implements CanActivate {
         statusCode: 403,
         error: 'Forbidden',
         code: ORGANIZATION_SUSPENDED,
-        message: 'OctaP has suspended this organization; its Owner can see why in the console',
+        message: 'OctaP has suspended this organization; its console says since when and whom to contact',
       });
     if (credential.organizationStatus !== 'ACTIVE') throw new ForbiddenException('Organization is not active');
 

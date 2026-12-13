@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { cancelScheduledSuspension } from './organization-suspensions.repository.js';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, max, or } from 'drizzle-orm';
 import type {
@@ -556,6 +557,12 @@ export class GovernanceRepository {
         throw new ConsoleConflictError('Organization status does not permit this request');
       if (input.requestType === 'REINSTATE' && !platform)
         throw new ConsoleAccessError('Only System Admin can propose reinstatement');
+      // OctaP suspends and reinstates in one step, with notice and the team told (OCT-439): never
+      // through a reviewed request, which would skip both and show the team why.
+      if (platform && (input.requestType === 'SUSPEND' || input.requestType === 'REINSTATE'))
+        throw new ConsoleValidationError(
+          'Suspend or reinstate with POST /v1/platform/organizations/:id/suspend or /reinstate',
+        );
       const owners = await tx
         .select()
         .from(organizationMemberships)
@@ -879,6 +886,8 @@ export class GovernanceRepository {
           case 'SUSPEND':
           case 'REINSTATE':
           case 'DEACTIVATE':
+            // A suspension OctaP scheduled would otherwise act later on a status this changed.
+            await cancelScheduledSuspension(tx, org.id, `Superseded by an approved ${request.requestType} request`);
             await tx
               .update(organizations)
               .set({

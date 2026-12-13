@@ -265,7 +265,7 @@ export class AdministrationService {
       throw new BadRequestException(
         `Only ${IMMEDIATE_SUSPENSION_REASONS.join(', ')} suspend at once; give the organization at least a day of notice`,
       );
-    return this.applyNow(() =>
+    return this.withHttpErrors(() =>
       this.suspensions.suspend(
         actor,
         orgId,
@@ -282,22 +282,22 @@ export class AdministrationService {
   /** OctaP lifts its suspension at once (OCT-439). */
   async reinstate(actor: string, orgId: string, body: Record<string, unknown>) {
     const reason = this.reason(body?.reason);
-    return this.applyNow(() =>
+    return this.withHttpErrors(() =>
       this.suspensions.reinstate(actor, orgId, reason, suspensionEmailComposer(this.outbound)),
     );
   }
   /** OctaP cancels a suspension it scheduled, before it takes effect (OCT-439). */
   async cancelSuspension(actor: string, orgId: string, body: Record<string, unknown>) {
     const reason = this.reason(body?.reason);
-    return this.applyNow(() =>
+    return this.withHttpErrors(() =>
       this.suspensions.cancelScheduled(actor, orgId, reason, suspensionEmailComposer(this.outbound)),
     );
   }
   /** What suspending the organization would stop (OCT-439). */
   async suspensionImpact(actor: string, orgId: string) {
-    return this.applyNow(() => this.suspensions.impact(actor, orgId));
+    return this.withHttpErrors(() => this.suspensions.impact(actor, orgId));
   }
-  private async applyNow<T>(work: () => Promise<T>): Promise<T> {
+  private async withHttpErrors<T>(work: () => Promise<T>): Promise<T> {
     try {
       return await work();
     } catch (error) {
