@@ -193,11 +193,13 @@ the archive, the daily evidence seal and its Drive copy keep running (`trust`).
 
 ## OctaP suspends an organization (OCT-439)
 
-Decided by Khánh, 2026-12-13: 7 days' notice by default, 0–30 days; at once (0 days) only for
-`SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and `LEGAL_REQUEST`; one System Admin decides, with no second
-approval, since at-once is limited to those reasons and every step is audited with the reason. This
-replaces OCT-436's "immediate" suspension with notice by default; it stays reversible. Members
-(OCT-436 D4, D6): OctaP tells no member, the shop does; while suspended, members keep and see their
+Decided by Hiếu, 2026-12-13: at once (0 days) only for `SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and
+`LEGAL_REQUEST`; one System Admin decides, with no second approval, since at-once is limited to those
+reasons and every step is audited with the reason; an Owner may still ask to suspend their own
+organization. This settles platform suspension on its own; closing a program stays with OCT-436.
+Notice by default replaces OCT-436's "immediate" suspension; it stays reversible. The notice length
+(7 days by default, 0–30 days) is still to be grounded in a cited source. Members (OCT-436 D4, D6):
+OctaP tells no member, the shop does; while suspended, members keep and see their
 points, vouchers and history, and the member portal shows the shop as `PAUSED`, but nothing can be
 earned or redeemed (the shop's keys answer 403) until it is back. Points expire on their usual
 dates, no sooner.
@@ -271,6 +273,11 @@ authorization: an admin may review their own platform proposal under this scoped
 terms cannot be a System Admin's own proposal, since only the Owner proposes them.
 
 ## Email code before sensitive changes
+
+The list below was narrowed on 2026-12-13 (archiving a campaign's vouchers or a voucher batch,
+turning a webhook endpoint on and choosing its events need no code, so their MCP tools work again);
+decided by Hiếu, 2026-12-14. Changing an endpoint's events can't change where it sends: its URL is
+fixed when it is added, and adding one needs a code.
 
 A console change that affects the business's customers, or opens a way to their data, needs a code
 from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGES`
