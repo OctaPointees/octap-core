@@ -15,6 +15,8 @@ export * from './organization-slugs.js';
 export * from './mcp-auth.js';
 export * from './mcp-tool-calls.js';
 export * from './assistant.js';
+export * from './assistant-usage.js';
+export * from './assistant-chats.js';
 export * from './request-logs.js';
 export * from './sandbox.js';
 export * from './licensing.js';

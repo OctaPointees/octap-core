@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger, NotFoundException } from '@nestjs/common';
 import type { Redis } from 'ioredis';
-import type { AssistantStreamEvent, ConsoleIdentity } from '@octap/contracts';
+import type { AssistantStreamEvent, AssistantUsageRecord, ConsoleIdentity } from '@octap/contracts';
+import type { AssistantUsageService } from '#domain/assistant/assistant-usage.service.js';
 import {
   AssistantService,
   UNPREPARED_NUDGE,
@@ -70,13 +71,15 @@ function setup(
     /** Whether a card from an earlier message is still waiting: none unless a test says so. */
     hasPending: vi.fn(async () => false),
   };
+  const usageRecords = { record: vi.fn<(entry: AssistantUsageRecord) => Promise<void>>(async () => undefined) };
   const service = new AssistantService(
     redis as unknown as Redis,
     oauth as unknown as McpOAuthService,
     confirmations as unknown as McpConfirmationService,
     model as unknown as OpenAiAssistantClient,
+    usageRecords as unknown as AssistantUsageService,
   );
-  return { service, oauth, runs, redis, confirmations, PREPARED };
+  return { service, oauth, runs, redis, confirmations, PREPARED, usageRecords };
 }
 
 async function collect(stream: AsyncGenerator<AssistantStreamEvent>) {
@@ -584,5 +587,64 @@ describe('AssistantService (OCT-308)', () => {
       service.stream(await service.prepare(identity(), ORG, { message: 'Hi' }), new AbortController().signal),
     );
     expect(events.some((event) => event.type === 'done')).toBe(false);
+  });
+
+  it("records the turn's token usage, summed over its model calls, with no message text", async () => {
+    const { service, usageRecords } = setup(
+      [
+        { type: 'tool_call', id: 't1', name: 'find_member' },
+        { type: 'tool_result', toolUseId: 't1', isError: false },
+        { type: 'text', text: 'Bấm Confirm trên thẻ để tạo.' },
+        { type: 'end', reason: 'complete', usage: { ...usage, cacheReadTokens: 4 } },
+      ],
+      [
+        [
+          { type: 'text', text: 'Nothing was prepared.' },
+          { type: 'end', reason: 'complete', usage: { ...usage, partial: true } },
+        ],
+      ],
+    );
+    const turn = await service.prepare(identity(), ORG, { message: 'secret question about Lan' });
+    await collect(service.stream(turn, new AbortController().signal));
+    expect(usageRecords.record).toHaveBeenCalledTimes(1);
+    const entry = usageRecords.record.mock.calls[0][0];
+    expect(entry).toEqual({
+      organizationId: ORG,
+      userId: 'user-1',
+      persona: 'BUSINESS_OWNER',
+      requestId: turn.requestId,
+      model: 'gpt-test',
+      outcome: 'complete',
+      inputTokens: 20,
+      outputTokens: 10,
+      cacheReadTokens: 4,
+      modelCalls: 2,
+      partial: true,
+      toolCalls: 1,
+    });
+    expect(JSON.stringify(entry)).not.toContain('secret question');
+  });
+
+  it('records nothing for a turn that never got usage back, and only logs a failed record', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const quiet = setup([{ type: 'text', text: 'Half an answer' }]);
+    await collect(
+      quiet.service.stream(
+        await quiet.service.prepare(identity(), ORG, { message: 'Hi' }),
+        new AbortController().signal,
+      ),
+    );
+    expect(quiet.usageRecords.record).not.toHaveBeenCalled();
+
+    const failing = setup();
+    failing.usageRecords.record.mockRejectedValueOnce(new Error('database is down'));
+    const events = await collect(
+      failing.service.stream(
+        await failing.service.prepare(identity(), ORG, { message: 'Hi' }),
+        new AbortController().signal,
+      ),
+    );
+    expect(events).toEqual([{ type: 'done', reason: 'complete' }]);
+    expect(warn.mock.calls.flat().join(' ')).toContain('usage not recorded: database is down');
   });
 });

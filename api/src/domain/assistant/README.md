@@ -34,7 +34,14 @@ an MCP token is refused) with `{ message, history? }`:
 The persona and organization in the system prompt come from the verified sign-in, never from the
 browser. Nothing is stored: the browser sends the history (at most 40 turns and 60000 characters).
 Logs carry the request id, organization, persona, tool names, token usage and outcome; never message
-text, tool results, the OpenAI key or the MCP token.
+text, tool results, the OpenAI key or the MCP token. Each turn that reached the model also leaves its token
+counts in `assistant_turn_usage` (`AssistantUsageService`); an Owner reads the sums at
+`GET /v1/console/organizations/:organizationId/assistant-usage`. A failed record is logged, never
+turned into an error: the answer was already sent.
+
+The console saves each chat in `assistant_chats` (`AssistantChatsService`), for the user alone: its title,
+whether it is archived and its turns, under `/v1/console/organizations/:organizationId/assistant/chats`.
+The turns are the console's record; the model is still asked with the `history` each message sends.
 
 ## Privacy and cost
 
