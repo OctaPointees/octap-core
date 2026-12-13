@@ -163,7 +163,7 @@ describe('RewardsController', () => {
     const voucher = { code: 'C', title: 'T', discountType: 'PERCENTAGE' as const };
 
     await c.createVoucher(tenant, voucher);
-    await c.listVouchers(tenant, {});
+    await c.listVouchers(tenant);
     await c.getVoucher(tenant, 'v-1');
     await c.claimVoucher(tenant, 'v-1', { organizationEndUserId: 'user-1', idempotencyKey: 'k' });
     await c.grantVoucher(tenant, 'v-1', { organizationEndUserId: 'user-1', idempotencyKey: 'k' });
@@ -178,7 +178,7 @@ describe('RewardsController', () => {
       role: 'CREDENTIAL',
       credentialId: tenant.credentialId,
     });
-    expect(service.listVouchers).toHaveBeenCalledWith('org-1', {});
+    expect(service.listVouchers).toHaveBeenCalledWith('org-1');
     expect(service.getVoucher).toHaveBeenCalledWith('org-1', 'v-1');
     expect(service.claimVoucher).toHaveBeenCalledWith('org-1', 'v-1', {
       organizationEndUserId: 'user-1',

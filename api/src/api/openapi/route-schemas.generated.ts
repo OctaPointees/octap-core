@@ -7375,19 +7375,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucherOwnershipId"
     ]
   },
-  "ConsoleRewardsController_list_Query": {
-    "description": "`GET …/vouchers` (API key and console): `revoked=true` lists only the revoked ones.",
-    "type": "object",
-    "properties": {
-      "revoked": {
-        "enum": [
-          "false",
-          "true"
-        ],
-        "type": "string"
-      }
-    }
-  },
   "ConsoleRewardsController_list_Response": {
     "type": "array",
     "items": {
@@ -7412,21 +7399,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleRewardsController_reject_Response": {
-    "$ref": "#/components/schemas/VoucherDto"
-  },
-  "ConsoleRewardsController_revoke_Body": {
-    "type": "object",
-    "properties": {
-      "reason": {
-        "description": "1–500 characters after trimming: why. Kept on the voucher and in the `voucher.revoked` event.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "reason"
-    ]
-  },
-  "ConsoleRewardsController_revoke_Response": {
     "$ref": "#/components/schemas/VoucherDto"
   },
   "ConsoleRewardsController_submit_Response": {
@@ -11601,7 +11573,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucher.publish.failed",
       "voucher.redeemed",
       "voucher.returned",
-      "voucher.revoked",
       "voucher.submitted",
       "webhook.endpoint.auto_disabled",
       "webhook.test"
@@ -16922,19 +16893,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
-  "RewardsController_listVouchers_Query": {
-    "description": "`GET …/vouchers` (API key and console): `revoked=true` lists only the revoked ones.",
-    "type": "object",
-    "properties": {
-      "revoked": {
-        "enum": [
-          "false",
-          "true"
-        ],
-        "type": "string"
-      }
-    }
-  },
   "RewardsController_listVouchers_Response": {
     "type": "array",
     "items": {
@@ -17560,8 +17518,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "DRAFT",
       "EXPIRED",
       "PAUSED",
-      "PENDING_APPROVAL",
-      "REVOKED"
+      "PENDING_APPROVAL"
     ],
     "type": "string"
   },
@@ -24539,9 +24496,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "ARCHIVED": {
         "type": "number"
-      },
-      "REVOKED": {
-        "type": "number"
       }
     }
   },
@@ -24865,17 +24819,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "revocation": {
-        "description": "Set once the Owner revoked it (`status: 'REVOKED'`); `null` otherwise.",
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/VoucherRevocationDto"
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
       "createdAt": {
         "type": "string"
       },
@@ -24899,7 +24842,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "perMemberLimit",
       "pointsCost",
       "publishStatus",
-      "revocation",
       "status",
       "title",
       "updatedAt",
@@ -24977,28 +24919,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "serialCode",
       "status",
       "voucherId"
-    ]
-  },
-  "VoucherRevocationDto": {
-    "description": "A published voucher nobody ever held, taken back by the Owner (a soft delete). Its terms stay\non-chain, which can't be undone; OctaP refuses every claim and grant of it, and it can't be edited,\nresumed or restored. Lists leave it out unless asked for (`?revoked=true`).",
-    "type": "object",
-    "properties": {
-      "revokedAt": {
-        "type": "string"
-      },
-      "revokedBy": {
-        "$ref": "#/components/schemas/VoucherActorRef",
-        "description": "The Owner who revoked it; `null` when that account was deleted since."
-      },
-      "reason": {
-        "description": "1–500 characters: why.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "reason",
-      "revokedAt",
-      "revokedBy"
     ]
   },
   "VoucherSeen": {

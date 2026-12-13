@@ -26,12 +26,7 @@ import { campaigns } from '../schema/campaigns.schema.js';
 import { organizationCustomers, customers } from '../schema/members.schema.js';
 import { recordEvent } from './events.repository.js';
 import { recordAudit } from './audit.repository.js';
-import {
-  recordVoucherEvent,
-  recordVoucherReturned,
-  recordVoucherRevoked,
-  recordVoucherSubmitted,
-} from './voucher-events.js';
+import { recordVoucherEvent, recordVoucherReturned, recordVoucherSubmitted } from './voucher-events.js';
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
   VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
@@ -148,7 +143,6 @@ const OWNER_ACTIVATION_NEEDS_SEEN =
   'This organization requires approval: send expectedUpdatedAt, the updatedAt of the voucher you reviewed';
 const NOT_REVIEWED_IN_BATCH = 'Not among the vouchers you reviewed (seen); review the batch again';
 const conflict = (message: string) => new RewardsRuleError('CONFLICT', message);
-const REVOKED_NO_CHANGES = 'This voucher was revoked and cannot change; create a new voucher instead';
 const invalid = (message: string) => new RewardsRuleError('INVALID', message);
 const forbidden = (message: string) => new RewardsRuleError('FORBIDDEN', message);
 
@@ -480,14 +474,10 @@ export class RewardsRepository {
     );
   }
 
-  /** `revoked`: only the revoked vouchers; otherwise every other one. */
-  async listVouchersByOrganization(organizationId: string, { revoked = false }: { revoked?: boolean } = {}) {
+  async listVouchersByOrganization(organizationId: string) {
     return withTenant(this.db, organizationId, (tx) =>
       tx.query.vouchers.findMany({
-        where: and(
-          eq(vouchers.organizationId, organizationId),
-          revoked ? eq(vouchers.status, 'REVOKED') : ne(vouchers.status, 'REVOKED'),
-        ),
+        where: eq(vouchers.organizationId, organizationId),
         orderBy: [desc(vouchers.createdAt)],
       }),
     );
@@ -515,7 +505,6 @@ export class RewardsRepository {
         throw conflict('The voucher is waiting for approval; withdraw it to make changes');
       if (current.status === 'ARCHIVED')
         throw conflict("This voucher's batch was archived; import its code again to use it");
-      if (current.status === 'REVOKED') throw conflict(REVOKED_NO_CHANGES);
       // Past its claim window it stays EXPIRED: a status change would only be expired again.
       if (current.status === 'EXPIRED' && patch.status !== undefined)
         throw conflict('This voucher has expired; create a new voucher with a new code instead');
@@ -598,41 +587,6 @@ export class RewardsRepository {
       .for('update');
     if (!current) throw notFound('Voucher not found');
     return current;
-  }
-
-  /**
-   * The Owner takes back a published voucher nobody ever claimed or was given: `REVOKED`, with when,
-   * who and why (a soft delete; the row and its terms on-chain stay). Under the voucher's lock, as a
-   * claim or a grant takes it first: one waiting behind this sees `REVOKED` and is refused, and one that
-   * went first left a copy here, so this is refused instead. Any copy, even a cancelled one, counts:
-   * someone held it, so pausing is the way to stop it.
-   */
-  async revokeVoucher(organizationId: string, id: string, userId: string, reason: string, db: DrizzleDb = this.db) {
-    return withTenant(db, organizationId, async (tx) => {
-      const current = await this.lockVoucher(tx, organizationId, id);
-      if (current.status === 'REVOKED') throw conflict('This voucher was already revoked');
-      if (current.publishStatus !== 'PUBLISHED')
-        throw conflict(
-          current.publishStatus === 'PUBLISHING'
-            ? 'This voucher is still being published; revoke it once it is live'
-            : 'Only a voucher already published on-chain can be revoked; a draft can just be left unused',
-        );
-      const [held] = await tx
-        .select({ id: voucherOwnerships.id })
-        .from(voucherOwnerships)
-        .where(eq(voucherOwnerships.voucherId, id))
-        .limit(1);
-      if (held || current.claimedCount > 0)
-        throw conflict('Customers already claimed or were given this voucher; pause it instead');
-      const now = new Date();
-      const [updated] = await tx
-        .update(vouchers)
-        .set({ status: 'REVOKED', revokedAt: now, revokedByUserId: userId, revokeReason: reason, updatedAt: now })
-        .where(eq(vouchers.id, id))
-        .returning();
-      await recordVoucherRevoked(tx, updated, { revokedAt: now, userId, reason });
-      return updated;
-    });
   }
 
   /** A Business Developer asks an Owner to take a draft live. Only while the organization requires it. */

@@ -255,15 +255,6 @@ export interface VoucherGiveInput {
   /** Persist the same key across retries, as for the API grant. */
   idempotencyKey: string;
 }
-/**
- * `POST /v1/console/organizations/:id/vouchers/:voucherId/revoke`: the Owner takes back a published
- * voucher nobody ever claimed or was given (`VoucherRevocationDto`). Answers the voucher, `REVOKED`.
- */
-export const VOUCHER_REVOKE_MAX_REASON_LENGTH = 500;
-export interface VoucherRevokeInput {
-  /** 1–500 characters after trimming: why. Kept on the voucher and in the `voucher.revoked` event. */
-  reason: string;
-}
 /** `POST /v1/console/organizations/:id/vouchers/:voucherId/reject`. */
 export interface VoucherRejectInput {
   /** The submission the Owner reviewed (`approval.id`), as for approving. */

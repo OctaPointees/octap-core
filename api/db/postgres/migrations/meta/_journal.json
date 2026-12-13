@@ -638,13 +638,6 @@
       "when": 1797172285707,
       "tag": "0090_ekyc_onboarding",
       "breakpoints": true
-    },
-    {
-      "idx": 91,
-      "version": "7",
-      "when": 1797184056502,
-      "tag": "0091_voucher_revoked",
-      "breakpoints": true
     }
   ]
 }

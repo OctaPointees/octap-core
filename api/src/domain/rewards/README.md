@@ -7,18 +7,6 @@ A voucher is a merchant's promise recorded for one customer. OctaP does not defi
 - `rewards.service.ts`: voucher use cases. `createVoucher`/`updateVoucher` take an optional `tx` to join a caller's transaction.
 - `console-rewards.service.ts`: the catalog from the console session (OCT-236). Owner or Business Developer reads and writes drafts, checked in the same transaction as the write; only the Owner pauses or changes a published voucher. A console create is always a `DRAFT`, activated with a separate PATCH, and requires `pointsCost`. Every check holds the organization FOR SHARE, because a claim locks the voucher first and the organization second.
 
-## Revoking a voucher nobody holds
-
-A published voucher (its terms on-chain) that turned out to be a mistake, and that nobody ever claimed or was given, can be taken back: `POST /v1/console/organizations/:id/vouchers/:voucherId/revoke { reason }`.
-
-- **Owner only**, from the console session; not MCP-writable and not on the API-key routes, because it can't be undone. `reason` is required, 1–500 characters after trimming.
-- **A soft delete.** The voucher becomes `REVOKED` with `revoked_at`, `revoked_by_user_id` and `revoke_reason` (`VoucherDto.revocation`); the check `vouchers_revoked_recorded` keeps the three set exactly when it is `REVOKED`. The row stays, and so do its terms on-chain: the chain has no way to withdraw a `VoucherTerms`, and needs none, since every claim and grant goes through Core.
-- **Which vouchers:** `publishStatus` `PUBLISHED` (live, paused, expired or sold out), with no copy at all in `voucher_ownerships` (even a cancelled one: somebody held it) and `claimedCount` 0. Otherwise a 409 that says what to do instead (pause it; wait for publishing to finish).
-- **Afterwards** a claim or grant is refused (`status` isn't `ACTIVE`), PATCH is a 409, and batch and campaign actions skip it. There is no way back, and its code stays taken: a different offer is a new voucher.
-- **Race with a claim:** both take the voucher row FOR UPDATE first. A claim that went first left its copy, so the revoke is refused; one that waits sees `REVOKED` and is refused.
-- **Lists** (`GET` on the console and API-key routes) leave revoked vouchers out; `?revoked=true` lists only them, which is the console's own tab. `GET` by id still returns one.
-- Sends `voucher.revoked` (webhooks README), which is also the audit row.
-
 ## Optional approval (OCT-59)
 
 An Owner can require approval with `PATCH /v1/console/organizations/:id/settings { voucherApprovalRequired: true }` (off by default). Owners never need approval.

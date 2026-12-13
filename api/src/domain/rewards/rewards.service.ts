@@ -132,14 +132,9 @@ export class RewardsService {
   }
 
   /** Each with its latest approval request. */
-  /**
-   * The catalog, newest first. Revoked vouchers are left out unless `query.revoked` is `'true'`, which
-   * lists only them (the console's own tab).
-   */
-  async listVouchers(organizationId: string, query: unknown): Promise<VoucherDto[]> {
-    const revoked = parseRevokedFilter(query);
+  async listVouchers(organizationId: string): Promise<VoucherDto[]> {
     await this.rewardsRepo.expireDueFor(organizationId, { memberVouchers: 'none' });
-    const list = await this.rewardsRepo.listVouchersByOrganization(organizationId, { revoked });
+    const list = await this.rewardsRepo.listVouchersByOrganization(organizationId);
     const approvals = await this.rewardsRepo.latestApprovals(
       organizationId,
       list.map((v) => v.id),
@@ -239,15 +234,6 @@ export class RewardsService {
         tx,
       ),
     );
-    return this.withApproval(organizationId, voucher, tx);
-  }
-
-  /**
-   * The Owner takes back a published voucher nobody ever claimed or was given (a soft delete). The
-   * route checks the Owner and the reason; the repository checks the voucher under its lock.
-   */
-  async revokeVoucher(organizationId: string, voucherId: string, ownerId: string, reason: string, tx?: DrizzleDb) {
-    const voucher = await mapErrors(this.rewardsRepo.revokeVoucher(organizationId, voucherId, ownerId, reason, tx));
     return this.withApproval(organizationId, voucher, tx);
   }
 
@@ -515,26 +501,9 @@ export function toVoucherDto(
     createdBy: voucherActorRef(voucher.createdByUserId, voucher.createdByCredentialId),
     activatedBy: voucherActorRef(voucher.activatedByUserId, voucher.activatedByCredentialId),
     activatedAt: voucher.activatedAt ? new Date(voucher.activatedAt).toISOString() : null,
-    revocation:
-      voucher.revokedAt && voucher.revokeReason !== null
-        ? {
-            revokedAt: new Date(voucher.revokedAt).toISOString(),
-            revokedBy: voucherActorRef(voucher.revokedByUserId, null),
-            reason: voucher.revokeReason,
-          }
-        : null,
     createdAt: new Date(voucher.createdAt).toISOString(),
     updatedAt: new Date(voucher.updatedAt).toISOString(),
   };
-}
-
-/** `?revoked=true` lists only the revoked vouchers; absent or `false`, everything else. */
-function parseRevokedFilter(query: unknown): boolean {
-  const { revoked, ...rest } = query as Record<string, unknown>;
-  if (Object.keys(rest).length > 0) throw new BadRequestException('Only revoked may be sent');
-  if (revoked === undefined || revoked === 'false') return false;
-  if (revoked === 'true') return true;
-  throw new BadRequestException('revoked must be true or false');
 }
 
 function withCopyCounts(dto: VoucherDto, counts: Map<string, VoucherCopyCounts>): VoucherDto {

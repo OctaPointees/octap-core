@@ -98,7 +98,6 @@ Events (types in `@octap/contracts`' `WebhookEvent`):
 | `voucher.publish.failed` | its terms never reached the chain | `RewardsRepository.failVoucherPublish` |
 | `voucher.paused` | an Owner or an API key paused it | `RewardsRepository.updateVoucher` |
 | `voucher.archived` | its batch was archived before it went live | `RewardsRepository.archiveVoucherBatch` |
-| `voucher.revoked` | the Owner revoked a published voucher nobody ever held; with `revokedAt`, `revokedBy`, `reason` | `RewardsRepository.revokeVoucher` |
 | `voucher.expired` | its claim window closed while ACTIVE, PAUSED or DEPLETED; now EXPIRED | `expireDueVouchers` (sweep or read) |
 | `voucher.member_expired` | a customer's voucher reached its own deadline unused; now EXPIRED | `expireDueVouchers` (sweep or read) |
 | `voucher.member_expiring` | a customer's unused voucher is within `VOUCHER_EXPIRING_NOTICE_DAYS` (3) of its deadline; once per voucher (`expiring_notice_at`) (OCT-429) | `noticeExpiringVouchers` (`VoucherExpiryWorker`) |

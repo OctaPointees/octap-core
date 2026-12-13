@@ -9,8 +9,7 @@ import type { VoucherRefundPolicySnapshot } from './voucher-refunds.js';
  * went live and can't be edited, submitted, approved or claimed. Importing its `code` again in a new
  * batch brings it back as a `DRAFT` there.
  */
-export type VoucherStatus =
-  'DRAFT' | 'PENDING_APPROVAL' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'DEPLETED' | 'ARCHIVED' | 'REVOKED';
+export type VoucherStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' | 'DEPLETED' | 'ARCHIVED';
 export type VoucherApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
 
 /** Who did something to a voucher: a console user or an API key; `null` once that user or key is deleted. */
@@ -190,25 +189,10 @@ export interface VoucherDto {
    */
   activatedBy: VoucherActorRef;
   activatedAt: string | null;
-  /** Set once the Owner revoked it (`status: 'REVOKED'`); `null` otherwise. */
-  revocation: VoucherRevocationDto | null;
   createdAt: string;
   updatedAt: string;
   /** Catalog reads only (list and detail): how many copies members hold, by status. */
   copyCounts?: VoucherCopyCounts;
-}
-
-/**
- * A published voucher nobody ever held, taken back by the Owner (a soft delete). Its terms stay
- * on-chain, which can't be undone; OctaP refuses every claim and grant of it, and it can't be edited,
- * resumed or restored. Lists leave it out unless asked for (`?revoked=true`).
- */
-export interface VoucherRevocationDto {
-  revokedAt: string;
-  /** The Owner who revoked it; `null` when that account was deleted since. */
-  revokedBy: VoucherActorRef;
-  /** 1–500 characters: why. */
-  reason: string;
 }
 
 /**
@@ -550,7 +534,6 @@ export interface VoucherBatchStatusCounts {
   EXPIRED?: number;
   DEPLETED?: number;
   ARCHIVED?: number;
-  REVOKED?: number;
 }
 
 /** A batch with its vouchers. */

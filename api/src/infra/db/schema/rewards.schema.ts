@@ -31,7 +31,6 @@ export const voucherStatusEnum = pgEnum('voucher_status', [
   'DEPLETED',
   'PENDING_APPROVAL',
   'ARCHIVED',
-  'REVOKED',
 ]);
 export const voucherApprovalStatusEnum = pgEnum('voucher_approval_status', [
   'PENDING',
@@ -162,14 +161,6 @@ export const vouchers = pgTable(
       onDelete: 'set null',
     }),
     activatedAt: timestamp('activated_at', { withTimezone: true }),
-    /**
-     * Set together when the Owner revokes a published voucher nobody ever held (status `REVOKED`): a
-     * soft delete. The terms stay on-chain, which can't be undone; Core refuses every claim and grant.
-     * The user is null when that account was deleted since.
-     */
-    revokedAt: timestamp('revoked_at', { withTimezone: true }),
-    revokedByUserId: uuid('revoked_by_user_id').references(() => systemUsers.id, { onDelete: 'set null' }),
-    revokeReason: text('revoke_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -178,11 +169,6 @@ export const vouchers = pgTable(
     // Never both, as for a batch's creator.
     check('vouchers_one_creator', sql`num_nonnulls(${t.createdByUserId}, ${t.createdByCredentialId}) <= 1`),
     check('vouchers_one_activator', sql`num_nonnulls(${t.activatedByUserId}, ${t.activatedByCredentialId}) <= 1`),
-    // A revoked voucher always says when and why.
-    check(
-      'vouchers_revoked_recorded',
-      sql`(${t.status}::text = 'REVOKED') = (${t.revokedAt} is not null and ${t.revokeReason} is not null)`,
-    ),
     index('vouchers_import_batch_idx').on(t.importBatchId),
     index('vouchers_campaign_idx').on(t.campaignId),
     // Composite, so a voucher can only belong to a campaign of its own organization.

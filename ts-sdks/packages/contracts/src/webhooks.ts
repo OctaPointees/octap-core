@@ -192,7 +192,6 @@ export type WebhookEventType =
   | 'voucher.publish.failed'
   | 'voucher.paused'
   | 'voucher.archived'
-  | 'voucher.revoked'
   | 'voucher.expired'
   | 'voucher.member_expired'
   | 'budget.low'
@@ -565,8 +564,6 @@ export interface VoucherRedeemedEventData extends RedeemedVoucher {
  *   activate it again.
  * - `voucher.paused`: an Owner or an API key paused it; claims stop.
  * - `voucher.archived`: its batch was archived before it went live; it can no longer be used.
- * - `voucher.revoked`: the Owner took back a published voucher nobody ever held
- *   (`VoucherRevokedEventData`); nobody can claim it any more. Take it off your own catalog.
  * - `voucher.expired`: its claim window (`expiresAt`) closed while it was live, paused or sold out, so
  *   it is `EXPIRED` and nobody can claim it any more. Vouchers customers already hold keep their own
  *   deadline (`voucher.member_expired`).
@@ -609,14 +606,6 @@ export interface VoucherReturnedEventData extends VoucherLifecycleEventData {
   reviewedById: string | null;
 }
 
-/** `voucher.revoked`: status `REVOKED`. */
-export interface VoucherRevokedEventData extends VoucherLifecycleEventData {
-  revokedAt: string;
-  /** The Owner who revoked it. */
-  revokedBy: VoucherActorRef;
-  reason: string;
-}
-
 interface WebhookEventOf<T extends WebhookEventType, D> {
   /** Stable across retries and replays (`x-octap-event-id`): dedupe on it. */
   id: string;
@@ -651,7 +640,6 @@ export type WebhookEvent =
   | WebhookEventOf<'voucher.publish.failed', VoucherLifecycleEventData>
   | WebhookEventOf<'voucher.paused', VoucherLifecycleEventData>
   | WebhookEventOf<'voucher.archived', VoucherLifecycleEventData>
-  | WebhookEventOf<'voucher.revoked', VoucherRevokedEventData>
   | WebhookEventOf<'voucher.expired', VoucherLifecycleEventData>
   | WebhookEventOf<'voucher.member_expired', VoucherMemberExpiredEventData>
   | WebhookEventOf<'budget.low', BudgetLowEventData>
@@ -699,7 +687,6 @@ export const WEBHOOK_EVENT_TYPES = [
   'voucher.publish.failed',
   'voucher.paused',
   'voucher.archived',
-  'voucher.revoked',
   'voucher.expired',
   'voucher.member_expired',
   'voucher.member_expiring',

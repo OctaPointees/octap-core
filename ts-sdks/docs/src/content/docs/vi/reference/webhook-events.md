@@ -345,7 +345,7 @@ OctaP có thể tạm ngưng một tổ chức: license chưa trả, vi phạm q
 
 ## Event vòng đời voucher
 
-`voucher.created`, `voucher.submitted`, `voucher.returned`, `voucher.activated`, `voucher.publish.failed`, `voucher.paused`, `voucher.archived`, `voucher.revoked` và `voucher.expired` giúp catalog của bạn khớp với OctaP. Mỗi event được xếp hàng trong cùng database transaction với thay đổi mà nó báo. Mỗi event mang voucher đúng như ngay sau thay đổi đó:
+`voucher.created`, `voucher.submitted`, `voucher.returned`, `voucher.activated`, `voucher.publish.failed`, `voucher.paused`, `voucher.archived` và `voucher.expired` giúp catalog của bạn khớp với OctaP. Mỗi event được xếp hàng trong cùng database transaction với thay đổi mà nó báo. Mỗi event mang voucher đúng như ngay sau thay đổi đó:
 
 | Field | Kiểu | Mô tả |
 | --- | --- | --- |
@@ -370,7 +370,6 @@ OctaP có thể tạm ngưng một tổ chức: license chưa trả, vi phạm q
 | `voucher.publish.failed` | Điều khoản không lên được chain. Sửa voucher rồi activate lại. |
 | `voucher.paused` | Owner hoặc API key đã tạm dừng nó. Claim dừng lại. |
 | `voucher.archived` | Batch của nó bị archive trước khi lên chain. Voucher không dùng được nữa. |
-| `voucher.revoked` | Owner thu hồi một voucher đã lên chain mà chưa ai nhận hay được tặng. Voucher ở trạng thái `REVOKED`: không ai nhận được nữa và không khôi phục được, nên hãy gỡ nó khỏi catalog của bạn. Mang thêm `revokedAt`, `revokedBy` và `reason`. |
 | `voucher.expired` | Thời hạn claim (`expiresAt`) đã đóng khi voucher đang chạy, tạm dừng hoặc hết số lượng. Voucher chuyển sang `EXPIRED`: không ai claim được nữa, và không tạm dừng hay chạy lại được. Voucher khách đã nhận vẫn giữ hạn dùng riêng (`voucher.member_expired`). |
 
 Lần duyệt không có event riêng: việc publish bắt đầu, sau đó là `voucher.activated` hoặc `voucher.publish.failed`. Voucher bị tạm dừng trong lúc publish vẫn tạm dừng sau khi publish xong, nên chỉ gửi `voucher.activated` khi được chạy lại. Hết số lượng không gửi event. Event hết hạn đến trong khoảng một phút sau hạn.

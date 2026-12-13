@@ -21,9 +21,8 @@ import type {
   VoucherApproveBodyDto,
   VoucherGiveBodyDto,
   VoucherRejectBodyDto,
-  VoucherRevokeBodyDto,
 } from '../dto/console.dto.js';
-import type { VoucherCopyQueryDto, VoucherListQueryDto } from '../dto/rewards.dto.js';
+import type { VoucherCopyQueryDto } from '../dto/rewards.dto.js';
 
 /**
  * Owner or Business Developer reads and writes drafts; only the Owner pauses, changes a published
@@ -38,12 +37,8 @@ export class ConsoleRewardsController {
   constructor(private readonly rewards: ConsoleRewardsService) {}
   @Get()
   @Header('Cache-Control', 'no-store')
-  list(
-    @Req() req: ConsoleRequest,
-    @Param('organizationId', ParseUUIDPipe) orgId: string,
-    @Query() query: VoucherListQueryDto,
-  ): Promise<VoucherDto[]> {
-    return this.rewards.list(req.consoleIdentity.user.id, orgId, query);
+  list(@Req() req: ConsoleRequest, @Param('organizationId', ParseUUIDPipe) orgId: string): Promise<VoucherDto[]> {
+    return this.rewards.list(req.consoleIdentity.user.id, orgId);
   }
   @Get(':id')
   @Header('Cache-Control', 'no-store')
@@ -127,20 +122,6 @@ export class ConsoleRewardsController {
     @Body() body: VoucherRejectBodyDto,
   ): Promise<VoucherDto> {
     return this.rewards.reject(req.consoleIdentity.user.id, orgId, id, body);
-  }
-  /**
-   * The Owner revokes a published voucher nobody ever held (a soft delete), with a reason. Not
-   * MCP-writable: it can't be undone, so it stays an Owner's own act in the console.
-   */
-  @Post(':id/revoke')
-  @Header('Cache-Control', 'no-store')
-  revoke(
-    @Req() req: ConsoleRequest,
-    @Param('organizationId', ParseUUIDPipe) orgId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: VoucherRevokeBodyDto,
-  ): Promise<VoucherDto> {
-    return this.rewards.revoke(req.consoleIdentity.user.id, orgId, id, body);
   }
   /** The Owner gives one member a copy, with a reason (V3). Not MCP-writable: an Owner's own act. */
   @Post(':id/give')
