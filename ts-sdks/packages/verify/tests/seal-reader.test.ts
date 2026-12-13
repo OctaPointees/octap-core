@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { bcs } from '@mysten/sui/bcs';
 import { ObjectError } from '@mysten/sui/client';
 
 const getObject = vi.fn();
+const simulateTransaction = vi.fn();
 vi.mock('@mysten/sui/grpc', () => ({
   SuiGrpcClient: class {
-    core = { getObject };
+    core = { getObject, simulateTransaction };
   },
 }));
 
@@ -30,6 +32,25 @@ const object = (overrides: Record<string, unknown> = {}) => ({
     previousTransaction: 'TX',
     ...overrides,
   },
+});
+
+describe('suiSealReader.latestSealId', () => {
+  const answer = (id: string | null) => ({
+    $kind: 'Transaction',
+    commandResults: [{ returnValues: [{ bcs: bcs.option(bcs.Address).serialize(id).toBytes() }] }],
+  });
+
+  it("reads the organization's latest seal from the registry, or null before its first", async () => {
+    simulateTransaction.mockResolvedValueOnce(answer(SEAL));
+    await expect(suiSealReader('testnet').latestSealId!('org')).resolves.toBe(SEAL);
+    simulateTransaction.mockResolvedValueOnce(answer(null));
+    await expect(suiSealReader('testnet').latestSealId!('org')).resolves.toBeNull();
+  });
+
+  it('refuses an answer it cannot read', async () => {
+    simulateTransaction.mockResolvedValueOnce({ $kind: 'FailedTransaction', commandResults: [] });
+    await expect(suiSealReader('testnet').latestSealId!('org')).rejects.toThrow(/could not be read/);
+  });
 });
 
 describe('suiSealReader', () => {

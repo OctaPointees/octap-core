@@ -9,7 +9,7 @@ import {
 } from '@octap/contracts';
 import type { VoucherBatchValues } from '#infra/db/repositories/rewards.repository.js';
 import type { vouchers } from '#infra/db/schema/rewards.schema.js';
-import { assertCampaignId, validateVoucher } from './voucher-validation.js';
+import { assertCampaignId, assertVoucherDatesAhead, validateVoucher } from './voucher-validation.js';
 
 type Voucher = typeof vouchers.$inferSelect;
 
@@ -146,6 +146,44 @@ export function checkBatchItems(items: unknown[]): { valid: ValidBatchItem[]; in
     valid.push({ index, code: item.code, values: toBatchValues(item) });
   });
   return { valid, invalid };
+}
+
+/**
+ * The items whose dates aren't in the past (`assertVoucherDatesAhead`); the others join `invalid`.
+ * An item failing the rule is still let through when its code is already a voucher with the same
+ * dates (`findStored`): sending a batch again after a start has passed is then `unchanged`, as
+ * before, not an error. Only failing items are looked up, so a normal batch reads nothing more.
+ */
+export async function keepDatesAhead(
+  valid: ValidBatchItem[],
+  invalid: InvalidBatchItem[],
+  findStored: (code: string) => Promise<Pick<Voucher, 'startsAt' | 'expiresAt'> | undefined>,
+  now = Date.now(),
+): Promise<ValidBatchItem[]> {
+  const kept: ValidBatchItem[] = [];
+  for (const item of valid) {
+    try {
+      assertVoucherDatesAhead(item.values, undefined, now);
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      const stored = await findStored(item.code);
+      try {
+        if (!stored) throw error;
+        assertVoucherDatesAhead(item.values, stored, now);
+      } catch (refused) {
+        if (!(refused instanceof BadRequestException)) throw refused;
+        const message = refused.message;
+        invalid.push({
+          index: item.index,
+          code: item.code,
+          error: { code: 'INVALID', field: errorField(message), message },
+        });
+        continue;
+      }
+    }
+    kept.push(item);
+  }
+  return kept;
 }
 
 /** Every field set, the way a single create stores what was left out. */

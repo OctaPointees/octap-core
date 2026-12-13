@@ -2,8 +2,10 @@ import type { EvidenceBundle, EvidenceManifest, EvidenceRecomputation } from '@o
 import {
   BUNDLE_FORMAT,
   BUNDLE_FORMAT_V2,
+  BUNDLE_FORMAT_V3,
   MANIFEST_FORMAT,
   MANIFEST_FORMAT_V2,
+  MANIFEST_FORMAT_V3,
   buildManifest,
   differingSections,
   manifestHash,
@@ -22,7 +24,12 @@ export type VerificationVerdict = 'MATCH' | 'MISMATCH';
 export type MismatchedPart = EvidenceSectionName | 'manifest' | 'seal';
 
 /** How a section is named in a reason. */
-const SECTION_NOUN: Record<EvidenceSectionName, string> = { ledger: 'ledger', audit: 'audit', vouchers: 'voucher' };
+const SECTION_NOUN: Record<EvidenceSectionName, string> = {
+  ledger: 'ledger',
+  audit: 'audit',
+  vouchers: 'voucher',
+  archives: 'Walrus copy',
+};
 const nounOf = (part: MismatchedPart): string => SECTION_NOUN[part as EvidenceSectionName] ?? part;
 
 export interface VerificationResult {
@@ -45,8 +52,17 @@ export async function verifyBundle(bundle: EvidenceBundle, reader: SealReader): 
     bundle?.format === BUNDLE_FORMAT_V2 &&
     bundle.manifest?.format === MANIFEST_FORMAT_V2 &&
     Array.isArray(bundle.vouchers);
-  if (!v1 && !v2)
-    throw new Error(`Not an Octap evidence bundle (expected format "${BUNDLE_FORMAT}" or "${BUNDLE_FORMAT_V2}")`);
+  const v3 =
+    bundle?.format === BUNDLE_FORMAT_V3 &&
+    bundle.manifest?.format === MANIFEST_FORMAT_V3 &&
+    Array.isArray(bundle.vouchers) &&
+    Array.isArray(bundle.manifest.archives);
+  if (!v1 && !v2 && !v3)
+    throw new Error(
+      `Not an Octap evidence bundle (expected format "${BUNDLE_FORMAT}", "${BUNDLE_FORMAT_V2}" or "${BUNDLE_FORMAT_V3}")`,
+    );
+  // The copies a v3 manifest names are not facts of the period: they are taken from the manifest
+  // itself, and the manifest hash checks them against the seal.
   const rebuilt = buildManifest({
     organizationId: bundle.manifest.organizationId,
     periodStart: bundle.manifest.periodStart,
@@ -54,7 +70,8 @@ export async function verifyBundle(bundle: EvidenceBundle, reader: SealReader): 
     previousManifestHash: bundle.manifest.previousManifestHash,
     ledger: bundle.ledger,
     audit: bundle.audit,
-    vouchers: bundle.format === BUNDLE_FORMAT_V2 ? bundle.vouchers : undefined,
+    vouchers: bundle.format === BUNDLE_FORMAT ? undefined : bundle.vouchers,
+    archives: bundle.format === BUNDLE_FORMAT_V3 ? bundle.manifest.archives : undefined,
   });
   const seal = await reader.readSeal(bundle.seal.sealObjectId);
   if (!seal) return noSeal(bundle.seal.sealObjectId);

@@ -107,6 +107,7 @@ export type ConsoleEmailCodeController_verify_Response = Awaited<ReturnType<Cons
 export type ConsoleEmailCodeController_verify_Body = Parameters<ConsoleEmailCodeController['verify']>[2];
 export type ConsoleEvidenceController_list_Response = Awaited<ReturnType<ConsoleEvidenceController['list']>>;
 export type ConsoleEvidenceController_list_Query = Parameters<ConsoleEvidenceController['list']>[2];
+export type ConsoleEvidenceController_fullHistory_Response = Awaited<ReturnType<ConsoleEvidenceController['fullHistory']>>;
 export type ConsoleEvidenceController_detail_Response = Awaited<ReturnType<ConsoleEvidenceController['detail']>>;
 export type ConsoleEvidenceController_verification_Response = Awaited<ReturnType<ConsoleEvidenceController['verification']>>;
 export type ConsoleEvidenceController_bundle_Response = Awaited<ReturnType<ConsoleEvidenceController['bundle']>>;

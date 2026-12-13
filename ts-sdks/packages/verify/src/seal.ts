@@ -1,6 +1,7 @@
 import { bcs } from '@mysten/sui/bcs';
 import { ObjectError } from '@mysten/sui/client';
 import { SuiGrpcClient } from '@mysten/sui/grpc';
+import { Transaction } from '@mysten/sui/transactions';
 import { normalizeStructTag, normalizeSuiAddress } from '@mysten/sui/utils';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { auditNetwork, type AuditNetwork } from './networks.js';
@@ -33,6 +34,12 @@ export interface OnChainSeal {
 /** Where to read seals from. Only the `octap_audit` package of that network is trusted. */
 export interface SealReader {
   readSeal(sealObjectId: string): Promise<OnChainSeal | null>;
+  /**
+   * The organization's latest seal id, from the trusted registry, or null before its first. A
+   * whole history must reach it: one cut short could hide the seal that names a swapped copy.
+   * Needed by `verifyHistory` only.
+   */
+  latestSealId?(organizationId: string): Promise<string | null>;
 }
 
 /**
@@ -48,6 +55,27 @@ export function suiSealReader(network: AuditNetwork | string, options: { rpcUrl?
   });
   const expectedType = normalizeStructTag(`${config.packageId}::evidence_seal::EvidenceSeal`);
   return {
+    async latestSealId(organizationId) {
+      // A simulated call to `evidence_seal::latest_seal_id`: nothing is signed or sent.
+      const tx = new Transaction();
+      tx.setSender(normalizeSuiAddress('0x0'));
+      tx.moveCall({
+        target: `${config.packageId}::evidence_seal::latest_seal_id`,
+        arguments: [
+          tx.object(config.registryId),
+          tx.pure.vector('u8', Array.from(new TextEncoder().encode(organizationId))),
+        ],
+      });
+      const result = await client.core.simulateTransaction({
+        transaction: tx,
+        include: { commandResults: true },
+        checksEnabled: false,
+      });
+      const value = result.commandResults?.[0]?.returnValues?.[0]?.bcs;
+      if (result.$kind !== 'Transaction' || !value) throw new Error('evidence_seal::latest_seal_id could not be read');
+      const id = bcs.option(bcs.Address).parse(value);
+      return id ? normalizeSuiAddress(id) : null;
+    },
     async readSeal(sealObjectId) {
       let object;
       try {

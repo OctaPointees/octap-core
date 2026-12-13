@@ -1117,11 +1117,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "startsAt": {
-        "description": "ISO 8601.",
+        "description": "ISO 8601. Now or later: a start in the past is refused (a few minutes are allowed for clock differences).",
         "type": "string"
       },
       "endsAt": {
-        "description": "ISO 8601, after `startsAt`.",
+        "description": "ISO 8601, after `startsAt` and in the future.",
         "type": "string"
       },
       "multiplierBps": {
@@ -1580,6 +1580,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       {
         "$ref": "#/components/schemas/EvidenceBundleV2"
+      },
+      {
+        "$ref": "#/components/schemas/EvidenceBundleV3"
       }
     ]
   },
@@ -1623,9 +1626,33 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               "null",
               "string"
             ]
+          },
+          "anchoredIn": {
+            "description": "The later period whose seal names this copy (manifest v3), null until one does. Only then is\nthe copy's id itself under a seal.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "periodId": {
+                    "type": "string"
+                  },
+                  "periodStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "periodId",
+                  "periodStart"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
+          "anchoredIn",
           "archivedAt",
           "status",
           "walrusBlobId"
@@ -1673,6 +1700,42 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "seal",
       "status",
       "voucherCount"
+    ]
+  },
+  "ConsoleEvidenceController_fullHistory_Response": {
+    "description": "Every sealed period of an organization, oldest first, as one file for an auditor\n(`npx",
+    "type": "object",
+    "properties": {
+      "format": {
+        "type": "string",
+        "const": "octap.evidence.history/v1"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "exportedAt": {
+        "type": "string"
+      },
+      "walrusNetwork": {
+        "description": "The Walrus network the copies are on, null when no period has a copy.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "periods": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceHistoryPeriod"
+        }
+      }
+    },
+    "required": [
+      "exportedAt",
+      "format",
+      "organizationId",
+      "periods",
+      "walrusNetwork"
     ]
   },
   "ConsoleEvidenceController_list_Query": {
@@ -5357,13 +5420,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"
@@ -5567,13 +5631,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"
@@ -7922,10 +7987,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "EvidenceArchiveStatus": {
-    "description": "The encrypted copy on Walrus. `DISABLED` when this deployment keeps no copy, `SKIPPED` for an empty period.",
+    "description": "The encrypted copy on Walrus. `DISABLED` when this deployment keeps no copy, `SKIPPED` for an empty\nperiod. `MISMATCH` when the period's data no longer matched its seal at copy time: no copy is kept,\nbecause it would not be the data that was sealed.",
     "enum": [
       "ARCHIVED",
       "DISABLED",
+      "MISMATCH",
       "PENDING",
       "SKIPPED"
     ],
@@ -13120,13 +13186,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"
@@ -13705,13 +13772,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"
@@ -15146,6 +15214,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "EvidenceArchiveAnchor": {
+    "description": "An earlier period's Walrus copy, as a later seal names it.",
+    "type": "object",
+    "properties": {
+      "periodStart": {
+        "description": "The start of the period the copy is of.",
+        "type": "string"
+      },
+      "walrusBlobId": {
+        "description": "The copy's Walrus blob id: a content address, so it names exactly one file.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "periodStart",
+      "walrusBlobId"
+    ]
+  },
   "EvidenceAuditFact": {
     "description": "One audit log row of the period (OCT-333). Append-only, so it never changes.",
     "type": "object",
@@ -15291,6 +15377,93 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "vouchers"
     ]
   },
+  "EvidenceBundleV3": {
+    "description": "The file of a period sealed as v3.",
+    "type": "object",
+    "properties": {
+      "format": {
+        "type": "string",
+        "const": "octap.evidence/v3"
+      },
+      "manifest": {
+        "$ref": "#/components/schemas/EvidenceManifestV3"
+      },
+      "vouchers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceVoucherFact"
+        }
+      },
+      "ledger": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceLedgerFact"
+        }
+      },
+      "audit": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceAuditFact"
+        }
+      },
+      "manifestHash": {
+        "type": "string"
+      },
+      "seal": {
+        "$ref": "#/components/schemas/EvidenceSealReference"
+      }
+    },
+    "required": [
+      "audit",
+      "format",
+      "ledger",
+      "manifest",
+      "manifestHash",
+      "seal",
+      "vouchers"
+    ]
+  },
+  "EvidenceHistoryPeriod": {
+    "description": "One sealed period in an organization's evidence history.",
+    "type": "object",
+    "properties": {
+      "manifest": {
+        "$ref": "#/components/schemas/EvidenceManifest",
+        "description": "As sealed."
+      },
+      "manifestHash": {
+        "type": "string"
+      },
+      "seal": {
+        "$ref": "#/components/schemas/EvidenceSealReference"
+      },
+      "archive": {
+        "description": "The period's own copy: where OctaP says it is. A later period's seal says whether that is so.",
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/EvidenceArchiveStatus"
+          },
+          "walrusBlobId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "walrusBlobId"
+        ]
+      }
+    },
+    "required": [
+      "archive",
+      "manifest",
+      "manifestHash",
+      "seal"
+    ]
+  },
   "EvidenceLedgerFact": {
     "description": "One loyalty transaction confirmed on-chain during the period. Only facts that never change once\nconfirmed: no status (a reversal is its own fact, in the period it happened) and no checkpoint\n(filled in later by the indexer).\n\nThe same in v1 and v2. A reversal mirrored on the chain afterwards (OCT-50) is here once its\nmirror lands, under the chain transaction linked to it then.",
     "type": "object",
@@ -15355,6 +15528,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       {
         "$ref": "#/components/schemas/EvidenceManifestV2"
+      },
+      {
+        "$ref": "#/components/schemas/EvidenceManifestV3"
       }
     ]
   },
@@ -15434,6 +15610,58 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "audit",
+      "format",
+      "ledger",
+      "organizationId",
+      "periodEnd",
+      "periodStart",
+      "previousManifestHash",
+      "vouchers"
+    ]
+  },
+  "EvidenceManifestV3": {
+    "description": "v2 with the Walrus copies of earlier periods that reached Walrus since the last seal, oldest\nfirst. Each copy is named by exactly one later seal.",
+    "type": "object",
+    "properties": {
+      "format": {
+        "type": "string",
+        "const": "octap.evidence.manifest/v3"
+      },
+      "archives": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceArchiveAnchor"
+        }
+      },
+      "vouchers": {
+        "$ref": "#/components/schemas/EvidenceSection"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "periodStart": {
+        "type": "string"
+      },
+      "periodEnd": {
+        "type": "string"
+      },
+      "ledger": {
+        "$ref": "#/components/schemas/EvidenceSection"
+      },
+      "audit": {
+        "$ref": "#/components/schemas/EvidenceSection"
+      },
+      "previousManifestHash": {
+        "description": "The organization's previous sealed manifest, null on its first.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "archives",
       "audit",
       "format",
       "ledger",
@@ -19869,13 +20097,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "maximum": 2147483647
       },
       "startsAt": {
+        "description": "When claims open. A new or changed value can't be in the past (a few minutes are allowed for\nclock differences); a saved one sent back unchanged is kept.",
         "type": [
           "null",
           "string"
         ]
       },
       "expiresAt": {
-        "description": "When claims close. At least `VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
+        "description": "When claims close. A new or changed value must be in the future, and at least\n`VOUCHER_MIN_USE_WINDOW_MS` away when the voucher is activated.\nWithout `validForDays` it is also when every customer's voucher expires; with it, the cap on\neach customer's own deadline.",
         "type": [
           "null",
           "string"

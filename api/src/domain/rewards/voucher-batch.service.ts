@@ -17,7 +17,7 @@ import {
 } from '#infra/db/repositories/rewards.repository.js';
 import { requireProgramConfig } from '../programs/program-config.js';
 import { toHttpError, toVoucherDto } from './rewards.service.js';
-import { checkBatchItems, parseBatchRequest, voucherDifferences } from './voucher-batch.js';
+import { checkBatchItems, keepDatesAhead, parseBatchRequest, voucherDifferences } from './voucher-batch.js';
 
 async function mapErrors<T>(work: Promise<T>): Promise<T> {
   try {
@@ -51,7 +51,11 @@ export class VoucherBatchService {
     tx?: DrizzleDb,
   ): Promise<CreateVoucherBatchResponse> {
     const { items, dryRun, name, campaignId } = parseBatchRequest(body);
-    const { valid, invalid } = checkBatchItems(items);
+    const checked = checkBatchItems(items);
+    const { invalid } = checked;
+    const valid = await keepDatesAhead(checked.valid, invalid, (code) =>
+      this.rewardsRepo.findVoucherByCode(organizationId, code, tx),
+    );
     const written = await mapErrors(
       this.rewardsRepo.createVoucherBatch(
         organizationId,
