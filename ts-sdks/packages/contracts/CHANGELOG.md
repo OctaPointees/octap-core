@@ -112,6 +112,8 @@ required `verificationStatus`, so code that builds a `ConsoleIdentity` must add 
   and `VerificationRequiredError` (403 `{ code, message, verificationStatus }` for any console request
   to an active organization that isn't `VERIFIED`, except its own verification), and an identity's
   organization's `verificationStatus`.
+- `MIN_SUSPENSION_NOTICE_DAYS` (5): a suspension is at once (0 days, the at-once reasons only) or gives
+  5–30 days' notice; 1–4 days is a 400 (Law on E-commerce 122/2025/QH15, Art. 17.2.g).
 - `OneTimeCodePurpose` `CONSOLE_PHONE_VERIFY`: a console user's own phone code, apart from a
   customer's `PHONE_VERIFY`.
 - A code from the console user's own sign-in email before changes that affect customers (#229):

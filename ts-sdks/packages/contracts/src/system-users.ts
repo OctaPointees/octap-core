@@ -30,6 +30,11 @@ export const IMMEDIATE_SUSPENSION_REASONS = [
   'LEGAL_REQUEST',
 ] as const satisfies readonly OrganizationSuspensionReason[];
 
+/**
+ * The fewest days of notice a suspension gives when it isn't at once (0 days, for
+ * `IMMEDIATE_SUSPENSION_REASONS` only): Vietnam's Law on E-commerce 122/2025/QH15, Art. 17.2.g.
+ */
+export const MIN_SUSPENSION_NOTICE_DAYS = 5;
 /** Days of notice a suspension gives when the System Admin names none. */
 export const DEFAULT_SUSPENSION_NOTICE_DAYS = 7;
 /** The most days of notice a suspension may give. */
