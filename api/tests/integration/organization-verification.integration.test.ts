@@ -341,6 +341,33 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect(me.body.organizationCount).toBe(5);
     });
 
+    it('frees a place once a System Admin archives one of the account’s organizations, not before', async () => {
+      vi.stubEnv('ORGANIZATIONS_PER_ACCOUNT', '1');
+      const org = await seedOrganization(ctx.db, { status: 'ACTIVE' });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.applicant, role: 'OWNER' });
+      expect((await apply(household('second')).expect(409)).body.message).toMatch(/at most 1 organization/);
+      const archive = await ctx
+        .http()
+        .post(`/v1/platform/organizations/${org.id}/change-requests`)
+        .set('Authorization', bearer('admin'))
+        .send({ requestType: 'DEACTIVATE', reason: 'Closed', payload: {} })
+        .expect(201);
+      // Asked for, not decided: it still counts.
+      await apply(household('second')).expect(409);
+      await ctx
+        .http()
+        .post(`/v1/platform/change-requests/${archive.body.id}/approve`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'Owner asked' })
+        .expect(201);
+      expect(await organization(org.id)).toMatchObject({ status: 'ARCHIVED' });
+      const me = await ctx.http().get('/v1/console/me/onboarding').set('Authorization', bearer('applicant'));
+      expect(me.body).toMatchObject({ organizationCount: 0, organizationLimit: 1 });
+      await apply(household('second')).expect(201);
+    });
+
     it('lets a System Admin give one account its own organization limit, and the setting change every account’s', async () => {
       for (let index = 0; index < ORGANIZATIONS_PER_ACCOUNT; index += 1)
         await apply({ ...household(`limit-${index}`), representativeName: 'An' }).expect(201);
