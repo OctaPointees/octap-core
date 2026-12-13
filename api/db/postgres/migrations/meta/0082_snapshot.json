@@ -1,5 +1,5 @@
 {
-  "id": "8d0a4dad-10ed-420f-8290-6294bb21d84d",
+  "id": "37cb2a38-92b2-4793-b557-c0fde30cbf92",
   "prevId": "095527e9-b78a-42b7-b3fe-f196d4db145f",
   "version": "7",
   "dialect": "postgresql",
@@ -906,6 +906,13 @@
         },
         "sign_in_origins": {
           "name": "sign_in_origins",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "sign_in_profile_fields": {
+          "name": "sign_in_profile_fields",
           "type": "text[]",
           "primaryKey": false,
           "notNull": true,
@@ -8397,178 +8404,6 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
-    "public.outbound_emails": {
-      "name": "outbound_emails",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invitation_id": {
-          "name": "invitation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_address": {
-          "name": "to_address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject": {
-          "name": "subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sealed_text": {
-          "name": "sealed_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "outbound_email_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'PENDING'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "outbound_emails_due_idx": {
-          "name": "outbound_emails_due_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "outbound_emails_invitation_idx": {
-          "name": "outbound_emails_invitation_idx",
-          "columns": [
-            {
-              "expression": "invitation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "outbound_emails_organization_id_organizations_id_fk": {
-          "name": "outbound_emails_organization_id_organizations_id_fk",
-          "tableFrom": "outbound_emails",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "outbound_emails_invitation_id_invitations_id_fk": {
-          "name": "outbound_emails_invitation_id_invitations_id_fk",
-          "tableFrom": "outbound_emails",
-          "tableTo": "invitations",
-          "columnsFrom": [
-            "invitation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "outbound_emails_attempts_not_negative": {
-          "name": "outbound_emails_attempts_not_negative",
-          "value": "\"outbound_emails\".\"attempts\" >= 0"
-        }
-      },
-      "isRLSEnabled": true
-    },
     "public.unrecognised_activities": {
       "name": "unrecognised_activities",
       "schema": "",
@@ -8931,6 +8766,15 @@
         "COMPANY"
       ]
     },
+    "public.customer_gender": {
+      "name": "customer_gender",
+      "schema": "public",
+      "values": [
+        "MALE",
+        "FEMALE",
+        "OTHER"
+      ]
+    },
     "public.end_user_status": {
       "name": "end_user_status",
       "schema": "public",
@@ -9233,16 +9077,6 @@
       "values": [
         "SMS",
         "EMAIL"
-      ]
-    },
-    "public.outbound_email_status": {
-      "name": "outbound_email_status",
-      "schema": "public",
-      "values": [
-        "PENDING",
-        "SENDING",
-        "SENT",
-        "FAILED"
       ]
     }
   },

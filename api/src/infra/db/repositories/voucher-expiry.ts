@@ -57,7 +57,7 @@ export async function expireDueVouchers(
     typeof ownershipScope !== 'object'
       ? undefined
       : 'memberId' in ownershipScope
-        ? eq(voucherOwnerships.organizationEndUserId, ownershipScope.memberId)
+        ? eq(voucherOwnerships.organizationCustomerId, ownershipScope.memberId)
         : 'voucherId' in ownershipScope
           ? eq(voucherOwnerships.voucherId, ownershipScope.voucherId)
           : eq(voucherOwnerships.id, ownershipScope.ownershipId);
@@ -97,7 +97,7 @@ export async function expireDueVouchers(
     const payload: VoucherMemberExpiredEventData = {
       voucherOwnershipId: ownership.id,
       voucherId: ownership.voucherId,
-      organizationEndUserId: ownership.organizationEndUserId,
+      organizationEndUserId: ownership.organizationCustomerId,
       serialCode: ownership.serialCode,
       status: ownership.status,
       expiresAt: ownership.expiresAt?.toISOString() ?? null,
@@ -184,7 +184,7 @@ export async function noticeExpiringVouchers(tx: DrizzleDb, options: { limit: nu
       payload: {
         voucherOwnershipId: ownership.id,
         voucherId: ownership.voucherId,
-        organizationEndUserId: ownership.organizationEndUserId,
+        organizationEndUserId: ownership.organizationCustomerId,
         serialCode: ownership.serialCode,
         expiresAt: ownership.expiresAt!.toISOString(),
       },

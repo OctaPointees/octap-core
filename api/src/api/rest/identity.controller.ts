@@ -20,14 +20,12 @@ import type {
   CustomerPhoneConfirmBodyDto,
   CustomerPhoneSendBodyDto,
   SignInPhoneBodyDto,
-  SignInPhoneShareBodyDto,
   SignInPhoneVerifyBodyDto,
   VerifyCustomerBodyDto,
 } from '../dto/identity.dto.js';
 import type {
   CustomerPhone,
   CustomerSignInPhoneRequired,
-  CustomerSignInPhoneShare,
   CustomerSignInResult,
   SentPhoneCode,
   VerifyCustomerResponse,
@@ -81,9 +79,7 @@ export class IdentityController {
   @Post('complete')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  complete(
-    @Body() body: CompleteSignInBodyDto,
-  ): Promise<CustomerSignInResult | CustomerSignInPhoneRequired | CustomerSignInPhoneShare> {
+  complete(@Body() body: CompleteSignInBodyDto): Promise<CustomerSignInResult | CustomerSignInPhoneRequired> {
     return this.identity.completeSignIn(body?.requestId, body?.credential);
   }
 
@@ -101,14 +97,6 @@ export class IdentityController {
   @Header('Cache-Control', 'no-store')
   verifyPhone(@Body() body: SignInPhoneVerifyBodyDto): Promise<CustomerSignInResult> {
     return this.identity.verifySignInPhone(body?.requestId, body?.code);
-  }
-
-  /** A customer with a verified number joins this business, sharing the number or not (OCT-424). */
-  @Post('phone/share')
-  @HttpCode(200)
-  @Header('Cache-Control', 'no-store')
-  sharePhone(@Body() body: SignInPhoneShareBodyDto): Promise<CustomerSignInResult> {
-    return this.identity.shareSignInPhone(body?.requestId, body?.share);
   }
 }
 

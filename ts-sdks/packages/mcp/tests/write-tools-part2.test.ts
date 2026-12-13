@@ -192,14 +192,13 @@ describe('MCP write tools, part 2 (OCT-314)', () => {
     expect(
       await prepared(mcp, writes, 'update_member_details', {
         memberId: MEMBER,
-        externalMemberId: 'POS-9',
         metadata: { tier: 'gold' },
       }),
     ).toMatchObject({
       method: 'PATCH',
       path: `${ORG}/members/${MEMBER}`,
-      body: { externalMemberId: 'POS-9', metadata: { tier: 'gold' } },
-      summary: 'Change member Lan (33333333…): POS id: POS-9; metadata: {"tier":"gold"}.',
+      body: { metadata: { tier: 'gold' } },
+      summary: 'Change member Lan (33333333…): metadata: {"tier":"gold"}.',
     });
     expect(await prepared(mcp, writes, 'block_member', { memberId: MEMBER })).toMatchObject({
       body: { status: 'BLOCKED' },

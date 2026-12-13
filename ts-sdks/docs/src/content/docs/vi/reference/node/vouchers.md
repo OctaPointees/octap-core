@@ -333,7 +333,7 @@ listMemberVouchers(memberId: string, options?): Promise<VoucherOwnershipDto[]>
 
 ## listVoucherCopies
 
-Các bản mà member đang giữ của một voucher, mới nhất trước. Mỗi bản ghi rõ member (id, mã POS của bạn và tên; không bao giờ có thông tin liên hệ), cách họ nhận được, số điểm đã trả, đơn hàng đã dùng, và các giao dịch Sui đã phát và đã dùng bản đó. `copyCounts` của voucher (trên `listVouchers` và `getVoucher`) cho tổng số theo trạng thái.
+Các bản mà member đang giữ của một voucher, mới nhất trước. Mỗi bản ghi rõ member (id và tên; không bao giờ có thông tin liên hệ), cách họ nhận được, số điểm đã trả, đơn hàng đã dùng, và các giao dịch Sui đã phát và đã dùng bản đó. `copyCounts` của voucher (trên `listVouchers` và `getVoucher`) cho tổng số theo trạng thái.
 
 `GET /v1/rewards/vouchers/:voucherId/copies` · Scope: `read`
 
@@ -350,7 +350,7 @@ listVoucherCopies(voucherId: string, query?: VoucherCopyQuery, options?): Promis
 
 | Field trả về (mỗi phần tử `items`) | Kiểu | Mô tả |
 | --- | --- | --- |
-| `member` | `{ id, externalMemberId, displayName }` | Ai đang giữ. |
+| `member` | `{ id, displayName }` | Ai đang giữ. |
 | `issuedVia` | `'PAID_CLAIM' \| 'FREE_CLAIM' \| 'GRANT' \| 'REISSUE' \| null` | Cách họ nhận được. `null` chỉ với bản của voucher miễn phí phát trước khi trường này được ghi. |
 | `pointsPaid` | `number` | Số điểm đã trả, 0 với mọi cách khác. |
 | `orderReference` | `string \| null` | Đơn hàng của bạn ở lần dùng. |

@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { aliasedTable, and, asc, count, desc, eq, gte, inArray, lt, ne, notExists, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
-import { organizationEndUsers } from '../schema/members.schema.js';
+import { organizationCustomers } from '../schema/members.schema.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { organizationChangeRequests } from '../schema/auth.schema.js';
@@ -169,7 +169,7 @@ export class ProgramAnalyticsRepository {
         .groupBy(original.transactionType);
       const reversed = Object.fromEntries(reversals.map((row) => [row.type, Number(row.total)]));
       const [{ activeMembers }] = await db
-        .select({ activeMembers: sql<number>`count(distinct ${loyaltyTransactions.organizationEndUserId})::int` })
+        .select({ activeMembers: sql<number>`count(distinct ${loyaltyTransactions.organizationCustomerId})::int` })
         .from(loyaltyTransactions)
         .where(and(where, inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM'])));
       return {
@@ -187,8 +187,8 @@ export class ProgramAnalyticsRepository {
     return scoped(tx, organizationId, async (db) => {
       const [{ total }] = await db
         .select({ total: count() })
-        .from(organizationEndUsers)
-        .where(ofOrganization(organizationEndUsers.organizationId, organizationId));
+        .from(organizationCustomers)
+        .where(ofOrganization(organizationCustomers.organizationId, organizationId));
       return total;
     });
   }
@@ -389,7 +389,7 @@ export class ProgramAnalyticsRepository {
     return scoped(tx, organizationId, async (db) => {
       const last = db
         .select({
-          memberId: loyaltyTransactions.organizationEndUserId,
+          memberId: loyaltyTransactions.organizationCustomerId,
           at: sql<Date>`max(${loyaltyTransactions.createdAt})`.as('last_at'),
         })
         .from(loyaltyTransactions)
@@ -400,7 +400,7 @@ export class ProgramAnalyticsRepository {
             inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM']),
           ),
         )
-        .groupBy(loyaltyTransactions.organizationEndUserId)
+        .groupBy(loyaltyTransactions.organizationCustomerId)
         .as('last');
       const [row] = await db
         .select({
@@ -410,9 +410,9 @@ export class ProgramAnalyticsRepository {
           neverTransacted: sql<number>`(count(*) filter (where ${last.at} is null))::int`,
           enrolled: sql<number>`count(*)::int`,
         })
-        .from(organizationEndUsers)
-        .leftJoin(last, eq(last.memberId, organizationEndUsers.id))
-        .where(eq(organizationEndUsers.organizationId, organizationId));
+        .from(organizationCustomers)
+        .leftJoin(last, eq(last.memberId, organizationCustomers.id))
+        .where(eq(organizationCustomers.organizationId, organizationId));
       return row;
     });
   }
@@ -431,7 +431,7 @@ export class ProgramAnalyticsRepository {
     return scoped(tx, organizationId, async (db) => {
       const last = db
         .select({
-          memberId: loyaltyTransactions.organizationEndUserId,
+          memberId: loyaltyTransactions.organizationCustomerId,
           at: sql<Date>`max(${loyaltyTransactions.createdAt})`.as('last_at'),
         })
         .from(loyaltyTransactions)
@@ -442,7 +442,7 @@ export class ProgramAnalyticsRepository {
             inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM']),
           ),
         )
-        .groupBy(loyaltyTransactions.organizationEndUserId)
+        .groupBy(loyaltyTransactions.organizationCustomerId)
         .as('last');
       const since = sql`${activeSince.toISOString()}::timestamptz`;
       const before = sql`${dormantBefore.toISOString()}::timestamptz`;
@@ -462,11 +462,11 @@ export class ProgramAnalyticsRepository {
       );
       const [row] = (await db
         .select(columns)
-        .from(organizationEndUsers)
-        .leftJoin(last, eq(last.memberId, organizationEndUsers.id))
-        .leftJoin(creditOwnerships, eq(creditOwnerships.organizationEndUserId, organizationEndUsers.id))
+        .from(organizationCustomers)
+        .leftJoin(last, eq(last.memberId, organizationCustomers.id))
+        .leftJoin(creditOwnerships, eq(creditOwnerships.organizationCustomerId, organizationCustomers.id))
         .where(
-          and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.status, 'ACTIVE')),
+          and(eq(organizationCustomers.organizationId, organizationId), eq(organizationCustomers.status, 'ACTIVE')),
         )) as Array<Record<string, number>>;
       const pick = (name: keyof AudienceCounts) => ({
         members: row[`${name}Members`] ?? 0,
@@ -553,11 +553,11 @@ export class ProgramAnalyticsRepository {
   ): Promise<MemberActivity | null> {
     return scoped(tx, organizationId, async (db) => {
       const [member] = await db
-        .select({ id: organizationEndUsers.id })
-        .from(organizationEndUsers)
-        .where(and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.id, memberId)));
+        .select({ id: organizationCustomers.id })
+        .from(organizationCustomers)
+        .where(and(eq(organizationCustomers.organizationId, organizationId), eq(organizationCustomers.id, memberId)));
       if (!member) return null;
-      const ofMember = eq(loyaltyTransactions.organizationEndUserId, memberId);
+      const ofMember = eq(loyaltyTransactions.organizationCustomerId, memberId);
       // Both read only this member's rows (loyalty_tx_org_member_created_idx), so all time stays cheap.
       const window = await this.memberSums(db, and(CONFIRMED_IN_RANGE(organizationId, range), ofMember));
       const allTime = await this.memberSums(
@@ -588,7 +588,7 @@ export class ProgramAnalyticsRepository {
           used: sql<number>`(count(*) filter (where ${voucherOwnerships.status} = 'REDEEMED' and ${voucherOwnerships.redeemedAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.redeemedAt} < ${range.to.toISOString()}::timestamptz))::int`,
         })
         .from(voucherOwnerships)
-        .where(eq(voucherOwnerships.organizationEndUserId, memberId));
+        .where(eq(voucherOwnerships.organizationCustomerId, memberId));
       return {
         totals: window.totals,
         lifetime: allTime.totals,
@@ -673,7 +673,7 @@ export class ProgramAnalyticsRepository {
             'redeemed',
           ),
         activeMembers:
-          sql<number>`(count(distinct ${loyaltyTransactions.organizationEndUserId}) filter (where ${loyaltyTransactions.transactionType} in ('EARN', 'REDEEM')))::int`.as(
+          sql<number>`(count(distinct ${loyaltyTransactions.organizationCustomerId}) filter (where ${loyaltyTransactions.transactionType} in ('EARN', 'REDEEM')))::int`.as(
             'active_members',
           ),
       })
@@ -683,11 +683,11 @@ export class ProgramAnalyticsRepository {
       .as('activity');
     const enrolled = tx
       .select({
-        organizationId: organizationEndUsers.organizationId,
+        organizationId: organizationCustomers.organizationId,
         enrolledMembers: count().as('enrolled_members'),
       })
-      .from(organizationEndUsers)
-      .groupBy(organizationEndUsers.organizationId)
+      .from(organizationCustomers)
+      .groupBy(organizationCustomers.organizationId)
       .as('enrolled');
     // An application still waiting, or one a System Admin rejected (ARCHIVED under a `rejected-` slug),
     // never became an organization.

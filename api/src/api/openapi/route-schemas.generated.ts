@@ -4523,6 +4523,59 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "origins"
     ]
   },
+  "ConsoleOrganizationsController_setSignInProfileFields_Body": {
+    "description": "What a customer new to the business is asked for besides name and phone, in the page's order.",
+    "type": "object",
+    "properties": {
+      "fields": {
+        "type": "array",
+        "items": {
+          "enum": [
+            "ADDRESS",
+            "DATE_OF_BIRTH",
+            "GENDER",
+            "MARITAL_STATUS",
+            "MARKETING_EMAIL",
+            "MARKETING_SMS",
+            "MARKETING_ZALO",
+            "MONTHLY_INCOME",
+            "OCCUPATION"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "fields"
+    ]
+  },
+  "ConsoleOrganizationsController_setSignInProfileFields_Response": {
+    "description": "The details an organization's sign-in page asks a new customer for, besides name and phone.",
+    "type": "object",
+    "properties": {
+      "fields": {
+        "description": "In the page's order (date of birth, gender, address, occupation, monthly income, marital status,\nthen the marketing channels: email, SMS, Zalo); empty asks for name and phone only.",
+        "type": "array",
+        "items": {
+          "enum": [
+            "ADDRESS",
+            "DATE_OF_BIRTH",
+            "GENDER",
+            "MARITAL_STATUS",
+            "MARKETING_EMAIL",
+            "MARKETING_SMS",
+            "MARKETING_ZALO",
+            "MONTHLY_INCOME",
+            "OCCUPATION"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "fields"
+    ]
+  },
   "ConsoleOrganizationsController_settings_Body": {
     "type": "object",
     "properties": {
@@ -4565,6 +4618,33 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "origins"
+    ]
+  },
+  "ConsoleOrganizationsController_signInProfileFields_Response": {
+    "description": "The details an organization's sign-in page asks a new customer for, besides name and phone.",
+    "type": "object",
+    "properties": {
+      "fields": {
+        "description": "In the page's order (date of birth, gender, address, occupation, monthly income, marital status,\nthen the marketing channels: email, SMS, Zalo); empty asks for name and phone only.",
+        "type": "array",
+        "items": {
+          "enum": [
+            "ADDRESS",
+            "DATE_OF_BIRTH",
+            "GENDER",
+            "MARITAL_STATUS",
+            "MARKETING_EMAIL",
+            "MARKETING_SMS",
+            "MARKETING_ZALO",
+            "MONTHLY_INCOME",
+            "OCCUPATION"
+          ],
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "fields"
     ]
   },
   "ConsoleOrganizationsController_staffAccess_Body": {
@@ -8128,9 +8208,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       {
         "$ref": "#/components/schemas/CustomerSignInPhoneRequired"
-      },
-      {
-        "$ref": "#/components/schemas/CustomerSignInPhoneShare"
       }
     ]
   },
@@ -8157,7 +8234,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "string"
   },
   "IdentityController_sendPhoneCode_Body": {
-    "description": "The phone step of a new customer's sign-in (OCT-280).",
+    "description": "The phone step of a sign-in by a customer new to the business (OCT-280).",
     "type": "object",
     "properties": {
       "requestId": {
@@ -8168,12 +8245,62 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "consent": {
-        "description": "The customer agrees to share the number with the business. Must be `true`.",
+        "description": "The customer agrees to give the business the number and the details below. Must be `true`.",
         "type": "boolean"
       },
       "displayName": {
-        "description": "The customer's name, 1 to 80 characters, saved once the number is verified. Google's name when left out.",
+        "description": "The name the business keeps for them, 1 to 80 characters, once the number is verified. Google's name when left out.",
         "type": "string"
+      },
+      "dateOfBirth": {
+        "description": "`YYYY-MM-DD`, from 1900 to today. Like the details after it: optional, accepted only when the\nbusiness's sign-in page asks for it, and given to the business once the number is verified.",
+        "type": "string"
+      },
+      "gender": {
+        "enum": [
+          "FEMALE",
+          "MALE",
+          "OTHER"
+        ],
+        "type": "string"
+      },
+      "address": {
+        "description": "Up to 200 characters.",
+        "type": "string"
+      },
+      "occupation": {
+        "description": "Up to 100 characters.",
+        "type": "string"
+      },
+      "monthlyIncome": {
+        "description": "A band in VND (millions).",
+        "enum": [
+          "FROM_10M_TO_20M",
+          "FROM_20M_TO_50M",
+          "FROM_5M_TO_10M",
+          "OVER_50M",
+          "UNDER_5M"
+        ],
+        "type": "string"
+      },
+      "maritalStatus": {
+        "enum": [
+          "DIVORCED",
+          "MARRIED",
+          "SINGLE",
+          "WIDOWED"
+        ],
+        "type": "string"
+      },
+      "marketingEmail": {
+        "description": "`true`: the customer agrees to get offers from the business by email. Like SMS and Zalo after it:\nseparate from `consent`, never required, and `true` only for a channel the page asks about.",
+        "type": "boolean"
+      },
+      "marketingSms": {
+        "type": "boolean"
+      },
+      "marketingZalo": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -8202,27 +8329,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "phoneNumber",
       "resendAfter"
     ]
-  },
-  "IdentityController_sharePhone_Body": {
-    "description": "A returning customer joining a business (OCT-424): share their verified number with it or not.",
-    "type": "object",
-    "properties": {
-      "requestId": {
-        "type": "string"
-      },
-      "share": {
-        "description": "`true` to share the number with this business; `false` joins it without the number.",
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "requestId",
-      "share"
-    ]
-  },
-  "IdentityController_sharePhone_Response": {
-    "$ref": "#/components/schemas/CustomerSignInResult",
-    "description": "What Core's hosted sign-in page posts to the merchant page that opened it (OCT-394), and the\nresponse of `POST /v1/identity/sign-in/complete`. Google's id_token is not in it."
   },
   "IdentityController_verifyPhone_Body": {
     "type": "object",
@@ -8727,6 +8833,66 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "programs"
     ]
   },
+  "MemberPortalController_setMarketing_Body": {
+    "description": "`PUT /v1/me/programs/:membershipId/marketing`: one channel's offers from this shop, on or off.",
+    "type": "object",
+    "properties": {
+      "channel": {
+        "enum": [
+          "EMAIL",
+          "SMS",
+          "ZALO"
+        ],
+        "type": "string"
+      },
+      "consent": {
+        "description": "`true` to get offers from this shop on the channel; `false` to stop them.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "channel",
+      "consent"
+    ]
+  },
+  "MemberPortalController_setMarketing_Response": {
+    "type": "object",
+    "properties": {
+      "membershipId": {
+        "type": "string"
+      },
+      "marketing": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "boolean"
+          },
+          "sms": {
+            "type": "boolean"
+          },
+          "zalo": {
+            "type": "boolean"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketingChannel"
+            }
+          }
+        },
+        "required": [
+          "channels",
+          "email",
+          "sms",
+          "zalo"
+        ]
+      }
+    },
+    "required": [
+      "marketing",
+      "membershipId"
+    ]
+  },
   "MemberPortalController_stopSharingPhone_Response": {
     "description": "`DELETE /v1/me/programs/:membershipId/phone-sharing`: this shop no longer sees the number.",
     "type": "object",
@@ -8856,14 +9022,102 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "status": {
-        "type": "string"
-      },
-      "externalMemberId": {
+      "dateOfBirth": {
         "type": [
           "null",
           "string"
         ]
+      },
+      "gender": {
+        "anyOf": [
+          {
+            "enum": [
+              "FEMALE",
+              "MALE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "occupation": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "monthlyIncome": {
+        "anyOf": [
+          {
+            "enum": [
+              "FROM_10M_TO_20M",
+              "FROM_20M_TO_50M",
+              "FROM_5M_TO_10M",
+              "OVER_50M",
+              "UNDER_5M"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maritalStatus": {
+        "anyOf": [
+          {
+            "enum": [
+              "DIVORCED",
+              "MARRIED",
+              "SINGLE",
+              "WIDOWED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "marketingConsent": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sms": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zalo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "sms",
+          "zalo"
+        ]
+      },
+      "status": {
+        "type": "string"
       },
       "metadata": {},
       "joinedAt": {
@@ -8881,15 +9135,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "address",
       "balance",
+      "dateOfBirth",
       "displayName",
       "email",
       "endUserId",
-      "externalMemberId",
+      "gender",
       "id",
       "joinedAt",
       "level",
+      "maritalStatus",
+      "marketingConsent",
       "metadata",
+      "monthlyIncome",
+      "occupation",
       "phoneNumber",
       "phoneVerifiedAt",
       "status"
@@ -8912,9 +9172,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "ACTIVE",
           "BLOCKED"
         ],
-        "type": "string"
-      },
-      "externalMemberId": {
         "type": "string"
       },
       "levelId": {
@@ -8953,12 +9210,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "BLOCKED"
         ],
         "type": "string"
-      },
-      "externalMemberId": {
-        "type": [
-          "null",
-          "string"
-        ]
       },
       "metadata": {
         "$ref": "#/components/schemas/Record_string_unknown"
@@ -16054,7 +16305,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     }
   },
   "CustomerSignInPhoneRequired": {
-    "description": "`POST /v1/identity/sign-in/complete` for a new customer (OCT-280): Google is done, but sign-in\nfinishes only once they verify a phone number on the same page. Nothing is enrolled or returned\nuntil then.",
+    "description": "`POST /v1/identity/sign-in/complete` for a customer new to this business: Google is done, but sign-in\nfinishes only once they give this business a name and verify a phone number on the same page. A\ncustomer of other businesses is asked too: each business keeps its own name and number for them.\nNothing is enrolled or returned until then.",
     "type": "object",
     "properties": {
       "phoneRequired": {
@@ -16062,7 +16313,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "const": true
       },
       "displayName": {
-        "description": "The name on the customer, from Google, that the page offers to keep or change.",
+        "description": "Google's name for the customer, that the page offers to keep or change.",
         "type": [
           "null",
           "string"
@@ -16072,24 +16323,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "displayName",
       "phoneRequired"
-    ]
-  },
-  "CustomerSignInPhoneShare": {
-    "description": "`POST /v1/identity/sign-in/complete` for a customer who has a verified number and joins this business\nfor the first time (OCT-424): the page asks once whether to share the number with it, with no new\ncode, then posts `…/sign-in/phone/share`. Nothing is enrolled or returned until then.",
-    "type": "object",
-    "properties": {
-      "phoneShareRequired": {
-        "type": "boolean",
-        "const": true
-      },
-      "phoneNumberEnding": {
-        "description": "The last 4 digits of the customer's number, so they know which one they share.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "phoneNumberEnding",
-      "phoneShareRequired"
     ]
   },
   "CustomerSignInResult": {
@@ -16146,6 +16379,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "signer",
       "user"
     ]
+  },
+  "MarketingChannel": {
+    "description": "A channel a business may send a member offers on, once the member agreed to it there.",
+    "enum": [
+      "EMAIL",
+      "SMS",
+      "ZALO"
+    ],
+    "type": "string"
   },
   "ZkLoginProofInputs": {
     "description": "The zkLogin proof for the merchant page's own ephemeral key, as `@mysten/sui/zklogin` reads it.",
@@ -17631,13 +17873,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "externalMemberId": {
-        "description": "The merchant's own id for this member, when it has one.",
-        "type": [
-          "null",
-          "string"
-        ]
-      },
       "status": {
         "type": "string"
       },
@@ -17651,7 +17886,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "balance",
-      "externalMemberId",
       "joinedAt",
       "memberId",
       "name",
@@ -17680,13 +17914,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "externalMemberId": {
-        "description": "The merchant's own id for this member, when it has one.",
-        "type": [
-          "null",
-          "string"
-        ]
-      },
       "status": {
         "type": "string"
       },
@@ -17701,7 +17928,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "balance",
       "earned",
-      "externalMemberId",
       "joinedAt",
       "memberId",
       "name",
@@ -17847,6 +18073,33 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Whether this shop may see the customer's phone number.",
         "type": "boolean"
       },
+      "marketing": {
+        "description": "Whether this shop may send the customer offers on each channel. A channel the shop doesn't ask\nabout can only be turned off here, never on.",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "boolean"
+          },
+          "sms": {
+            "type": "boolean"
+          },
+          "zalo": {
+            "type": "boolean"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketingChannel"
+            }
+          }
+        },
+        "required": [
+          "channels",
+          "email",
+          "sms",
+          "zalo"
+        ]
+      },
       "lastActivityAt": {
         "description": "The latest points change or voucher here: shops are listed by it, newest first.",
         "type": "string"
@@ -17861,6 +18114,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "expiring",
       "lastActivityAt",
       "levelName",
+      "marketing",
       "membershipId",
       "pointValueVnd",
       "points",
@@ -17967,19 +18221,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "displayName": {
+        "description": "The name the customer gave this organization when they joined it.",
         "type": [
           "null",
           "string"
         ]
       },
       "email": {
+        "description": "Their Google email, the same at every organization.",
         "type": [
           "null",
           "string"
         ]
       },
       "phoneNumber": {
-        "description": "The full number, `+84…`. The console shows only its last 4 digits.",
+        "description": "The number the customer gave and verified at this organization, `+84…`; another organization may\nhave another one for them. Null when they gave none here, or stopped sharing it. The console shows\nonly its last 4 digits.",
         "type": [
           "null",
           "string"
@@ -17992,14 +18248,105 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "status": {
-        "type": "string"
-      },
-      "externalMemberId": {
+      "dateOfBirth": {
+        "description": "`YYYY-MM-DD`. Like the details after it: what the customer gave this organization at sign-up, when\nits sign-in page asked for it; null when it didn't, or they left it empty.",
         "type": [
           "null",
           "string"
         ]
+      },
+      "gender": {
+        "anyOf": [
+          {
+            "enum": [
+              "FEMALE",
+              "MALE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "occupation": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "monthlyIncome": {
+        "description": "A band in VND (millions).",
+        "anyOf": [
+          {
+            "enum": [
+              "FROM_10M_TO_20M",
+              "FROM_20M_TO_50M",
+              "FROM_5M_TO_10M",
+              "OVER_50M",
+              "UNDER_5M"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maritalStatus": {
+        "anyOf": [
+          {
+            "enum": [
+              "DIVORCED",
+              "MARRIED",
+              "SINGLE",
+              "WIDOWED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "marketingConsent": {
+        "description": "When the member agreed to get offers from this organization on each channel; null while they\nhaven't, or after they withdrew it. Send offers only on a channel with a time here.",
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sms": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zalo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "sms",
+          "zalo"
+        ]
+      },
+      "status": {
+        "type": "string"
       },
       "metadata": {},
       "joinedAt": {
@@ -18018,14 +18365,20 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "address",
+      "dateOfBirth",
       "displayName",
       "email",
       "endUserId",
-      "externalMemberId",
+      "gender",
       "id",
       "joinedAt",
       "level",
+      "maritalStatus",
+      "marketingConsent",
       "metadata",
+      "monthlyIncome",
+      "occupation",
       "phoneNumber",
       "phoneVerifiedAt",
       "status"
@@ -20407,12 +20760,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "id": {
             "type": "string"
           },
-          "externalMemberId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
           "displayName": {
             "type": [
               "null",
@@ -20422,7 +20769,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         },
         "required": [
           "displayName",
-          "externalMemberId",
           "id"
         ]
       },

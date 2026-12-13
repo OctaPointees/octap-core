@@ -23,7 +23,7 @@ import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.
 import { operations } from '../schema/operations.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { campaigns } from '../schema/campaigns.schema.js';
-import { organizationEndUsers, endUsers } from '../schema/members.schema.js';
+import { organizationCustomers, customers } from '../schema/members.schema.js';
 import { recordEvent } from './events.repository.js';
 import { recordAudit } from './audit.repository.js';
 import { recordVoucherEvent, recordVoucherReturned, recordVoucherSubmitted } from './voucher-events.js';
@@ -718,10 +718,10 @@ export class RewardsRepository {
       .for('share');
     if (!org || org.status !== 'ACTIVE') throw new MemberEligibilityError('FORBIDDEN', 'Organization is not active');
     const [member] = await tx
-      .select({ status: organizationEndUsers.status, userStatus: endUsers.status })
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
-      .where(and(eq(organizationEndUsers.id, memberId), eq(organizationEndUsers.organizationId, organizationId)))
+      .select({ status: organizationCustomers.status, userStatus: customers.status })
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
+      .where(and(eq(organizationCustomers.id, memberId), eq(organizationCustomers.organizationId, organizationId)))
       .for('share');
     if (!member) throw notFound('Member was not found for this organization');
     if (member.status !== 'ACTIVE' || member.userStatus !== 'ACTIVE')
@@ -835,7 +835,7 @@ export class RewardsRepository {
         previous.commandType !== VOUCHER_GRANT_COMMAND_TYPE
       )
         throw new OperationPayloadConflictError(idempotencyKey);
-      const memberId = found.organizationEndUserId;
+      const memberId = found.organizationCustomerId;
       const { operation, isNew } = await acceptCommand(tx, {
         tenantId: organizationId,
         idempotencyKey,
@@ -895,7 +895,7 @@ export class RewardsRepository {
     ownership: typeof voucherOwnerships.$inferSelect,
     pointsCost: number,
   ): Promise<ClaimVoucherResponse> {
-    const memberId = ownership.organizationEndUserId;
+    const memberId = ownership.organizationCustomerId;
     const result: ClaimVoucherResponse = {
       voucherOwnershipId: ownership.id,
       refundPolicy: ownership.refundPolicySnapshot,
@@ -973,7 +973,7 @@ export class RewardsRepository {
         .where(
           and(
             eq(voucherOwnerships.voucherId, voucherId),
-            eq(voucherOwnerships.organizationEndUserId, memberId),
+            eq(voucherOwnerships.organizationCustomerId, memberId),
             ne(voucherOwnerships.status, 'CANCELLED'),
             // A reissue replaces a used voucher that is already counted (OCT-263).
             isNull(voucherOwnerships.reissuedFromOwnershipId),
@@ -1005,7 +1005,7 @@ export class RewardsRepository {
     // This takes the same ownership lock used by other balance writers before spending.
     await expireDueBuckets(tx, { organizationId, organizationEndUserId: memberId });
     const balance = await tx.query.creditOwnerships.findFirst({
-      where: eq(creditOwnerships.organizationEndUserId, memberId),
+      where: eq(creditOwnerships.organizationCustomerId, memberId),
     });
     if (
       balance &&
@@ -1025,7 +1025,7 @@ export class RewardsRepository {
       .insert(loyaltyTransactions)
       .values({
         organizationId,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         transactionType: 'REDEEM',
         pointsAmount: pointsCost,
         idempotencyKey: params.idempotencyKey,
@@ -1068,7 +1068,7 @@ export class RewardsRepository {
         id: params.ownershipId,
         refundPolicySnapshot,
         voucherId: voucher.id,
-        organizationEndUserId: params.memberId,
+        organizationCustomerId: params.memberId,
         status: 'RESERVED',
         pendingOperationId: params.pendingOperationId,
         serialCode: `${voucher.code.toUpperCase()}-${randomBytes(8).toString('hex').toUpperCase()}`,
@@ -1122,7 +1122,7 @@ export class RewardsRepository {
       voucherOwnershipId: o.id,
       refundPolicy: o.refundPolicySnapshot,
       voucherId: o.voucherId,
-      organizationEndUserId: o.organizationEndUserId,
+      organizationEndUserId: o.organizationCustomerId,
       serialCode: o.serialCode,
       status: o.status,
       pointsCost: o.loyaltyTransactionId ? Number(row.pointsCost) : 0,
@@ -1197,7 +1197,7 @@ export class RewardsRepository {
       payload: {
         voucherOwnershipId: updated.id,
         voucherId: updated.voucherId,
-        organizationEndUserId: updated.organizationEndUserId,
+        organizationEndUserId: updated.organizationCustomerId,
         serialCode: updated.serialCode,
         status: updated.status,
         expiresAt: updated.expiresAt?.toISOString() ?? null,
@@ -1271,8 +1271,8 @@ export class RewardsRepository {
         if (!voucher) throw notFound(named('Voucher serial not found', ownership.serialCode));
         items.push({ ownership, voucher });
       }
-      const customer = found[0].organizationEndUserId;
-      if (found.some((ownership) => ownership.organizationEndUserId !== customer))
+      const customer = found[0].organizationCustomerId;
+      if (found.some((ownership) => ownership.organizationCustomerId !== customer))
         throw invalid('All vouchers of one use must belong to the same customer');
       await this.requireActiveMember(tx, params.organizationId, customer);
       for (const item of items) {
@@ -1399,7 +1399,7 @@ export class RewardsRepository {
       payload: {
         voucherOwnershipId: updated.id,
         voucherId: updated.voucherId,
-        organizationEndUserId: updated.organizationEndUserId,
+        organizationEndUserId: updated.organizationCustomerId,
         serialCode: updated.serialCode,
         status: updated.status,
         redeemedAt: updated.redeemedAt!.toISOString(),
@@ -1448,7 +1448,7 @@ export class RewardsRepository {
   async listOwnershipsByMember(organizationId: string, organizationEndUserId: string) {
     return withTenant(this.db, organizationId, (tx) =>
       tx.query.voucherOwnerships.findMany({
-        where: eq(voucherOwnerships.organizationEndUserId, organizationEndUserId),
+        where: eq(voucherOwnerships.organizationCustomerId, organizationEndUserId),
         with: { voucher: true },
         orderBy: [desc(voucherOwnerships.claimedAt)],
       }),

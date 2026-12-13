@@ -191,7 +191,7 @@ function toTransactionDto(
   return {
     id: tx.id,
     organizationId: tx.organizationId,
-    organizationEndUserId: tx.organizationEndUserId,
+    organizationEndUserId: tx.organizationCustomerId,
     createdByMembershipId: tx.createdByMembershipId,
     blockchainTransactionId: tx.blockchainTransactionId,
     blockchainDigest: digest,

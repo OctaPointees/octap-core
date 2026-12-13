@@ -13,7 +13,7 @@ Tools in `@octap/mcp` are read-only, unless a signed-in user allows changes ([wr
 | Persona | Tools | Prompts |
 | --- | --- | --- |
 | **Business Developer** | 41 tools (`get_connection`, `get_organization`, `find_member`, `get_member`, `get_member_balance`, `list_member_transactions`, `list_member_vouchers`, `list_vouchers`, `get_voucher`, `list_voucher_batches`, `get_voucher_batch`, `list_campaigns`, `get_campaign`, `get_program`, `get_budget`, `list_api_keys`, `list_webhook_endpoints`, `list_webhook_deliveries`, `list_transactions`, `get_program_analytics`, `search_request_logs`, `get_request_log`, `get_api_errors`, `get_api_usage`, `get_program_insights`, `get_voucher_performance`, `get_campaign_performance`, `get_member_segments`, `get_member_summary`, `top_members`, `list_member_segment`, `get_members`, `get_membership`, `get_member_level`, `preview_voucher_plan`, `export_csv`, `get_export`, `search_docs`, `read_doc`, `get_audit_log`, `trace_key`) | `find_customer`, `check_member_transactions`, `summarize_member`, `review_api_keys`, `check_webhooks`, `integrate_sdk` |
-| **Business Owner** | All 40 Developer tools + 7 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `list_mcp_tool_calls`, `list_sealed_records`, `verify_sealed_record`) | All 6 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
+| **Business Owner** | All 41 Developer tools + 7 Owner tools (`get_refund_policy`, `get_refund_policy_history`, `list_staff`, `list_invitations`, `list_mcp_tool_calls`, `list_sealed_records`, `verify_sealed_record`) | All 6 Developer prompts + 3 Owner prompts (`review_pending_vouchers`, `check_budget`, `review_console_access`) |
 
 Core re-checks the organization, the write rules, and the persona on every HTTP request.
 
@@ -66,7 +66,7 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 
 | Tool | Persona | Inputs | What it returns |
 | --- | --- | --- | --- |
-| `find_member` | Developer, Owner | `query` (name/email/phone), `posId`, `status`, `levelId` (from `get_membership`), `limit` (1–50), `cursor` | Paged member profiles (`items`, `nextCursor`), each with its membership level, and member UUIDs for other member tools |
+| `find_member` | Developer, Owner | `query` (name/email/phone), `status`, `levelId` (from `get_membership`), `limit` (1–50), `cursor` | Paged member profiles (`items`, `nextCursor`), each with its membership level, and member UUIDs for other member tools |
 | `get_member` | Developer, Owner | `memberId` (UUID), optional flags to include recent transactions and vouchers | Member profile, status, points balance, and optional transactions/vouchers (serial codes omitted) |
 | `get_membership` | Developer, Owner | None | Membership levels: mode (`OFF`, `OCTAP`, `OWN_CODE`), the rule and its unit (points, money in the organization's currency, purchases), how customers move down, and each level's target, extra points and customers now |
 | `get_member_level` | Developer, Owner | `memberIds` (1–20 UUIDs), `includeHistory` (one member only) | Each member's level and how far they are from the next one, closest first; with one member, their latest level changes (who and why, never a user id) |
@@ -141,7 +141,7 @@ Each change takes two steps. The tool named for it only **prepares** the change 
 | `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Approve, pause, resume, end or put away a campaign | ✅ | — |
 | `activate_campaign_vouchers`, `archive_campaign_vouchers` | A campaign's vouchers, like a batch; refused once the campaign is over | ✅ | ✅ |
 | `pause_campaign_vouchers`, `resume_campaign_vouchers` | Stop or restart claims on a campaign's vouchers | ✅ | — |
-| `update_member_details` | A member's POS id or metadata | ✅ | — |
+| `update_member_details` | A member's metadata | ✅ | — |
 | `block_member`, `unblock_member` | Stop or allow a member taking part here | ✅ | — |
 | `rename_api_key`, `revoke_api_key` | By key prefix; creating a key is never offered (its secret would land in the chat) | ✅ | ✅ read-only keys |
 | `set_refund_policy` | A new policy version from the current one, showing only what changes | ✅ | — |
@@ -165,7 +165,7 @@ MCP hosts can surface these prompts directly to users:
 
 | Prompt | Persona | Arguments | Purpose |
 | --- | --- | --- | --- |
-| `find_customer` | Developer, Owner | `who` (name, email, phone or POS id) | Look up a customer and summarize their status |
+| `find_customer` | Developer, Owner | `who` (name, email or phone) | Look up a customer and summarize their status |
 | `summarize_member` | Developer, Owner | `memberId` | Summarize balance, recent points activity and vouchers held |
 | `check_member_transactions` | Developer, Owner | `memberId` | Find pending or failed points transactions for debugging |
 | `review_api_keys` | Developer, Owner | None | Spot unused, stale, or write-scoped API keys |

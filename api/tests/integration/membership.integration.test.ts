@@ -117,7 +117,7 @@ describe('membership levels', () => {
   ) => {
     const row = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: to,
+      organizationCustomerId: to,
       transactionType: 'EARN',
       pointsAmount: amount,
       purchaseAmount: purchase,
@@ -549,7 +549,7 @@ describe('membership levels', () => {
       await worker.pollOnce();
       await insertLoyaltyTransaction(ctx.db, {
         organizationId: orgId,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         transactionType: 'REDEEM',
         pointsAmount: 600,
         status: 'CONFIRMED',
@@ -757,7 +757,7 @@ describe('membership levels', () => {
       await ctx.db
         .update(schema.loyaltyTransactions)
         .set({ createdAt: ago(400) })
-        .where(eq(schema.loyaltyTransactions.organizationEndUserId, memberId));
+        .where(eq(schema.loyaltyTransactions.organizationCustomerId, memberId));
       await ctx.db
         .update(schema.membershipCustomerLevels)
         .set({ nextDownCheckAt: ago(1) })
@@ -1345,9 +1345,9 @@ describe('membership levels', () => {
       await mine({ organizationId: orgId, idToken: 'nope' }).expect(401);
       await mine({ organizationId: orgId }).expect(400);
       await ctx.db
-        .update(schema.organizationEndUsers)
+        .update(schema.organizationCustomers)
         .set({ status: 'BLOCKED' })
-        .where(and(eq(schema.organizationEndUsers.id, memberId)));
+        .where(and(eq(schema.organizationCustomers.id, memberId)));
       await mine({ organizationId: orgId, idToken: tokenOf(member) }).expect(403);
     });
 

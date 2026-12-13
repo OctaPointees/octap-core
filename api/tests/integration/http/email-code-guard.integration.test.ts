@@ -30,6 +30,7 @@ describe('a code from the sign-in email before changes that affect customers', (
       body: { requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap: 9_000_000 }, reason: 'x' },
     },
     { method: 'put', path: 'membership', body: { enabled: false } },
+    { method: 'put', path: 'sign-in-profile-fields', body: { fields: ['GENDER'] } },
     { method: 'post', path: `campaigns/${SOME_ID}/end` },
     { method: 'post', path: `campaigns/${SOME_ID}/archive` },
     { method: 'post', path: `campaigns/${SOME_ID}/vouchers/archive` },
@@ -74,9 +75,9 @@ describe('a code from the sign-in email before changes that affect customers', (
   const memberStatus = async () =>
     (
       await ctx.db
-        .select({ status: schema.organizationEndUsers.status })
-        .from(schema.organizationEndUsers)
-        .where(eq(schema.organizationEndUsers.id, memberId))
+        .select({ status: schema.organizationCustomers.status })
+        .from(schema.organizationCustomers)
+        .where(eq(schema.organizationCustomers.id, memberId))
     )[0]?.status;
 
   beforeAll(async () => {

@@ -16,7 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { auditActorTypeEnum } from './audit.schema.js';
-import { organizationEndUsers } from './members.schema.js';
+import { organizationCustomers } from './members.schema.js';
 import { organizations } from './organizations.schema.js';
 
 /** OFF: no levels. OCTAP: Core runs them. OWN_CODE: the business's server decides, Core only shows. */
@@ -125,7 +125,7 @@ export const membershipCustomerLevels = pgTable(
     foreignKey({
       name: 'membership_customer_levels_member_fk',
       columns: [t.organizationId, t.memberId],
-      foreignColumns: [organizationEndUsers.organizationId, organizationEndUsers.id],
+      foreignColumns: [organizationCustomers.organizationId, organizationCustomers.id],
     }).onDelete('cascade'),
     foreignKey({
       name: 'membership_customer_levels_level_fk',
@@ -173,7 +173,7 @@ export const membershipLevelChanges = pgTable(
     foreignKey({
       name: 'membership_level_changes_member_fk',
       columns: [t.organizationId, t.memberId],
-      foreignColumns: [organizationEndUsers.organizationId, organizationEndUsers.id],
+      foreignColumns: [organizationCustomers.organizationId, organizationCustomers.id],
     }).onDelete('cascade'),
     index('membership_level_changes_member_idx').on(t.organizationId, t.memberId, t.createdAt, t.id),
     check('membership_level_changes_actor', sql`(${t.actorType} = 'SYSTEM') = (${t.actorId} is null)`),

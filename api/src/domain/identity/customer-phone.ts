@@ -22,10 +22,9 @@ export function customerPhoneNumber(raw: unknown): string {
   return phone;
 }
 
-/** The customer must agree, each time they submit a number, to share it with the business. */
+/** The customer must agree, each time they submit a number, to give it (and their details) to the business. */
 export function requireConsent(consent: unknown): void {
-  if (consent !== true)
-    throw new BadRequestException('Agree to share your phone number with the business to continue.');
+  if (consent !== true) throw new BadRequestException('Agree to share this information with the business to continue.');
 }
 
 /** The code is for this number, to verify it. */
@@ -36,7 +35,7 @@ export const phoneTarget = (phoneNumber: string): CodeTarget => ({
 });
 
 export const phoneTaken = () =>
-  new ConflictException('This phone number belongs to another account. Use a different number.');
+  new ConflictException('This phone number belongs to another member here. Use a different number.');
 
 /** Wrong, expired, used, replaced or locked: the customer is not told which. */
 export const wrongCode = () =>

@@ -316,8 +316,6 @@ export interface MembershipSettingsChangedEventData {
  */
 export interface MemberCreatedEventData {
   organizationEndUserId: string;
-  /** The business's own id for the customer, when it has one. */
-  externalMemberId: string | null;
   /** Whether the customer agreed to share their phone number with the business as they joined (OCT-424). */
   phoneShared: boolean;
   joinedAt: string;

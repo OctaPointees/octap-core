@@ -170,7 +170,7 @@ function processor(
 }
 
 const tx = { writes: [] } as unknown as DrizzleDb;
-const ownedAccount = async () => ({ organizationEndUserId: 'user-1' });
+const ownedAccount = async () => ({ organizationCustomerId: 'user-1' });
 const redeemedEvent = (reference: unknown, overrides: Partial<CreditAccountEvent> = {}): CreditAccountEvent => ({
   name: 'CreditRedeemed',
   sender: '0xbeneficiary',
@@ -293,7 +293,7 @@ describe('CheckpointIndexerProcessor.processNextPage', () => {
       store.repo,
       {
         findCreditOwnershipBySuiAccountId: async (accountId: string) =>
-          accountId === '0xacc1' ? { organizationEndUserId: 'user-1' } : undefined,
+          accountId === '0xacc1' ? { organizationCustomerId: 'user-1' } : undefined,
         findTransactionByMemberAndIdempotency: async (memberId: string, key: string) =>
           memberId === 'user-1' && key === 'idem-earn-1' ? pendingEarnRow() : undefined,
         confirmEarnOnChain,
@@ -1056,7 +1056,7 @@ describe('CheckpointIndexerProcessor.applyEvent', () => {
     it.each([
       ['no such transaction', undefined],
       ['a non-REDEEM transaction', pendingRedeemRow({ transactionType: 'EARN' })],
-      ['another member’s transaction', pendingRedeemRow({ organizationEndUserId: 'user-2' })],
+      ['another member’s transaction', pendingRedeemRow({ organizationCustomerId: 'user-2' })],
       ['a different benefit', pendingRedeemRow({ receiptReference: `pos-redeem-${LOYALTY_ID}:other-hash` })],
     ])("records %s as spending OctaP didn't prepare (T-L2)", async (_label, row) => {
       const record = vi.fn(async () => ({ id: 'unrecognised-3' }));
@@ -1199,11 +1199,11 @@ describe('CheckpointIndexerProcessor voucher events', () => {
   const voucherId = '11111111-1111-4111-8111-111111111111';
   const tx = {} as DrizzleDb;
   const creditsRepo = {
-    findCreditOwnershipBySuiAccountId: async () => ({ organizationEndUserId: 'member-1' }),
+    findCreditOwnershipBySuiAccountId: async () => ({ organizationCustomerId: 'member-1' }),
   };
   const found = async () => ({
     id: voucherId,
-    organizationEndUserId: 'member-1',
+    organizationCustomerId: 'member-1',
     voucher: { organizationId: 'org-1' },
   });
 
@@ -1300,7 +1300,7 @@ describe('CheckpointIndexerProcessor voucher events', () => {
       "another member's voucher",
       event('VoucherUsed'),
       creditsRepo,
-      { findOwnershipWithVoucher: async () => ({ id: voucherId, organizationEndUserId: 'member-2' }) },
+      { findOwnershipWithVoucher: async () => ({ id: voucherId, organizationCustomerId: 'member-2' }) },
     ],
     [
       'a voucher already settled',

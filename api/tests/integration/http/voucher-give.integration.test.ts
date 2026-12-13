@@ -156,7 +156,7 @@ describe('the Owner gives a member a copy', () => {
     const [balance] = await ctx.db
       .select()
       .from(schema.creditOwnerships)
-      .where(eq(schema.creditOwnerships.organizationEndUserId, alice));
+      .where(eq(schema.creditOwnerships.organizationCustomerId, alice));
     expect(Number(balance.confirmedBalance)).toBe(200);
 
     expect(await gives()).toEqual([
@@ -243,9 +243,9 @@ describe('who may give', () => {
   it('refuses a member who is no longer active, as the API grant does', async () => {
     const coffee = await voucher();
     await ctx.db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ status: 'INACTIVE' })
-      .where(eq(schema.organizationEndUsers.id, carol));
+      .where(eq(schema.organizationCustomers.id, carol));
     await refused(403, 'owner', coffee.id, body(carol));
   });
 
@@ -390,7 +390,7 @@ describe('a retried give', () => {
     await refused(409, 'owner', coffee.id, { ...payload, organizationEndUserId: bob });
     await refused(409, 'owner', tea.id, payload);
     const [only] = await copiesOf(coffee.id);
-    expect(only.organizationEndUserId).toBe(alice);
+    expect(only.organizationCustomerId).toBe(alice);
   });
 
   it('refuses the same key with another reason, and keeps the first reason', async () => {
