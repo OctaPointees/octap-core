@@ -289,6 +289,46 @@ describe('platform organization governance', () => {
       expect(JSON.stringify(event)).not.toContain('UNPAID_LICENSE');
     });
 
+    it('emails each active Owner when it is scheduled, applied, cancelled or lifted, never why', async () => {
+      // Email set up: the queue's key and SMTP. Nothing is sent here, the rows are only queued.
+      for (const [name, value] of Object.entries({
+        SMTP_HOST: 'smtp.test',
+        SMTP_PORT: '587',
+        SMTP_USER: 'octap@test',
+        SMTP_PASSWORD: 'x',
+        MAIL_FROM: 'OctaP <octap@test>',
+        OUTBOUND_EMAIL_KEY: Buffer.alloc(32, 7).toString('base64'),
+      }))
+        vi.stubEnv(name, value);
+      const queued = async () =>
+        (await ctx.db.select().from(schema.outboundEmails).orderBy(schema.outboundEmails.createdAt)).map((row) => ({
+          to: row.toAddress,
+          subject: row.subject,
+          organizationId: row.organizationId,
+        }));
+      await suspend(unpaid).expect(201);
+      await cancel().expect(201);
+      await suspend({ ...unpaid, reasonCode: 'SUSPECTED_FRAUD', noticeDays: 0 }).expect(201);
+      await ctx
+        .http()
+        .post(`/v1/platform/organizations/${orgId}/reinstate`)
+        .set('Authorization', auth())
+        .send({ reason: 'Checked, all fine' })
+        .expect(201);
+      const emails = await queued();
+      // Only the Owner: not the Business Developer.
+      expect(emails.map((email) => email.to)).toEqual(Array(4).fill('owner@example.com'));
+      expect(emails.every((email) => email.organizationId === orgId)).toBe(true);
+      expect(emails.map((email) => email.subject)).toEqual([
+        expect.stringContaining('will be suspended on OctaP on'),
+        expect.stringContaining('suspension of'),
+        expect.stringContaining('is suspended on OctaP'),
+        expect.stringContaining('is active again'),
+      ]);
+      const sealed = await ctx.db.select({ text: schema.outboundEmails.sealedText }).from(schema.outboundEmails);
+      for (const { text } of sealed) expect(text).not.toContain('UNPAID');
+    });
+
     it('replaces a scheduled suspension with a new one, and cancels it on request', async () => {
       const first = await suspend(unpaid).expect(201);
       const second = await suspend({ ...unpaid, noticeDays: 3 }).expect(201);

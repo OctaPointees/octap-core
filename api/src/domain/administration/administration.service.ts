@@ -14,6 +14,8 @@ import {
   type OrganizationSuspensionReason,
 } from '@octap/contracts';
 import { OrganizationSuspensionsRepository } from '#infra/db/repositories/organization-suspensions.repository.js';
+import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
+import { suspensionEmailComposer } from './suspension-email.js';
 import { GovernanceRepository } from '#infra/db/repositories/governance.repository.js';
 import {
   ConsoleAccessError,
@@ -71,6 +73,7 @@ export class AdministrationService {
   constructor(
     private readonly governance: GovernanceRepository,
     private readonly suspensions: OrganizationSuspensionsRepository,
+    private readonly outbound: OutboundEmailsService,
   ) {}
   private reason(value: unknown) {
     if (typeof value !== 'string' || !value.trim() || value.length > 1000)
@@ -263,23 +266,32 @@ export class AdministrationService {
         `Only ${IMMEDIATE_SUSPENSION_REASONS.join(', ')} suspend at once; give the organization at least a day of notice`,
       );
     return this.applyNow(() =>
-      this.suspensions.suspend(actor, orgId, {
-        reasonCode,
-        reason,
-        notice: typeof notice === 'string' && notice.trim() ? notice.trim() : null,
-        noticeDays: noticeDays as number,
-      }),
+      this.suspensions.suspend(
+        actor,
+        orgId,
+        {
+          reasonCode,
+          reason,
+          notice: typeof notice === 'string' && notice.trim() ? notice.trim() : null,
+          noticeDays: noticeDays as number,
+        },
+        suspensionEmailComposer(this.outbound),
+      ),
     );
   }
   /** OctaP lifts its suspension at once (OCT-439). */
   async reinstate(actor: string, orgId: string, body: Record<string, unknown>) {
     const reason = this.reason(body?.reason);
-    return this.applyNow(() => this.suspensions.reinstate(actor, orgId, reason));
+    return this.applyNow(() =>
+      this.suspensions.reinstate(actor, orgId, reason, suspensionEmailComposer(this.outbound)),
+    );
   }
   /** OctaP cancels a suspension it scheduled, before it takes effect (OCT-439). */
   async cancelSuspension(actor: string, orgId: string, body: Record<string, unknown>) {
     const reason = this.reason(body?.reason);
-    return this.applyNow(() => this.suspensions.cancelScheduled(actor, orgId, reason));
+    return this.applyNow(() =>
+      this.suspensions.cancelScheduled(actor, orgId, reason, suspensionEmailComposer(this.outbound)),
+    );
   }
   /** What suspending the organization would stop (OCT-439). */
   async suspensionImpact(actor: string, orgId: string) {

@@ -6,7 +6,7 @@ import type {
   OrganizationSuspensionReason,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { organizationChangeRequests } from '../schema/auth.schema.js';
+import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import { apiCredentials, organizations } from '../schema/organizations.schema.js';
 import { organizationCustomers } from '../schema/members.schema.js';
 import { creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
@@ -20,6 +20,7 @@ import { requireSystemAdmin } from './console-access.js';
 import { recordChangeRequestAudit } from './audit.repository.js';
 import { recordEvent, recordInternalEvent } from './events.repository.js';
 import { licenseInForce } from './license-enforcement.js';
+import { queueEmail, type NewOutboundEmail } from './outbound-emails.repository.js';
 
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 type Organization = typeof organizations.$inferSelect;
@@ -37,6 +38,25 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Where a business writes when it thinks a suspension is a mistake; null when not set. */
 export const supportEmail = (): string | null => process.env.OCTAP_SUPPORT_EMAIL?.trim() || null;
+
+/** What an email to an Owner about a suspension says: when, the notice, whom to write. Never why. */
+export interface SuspensionEmailContext {
+  kind: 'SCHEDULED' | 'SUSPENDED' | 'CANCELLED' | 'REINSTATED';
+  organizationId: string;
+  organizationName: string;
+  /** The Owner's sign-in email. */
+  to: string;
+  /** When it takes or took effect (ISO): scheduled and suspended only. */
+  effectiveAt: string | null;
+  notice: string | null;
+  contactEmail: string | null;
+}
+
+/**
+ * Builds the queued email (`OutboundEmailsService.compose`), or null when email isn't set up: then
+ * the console and webhooks still tell the team.
+ */
+export type ComposeSuspensionEmail = ((context: SuspensionEmailContext) => NewOutboundEmail) | null;
 
 /** What a scheduled suspension keeps in its request's payload. */
 interface SuspensionPayload {
@@ -81,6 +101,7 @@ export class OrganizationSuspensionsRepository {
     actor: string,
     orgId: string,
     input: { reasonCode: OrganizationSuspensionReason; reason: string; notice: string | null; noticeDays: number },
+    compose: ComposeSuspensionEmail = null,
   ): Promise<OrganizationSuspendResult> {
     return this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, actor);
@@ -116,8 +137,13 @@ export class OrganizationSuspensionsRepository {
         })
         .returning();
       await this.recordDecision(tx, orgId, row.id, 'SUSPEND', teamReason);
-      if (atOnce) await this.applySuspension(tx, orgId, row.id, now, input.notice);
-      else
+      if (atOnce) await this.applySuspension(tx, org, row.id, now, input.notice, compose);
+      else {
+        await this.emailOwners(tx, org, compose, {
+          kind: 'SCHEDULED',
+          effectiveAt: effectiveAt.toISOString(),
+          notice: input.notice,
+        });
         await recordEvent(tx, {
           organizationId: orgId,
           type: 'organization.suspension_scheduled',
@@ -128,6 +154,7 @@ export class OrganizationSuspensionsRepository {
             contactEmail: supportEmail(),
           },
         });
+      }
       return {
         organizationId: orgId,
         status: atOnce ? 'SUSPENDED' : 'ACTIVE',
@@ -138,10 +165,10 @@ export class OrganizationSuspensionsRepository {
   }
 
   /** Cancels the suspension still scheduled; a 409 when there is none. */
-  cancelScheduled(actor: string, orgId: string, reason: string) {
+  cancelScheduled(actor: string, orgId: string, reason: string, compose: ComposeSuspensionEmail = null) {
     return this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, actor);
-      await this.lockOrganization(tx, orgId);
+      const org = await this.lockOrganization(tx, orgId);
       const [row] = await tx
         .update(organizationChangeRequests)
         .set({
@@ -152,6 +179,7 @@ export class OrganizationSuspensionsRepository {
         .where(scheduledSuspensions(eq(organizationChangeRequests.organizationId, orgId)))
         .returning({ id: organizationChangeRequests.id });
       if (!row) throw new ConsoleConflictError('No suspension is scheduled for this organization');
+      await this.emailOwners(tx, org, compose, { kind: 'CANCELLED', effectiveAt: null, notice: null });
       await recordEvent(tx, {
         organizationId: orgId,
         type: 'organization.suspension_cancelled',
@@ -162,7 +190,7 @@ export class OrganizationSuspensionsRepository {
   }
 
   /** Lifts a suspension at once. The team reads "Reinstated by OctaP". */
-  reinstate(actor: string, orgId: string, reason: string) {
+  reinstate(actor: string, orgId: string, reason: string, compose: ComposeSuspensionEmail = null) {
     return this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, actor);
       const org = await this.lockOrganization(tx, orgId);
@@ -183,6 +211,7 @@ export class OrganizationSuspensionsRepository {
         .returning();
       await tx.update(organizations).set({ status: 'ACTIVE', updatedAt: now }).where(eq(organizations.id, orgId));
       await this.recordDecision(tx, orgId, row.id, 'REINSTATE', REINSTATED_BY_OCTAP);
+      await this.emailOwners(tx, org, compose, { kind: 'REINSTATED', effectiveAt: null, notice: null });
       await recordEvent(tx, {
         organizationId: orgId,
         type: 'organization.reinstated',
@@ -203,7 +232,7 @@ export class OrganizationSuspensionsRepository {
    * System Admin suspended or archived it another way meanwhile) is cancelled instead. Returns how
    * many organizations it suspended.
    */
-  async applyDue(now = new Date()): Promise<number> {
+  async applyDue(now = new Date(), compose: ComposeSuspensionEmail = null): Promise<number> {
     const due = await this.db
       .select({ id: organizationChangeRequests.id, organizationId: organizationChangeRequests.organizationId })
       .from(organizationChangeRequests)
@@ -216,7 +245,7 @@ export class OrganizationSuspensionsRepository {
     for (const { id, organizationId } of due) {
       if (!organizationId) continue;
       try {
-        if (await this.applyOne(id, organizationId, now)) applied += 1;
+        if (await this.applyOne(id, organizationId, now, compose)) applied += 1;
       } catch (error) {
         this.logger.error(`suspension ${id} not applied: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -224,7 +253,7 @@ export class OrganizationSuspensionsRepository {
     return applied;
   }
 
-  private applyOne(id: string, organizationId: string, now: Date): Promise<boolean> {
+  private applyOne(id: string, organizationId: string, now: Date, compose: ComposeSuspensionEmail): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       const org = await this.lockOrganization(tx, organizationId);
       // Locked after the organization, as every other writer does; still scheduled?
@@ -246,20 +275,23 @@ export class OrganizationSuspensionsRepository {
         .update(organizationChangeRequests)
         .set({ payload: { ...payload, appliedAt: now.toISOString() } })
         .where(eq(organizationChangeRequests.id, id));
-      await this.applySuspension(tx, organizationId, id, now, payload.notice ?? null, { audit: 'always' });
+      await this.applySuspension(tx, org, id, now, payload.notice ?? null, compose, { audit: 'always' });
       return true;
     });
   }
 
   private async applySuspension(
     tx: Tx,
-    orgId: string,
+    org: Organization,
     changeRequestId: string,
     now: Date,
     notice: string | null,
+    compose: ComposeSuspensionEmail,
     options: { audit?: 'always' } = {},
   ) {
+    const orgId = org.id;
     await tx.update(organizations).set({ status: 'SUSPENDED', updatedAt: now }).where(eq(organizations.id, orgId));
+    await this.emailOwners(tx, org, compose, { kind: 'SUSPENDED', effectiveAt: now.toISOString(), notice });
     await recordEvent(
       tx,
       {
@@ -291,6 +323,41 @@ export class OrganizationSuspensionsRepository {
       type: 'organization.change_request.decided',
       payload: { changeRequestId, requestType, outcome: 'APPROVED', reason: teamReason },
     });
+  }
+
+  /**
+   * One email to each active Owner, queued in the change's transaction, so it goes out exactly when
+   * the change commits. The email worker sends it, with retries.
+   */
+  private async emailOwners(
+    tx: Tx,
+    org: Organization,
+    compose: ComposeSuspensionEmail,
+    about: Pick<SuspensionEmailContext, 'kind' | 'effectiveAt' | 'notice'>,
+  ) {
+    if (!compose) return;
+    const owners = await tx
+      .select({ email: systemUsers.email })
+      .from(organizationMemberships)
+      .innerJoin(systemUsers, eq(systemUsers.id, organizationMemberships.systemUserId))
+      .where(
+        and(
+          eq(organizationMemberships.organizationId, org.id),
+          eq(organizationMemberships.role, 'OWNER'),
+          eq(organizationMemberships.status, 'ACTIVE'),
+        ),
+      );
+    for (const owner of owners)
+      await queueEmail(
+        tx,
+        compose({
+          ...about,
+          organizationId: org.id,
+          organizationName: org.name,
+          to: owner.email,
+          contactEmail: supportEmail(),
+        }),
+      );
   }
 
   private async lockOrganization(tx: Tx, orgId: string): Promise<Organization> {

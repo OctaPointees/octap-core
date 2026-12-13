@@ -12,7 +12,7 @@ describe('OrganizationSuspensionWorker', () => {
     const applyDue = vi.fn(async () => 2);
     const now = new Date('2026-12-20T00:00:00Z');
     await expect(workerWith(applyDue).pollOnce(now)).resolves.toBe(2);
-    expect(applyDue).toHaveBeenCalledWith(now);
+    expect(applyDue).toHaveBeenCalledWith(now, null);
   });
 
   it('survives a failed pass, and never runs two at once', async () => {

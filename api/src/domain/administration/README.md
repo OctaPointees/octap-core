@@ -143,6 +143,10 @@ audit rows and events carry the notice.
   `organization.suspension_scheduled` (`effectiveAt`, `notice`, `contactEmail`),
   `organization.suspension_cancelled`, `organization.suspended` (`suspendedAt`, `notice`,
   `contactEmail`) and `organization.reinstated`.
+- An email to each active Owner (`suspension-email.ts`, English then Vietnamese) when a suspension
+  is scheduled, applied, cancelled or lifted: the date, the notice and `contactEmail`, never why.
+  Queued in the change's own transaction (`outbound_emails`), so the email worker sends it, with
+  retries; nothing is queued where email isn't set up.
 - While scheduled, the organization works as usual, and `GET /v1/console/me` gives it a
   `scheduledSuspension` (`effectiveAt`, `notice`, `contactEmail`), for the console's banner.
 - Once suspended, `GET /v1/console/me` and sign-in return it under `suspendedOrganizations`

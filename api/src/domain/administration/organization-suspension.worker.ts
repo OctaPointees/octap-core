@@ -1,5 +1,7 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { OrganizationSuspensionsRepository } from '#infra/db/repositories/organization-suspensions.repository.js';
+import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
+import { suspensionEmailComposer } from './suspension-email.js';
 
 const POLL_INTERVAL_MS = Number(process.env.ORGANIZATION_SUSPENSION_POLL_INTERVAL_MS ?? 60_000);
 
@@ -16,7 +18,11 @@ export class OrganizationSuspensionWorker implements OnModuleInit, OnModuleDestr
   private timer?: NodeJS.Timeout;
   private polling = false;
 
-  constructor(private readonly suspensions: OrganizationSuspensionsRepository) {}
+  constructor(
+    private readonly suspensions: OrganizationSuspensionsRepository,
+    /** Absent in tests that only apply: no email then. */
+    private readonly outbound?: OutboundEmailsService,
+  ) {}
 
   onModuleInit(): void {
     void this.pollOnce();
@@ -32,7 +38,10 @@ export class OrganizationSuspensionWorker implements OnModuleInit, OnModuleDestr
     if (this.polling) return 0;
     this.polling = true;
     try {
-      const applied = await this.suspensions.applyDue(now);
+      const applied = await this.suspensions.applyDue(
+        now,
+        this.outbound ? suspensionEmailComposer(this.outbound) : null,
+      );
       if (applied > 0) this.logger.log(`suspended ${applied} organizations whose notice ran out`);
       return applied;
     } catch (error) {
