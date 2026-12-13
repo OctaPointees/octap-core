@@ -66,7 +66,18 @@ export class AdministrationService {
       throw new BadRequestException('A reason of 1–1000 characters is required');
     return value.trim();
   }
-  async propose(actor: string, orgId: string, body: Record<string, unknown>, platform: boolean) {
+  /**
+   * `emailCodeVerified`: the console guard checked the caller's email code for this request
+   * (`ConsoleRequest.emailCodeVerified`). A budget cap change applies only with it, so a path that
+   * skipped the guard can't change the cap.
+   */
+  async propose(
+    actor: string,
+    orgId: string,
+    body: Record<string, unknown>,
+    platform: boolean,
+    emailCodeVerified = false,
+  ) {
     const reason = this.reason(body?.reason);
     if (!platform && body?.requestType === 'UPDATE_PROFILE')
       throw new BadRequestException('Use the organization profile endpoint to change the display name directly');
@@ -163,9 +174,9 @@ export class AdministrationService {
           ...(confirmation !== undefined ? { confirmation } : {}),
         } as GovernanceProposal,
         platform,
-        // The console guard let a budget cap change through only with a code from the Owner's own
-        // sign-in email (`EMAIL_CODE_CHANGES`); a System Admin can't propose one.
-        { ownerVerified: !platform && body.requestType === 'PROGRAM_CAP_CHANGE' },
+        // A budget cap change needs the code from the Owner's own sign-in email, checked by the
+        // console guard for this request; a System Admin can't propose one.
+        { ownerVerified: !platform && body.requestType === 'PROGRAM_CAP_CHANGE' && emailCodeVerified },
       );
     } catch (error) {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException('Owner access required');

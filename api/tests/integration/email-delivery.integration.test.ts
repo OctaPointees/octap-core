@@ -13,7 +13,7 @@ const smtp = {
   mode: 'ok' as 'ok' | 'fail' | 'slow',
   sent: [] as Email[],
   async send(email: Email) {
-    if (this.mode === 'fail') throw new MailError('535 Username and Password not accepted');
+    if (this.mode === 'fail') throw new MailError('SMTP 535'); // as Mailer reports a refusal: the code only
     if (this.mode === 'slow') await new Promise((resolve) => setTimeout(resolve, 3500));
     this.sent.push(email);
   },
@@ -209,7 +209,9 @@ describe('email delivery: codes in the request, invitations through the queue', 
       const [row] = await queued();
       expect(row.status).toBe('PENDING');
       expect(row.attempts).toBe(1);
-      expect(row.lastError).toContain('535');
+      // The SMTP code only: the server's text may quote the address.
+      expect(row.lastError).toBe('SMTP 535');
+      expect(row.toAddress).toBe('developer@example.com');
       expect(row.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 50_000);
       expect(row.sealedText).not.toContain(created.token);
       expect(Buffer.from(row.sealedText!, 'base64').toString('latin1')).not.toContain(created.token);
@@ -220,6 +222,8 @@ describe('email delivery: codes in the request, invitations through the queue', 
       expect(await worker()).toBe(1);
       expect(smtp.sent[0].text).toContain(created.token);
       expect((await list(orgId))[0].emailDelivery).toBe('SENT');
+      // Sent: only enough of the address is kept to tell which inbox it was for.
+      expect((await queued())[0]).toMatchObject({ toAddress: 'd***@example.com', lastError: null });
     });
 
     it('gives up after 5 tries and says so', async () => {
@@ -231,7 +235,7 @@ describe('email delivery: codes in the request, invitations through the queue', 
         await worker();
       }
       const [row] = await queued();
-      expect(row).toMatchObject({ status: 'FAILED', attempts: 5, sealedText: null });
+      expect(row).toMatchObject({ status: 'FAILED', attempts: 5, sealedText: null, toAddress: 'd***@example.com' });
       expect((await list(orgId))[0].emailDelivery).toBe('FAILED');
       await due();
       expect(await worker()).toBe(0);

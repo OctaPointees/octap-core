@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OneTimeCodesService, oneTimeCodeDelivery, type CodeTarget } from '#domain/otp/one-time-codes.service.js';
+import { MailError } from '#infra/clients/mail/mailer.js';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const EMAIL: CodeTarget = { channel: 'EMAIL', destination: 'person@example.com', purpose: 'SENSITIVE_CHANGE' };
@@ -66,15 +67,46 @@ describe('OneTimeCodesService', () => {
     expect(mailer.send.mock.calls[0]![0]).toMatchObject({ to: EMAIL.destination });
   });
 
-  it('drops the code and gives back its limits when the email fails, even if dropping fails', async () => {
+  it('drops the code and gives back only the resend wait when the email fails, even if dropping fails', async () => {
     smtpEnv();
     mailer.send.mockRejectedValue(new Error('smtp down'));
     codes.discard.mockRejectedValue(new Error('db down'));
     await expect(service().issue(EMAIL, { ip: '203.0.113.1', id: 'user-1' })).rejects.toThrow(
       'The code could not be sent. Try again.',
     );
+    expect(codes.discard).toHaveBeenCalled();
     expect(redis.del).toHaveBeenCalledWith(expect.stringContaining('otp:cooldown:EMAIL:'));
-    expect(redis.decr).toHaveBeenCalledTimes(3);
+    // The hourly counts stay used, so a failing mail server can't be asked again and again.
+    expect(redis.decr).not.toHaveBeenCalled();
+  });
+
+  it('keeps the code when the mail server is slow, since the email may still arrive', async () => {
+    smtpEnv();
+    mailer.send.mockRejectedValue(new MailError('no answer from SMTP within 10000 ms', true));
+    await expect(service().issue(EMAIL)).rejects.toThrow('If it arrives within 5 minutes, use that code');
+    expect(codes.discard).not.toHaveBeenCalled();
+    expect(redis.decr).not.toHaveBeenCalled();
+  });
+
+  it('binds a code to its scope: the same code checks out for its own scope only', async () => {
+    vi.stubEnv('OTP_CODE_KEY', KEY);
+    vi.stubEnv('OTP_DELIVERY', 'mock');
+    const scoped = { ...EMAIL, scope: 'organization:a' };
+    await service().issue(scoped);
+    const [stored, , delivery] = codes.issue.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+      Date,
+      { code: string },
+    ];
+    expect(stored).not.toHaveProperty('scope');
+    // The repository finds the open code by destination and purpose; the hash decides.
+    codes.verify.mockImplementation(
+      async (_target: unknown, _now: unknown, _max: unknown, matches: (hash: string) => boolean) =>
+        matches(stored.codeHash as string) ? 'USED' : 'WRONG',
+    );
+    await expect(service().verify({ ...EMAIL, scope: 'organization:b' }, delivery.code)).resolves.toBe(false);
+    await expect(service().verify(EMAIL, delivery.code)).resolves.toBe(false);
+    await expect(service().verify(scoped, delivery.code)).resolves.toBe(true);
   });
 
   it('still answers when giving back the limits fails', async () => {

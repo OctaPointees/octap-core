@@ -1,11 +1,12 @@
 /**
  * The console changes that need a code from the user's own sign-in email first: the ones that
- * affect the business's customers, or that open a way to their data. One list, read by the console
- * guard (a console user without an open window gets `EMAIL_CODE_REQUIRED`) and by MCP (a guarded
- * change is refused, and never prepared for the user to confirm).
+ * affect the business's customers, or that open a way to their data (a key, a webhook, an export, a
+ * site allowed to host the sign-in popup). One list, read by the console guard (a console user
+ * without an open window gets `EMAIL_CODE_REQUIRED`) and by MCP (a guarded change is refused, and
+ * never prepared for the user to confirm; an export is a read there, as MCP reads members anyway).
  *
  * Changes that reduce exposure stay fast, so someone cleaning up after an incident isn't slowed
- * down: suspending a staff member, revoking a key, pausing a campaign.
+ * down: suspending a staff member, revoking a key, pausing a campaign, turning a webhook off.
  */
 interface EmailCodeChange {
   /** What the change is, for the refusal's message. */
@@ -15,6 +16,12 @@ interface EmailCodeChange {
   path: RegExp;
   /** When only some bodies of the route need a code. */
   when?: (body: Record<string, unknown>) => boolean;
+  /**
+   * Only the Owner may make it: a Business Developer gets the route's own refusal instead of being
+   * asked for a code first. Set only where the route itself is Owner-only, or a Developer would skip
+   * the code.
+   */
+  ownerOnly?: true;
 }
 
 const ID = '[^/]+';
@@ -37,21 +44,34 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     method: 'POST',
     path: /^change-requests$/,
     when: (body) => body.requestType === 'PROGRAM_CAP_CHANGE',
+    ownerOnly: true,
   },
-  { name: 'changing the membership levels', method: 'PUT', path: /^membership$/ },
+  { name: 'changing the membership levels', method: 'PUT', path: /^membership$/, ownerOnly: true },
   { name: 'changing what the sign-in page asks customers', method: 'PUT', path: /^sign-in-profile-fields$/ },
-  { name: 'ending a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/end$`) },
-  { name: 'archiving a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/archive$`) },
+  { name: 'ending a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/end$`), ownerOnly: true },
+  { name: 'archiving a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/archive$`), ownerOnly: true },
   { name: "archiving a campaign's vouchers", method: 'POST', path: new RegExp(`^campaigns/${ID}/vouchers/archive$`) },
   { name: 'archiving a voucher batch', method: 'POST', path: new RegExp(`^voucher-batches/${ID}/archive$`) },
   { name: 'creating an API key', method: 'POST', path: /^api-credentials$/ },
+  { name: 'adding a webhook endpoint', method: 'POST', path: /^webhooks\/endpoints$/ },
+  { name: 'changing a webhook endpoint', method: 'PATCH', path: new RegExp(`^webhooks/endpoints/${ID}$`) },
+  { name: 'turning a webhook endpoint on', method: 'POST', path: new RegExp(`^webhooks/endpoints/${ID}/enable$`) },
+  {
+    name: "changing a webhook endpoint's secret",
+    method: 'POST',
+    path: new RegExp(`^webhooks/endpoints/${ID}/rotate-secret$`),
+  },
+  { name: 'exporting a CSV', method: 'POST', path: /^exports$/ },
+  { name: 'exporting a file', method: 'POST', path: /^export-jobs$/ },
+  { name: 'changing which sites may host the sign-in popup', method: 'PUT', path: /^sign-in-origins$/ },
   {
     name: 'giving a staff member access again',
     method: 'PATCH',
     path: new RegExp(`^staff/${ID}$`),
     when: (body) => body.status !== 'SUSPENDED',
+    ownerOnly: true,
   },
-  { name: 'inviting a staff member', method: 'POST', path: /^invitations$/ },
+  { name: 'inviting a staff member', method: 'POST', path: /^invitations$/, ownerOnly: true },
 ];
 
 /**
@@ -64,6 +84,16 @@ export function emailCodeChangeOf(
   organizationId: string,
   body: unknown,
 ): string | undefined {
+  return emailCodeEntryOf(method, path, organizationId, body)?.name;
+}
+
+/** The whole entry `emailCodeChangeOf` names, for the guard, which also reads `ownerOnly`. */
+export function emailCodeEntryOf(
+  method: string | undefined,
+  path: string | undefined,
+  organizationId: string,
+  body: unknown,
+): EmailCodeChange | undefined {
   // Express matches routes regardless of case and of a trailing slash, so this does too.
   const prefix = `/v1/console/organizations/${organizationId}/`.toLowerCase();
   const lower = path?.toLowerCase();
@@ -73,7 +103,7 @@ export function emailCodeChangeOf(
   return EMAIL_CODE_CHANGES.find(
     (change) =>
       change.method === method.toUpperCase() && change.path.test(rest) && (!change.when || change.when(fields)),
-  )?.name;
+  );
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

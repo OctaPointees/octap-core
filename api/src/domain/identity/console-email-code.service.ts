@@ -49,7 +49,7 @@ export class ConsoleEmailCodeService {
   /** Sends a code to the user's own sign-in email. Any active member of the business may ask. */
   async send(identity: ConsoleIdentity, organizationId: string, ip?: string): Promise<EmailCodeSent> {
     this.requireMember(identity, organizationId);
-    const issued = await this.codes.issue(target(identity), { id: identity.user.id, ip });
+    const issued = await this.codes.issue(target(identity, organizationId), { id: identity.user.id, ip });
     return {
       sentTo: maskEmail(identity.user.email),
       expiresAt: issued.expiresAt.toISOString(),
@@ -61,7 +61,7 @@ export class ConsoleEmailCodeService {
   async verify(holder: EmailCodeHolder, organizationId: string, code: unknown): Promise<EmailCodeVerified> {
     this.requireMember(holder.identity, organizationId);
     if (typeof code !== 'string') throw new BadRequestException('code must be the 6-digit code from the email');
-    if (!(await this.codes.verify(target(holder.identity), code)))
+    if (!(await this.codes.verify(target(holder.identity, organizationId), code)))
       throw new BadRequestException('That code is wrong or has expired. Check it, or ask for a new code.');
     const verifiedUntil = new Date(Date.now() + EMAIL_CODE_WINDOW_MS);
     await this.redis.set(windowKey(holder, organizationId), '1', 'PX', EMAIL_CODE_WINDOW_MS);
@@ -81,10 +81,12 @@ export class ConsoleEmailCodeService {
   }
 }
 
-const target = (identity: ConsoleIdentity): CodeTarget => ({
+/** The user's own email, bound to the business: a code asked for under one opens no other. */
+const target = (identity: ConsoleIdentity, organizationId: string): CodeTarget => ({
   channel: 'EMAIL',
   destination: normalizeDestination('EMAIL', identity.user.email),
   purpose: 'SENSITIVE_CHANGE',
+  scope: `organization:${organizationId.toLowerCase()}`,
 });
 
 /** The session id is a credential: only its hash is part of the key. */

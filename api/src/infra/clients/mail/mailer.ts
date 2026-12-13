@@ -10,7 +10,25 @@ export interface Email {
 }
 
 /** Sending failed or took too long. `message` is safe to log; it never holds the email's text. */
-export class MailError extends Error {}
+/** Why an email wasn't sent, without the address or the server's text (it may quote the address). */
+export class MailError extends Error {
+  constructor(
+    message: string,
+    /** No answer in time: the server may still deliver it. */
+    readonly timedOut = false,
+  ) {
+    super(message);
+  }
+}
+
+/** `SMTP 550` or the transport's code (`ECONNECTION`): never the server's text, which may name the recipient. */
+export function smtpReason(error: unknown): string {
+  if (error instanceof MailError) return error.message;
+  const fields = (error ?? {}) as { responseCode?: unknown; code?: unknown };
+  if (typeof fields.responseCode === 'number') return `SMTP ${fields.responseCode}`;
+  if (typeof fields.code === 'string' && /^[A-Z_]{2,40}$/.test(fields.code)) return fields.code;
+  return 'unknown error';
+}
 
 const FEATURE = 'email delivery';
 
@@ -38,11 +56,14 @@ export class Mailer implements OnModuleDestroy {
       await Promise.race([
         this.connect().sendMail({ from: requireEnv('MAIL_FROM', FEATURE), ...email }),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new MailError(`no answer from SMTP within ${timeoutMs} ms`)), timeoutMs);
+          timer = setTimeout(
+            () => reject(new MailError(`no answer from SMTP within ${timeoutMs} ms`, true)),
+            timeoutMs,
+          );
         }),
       ]);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = smtpReason(error);
       this.logger.warn(`email not sent: ${reason}`);
       throw error instanceof MailError ? error : new MailError(reason);
     } finally {

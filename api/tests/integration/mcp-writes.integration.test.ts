@@ -411,15 +411,15 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
       ['POST', `${org}/api-credentials`, { name: 'k', scopes: ['read'] }],
       ['POST', `${org}/invitations`, { email: 'new@example.com' }],
       ['PATCH', `${org}/members/${memberId}`, { status: 'BLOCKED' }],
+      ['POST', `${org}/webhooks/endpoints`, { url: 'https://merchant.example/x' }],
+      ['POST', `${org}/webhooks/endpoints/${endpoint.id}/rotate-secret`, {}],
+      ['POST', `${org}/webhooks/endpoints/${endpoint.id}/enable`, {}],
+      ['PATCH', `${org}/webhooks/endpoints/${endpoint.id}`, { eventTypes: ['credits.earned'] }],
     ] as const)
       expect(
         (await prepare(token, ownerOf, { method, path, body, summary: 'Change' }).expect(403)).body.message,
       ).toContain('Do it in the OctaP console');
-    for (const [method, path, body] of [
-      ['post', `${org}/webhooks/endpoints`, { url: 'https://merchant.example/x' }],
-      ['post', `${org}/webhooks/endpoints/${endpoint.id}/rotate-secret`, {}],
-      ['patch', `${org}/staff/${userId}`, { status: 'SUSPENDED' }],
-    ] as const) {
+    for (const [method, path, body] of [['patch', `${org}/staff/${userId}`, { status: 'SUSPENDED' }]] as const) {
       const refused = await confirmed(method, path, body);
       expect(refused.status).toBe(403);
       expect(refused.body.message).toBe('MCP access cannot make this change');
@@ -441,10 +441,10 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     expect((await confirmed('patch', `${org}/members/${memberId}`, { metadata: { tier: 'vip' } })).status).toBe(200);
     expect((await confirmed('patch', `${org}/api-credentials/${credential.id}`, { name: 'Till 2' })).status).toBe(200);
     expect([200, 204]).toContain((await confirmed('delete', `${org}/api-credentials/${credential.id}`, {})).status);
-    expect((await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/disable`, {})).status).toBe(201);
-    expect((await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/enable`, {})).status).toBe(201);
     const tested = await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/test`, { message: 'Till 2' });
     expect(tested.body).toMatchObject({ eventType: 'webhook.test', status: 'PENDING' });
+    // Turning a webhook off reduces exposure: no code, so MCP may.
+    expect((await confirmed('post', `${org}/webhooks/endpoints/${endpoint.id}/disable`, {})).status).toBe(201);
 
     const imported = await confirmed('post', `${org}/voucher-batches`, { name: 'Tet', items: [reward] });
     expect(imported.status).toBe(201);
@@ -465,7 +465,6 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
         'api_key.renamed',
         'api_key.revoked',
         'webhook_endpoint.disabled',
-        'webhook_endpoint.enabled',
       ]),
     );
     expect(audit.every((row) => row.actorType === 'USER' && row.actorId === userId)).toBe(true);

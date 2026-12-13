@@ -59,15 +59,25 @@ describe('Mailer', () => {
   });
 
   it("fails a send the server refuses, or doesn't answer in time", async () => {
-    transport.sendMail.mockRejectedValueOnce(new Error('535 Username and Password not accepted'));
-    await expect(new Mailer().send(email, 1000)).rejects.toThrow(
-      new MailError('535 Username and Password not accepted'),
+    // Only the SMTP code is kept: the server's text may quote the recipient's address.
+    transport.sendMail.mockRejectedValueOnce(
+      Object.assign(new Error('550 5.1.1 <minh@example.com>: Recipient address rejected'), { responseCode: 550 }),
     );
+    await expect(new Mailer().send(email, 1000)).rejects.toThrow(new MailError('SMTP 550'));
+    transport.sendMail.mockRejectedValueOnce(
+      Object.assign(new Error('connect refused minh@x'), { code: 'ECONNECTION' }),
+    );
+    await expect(new Mailer().send(email, 1000)).rejects.toThrow(new MailError('ECONNECTION'));
+    transport.sendMail.mockRejectedValueOnce(new Error('something about minh@example.com'));
+    await expect(new Mailer().send(email, 1000)).rejects.toThrow(new MailError('unknown error'));
 
     vi.useFakeTimers();
     transport.sendMail.mockReturnValueOnce(new Promise(() => undefined));
     const slow = new Mailer().send(email, 500);
-    const outcome = expect(slow).rejects.toThrow('no answer from SMTP within 500 ms');
+    const outcome = expect(slow).rejects.toMatchObject({
+      message: 'no answer from SMTP within 500 ms',
+      timedOut: true,
+    });
     await vi.advanceTimersByTimeAsync(500);
     await outcome;
   });

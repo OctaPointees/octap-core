@@ -21,7 +21,12 @@ import {
 import { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
 import { ConsoleSessionService } from '#domain/identity/console-session.service.js';
 import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
-import { emailCodeChangeOf, emailCodeNeeded, emailCodeOnlyInConsole } from '#domain/identity/email-code-changes.js';
+import {
+  emailCodeChangeOf,
+  emailCodeEntryOf,
+  emailCodeNeeded,
+  emailCodeOnlyInConsole,
+} from '#domain/identity/email-code-changes.js';
 import {
   ASSISTANT_CONFIRMATION_HEADER,
   MCP_CONFIRMATION_HEADER,
@@ -54,6 +59,11 @@ export interface ConsoleRequest {
   consoleIdentity: ConsoleIdentity;
   /** The console session's id (the cookie's value), when the request signed in with one. */
   consoleSessionId?: string;
+  /**
+   * Set when this request is a change `EMAIL_CODE_CHANGES` lists and the caller's code window is open,
+   * so the route may act on it without asking again.
+   */
+  emailCodeVerified?: boolean;
   /** Set when the caller used an MCP access token rather than a Google ID token. */
   mcpToken?: McpTokenIntrospection;
   /** The MCP tool call the request serves (OCT-296), for `McpToolCallInterceptor` to record. */
@@ -224,18 +234,24 @@ export class ConsoleAccessGuard implements CanActivate {
   private async requireEmailCode(request: ConsoleRequest) {
     const organizationId = request.params?.organizationId;
     if (organizationId === undefined) return;
-    const change = emailCodeChangeOf(request.method, request.path, organizationId, request.body);
-    if (change === undefined) return;
-    // Someone outside the business gets the route's own refusal, not an offer of a code.
+    const entry = emailCodeEntryOf(request.method, request.path, organizationId, request.body);
+    if (entry === undefined) return;
+    // Someone outside the business, or a Business Developer making an Owner-only change, gets the
+    // route's own refusal, not an offer of a code.
     const id = organizationId.toLowerCase();
-    if (!request.consoleIdentity.organizations.some((org) => org.organizationId.toLowerCase() === id)) return;
+    const membership = request.consoleIdentity.organizations.find((org) => org.organizationId.toLowerCase() === id);
+    if (!membership || (entry.ownerOnly && membership.persona !== 'BUSINESS_OWNER')) return;
     const holder = { identity: request.consoleIdentity, sessionId: request.consoleSessionId };
-    if (await this.emailCodes.isOpen(holder, organizationId)) return;
+    if (await this.emailCodes.isOpen(holder, organizationId)) {
+      // The route may rely on it (the budget cap applies at once only with a code checked).
+      request.emailCodeVerified = true;
+      return;
+    }
     const body: EmailCodeRequiredError = {
       statusCode: 403,
       error: 'Forbidden',
       code: EMAIL_CODE_REQUIRED,
-      message: emailCodeNeeded(change),
+      message: emailCodeNeeded(entry.name),
     };
     throw new ForbiddenException(body);
   }

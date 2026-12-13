@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { requireEnv } from '#infra/clients/require-env.js';
-import { Mailer, MailError, mailConfigured, type Email } from '#infra/clients/mail/mailer.js';
+import { Mailer, MailError, mailConfigured, smtpReason, type Email } from '#infra/clients/mail/mailer.js';
 import {
   OutboundEmailsRepository,
   type NewOutboundEmail,
@@ -82,7 +82,7 @@ export class OutboundEmailsService {
       await this.emails.markSent(row.id, new Date());
       return 'SENT';
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = smtpReason(error);
       const wait = row.attempts < OUTBOUND_EMAIL_ATTEMPTS ? RETRY_WAITS_MS[row.attempts - 1] : undefined;
       const now = new Date();
       const status = await this.emails

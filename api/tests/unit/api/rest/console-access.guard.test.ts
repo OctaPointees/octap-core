@@ -322,7 +322,43 @@ describe('ConsoleAccessGuard', () => {
       const { result, request } = run({ ...block, headers: { cookie, 'x-octap-console': '1' } });
       await expect(result).resolves.toBe(true);
       expect(request.consoleSessionId).toBe('session-1');
+      expect(request.emailCodeVerified).toBe(true);
       expect(emailCodes.isOpen).toHaveBeenCalledWith({ identity: member, sessionId: 'session-1' }, 'org-a');
+    });
+
+    it('tells the route nothing was verified for a change that needs no code', async () => {
+      const { run } = setup(false, false, { identity: member, emailCodeOpen: true });
+      const { result, request } = run({ ...block, body: { metadata: {} }, headers: bearer('google') });
+      await expect(result).resolves.toBe(true);
+      expect(request.emailCodeVerified).toBeUndefined();
+    });
+
+    it('leaves an Owner-only change to the route for a Business Developer, but asks the Owner for a code', async () => {
+      const invite = {
+        method: 'POST',
+        path: '/v1/console/organizations/org-a/invitations',
+        params: { organizationId: 'org-a' },
+        body: { email: 'new@example.com' },
+        headers: bearer('google'),
+      };
+      const developer = {
+        ...member,
+        organizations: [{ organizationId: 'org-a', persona: 'BUSINESS_DEVELOPER' }],
+      };
+      const asDeveloper = setup(false, false, { identity: developer });
+      const { result, request } = asDeveloper.run(invite);
+      await expect(result).resolves.toBe(true);
+      expect(request.emailCodeVerified).toBeUndefined();
+      expect(asDeveloper.emailCodes.isOpen).not.toHaveBeenCalled();
+
+      const owner = { ...member, organizations: [{ organizationId: 'org-a', persona: 'BUSINESS_OWNER' }] };
+      const refused = await setup(false, false, { identity: owner })
+        .run(invite)
+        .result.catch((error) => error);
+      expect(refused.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      // A change both may make still asks a Developer for a code.
+      const blocked = await asDeveloper.run({ ...block, headers: bearer('google') }).result.catch((error) => error);
+      expect(blocked.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
     });
 
     it('is left to the route for someone outside the business, and for other changes', async () => {

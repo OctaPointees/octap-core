@@ -11,7 +11,7 @@ import {
 } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { requireEnv } from '#infra/clients/require-env.js';
-import { Mailer, mailConfigured } from '#infra/clients/mail/mailer.js';
+import { Mailer, MailError, mailConfigured } from '#infra/clients/mail/mailer.js';
 import { OneTimeCodesRepository } from '#infra/db/repositories/one-time-codes.repository.js';
 
 /**
@@ -33,6 +33,12 @@ export interface CodeTarget {
   /** Already normalized (`normalizeDestination`). */
   destination: string;
   purpose: OneTimeCodePurpose;
+  /**
+   * What the code is for beyond its purpose (a console code: the organization), bound into its hash
+   * only: a code asked for one scope never checks out for another. Not stored; a new code for the
+   * same destination and purpose still replaces the last one, whatever its scope.
+   */
+  scope?: string;
 }
 
 /** Who asked, for the limits across destinations. */
@@ -87,8 +93,9 @@ export class OneTimeCodesService {
     const taken = await this.limit(target, requester);
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const body = messageBody(target.channel, code);
+    const stored = { channel: target.channel, destination: target.destination, purpose: target.purpose };
     const row = await this.codes.issue(
-      { ...target, codeHash: hashCode(key, target, code), expiresAt: new Date(now.getTime() + ONE_TIME_CODE_TTL_MS) },
+      { ...stored, codeHash: hashCode(key, target, code), expiresAt: new Date(now.getTime() + ONE_TIME_CODE_TTL_MS) },
       now,
       emailed ? null : { body, code },
     );
@@ -98,9 +105,16 @@ export class OneTimeCodesService {
           { to: target.destination, subject: 'Your OctaP verification code', text: body },
           EMAIL_TIMEOUT_MS,
         );
-      } catch {
+      } catch (error) {
+        // Only the resend wait is given back. The hourly counts stay taken, so a failing mail server
+        // can't be asked again and again (the shared mailbox has a daily quota).
+        await this.release({ cooldown: taken.cooldown, counters: [] });
+        // No answer in time: the server may still deliver it, so the code is kept and works if it arrives.
+        if (error instanceof MailError && error.timedOut)
+          throw new ServiceUnavailableException(
+            'The email is slow to send. If it arrives within 5 minutes, use that code; otherwise ask for a new one.',
+          );
         await this.codes.discard(row.id).catch(() => undefined);
-        await this.release(taken);
         throw new ServiceUnavailableException('The code could not be sent. Try again.');
       }
     }
@@ -182,7 +196,10 @@ function codeKey(): Buffer {
 /** The code bound to its target, so a code for one destination or purpose never matches another. */
 function hashCode(key: Buffer, target: CodeTarget, code: string): string {
   return createHmac('sha256', key)
-    .update(`${target.channel}\n${target.destination}\n${target.purpose}\n${code}`)
+    .update(
+      `${target.channel}\n${target.destination}\n${target.purpose}\n${code}` +
+        (target.scope === undefined ? '' : `\n${target.scope}`),
+    )
     .digest('hex');
 }
 

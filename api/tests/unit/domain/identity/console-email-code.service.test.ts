@@ -45,7 +45,13 @@ describe('ConsoleEmailCodeService', () => {
       resendAfter: '2026-12-13T10:01:00.000Z',
     });
     expect(codes.issue).toHaveBeenCalledWith(
-      { channel: 'EMAIL', destination: 'minh@example.com', purpose: 'SENSITIVE_CHANGE' },
+      // Bound to the business: a code asked for here opens no other.
+      {
+        channel: 'EMAIL',
+        destination: 'minh@example.com',
+        purpose: 'SENSITIVE_CHANGE',
+        scope: `organization:${ORG.toLowerCase()}`,
+      },
       { id: 'user-1', ip: '10.0.0.1' },
     );
     await expect(service.send(identity, 'another-org')).rejects.toThrow('Organization access required');

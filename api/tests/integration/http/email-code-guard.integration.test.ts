@@ -36,6 +36,13 @@ describe('a code from the sign-in email before changes that affect customers', (
     { method: 'post', path: `campaigns/${SOME_ID}/vouchers/archive` },
     { method: 'post', path: `voucher-batches/${SOME_ID}/archive` },
     { method: 'post', path: 'api-credentials', body: { name: 'POS', scope: 'read' } },
+    { method: 'post', path: 'webhooks/endpoints', body: { url: 'https://merchant.example/hooks' } },
+    { method: 'patch', path: `webhooks/endpoints/${SOME_ID}`, body: { eventTypes: ['credits.earned'] } },
+    { method: 'post', path: `webhooks/endpoints/${SOME_ID}/enable` },
+    { method: 'post', path: `webhooks/endpoints/${SOME_ID}/rotate-secret` },
+    { method: 'post', path: 'exports', body: { kind: 'members' } },
+    { method: 'post', path: 'export-jobs', body: { kind: 'members' } },
+    { method: 'put', path: 'sign-in-origins', body: { origins: ['https://shop.example'] } },
     { method: 'patch', path: `staff/${developerId}`, body: { status: 'ACTIVE' } },
     { method: 'post', path: 'invitations', body: { email: 'new@example.com' } },
   ];
@@ -150,6 +157,8 @@ describe('a code from the sign-in email before changes that affect customers', (
       { method: 'patch' as const, path: `staff/${developerId}`, body: { status: 'SUSPENDED' } },
       { method: 'patch' as const, path: `api-credentials/${SOME_ID}`, body: { name: 'x' } },
       { method: 'post' as const, path: `campaigns/${SOME_ID}/pause` },
+      { method: 'post' as const, path: `webhooks/endpoints/${SOME_ID}/disable` },
+      { method: 'post' as const, path: `webhooks/endpoints/${SOME_ID}/test`, body: { message: 'x' } },
       {
         method: 'post' as const,
         path: 'change-requests',
@@ -165,10 +174,30 @@ describe('a code from the sign-in email before changes that affect customers', (
     const block = { method: 'patch' as const, path: `members/${memberId}`, body: { status: 'BLOCKED' } };
     expect((await send(block, owner, otherOrgId).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
 
+    // A code asked for under one business never opens another, even for the same person.
+    await ctx.http().post(route('verification-code')).set(owner).expect(201);
+    await ctx
+      .http()
+      .post(route('verification', otherOrgId))
+      .set(owner)
+      .send({ code: await lastCode() })
+      .expect(400);
+    expect((await send(block, owner, otherOrgId).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
+
     const outsider = { Authorization: 'Bearer outsider' };
     expect((await send(block, outsider).expect(403)).body.code).toBeUndefined();
     await ctx.http().post(route('verification-code')).set(outsider).expect(403);
     await ctx.http().post(route('verification')).set(outsider).send({ code: '123456' }).expect(403);
+  });
+
+  it('asks a Business Developer for no code on an Owner-only change: the route refuses them first', async () => {
+    const developer = { Authorization: 'Bearer developer' };
+    const refused = await send({ method: 'post', path: 'invitations', body: { email: 'new@example.com' } }, developer);
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBeUndefined();
+    // A change a Developer may make still asks them for a code.
+    const block = { method: 'patch' as const, path: `members/${memberId}`, body: { status: 'BLOCKED' } };
+    expect((await send(block, developer).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
   });
 
   it('opens the window for one console session, not for the same person signed in elsewhere', async () => {

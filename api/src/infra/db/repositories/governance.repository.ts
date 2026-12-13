@@ -56,7 +56,7 @@ const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
   UPDATE_POINT_EXPIRY: 'earn-rate-change-',
 };
 /** The decision recorded on a top-up that applied without review, because it fit within the cap. */
-export const WITHIN_CAP_REASON = 'Applied without review: within the approved budget cap';
+export const WITHIN_CAP_REASON = 'Applied without review: within the budget cap';
 /**
  * The decision recorded on an earn-rate or program rule change the Owner confirmed by typing the
  * organization's slug (OCT-407). Their risk is a slip, which the typed slug guards against; a cap
@@ -405,7 +405,7 @@ export class GovernanceRepository {
     const committed = await this.committedBudget(tx, program);
     if (committed + amount > program.budgetCap)
       throw new ConsoleConflictError(
-        `This top-up would fund the program with ${committed + amount} points, above its approved cap of ` +
+        `This top-up would fund the program with ${committed + amount} points, above its budget cap of ` +
           `${program.budgetCap}; at most ${Math.max(0, program.budgetCap - committed)} more fit. Ask to raise the cap first.`,
       );
     // The worker holding the program admin key executes it; this process never signs.

@@ -17,6 +17,12 @@ export interface NewOutboundEmail {
   sealedText: string;
 }
 
+/**
+ * `m***@example.com`: once an email is sent or given up, its address is no longer needed, only enough
+ * of it to tell which inbox it was for.
+ */
+const maskedAddress = sql`left(${outboundEmails.toAddress}, 1) || '***' || substring(${outboundEmails.toAddress} from position('@' in ${outboundEmails.toAddress}))`;
+
 /** Queues an email in the caller's transaction, so it exists exactly when what it is about does. */
 export async function queueEmail(tx: DrizzleTx, email: NewOutboundEmail): Promise<void> {
   await tx.insert(outboundEmails).values(email);
@@ -80,11 +86,14 @@ export class OutboundEmailsRepository {
   async markSent(id: string, now: Date): Promise<void> {
     await this.db
       .update(outboundEmails)
-      .set({ status: 'SENT', sealedText: null, sentAt: now, lastError: null, updatedAt: now })
+      .set({ status: 'SENT', sealedText: null, sentAt: now, lastError: null, toAddress: maskedAddress, updatedAt: now })
       .where(eq(outboundEmails.id, id));
   }
 
-  /** A failed try: due again at `retryAt`, or given up (`FAILED`, text cleared) when it is null. */
+  /**
+   * A failed try: due again at `retryAt`, or given up (`FAILED`, text cleared, address masked) when it
+   * is null. `error` is the SMTP code only (`smtpReason`), never the server's text.
+   */
   async markFailed(id: string, error: string, retryAt: Date | null, now: Date): Promise<OutboundEmailStatus> {
     const status = retryAt ? 'PENDING' : 'FAILED';
     await this.db
@@ -93,7 +102,7 @@ export class OutboundEmailsRepository {
         status,
         lastError: error.slice(0, 500),
         updatedAt: now,
-        ...(retryAt ? { nextAttemptAt: retryAt } : { sealedText: null }),
+        ...(retryAt ? { nextAttemptAt: retryAt } : { sealedText: null, toAddress: maskedAddress }),
       })
       .where(eq(outboundEmails.id, id));
     return status;

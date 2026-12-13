@@ -57,7 +57,7 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   reviewed: it needs an active program, and the program's initial budget plus every top-up that has
   not FAILED (queued, running and UNKNOWN ones count) plus `amount` must stay within
   `programs.budget_cap`. If it fits, the request is inserted `APPROVED` (no reviewer, reason
-  "Applied without review: within the approved budget cap", audited as proposed then approved) and
+  "Applied without review: within the budget cap", audited as proposed then approved) and
   one durable command is queued in the same transaction, which the worker with
   `ORG_PROVISION_WORKER_ENABLED=true` executes. If not, it is a 409 naming how much still fits, and
   nothing is recorded: the Owner raises the cap first. So a top-up is never PENDING. With no reviewer
@@ -65,7 +65,9 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   another is a 409, so a second click or a retry after a lost response never funds the program twice.
   An unknown chain outcome becomes UNKNOWN, is never retried, and waits for an operator. The budget
   only grows; a top-up raises how many points may be issued, no money moves.
-- PROGRAM_CAP_CHANGE: the Owner's own decision, with no review. `{budgetCap}` is a positive whole
+- PROGRAM_CAP_CHANGE: the Owner's own decision, with no review (decided by Hiếu, 2026-12-13: a System
+  Admin can't judge a merchant's budget; the risk is someone other than the Owner changing it, which
+  the email code guards against). `{budgetCap}` is a positive whole
   number of points, different from the current cap, and not below what the program is already funded
   with (the sum above); otherwise 400. There is no other bound, up or down, and no limit on how
   often. Owner-only, and it needs an active program. Every change, up or down, needs the Owner to
@@ -124,25 +126,41 @@ from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGE
 | What the sign-in page asks customers | `PUT sign-in-profile-fields` |
 | Ending or archiving a campaign, archiving its vouchers or a batch | `POST campaigns/:id/end`, `…/archive`, `…/vouchers/archive`, `POST voucher-batches/:id/archive` |
 | Creating an API key | `POST api-credentials` (renaming: no code) |
+| Adding, changing or turning on a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `PATCH webhooks/endpoints/:id`, `POST …/:id/enable`, `POST …/:id/rotate-secret` (turning one off, a test or a replay: no code) |
+| Exporting customer data | `POST exports`, `POST export-jobs` |
+| Which sites may host the customer sign-in popup | `PUT sign-in-origins` |
 | Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code) |
 
 1. `POST …/verification-code` sends a 6-digit `SENSITIVE_CHANGE` code to the user's own sign-in
    email (any active member of the business; the one-time code limits apply). It answers the masked
    address, `expiresAt` and `resendAfter`.
-2. `POST …/verification` with `{ code }` checks it: a wrong, expired or used code is a 400. A right one
+2. `POST …/verification` with `{ code }` checks it: a wrong, expired or used code is a 400. A code is
+   bound to the business it was asked for (`CodeTarget.scope`), so it never opens another. A right one
    opens a 10-minute window (`EMAIL_CODE_WINDOW_MS`) for that user, that business and that console
    session (with a Google ID token instead of a session: that user), answers `{ verifiedUntil }`, and
-   is audited as `console.email_code_verified`. Several changes in a row need one code.
+   is audited as `console.email_code_verified`. One window covers every change in the list for those
+   10 minutes, on purpose: several changes in a row need one code.
 3. Without an open window, `ConsoleAccessGuard` refuses a listed change with 403
    `{ code: 'EMAIL_CODE_REQUIRED' }` before the route runs, so nothing changes. Someone outside the
-   business gets the route's own refusal instead. The console asks for the code, then repeats the
-   request.
+   business, and a Business Developer making an Owner-only change (`ownerOnly`), gets the route's own
+   refusal instead. The console asks for the code, then repeats the request. The budget cap change
+   also checks, in `AdministrationService.propose`, that the guard saw an open window for this request
+   (`ConsoleRequest.emailCodeVerified`), so a path that skipped the guard can't change the cap.
 4. An MCP token never makes a listed change: preparing one is a 403 that says to use the console, and
-   so is the change itself. An AI app passing a code along would weaken the check. The routes above
+   so is the change itself. An export is a read for MCP (`McpReadAction`), so `export_csv` still works:
+   MCP reads members anyway. An AI app passing a code along would weaken the check. The routes above
    that merchant servers call with an API key (`/v1/campaigns`, `/v1/rewards/voucher-batches`,
    `/v1/membership`) have no person to type a code and are not guarded.
 5. Where codes are off (`OTP_DELIVERY` unset), asking for a code is a 503, so these changes can't be
    made there. A local Core uses `OTP_DELIVERY=mock`.
+6. Under `OTP_DELIVERY=mock` nothing is emailed: every code, `SENSITIVE_CHANGE` included, is kept in
+   `test_messages` and a System Admin can read it on the internal OTP site. That is staging's mode until
+   SMTP is set up (`infra/README.md`), so there the check proves only that a System Admin can read the
+   code, not that the user holds the inbox. Mainnet refuses mock.
+7. When sending fails, only the 60-second resend wait is given back: the hourly limits stay used, so a
+   failing mail server can't be asked again and again. If the server didn't answer in time, the code is
+   kept, since the email may still arrive. Logs and `outbound_emails.last_error` hold the SMTP code
+   only, never the server's text, and an email's address is masked once it is sent or given up.
 
 ## Results
 
