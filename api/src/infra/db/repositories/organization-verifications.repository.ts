@@ -999,7 +999,16 @@ export class OrganizationVerificationsRepository {
           await this.fileRepresentative(tx, org, certificate, typedNationalId, now);
       }
       if (attempt.outcome === 'PASSED')
-        await this.rememberIdentity(tx, userId, organizationId, attempt, typedNationalId, org.representativeName, now);
+        await this.rememberIdentity(
+          tx,
+          userId,
+          organizationId,
+          attempt,
+          typedNationalId,
+          // An authorized Owner is not the representative: never file the representative's name as theirs.
+          authorizedOwner ? null : org.representativeName,
+          now,
+        );
       if (status === 'VERIFIED') await requireClaimsFreeToVerify(tx, organizationId);
       if (status === 'VERIFIED' && application)
         await settleApplication(tx, application, org, true, null, 'Approved: identity verified by eKYC');

@@ -280,6 +280,28 @@ describe('OrganizationVerificationService', () => {
       });
     }
 
+    // An authorized Owner's own card checked against the CCCD they typed: a typo is an ordinary fail,
+    // never "not the legal representative".
+    const authorized = setup({ organizationType: 'COMPANY' }, null, certificate);
+    authorized.repo.begin.mockResolvedValue({
+      org: { id: 'org', representativeName: 'An', organizationType: 'COMPANY' },
+      application: null,
+      nationalId: null,
+      certificate,
+      authorizedOwner: true,
+    } as never);
+    authorized.ekyc.verify.mockResolvedValueOnce({
+      status: 'review',
+      reasons: ['national_id_mismatch'],
+      challengeId: 'c1',
+      liveness: null,
+      faceMatch: null,
+      idCard: null,
+    });
+    await authorized.service.challenge('user', 'org');
+    await authorized.service.submit('user', 'org', uploads(), { token: 't', nationalId: '079200001111' });
+    expect(authorized.repo.record.mock.calls[0][2]).toMatchObject({ reasons: ['national_id_mismatch'] });
+
     // A household's name mismatch is the eKYC service's own review, with no such reason.
     const household = setup();
     household.ekyc.verify.mockResolvedValueOnce({

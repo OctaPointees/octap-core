@@ -188,7 +188,10 @@ export class ConsoleOrganizationsService {
     @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
 
-  /** One onboarding lookup against the person's per-minute allowance; fails closed without Redis. */
+  /**
+   * One onboarding lookup against the person's per-minute allowance; fails closed when Redis is
+   * unreachable. Skipped only when no client is injected, which happens in unit tests alone.
+   */
   private async throttle(userId: string, bucket: 'check' | 'tax-id' = 'check'): Promise<void> {
     if (!this.redis) return;
     const limit =

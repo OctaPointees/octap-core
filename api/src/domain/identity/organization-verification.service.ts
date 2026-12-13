@@ -403,9 +403,12 @@ export class OrganizationVerificationService {
 
     const reasons = [...(result.reasons ?? [])];
     // A company is verified only by the legal representative its certificate names: another person's
-    // card goes to a System Admin.
+    // card is a fail, so the Owner can send an authorization letter. An authorized Owner's own card is
+    // checked against the CCCD they typed: a mismatch there is an ordinary failed try.
     const notRepresentative =
-      company && (reasons.includes('name_mismatch') || reasons.includes('national_id_mismatch'));
+      company &&
+      !subject.authorizedOwner &&
+      (reasons.includes('name_mismatch') || reasons.includes('national_id_mismatch'));
     if (notRepresentative) reasons.push(NOT_LEGAL_REPRESENTATIVE);
     const record: VerificationRecord = {
       challengeId: binding.challengeId,
