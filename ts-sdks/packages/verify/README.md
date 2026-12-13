@@ -47,24 +47,54 @@ A `MISMATCH` names what disagrees:
 | `mismatched` | Meaning |
 | --- | --- |
 | `ledger`, `audit`, `vouchers` | That section's facts are not the ones sealed |
-| `manifest` | The manifest is not the one sealed: another organization, period or chain link |
+| `archives` | (Recomputation only) the Walrus copies OctaP's record names are not the ones sealed |
+| `manifest` | The manifest is not the one sealed: another organization, period, chain link or copy list |
 | `seal` | There is no genuine seal at that id |
 
 `verifyRecomputation` checks the recomputation the console's Verify button asks Core for, in the
 same way. `buildManifest`, `manifestHash`, `canonicalJson` and `sha256Hex` are exported, so you can
 rebuild the hashes yourself.
 
+## A whole history
+
+```sh
+npx @octap/verify history octap-evidence-history-<organization>.json
+```
+
+The Owner downloads the file from the Console's Audit page ("Download full history"). The check
+trusts nothing in it:
+
+- every period's manifest is checked against its seal, read straight from Sui;
+- the periods must form one unbroken chain from the organization's first seal up to its latest seal,
+  read from the registry on Sui. A file cut short could leave out the seal that names a swapped copy,
+  so a history downloaded before the latest seal must be downloaded again;
+- every Walrus copy id must be the one a later seal names (manifest v3), and every copy a seal names
+  must be in the file;
+- every named copy must still be on Walrus. A public aggregator is asked with `HEAD`, so nothing is
+  downloaded. Use `--walrus <url>` for another aggregator, or `--no-walrus` to skip this check.
+
+A copy kept after the last seal is not named by any seal yet. It is reported as a note, not as a
+mismatch. Opening a copy needs its decryption key; proving that a copy exists and is the sealed one
+does not. In code: `verifyHistory(history, suiSealReader('testnet'), { blobs: aggregatorBlobChecker(url) })`.
+
 ## Formats
 
-A period keeps the format it was sealed in, and both verify:
+A period keeps the format it was sealed in, and every format verifies:
 
 | Bundle `format` | Manifest `format` | Sections |
 | --- | --- | --- |
 | `octap.evidence/v1` | `octap.evidence.manifest/v1` | `ledger`, `audit` |
 | `octap.evidence/v2` | `octap.evidence.manifest/v2` | `ledger`, `audit`, `vouchers` |
+| `octap.evidence/v3` | `octap.evidence.manifest/v3` | `ledger`, `audit`, `vouchers`, and the manifest's `archives` |
 
 `vouchers` holds one fact per voucher chain write on a member's copy: `GRANT`, `CLAIM`, `USE` (one per
 copy) and `REFUND`, each with its Sui digest and confirmation time.
+
+A v3 manifest's `archives` names the encrypted Walrus copies of earlier periods that reached Walrus
+since the last seal, oldest first: `{ periodStart, walrusBlobId }`. A blob id is a content address,
+so once a later seal names a copy, nobody can swap that copy for another file, or claim it never
+existed, without the manifest no longer matching its seal. A copy is named by exactly one later
+seal, and a period never names its own copy.
 
 ## Networks
 

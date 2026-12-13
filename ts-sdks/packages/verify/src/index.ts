@@ -1,8 +1,10 @@
 export {
   BUNDLE_FORMAT,
   BUNDLE_FORMAT_V2,
+  BUNDLE_FORMAT_V3,
   MANIFEST_FORMAT,
   MANIFEST_FORMAT_V2,
+  MANIFEST_FORMAT_V3,
   buildManifest,
   canonicalJson,
   differingSections,
@@ -12,6 +14,14 @@ export {
   type EvidenceSectionName,
   type ManifestInput,
 } from './manifest.js';
+export {
+  HISTORY_FORMAT,
+  WALRUS_AGGREGATORS,
+  aggregatorBlobChecker,
+  verifyHistory,
+  type BlobChecker,
+  type HistoryVerification,
+} from './history.js';
 export {
   AUDIT_NETWORKS,
   auditNetwork,
