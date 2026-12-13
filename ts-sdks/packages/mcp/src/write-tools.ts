@@ -61,15 +61,11 @@ export type WriteToolName =
   | 'activate_campaign'
   | 'pause_campaign'
   | 'resume_campaign'
-  | 'end_campaign'
-  | 'archive_campaign'
   | 'activate_campaign_vouchers'
   | 'pause_campaign_vouchers'
   | 'resume_campaign_vouchers'
   | 'archive_campaign_vouchers'
   | 'update_member_details'
-  | 'block_member'
-  | 'unblock_member'
   | 'rename_api_key'
   | 'revoke_api_key'
   | 'set_refund_policy'
@@ -104,15 +100,11 @@ export const WRITE_TOOLS: WriteToolName[] = [
   'activate_campaign',
   'pause_campaign',
   'resume_campaign',
-  'end_campaign',
-  'archive_campaign',
   'activate_campaign_vouchers',
   'pause_campaign_vouchers',
   'resume_campaign_vouchers',
   'archive_campaign_vouchers',
   'update_member_details',
-  'block_member',
-  'unblock_member',
   'rename_api_key',
   'revoke_api_key',
   'set_refund_policy',
@@ -798,19 +790,6 @@ export function registerWriteTools(
       'Resume a paused campaign (Owner).',
       (campaign: CampaignView) => `earns that name it get ${boost(campaign.multiplierBps)} again`,
     ],
-    [
-      'end_campaign',
-      'end',
-      'End a campaign now, before its window is over (Owner). It cannot be restarted. Its vouchers stay as they are.',
-      () =>
-        "it can't be restarted; earns that name it are refused, and it takes no new vouchers. Its vouchers stay as they are",
-    ],
-    [
-      'archive_campaign',
-      'archive',
-      'Archive a campaign (Owner): it leaves the campaign list and cannot be used again.',
-      () => 'it leaves the campaign list and cannot be used again',
-    ],
   ] as const;
   for (const [name, action, description, effect] of CAMPAIGN_ACTIONS) {
     prepare(
@@ -939,30 +918,8 @@ export function registerWriteTools(
     ['getMember'],
   );
 
-  prepare(
-    'block_member',
-    'Block a member in this organization (Owner): they cannot earn, claim or redeem here until unblocked.',
-    z.object({ memberId: MEMBER }).strict(),
-    async (args, signal) =>
-      memberChange(args.memberId, signal, (label) => ({
-        body: { status: 'BLOCKED' },
-        summary: `Block member ${label}: they can't earn, claim or redeem here until unblocked.`,
-      })),
-    ['getMember'],
-  );
-
-  prepare(
-    'unblock_member',
-    'Unblock a member blocked in this organization (Owner).',
-    z.object({ memberId: MEMBER }).strict(),
-    async (args, signal) =>
-      memberChange(args.memberId, signal, (label, status) => {
-        if (status !== 'BLOCKED')
-          throw new WriteInputError(`Member ${label} is ${status ?? 'not blocked'}, not BLOCKED.`);
-        return { body: { status: 'ACTIVE' }, summary: `Unblock member ${label}: they can take part again.` };
-      }),
-    ['getMember'],
-  );
+  // Blocking or unblocking a member, and ending or archiving a campaign, need a code from the user's
+  // sign-in email (core#229): only in the OctaP console, never through an AI app, so no tool here.
 
   // --- API keys: rename and revoke only. Creating one would put its secret in the conversation. ---
 
@@ -1433,8 +1390,6 @@ const TRANSITION_FROM: Record<string, readonly string[]> = {
   activate: ['DRAFT'],
   pause: ['ACTIVE'],
   resume: ['PAUSED'],
-  end: ['ACTIVE', 'PAUSED'],
-  archive: ['DRAFT', 'ACTIVE', 'PAUSED', 'ENDED'],
 };
 
 /**

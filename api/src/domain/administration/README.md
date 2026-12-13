@@ -197,9 +197,9 @@ from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGE
 | The budget cap | `POST change-requests` with `PROGRAM_CAP_CHANGE` |
 | Membership levels and thresholds | `PUT membership` |
 | What the sign-in page asks customers | `PUT sign-in-profile-fields` |
-| Ending or archiving a campaign, archiving its vouchers or a batch | `POST campaigns/:id/end`, `…/archive`, `…/vouchers/archive`, `POST voucher-batches/:id/archive` |
+| Ending or archiving a campaign | `POST campaigns/:id/end`, `POST campaigns/:id/archive` (archiving its vouchers or a batch: no code) |
 | Creating an API key | `POST api-credentials` (renaming: no code) |
-| Adding, changing or turning on a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `PATCH webhooks/endpoints/:id`, `POST …/:id/enable`, `POST …/:id/rotate-secret` (turning one off, a test or a replay: no code) |
+| Adding a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `POST …/:id/rotate-secret` (its events, turning it on or off, a test or a replay: no code) |
 | Exporting customer data | `POST exports`, `POST export-jobs` |
 | Which sites may host the customer sign-in popup | `PUT sign-in-origins` |
 | Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code) |
@@ -219,7 +219,8 @@ from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGE
    refusal instead. The console asks for the code, then repeats the request. The budget cap change
    also checks, in `AdministrationService.propose`, that the guard saw an open window for this request
    (`ConsoleRequest.emailCodeVerified`), so a path that skipped the guard can't change the cap.
-4. An MCP token never makes a listed change: preparing one is a 403 that says to use the console, and
+4. Of these, the MCP tools offered only blocking or unblocking a member and ending or archiving a
+   campaign; those tools are gone from `@octap/mcp`, the AI app sends the user to the console. An MCP token never makes a listed change: preparing one is a 403 that says to use the console, and
    so is the change itself. An export is a read for MCP (`McpReadAction`), so `export_csv` still works:
    MCP reads members anyway. An AI app passing a code along would weaken the check. The routes above
    that merchant servers call with an API key (`/v1/campaigns`, `/v1/rewards/voucher-batches`,
