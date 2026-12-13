@@ -86,8 +86,10 @@ export type VerificationOutcome = 'PASSED' | 'REVIEW' | 'FAILED';
  * `different_person_in_frames`, `spoof_suspected`, `face_mismatch`, `national_id_mismatch`
  * (failed), and `face_match_uncertain`, `portrait_not_found`, `id_unreadable`,
  * `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired`, `name_mismatch`, `name_unreadable`
- * (review). Core adds `not_legal_representative`: for a company, the card's name is not the legal
- * representative's, which sends it to a System Admin at once.
+ * (review). Core adds `not_legal_representative`: for a company, the card is not the legal
+ * representative's the certificate names. The attempt fails; an Owner who is not a legal
+ * representative uploads the certificate again with an authorization letter
+ * (`CertificateSubmission.authorized`).
  */
 export type VerificationReason = string;
 
@@ -210,6 +212,11 @@ export interface OrganizationVerification {
   organizationStatus: string;
   verificationStatus: OrganizationVerificationStatus;
   verifiedAt: string | null;
+  /**
+   * A company verified through an authorization letter: the letter's expiry. Past it the
+   * organization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.
+   */
+  authorizedUntil: string | null;
   /** Failed attempts left before the organization goes to a System Admin. */
   attemptsLeft: number;
   /** The newest attempt, or null before the first. */
@@ -249,7 +256,21 @@ export interface RegistrationCertificate {
   uploadedAt: string;
   /** The System Admin's reason, once they decided. */
   reason: string | null;
+  /**
+   * When the Owner is not the legal representative: the authorization letter's signing date and
+   * expiry (`YYYY-MM-DD`). Null when the Owner is the representative.
+   */
+  authorization: CertificateAuthorization | null;
 }
+
+/** An authorization letter (giấy uỷ quyền) sent with a certificate: its dates, as typed from it. */
+export interface CertificateAuthorization {
+  signedOn: string;
+  expiresOn: string;
+}
+
+/** How long before today an authorization letter may have been signed. */
+export const AUTHORIZATION_LETTER_MAX_AGE_DAYS = 365;
 
 /**
  * `POST /v1/console/organizations/:id/verification/certificate` (multipart, with the `file`): what the
@@ -261,6 +282,17 @@ export interface CertificateSubmission {
   representativeName: string;
   /** The legal representative's CCCD, 12 digits, as on the certificate. */
   nationalId: string;
+  /**
+   * `true` when the Owner is not the legal representative: the multipart then also carries
+   * `authorizationLetter` (PDF, JPEG, PNG or WebP, up to 10 MB), `representativeFront` and
+   * `representativeBack` (the representative's CCCD photos, JPEG, PNG or WebP, up to 8 MB each), and
+   * these dates. The letter is signed within `AUTHORIZATION_LETTER_MAX_AGE_DAYS` and not expired.
+   */
+  authorized?: boolean;
+  /** `YYYY-MM-DD`, with `authorized`. */
+  authorizationSignedOn?: string;
+  /** `YYYY-MM-DD`, after today, with `authorized`. */
+  authorizationExpiresOn?: string;
 }
 
 /** One organization waiting for a System Admin's eKYC review (`GET /v1/platform/verifications`). */
@@ -293,6 +325,11 @@ export interface PlatformVerification {
         fileExpiresAt: string | null;
         /** When its file was deleted (retention, or consent withdrawn); what was typed stays. */
         fileDeletedAt: string | null;
+        /**
+         * With an authorization: the letter at `GET …/:organizationId/authorization`, and the
+         * representative's CCCD photos at `GET …/:organizationId/authorization/representative/front`
+         * and `…/back`, while the files are kept (the same retention as the certificate's).
+         */
       })
     | null;
   /** Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, … */

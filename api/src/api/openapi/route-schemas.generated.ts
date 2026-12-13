@@ -5812,6 +5812,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorizedUntil": {
+        "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -5896,6 +5903,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorizedUntil",
       "certificate",
       "consents",
       "latest",
@@ -6031,6 +6039,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorizedUntil": {
+        "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -6115,6 +6130,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorizedUntil",
       "certificate",
       "consents",
       "latest",
@@ -6141,6 +6157,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "nationalId": {
         "description": "The legal representative's CCCD, 12 digits, as on the certificate.",
+        "type": "string"
+      },
+      "authorized": {
+        "description": "`true` when the Owner is not the legal representative: the multipart then also carries\n`authorizationLetter` (PDF, JPEG, PNG or WebP, up to 10 MB), `representativeFront` and\n`representativeBack` (the representative's CCCD photos, JPEG, PNG or WebP, up to 8 MB each), and\nthese dates. The letter is signed within `AUTHORIZATION_LETTER_MAX_AGE_DAYS` and not expired.",
+        "type": "boolean"
+      },
+      "authorizationSignedOn": {
+        "description": "`YYYY-MM-DD`, with `authorized`.",
+        "type": "string"
+      },
+      "authorizationExpiresOn": {
+        "description": "`YYYY-MM-DD`, after today, with `authorized`.",
         "type": "string"
       }
     },
@@ -6215,6 +6243,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorizedUntil": {
+        "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -6299,6 +6334,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorizedUntil",
       "certificate",
       "consents",
       "latest",
@@ -6405,6 +6441,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorizedUntil": {
+        "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -6489,6 +6532,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorizedUntil",
       "certificate",
       "consents",
       "latest",
@@ -6598,6 +6642,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorizedUntil": {
+        "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -6682,6 +6733,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorizedUntil",
       "certificate",
       "consents",
       "latest",
@@ -24229,6 +24281,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationName"
     ]
   },
+  "CertificateAuthorization": {
+    "description": "An authorization letter (giấy uỷ quyền) sent with a certificate: its dates, as typed from it.",
+    "type": "object",
+    "properties": {
+      "signedOn": {
+        "type": "string"
+      },
+      "expiresOn": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiresOn",
+      "signedOn"
+    ]
+  },
   "IdentityConsent": {
     "description": "One purpose's consent in force: given, to which wording, when.",
     "type": "object",
@@ -24525,9 +24593,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "authorization": {
+        "description": "When the Owner is not the legal representative: the authorization letter's signing date and\nexpiry (`YYYY-MM-DD`). Null when the Owner is the representative.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CertificateAuthorization"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
+      "authorization",
       "nationalIdLast4",
       "reason",
       "representativeName",

@@ -30,7 +30,13 @@ import {
   organizations,
 } from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
-import { IdentityFileStore, certificateKey, evidenceKey } from '#infra/clients/identity-files/identity-file-store.js';
+import {
+  IdentityFileStore,
+  authorizationKey,
+  certificateKey,
+  evidenceKey,
+  representativePhotosKey,
+} from '#infra/clients/identity-files/identity-file-store.js';
 import { IdentityAlertsRepository } from './identity-alerts.repository.js';
 import { recordAudit, recordPlatformRead } from './audit.repository.js';
 import {
@@ -50,7 +56,10 @@ const DAY_MS = 86_400_000;
 const needsReview = (org: Organization | undefined) =>
   !!org && (org.verificationStatus === 'IN_REVIEW' || org.status === 'PENDING_APPROVAL');
 
-/** Core's reason for a company whose CCCD is not its legal representative's: straight to a System Admin. */
+/**
+ * Core's reason for a company whose card is not the legal representative's its certificate names: the
+ * attempt fails, and the Owner sends the certificate again with an authorization letter.
+ */
 export const NOT_LEGAL_REPRESENTATIVE = 'not_legal_representative';
 
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
@@ -65,17 +74,25 @@ export interface CertificateUpload {
   representativeName: string;
   nationalId: string;
   file: { mimetype: string; data: Buffer };
+  /**
+   * When the Owner is not the legal representative: the authorization letter the representative
+   * signed, photos of the representative's CCCD, and the letter's dates (checked by the service).
+   */
+  authorization?: {
+    letter: { mimetype: string; data: Buffer };
+    representativeFront: { mimetype: string; data: Buffer };
+    representativeBack: { mimetype: string; data: Buffer };
+    signedOn: string;
+    expiresOn: string;
+  };
 }
 
-/** A name as a CCCD prints it, for comparing: no diacritics, one space, upper case. */
-export const comparableName = (name: string) =>
-  name
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .replace(/đ/gi, 'D')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toUpperCase();
+/** A certificate sent with an authorization letter: its Owner is not the legal representative. */
+const isAuthorized = (row: CertificateRow | null) => !!row?.authorizationExpiresOn;
+
+import { authorizedUntil, comparableName, isListedRepresentative } from './authorization-letter.js';
+
+export { comparableName };
 
 /**
  * The account's name from a CCCD's (which prints it in capitals): each word capitalised, the first
@@ -98,6 +115,28 @@ const toCertificate = (row: CertificateRow): RegistrationCertificate => ({
   nationalIdLast4: row.representativeNationalIdLast4,
   uploadedAt: row.createdAt.toISOString(),
   reason: row.reason,
+  authorization:
+    row.authorizationSignedOn && row.authorizationExpiresOn
+      ? { signedOn: row.authorizationSignedOn, expiresOn: row.authorizationExpiresOn }
+      : null,
+});
+
+/** Every sealed file a certificate row holds, by its bucket key (null when kept in the row). */
+const certificateFileKeys = (row: {
+  fileKey: string | null;
+  authorizationFileKey: string | null;
+  representativePhotosKey: string | null;
+}) => [row.fileKey, row.authorizationFileKey, row.representativePhotosKey];
+
+/** What deleting a certificate's files sets: the certificate's, the letter's and the CCCD photos'. */
+const certificateFilesGone = (now: Date) => ({
+  fileEncrypted: null,
+  fileKey: null,
+  authorizationFileEncrypted: null,
+  authorizationFileKey: null,
+  representativePhotosEncrypted: null,
+  representativePhotosKey: null,
+  fileDeletedAt: now,
 });
 
 /** One photo of an attempt: `front`, `back` or `frame-N`. */
@@ -131,6 +170,11 @@ export interface VerificationSubject {
    * representative, the name and the CCCD (decrypted). Null for a household.
    */
   certificate: { representativeName: string; nationalId: string } | null;
+  /**
+   * A company whose Owner is not its legal representative (an authorization letter waits for
+   * review): eKYC checks the Owner's own card, against the CCCD they type.
+   */
+  authorizedOwner: boolean;
 }
 
 /** The organization's verification, before Core adds where to email documents. */
@@ -282,9 +326,16 @@ export class OrganizationVerificationsRepository {
       if (withdrawn.includes('CERTIFICATE')) {
         const c = organizationRegistrationCertificates;
         const held = and(eq(c.organizationId, organizationId), isNull(c.fileDeletedAt));
-        const gone = await tx.select({ key: c.fileKey }).from(c).where(held);
-        await tx.update(c).set({ fileEncrypted: null, fileKey: null, fileDeletedAt: now }).where(held);
-        removed.push(...gone.map((row) => row.key));
+        const gone = await tx
+          .select({
+            fileKey: c.fileKey,
+            authorizationFileKey: c.authorizationFileKey,
+            representativePhotosKey: c.representativePhotosKey,
+          })
+          .from(c)
+          .where(held);
+        await tx.update(c).set(certificateFilesGone(now)).where(held);
+        removed.push(...gone.flatMap(certificateFileKeys));
         if (org.verificationStatus === 'NOT_VERIFIED')
           await tx
             .update(c)
@@ -409,7 +460,11 @@ export class OrganizationVerificationsRepository {
   private async identityFits(tx: Tx, org: Organization, identity: { lookup: string }) {
     if (org.organizationType === 'COMPANY') {
       const certificate = await this.certificate(tx, org.id);
-      return certificate?.status === 'PENDING' && certificate.representativeNationalIdLookup === identity.lookup;
+      // The representative it names, or an Owner the representative authorized (a letter waits for review).
+      return (
+        certificate?.status === 'PENDING' &&
+        (certificate.representativeNationalIdLookup === identity.lookup || isAuthorized(certificate))
+      );
     }
     const [details] = await tx
       .select({ lookup: organizationIdentityDetails.nationalIdLookup })
@@ -452,6 +507,7 @@ export class OrganizationVerificationsRepository {
       organizationStatus: org.status,
       verificationStatus: org.verificationStatus,
       verifiedAt: org.verifiedAt?.toISOString() ?? null,
+      authorizedUntil: org.authorizedUntil?.toISOString() ?? null,
       attemptsLeft: Math.max(0, VERIFICATION_ATTEMPTS - (await this.failures(tx, org.id))),
       latest: latest ? toAttempt(latest) : null,
       certificate: certificate ? toCertificate(certificate) : null,
@@ -492,6 +548,12 @@ export class OrganizationVerificationsRepository {
           throw new ConsoleConflictError(
             'Upload the business registration certificate first: eKYC checks the legal representative it names',
           );
+        // An Owner the representative authorized proves who they are: their own card, their own CCCD.
+        if (isAuthorized(certificate)) {
+          if (!typedNationalId) throw new ConsoleValidationError('Type your own CCCD: 12 digits');
+          await this.requireNationalIdFree(tx, userId, typedNationalId);
+          return { org, application, nationalId: null, certificate: null, authorizedOwner: true };
+        }
         return {
           org,
           application,
@@ -500,6 +562,7 @@ export class OrganizationVerificationsRepository {
             representativeName: certificate.representativeName,
             nationalId: this.cipher.decrypt(certificate.representativeNationalIdEncrypted, org.id),
           },
+          authorizedOwner: false,
         };
       }
       const [details] = await tx
@@ -513,6 +576,7 @@ export class OrganizationVerificationsRepository {
         application,
         nationalId: details ? this.cipher.decrypt(details.encrypted, org.id) : null,
         certificate: null,
+        authorizedOwner: false,
       };
     });
   }
@@ -584,13 +648,15 @@ export class OrganizationVerificationsRepository {
       if (!(await this.identityFits(tx, org, identity)))
         throw new ConsoleConflictError(
           company
-            ? 'Upload the business registration certificate first: it must name you as the legal representative'
+            ? 'Upload the business registration certificate first: it must name you as the legal representative, or come with an authorization letter'
             : 'This household business has another CCCD on file: verify it with eKYC',
         );
       // A company's certificate still needs a System Admin to confirm it.
       if (company) {
         const certificate = (await this.certificate(tx, org.id))!;
-        await this.toCertificateReview(tx, org, certificate, identity.nationalId, now);
+        // The representative's CCCD goes on file: the Owner's own, or, authorized, the one the certificate names.
+        const representativeNationalId = this.cipher.decrypt(certificate.representativeNationalIdEncrypted, org.id);
+        await this.toCertificateReview(tx, org, certificate, representativeNationalId, now);
         const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
         return this.view(tx, current, userId);
       }
@@ -710,16 +776,27 @@ export class OrganizationVerificationsRepository {
       await this.requireNationalIdFree(tx, userId, upload.nationalId);
       const lookup = this.cipher.lookup(upload.nationalId);
       const identity = await this.personIdentity(tx, userId);
-      if (identity && identity.lookup !== lookup)
-        throw new ConsoleConflictError(
-          'The certificate names another legal representative: only they can verify this company, with their own account',
-        );
-      if (identity?.fullName && comparableName(identity.fullName) !== comparableName(upload.representativeName))
-        throw new ConsoleConflictError(`The legal representative’s name must be as on your CCCD: ${identity.fullName}`);
-      // A replaced certificate's file is not needed any more: it goes at once.
+      const authorization = upload.authorization;
+      if (authorization) {
+        // A letter is for an Owner who is not the representative the certificate names.
+        if (identity && identity.lookup === lookup)
+          throw new ConsoleConflictError(
+            'You are the legal representative this certificate names: send it without an authorization letter',
+          );
+      } else {
+        if (identity && identity.lookup !== lookup)
+          throw new ConsoleConflictError(
+            'The certificate names another legal representative: they verify this company with their own account, or authorize you with a letter',
+          );
+        if (identity?.fullName && !isListedRepresentative(identity.fullName, [upload.representativeName]))
+          throw new ConsoleConflictError(
+            `The legal representative’s name must be as on your CCCD: ${identity.fullName}`,
+          );
+      }
+      // A replaced certificate's files are not needed any more: they go at once.
       const replaced = await tx
         .update(organizationRegistrationCertificates)
-        .set({ status: 'REPLACED', fileEncrypted: null, fileKey: null, fileDeletedAt: now })
+        .set({ status: 'REPLACED', ...certificateFilesGone(now) })
         .where(
           and(
             eq(organizationRegistrationCertificates.organizationId, organizationId),
@@ -727,9 +804,30 @@ export class OrganizationVerificationsRepository {
           ),
         )
         .returning({ id: organizationRegistrationCertificates.id });
-      removed.push(...replaced.map((row) => certificateKey(row.id)));
+      removed.push(
+        ...replaced.flatMap((row) => [
+          certificateKey(row.id),
+          authorizationKey(row.id),
+          representativePhotosKey(row.id),
+        ]),
+      );
       const id = randomUUID();
       const file = await this.store(certificateKey(id), this.cipher.sealEvidence(upload.file.data, id));
+      const letter = authorization
+        ? await this.store(authorizationKey(id), this.cipher.sealEvidence(authorization.letter.data, id))
+        : null;
+      const representativePhotos = authorization
+        ? await this.store(
+            representativePhotosKey(id),
+            this.cipher.sealEvidence(
+              packPhotos([
+                { name: 'front', ...authorization.representativeFront },
+                { name: 'back', ...authorization.representativeBack },
+              ]),
+              id,
+            ),
+          )
+        : null;
       const [certificate] = await tx
         .insert(organizationRegistrationCertificates)
         .values({
@@ -744,6 +842,17 @@ export class OrganizationVerificationsRepository {
           mimetype: upload.file.mimetype,
           fileEncrypted: file.inline,
           fileKey: file.key,
+          ...(authorization && letter && representativePhotos
+            ? {
+                authorizationMimetype: authorization.letter.mimetype,
+                authorizationFileEncrypted: letter.inline,
+                authorizationFileKey: letter.key,
+                representativePhotosEncrypted: representativePhotos.inline,
+                representativePhotosKey: representativePhotos.key,
+                authorizationSignedOn: authorization.signedOn,
+                authorizationExpiresOn: authorization.expiresOn,
+              }
+            : {}),
           createdAt: now,
         })
         .returning();
@@ -752,7 +861,13 @@ export class OrganizationVerificationsRepository {
         action: 'organization.certificate_uploaded',
         targetType: 'organization_registration_certificate',
         targetId: id,
-        changes: { taxId: upload.taxId, nationalIdLast4: upload.nationalId.slice(-4) },
+        changes: {
+          taxId: upload.taxId,
+          nationalIdLast4: upload.nationalId.slice(-4),
+          ...(authorization
+            ? { authorization: { signedOn: authorization.signedOn, expiresOn: authorization.expiresOn } }
+            : {}),
+        },
       });
       if (identity) await this.toCertificateReview(tx, org, certificate, upload.nationalId, now);
       const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
@@ -795,12 +910,12 @@ export class OrganizationVerificationsRepository {
         .returning();
       if (!row) throw new ConsoleConflictError('This liveness check was already used; start a new one');
       const failures = await this.failures(tx, organizationId);
-      // A company's card that is not its legal representative's won't pass by trying again.
+      // A company's card that is not its legal representative's fails (the service makes it FAILED):
+      // the Owner sends the certificate again with an authorization letter, or the representative verifies.
       const toReview =
-        attempt.outcome === 'REVIEW' ||
-        attempt.reasons.includes(NOT_LEGAL_REPRESENTATIVE) ||
-        (attempt.outcome === 'FAILED' && failures >= VERIFICATION_ATTEMPTS);
-      // A company's pass proves its legal representative; a System Admin still confirms the certificate.
+        attempt.outcome === 'REVIEW' || (attempt.outcome === 'FAILED' && failures >= VERIFICATION_ATTEMPTS);
+      // A company's pass proves its legal representative (or the Owner they authorized); a System Admin
+      // still confirms the certificate (and the letter).
       const company = org.organizationType === 'COMPANY';
       const status =
         attempt.outcome === 'PASSED'
@@ -815,8 +930,10 @@ export class OrganizationVerificationsRepository {
           .update(organizations)
           .set({ verificationStatus: status, verifiedAt: status === 'VERIFIED' ? now : null, updatedAt: now })
           .where(eq(organizations.id, organizationId));
+      // An authorized Owner's CCCD is theirs, not the company's: it stays on their account only.
+      const authorizedOwner = company && isAuthorized(await this.certificate(tx, organizationId));
       // The CCCD the person typed is the one the card proved: kept, as a household's is at applying.
-      if (typedNationalId && attempt.outcome === 'PASSED') {
+      if (typedNationalId && attempt.outcome === 'PASSED' && !authorizedOwner) {
         await this.requireNationalIdFree(tx, userId, typedNationalId);
         const details = {
           nationalIdEncrypted: this.cipher.encrypt(typedNationalId, organizationId),
@@ -849,7 +966,16 @@ export class OrganizationVerificationsRepository {
       });
       if (company && attempt.outcome === 'PASSED') {
         const certificate = await this.certificate(tx, organizationId);
-        if (certificate && typedNationalId) await this.fileRepresentative(tx, org, certificate, typedNationalId, now);
+        if (certificate && authorizedOwner)
+          await this.fileRepresentative(
+            tx,
+            org,
+            certificate,
+            this.cipher.decrypt(certificate.representativeNationalIdEncrypted, organizationId),
+            now,
+          );
+        else if (certificate && typedNationalId)
+          await this.fileRepresentative(tx, org, certificate, typedNationalId, now);
       }
       if (attempt.outcome === 'PASSED')
         await this.rememberIdentity(tx, userId, organizationId, attempt, typedNationalId, org.representativeName, now);
@@ -1050,6 +1176,65 @@ export class OrganizationVerificationsRepository {
   }
 
   /**
+   * A certificate's authorization letter, decrypted, for a System Admin. Each look is in the
+   * organization's audit log as a certificate read (`file: 'authorization'`), and counts for alerts.
+   */
+  async authorizationFile(adminId: string, organizationId: string): Promise<{ mimetype: string; data: Buffer }> {
+    return this.db.transaction(async (tx) => {
+      await requireSystemAdmin(tx, adminId);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+      const certificate = await this.certificate(tx, organizationId);
+      if (!certificate || !isAuthorized(certificate))
+        throw new ConsoleNotFoundError('This organization sent no authorization letter');
+      const sealed = await this.load(certificate.authorizationFileEncrypted, certificate.authorizationFileKey);
+      if (!sealed || !certificate.authorizationMimetype)
+        throw new ConsoleNotFoundError('The letter’s file was deleted: it is kept only for a while after the decision');
+      await recordAudit(tx, {
+        organizationId,
+        action: 'platform.registration_certificate.read',
+        targetType: 'organization_registration_certificate',
+        targetId: certificate.id,
+        changes: { file: 'authorization' },
+      });
+      await this.alerts.noteRead(tx, {
+        actorId: adminId,
+        organizationId,
+        file: 'certificate',
+        inReview: needsReview(org),
+      });
+      return { mimetype: certificate.authorizationMimetype, data: this.cipher.openEvidence(sealed, certificate.id) };
+    });
+  }
+
+  /**
+   * One photo of the legal representative's CCCD sent with an authorization letter (`front` or
+   * `back`), decrypted, for a System Admin: audited as a photo read, and counts for alerts.
+   */
+  async representativePhoto(adminId: string, organizationId: string, side: 'front' | 'back'): Promise<EvidencePhoto> {
+    return this.db.transaction(async (tx) => {
+      await requireSystemAdmin(tx, adminId);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+      const certificate = await this.certificate(tx, organizationId);
+      if (!certificate || !isAuthorized(certificate))
+        throw new ConsoleNotFoundError('This organization sent no authorization letter');
+      const sealed = await this.load(certificate.representativePhotosEncrypted, certificate.representativePhotosKey);
+      const photo = sealed
+        ? unpackPhotos(this.cipher.openEvidence(sealed, certificate.id)).find((candidate) => candidate.name === side)
+        : undefined;
+      if (!photo) throw new ConsoleNotFoundError('The representative’s CCCD photos were deleted');
+      await recordAudit(tx, {
+        organizationId,
+        action: 'platform.verification_photo.read',
+        targetType: 'organization_registration_certificate',
+        targetId: certificate.id,
+        changes: { photo: `representative-${side}` },
+      });
+      await this.alerts.noteRead(tx, { actorId: adminId, organizationId, file: 'photo', inReview: needsReview(org) });
+      return photo;
+    });
+  }
+
+  /**
    * A System Admin's decision on an organization in review, with a reason: approval verifies it
    * (and approves a waiting application), rejection marks it `REJECTED` (and rejects a waiting
    * application). The photos are deleted either way.
@@ -1069,9 +1254,17 @@ export class OrganizationVerificationsRepository {
         .orderBy(desc(organizationVerifications.createdAt))
         .limit(1);
       const status = approve ? ('VERIFIED' as const) : ('REJECTED' as const);
+      // Verified through an authorization letter: until the letter expires.
+      const certificateInForce = org.organizationType === 'COMPANY' ? await this.certificate(tx, organizationId) : null;
+      const until =
+        approve && certificateInForce?.status === 'PENDING' && certificateInForce.authorizationExpiresOn
+          ? authorizedUntil(certificateInForce.authorizationExpiresOn)
+          : null;
+      if (until && until.getTime() <= now.getTime())
+        throw new ConsoleConflictError('The authorization letter has expired: reject it and ask for a new one');
       await tx
         .update(organizations)
-        .set({ verificationStatus: status, verifiedAt: approve ? now : null, updatedAt: now })
+        .set({ verificationStatus: status, verifiedAt: approve ? now : null, authorizedUntil: until, updatedAt: now })
         .where(eq(organizations.id, organizationId));
       await tx.insert(organizationVerificationReviews).values({
         organizationId,
@@ -1114,7 +1307,7 @@ export class OrganizationVerificationsRepository {
         action: 'organization.verification_reviewed',
         targetType: 'organization_verification',
         targetId: attempt?.id ?? null,
-        changes: { verificationStatus: status, reason },
+        changes: { verificationStatus: status, reason, ...(until ? { authorizedUntil: until.toISOString() } : {}) },
       });
       if (org.status === 'PENDING_APPROVAL') {
         const [application] = await tx
@@ -1167,12 +1360,25 @@ export class OrganizationVerificationsRepository {
   async deleteExpiredCertificateFiles(now: Date, limit: number): Promise<number> {
     const c = organizationRegistrationCertificates;
     const expired = await this.db
-      .select({ id: c.id, key: c.fileKey, status: c.status })
+      .select({
+        id: c.id,
+        status: c.status,
+        fileKey: c.fileKey,
+        authorizationFileKey: c.authorizationFileKey,
+        representativePhotosKey: c.representativePhotosKey,
+      })
       .from(c)
       .where(
         and(
           isNull(c.fileDeletedAt),
-          or(isNotNull(c.fileEncrypted), isNotNull(c.fileKey)),
+          or(
+            isNotNull(c.fileEncrypted),
+            isNotNull(c.fileKey),
+            isNotNull(c.authorizationFileEncrypted),
+            isNotNull(c.authorizationFileKey),
+            isNotNull(c.representativePhotosEncrypted),
+            isNotNull(c.representativePhotosKey),
+          ),
           or(
             eq(c.status, 'REPLACED'),
             and(
@@ -1193,7 +1399,7 @@ export class OrganizationVerificationsRepository {
     if (expired.length === 0) return 0;
     await this.db
       .update(c)
-      .set({ fileEncrypted: null, fileKey: null, fileDeletedAt: now })
+      .set(certificateFilesGone(now))
       .where(
         inArray(
           c.id,
@@ -1207,8 +1413,38 @@ export class OrganizationVerificationsRepository {
         .update(c)
         .set({ status: 'REJECTED', reason: 'Not sent for review within the retention period', decidedAt: now })
         .where(inArray(c.id, abandoned));
-    await this.discard(expired.map((row) => row.key));
+    await this.discard(expired.flatMap(certificateFileKeys));
     return expired.length;
+  }
+
+  /**
+   * Companies verified through an authorization letter that expired: back to `NOT_VERIFIED`, so the
+   * console asks the Owner for a new letter (`VERIFICATION_REQUIRED`). Audited per organization.
+   * Returns how many.
+   */
+  async expireAuthorizations(now: Date): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      const expired = await tx
+        .update(organizations)
+        .set({ verificationStatus: 'NOT_VERIFIED', verifiedAt: null, authorizedUntil: null, updatedAt: now })
+        .where(
+          and(
+            eq(organizations.verificationStatus, 'VERIFIED'),
+            isNotNull(organizations.authorizedUntil),
+            lt(organizations.authorizedUntil, now),
+          ),
+        )
+        .returning({ id: organizations.id });
+      for (const { id } of expired)
+        await recordAudit(tx, {
+          organizationId: id,
+          action: 'organization.authorization_expired',
+          targetType: 'organization',
+          targetId: id,
+          changes: { verificationStatus: 'NOT_VERIFIED' },
+        });
+      return expired.length;
+    });
   }
 
   /**

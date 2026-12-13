@@ -48,7 +48,8 @@ function setup(
       nationalId,
       certificate: onCertificate,
     })),
-    uploadCertificate: vi.fn(async () => ({ verificationStatus: 'NOT_VERIFIED' })),
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- typed so tests can read the arguments
+    uploadCertificate: vi.fn(async (..._args: unknown[]) => ({ verificationStatus: 'NOT_VERIFIED' })),
     certificateFile: vi.fn(async () => ({ mimetype: 'application/pdf', data: Buffer.from('%PDF-') })),
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- typed so tests can read the arguments
     record: vi.fn(async (..._args: unknown[]) => ({ verificationStatus: 'VERIFIED' })),
@@ -121,13 +122,65 @@ describe('OrganizationVerificationService', () => {
     ] as const)
       await upload(file(mimetype, buffer));
     expect(repo.uploadCertificate).toHaveBeenCalledTimes(4);
-    expect(repo.uploadCertificate).toHaveBeenLastCalledWith('user', 'org', {
+    expect(repo.uploadCertificate).toHaveBeenLastCalledWith(
+      'user',
+      'org',
+      {
+        taxId: '0312345678',
+        representativeName: 'Trần Thị Bình',
+        nationalId: '079200009999',
+        file: { mimetype: 'image/webp', data: webp },
+      },
+      expect.any(Date),
+    );
+    await expect(service.certificateFile('admin', 'org')).resolves.toMatchObject({ mimetype: 'application/pdf' });
+  });
+
+  it('takes an authorization letter with the representative’s CCCD photos and the letter’s dates', async () => {
+    const { service, repo } = setup();
+    const pdf = Buffer.from('%PDF-1.7');
+    const now = new Date('2026-12-14T02:00:00Z');
+    const fields = {
       taxId: '0312345678',
       representativeName: 'Trần Thị Bình',
       nationalId: '079200009999',
-      file: { mimetype: 'image/webp', data: webp },
-    });
-    await expect(service.certificateFile('admin', 'org')).resolves.toMatchObject({ mimetype: 'application/pdf' });
+      authorized: 'true',
+      authorizationSignedOn: '2026-12-01',
+      authorizationExpiresOn: '2027-12-01',
+    };
+    const files = {
+      file: [{ mimetype: 'application/pdf', buffer: pdf }],
+      authorizationLetter: [{ mimetype: 'application/pdf', buffer: pdf }],
+      representativeFront: [photo()],
+      representativeBack: [photo()],
+    };
+    const upload = (sent: Record<string, unknown>, body: Record<string, unknown> = fields) =>
+      service.uploadCertificate('user', 'org', sent as never, body, now);
+    await expect(upload({ ...files, authorizationLetter: undefined })).rejects.toThrow(
+      'authorization letter as one file',
+    );
+    await expect(
+      upload({ ...files, authorizationLetter: [{ mimetype: 'application/pdf', buffer: Buffer.from('<html>') }] }),
+    ).rejects.toThrow('The authorization letter must be a PDF');
+    await expect(upload({ ...files, representativeBack: undefined })).rejects.toThrow('representativeBack');
+    await expect(upload({ ...files, representativeFront: [photo('image/gif')] })).rejects.toThrow();
+    await expect(upload(files, { ...fields, authorizationSignedOn: '2025-11-01' })).rejects.toThrow('last 365 days');
+    await expect(upload(files, { ...fields, authorizationExpiresOn: '2026-12-14' })).rejects.toThrow('expired');
+    expect(repo.uploadCertificate).not.toHaveBeenCalled();
+    await upload(files);
+    expect(repo.uploadCertificate).toHaveBeenCalledWith(
+      'user',
+      'org',
+      expect.objectContaining({
+        authorization: expect.objectContaining({ signedOn: '2026-12-01', expiresOn: '2027-12-01' }),
+      }),
+      now,
+    );
+    // Without `authorized`, the letter's files are ignored.
+    await upload(files, { taxId: '0312345678', representativeName: 'Trần Thị Bình', nationalId: '079200009999' });
+    expect(repo.uploadCertificate.mock.calls[1]).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ authorization: expect.anything() })]),
+    );
   });
 
   it('keeps a challenge for at least a second, even one the service says has expired', async () => {
@@ -202,7 +255,7 @@ describe('OrganizationVerificationService', () => {
     expect(company.repo.record.mock.calls[0][4]).toBe('079200009999');
   });
 
-  it('sends a company card that is not its legal representative’s to a System Admin', async () => {
+  it('fails a company card that is not its legal representative’s, so the Owner can send a letter', async () => {
     for (const reason of ['name_mismatch', 'national_id_mismatch']) {
       const company = setup({ organizationType: 'COMPANY' }, null, certificate);
       company.ekyc.verify.mockResolvedValueOnce({
@@ -215,7 +268,10 @@ describe('OrganizationVerificationService', () => {
       });
       await company.service.challenge('user', 'org');
       await company.service.submit('user', 'org', uploads(), { token: 't' });
-      expect(company.repo.record.mock.calls[0][2]).toMatchObject({ reasons: [reason, 'not_legal_representative'] });
+      expect(company.repo.record.mock.calls[0][2]).toMatchObject({
+        outcome: 'FAILED',
+        reasons: [reason, 'not_legal_representative'],
+      });
     }
 
     // A household's name mismatch is the eKYC service's own review, with no such reason.

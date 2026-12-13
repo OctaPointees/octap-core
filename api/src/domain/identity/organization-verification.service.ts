@@ -32,10 +32,12 @@ import {
 import {
   NOT_LEGAL_REPRESENTATIVE,
   OrganizationVerificationsRepository,
+  type CertificateUpload,
   type EvidencePhoto,
   type VerificationRecord,
   type VerificationView,
 } from '#infra/db/repositories/organization-verifications.repository.js';
+import { authorizationDatesProblem } from '#infra/db/repositories/authorization-letter.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -62,6 +64,14 @@ export interface VerificationSubmission {
 export interface CertificateFile {
   mimetype: string;
   buffer: Buffer;
+}
+
+/** The certificate upload's files: the certificate, and with an authorization, the letter and CCCD photos. */
+export interface CertificateFiles {
+  file?: CertificateFile[];
+  authorizationLetter?: CertificateFile[];
+  representativeFront?: EkycImage[];
+  representativeBack?: EkycImage[];
 }
 
 /** The largest certificate file. */
@@ -203,15 +213,13 @@ export class OrganizationVerificationService {
   async uploadCertificate(
     userId: string,
     organizationId: string,
-    files: { file?: CertificateFile[] } | undefined,
+    files: CertificateFiles | undefined,
     body: Record<string, unknown>,
+    now = new Date(),
   ): Promise<OrganizationVerification> {
     const file = files?.file?.length === 1 ? files.file[0] : undefined;
     if (!file) throw new BadRequestException('Send the certificate as one file: PDF, JPEG, PNG or WebP');
-    if (!CERTIFICATE_SIGNATURES[file.mimetype]?.(file.buffer))
-      throw new BadRequestException('The certificate must be a PDF, JPEG, PNG or WebP file');
-    if (file.buffer.length > MAX_CERTIFICATE_BYTES)
-      throw new BadRequestException('The certificate must be 10 MB or smaller');
+    document(file, 'The certificate');
     const text = (value: unknown) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
     const taxId = text(body?.taxId);
     if (!TAX_ID_PATTERN.test(taxId)) throw new BadRequestException('Type the tax ID as on the certificate');
@@ -221,16 +229,59 @@ export class OrganizationVerificationService {
     const nationalId = text(body?.nationalId);
     if (!NATIONAL_ID_PATTERN.test(nationalId))
       throw new BadRequestException('Type the legal representative’s CCCD as on the certificate: 12 digits');
+    // The Owner is not the legal representative: the representative's signed letter and CCCD photos.
+    const authorized = body?.authorized === true || body?.authorized === 'true';
+    let authorization: CertificateUpload['authorization'];
+    if (authorized) {
+      const letter = files?.authorizationLetter?.length === 1 ? files.authorizationLetter[0] : undefined;
+      if (!letter) throw new BadRequestException('Send the authorization letter as one file: PDF, JPEG, PNG or WebP');
+      document(letter, 'The authorization letter');
+      const representativeFront = single(files?.representativeFront, 'representativeFront');
+      const representativeBack = single(files?.representativeBack, 'representativeBack');
+      for (const photo of [representativeFront, representativeBack]) image(photo);
+      const signedOn = text(body?.authorizationSignedOn);
+      const expiresOn = text(body?.authorizationExpiresOn);
+      const problem = authorizationDatesProblem(signedOn, expiresOn, now);
+      if (problem) throw new BadRequestException(problem);
+      const asFile = (upload: { mimetype: string; buffer: Buffer }) => ({
+        mimetype: upload.mimetype,
+        data: upload.buffer,
+      });
+      authorization = {
+        letter: asFile(letter),
+        representativeFront: asFile(representativeFront),
+        representativeBack: asFile(representativeBack),
+        signedOn,
+        expiresOn,
+      };
+    }
     return withEmail(
       await this.run(() =>
-        this.verifications.uploadCertificate(userId, organizationId, {
-          taxId,
-          representativeName,
-          nationalId,
-          file: { mimetype: file.mimetype, data: file.buffer },
-        }),
+        this.verifications.uploadCertificate(
+          userId,
+          organizationId,
+          {
+            taxId,
+            representativeName,
+            nationalId,
+            file: { mimetype: file.mimetype, data: file.buffer },
+            ...(authorization ? { authorization } : {}),
+          },
+          now,
+        ),
       ),
     );
+  }
+
+  /** A certificate's authorization letter, for a System Admin. */
+  authorizationFile(adminId: string, organizationId: string): Promise<{ mimetype: string; data: Buffer }> {
+    return this.run(() => this.verifications.authorizationFile(adminId, organizationId));
+  }
+
+  /** The legal representative's CCCD photo sent with an authorization letter, for a System Admin. */
+  async representativePhoto(adminId: string, organizationId: string, side: string): Promise<EvidencePhoto> {
+    if (side !== 'front' && side !== 'back') throw new NotFoundException('No such photo');
+    return this.run(() => this.verifications.representativePhoto(adminId, organizationId, side));
   }
 
   /** A company's certificate file, for a System Admin. */
@@ -302,8 +353,11 @@ export class OrganizationVerificationService {
     // A company's card must be the legal representative's its certificate names; a household's, the
     // owner's on file (or typed now).
     const company = subject.certificate !== null;
-    const fullName = subject.certificate?.representativeName ?? subject.org.representativeName?.trim();
-    if (!fullName)
+    // An Owner the legal representative authorized: their own card, against the CCCD they typed.
+    const fullName = subject.authorizedOwner
+      ? undefined
+      : (subject.certificate?.representativeName ?? subject.org.representativeName?.trim());
+    if (!fullName && !subject.authorizedOwner)
       throw new ConflictException(
         'Add the legal representative to the organization first: eKYC checks that person’s CCCD',
       );
@@ -332,7 +386,7 @@ export class OrganizationVerificationService {
           back,
           mirrored,
           expectedNationalId: nationalId,
-          expectedFullName: fullName,
+          ...(fullName ? { expectedFullName: fullName } : {}),
         }),
       );
     } catch (error) {
@@ -343,11 +397,13 @@ export class OrganizationVerificationService {
     const reasons = [...(result.reasons ?? [])];
     // A company is verified only by the legal representative its certificate names: another person's
     // card goes to a System Admin.
-    if (company && (reasons.includes('name_mismatch') || reasons.includes('national_id_mismatch')))
-      reasons.push(NOT_LEGAL_REPRESENTATIVE);
+    const notRepresentative =
+      company && (reasons.includes('name_mismatch') || reasons.includes('national_id_mismatch'));
+    if (notRepresentative) reasons.push(NOT_LEGAL_REPRESENTATIVE);
     const record: VerificationRecord = {
       challengeId: binding.challengeId,
-      outcome: OUTCOMES[result.status] ?? 'FAILED',
+      // Not the representative: a fail, whatever the service's confidence, so the Owner can authorize.
+      outcome: notRepresentative ? 'FAILED' : (OUTCOMES[result.status] ?? 'FAILED'),
       reasons,
       idCard: result.idCard
         ? {
@@ -398,6 +454,12 @@ export class OrganizationVerificationService {
 export function single(files: EkycImage[] | undefined, field: string): EkycImage {
   if (!files || files.length !== 1) throw new BadRequestException(`Send one photo as ${field}`);
   return files[0];
+}
+
+function document(file: CertificateFile, what: string): void {
+  if (!CERTIFICATE_SIGNATURES[file.mimetype]?.(file.buffer))
+    throw new BadRequestException(`${what} must be a PDF, JPEG, PNG or WebP file`);
+  if (file.buffer.length > MAX_CERTIFICATE_BYTES) throw new BadRequestException(`${what} must be 10 MB or smaller`);
 }
 
 export function image(photo: EkycImage): void {

@@ -89,6 +89,11 @@ required `verificationStatus`, so code that builds a `ConsoleIdentity` must add 
   `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is
   a new required field (`null` unless the Owner ended it early). `voucher.expired` now carries
   `VoucherExpiredEventData`, which adds `endedEarly`.
+- An Owner who is not the company's legal representative verifies it with an authorization letter
+  (`onboarding.ts`): `CertificateSubmission.authorized`, `authorizationSignedOn`,
+  `authorizationExpiresOn`; `RegistrationCertificate.authorization` (`CertificateAuthorization`);
+  `OrganizationVerification.authorizedUntil`; `AUTHORIZATION_LETTER_MAX_AGE_DAYS` (365). The
+  `not_legal_representative` reason now fails the attempt instead of sending it to review.
 - Business onboarding with a verified phone and eKYC (#241), in `onboarding.ts`:
   - limits and retention: `ORGANIZATIONS_PER_ACCOUNT`, `MAX_ORGANIZATIONS_PER_ACCOUNT`,
     `VERIFICATION_ATTEMPTS`, `VERIFICATION_EVIDENCE_RETENTION_DAYS`, `CERTIFICATE_FILE_RETENTION_DAYS`,

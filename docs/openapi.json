@@ -19493,6 +19493,33 @@
                   "nationalId": {
                     "description": "The legal representative’s CCCD, 12 digits, as on the certificate",
                     "type": "string"
+                  },
+                  "authorized": {
+                    "description": "`true` when you are not the legal representative: send the authorization below",
+                    "type": "string"
+                  },
+                  "authorizationLetter": {
+                    "description": "The authorization letter the legal representative signed: PDF, JPEG, PNG or WebP, up to 10 MB",
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "representativeFront": {
+                    "description": "The legal representative’s CCCD, front: JPEG, PNG or WebP, up to 8 MB",
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "representativeBack": {
+                    "description": "The legal representative’s CCCD, back: JPEG, PNG or WebP, up to 8 MB",
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "authorizationSignedOn": {
+                    "description": "The letter’s signing date, YYYY-MM-DD: within the last 365 days",
+                    "type": "string"
+                  },
+                  "authorizationExpiresOn": {
+                    "description": "The letter’s expiry, YYYY-MM-DD: after today",
+                    "type": "string"
                   }
                 }
               }
@@ -19834,6 +19861,146 @@
                   "format": "binary"
                 }
               },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Verifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
+    "/v1/platform/verifications/{organizationId}/authorization": {
+      "get": {
+        "operationId": "PlatformVerificationsController_authorization",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The authorization letter, as it was uploaded: PDF or a photo.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Verifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
+    "/v1/platform/verifications/{organizationId}/authorization/representative/{side}": {
+      "get": {
+        "operationId": "PlatformVerificationsController_representativePhoto",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "side",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo, as it was uploaded.",
+            "content": {
               "image/jpeg": {
                 "schema": {
                   "type": "string",
@@ -26978,6 +27145,13 @@
               "string"
             ]
           },
+          "authorizedUntil": {
+            "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "attemptsLeft": {
             "description": "Failed attempts left before the organization goes to a System Admin.",
             "type": "number"
@@ -27062,6 +27236,7 @@
         },
         "required": [
           "attemptsLeft",
+          "authorizedUntil",
           "certificate",
           "consents",
           "latest",
@@ -27197,6 +27372,13 @@
               "string"
             ]
           },
+          "authorizedUntil": {
+            "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "attemptsLeft": {
             "description": "Failed attempts left before the organization goes to a System Admin.",
             "type": "number"
@@ -27281,6 +27463,7 @@
         },
         "required": [
           "attemptsLeft",
+          "authorizedUntil",
           "certificate",
           "consents",
           "latest",
@@ -27307,6 +27490,18 @@
           },
           "nationalId": {
             "description": "The legal representative's CCCD, 12 digits, as on the certificate.",
+            "type": "string"
+          },
+          "authorized": {
+            "description": "`true` when the Owner is not the legal representative: the multipart then also carries\n`authorizationLetter` (PDF, JPEG, PNG or WebP, up to 10 MB), `representativeFront` and\n`representativeBack` (the representative's CCCD photos, JPEG, PNG or WebP, up to 8 MB each), and\nthese dates. The letter is signed within `AUTHORIZATION_LETTER_MAX_AGE_DAYS` and not expired.",
+            "type": "boolean"
+          },
+          "authorizationSignedOn": {
+            "description": "`YYYY-MM-DD`, with `authorized`.",
+            "type": "string"
+          },
+          "authorizationExpiresOn": {
+            "description": "`YYYY-MM-DD`, after today, with `authorized`.",
             "type": "string"
           }
         },
@@ -27381,6 +27576,13 @@
               "string"
             ]
           },
+          "authorizedUntil": {
+            "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "attemptsLeft": {
             "description": "Failed attempts left before the organization goes to a System Admin.",
             "type": "number"
@@ -27465,6 +27667,7 @@
         },
         "required": [
           "attemptsLeft",
+          "authorizedUntil",
           "certificate",
           "consents",
           "latest",
@@ -27571,6 +27774,13 @@
               "string"
             ]
           },
+          "authorizedUntil": {
+            "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "attemptsLeft": {
             "description": "Failed attempts left before the organization goes to a System Admin.",
             "type": "number"
@@ -27655,6 +27865,7 @@
         },
         "required": [
           "attemptsLeft",
+          "authorizedUntil",
           "certificate",
           "consents",
           "latest",
@@ -27764,6 +27975,13 @@
               "string"
             ]
           },
+          "authorizedUntil": {
+            "description": "A company verified through an authorization letter: the letter's expiry. Past it the\norganization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "attemptsLeft": {
             "description": "Failed attempts left before the organization goes to a System Admin.",
             "type": "number"
@@ -27848,6 +28066,7 @@
         },
         "required": [
           "attemptsLeft",
+          "authorizedUntil",
           "certificate",
           "consents",
           "latest",
@@ -45395,6 +45614,22 @@
           "organizationName"
         ]
       },
+      "CertificateAuthorization": {
+        "description": "An authorization letter (giấy uỷ quyền) sent with a certificate: its dates, as typed from it.",
+        "type": "object",
+        "properties": {
+          "signedOn": {
+            "type": "string"
+          },
+          "expiresOn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresOn",
+          "signedOn"
+        ]
+      },
       "IdentityConsent": {
         "description": "One purpose's consent in force: given, to which wording, when.",
         "type": "object",
@@ -45691,9 +45926,21 @@
               "null",
               "string"
             ]
+          },
+          "authorization": {
+            "description": "When the Owner is not the legal representative: the authorization letter's signing date and\nexpiry (`YYYY-MM-DD`). Null when the Owner is the representative.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CertificateAuthorization"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
+          "authorization",
           "nationalIdLast4",
           "reason",
           "representativeName",

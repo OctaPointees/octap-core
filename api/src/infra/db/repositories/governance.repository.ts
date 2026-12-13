@@ -581,7 +581,9 @@ export class GovernanceRepository {
         .update(organizations)
         .set({
           ...change,
-          ...(newPerson ? { verificationStatus: 'NOT_VERIFIED' as const, verifiedAt: null } : {}),
+          ...(newPerson
+            ? { verificationStatus: 'NOT_VERIFIED' as const, verifiedAt: null, authorizedUntil: null }
+            : {}),
           updatedAt: new Date(),
         })
         .where(eq(organizations.id, org.id));

@@ -1087,7 +1087,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await uploadCertificate(org.id, fields).expect(409); // Verified: nothing to upload.
     });
 
-    it('sends a company card that isn’t its certificate’s representative to a System Admin at once', async () => {
+    it('fails a company card that isn’t its certificate’s representative, then takes an authorization letter until it expires', async () => {
       vi.stubEnv('VERIFICATION_REVIEW_EMAIL', 'review@octap.test');
       const company = {
         name: 'An Co',
@@ -1100,36 +1100,85 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         description: 'Imports',
       };
       const { organizationId } = (await apply(company).expect(201)).body as { organizationId: string };
-      await uploadCertificate(organizationId, {
+      const certificateFields = {
         taxId: '0100109106',
         representativeName: 'Tran Thi Binh',
         nationalId: '079200001234',
-      }).expect(201);
+      };
+      await uploadCertificate(organizationId, certificateFields).expect(201);
       answers.push(answer('review', ['name_mismatch']));
       const result = (await attempt(organizationId)).body;
+      // Not the representative: a failed try, so the Owner can send an authorization letter.
       expect(result).toMatchObject({
         organizationType: 'COMPANY',
-        verificationStatus: 'IN_REVIEW',
-        reviewEmail: 'review@octap.test',
-        latest: { reasons: ['name_mismatch', 'not_legal_representative'] },
+        verificationStatus: 'NOT_VERIFIED',
+        latest: { outcome: 'FAILED', reasons: ['name_mismatch', 'not_legal_representative'] },
       });
-      // Not saved: the card was not the representative's.
       expect(await ctx.db.select().from(schema.organizationIdentityDetails)).toEqual([]);
-      const queue = await ctx
-        .http()
-        .get('/v1/platform/verifications')
-        .set('Authorization', bearer('admin'))
-        .expect(200);
-      expect(queue.body).toHaveLength(1);
+
+      const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+      const authorized = (dates: { signedOn: string; expiresOn: string }, letter = pdf) =>
+        consenting(organizationId, 'applicant', () => {
+          let req = ctx
+            .http()
+            .post(`/v1/console/organizations/${organizationId}/verification/certificate`)
+            .set('Authorization', bearer('applicant'))
+            .attach('file', pdf, { filename: 'certificate.pdf', contentType: 'application/pdf' })
+            .attach('authorizationLetter', letter, { filename: 'letter.pdf', contentType: 'application/pdf' })
+            .attach('representativeFront', png('rep-front'), { filename: 'f.png', contentType: 'image/png' })
+            .attach('representativeBack', png('rep-back'), { filename: 'b.png', contentType: 'image/png' })
+            .field('authorized', 'true')
+            .field('authorizationSignedOn', dates.signedOn)
+            .field('authorizationExpiresOn', dates.expiresOn);
+          for (const [key, value] of Object.entries(certificateFields)) req = req.field(key, value);
+          return req;
+        });
+      // The letter's dates: signed within 12 months, not expired.
+      await authorized({ signedOn: day(-400), expiresOn: day(30) }).expect(400);
+      await authorized({ signedOn: day(-10), expiresOn: day(-1) }).expect(400);
+      const uploaded = (await authorized({ signedOn: day(-10), expiresOn: day(60) }).expect(201)).body;
+      expect(uploaded.certificate).toMatchObject({ authorization: { signedOn: day(-10), expiresOn: day(60) } });
+
+      // The Owner proves who they are with their own card and CCCD.
+      answers.push(answer('passed', [], '079200005678'));
+      const passed = (await attempt(organizationId, 201, { nationalId: '079200005678' })).body;
+      expect(passed).toMatchObject({ verificationStatus: 'IN_REVIEW', latest: { outcome: 'PASSED' } });
+      // The Owner's CCCD is theirs, not the company's.
+      expect(await ctx.db.select().from(schema.organizationIdentityDetails)).toEqual([]);
+
+      const admin = (path: string) =>
+        ctx.http().get(`/v1/platform/verifications/${organizationId}${path}`).set('Authorization', bearer('admin'));
+      const letter = await admin('/authorization').expect(200);
+      expect(letter.headers['content-type']).toMatch(/application\/pdf/);
+      await admin('/authorization/representative/front').expect(200);
+      await admin('/authorization/representative/side').expect(404);
+      const reads = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.organizationId, organizationId));
+      expect(reads.map((row) => row.changes)).toEqual(
+        expect.arrayContaining([{ file: 'authorization' }, { photo: 'representative-front' }]),
+      );
+
       await ctx
         .http()
-        .post(`/v1/platform/verifications/${organizationId}/reject`)
+        .post(`/v1/platform/verifications/${organizationId}/approve`)
         .set('Authorization', bearer('admin'))
-        .send({ reason: 'The card is not the representative’s' })
+        .send({ reason: 'The letter is signed by the representative' })
         .expect(201);
-      const [certificate] = await ctx.db.select().from(schema.organizationRegistrationCertificates);
-      expect(certificate).toMatchObject({ status: 'REJECTED', reason: 'The card is not the representative’s' });
-      expect(certificate.fileEncrypted!.includes(pdf)).toBe(false); // Encrypted.
+      const verified = await organization(organizationId);
+      expect(verified).toMatchObject({ verificationStatus: 'VERIFIED' });
+      expect(verified.authorizedUntil!.toISOString().slice(0, 10)).toBe(day(60));
+
+      // Past the letter's expiry, the sweep asks for a new one.
+      const worker = new VerificationEvidenceRetentionWorker(ctx.app.get(OrganizationVerificationsRepository));
+      await worker.sweepOnce(new Date());
+      expect(await organization(organizationId)).toMatchObject({ verificationStatus: 'VERIFIED' });
+      await worker.sweepOnce(new Date(Date.now() + 62 * 86_400_000));
+      expect(await organization(organizationId)).toMatchObject({
+        verificationStatus: 'NOT_VERIFIED',
+        authorizedUntil: null,
+      });
     });
 
     it('takes a household with no certificate, and a new certificate in place of one waiting', async () => {

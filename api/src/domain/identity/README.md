@@ -199,8 +199,9 @@ one-account check.
 
 **3. eKYC** (`organization-verification.service.ts`, `organization-verifications.repository.ts`). The
 person who applied, while the organization waits for approval, or its Owner afterwards. A household
-is verified by its owner. A company is verified only by its legal representative, as its business
-registration certificate names them, and only once a System Admin confirms the certificate:
+is verified by its owner. A company is verified by its legal representative, as its business
+registration certificate names them, or by an Owner that representative authorized in writing, and
+only once a System Admin confirms the certificate (and the letter):
 
 - `POST /v1/console/organizations/:id/verification/certificate` (multipart: `file`, a PDF, JPEG, PNG
   or WebP up to 10 MB, checked by its first bytes; and, typed from it, `taxId`,
@@ -211,12 +212,55 @@ registration certificate names them, and only once a System Admin confirms the c
   pointing to the representative's own account) and the company goes to a System Admin at once.
   Otherwise eKYC is next, and refused (409) until there is a certificate.
 - eKYC checks the card against the certificate's representative, the name and the CCCD: a card that
-  isn't theirs goes straight to a System Admin (`not_legal_representative`, no more tries). A pass
-  puts the representative on file and sends the company to a System Admin (`IN_REVIEW`), not
-  `VERIFIED`.
+  isn't theirs fails (`not_legal_representative`, whatever the eKYC service's confidence), so the
+  Owner can send an authorization letter instead (below). A pass puts the representative on file and
+  sends the company to a System Admin (`IN_REVIEW`), not `VERIFIED`.
+- A company may have several legal representatives (Law on Enterprises 2020, Art. 12). The business
+  register lookup (`RegisteredBusiness`) returns none of them, so the Owner types the one the
+  certificate lists who is them, and the name match takes any representative given
+  (`isListedRepresentative`); the System Admin checks it against the certificate.
 - The System Admin sees the certificate in the queue and opens the file at
   `GET /v1/platform/verifications/:id/certificate` (audited). Approving accepts it (`ACCEPTED`,
   with the reason) and verifies the company; rejecting rejects both.
+
+**An Owner who is not the legal representative** (decided by Hiếu, 2026-12-14) sends the certificate
+again with `authorized=true` and an authorization letter (giấy uỷ quyền) the representative signed:
+
+- multipart `authorizationLetter` (PDF, JPEG, PNG or WebP up to 10 MB, checked by its first bytes,
+  as the certificate), `representativeFront` and `representativeBack` (the representative's CCCD,
+  JPEG, PNG or WebP up to 8 MB, as eKYC photos), and the letter's `authorizationSignedOn` (within
+  the last `AUTHORIZATION_LETTER_MAX_AGE_DAYS`, 365, not after today) and `authorizationExpiresOn`
+  (after today), `YYYY-MM-DD` in Vietnam time. The representative's name and CCCD are typed from the
+  certificate as before.
+- The files are sealed and stored like the certificate's, on the same row, under the same
+  `CERTIFICATE` consent (the letter and the representative's CCCD are part of the certificate review;
+  no new consent version), and deleted with it: when replaced, `CERTIFICATE_FILE_RETENTION_DAYS`
+  after the decision, or on withdrawn consent.
+- eKYC then checks the Owner's own card against the CCCD they type (no name match against the
+  representative); it stays on their account, not as the company's. A pass sends the company to a
+  System Admin (`IN_REVIEW`). An Owner verified before goes there at once.
+- The System Admin opens the letter at `GET /v1/platform/verifications/:id/authorization` and the
+  representative's CCCD at `…/authorization/representative/front|back`. Each look is audited
+  (`platform.registration_certificate.read` with `file: authorization`, and
+  `platform.verification_photo.read` with `photo: representative-front|back`) and counts towards
+  identity data alerts, as certificate and photo reads do. What to check:
+  1. the letter is signed by a legal representative the certificate lists, and the signature matches
+     their CCCD photos;
+  2. it names the Owner and their CCCD, matching the Owner's eKYC;
+  3. its scope is "đăng ký và quản trị tài khoản OctaP" (registering and administering the OctaP
+     account);
+  4. it is dated within the last 12 months and has an expiry;
+  5. it carries the company seal, if the company uses one.
+- Approving sets `organizations.authorized_until` to the end of the expiry day (Vietnam time) and
+  verifies the company; a letter already expired is refused (409). Once it passes, the identity
+  retention sweep (`expireAuthorizations`, hourly) sets the company back to `NOT_VERIFIED`, audited
+  `organization.authorization_expired`, so the existing `VERIFICATION_REQUIRED` guard asks the Owner
+  for a new letter. A sweep, not a check on each read: one place changes the status, with an audit
+  row, and every reader (console, guard, analytics) sees the same thing. A change of legal
+  representative (`UPDATE_IDENTITY`) resets the status and clears `authorized_until`, as before.
+- No notarised letter and no eKYC of the representative: OctaP holds no money for the business, and
+  the eKYC rules for opening accounts (Circular 17/2024/TT-NHNN) cover payment accounts only. A
+  signed letter checked against the representative's CCCD, by a System Admin, is the bar.
 
 The steps of the check:
 

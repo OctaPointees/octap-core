@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -81,6 +82,11 @@ export const organizations = pgTable(
     /** The eKYC check of the person behind it. Passing it approves a pending application. */
     verificationStatus: organizationVerificationStatusEnum('verification_status').default('NOT_VERIFIED').notNull(),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    /**
+     * A company verified through an authorization letter (its Owner is not the legal representative):
+     * the letter's expiry. Past it, the retention sweep sets it back to `NOT_VERIFIED` for a new letter.
+     */
+    authorizedUntil: timestamp('authorized_until', { withTimezone: true }),
     /** Business Developers' vouchers need an Owner's approval to go live (OCT-59). Owner-only setting. */
     voucherApprovalRequired: boolean('voucher_approval_required').default(false).notNull(),
     /**
@@ -252,6 +258,19 @@ export const organizationRegistrationCertificates = pgTable(
     fileEncrypted: bytea('file_encrypted'),
     fileKey: text('file_key'),
     fileDeletedAt: timestamp('file_deleted_at', { withTimezone: true }),
+    /**
+     * When the Owner is not the legal representative: the authorization letter (giấy uỷ quyền) the
+     * representative signed, and photos of the representative's CCCD (front, back, packed), sealed like
+     * the certificate's file and deleted with it (`file_deleted_at`). Null otherwise.
+     */
+    authorizationMimetype: text('authorization_mimetype'),
+    authorizationFileEncrypted: bytea('authorization_file_encrypted'),
+    authorizationFileKey: text('authorization_file_key'),
+    representativePhotosEncrypted: bytea('representative_photos_encrypted'),
+    representativePhotosKey: text('representative_photos_key'),
+    /** The letter's signing date and its expiry, as typed from it. */
+    authorizationSignedOn: date('authorization_signed_on', { mode: 'string' }),
+    authorizationExpiresOn: date('authorization_expires_on', { mode: 'string' }),
     status: registrationCertificateStatusEnum('status').notNull().default('PENDING'),
     reviewerId: uuid('reviewer_id'),
     reason: text('reason'),
