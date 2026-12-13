@@ -19164,10 +19164,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "status": {
-        "description": "CLOSED: the shop no longer runs rewards (suspended or archived); its history stays readable.",
+        "description": "PAUSED: OctaP suspended the shop (OCT-439). Points, vouchers and history stay readable and are\nkept, but nothing can be earned or redeemed until it is back. OctaP doesn't tell members; the shop\ndoes. CLOSED: the shop no longer runs rewards (archived); its history stays readable.",
         "enum": [
           "ACTIVE",
-          "CLOSED"
+          "CLOSED",
+          "PAUSED"
         ],
         "type": "string"
       }

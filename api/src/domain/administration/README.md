@@ -107,6 +107,15 @@ pass on stale figures. An earn never changes the funded sum, so it takes no part
 
 ## OctaP suspends an organization (OCT-439)
 
+Decided by Khánh, 2026-12-13: 7 days' notice by default, 0–30 days; at once (0 days) only for
+`SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and `LEGAL_REQUEST`; one System Admin decides, with no second
+approval, since at-once is limited to those reasons and every step is audited with the reason. This
+replaces OCT-436's "immediate" suspension with notice by default; it stays reversible. Members
+(OCT-436 D4, D6): OctaP tells no member, the shop does; while suspended, members keep and see their
+points, vouchers and history, and the member portal shows the shop as `PAUSED`, but nothing can be
+earned or redeemed (the shop's keys answer 403) until it is back. Points expire on their usual
+dates, no sooner.
+
 A System Admin can also suspend or reinstate in one step, without a separate proposal
 (`OrganizationSuspensionsRepository`):
 

@@ -19,6 +19,8 @@ describe('suspensionEmail', () => {
     expect(text).toContain('write to support@octap.test');
     expect(text).toContain('OctaP sẽ tạm ngưng A Coffee vào 20 December 2026 at 10:00 (Vietnam time)');
     expect(text).toContain('hãy viết cho support@octap.test');
+    // D4: OctaP tells no customer; the shop does.
+    expect(text).toContain("OctaP doesn't tell them anything");
   });
 
   it('asks for a reply when no support address is set, and leaves out a missing notice', () => {

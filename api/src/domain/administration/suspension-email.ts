@@ -35,19 +35,23 @@ export function suspensionEmail(context: SuspensionEmailContext): { subject: str
       [
         `OctaP will suspend ${name} on ${at}. Until then everything works as usual.`,
         'Once suspended, your API keys stop working and your customers cannot earn or redeem points with you. Your team can still sign in to the console.',
+        "Your customers keep their points and see your shop as paused. OctaP doesn't tell them anything; what to tell them is up to you.",
       ],
       [
         `OctaP sẽ tạm ngưng ${name} vào ${at}. Đến lúc đó mọi thứ vẫn hoạt động bình thường.`,
         'Khi bị tạm ngưng, API key của bạn ngừng hoạt động và khách hàng không tích hay đổi điểm với bạn được. Đội của bạn vẫn đăng nhập console được.',
+        'Khách hàng vẫn giữ điểm và thấy cửa hàng của bạn đang tạm dừng. OctaP không thông báo gì cho họ; thông báo thế nào là do bạn quyết định.',
       ],
     ],
     SUSPENDED: [
       `${name} is suspended on OctaP`,
       [
         `OctaP suspended ${name} on ${at}. Your API keys answer 403 and your customers cannot earn or redeem points with you until it is lifted.`,
+        "Your customers keep their points and see your shop as paused. OctaP doesn't tell them anything; what to tell them is up to you.",
       ],
       [
         `OctaP đã tạm ngưng ${name} vào ${at}. API key của bạn trả 403 và khách hàng không tích hay đổi điểm với bạn được cho đến khi được gỡ.`,
+        'Khách hàng vẫn giữ điểm và thấy cửa hàng của bạn đang tạm dừng. OctaP không thông báo gì cho họ; thông báo thế nào là do bạn quyết định.',
       ],
     ],
     CANCELLED: [

@@ -41,6 +41,8 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
   - `ScheduledSuspension`, on `ConsoleIdentity.organizations[]` while one is scheduled.
   - `ORGANIZATION_SUSPENSION_REASONS` / `OrganizationSuspensionReason`, `IMMEDIATE_SUSPENSION_REASONS`,
     `DEFAULT_SUSPENSION_NOTICE_DAYS` and `MAX_SUSPENSION_NOTICE_DAYS`.
+  - `MemberPortalShop.status` gains `PAUSED`: a shop OctaP suspended, its points kept and shown
+    (`CLOSED` is now an archived shop only). A `switch` over it needs the new case.
   - `OrganizationSuspendInput` (with `noticeDays`), `OrganizationSuspendResult`,
     `OrganizationReinstateInput` (also the cancel body) and `OrganizationSuspensionImpact`.
 - Webhook events `organization.suspension_scheduled`, `organization.suspension_cancelled`,
