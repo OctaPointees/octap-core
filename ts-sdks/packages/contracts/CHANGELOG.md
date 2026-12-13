@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+Breaking for code that reads `SuspendedOrganization.reasonCode`, which is gone: why OctaP suspends
+an organization stays internal.
+
+### Added
+
+- OctaP suspends an organization with notice (OCT-439): `OrganizationSuspendInput.noticeDays`,
+  `OrganizationSuspendResult`, `OrganizationSuspensionImpact`, `ScheduledSuspension` (on
+  `ConsoleIdentity.organizations[]` while one is scheduled), `IMMEDIATE_SUSPENSION_REASONS`,
+  `DEFAULT_SUSPENSION_NOTICE_DAYS` and `MAX_SUSPENSION_NOTICE_DAYS`.
+- Webhook events `organization.suspension_scheduled`, `organization.suspension_cancelled`,
+  `organization.suspended` and `organization.reinstated`, with their notification rules.
+- `SuspendedOrganization.contactEmail`.
+
+### Removed
+
+- `SuspendedOrganization.reasonCode`.
+
 ## 0.6.9
 
 Additive on the wire. `TraceRequestAbsent` gains a value: a `switch` over it needs an `MCP` case.

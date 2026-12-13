@@ -6,7 +6,6 @@ import type {
   ConsoleChangeRequest,
   GovernanceProposal,
   GovernanceRequestType,
-  OrganizationSuspensionReason,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
@@ -66,19 +65,14 @@ export const WITHIN_CAP_REASON = 'Applied without review: within the approved bu
 export const OWNER_CONFIRMED_REASON = 'Applied without review: confirmed by the Owner';
 type Organization = typeof organizations.$inferSelect;
 
-/**
- * What the organization reads as the reason of a suspension or reinstatement OctaP applied at once
- * (OCT-439) when the System Admin wrote no notice. The System Admin's own reason stays in the
- * payload's `internalReason`, which only the platform routes return.
- */
-export const SUSPENDED_BY_OCTAP = 'Suspended by OctaP';
-export const REINSTATED_BY_OCTAP = 'Reinstated by OctaP';
+/** What OctaP keeps to itself of a suspension it decided (OCT-439): why, in its words and as a code. */
+const INTERNAL_FIELDS = ['internalReason', 'reasonCode', 'cancelReason'];
 
-/** A request's payload as the organization's own team may read it: no `internalReason`. */
+/** A request's payload as the organization's own team may read it: none of `INTERNAL_FIELDS`. */
 function teamPayload(payload: unknown): unknown {
-  if (!payload || typeof payload !== 'object' || !('internalReason' in payload)) return payload;
+  if (!payload || typeof payload !== 'object' || !INTERNAL_FIELDS.some((field) => field in payload)) return payload;
   const rest = { ...(payload as Record<string, unknown>) };
-  delete rest.internalReason;
+  for (const field of INTERNAL_FIELDS) delete rest[field];
   return rest;
 }
 const reviewer = alias(systemUsers, 'reviewer');
@@ -797,78 +791,6 @@ export class GovernanceRepository {
       return { items: await withInitialOwners(tx, rows), nextCursor: more ? rows.at(-1)!.id : null };
     });
   }
-  /**
-   * OctaP suspends an organization on its own initiative, in one step (OCT-439): an unpaid license, a
-   * broken rule, suspected fraud. Recorded as a SUSPEND request already approved by the System Admin
-   * (proposed and approved audit rows), so it reads like every other status change. The team sees
-   * `notice` (or "Suspended by OctaP"); the System Admin's `reason` stays in `internalReason`.
-   */
-  suspendNow(
-    actor: string,
-    orgId: string,
-    input: { reasonCode: OrganizationSuspensionReason; reason: string; notice: string | null },
-  ) {
-    return this.applyNow(actor, orgId, 'SUSPEND', input.reason, input.notice ?? SUSPENDED_BY_OCTAP, {
-      reasonCode: input.reasonCode,
-      notice: input.notice,
-    });
-  }
-
-  /** Lifts a suspension in one step, the same way. The team reads "Reinstated by OctaP". */
-  reinstateNow(actor: string, orgId: string, reason: string) {
-    return this.applyNow(actor, orgId, 'REINSTATE', reason, REINSTATED_BY_OCTAP, {});
-  }
-
-  private applyNow(
-    actor: string,
-    orgId: string,
-    requestType: 'SUSPEND' | 'REINSTATE',
-    internalReason: string,
-    teamReason: string,
-    details: Record<string, unknown>,
-  ) {
-    return this.db.transaction(async (tx) => {
-      await this.admin(tx, actor);
-      const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId)).for('update');
-      if (!org) throw new ConsoleNotFoundError('Organization not found');
-      const suspend = requestType === 'SUSPEND';
-      if (org.status !== (suspend ? 'ACTIVE' : 'SUSPENDED'))
-        throw new ConsoleConflictError(
-          suspend ? 'Only an active organization can be suspended' : 'Only a suspended organization can be reinstated',
-        );
-      const now = new Date();
-      const status = suspend ? ('SUSPENDED' as const) : ('ACTIVE' as const);
-      const [row] = await tx
-        .insert(organizationChangeRequests)
-        .values({
-          organizationId: orgId,
-          requestedById: actor,
-          requestType,
-          payload: { ...details, expectedStatus: org.status, requestedReason: teamReason, internalReason },
-          reason: teamReason,
-          status: 'APPROVED',
-          reviewedById: actor,
-          reviewedAt: now,
-        })
-        .returning();
-      await tx.update(organizations).set({ status, updatedAt: now }).where(eq(organizations.id, orgId));
-      for (const outcome of ['proposed', 'approved'] as const)
-        await recordChangeRequestAudit(tx, {
-          organizationId: orgId,
-          changeRequestId: row.id,
-          requestType,
-          outcome,
-          reason: teamReason,
-        });
-      await recordInternalEvent(tx, {
-        organizationId: orgId,
-        type: 'organization.change_request.decided',
-        payload: { changeRequestId: row.id, requestType, outcome: 'APPROVED', reason: teamReason },
-      });
-      return { organizationId: orgId, status, changeRequestId: row.id, changedAt: now.toISOString() };
-    });
-  }
-
   async decide(actor: string, requestId: string, approve: boolean, reason: string) {
     // CREATE_ORGANIZATION shares OCT-39's single atomic implementation, including slug release.
     const candidate = await this.db.query.organizationChangeRequests.findFirst({

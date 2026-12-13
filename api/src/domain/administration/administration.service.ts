@@ -6,10 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  DEFAULT_SUSPENSION_NOTICE_DAYS,
+  IMMEDIATE_SUSPENSION_REASONS,
+  MAX_SUSPENSION_NOTICE_DAYS,
   ORGANIZATION_SUSPENSION_REASONS,
   type GovernanceProposal,
   type OrganizationSuspensionReason,
 } from '@octap/contracts';
+import { OrganizationSuspensionsRepository } from '#infra/db/repositories/organization-suspensions.repository.js';
 import { GovernanceRepository } from '#infra/db/repositories/governance.repository.js';
 import {
   ConsoleAccessError,
@@ -64,7 +68,10 @@ const OWNER_PROPOSED = [
 const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE', ...PROGRAM_RULE_REQUESTS];
 @Injectable()
 export class AdministrationService {
-  constructor(private readonly governance: GovernanceRepository) {}
+  constructor(
+    private readonly governance: GovernanceRepository,
+    private readonly suspensions: OrganizationSuspensionsRepository,
+  ) {}
   private reason(value: unknown) {
     if (typeof value !== 'string' || !value.trim() || value.length > 1000)
       throw new BadRequestException('A reason of 1–1000 characters is required');
@@ -218,26 +225,51 @@ export class AdministrationService {
       throw error;
     }
   }
-  /** OctaP suspends an organization at once (OCT-439). */
+  /**
+   * OctaP suspends an organization (OCT-439): after `noticeDays` (0–30, 7 by default), or at once
+   * (0) for fraud, a security incident or a legal request.
+   */
   async suspend(actor: string, orgId: string, body: Record<string, unknown>) {
     const reason = this.reason(body?.reason);
     if (!ORGANIZATION_SUSPENSION_REASONS.includes(body?.reasonCode as OrganizationSuspensionReason))
       throw new BadRequestException(`reasonCode must be one of ${ORGANIZATION_SUSPENSION_REASONS.join(', ')}`);
+    const reasonCode = body.reasonCode as OrganizationSuspensionReason;
     const notice = body?.notice;
     if (notice !== undefined && notice !== null && (typeof notice !== 'string' || notice.length > 1000))
       throw new BadRequestException('notice must be text of at most 1000 characters');
+    const noticeDays = body?.noticeDays ?? DEFAULT_SUSPENSION_NOTICE_DAYS;
+    if (
+      !Number.isInteger(noticeDays) ||
+      (noticeDays as number) < 0 ||
+      (noticeDays as number) > MAX_SUSPENSION_NOTICE_DAYS
+    )
+      throw new BadRequestException(`noticeDays must be a whole number of days, 0–${MAX_SUSPENSION_NOTICE_DAYS}`);
+    if (noticeDays === 0 && !(IMMEDIATE_SUSPENSION_REASONS as readonly string[]).includes(reasonCode))
+      throw new BadRequestException(
+        `Only ${IMMEDIATE_SUSPENSION_REASONS.join(', ')} suspend at once; give the organization at least a day of notice`,
+      );
     return this.applyNow(() =>
-      this.governance.suspendNow(actor, orgId, {
-        reasonCode: body.reasonCode as OrganizationSuspensionReason,
+      this.suspensions.suspend(actor, orgId, {
+        reasonCode,
         reason,
         notice: typeof notice === 'string' && notice.trim() ? notice.trim() : null,
+        noticeDays: noticeDays as number,
       }),
     );
   }
   /** OctaP lifts its suspension at once (OCT-439). */
   async reinstate(actor: string, orgId: string, body: Record<string, unknown>) {
     const reason = this.reason(body?.reason);
-    return this.applyNow(() => this.governance.reinstateNow(actor, orgId, reason));
+    return this.applyNow(() => this.suspensions.reinstate(actor, orgId, reason));
+  }
+  /** OctaP cancels a suspension it scheduled, before it takes effect (OCT-439). */
+  async cancelSuspension(actor: string, orgId: string, body: Record<string, unknown>) {
+    const reason = this.reason(body?.reason);
+    return this.applyNow(() => this.suspensions.cancelScheduled(actor, orgId, reason));
+  }
+  /** What suspending the organization would stop (OCT-439). */
+  async suspensionImpact(actor: string, orgId: string) {
+    return this.applyNow(() => this.suspensions.impact(actor, orgId));
   }
   private async applyNow<T>(work: () => Promise<T>): Promise<T> {
     try {

@@ -135,7 +135,7 @@ export function auditTargetOfEvent(
   if (type === 'member.created' || type === 'membership.level.changed' || type === 'activity.unrecognised')
     return { type: 'member', id: id('organizationEndUserId') };
   if (type.startsWith('webhook.')) return { type: 'webhook_endpoint', id: id('endpointId') };
-  if (type.startsWith('program.') || type.startsWith('budget.top'))
+  if (type.startsWith('program.') || type.startsWith('budget.top') || type.startsWith('organization.'))
     return { type: 'change_request', id: id('changeRequestId') };
   return { type: 'organization', id: null };
 }

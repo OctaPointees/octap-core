@@ -42,6 +42,7 @@ An endpoint receives every type unless the Owner chose some. To read events your
 | [`program.provisioned` and the other program and budget changes](#program-and-budget-changes) | A change your Owner requested and OctaP approved was applied, or was not | Queued when the worker finishes |
 | [`license.activated`, `license.renewed`, `license.upgraded`](#licenseactivated-licenserenewed-and-licenseupgraded) | Your transfer paid a license order | Queued with the payment, once per order |
 | [`license.payment_needs_attention`](#licensepayment_needs_attention) | A transfer for one of your orders couldn't pay it | Queued with the transfer |
+| [`organization.suspension_scheduled` and the other suspension events](#organization-suspension-events) | OctaP scheduled, cancelled, applied or lifted a suspension of your organization | Queued with the change |
 | [`voucher.created` and the other voucher events](#voucher-lifecycle-events) | A voucher was created, submitted, returned, activated, failed to publish, paused or archived | Queued with the change |
 
 Queued events can still be retried, so your receiver may see the same `id` more than once.
@@ -323,6 +324,25 @@ A transfer carried one of your orders' codes but couldn't pay it, so no license 
 | `reason` | `'UNDERPAID' \| 'ORDER_EXPIRED' \| 'ORDER_CANCELED' \| 'ORDER_ALREADY_PAID'` | Too little; the order's 24 hours had passed; it was canceled; or it was already paid |
 | `receivedVnd` | `number` | |
 | `expectedVnd` | `number` | The order's amount |
+## Organization suspension events
+
+OctaP may suspend an organization: an unpaid license, a broken rule, suspected fraud, a security incident or a legal request. It usually gives notice first, 7 days unless it says otherwise; it suspends at once only for fraud, a security incident or a legal request. While suspended, your API keys answer 403 with `code: ORGANIZATION_SUSPENDED`, and your customers can't earn or redeem with you. Webhooks keep coming.
+
+| Event | Sent when |
+| --- | --- |
+| `organization.suspension_scheduled` | OctaP will suspend your organization at `effectiveAt`. Until then everything works |
+| `organization.suspension_cancelled` | The suspension scheduled won't happen |
+| `organization.suspended` | Your organization is suspended, at once or once the notice ran out |
+| `organization.reinstated` | The suspension was lifted: your keys work again |
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `changeRequestId` | `string` | Every event |
+| `effectiveAt` | `string` | `organization.suspension_scheduled`: when it takes effect |
+| `suspendedAt` | `string` | `organization.suspended` |
+| `notice` | `string \| null` | Scheduled and suspended: what OctaP wrote for your team, or null |
+| `contactEmail` | `string \| null` | Scheduled and suspended: where to write if you think it is a mistake |
+
 ## Voucher lifecycle events
 
 `voucher.created`, `voucher.submitted`, `voucher.returned`, `voucher.activated`, `voucher.publish.failed`, `voucher.paused`, `voucher.archived` and `voucher.expired` keep your catalog in step with OctaP. Each one is queued in the same database transaction as the change it reports. Each carries the voucher as it is right after that change:

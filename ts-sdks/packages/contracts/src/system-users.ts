@@ -20,8 +20,36 @@ export const ORGANIZATION_SUSPENSION_REASONS = [
 export type OrganizationSuspensionReason = (typeof ORGANIZATION_SUSPENSION_REASONS)[number];
 
 /**
- * An organization OctaP suspended that the user belongs to. Its pages stay closed; this says why.
- * The System Admin's internal reason is never here, only the notice written for its team.
+ * The reasons OctaP may suspend for at once (`noticeDays: 0`): waiting would let the harm go on. Any
+ * other reason gives the organization notice first.
+ */
+export const IMMEDIATE_SUSPENSION_REASONS = [
+  'SUSPECTED_FRAUD',
+  'SECURITY_INCIDENT',
+  'LEGAL_REQUEST',
+] as const satisfies readonly OrganizationSuspensionReason[];
+
+/** Days of notice a suspension gives when the System Admin names none. */
+export const DEFAULT_SUSPENSION_NOTICE_DAYS = 7;
+/** The most days of notice a suspension may give. */
+export const MAX_SUSPENSION_NOTICE_DAYS = 30;
+
+/**
+ * A suspension OctaP scheduled for an organization that is still active: its team keeps working
+ * until `effectiveAt`, and sees this in the console meanwhile. Why OctaP decided it stays internal.
+ */
+export interface ScheduledSuspension {
+  effectiveAt: string;
+  /** What OctaP wrote for the organization's team, or null when it wrote nothing. */
+  notice: string | null;
+  /** Where to write if they think it is a mistake (`OCTAP_SUPPORT_EMAIL`), or null when not set. */
+  contactEmail: string | null;
+}
+
+/**
+ * An organization OctaP suspended that the user belongs to. Its pages stay closed; this says when,
+ * with the notice written for its team. Why OctaP decided it (its reason code and its own reason)
+ * stays internal.
  */
 export interface SuspendedOrganization {
   organizationId: string;
@@ -29,10 +57,10 @@ export interface SuspendedOrganization {
   slug: string;
   persona: OrganizationPersona;
   suspendedAt: string;
-  /** Null for an organization suspended through a reviewed request, which records no code. */
-  reasonCode: OrganizationSuspensionReason | null;
   /** What OctaP wrote for the organization's team, or null when it wrote nothing. */
   notice: string | null;
+  /** Where to write if they think it is a mistake (`OCTAP_SUPPORT_EMAIL`), or null when not set. */
+  contactEmail: string | null;
 }
 
 export interface ConsoleIdentity {
@@ -46,6 +74,8 @@ export interface ConsoleIdentity {
     organizationType: OrganizationType | null;
     /** The registered legal representative, or null when the organization has none yet. */
     representativeName: string | null;
+    /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */
+    scheduledSuspension?: ScheduledSuspension;
   }>;
   /** Organizations the user belongs to that OctaP suspended, apart from the active ones above. */
   suspendedOrganizations: SuspendedOrganization[];

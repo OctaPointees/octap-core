@@ -8,13 +8,32 @@ const rules = Object.entries(NOTIFICATION_RULES) as [
 const severity = (type: OrganizationEventType, data: object, side: 'console' | 'platform' = 'console') =>
   (NOTIFICATION_RULES[type]?.[side]?.severity as ((d: object) => string | null) | undefined)?.(data);
 
+/** OctaP suspending the organization (OCT-439): the whole team needs to know. */
+const SUSPENSION_EVENTS: readonly string[] = [
+  'organization.suspension_scheduled',
+  'organization.suspension_cancelled',
+  'organization.suspended',
+  'organization.reinstated',
+];
+
 /** OCT-30: who is told what, and how urgently. */
 describe('notification rules', () => {
   it('tells only the Owner about billing, budget, program terms and change requests', () => {
-    const ownerOnly = rules.filter(([type]) => /^(license|budget|program|organization)\./.test(type));
+    const ownerOnly = rules.filter(
+      ([type]) => /^(license|budget|program|organization)\./.test(type) && !SUSPENSION_EVENTS.includes(type),
+    );
     expect(ownerOnly.length).toBeGreaterThan(0);
     for (const [type, rule] of ownerOnly)
       if (rule?.console) expect([type, rule.console.audience]).toEqual([type, 'OWNER']);
+  });
+
+  it('tells the whole team when OctaP schedules, applies, cancels or lifts a suspension', () => {
+    for (const type of SUSPENSION_EVENTS)
+      expect(NOTIFICATION_RULES[type as keyof typeof NOTIFICATION_RULES]?.console?.audience).toBe('MEMBER');
+    expect(severity('organization.suspension_scheduled', {})).toBe('ACTION');
+    expect(severity('organization.suspended', {})).toBe('ACTION');
+    expect(severity('organization.suspension_cancelled', {})).toBe('INFO');
+    expect(severity('organization.reinstated', {})).toBe('INFO');
   });
 
   it('never notifies routine successes', () => {

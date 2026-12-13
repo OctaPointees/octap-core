@@ -1,10 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { ORGANIZATION_SUSPENSION_REASONS, type ConsoleIdentity, type SuspendedOrganization } from '@octap/contracts';
+import type { ConsoleIdentity, SuspendedOrganization } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { withRls } from '../rls.js';
+import { scheduledSuspensions, supportEmail } from './organization-suspensions.repository.js';
 
 export class GoogleAccountLinkRequiredError extends Error {}
 
@@ -43,7 +44,7 @@ export class ConsoleUsersRepository {
   }
 
   async memberships(systemUserId: string): Promise<ConsoleIdentity['organizations']> {
-    return withRls(this.db, { userId: systemUserId }, async (tx) => {
+    const organizationsOf = await withRls(this.db, { userId: systemUserId }, async (tx) => {
       const rows = await tx
         .select({
           organizationId: organizations.id,
@@ -71,13 +72,44 @@ export class ConsoleUsersRepository {
         persona: row.role === 'OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER',
         organizationType: row.organizationType,
         representativeName: row.representativeName,
-      }));
+      })) satisfies ConsoleIdentity['organizations'];
+    });
+    if (organizationsOf.length === 0) return organizationsOf;
+    // A suspension OctaP scheduled (OCT-439), so the team sees it coming. Read on the server's own
+    // connection, for these organizations only: change requests aren't the team's to read here.
+    const scheduled = await this.db
+      .select({
+        organizationId: organizationChangeRequests.organizationId,
+        payload: organizationChangeRequests.payload,
+      })
+      .from(organizationChangeRequests)
+      .where(
+        scheduledSuspensions(
+          inArray(
+            organizationChangeRequests.organizationId,
+            organizationsOf.map((org) => org.organizationId),
+          ),
+        ),
+      );
+    return organizationsOf.map((org) => {
+      const payload = scheduled.find((row) => row.organizationId === org.organizationId)?.payload as
+        { effectiveAt: string; notice?: string | null } | undefined;
+      return payload
+        ? {
+            ...org,
+            scheduledSuspension: {
+              effectiveAt: payload.effectiveAt,
+              notice: payload.notice || null,
+              contactEmail: supportEmail(),
+            },
+          }
+        : org;
     });
   }
 
   /**
-   * The user's organizations that OctaP suspended (OCT-439), with when and why, from the latest
-   * approved SUSPEND request. Read on the server's own connection, scoped to the user's memberships
+   * The user's organizations that OctaP suspended (OCT-439), with when and the notice written for
+   * the team, from the latest approved SUSPEND request. Read on the server's own connection, scoped to the user's memberships
    * here, since the RLS-bound role cannot read an organization that is not active. Only the notice
    * written for the team leaves here, never the System Admin's internal reason.
    */
@@ -122,16 +154,16 @@ export class ConsoleUsersRepository {
       .orderBy(desc(organizationChangeRequests.reviewedAt));
     return rows.map((row) => {
       const latest = requests.find((request) => request.organizationId === row.organizationId);
-      const payload = (latest?.payload ?? {}) as { reasonCode?: unknown; notice?: unknown };
-      const reasonCode = ORGANIZATION_SUSPENSION_REASONS.find((code) => code === payload.reasonCode) ?? null;
+      const payload = (latest?.payload ?? {}) as { appliedAt?: unknown; notice?: unknown };
+      const appliedAt = typeof payload.appliedAt === 'string' ? payload.appliedAt : undefined;
       return {
         organizationId: row.organizationId,
         name: row.name,
         slug: row.slug,
         persona: row.role === 'OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER',
-        suspendedAt: (latest?.reviewedAt ?? row.updatedAt).toISOString(),
-        reasonCode,
+        suspendedAt: appliedAt ?? (latest?.reviewedAt ?? row.updatedAt).toISOString(),
         notice: typeof payload.notice === 'string' && payload.notice ? payload.notice : null,
+        contactEmail: supportEmail(),
       };
     });
   }

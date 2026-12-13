@@ -30,6 +30,7 @@ import { MembershipLevelWorker } from './domain/membership/membership-level.work
 import { EvidenceSealProcessor } from './domain/audit/evidence-seal.processor.js';
 import { WalrusConsoleModule } from './infra/clients/walrus/walrus-console.module.js';
 import { LicenseExpiryWorker } from './domain/licensing/license-expiry.worker.js';
+import { OrganizationSuspensionWorker } from './domain/administration/organization-suspension.worker.js';
 import { PaymentTransferWorker } from './domain/licensing/payment-transfer.worker.js';
 import { SepayReconcileWorker } from './domain/licensing/sepay-reconcile.worker.js';
 import { ExportJobWorker } from './domain/exports/export-job.worker.js';
@@ -75,6 +76,7 @@ const EVERYTHING_ELSE: Provider[] = [
   MembershipLevelWorker,
   EvidenceSealProcessor,
   LicenseExpiryWorker,
+  OrganizationSuspensionWorker,
   PaymentTransferWorker,
   SepayReconcileWorker,
   ExportJobWorker,

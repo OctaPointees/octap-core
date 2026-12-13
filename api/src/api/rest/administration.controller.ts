@@ -2,7 +2,11 @@ import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Query, Req, 
 import { AdministrationService } from '#domain/administration/administration.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
-import type { ConsoleChangeRequestPage } from '@octap/contracts';
+import type {
+  ConsoleChangeRequestPage,
+  OrganizationSuspendResult,
+  OrganizationSuspensionImpact,
+} from '@octap/contracts';
 import type {
   ConsoleChangeRequestListQueryDto,
   GovernanceProposalBodyDto,
@@ -56,15 +60,37 @@ export class PlatformChangeRequestsController {
   ) {
     return this.administration.propose(req.consoleIdentity.user.id, orgId, body, true);
   }
-  /** Suspends the organization at once, with a reason code and a notice for its team (OCT-439). */
+  /** What suspending the organization would stop: customers, points, vouchers, money, keys (OCT-439). */
+  @Get('organizations/:organizationId/suspension-impact')
+  @Header('Cache-Control', 'no-store')
+  suspensionImpact(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganizationSuspensionImpact> {
+    return this.administration.suspensionImpact(req.consoleIdentity.user.id, orgId);
+  }
+  /**
+   * Suspends the organization after its notice (7 days by default), or at once for fraud, a security
+   * incident or a legal request, with an internal reason code and a notice for its team (OCT-439).
+   */
   @Post('organizations/:organizationId/suspend')
   @Header('Cache-Control', 'no-store')
   suspend(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Body() body: OrganizationSuspendBodyDto,
-  ) {
+  ): Promise<OrganizationSuspendResult> {
     return this.administration.suspend(req.consoleIdentity.user.id, orgId, body);
+  }
+  /** Cancels a suspension still waiting for its date (OCT-439). */
+  @Post('organizations/:organizationId/suspension/cancel')
+  @Header('Cache-Control', 'no-store')
+  cancelSuspension(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: OrganizationReinstateBodyDto,
+  ) {
+    return this.administration.cancelSuspension(req.consoleIdentity.user.id, orgId, body);
   }
   /** Lifts a suspension at once (OCT-439). */
   @Post('organizations/:organizationId/reinstate')
