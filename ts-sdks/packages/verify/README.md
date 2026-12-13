@@ -65,7 +65,9 @@ The Owner downloads the file from the Console's Audit page ("Download full histo
 trusts nothing in it:
 
 - every period's manifest is checked against its seal, read straight from Sui;
-- the periods must form one unbroken chain from the organization's first seal;
+- the periods must form one unbroken chain from the organization's first seal up to its latest seal,
+  read from the registry on Sui. A file cut short could leave out the seal that names a swapped copy,
+  so a history downloaded before the latest seal must be downloaded again;
 - every Walrus copy id must be the one a later seal names (manifest v3), and every copy a seal names
   must be in the file;
 - every named copy must still be on Walrus. A public aggregator is asked with `HEAD`, so nothing is

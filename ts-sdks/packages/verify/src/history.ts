@@ -1,5 +1,6 @@
 import type { EvidenceHistory, EvidenceManifest } from '@octap/contracts';
 import { MANIFEST_FORMAT_V3, manifestHash } from './manifest.js';
+import { normalizeSuiAddress } from '@mysten/sui/utils';
 import type { SealReader } from './seal.js';
 
 export const HISTORY_FORMAT = 'octap.evidence.history/v1' as const;
@@ -67,6 +68,7 @@ export async function verifyHistory(
 ): Promise<HistoryVerification> {
   if (history?.format !== HISTORY_FORMAT || !Array.isArray(history.periods))
     throw new Error(`Not an Octap evidence history (expected format "${HISTORY_FORMAT}")`);
+  if (!reader.latestSealId) throw new Error("verifyHistory needs a reader that reads the organization's latest seal");
   const problems: string[] = [];
   const warnings: string[] = [];
   const periods = history.periods;
@@ -89,6 +91,15 @@ export async function verifyHistory(
     if (manifest.previousManifestHash !== manifestHash(before))
       problems.push(`The period ${dayOf(manifest)} does not follow ${dayOf(before)} in the chain`);
   });
+
+  // The file must reach the organization's latest seal: a history cut short could leave out the
+  // very seal that names a swapped copy, which would then pass as a copy not named yet.
+  const latest = await reader.latestSealId(history.organizationId);
+  const last = periods.at(-1)?.seal.sealObjectId;
+  if (!last) {
+    if (latest) problems.push('The history is empty, but the organization has sealed periods');
+  } else if (!latest || normalizeSuiAddress(latest) !== normalizeSuiAddress(last))
+    problems.push("The history stops before the organization's latest seal: download it again");
 
   // Each period against its seal on Sui.
   await eachLimited(periods, CONCURRENCY, async ({ manifest, seal: reference }) => {
@@ -113,6 +124,8 @@ export async function verifyHistory(
     if (manifest.format !== MANIFEST_FORMAT_V3) continue;
     for (const anchor of manifest.archives) {
       const key = new Date(anchor.periodStart).toISOString();
+      if (!(Date.parse(anchor.periodStart) < Date.parse(manifest.periodStart)))
+        problems.push(`The period ${dayOf(manifest)} names a copy of a period that is not before it`);
       if (named.has(key)) problems.push(`Two seals name a copy of the period ${anchor.periodStart}`);
       named.set(key, anchor.walrusBlobId);
     }

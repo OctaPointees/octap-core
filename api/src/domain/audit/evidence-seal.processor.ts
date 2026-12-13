@@ -42,7 +42,14 @@ export class EvidenceSealProcessor {
     // A command settled by code still rolling out may lack a confirmation time: give it one first.
     await this.evidence.stampUnconfirmed();
     for (const organizationId of await this.evidence.organizationIds()) {
-      sealed += await this.sealOrganization(organizationId, now);
+      // One organization's failure (say, a period that could not be recorded) never holds the others.
+      try {
+        sealed += await this.sealOrganization(organizationId, now);
+      } catch (error: unknown) {
+        this.logger.error(
+          `sealing ${organizationId} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
     const archived = await this.archivePending();
     return { sealed, archived };

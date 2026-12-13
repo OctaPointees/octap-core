@@ -190,6 +190,18 @@ describe('EvidenceSealProcessor', () => {
     expect(repo.stampUnconfirmed.mock.invocationCallOrder[0]).toBeLessThan(repo.insert.mock.invocationCallOrder[0]);
   });
 
+  it("keeps sealing other organizations when one organization's period cannot be recorded", async () => {
+    const { repo, processor } = setup([new Date(day(20).getTime() + 1)]);
+    const OTHER = '9f9f9f9f-1111-4222-8333-444455556666';
+    repo.organizationIds.mockResolvedValue([OTHER, ORG]);
+    repo.insert.mockImplementationOnce(async () => {
+      throw new Error('1 of 2 copies could be marked as named');
+    });
+    const result = await processor.runOnce(day(22));
+    expect(result.sealed).toBe(1);
+    expect(repo.periods).toHaveLength(1);
+  });
+
   it('seals nothing for an organization that never had activity', async () => {
     const { repo, processor } = setup([]);
     await processor.runOnce(day(24));

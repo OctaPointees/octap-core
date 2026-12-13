@@ -64,7 +64,10 @@ function chain(first: number, last: number) {
     walrusNetwork: 'mainnet',
     periods,
   };
-  const reader: SealReader = { readSeal: async (id) => seals.get(id) ?? null };
+  const reader: SealReader = {
+    readSeal: async (id) => seals.get(id) ?? null,
+    latestSealId: async () => (last >= first ? `0xseal-${last}` : null),
+  };
   return { history, reader, seals };
 }
 
@@ -158,6 +161,47 @@ describe('verifyHistory', () => {
   it('refuses a file that is not a history', async () => {
     const { reader } = chain(20, 20);
     await expect(verifyHistory({ format: 'x' } as never, reader)).rejects.toThrow(/Not an Octap evidence history/);
+  });
+});
+
+describe('verifyHistory: the end of the history', () => {
+  it('refuses a history cut before the seal that would name a swapped copy', async () => {
+    const { history, reader } = chain(20, 23);
+    // Day 22's copy is swapped, and the file stops before day 23, whose seal names the real one.
+    const cut = structuredClone(history);
+    cut.periods.pop();
+    cut.periods[2].archive.walrusBlobId = 'another-file';
+    const result = await verifyHistory(cut, reader);
+    expect(result.result).toBe('MISMATCH');
+    expect(result.problems).toEqual(["The history stops before the organization's latest seal: download it again"]);
+  });
+
+  it('refuses an empty history of an organization that has seals, and accepts one that has none', async () => {
+    const { history, reader } = chain(20, 21);
+    const empty = { ...history, periods: [] };
+    expect((await verifyHistory(empty, reader)).problems).toEqual([
+      'The history is empty, but the organization has sealed periods',
+    ]);
+    const none: SealReader = { readSeal: async () => null, latestSealId: async () => null };
+    expect(await verifyHistory(empty, none)).toMatchObject({ result: 'MATCH', periods: 0 });
+  });
+
+  it('needs a reader that reads the latest seal', async () => {
+    const { history, reader } = chain(20, 20);
+    await expect(verifyHistory(history, { readSeal: reader.readSeal })).rejects.toThrow(/latest seal/);
+  });
+
+  it('refuses a manifest that names a copy of a period not before it', async () => {
+    const { history } = chain(20, 21);
+    const forward = structuredClone(history);
+    const manifest = forward.periods[1].manifest;
+    if (manifest.format !== 'octap.evidence.manifest/v3') throw new Error('expected v3');
+    manifest.archives = [{ periodStart: dayIso(21), walrusBlobId: blobOf(21) }];
+    const result = await verifyHistory(forward, {
+      readSeal: async () => null,
+      latestSealId: async () => '0xseal-21',
+    });
+    expect(result.problems).toContain(`The period ${dayIso(21)} names a copy of a period that is not before it`);
   });
 });
 

@@ -307,8 +307,8 @@ export class EvidenceRepository {
   async insert(period: NewEvidencePeriod, anchoredPeriodIds: readonly string[] = []): Promise<EvidencePeriodRow> {
     return this.db.transaction(async (tx) => {
       const [row] = await tx.insert(evidencePeriods).values(period).returning();
-      if (anchoredPeriodIds.length)
-        await tx
+      if (anchoredPeriodIds.length) {
+        const marked = await tx
           .update(evidencePeriods)
           .set({ anchoredInPeriodId: row.id, updatedAt: new Date() })
           .where(
@@ -317,7 +317,15 @@ export class EvidenceRepository {
               inArray(evidencePeriods.id, [...anchoredPeriodIds]),
               isNull(evidencePeriods.anchoredInPeriodId),
             ),
+          )
+          .returning({ id: evidencePeriods.id });
+        // A copy already named by another period, or not this organization's: record nothing, so
+        // no copy is ever named twice. The next run reads the copies again.
+        if (marked.length !== new Set(anchoredPeriodIds).size)
+          throw new Error(
+            `Evidence period ${period.periodStart.toISOString()} of ${period.organizationId}: ${marked.length} of ${anchoredPeriodIds.length} copies could be marked as named`,
           );
+      }
       return row;
     });
   }

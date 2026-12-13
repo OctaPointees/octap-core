@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import type {
   EvidenceArchiveAnchor,
   EvidenceBundle,
@@ -28,7 +28,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
   let earnId: string;
   let periodId: string;
   let seal: OnChainSeal;
-  const reader: SealReader = { readSeal: async () => seal };
+  const reader: SealReader = { readSeal: async () => seal, latestSealId: async () => seal.sealObjectId };
   const google = {
     verify: async (token: string) => {
       if (!(ACTORS as readonly string[]).includes(token)) throw new UnauthorizedException();
@@ -471,6 +471,18 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       anchors.map((a) => a.periodId),
     );
     expect(await repo.unanchoredArchives(orgId, DAY_END, 200)).toEqual([]);
+    // A copy is never named twice: a period naming an already named copy is not recorded at all.
+    await expect(
+      repo.insert(
+        { ...earlier(DAY_END.toISOString(), null, 'PENDING'), archiveAnchors: anchors },
+        anchors.map((a) => a.periodId),
+      ),
+    ).rejects.toThrow(/0 of 1 copies could be marked as named/);
+    const [{ total }] = await ctx.db
+      .select({ total: count() })
+      .from(schema.evidencePeriods)
+      .where(eq(schema.evidencePeriods.organizationId, orgId));
+    expect(total).toBe(3);
     const { body } = await ctx
       .http()
       .get(path(`/${the18th.id}`))

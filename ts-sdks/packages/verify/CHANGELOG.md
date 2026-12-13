@@ -14,10 +14,12 @@ Needs `@octap/contracts` 0.6.10 or later.
   `vouchers`. `MANIFEST_FORMAT_V3` and `BUNDLE_FORMAT_V3` are exported.
 - `verifyHistory` and `octap-verify history <file>`: check an organization's whole evidence history
   (the Console's "Download full history" file) without trusting OctaP. Every manifest must match its
-  seal on Sui, the periods must form one unbroken chain from the first seal, every copy id must be the
+  seal on Sui, the periods must form one unbroken chain from the first seal to the latest one in the
+  registry, every copy id must be the
   one a later seal names, and, unless `--no-walrus`, every named copy must still be on Walrus
   (`aggregatorBlobChecker`, a `HEAD` to a public aggregator; `WALRUS_AGGREGATORS`). `HISTORY_FORMAT`,
-  `BlobChecker` and `HistoryVerification` are exported.
+  `BlobChecker` and `HistoryVerification` are exported. `SealReader` gains an optional
+  `latestSealId`, which `suiSealReader` reads from the registry and `verifyHistory` requires.
 - `EvidenceSectionName` and `mismatched` may name `archives`. The command line also says how many
   earlier copies a v3 file names.
 
