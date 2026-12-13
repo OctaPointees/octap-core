@@ -63,9 +63,9 @@ const OWNER_PROPOSED = [
 ];
 /**
  * The requests an Owner may confirm by typing the organization's slug, so they apply without review
- * (OCT-407): every change to the program's rules, and a budget cap change.
+ * (OCT-407): every change to the program's rules.
  */
-const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', 'PROGRAM_CAP_CHANGE', ...PROGRAM_RULE_REQUESTS];
+const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', ...PROGRAM_RULE_REQUESTS];
 @Injectable()
 export class AdministrationService {
   constructor(
@@ -77,7 +77,18 @@ export class AdministrationService {
       throw new BadRequestException('A reason of 1–1000 characters is required');
     return value.trim();
   }
-  async propose(actor: string, orgId: string, body: Record<string, unknown>, platform: boolean) {
+  /**
+   * `emailCodeVerified`: the console guard checked the caller's email code for this request
+   * (`ConsoleRequest.emailCodeVerified`). A budget cap change applies only with it, so a path that
+   * skipped the guard can't change the cap.
+   */
+  async propose(
+    actor: string,
+    orgId: string,
+    body: Record<string, unknown>,
+    platform: boolean,
+    emailCodeVerified = false,
+  ) {
     const reason = this.reason(body?.reason);
     if (!platform && body?.requestType === 'UPDATE_PROFILE')
       throw new BadRequestException('Use the organization profile endpoint to change the display name directly');
@@ -89,7 +100,7 @@ export class AdministrationService {
     const confirmation = body.confirmation;
     if (confirmation !== undefined) {
       if (!CONFIRMED_TYPES.includes(String(body.requestType)))
-        throw new BadRequestException('confirmation is only for a change to the program rules or its budget cap');
+        throw new BadRequestException('confirmation is only for a change to the program rules');
       if (typeof confirmation !== 'string' || confirmation.length > 100)
         throw new BadRequestException('confirmation must be the organization slug');
     }
@@ -174,6 +185,9 @@ export class AdministrationService {
           ...(confirmation !== undefined ? { confirmation } : {}),
         } as GovernanceProposal,
         platform,
+        // A budget cap change needs the code from the Owner's own sign-in email, checked by the
+        // console guard for this request; a System Admin can't propose one.
+        { ownerVerified: !platform && body.requestType === 'PROGRAM_CAP_CHANGE' && emailCodeVerified },
       );
     } catch (error) {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException('Owner access required');

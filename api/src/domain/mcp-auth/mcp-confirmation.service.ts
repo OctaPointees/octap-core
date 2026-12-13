@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type { McpConfirmation, McpTokenIntrospection } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
+import { emailCodeChangeOf, emailCodeOnlyInConsole } from '#domain/identity/email-code-changes.js';
 
 /** The header an MCP host's write carries: the confirmation it applies. */
 export const MCP_CONFIRMATION_HEADER = 'x-mcp-confirmation';
@@ -114,6 +115,10 @@ export class McpConfirmationService {
       throw new BadRequestException('body must be a JSON object');
     const text = bodyText(requestBody);
     if (text.length > MAX_BODY_LENGTH) throw new BadRequestException('body is too large');
+    // Refused now rather than when applied, so the user is never asked to confirm a change that
+    // can't be made this way.
+    const change = emailCodeChangeOf(method, path, organizationId, requestBody);
+    if (change !== undefined) throw new ForbiddenException(emailCodeOnlyInConsole(change));
     const summary = typeof body.summary === 'string' ? body.summary.trim() : '';
     if (!summary || summary.length > MAX_SUMMARY_LENGTH)
       throw new BadRequestException(`summary must be 1-${MAX_SUMMARY_LENGTH} characters`);

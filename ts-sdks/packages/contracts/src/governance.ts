@@ -52,10 +52,9 @@ export interface GovernanceProposal {
    *   request. Needs no review once `confirmation` holds the organization's slug: it is created
    *   `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or
    *   ended UNKNOWN, another is a 409.
-   * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, but never
-   *   below what the program is already funded with. No chain call. A decrease needs no review once
-   *   `confirmation` holds the organization's slug, and applies at once; an increase waits for a
-   *   System Admin, since the cap is what lets top-ups skip review.
+   * - `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, with no
+   *   bound but never below what the program is already funded with. No chain call and no review: it
+   *   needs a code from the Owner's own sign-in email first (`EMAIL_CODE_REQUIRED`), and applies at once.
    *
    * Changes after launch are versions of the program's rules (`ProgramRules`), each with an effective
    * date: a change good for members applies at once, one that gives them less is announced first and
@@ -92,10 +91,10 @@ export interface GovernanceProposal {
   } & IdentityChangePayload;
   /**
    * The organization's slug, typed exactly by the Owner, for a change that applies without review: an
-   * `UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY`, `UPDATE_NOTICE_PERIOD`, or a
-   * `PROGRAM_CAP_CHANGE` that lowers the cap. Without it such a change is a
-   * 400. It guards against a slip, not a taken-over session, so a cap increase and an ownership
-   * transfer still wait for a System Admin. Only those request types accept it.
+   * `UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without
+   * it such a change is a 400. It guards against a slip, not a taken-over session, so a cap change
+   * needs a code from the Owner's email instead, and an ownership transfer still waits for a System
+   * Admin. Only those request types accept it.
    */
   confirmation?: string;
 }
@@ -160,8 +159,9 @@ export interface ConsoleChangeRequest {
   reviewReason: string | null;
   reviewedAt: string | null;
   /**
-   * True for a request approved on submission, with no System Admin: a top-up within the cap, or an
-   * earn-rate change or cap decrease the Owner confirmed (OCT-407). `reviewReason` then says which.
+   * True for a request approved on submission, with no System Admin: a top-up within the cap, an
+   * earn-rate or rule change the Owner confirmed (OCT-407), or a cap change with the Owner's email
+   * code. `reviewReason` then says which.
    */
   appliedWithoutReview: boolean;
   createdAt: string;

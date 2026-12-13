@@ -10,6 +10,14 @@ an organization stays internal.
 
 ### Added
 
+- A code from the console user's own sign-in email before changes that affect customers (#229):
+  `EmailCodeSent`, `EmailCodeCheck`, `EmailCodeVerified`, `EmailCodeRequiredError`,
+  `EMAIL_CODE_REQUIRED` and `EMAIL_CODE_WINDOW_MS`, for `POST …/verification-code` and
+  `POST …/verification`. A guarded change without an open window is a 403 with
+  `code: 'EMAIL_CODE_REQUIRED'`.
+- `OneTimeCodePurpose` `SENSITIVE_CHANGE`; `'smtp'` delivery.
+- `ConsoleInvitation.emailDelivery` (required): `SENDING`, `SENT`, `FAILED`, or null when email isn't
+  set up. `POST …/invitations/{id}/resend`.
 - The Owner's own copy in Google Drive: `EvidenceDriveState`, `EvidenceDriveStatus` and
   `EvidenceDriveConnectRequest`/`EvidenceDriveConnectStart` for `GET`/`DELETE /v1/console/organizations/{id}/evidence/drive` and
   `POST …/evidence/drive/connect`.
@@ -34,6 +42,9 @@ an organization stays internal.
 - `SuspendedOrganization.contactEmail`.
 
 ### Removed
+
+- `CapChangeCode`, `GovernanceProposal.verificationCode` and the `CAP_CHANGE` purpose: the budget cap
+  change uses the shared email code check.
 
 - `externalMemberId` from `MemberProfile`, `MemberProfilePatch`, `MemberDirectoryQuery`,
   `InsightMember`, the voucher copy's `member` and `MemberCreatedEventData`. The members and

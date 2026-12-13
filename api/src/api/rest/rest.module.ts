@@ -40,6 +40,7 @@ import { ConsoleEventsController } from './console-events.controller.js';
 import { ConsoleApiCredentialsController } from './console-api-credentials.controller.js';
 import { ConsoleSandboxController } from './console-sandbox.controller.js';
 import { ConsoleChangeRequestsController, PlatformChangeRequestsController } from './administration.controller.js';
+import { ConsoleEmailCodeController } from './console-email-code.controller.js';
 import {
   ConsoleOrganizationSlugsController,
   OrganizationResolutionController,
@@ -114,6 +115,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleIssuanceBudgetController,
     PlatformIssuanceBudgetController,
     ConsoleChangeRequestsController,
+    ConsoleEmailCodeController,
     PlatformChangeRequestsController,
     MembersController,
     MembersApiController,

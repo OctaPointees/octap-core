@@ -62,6 +62,11 @@ export class OneTimeCodesRepository {
     });
   }
 
+  /** Deletes a code that could not be sent, with its test message. */
+  async discard(id: string): Promise<void> {
+    await this.db.delete(oneTimeCodes).where(eq(oneTimeCodes.id, id));
+  }
+
   /**
    * Checks a code against the open one for this channel, destination and purpose: not used, not
    * replaced, not expired and under `maxAttempts` wrong tries. The row is locked, so two checks at

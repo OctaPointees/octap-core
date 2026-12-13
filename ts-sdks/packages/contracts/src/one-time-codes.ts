@@ -7,8 +7,12 @@
 
 export type OneTimeCodeChannel = 'SMS' | 'EMAIL';
 
-/** What a code is for. `TEST` is a code a System Admin sends from the test-message page. */
-export type OneTimeCodePurpose = 'TEST' | 'PHONE_VERIFY';
+/**
+ * What a code is for. `TEST` is a code a System Admin sends from the test-message page;
+ * `PHONE_VERIFY` a customer's code to prove their number; `SENSITIVE_CHANGE` the code a console
+ * user gets at their own sign-in email before a change that affects the business's customers.
+ */
+export type OneTimeCodePurpose = 'TEST' | 'PHONE_VERIFY' | 'SENSITIVE_CHANGE';
 
 /** How long a code is valid. */
 export const ONE_TIME_CODE_TTL_MS = 5 * 60 * 1000;
@@ -18,6 +22,46 @@ export const ONE_TIME_CODE_MAX_ATTEMPTS = 5;
 export const ONE_TIME_CODE_RESEND_MS = 60 * 1000;
 /** Codes one destination can be sent in an hour. */
 export const ONE_TIME_CODES_PER_HOUR = 5;
+/**
+ * How long a right email code lets the same person, in the same console session and business, make
+ * changes that need one (`EMAIL_CODE_REQUIRED`) without another code.
+ */
+export const EMAIL_CODE_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * The 403 `code` of a console change that needs a code from the user's own sign-in email first:
+ * ask for one (`POST /v1/console/organizations/:id/verification-code`), send it back
+ * (`POST …/verification`), then repeat the change. Nothing was changed.
+ */
+export const EMAIL_CODE_REQUIRED = 'EMAIL_CODE_REQUIRED';
+
+/** The 403 body of a change refused for want of an email code. */
+export interface EmailCodeRequiredError {
+  statusCode: 403;
+  error: 'Forbidden';
+  code: typeof EMAIL_CODE_REQUIRED;
+  message: string;
+}
+
+/** `POST /v1/console/organizations/:id/verification-code`: where the code went, masked. */
+export interface EmailCodeSent {
+  sentTo: string;
+  expiresAt: string;
+  /** When another code can be asked for. */
+  resendAfter: string;
+}
+
+/** `POST /v1/console/organizations/:id/verification`. */
+export interface EmailCodeCheck {
+  /** The 6-digit code from the email. */
+  code: string;
+}
+
+/** A right code: changes that need one are allowed until `verifiedUntil`. */
+export interface EmailCodeVerified {
+  verifiedUntil: string;
+}
+
 /** How long a test message is kept. */
 export const TEST_MESSAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
@@ -89,7 +133,10 @@ export interface VerifyTestCodeResult {
   valid: boolean;
 }
 
-/** Whether codes are mock-delivered here, so the test-message page has anything to show. */
+/**
+ * How codes are delivered here. `mock`: every code is a test message. `smtp`: email codes are
+ * emailed and only SMS codes show as test messages. `off`: no codes.
+ */
 export interface TestMessagesStatus {
-  delivery: 'mock' | 'off';
+  delivery: 'mock' | 'smtp' | 'off';
 }
