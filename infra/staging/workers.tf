@@ -38,6 +38,10 @@ locals {
         # Seals each organization's audit evidence on Sui (OCT-77), signed by the issuer key, which
         # holds the testnet octap_audit SealerCap (contracts/audit/DEPLOYMENTS.md).
         { name = "EVIDENCE_SEAL_ENABLED", value = "true" },
+        # Saves each sealed period to the Owner's Google Drive, if they connected one: the console's
+        # Google client, with CONSOLE_GOOGLE_CLIENT_SECRET and EVIDENCE_DRIVE_TOKEN_KEY in
+        # worker_feature_secrets. Sealing never waits on it.
+        { name = "CONSOLE_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
         ],
         # The encrypted copy of each sealed bundle in a Walrus Console private folder: on once the folder
         # is set here and WALRUS_CONSOLE_API_KEY is in worker_feature_secrets. Sealing never waits on it.

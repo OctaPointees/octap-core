@@ -362,6 +362,90 @@ export class EvidenceRepository {
       .where(eq(evidencePeriods.id, id));
   }
 
+  /**
+   * The organization's sealed periods not yet saved to its Drive, oldest first. A period OctaP's own
+   * check found changed since sealing is left out: what is saved must be exactly what was sealed.
+   */
+  async unsavedToDrive(organizationId: string, limit: number): Promise<EvidencePeriodRow[]> {
+    return this.db
+      .select()
+      .from(evidencePeriods)
+      .where(
+        and(
+          eq(evidencePeriods.organizationId, organizationId),
+          eq(evidencePeriods.status, 'SEALED'),
+          isNull(evidencePeriods.driveSavedAt),
+          sql`${evidencePeriods.checkMatches} is distinct from false`,
+        ),
+      )
+      .orderBy(asc(evidencePeriods.periodStart))
+      .limit(limit);
+  }
+
+  async setDriveFolder(id: string, driveFolderId: string): Promise<void> {
+    await this.db
+      .update(evidencePeriods)
+      .set({ driveFolderId, updatedAt: new Date() })
+      .where(eq(evidencePeriods.id, id));
+  }
+
+  async markDriveSaved(id: string, at: Date): Promise<void> {
+    await this.db.update(evidencePeriods).set({ driveSavedAt: at, updatedAt: at }).where(eq(evidencePeriods.id, id));
+  }
+
+  /** Sealed periods OctaP has not checked against their seal since `before`, never-checked first. */
+  async dueForCheck(before: Date, limit: number): Promise<EvidencePeriodRow[]> {
+    return this.db
+      .select()
+      .from(evidencePeriods)
+      .where(
+        and(
+          eq(evidencePeriods.status, 'SEALED'),
+          sql`(${evidencePeriods.checkedAt} is null or ${evidencePeriods.checkedAt} < ${before.toISOString()})`,
+        ),
+      )
+      .orderBy(sql`${evidencePeriods.checkedAt} asc nulls first`)
+      .limit(limit);
+  }
+
+  async recordCheck(id: string, matches: boolean, at: Date): Promise<void> {
+    await this.db
+      .update(evidencePeriods)
+      .set({ checkMatches: matches, checkedAt: at, updatedAt: at })
+      .where(eq(evidencePeriods.id, id));
+  }
+
+  /**
+   * For the Drive status: how many sealed periods are still to be saved, and the latest one saved.
+   * A period the daily check found changed is never saved, so it is not waiting either.
+   */
+  async driveProgress(tx: DrizzleDb, organizationId: string) {
+    return withTenant(tx, organizationId, async (t) => {
+      const sealed = and(eq(evidencePeriods.organizationId, organizationId), eq(evidencePeriods.status, 'SEALED'));
+      const [pending] = await t
+        .select({ total: count() })
+        .from(evidencePeriods)
+        .where(
+          and(
+            sealed,
+            isNull(evidencePeriods.driveSavedAt),
+            sql`${evidencePeriods.checkMatches} is distinct from false`,
+          ),
+        );
+      const [last] = await t
+        .select({ periodStart: evidencePeriods.periodStart, savedAt: evidencePeriods.driveSavedAt })
+        .from(evidencePeriods)
+        .where(and(sealed, isNotNull(evidencePeriods.driveSavedAt)))
+        .orderBy(desc(evidencePeriods.periodStart))
+        .limit(1);
+      return {
+        pendingCount: Number(pending?.total ?? 0),
+        lastSavedPeriodStart: last?.periodStart ?? null,
+        lastSavedAt: last?.savedAt ?? null,
+      };
+    });
+  }
+
   /** Newest first, keyset-paged by row id. Null when the cursor is not one of this organization's periods. */
   async page(tx: DrizzleDb, organizationId: string, limit: number, cursor?: string) {
     return withTenant(tx, organizationId, async (t) => {
@@ -389,7 +473,12 @@ export class EvidenceRepository {
       const more = rows.length > limit;
       if (more) rows.pop();
       const [summary] = await t
-        .select({ sealedThrough: max(evidencePeriods.periodEnd), periodCount: count() })
+        .select({
+          sealedThrough: max(evidencePeriods.periodEnd),
+          periodCount: count(),
+          changedPeriodCount: sql<number>`count(*) filter (where ${evidencePeriods.checkMatches} = false)`,
+          lastCheckedAt: max(evidencePeriods.checkedAt),
+        })
         .from(evidencePeriods)
         .where(and(owner, eq(evidencePeriods.status, 'SEALED')));
       return {
@@ -397,6 +486,8 @@ export class EvidenceRepository {
         nextCursor: more ? rows.at(-1)!.id : null,
         sealedThrough: summary?.sealedThrough ?? null,
         periodCount: Number(summary?.periodCount ?? 0),
+        changedPeriodCount: Number(summary?.changedPeriodCount ?? 0),
+        lastCheckedAt: summary?.lastCheckedAt ?? null,
       };
     });
   }

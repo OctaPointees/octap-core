@@ -13,6 +13,7 @@ import { verifyBundle, verifyHistory, verifyRecomputation, type OnChainSeal, typ
 import { EvidenceBuilder } from '#domain/audit/evidence-builder.service.js';
 import { EvidenceRepository, type EvidenceFormat } from '#infra/db/repositories/evidence.repository.js';
 import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
+import { EvidenceDriveRepository } from '#infra/db/repositories/evidence-drive.repository.js';
 import { createTestApp } from '../support/app.js';
 import { resetDb, schema, seedMember, seedOrganization } from '../support/db.js';
 
@@ -28,6 +29,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
   let earnId: string;
   let periodId: string;
   let seal: OnChainSeal;
+  let ownerId: string;
   const reader: SealReader = { readSeal: async () => seal, latestSealId: async () => seal.sealObjectId };
   const google = {
     verify: async (token: string) => {
@@ -105,6 +107,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     for (const actor of ACTORS) {
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor }).expect(201)).body.user.id;
     }
+    ownerId = ids.owner;
     await ctx.db.insert(schema.organizationMemberships).values([
       { organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' },
       { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
@@ -148,6 +151,8 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
     expect(body).toEqual({
       sealedThrough: DAY_END.toISOString(),
       periodCount: 1,
+      changedPeriodCount: 0,
+      lastCheckedAt: null,
       nextCursor: null,
       items: [
         {
@@ -159,6 +164,9 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
           voucherCount: 0,
           status: 'SEALED',
           archiveStatus: 'DISABLED',
+          driveSavedAt: null,
+          checkResult: null,
+          checkedAt: null,
         },
       ],
     });
@@ -590,6 +598,76 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       .set(as('owner'))
       .expect(200);
     expect(body).toMatchObject({ status: 'SEALING', seal: null });
+  });
+
+  it("keeps the Owner's Google Drive connection: status, connect and disconnect, each audited", async () => {
+    const drive = ctx.app.get(EvidenceDriveRepository);
+    const repo = ctx.app.get(EvidenceRepository);
+    const status = async () => (await ctx.http().get(path('/drive')).set(as('owner')).expect(200)).body;
+    expect(await status()).toMatchObject({ available: false, state: 'NOT_CONNECTED', pendingCount: 1 });
+    await ctx.http().get(path('/drive')).set(as('developer')).expect(403);
+    // This test deployment has no Google client secret: connecting is not available.
+    await ctx
+      .http()
+      .post(path('/drive/connect'))
+      .set(as('owner'))
+      .send({ returnUrl: 'https://dash.example/audit' })
+      .expect(503);
+
+    await repo.markDriveSaved(periodId, new Date());
+    await drive.connect(
+      {
+        organizationId: orgId,
+        accountEmail: 'owner@example.com',
+        refreshTokenCiphertext: 'v1.a.b.c',
+        rootFolderId: 'root-folder',
+        connectedByUserId: ownerId,
+      },
+      { type: 'USER', id: ownerId },
+    );
+    // Connecting starts saving over, into the new folder.
+    expect(await status()).toMatchObject({
+      state: 'CONNECTED',
+      accountEmail: 'owner@example.com',
+      folderUrl: 'https://drive.google.com/drive/folders/root-folder',
+      pendingCount: 1,
+      lastSavedAt: null,
+    });
+    expect(await repo.unsavedToDrive(orgId, 10)).toHaveLength(1);
+
+    await drive.markBroken(orgId, 'Google access was removed.');
+    expect(await status()).toMatchObject({ state: 'BROKEN', problem: 'Google access was removed.' });
+    expect(await drive.connected()).toEqual([]);
+
+    expect((await ctx.http().delete(path('/drive')).set(as('owner')).expect(200)).body).toMatchObject({
+      state: 'NOT_CONNECTED',
+    });
+    await ctx.http().delete(path('/drive')).set(as('owner')).expect(404);
+    const actions = (
+      await ctx.db
+        .select({ action: schema.auditLog.action, actorId: schema.auditLog.actorId })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.targetId, orgId))
+        .orderBy(schema.auditLog.occurredAt)
+    ).map((row) => row.action);
+    expect(actions).toEqual(['evidence_drive.connected', 'evidence_drive.stopped', 'evidence_drive.disconnected']);
+  });
+
+  it("records OctaP's daily check, counts changed periods, and never saves a changed one to Drive", async () => {
+    const repo = ctx.app.get(EvidenceRepository);
+    expect((await repo.dueForCheck(new Date(), 10)).map((p) => p.id)).toEqual([periodId]);
+    const at = new Date();
+    await repo.recordCheck(periodId, false, at);
+    expect(await repo.dueForCheck(new Date(at.getTime() - 1), 10)).toEqual([]);
+    expect(await repo.unsavedToDrive(orgId, 10)).toEqual([]);
+    // Never saved, so not waiting either.
+    expect((await repo.driveProgress(ctx.db, orgId)).pendingCount).toBe(0);
+    const { body } = await ctx.http().get(path('')).set(as('owner')).expect(200);
+    expect(body).toMatchObject({
+      changedPeriodCount: 1,
+      lastCheckedAt: at.toISOString(),
+      items: [{ id: periodId, checkResult: 'MISMATCH', driveSavedAt: null }],
+    });
   });
 
   it('keeps the tenant role out of writing periods', async () => {

@@ -6410,6 +6410,164 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/console/organizations/{organizationId}/evidence/drive": {
+      "get": {
+        "operationId": "ConsoleEvidenceController_driveStatus",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleEvidenceController_driveStatus_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Evidence"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      },
+      "delete": {
+        "operationId": "ConsoleEvidenceController_disconnectDrive",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleEvidenceController_disconnectDrive_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Evidence"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/evidence/drive/connect": {
+      "post": {
+        "operationId": "ConsoleEvidenceController_connectDrive",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleEvidenceController_connectDrive_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Evidence"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleEvidenceController_connectDrive_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/evidence/{periodId}": {
       "get": {
         "operationId": "ConsoleEvidenceController_detail",
@@ -13898,6 +14056,69 @@
         "description": "**Auth:** none (public), rate limited per client IP."
       }
     },
+    "/v1/evidence-drive/callback": {
+      "get": {
+        "operationId": "EvidenceDriveController_callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Google's consent page comes back here. Redirects to the console page the connection started from, with `?drive=` set to `connected`, `cancelled`, `no-permission`, `not-owner` or `failed`; a 400 when the link is not one OctaP made or has expired.",
+            "headers": {
+              "Location": {
+                "description": "The file, for about a minute.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Evidence Drive"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
     "/v1/credits/earn": {
       "post": {
         "operationId": "CreditsController_earn",
@@ -17968,6 +18189,9 @@
       "name": "Events"
     },
     {
+      "name": "Evidence Drive"
+    },
+    {
       "name": "Health"
     },
     {
@@ -19876,6 +20100,29 @@
           }
         ]
       },
+      "ConsoleEvidenceController_connectDrive_Body": {
+        "type": "object",
+        "properties": {
+          "returnUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "returnUrl"
+        ]
+      },
+      "ConsoleEvidenceController_connectDrive_Response": {
+        "description": "Where to send the Owner to allow OctaP to save to their Drive.",
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
       "ConsoleEvidenceController_detail_Response": {
         "type": "object",
         "properties": {
@@ -19975,12 +20222,43 @@
           },
           "archiveStatus": {
             "$ref": "#/components/schemas/EvidenceArchiveStatus"
+          },
+          "driveSavedAt": {
+            "description": "When the period's folder reached the Owner's Google Drive; null while not saved there.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "checkResult": {
+            "description": "OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed\nafter sealing), or null before the first check. Every sealed period is checked about once a day.",
+            "anyOf": [
+              {
+                "enum": [
+                  "MATCH",
+                  "MISMATCH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "archive",
           "archiveStatus",
           "auditCount",
+          "checkResult",
+          "checkedAt",
+          "driveSavedAt",
           "id",
           "ledgerCount",
           "manifestHash",
@@ -19990,6 +20268,140 @@
           "seal",
           "status",
           "voucherCount"
+        ]
+      },
+      "ConsoleEvidenceController_disconnectDrive_Response": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "description": "False when this deployment cannot save to Google Drive at all.",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EvidenceDriveState"
+          },
+          "accountEmail": {
+            "description": "The Google account the folder is in.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "folderUrl": {
+            "description": "Opens the folder in Google Drive.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "connectedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSavedPeriodStart": {
+            "description": "The latest period saved, and when.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSavedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingCount": {
+            "description": "Sealed periods not saved yet.",
+            "type": "number"
+          },
+          "problem": {
+            "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "accountEmail",
+          "available",
+          "connectedAt",
+          "folderUrl",
+          "lastSavedAt",
+          "lastSavedPeriodStart",
+          "pendingCount",
+          "problem",
+          "state"
+        ]
+      },
+      "ConsoleEvidenceController_driveStatus_Response": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "description": "False when this deployment cannot save to Google Drive at all.",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EvidenceDriveState"
+          },
+          "accountEmail": {
+            "description": "The Google account the folder is in.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "folderUrl": {
+            "description": "Opens the folder in Google Drive.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "connectedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSavedPeriodStart": {
+            "description": "The latest period saved, and when.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSavedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingCount": {
+            "description": "Sealed periods not saved yet.",
+            "type": "number"
+          },
+          "problem": {
+            "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "accountEmail",
+          "available",
+          "connectedAt",
+          "folderUrl",
+          "lastSavedAt",
+          "lastSavedPeriodStart",
+          "pendingCount",
+          "problem",
+          "state"
         ]
       },
       "ConsoleEvidenceController_fullHistory_Response": {
@@ -20053,6 +20465,17 @@
             "description": "How many periods are sealed.",
             "type": "number"
           },
+          "changedPeriodCount": {
+            "description": "How many sealed periods OctaP's last daily check found changed since sealing.",
+            "type": "number"
+          },
+          "lastCheckedAt": {
+            "description": "When OctaP last checked a sealed period of the organization, null before any check.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "items": {
             "description": "Newest first.",
             "type": "array",
@@ -20068,7 +20491,9 @@
           }
         },
         "required": [
+          "changedPeriodCount",
           "items",
+          "lastCheckedAt",
           "nextCursor",
           "periodCount",
           "sealedThrough"
@@ -26364,6 +26789,34 @@
           "MISMATCH",
           "PENDING",
           "SKIPPED"
+        ],
+        "type": "string"
+      },
+      "EvidenceDriveController_callback_Query": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "state"
+        ]
+      },
+      "EvidenceDriveState": {
+        "description": "The Owner's own copy in Google Drive: after each seal, Core saves the period's folder there\n(the summary that is sealed, its records, CSV files to read them, and how to check them without\nOctaP). `GET /v1/console/organizations/{organizationId}/evidence/drive`, Owner only.\n\n- `NOT_CONNECTED`: no Drive is connected.\n- `CONNECTED`: Core saves each sealed period there.\n- `BROKEN`: saving stopped (access removed, the folder deleted, the Owner changed); `problem` says\n  why. Connecting again starts a new folder and saves every sealed period into it.",
+        "enum": [
+          "BROKEN",
+          "CONNECTED",
+          "NOT_CONNECTED"
         ],
         "type": "string"
       },
@@ -34486,11 +34939,42 @@
           },
           "archiveStatus": {
             "$ref": "#/components/schemas/EvidenceArchiveStatus"
+          },
+          "driveSavedAt": {
+            "description": "When the period's folder reached the Owner's Google Drive; null while not saved there.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "checkResult": {
+            "description": "OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed\nafter sealing), or null before the first check. Every sealed period is checked about once a day.",
+            "anyOf": [
+              {
+                "enum": [
+                  "MATCH",
+                  "MISMATCH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "archiveStatus",
           "auditCount",
+          "checkResult",
+          "checkedAt",
+          "driveSavedAt",
           "id",
           "ledgerCount",
           "periodEnd",

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -14,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { EvidenceArchiveAnchor } from '@octap/contracts';
 import { authenticatedRole } from 'drizzle-orm/supabase';
+import { systemUsers } from './auth.schema.js';
 import { organizations } from './organizations.schema.js';
 
 export const evidencePeriodStatusEnum = pgEnum('evidence_period_status', ['SEALING', 'SEALED']);
@@ -75,6 +77,16 @@ export const evidencePeriods = pgTable(
     archiveError: text('archive_error'),
     /** The later period whose manifest names this period's copy; set when that period is recorded. */
     anchoredInPeriodId: uuid('anchored_in_period_id').references((): AnyPgColumn => evidencePeriods.id),
+    /**
+     * The period's folder in the Owner's Google Drive (`evidence_drive_connections`): its id once
+     * made, and when every file reached it. Cleared when a Drive is connected again, so every period
+     * is saved into the new folder.
+     */
+    driveFolderId: text('drive_folder_id'),
+    driveSavedAt: timestamp('drive_saved_at', { withTimezone: true }),
+    /** OctaP's own daily check against the seal: whether the period rebuilt now still matches it. */
+    checkMatches: boolean('check_matches'),
+    checkedAt: timestamp('checked_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -83,10 +95,53 @@ export const evidencePeriods = pgTable(
     index('evidence_periods_unanchored_idx')
       .on(t.organizationId, t.periodStart)
       .where(sql`${t.archiveStatus} = 'ARCHIVED' and ${t.anchoredInPeriodId} is null`),
+    index('evidence_periods_check_idx')
+      .on(t.checkedAt)
+      .where(sql`${t.status} = 'SEALED'`),
     index('evidence_periods_archive_idx')
       .on(t.archiveStatus, t.status)
       .where(sql`${t.archiveStatus} = 'PENDING'`),
     pgPolicy('tenant_read_evidence_periods', {
+      for: 'select',
+      to: authenticatedRole,
+      using: sql`${t.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`,
+    }),
+  ],
+);
+
+export const evidenceDriveStateEnum = pgEnum('evidence_drive_state', ['CONNECTED', 'BROKEN']);
+
+/**
+ * The Owner's Google Drive an organization's sealed periods are saved to: one per organization.
+ * The refresh token is encrypted (`EVIDENCE_DRIVE_TOKEN_KEY`, the organization id as associated
+ * data) and is only good for files OctaP made (`drive.file`). Written by the API (connect,
+ * disconnect) and the worker (saving), both as the connection's own role; the tenant role may only
+ * read it.
+ */
+export const evidenceDriveConnections = pgTable(
+  'evidence_drive_connections',
+  {
+    organizationId: uuid('organization_id')
+      .primaryKey()
+      .references(() => organizations.id),
+    state: evidenceDriveStateEnum('state').default('CONNECTED').notNull(),
+    accountEmail: text('account_email').notNull(),
+    refreshTokenCiphertext: text('refresh_token_ciphertext').notNull(),
+    /** The "OctaP records" folder OctaP made in that Drive; every period's folder goes in it. */
+    rootFolderId: text('root_folder_id').notNull(),
+    /** `history.json` in the root folder, rewritten after each save. */
+    historyFileId: text('history_file_id'),
+    /** The Owner who connected it: saving stops once they are no longer the Owner. */
+    connectedByUserId: uuid('connected_by_user_id')
+      .notNull()
+      .references(() => systemUsers.id),
+    connectedAt: timestamp('connected_at', { withTimezone: true }).defaultNow().notNull(),
+    /** Why saving stopped, for the Owner; or the last passing error while still CONNECTED. */
+    problem: text('problem'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    pgPolicy('tenant_read_evidence_drive_connections', {
       for: 'select',
       to: authenticatedRole,
       using: sql`${t.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`,

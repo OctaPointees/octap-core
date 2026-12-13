@@ -1786,6 +1786,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     ]
   },
+  "ConsoleEvidenceController_connectDrive_Body": {
+    "type": "object",
+    "properties": {
+      "returnUrl": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "returnUrl"
+    ]
+  },
+  "ConsoleEvidenceController_connectDrive_Response": {
+    "description": "Where to send the Owner to allow OctaP to save to their Drive.",
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
   "ConsoleEvidenceController_detail_Response": {
     "type": "object",
     "properties": {
@@ -1885,12 +1908,43 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "archiveStatus": {
         "$ref": "#/components/schemas/EvidenceArchiveStatus"
+      },
+      "driveSavedAt": {
+        "description": "When the period's folder reached the Owner's Google Drive; null while not saved there.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "checkResult": {
+        "description": "OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed\nafter sealing), or null before the first check. Every sealed period is checked about once a day.",
+        "anyOf": [
+          {
+            "enum": [
+              "MATCH",
+              "MISMATCH"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "checkedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
       }
     },
     "required": [
       "archive",
       "archiveStatus",
       "auditCount",
+      "checkResult",
+      "checkedAt",
+      "driveSavedAt",
       "id",
       "ledgerCount",
       "manifestHash",
@@ -1900,6 +1954,140 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "seal",
       "status",
       "voucherCount"
+    ]
+  },
+  "ConsoleEvidenceController_disconnectDrive_Response": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "description": "False when this deployment cannot save to Google Drive at all.",
+        "type": "boolean"
+      },
+      "state": {
+        "$ref": "#/components/schemas/EvidenceDriveState"
+      },
+      "accountEmail": {
+        "description": "The Google account the folder is in.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "folderUrl": {
+        "description": "Opens the folder in Google Drive.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "connectedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedPeriodStart": {
+        "description": "The latest period saved, and when.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "pendingCount": {
+        "description": "Sealed periods not saved yet.",
+        "type": "number"
+      },
+      "problem": {
+        "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountEmail",
+      "available",
+      "connectedAt",
+      "folderUrl",
+      "lastSavedAt",
+      "lastSavedPeriodStart",
+      "pendingCount",
+      "problem",
+      "state"
+    ]
+  },
+  "ConsoleEvidenceController_driveStatus_Response": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "description": "False when this deployment cannot save to Google Drive at all.",
+        "type": "boolean"
+      },
+      "state": {
+        "$ref": "#/components/schemas/EvidenceDriveState"
+      },
+      "accountEmail": {
+        "description": "The Google account the folder is in.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "folderUrl": {
+        "description": "Opens the folder in Google Drive.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "connectedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedPeriodStart": {
+        "description": "The latest period saved, and when.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "pendingCount": {
+        "description": "Sealed periods not saved yet.",
+        "type": "number"
+      },
+      "problem": {
+        "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountEmail",
+      "available",
+      "connectedAt",
+      "folderUrl",
+      "lastSavedAt",
+      "lastSavedPeriodStart",
+      "pendingCount",
+      "problem",
+      "state"
     ]
   },
   "ConsoleEvidenceController_fullHistory_Response": {
@@ -1963,6 +2151,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "How many periods are sealed.",
         "type": "number"
       },
+      "changedPeriodCount": {
+        "description": "How many sealed periods OctaP's last daily check found changed since sealing.",
+        "type": "number"
+      },
+      "lastCheckedAt": {
+        "description": "When OctaP last checked a sealed period of the organization, null before any check.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "items": {
         "description": "Newest first.",
         "type": "array",
@@ -1978,7 +2177,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "changedPeriodCount",
       "items",
+      "lastCheckedAt",
       "nextCursor",
       "periodCount",
       "sealedThrough"
@@ -8274,6 +8475,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "MISMATCH",
       "PENDING",
       "SKIPPED"
+    ],
+    "type": "string"
+  },
+  "EvidenceDriveController_callback_Query": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "code",
+      "error",
+      "state"
+    ]
+  },
+  "EvidenceDriveState": {
+    "description": "The Owner's own copy in Google Drive: after each seal, Core saves the period's folder there\n(the summary that is sealed, its records, CSV files to read them, and how to check them without\nOctaP). `GET /v1/console/organizations/{organizationId}/evidence/drive`, Owner only.\n\n- `NOT_CONNECTED`: no Drive is connected.\n- `CONNECTED`: Core saves each sealed period there.\n- `BROKEN`: saving stopped (access removed, the folder deleted, the Owner changed); `problem` says\n  why. Connecting again starts a new folder and saves every sealed period into it.",
+    "enum": [
+      "BROKEN",
+      "CONNECTED",
+      "NOT_CONNECTED"
     ],
     "type": "string"
   },
@@ -16396,11 +16625,42 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "archiveStatus": {
         "$ref": "#/components/schemas/EvidenceArchiveStatus"
+      },
+      "driveSavedAt": {
+        "description": "When the period's folder reached the Owner's Google Drive; null while not saved there.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "checkResult": {
+        "description": "OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed\nafter sealing), or null before the first check. Every sealed period is checked about once a day.",
+        "anyOf": [
+          {
+            "enum": [
+              "MATCH",
+              "MISMATCH"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "checkedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
       }
     },
     "required": [
       "archiveStatus",
       "auditCount",
+      "checkResult",
+      "checkedAt",
+      "driveSavedAt",
       "id",
       "ledgerCount",
       "periodEnd",

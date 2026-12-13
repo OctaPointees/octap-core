@@ -70,7 +70,16 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'SUI_PROGRAM_ADMIN_PRIVATE_KEY', kind: text, readBy: WORKER },
   // HTTP-process feature secrets
   { name: 'ENOKI_API_KEY', kind: text, readBy: API, optionalFeature: 'zkLogin and sponsored transactions' },
-  { name: 'CONSOLE_GOOGLE_CLIENT_ID', kind: text, readBy: API, optionalFeature: 'console Google sign-in' },
+  { name: 'CONSOLE_GOOGLE_CLIENT_ID', kind: text, readBy: BOTH, optionalFeature: 'console Google sign-in' },
+  // The Owner's own copy of each sealed period in their Google Drive: the console's Google client
+  // secret (the same Web client), and the key the stored Drive tokens are encrypted with.
+  { name: 'CONSOLE_GOOGLE_CLIENT_SECRET', kind: text, readBy: BOTH, optionalFeature: 'Google Drive copies' },
+  {
+    name: 'EVIDENCE_DRIVE_TOKEN_KEY',
+    kind: { type: 'base64Key32' },
+    readBy: BOTH,
+    optionalFeature: 'Google Drive copies',
+  },
   // Console sessions (OCT-432): the console origins allowed to send the session cookie, and its lifetimes
   { name: 'CONSOLE_ORIGINS', kind: text, readBy: API },
   { name: 'CONSOLE_SESSION_IDLE_MINUTES', kind: positive, readBy: API },

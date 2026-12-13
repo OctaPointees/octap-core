@@ -42,6 +42,28 @@ Khi không khớp, kết quả nêu phần sai lệch:
 | `manifest` | Gói ghi một tổ chức khác, một kỳ khác hoặc một mắt xích khác trong chuỗi |
 | `seal` | Không có bản niêm phong thật ở id mà gói đưa ra |
 
+## Không cần công cụ nào của OctaP: từ Google Drive của Owner
+
+Owner có thể kết nối Google Drive của mình ở trang **Audit**. Sau mỗi lần niêm phong, OctaP lưu kỳ đó vào tài khoản của chính Owner, mỗi ngày một thư mục:
+
+| File | Là gì |
+| --- | --- |
+| `points.csv`, `activity.csv`, `vouchers.csv` | Dữ liệu, mở bằng Excel |
+| `summary.json` | Bản tóm tắt đã niêm phong. SHA-256 của nó chính là `manifest_hash` của bản niêm phong |
+| `points.jsonl`, `activity.jsonl`, `vouchers.jsonl` | Dữ liệu đúng như lúc niêm phong. SHA-256 của mỗi file là `sha256` của phần tương ứng trong `summary.json` (`ledger`, `audit`, `vouchers`) |
+| `evidence.json` | Gói bằng chứng, cho `npx @octap/verify` |
+| `README.txt` | Các bước dưới đây, kèm link tới bản niêm phong của ngày |
+
+`history.json`, nằm cạnh các thư mục ngày, là toàn bộ lịch sử, cho `npx @octap/verify history history.json`.
+
+Vì vậy phép kiểm không cần gì từ OctaP: không tài khoản, không công cụ, kể cả trang web OctaP.
+
+1. Mở bản niêm phong trên một trang tra cứu Sui công khai (link có trong `README.txt`), ghi lại `manifest_hash` trong sự kiện `EvidenceSealed`.
+2. Tính SHA-256 của `summary.json` bằng công cụ có sẵn trên máy: `shasum -a 256 summary.json` (Mac hoặc Linux), hoặc `Get-FileHash summary.json -Algorithm SHA256` (Windows PowerShell). Trang tra cứu có thể hiển thị hash dạng hex hoặc base64; `README.txt` có lệnh cho cả hai dạng.
+3. Hai giá trị phải giống nhau. Sau đó kiểm từng file `.jsonl` với phần tương ứng trong `summary.json` theo cách tương tự.
+
+File trong Drive mà ai đó đã sửa, kể cả OctaP, sẽ không còn ra đúng hash đã niêm phong. Google cũng lưu lịch sử thay đổi của mọi file.
+
 ## Phép kiểm chứng minh được gì, và không chứng minh được gì
 
 - Chứng minh dữ liệu của một ngày đã niêm phong không bị sửa kể từ lúc niêm phong. Vì mỗi ngày nối chuỗi với ngày trước, cũng không thể tráo một ngày bằng ngày khác mà phép kiểm không phát hiện.
