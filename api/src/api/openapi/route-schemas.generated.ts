@@ -10760,6 +10760,208 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "PlatformAccountLimitsController_find_Query": {
+    "type": "object",
+    "properties": {
+      "email": {
+        "description": "The account's Google email, any case.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "email"
+    ]
+  },
+  "PlatformAccountLimitsController_find_Response": {
+    "description": "One account's organization limit: what it holds, the limit it has and why.",
+    "type": "object",
+    "properties": {
+      "userId": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "fullName": {
+        "type": "string"
+      },
+      "organizationCount": {
+        "description": "Organizations it owns or has waiting for approval.",
+        "type": "number"
+      },
+      "organizationLimit": {
+        "description": "The limit that applies: its own, or the default.",
+        "type": "number"
+      },
+      "customLimit": {
+        "description": "Its own limit, set by a System Admin; null when it has the default.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "defaultLimit": {
+        "description": "Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (5 unless set).",
+        "type": "number"
+      },
+      "history": {
+        "description": "Changes to its own limit, newest first (20).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "description": "null: the default.",
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "to": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "changedBy": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "changedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "changedAt",
+            "changedBy",
+            "from",
+            "reason",
+            "to"
+          ]
+        }
+      }
+    },
+    "required": [
+      "customLimit",
+      "defaultLimit",
+      "email",
+      "fullName",
+      "history",
+      "organizationCount",
+      "organizationLimit",
+      "userId"
+    ]
+  },
+  "PlatformAccountLimitsController_setLimit_Body": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "description": "1–50, at least what the account holds now; null gives it the default again.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "reason": {
+        "description": "Why, kept with the change (1–1000 characters).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "limit",
+      "reason"
+    ]
+  },
+  "PlatformAccountLimitsController_setLimit_Response": {
+    "description": "One account's organization limit: what it holds, the limit it has and why.",
+    "type": "object",
+    "properties": {
+      "userId": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "fullName": {
+        "type": "string"
+      },
+      "organizationCount": {
+        "description": "Organizations it owns or has waiting for approval.",
+        "type": "number"
+      },
+      "organizationLimit": {
+        "description": "The limit that applies: its own, or the default.",
+        "type": "number"
+      },
+      "customLimit": {
+        "description": "Its own limit, set by a System Admin; null when it has the default.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "defaultLimit": {
+        "description": "Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (5 unless set).",
+        "type": "number"
+      },
+      "history": {
+        "description": "Changes to its own limit, newest first (20).",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "description": "null: the default.",
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "to": {
+              "type": [
+                "null",
+                "number"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            },
+            "changedBy": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "changedAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "changedAt",
+            "changedBy",
+            "from",
+            "reason",
+            "to"
+          ]
+        }
+      }
+    },
+    "required": [
+      "customLimit",
+      "defaultLimit",
+      "email",
+      "fullName",
+      "history",
+      "organizationCount",
+      "organizationLimit",
+      "userId"
+    ]
+  },
   "PlatformAnnouncementsController_list_Query": {
     "type": "object",
     "properties": {

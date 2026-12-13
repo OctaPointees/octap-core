@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, isNull, ne } from 'drizzle-orm';
-import { ORGANIZATIONS_PER_ACCOUNT, type ConsoleOnboarding, type ConsoleProfile } from '@octap/contracts';
+import type { ConsoleOnboarding, ConsoleProfile } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { systemUsers } from '../schema/auth.schema.js';
-import { organizationsOfAccount } from './onboarding-rules.js';
+import { organizationsOfAccount, organizationLimitOf } from './onboarding-rules.js';
 import { recordAudit } from './audit.repository.js';
 import { ConsoleConflictError } from './console-access.js';
 
@@ -23,6 +23,7 @@ export class ConsoleOnboardingRepository {
           identityVerifiedAt: systemUsers.identityVerifiedAt,
           identityFullName: systemUsers.identityFullName,
           identityNationalIdLast4: systemUsers.identityNationalIdLast4,
+          organizationLimit: systemUsers.organizationLimit,
         })
         .from(systemUsers)
         .where(eq(systemUsers.id, userId));
@@ -36,7 +37,7 @@ export class ConsoleOnboardingRepository {
             ? { fullName: user.identityFullName, nationalIdLast4: user.identityNationalIdLast4 }
             : null,
         organizationCount: (await organizationsOfAccount(tx, userId)).length,
-        organizationLimit: ORGANIZATIONS_PER_ACCOUNT,
+        organizationLimit: organizationLimitOf(user?.organizationLimit),
       };
     });
   }

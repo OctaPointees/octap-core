@@ -17,6 +17,7 @@ import { ConsoleOrganizationsRepository } from './repositories/console-organizat
 import { ConsoleOnboardingRepository } from './repositories/console-onboarding.repository.js';
 import { OrganizationVerificationsRepository } from './repositories/organization-verifications.repository.js';
 import { OnboardingEventsRepository } from './repositories/onboarding-events.repository.js';
+import { AccountLimitsRepository } from './repositories/account-limits.repository.js';
 import { OrganizationIdentityCipher } from './organization-identity.cipher.js';
 
 import { MembersRepository } from './repositories/members.repository.js';
@@ -57,6 +58,7 @@ const repositories = [
   ConsoleOnboardingRepository,
   OrganizationVerificationsRepository,
   OnboardingEventsRepository,
+  AccountLimitsRepository,
   ConsoleUsersRepository,
   VoucherRefundPoliciesRepository,
   CreditsRepository,

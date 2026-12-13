@@ -610,6 +610,13 @@
       "when": 1797151298375,
       "tag": "0086_ekyc_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1797151610379,
+      "tag": "0087_account_organization_limits",
+      "breakpoints": true
     }
   ]
 }

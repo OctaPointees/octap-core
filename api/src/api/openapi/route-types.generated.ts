@@ -12,7 +12,7 @@ import type { ConsoleIdentityController } from '../rest/console-identity.control
 import type { ConsoleLedgerController, PlatformLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpSettingsController } from '../rest/console-mcp-settings.controller.js';
 import type { ConsoleMcpToolCallsController } from '../rest/console-mcp-tool-calls.controller.js';
-import type { ConsoleOnboardingController, PlatformOnboardingController, PlatformVerificationsController } from '../rest/console-onboarding.controller.js';
+import type { ConsoleOnboardingController, PlatformAccountLimitsController, PlatformOnboardingController, PlatformVerificationsController } from '../rest/console-onboarding.controller.js';
 import type { ConsoleOrganizationsController, PlatformOrganizationOwnersController, PlatformOrganizationRequestsController } from '../rest/console-organizations.controller.js';
 import type { ConsoleRefundPolicyController } from '../rest/console-refund-policy.controller.js';
 import type { ConsoleRequestLogsController } from '../rest/console-request-logs.controller.js';
@@ -163,6 +163,10 @@ export type PlatformVerificationsController_reject_Response = Awaited<ReturnType
 export type PlatformVerificationsController_reject_Body = Parameters<PlatformVerificationsController['reject']>[2];
 export type PlatformOnboardingController_metrics_Response = Awaited<ReturnType<PlatformOnboardingController['metrics']>>;
 export type PlatformOnboardingController_metrics_Query = Parameters<PlatformOnboardingController['metrics']>[1];
+export type PlatformAccountLimitsController_find_Response = Awaited<ReturnType<PlatformAccountLimitsController['find']>>;
+export type PlatformAccountLimitsController_find_Query = Parameters<PlatformAccountLimitsController['find']>[1];
+export type PlatformAccountLimitsController_setLimit_Response = Awaited<ReturnType<PlatformAccountLimitsController['setLimit']>>;
+export type PlatformAccountLimitsController_setLimit_Body = Parameters<PlatformAccountLimitsController['setLimit']>[2];
 export type ConsoleOrganizationsController_apply_Response = Awaited<ReturnType<ConsoleOrganizationsController['apply']>>;
 export type ConsoleOrganizationsController_apply_Body = Parameters<ConsoleOrganizationsController['apply']>[1];
 export type ConsoleOrganizationsController_applications_Response = Awaited<ReturnType<ConsoleOrganizationsController['applications']>>;

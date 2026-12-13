@@ -1,5 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { check, jsonb, pgEnum, pgPolicy, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  jsonb,
+  pgEnum,
+  pgPolicy,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  integer,
+} from 'drizzle-orm/pg-core';
 import type { McpPersonAccess } from '@octap/contracts';
 import { authenticatedRole, authUid } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
@@ -73,6 +84,12 @@ export const systemUsers = pgTable(
     identityNationalIdEncrypted: text('identity_national_id_encrypted'),
     identityNationalIdLast4: text('identity_national_id_last4'),
     identityNationalIdLookup: text('identity_national_id_lookup').unique(),
+    /**
+     * How many organizations this account may hold at once, when a System Admin gave it its own
+     * limit; null: the default (`ORGANIZATIONS_PER_ACCOUNT`). Changes are kept in
+     * `account_organization_limit_changes`.
+     */
+    organizationLimit: integer('organization_limit'),
     systemRole: systemUserRoleEnum('system_role').default('SYSTEM_USER').notNull(),
     metadata: jsonb('metadata').default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

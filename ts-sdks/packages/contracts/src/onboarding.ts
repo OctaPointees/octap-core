@@ -3,8 +3,14 @@
  * of the person behind an organization (their CCCD, a liveness check and a face match).
  */
 
-/** How many organizations one account may own or have waiting for approval at once. */
+/**
+ * How many organizations one account may own or have waiting for approval at once, by default. Core's
+ * `ORGANIZATIONS_PER_ACCOUNT` setting changes it for every account, and a System Admin can give one
+ * account its own limit (`PUT /v1/platform/users/:userId/organization-limit`).
+ */
 export const ORGANIZATIONS_PER_ACCOUNT = 5;
+/** The highest limit an account can be given, by the setting or by a System Admin. */
+export const MAX_ORGANIZATIONS_PER_ACCOUNT = 50;
 /** Failed eKYC attempts an organization gets before it goes to a System Admin. */
 export const VERIFICATION_ATTEMPTS = 5;
 /** Days the photos of a verification waiting for review are kept, at most. */
@@ -350,6 +356,44 @@ export interface PlatformOnboardingMetrics {
     lastStep: OnboardingFunnelStep;
     since: string;
   }[];
+}
+
+/** `GET /v1/platform/users?email=`: one account, as a System Admin sets its organization limit. */
+export interface PlatformAccountQuery {
+  /** The account's Google email, any case. */
+  email: string;
+}
+
+/** One account's organization limit: what it holds, the limit it has and why. */
+export interface PlatformAccountLimit {
+  userId: string;
+  email: string;
+  fullName: string;
+  /** Organizations it owns or has waiting for approval. */
+  organizationCount: number;
+  /** The limit that applies: its own, or the default. */
+  organizationLimit: number;
+  /** Its own limit, set by a System Admin; null when it has the default. */
+  customLimit: number | null;
+  /** Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (5 unless set). */
+  defaultLimit: number;
+  /** Changes to its own limit, newest first (20). */
+  history: {
+    /** null: the default. */
+    from: number | null;
+    to: number | null;
+    reason: string;
+    changedBy: string | null;
+    changedAt: string;
+  }[];
+}
+
+/** `PUT /v1/platform/users/:userId/organization-limit`. */
+export interface PlatformAccountLimitInput {
+  /** 1–50, at least what the account holds now; null gives it the default again. */
+  limit: number | null;
+  /** Why, kept with the change (1–1000 characters). */
+  reason: string;
 }
 
 export interface PlatformOnboardingMetricsQuery {

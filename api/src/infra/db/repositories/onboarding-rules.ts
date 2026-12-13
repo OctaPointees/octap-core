@@ -1,9 +1,20 @@
 import { and, eq, ne, sql } from 'drizzle-orm';
-import { ORGANIZATIONS_PER_ACCOUNT } from '@octap/contracts';
+import { MAX_ORGANIZATIONS_PER_ACCOUNT, ORGANIZATIONS_PER_ACCOUNT } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
 import { ConsoleConflictError, ConsoleNotFoundError } from './console-access.js';
+
+/** Every account's organization limit: Core's `ORGANIZATIONS_PER_ACCOUNT` setting, 5 unless set. */
+export function defaultOrganizationLimit(): number {
+  const value = Number(process.env.ORGANIZATIONS_PER_ACCOUNT?.trim() || NaN);
+  return Number.isInteger(value) && value >= 1 && value <= MAX_ORGANIZATIONS_PER_ACCOUNT
+    ? value
+    : ORGANIZATIONS_PER_ACCOUNT;
+}
+
+/** The limit that applies to an account: its own, given by a System Admin, or the default. */
+export const organizationLimitOf = (own: number | null | undefined) => own ?? defaultOrganizationLimit();
 
 /**
  * The organizations an account holds: the ones it owns (an ACTIVE Owner membership of an organization
@@ -39,7 +50,7 @@ export async function organizationsOfAccount(tx: DrizzleDb, userId: string): Pro
 /**
  * Locks the account (FOR UPDATE, so two applications at once queue up) and checks it may apply for
  * one more organization: a verified phone number and the person's own name (`requirePhone`, false
- * when a System Admin applies for them), fewer than `ORGANIZATIONS_PER_ACCOUNT` organizations, and a CCCD and tax ID that are no
+ * when a System Admin applies for them), fewer than its organization limit (`organizationLimitOf`), and a CCCD and tax ID that are no
  * other account's. Throws `ConsoleConflictError` with a message the person can act on.
  */
 export async function requireApplicantAllowed(
@@ -49,7 +60,11 @@ export async function requireApplicantAllowed(
   requirePhone: boolean,
 ): Promise<void> {
   const [user] = await tx
-    .select({ phoneVerifiedAt: systemUsers.phoneVerifiedAt, firstName: systemUsers.firstName })
+    .select({
+      phoneVerifiedAt: systemUsers.phoneVerifiedAt,
+      firstName: systemUsers.firstName,
+      organizationLimit: systemUsers.organizationLimit,
+    })
     .from(systemUsers)
     .where(eq(systemUsers.id, userId))
     .for('update');
@@ -59,9 +74,10 @@ export async function requireApplicantAllowed(
   if (requirePhone && !user.firstName)
     throw new ConsoleConflictError('Add your first and last name before applying for an organization');
   const own = await organizationsOfAccount(tx, userId);
-  if (own.length >= ORGANIZATIONS_PER_ACCOUNT)
+  const limit = organizationLimitOf(user.organizationLimit);
+  if (own.length >= limit)
     throw new ConsoleConflictError(
-      `An account can hold at most ${ORGANIZATIONS_PER_ACCOUNT} organizations, counting those waiting for approval`,
+      `This account can hold at most ${limit} organizations, counting those waiting for approval`,
     );
   if (input.taxId) await requireTaxIdFree(tx, own, input.taxId);
   if (input.nationalIdLookup) await requireNationalIdFree(tx, own, [userId], input.nationalIdLookup);

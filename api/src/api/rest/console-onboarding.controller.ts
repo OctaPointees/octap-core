@@ -25,6 +25,7 @@ import type {
   PlatformOnboardingMetrics,
   PlatformVerification,
   PlatformVerificationDetail,
+  PlatformAccountLimit,
   RegisteredBusiness,
   ApplicationCheck,
   SentPhoneCode,
@@ -54,7 +55,10 @@ import type {
   VerificationSubmitBodyDto,
   OnboardingStepBodyDto,
   PlatformOnboardingMetricsQueryDto,
+  PlatformAccountQueryDto,
+  PlatformAccountLimitBodyDto,
 } from '../dto/onboarding.dto.js';
+import { AccountLimitsService } from '#domain/identity/account-limits.service.js';
 
 interface ImageResponse {
   setHeader(name: string, value: string): void;
@@ -353,5 +357,35 @@ export class PlatformOnboardingController {
     @Query() query: PlatformOnboardingMetricsQueryDto,
   ): Promise<PlatformOnboardingMetrics> {
     return this.monitor.metrics(request.consoleIdentity.user.id, query?.days);
+  }
+}
+
+/**
+ * System Admins: how many organizations one account may hold. Every account has the default (Core's
+ * `ORGANIZATIONS_PER_ACCOUNT` setting, 5 unless set); a System Admin can give one its own, with why.
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@PlatformAdminOnly()
+@Controller('v1/platform/users')
+export class PlatformAccountLimitsController {
+  constructor(private readonly accounts: AccountLimitsService) {}
+
+  /** The account with this email: what it holds, its limit, and every change to it. */
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  find(@Req() request: ConsoleRequest, @Query() query: PlatformAccountQueryDto): Promise<PlatformAccountLimit> {
+    return this.accounts.find(request.consoleIdentity.user.id, query?.email);
+  }
+
+  /** Gives the account its own organization limit, or (`limit: null`) the default back. */
+  @Put(':userId/organization-limit')
+  @Header('Cache-Control', 'no-store')
+  setLimit(
+    @Req() request: ConsoleRequest,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() body: PlatformAccountLimitBodyDto,
+  ): Promise<PlatformAccountLimit> {
+    return this.accounts.setLimit(request.consoleIdentity.user.id, userId, body as unknown as Record<string, unknown>);
   }
 }

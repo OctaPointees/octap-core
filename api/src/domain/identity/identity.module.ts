@@ -20,6 +20,7 @@ import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.
 import { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
 import { ConsolePhoneService } from './console-phone.service.js';
 import { OnboardingMonitorService } from './onboarding-monitor.service.js';
+import { AccountLimitsService } from './account-limits.service.js';
 import { OrganizationVerificationService } from './organization-verification.service.js';
 
 @Module({
@@ -41,9 +42,11 @@ import { OrganizationVerificationService } from './organization-verification.ser
     ConsolePhoneService,
     OrganizationVerificationService,
     OnboardingMonitorService,
+    AccountLimitsService,
   ],
   exports: [
     OnboardingMonitorService,
+    AccountLimitsService,
     ConsolePhoneService,
     OrganizationVerificationService,
     IdentityService,

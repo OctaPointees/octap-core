@@ -45,3 +45,25 @@ export const onboardingEvents = pgTable(
     index('onboarding_events_step_idx').on(t.step, t.createdAt),
   ],
 ).enableRLS();
+
+/**
+ * ACCOUNT ORGANIZATION LIMIT CHANGES: each time a System Admin gave an account its own organization
+ * limit, or the default back, with why. Not an organization's audit log: the limit is the account's.
+ * Platform-wide: RLS on with no policy, read only by the trusted connection for System Admins.
+ */
+export const accountOrganizationLimitChanges = pgTable(
+  'account_organization_limit_changes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => systemUsers.id, { onDelete: 'cascade' }),
+    /** null: the default. */
+    fromLimit: integer('from_limit'),
+    toLimit: integer('to_limit'),
+    reason: text('reason').notNull(),
+    changedById: uuid('changed_by_id').references(() => systemUsers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('account_organization_limit_changes_user_idx').on(t.userId, t.createdAt)],
+).enableRLS();

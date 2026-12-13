@@ -302,6 +302,68 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect(me.body.organizationCount).toBe(5);
     });
 
+    it('lets a System Admin give one account its own organization limit, and the setting change every account’s', async () => {
+      for (let index = 0; index < ORGANIZATIONS_PER_ACCOUNT; index += 1)
+        await apply({ ...household(`limit-${index}`), representativeName: 'An' }).expect(201);
+      await apply(household('limit-6')).expect(409);
+      const find = (actor = 'admin', email = 'Applicant@Example.com') =>
+        ctx.http().get('/v1/platform/users').query({ email }).set('Authorization', bearer(actor));
+      const set = (body: object, actor = 'admin') =>
+        ctx
+          .http()
+          .put(`/v1/platform/users/${ids.applicant}/organization-limit`)
+          .set('Authorization', bearer(actor))
+          .send(body);
+      await find('applicant').expect(403);
+      await set({ limit: 6, reason: 'mine' }, 'applicant').expect(403);
+      await find('admin', 'nobody@example.com').expect(404);
+      expect((await find().expect(200)).body).toMatchObject({
+        userId: ids.applicant,
+        organizationCount: 5,
+        organizationLimit: 5,
+        customLimit: null,
+        defaultLimit: 5,
+        history: [],
+      });
+      await set({ limit: 6 }).expect(400);
+      await set({ limit: 0, reason: 'x' }).expect(400);
+      await set({ limit: 51, reason: 'x' }).expect(400);
+      await set({ limit: 2.5, reason: 'x' }).expect(400);
+      expect((await set({ limit: 4, reason: 'fewer' }).expect(400)).body.message).toMatch(/holds 5 organizations/);
+      expect((await set({ limit: 6, reason: 'A chain with six shops' }).expect(200)).body).toMatchObject({
+        organizationLimit: 6,
+        customLimit: 6,
+        history: [{ from: null, to: 6, reason: 'A chain with six shops', changedBy: 'admin@example.com' }],
+      });
+      const me = () => ctx.http().get('/v1/console/me/onboarding').set('Authorization', bearer('applicant'));
+      expect((await me().expect(200)).body.organizationLimit).toBe(6);
+      await apply(household('limit-6')).expect(201);
+      expect((await apply(household('limit-7')).expect(409)).body.message).toMatch(/at most 6 organizations/);
+
+      // Back to the default: holding 6, it can't apply again, and nothing it holds is taken away.
+      expect((await set({ limit: null, reason: 'Back to the default' }).expect(200)).body).toMatchObject({
+        organizationLimit: 5,
+        customLimit: null,
+        history: [
+          { from: 6, to: null },
+          { from: null, to: 6 },
+        ],
+      });
+      await apply(household('limit-7')).expect(409);
+
+      // The setting: every account without its own limit.
+      const previous = process.env.ORGANIZATIONS_PER_ACCOUNT;
+      process.env.ORGANIZATIONS_PER_ACCOUNT = '8';
+      try {
+        expect((await me().expect(200)).body.organizationLimit).toBe(8);
+        expect((await find().expect(200)).body).toMatchObject({ defaultLimit: 8, organizationLimit: 8 });
+        await apply(household('limit-7')).expect(201);
+      } finally {
+        if (previous === undefined) delete process.env.ORGANIZATIONS_PER_ACCOUNT;
+        else process.env.ORGANIZATIONS_PER_ACCOUNT = previous;
+      }
+    });
+
     it('needs the person’s own first and last name, and keeps them as their full name', async () => {
       await ctx.db.update(schema.systemUsers).set({ firstName: null, lastName: null });
       expect((await apply(household('first')).expect(409)).body.message).toMatch(/first and last name/);

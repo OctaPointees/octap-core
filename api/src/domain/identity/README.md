@@ -149,8 +149,14 @@ user holds against the limit.
   either link changes. Both are required and are display details: the Owner changes them
   through the profile route, without a change request, but can't clear them. Organizations made
   before they were required may have neither until the Owner adds them;
-- room under the limit: an account holds at most `ORGANIZATIONS_PER_ACCOUNT` (5) organizations,
-  counting the ones it owns and the ones waiting for approval;
+- room under the limit: an account holds at most its organization limit, counting the ones it owns
+  and the ones waiting for approval. Every account has the default, Core's `ORGANIZATIONS_PER_ACCOUNT`
+  setting (5 unless set, at most 50). A System Admin can give one account its own limit, 1 to 50 and
+  not below what it holds, or the default back, with a reason:
+  `GET /v1/platform/users?email=` finds the account, and
+  `PUT /v1/platform/users/:userId/organization-limit` (`{ limit, reason }`, `limit: null` for the
+  default) sets it. Each change is kept in `account_organization_limit_changes` (the account's, not an
+  organization's audit log), and `GET /v1/console/me/onboarding` shows the person the limit that applies;
 - a CCCD and a tax ID that no other account has (`onboarding-rules.ts`). A CCCD is compared by
   `organization_identity_details.national_id_lookup`, an HMAC under a key derived from
   `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, since the stored one is encrypted with a random IV. Rows

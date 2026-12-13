@@ -152,6 +152,9 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     optionalFeature: 'identity verification (eKYC)',
   },
   { name: 'EKYC_SERVICE_KEY', kind: text, readBy: API, optionalFeature: 'identity verification (eKYC)' },
+  // How many organizations an account may hold at once (owned or waiting for approval), unless a
+  // System Admin gave it its own limit. Unset: 5.
+  { name: 'ORGANIZATIONS_PER_ACCOUNT', kind: { type: 'int', min: 1, max: 50 }, readBy: API },
   {
     name: 'VERIFICATION_REVIEW_EMAIL',
     kind: text,
