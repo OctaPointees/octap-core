@@ -25906,9 +25906,6 @@
           },
           "credential": {
             "type": "string"
-          },
-          "allowWrite": {
-            "type": "boolean"
           }
         }
       },
@@ -26034,6 +26031,9 @@
           },
           "organizationId": {
             "type": "string"
+          },
+          "allowWrite": {
+            "type": "boolean"
           }
         }
       },

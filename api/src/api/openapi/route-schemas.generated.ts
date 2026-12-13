@@ -8389,9 +8389,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "credential": {
         "type": "string"
-      },
-      "allowWrite": {
-        "type": "boolean"
       }
     }
   },
@@ -8517,6 +8514,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "organizationId": {
         "type": "string"
+      },
+      "allowWrite": {
+        "type": "boolean"
       }
     }
   },

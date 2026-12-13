@@ -77,12 +77,19 @@ describe('MCP controls for Owners (OCT-437)', () => {
     const { requestId } = JSON.parse(
       /<script id="config" type="application\/json">(.*?)<\/script>/.exec(page.text)![1],
     );
-    const step = await ctx
+    let step = await ctx
       .http()
       .post('/oauth/authorize/google')
-      .send({ requestId, credential: `${subject}|${requestId}`, allowWrite: write })
+      .send({ requestId, credential: `${subject}|${requestId}` })
       .expect(status);
     if (status !== 200) return step.body.message as string;
+    // A host that asks to make changes goes on to the organization step, where the user ticks it.
+    if (step.body.organizations)
+      step = await ctx
+        .http()
+        .post('/oauth/authorize/organization')
+        .send({ requestId, organizationId: step.body.organizations[0].organizationId, allowWrite: write })
+        .expect(200);
     const code = new URL(step.body.redirectTo).searchParams.get('code')!;
     const tokens = await ctx
       .http()
