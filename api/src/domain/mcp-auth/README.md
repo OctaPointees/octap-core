@@ -30,9 +30,11 @@ still run. `GET /v1/console/mcp/token` tells the MCP server what a token is boun
 
 ## Writes (OCT-314)
 
-- **Scope.** A host asks for `mcp:write` next to `mcp`. The sign-in page then shows an "Also allow it
-  to make changes" box, unticked by default; the token gets `mcp:write` only when the user ticks it
-  (`completeGoogleSignIn`'s `allowWrite`). The dashboard assistant's token never has it.
+- **Scope.** A host asks for `mcp:write` next to `mcp`. After Google, the sign-in page then always
+  shows the organization step, even for one organization, with an "Also allow it to make changes"
+  box, unticked by default; the token gets `mcp:write` only when the user ticks it (`chooseOrganization`'s
+  `allowWrite`). A read-only host with one organization is connected straight after Google. The
+  dashboard assistant's token never has it.
 - **Opt-in routes.** A non-GET request with an MCP token passes only on a route marked
   `@McpWritable({ type, param | resultId })` and only with `mcp:write`. Today: vouchers, voucher batches, a member's `PATCH`,
   renaming and revoking an API key, the refund policy, the organization's profile and settings, and

@@ -92,16 +92,19 @@ export class McpOAuthController {
   @UseGuards(PublicRateLimitGuard)
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  google(@Body() body: { requestId?: string; credential?: string; allowWrite?: boolean }): Promise<AuthorizationStep> {
-    return this.oauth.completeGoogleSignIn(body?.requestId, body?.credential, body?.allowWrite);
+  google(@Body() body: { requestId?: string; credential?: string }): Promise<AuthorizationStep> {
+    return this.oauth.completeGoogleSignIn(body?.requestId, body?.credential);
   }
 
   @Post('oauth/authorize/organization')
   @UseGuards(PublicRateLimitGuard)
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  organization(@Body() body: { requestId?: string; organizationId?: string }): Promise<AuthorizationStep> {
-    return this.oauth.chooseOrganization(body?.requestId, body?.organizationId);
+  /** `allowWrite`: the user ticked "Also allow it to make changes" on this step. */
+  organization(
+    @Body() body: { requestId?: string; organizationId?: string; allowWrite?: boolean },
+  ): Promise<AuthorizationStep> {
+    return this.oauth.chooseOrganization(body?.requestId, body?.organizationId, body?.allowWrite);
   }
 
   @Post('oauth/token')
