@@ -72,7 +72,6 @@ export interface ProgramAnalyticsView {
 interface InsightMemberView {
   memberId: string;
   name: string | null;
-  externalMemberId: string | null;
   status: string;
   balance: number;
   joinedAt: string;
@@ -512,7 +511,6 @@ const RANGE = {
 const INSIGHT_MEMBER = z.object({
   memberId: z.string(),
   name: nullableString,
-  externalMemberId: nullableString,
   status: z.string(),
   balance: z.number(),
   joinedAt: z.string(),
@@ -520,7 +518,6 @@ const INSIGHT_MEMBER = z.object({
 const insightMemberOf = (member: InsightMemberView): z.infer<typeof INSIGHT_MEMBER> => ({
   memberId: member.memberId,
   name: orNull(member.name),
-  externalMemberId: orNull(member.externalMemberId),
   status: member.status,
   balance: member.balance,
   joinedAt: member.joinedAt,

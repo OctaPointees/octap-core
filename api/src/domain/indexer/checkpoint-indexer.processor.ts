@@ -333,11 +333,11 @@ export class CheckpointIndexerProcessor {
 
     try {
       if (event.name === 'CreditExpired') {
-        return await this.applyExpired(tx, ownership.organizationEndUserId);
+        return await this.applyExpired(tx, ownership.organizationCustomerId);
       }
       return event.name === 'CreditEarned'
-        ? await this.applyEarned(event, tx, ownership.organizationEndUserId, amount)
-        : await this.applyRedeemed(event, tx, ownership.organizationEndUserId, amount);
+        ? await this.applyEarned(event, tx, ownership.organizationCustomerId, amount)
+        : await this.applyRedeemed(event, tx, ownership.organizationCustomerId, amount);
     } catch (err: unknown) {
       if (isUniqueViolation(err)) {
         // `blockchain_transactions.digest` is unique: this digest is already recorded, so
@@ -441,7 +441,7 @@ export class CheckpointIndexerProcessor {
       !loyaltyTx ||
       loyaltyTx.transactionType !== 'REDEEM' ||
       loyaltyTx.receiptReference !== reference ||
-      loyaltyTx.organizationEndUserId !== organizationEndUserId
+      loyaltyTx.organizationCustomerId !== organizationEndUserId
     ) {
       return this.recordUnrecognisedSpend(event, tx, organizationEndUserId, amount, reference);
     }
@@ -506,7 +506,7 @@ export class CheckpointIndexerProcessor {
     }
     const account = await this.creditsRepo.findCreditOwnershipBySuiAccountId(accountId);
     const voucher = account ? await this.rewardsRepo.findOwnershipWithVoucher(voucherOwnershipId) : null;
-    if (!account || !voucher || voucher.organizationEndUserId !== account.organizationEndUserId) {
+    if (!account || !voucher || voucher.organizationCustomerId !== account.organizationCustomerId) {
       this.logger.warn(`${event.name} ${event.transactionDigest} matches no voucher here; left for a human`);
       return 'skipped';
     }
@@ -531,7 +531,7 @@ export class CheckpointIndexerProcessor {
     ) {
       await this.unrecognised.record(tx, {
         organizationId: voucher.voucher.organizationId,
-        organizationEndUserId: account.organizationEndUserId,
+        organizationEndUserId: account.organizationCustomerId,
         kind: 'USE',
         digest: event.transactionDigest,
         eventIndex: event.eventIndex,

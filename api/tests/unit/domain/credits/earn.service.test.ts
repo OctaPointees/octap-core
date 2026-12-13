@@ -19,7 +19,7 @@ function setup(existing?: ReturnType<typeof buildLoyaltyTransaction>) {
         existing ??
         buildLoyaltyTransaction({
           id: 'tx-1',
-          organizationEndUserId: 'user-1',
+          organizationCustomerId: 'user-1',
           purchaseAmount: params.purchaseAmount,
           pointsAmount: params.estimatedPoints,
           status: 'PENDING',
@@ -109,7 +109,7 @@ describe('EarnService', () => {
     const recordNoPointsEarn = vi.fn(async (params: { purchaseAmount: number; idempotencyKey: string }) => ({
       transaction: buildLoyaltyTransaction({
         id: 'tx-0',
-        organizationEndUserId: 'user-1',
+        organizationCustomerId: 'user-1',
         purchaseAmount: params.purchaseAmount,
         pointsAmount: 0,
         status: 'CONFIRMED',
@@ -196,7 +196,7 @@ describe('EarnService campaigns (OCT-340)', () => {
         return {
           transaction: buildLoyaltyTransaction({
             id: 'tx-1',
-            organizationEndUserId: 'user-1',
+            organizationCustomerId: 'user-1',
             pointsAmount: params.estimatedPoints,
             status: 'PENDING',
             idempotencyKey: params.idempotencyKey,

@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { organizations } from '../schema/organizations.schema.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { withRls } from '../rls.js';
 
 export class MemberEligibilityError extends Error {
@@ -28,10 +28,10 @@ export function withActiveMember<T>(
       .for('share');
     if (org?.status !== 'ACTIVE') throw new MemberEligibilityError('FORBIDDEN', 'Organization is not active');
     const [member] = await tx
-      .select({ status: organizationEndUsers.status, globalStatus: endUsers.status })
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
-      .where(and(eq(organizationEndUsers.id, memberId), eq(organizationEndUsers.organizationId, organizationId)))
+      .select({ status: organizationCustomers.status, globalStatus: customers.status })
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
+      .where(and(eq(organizationCustomers.id, memberId), eq(organizationCustomers.organizationId, organizationId)))
       .for('share');
     if (!member) throw new MemberEligibilityError('NOT_FOUND', 'Member not found in this organization');
     if (member.status !== 'ACTIVE' || member.globalStatus !== 'ACTIVE')

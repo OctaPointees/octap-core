@@ -8,6 +8,7 @@ import {
   HttpException,
   Param,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -15,6 +16,7 @@ import {
 } from '@nestjs/common';
 import type {
   MemberPortalActivityResponse,
+  MemberPortalMarketing,
   MemberPortalPhoneSharing,
   MemberPortalProfile,
   MemberPortalProgramsResponse,
@@ -27,6 +29,7 @@ import { MemberPortalService } from '#domain/member-portal/member-portal.service
 import { Public } from '#infra/auth/public.decorator.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import type { CompleteSignInBodyDto } from '../dto/identity.dto.js';
+import type { MemberPortalMarketingBodyDto } from '../dto/member-portal.dto.js';
 import { renderMemberPortalSignInPage, renderSignInError } from './customer-sign-in.page.js';
 
 interface StatusResponse {
@@ -105,6 +108,21 @@ export class MemberPortalController {
   @Header('Cache-Control', 'no-store')
   vouchers(@Req() req: MemberPortalRequest): Promise<MemberPortalVouchersResponse> {
     return this.portal.vouchers(req.memberPortal!.endUserId);
+  }
+
+  /**
+   * Turns one channel's offers from this shop on or off (email, SMS or Zalo). Withdrawing always
+   * works; agreeing only on a channel the shop asks about. Answers the new state of all three.
+   */
+  @Put('programs/:membershipId/marketing')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  setMarketing(
+    @Req() req: MemberPortalRequest,
+    @Param('membershipId') membershipId: string,
+    @Body() body: MemberPortalMarketingBodyDto,
+  ): Promise<MemberPortalMarketing> {
+    return this.portal.setMarketing(req.memberPortal!.endUserId, membershipId, body ?? {});
   }
 
   /**

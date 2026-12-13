@@ -290,7 +290,7 @@ export class TraceRepository {
       const [row] = await tx
         .select({
           id: loyaltyTransactions.id,
-          organizationEndUserId: loyaltyTransactions.organizationEndUserId,
+          organizationEndUserId: loyaltyTransactions.organizationCustomerId,
           transactionType: loyaltyTransactions.transactionType,
           pointsAmount: loyaltyTransactions.pointsAmount,
           status: loyaltyTransactions.status,
@@ -317,7 +317,7 @@ export class TraceRepository {
           voucherTitle: vouchers.title,
           serialCode: voucherOwnerships.serialCode,
           status: voucherOwnerships.status,
-          organizationEndUserId: voucherOwnerships.organizationEndUserId,
+          organizationEndUserId: voucherOwnerships.organizationCustomerId,
           claimedAt: voucherOwnerships.claimedAt,
           claimTransactionId: voucherOwnerships.loyaltyTransactionId,
         })

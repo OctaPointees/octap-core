@@ -65,7 +65,7 @@ Khi khách hàng yêu cầu hoàn điểm cho một voucher:
 
 Chỉ gửi các mã định danh an toàn:
 - Organization slug / ID
-- Member UUID (`organizationEndUserId`) hoặc POS ID
+- Member UUID (`organizationEndUserId`)
 - `transactionId`, `ownershipId` hoặc `X-Request-Id`
 
 Trên Console, bạn cũng có thể kiểm tra thêm:

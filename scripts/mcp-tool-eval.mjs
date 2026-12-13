@@ -38,7 +38,6 @@ const MEMBERS = [
   ...member,
   phoneNumber: null,
   status: 'ACTIVE',
-  externalMemberId: null,
   joinedAt: '2024-03-01T00:00:00.000Z',
   balance: { confirmedBalance: '1200', pendingDelta: '0', availableBalance: '1200' },
 }));

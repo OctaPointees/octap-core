@@ -72,7 +72,7 @@ export class SandboxRepository {
         .insert(sandboxLoyaltyTransactions)
         .values({
           organizationId: params.organizationId,
-          organizationEndUserId: params.organizationEndUserId,
+          organizationCustomerId: params.organizationEndUserId,
           credentialId: params.credentialId,
           transactionType: 'EARN',
           status: 'CONFIRMED',
@@ -94,13 +94,13 @@ export class SandboxRepository {
       const [balance] = await tx
         .insert(sandboxCreditBalances)
         .values({
-          organizationEndUserId: params.organizationEndUserId,
+          organizationCustomerId: params.organizationEndUserId,
           organizationId: params.organizationId,
           confirmedBalance: params.points,
           lifetimeEarned: params.points,
         })
         .onConflictDoUpdate({
-          target: sandboxCreditBalances.organizationEndUserId,
+          target: sandboxCreditBalances.organizationCustomerId,
           set: {
             confirmedBalance: sql`${sandboxCreditBalances.confirmedBalance} + ${params.points}`,
             lifetimeEarned: sql`${sandboxCreditBalances.lifetimeEarned} + ${params.points}`,
@@ -146,7 +146,7 @@ export class SandboxRepository {
         .insert(sandboxLoyaltyTransactions)
         .values({
           organizationId: params.organizationId,
-          organizationEndUserId: params.organizationEndUserId,
+          organizationCustomerId: params.organizationEndUserId,
           credentialId: params.credentialId,
           transactionType: 'REDEEM',
           status: 'PENDING',
@@ -167,7 +167,7 @@ export class SandboxRepository {
           pendingRedemption: sql`${sandboxCreditBalances.pendingRedemption} + ${params.points}`,
           updatedAt: new Date(),
         })
-        .where(eq(sandboxCreditBalances.organizationEndUserId, params.organizationEndUserId));
+        .where(eq(sandboxCreditBalances.organizationCustomerId, params.organizationEndUserId));
       return hold;
     });
   }
@@ -197,17 +197,17 @@ export class SandboxRepository {
         .where(eq(sandboxLoyaltyTransactions.digest, digest))
         .for('update');
       if (hold.status === 'CONFIRMED') {
-        return { transaction: hold, balance: await this.readBalance(tx, hold.organizationEndUserId) };
+        return { transaction: hold, balance: await this.readBalance(tx, hold.organizationCustomerId) };
       }
       if (hold.status !== 'PENDING')
         throw new SandboxHoldReleasedError('This reserved redemption was released; reserve again');
-      await this.lockBalance(tx, hold.organizationId, hold.organizationEndUserId);
+      await this.lockBalance(tx, hold.organizationId, hold.organizationCustomerId);
       if (now.getTime() - hold.createdAt.getTime() > SANDBOX_HOLD_TTL_MS) {
         await this.settleHold(tx, hold, 'FAILED');
         return 'EXPIRED' as const;
       }
       const [confirmed] = await this.settleHold(tx, hold, 'CONFIRMED');
-      return { transaction: confirmed, balance: await this.readBalance(tx, hold.organizationEndUserId) };
+      return { transaction: confirmed, balance: await this.readBalance(tx, hold.organizationCustomerId) };
     });
     // Refused outside the transaction: a throw inside it would roll the release back.
     if (outcome === 'EXPIRED')
@@ -239,7 +239,7 @@ export class SandboxRepository {
       await this.releaseAbandoned(tx, organizationEndUserId);
       const ofMember = and(
         eq(sandboxLoyaltyTransactions.organizationId, organizationId),
-        eq(sandboxLoyaltyTransactions.organizationEndUserId, organizationEndUserId),
+        eq(sandboxLoyaltyTransactions.organizationCustomerId, organizationEndUserId),
       );
       if (cursor) {
         const [anchor] = await tx
@@ -305,7 +305,7 @@ export class SandboxRepository {
             ofOrganization,
             filters.type ? eq(sandboxLoyaltyTransactions.transactionType, filters.type) : undefined,
             filters.status ? eq(sandboxLoyaltyTransactions.status, filters.status) : undefined,
-            filters.memberId ? eq(sandboxLoyaltyTransactions.organizationEndUserId, filters.memberId) : undefined,
+            filters.memberId ? eq(sandboxLoyaltyTransactions.organizationCustomerId, filters.memberId) : undefined,
             filters.from ? gte(sandboxLoyaltyTransactions.createdAt, filters.from) : undefined,
             filters.to ? lt(sandboxLoyaltyTransactions.createdAt, filters.to) : undefined,
             cursor
@@ -338,7 +338,7 @@ export class SandboxRepository {
       const balances = await scoped
         .delete(sandboxCreditBalances)
         .where(eq(sandboxCreditBalances.organizationId, organizationId))
-        .returning({ id: sandboxCreditBalances.organizationEndUserId });
+        .returning({ id: sandboxCreditBalances.organizationCustomerId });
       const cleared = { balancesCleared: balances.length, transactionsCleared: transactions.length };
       await recordAudit(scoped, {
         organizationId,
@@ -386,17 +386,20 @@ export class SandboxRepository {
     const [row] = await tx
       .select()
       .from(sandboxCreditBalances)
-      .where(eq(sandboxCreditBalances.organizationEndUserId, organizationEndUserId));
+      .where(eq(sandboxCreditBalances.organizationCustomerId, organizationEndUserId));
     return row ?? ZERO;
   }
 
   /** The balance row, created at zero if needed, locked until the transaction ends. */
   private async lockBalance(tx: Tx, organizationId: string, organizationEndUserId: string): Promise<SandboxBalance> {
-    await tx.insert(sandboxCreditBalances).values({ organizationEndUserId, organizationId }).onConflictDoNothing();
+    await tx
+      .insert(sandboxCreditBalances)
+      .values({ organizationCustomerId: organizationEndUserId, organizationId })
+      .onConflictDoNothing();
     const [row] = await tx
       .select()
       .from(sandboxCreditBalances)
-      .where(eq(sandboxCreditBalances.organizationEndUserId, organizationEndUserId))
+      .where(eq(sandboxCreditBalances.organizationCustomerId, organizationEndUserId))
       .for('update');
     return row;
   }
@@ -418,7 +421,7 @@ export class SandboxRepository {
         lifetimeRedeemed: sql`${sandboxCreditBalances.lifetimeRedeemed} + ${spent}`,
         updatedAt: new Date(),
       })
-      .where(eq(sandboxCreditBalances.organizationEndUserId, hold.organizationEndUserId));
+      .where(eq(sandboxCreditBalances.organizationCustomerId, hold.organizationCustomerId));
     return settled;
   }
 
@@ -432,7 +435,7 @@ export class SandboxRepository {
       .from(sandboxLoyaltyTransactions)
       .where(
         and(
-          typeof scope === 'string' ? eq(sandboxLoyaltyTransactions.organizationEndUserId, scope) : scope,
+          typeof scope === 'string' ? eq(sandboxLoyaltyTransactions.organizationCustomerId, scope) : scope,
           eq(sandboxLoyaltyTransactions.transactionType, 'REDEEM'),
           eq(sandboxLoyaltyTransactions.status, 'PENDING'),
           lt(sandboxLoyaltyTransactions.createdAt, new Date(Date.now() - SANDBOX_HOLD_TTL_MS)),

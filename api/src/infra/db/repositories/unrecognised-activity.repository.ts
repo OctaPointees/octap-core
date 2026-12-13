@@ -72,7 +72,7 @@ export class UnrecognisedActivityRepository {
       .insert(unrecognisedActivities)
       .values({
         organizationId: sighting.organizationId,
-        organizationEndUserId: sighting.organizationEndUserId,
+        organizationCustomerId: sighting.organizationEndUserId,
         kind: sighting.kind,
         digest: sighting.digest,
         eventIndex: sighting.eventIndex,
@@ -90,8 +90,8 @@ export class UnrecognisedActivityRepository {
       activity.kind === 'USE'
         ? null
         : await withTenant(tx, activity.organizationId, async (ttx) => {
-            const ownership = await lockOwnership(ttx, activity.organizationEndUserId);
-            if (!ownership) throw new Error(`No credit ownership for member ${activity.organizationEndUserId}`);
+            const ownership = await lockOwnership(ttx, activity.organizationCustomerId);
+            if (!ownership) throw new Error(`No credit ownership for member ${activity.organizationCustomerId}`);
             await consumeBuckets(ttx, ownership.id, activity.pointsAmount);
             await ttx
               .update(creditOwnerships)
@@ -104,7 +104,7 @@ export class UnrecognisedActivityRepository {
               .insert(loyaltyTransactions)
               .values({
                 organizationId: activity.organizationId,
-                organizationEndUserId: activity.organizationEndUserId,
+                organizationCustomerId: activity.organizationCustomerId,
                 transactionType: 'ADJUSTMENT',
                 // An adjustment carries its sign: these points left the balance.
                 pointsAmount: -activity.pointsAmount,
@@ -125,7 +125,7 @@ export class UnrecognisedActivityRepository {
           payload: {
             unrecognisedActivityId: activity.id,
             kind: activity.kind,
-            organizationEndUserId: activity.organizationEndUserId,
+            organizationEndUserId: activity.organizationCustomerId,
             pointsAmount: activity.pointsAmount,
             voucherOwnershipId: activity.voucherOwnershipId,
             digest: activity.digest,
@@ -195,8 +195,8 @@ export class UnrecognisedActivityRepository {
         .for('update');
       if (!activity || activity.refundStatus === 'DONE' || activity.refundTransactionId) return false;
       const refundTransactionId = await withTenant(tx, activity.organizationId, async (ttx) => {
-        const ownership = await lockOwnership(ttx, activity.organizationEndUserId);
-        if (!ownership) throw new Error(`No credit ownership for member ${activity.organizationEndUserId}`);
+        const ownership = await lockOwnership(ttx, activity.organizationCustomerId);
+        if (!ownership) throw new Error(`No credit ownership for member ${activity.organizationCustomerId}`);
         await ttx
           .update(creditOwnerships)
           .set({ confirmedBalance: Number(ownership.confirmedBalance) + activity.pointsAmount, updatedAt: new Date() })
@@ -205,7 +205,7 @@ export class UnrecognisedActivityRepository {
           .insert(loyaltyTransactions)
           .values({
             organizationId: activity.organizationId,
-            organizationEndUserId: activity.organizationEndUserId,
+            organizationCustomerId: activity.organizationCustomerId,
             transactionType: 'ADJUSTMENT',
             pointsAmount: activity.pointsAmount,
             idempotencyKey: `unrecognised:${activity.id}:returned`,
@@ -235,7 +235,7 @@ export class UnrecognisedActivityRepository {
     const [row] = await this.db
       .select({ id: creditOwnerships.suiCreditAccountId })
       .from(creditOwnerships)
-      .where(eq(creditOwnerships.organizationEndUserId, organizationEndUserId));
+      .where(eq(creditOwnerships.organizationCustomerId, organizationEndUserId));
     return row?.id ?? null;
   }
 

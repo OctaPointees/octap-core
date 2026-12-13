@@ -119,7 +119,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       .insert(schema.loyaltyTransactions)
       .values({
         organizationId: orgId,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         blockchainTransactionId: chainTx.id,
         transactionType: 'EARN',
         pointsAmount: 100,
@@ -243,7 +243,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       .insert(schema.voucherOwnerships)
       .values({
         voucherId: voucher.id,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         loyaltyTransactionId: paidBy,
         serialCode: `LATTE-${randomUUID()}`,
         status: 'AVAILABLE',
@@ -288,7 +288,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       .insert(schema.loyaltyTransactions)
       .values({
         organizationId: orgId,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         blockchainTransactionId: (await chainTx(at(11))).id,
         transactionType: 'REDEEM',
         pointsAmount: 50,
@@ -301,7 +301,7 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       .insert(schema.loyaltyTransactions)
       .values({
         organizationId: orgId,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         blockchainTransactionId: (await chainTx(at(12))).id,
         transactionType: 'REVERSAL',
         pointsAmount: 50,

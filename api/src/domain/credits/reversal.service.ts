@@ -27,13 +27,13 @@ export class ReversalService {
       }
       const ownership = await this.creditsRepo.getOrCreateCreditOwnership(
         organizationId,
-        existingByIdempotency.organizationEndUserId,
+        existingByIdempotency.organizationCustomerId,
       );
       const newBalance = Number(ownership.confirmedBalance);
       return {
         reversalTransactionId: existingByIdempotency.id,
         reversedTransactionId: existingByIdempotency.reversesTransactionId,
-        organizationEndUserId: existingByIdempotency.organizationEndUserId,
+        organizationEndUserId: existingByIdempotency.organizationCustomerId,
         pointsAmount: Number(existingByIdempotency.pointsAmount),
         newBalance,
         idempotencyKey: existingByIdempotency.idempotencyKey,
@@ -76,7 +76,7 @@ export class ReversalService {
       return {
         reversalTransactionId: reversal.id,
         reversedTransactionId: original.id,
-        organizationEndUserId: original.organizationEndUserId,
+        organizationEndUserId: original.organizationCustomerId,
         pointsAmount: Number(reversal.pointsAmount),
         newBalance,
         idempotencyKey: reversal.idempotencyKey,

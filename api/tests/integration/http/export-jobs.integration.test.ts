@@ -95,7 +95,7 @@ describe('background export jobs', () => {
     await ctx.db.insert(schema.loyaltyTransactions).values(
       Array.from({ length: 5 }, (_, i) => ({
         organizationId: orgId,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         transactionType: 'EARN' as const,
         pointsAmount: 10 + i,
         idempotencyKey: `job-${i}`,

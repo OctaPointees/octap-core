@@ -19,7 +19,7 @@ import {
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { apiCredentials, organizations } from './organizations.schema.js';
 import { systemUsers } from './auth.schema.js';
-import { organizationEndUsers } from './members.schema.js';
+import { organizationCustomers } from './members.schema.js';
 import { loyaltyTransactions } from './credits.schema.js';
 import { campaigns } from './campaigns.schema.js';
 
@@ -201,9 +201,9 @@ export const voucherOwnerships = pgTable(
     voucherId: uuid('voucher_id')
       .notNull()
       .references(() => vouchers.id, { onDelete: 'cascade' }),
-    organizationEndUserId: uuid('organization_end_user_id')
+    organizationCustomerId: uuid('organization_customer_id')
       .notNull()
-      .references(() => organizationEndUsers.id, { onDelete: 'cascade' }),
+      .references(() => organizationCustomers.id, { onDelete: 'cascade' }),
     loyaltyTransactionId: uuid('loyalty_transaction_id').references(() => loyaltyTransactions.id, {
       onDelete: 'set null',
     }),
@@ -276,7 +276,7 @@ export const voucherOwnerships = pgTable(
     // Only a gift carries a give reason.
     check('voucher_ownership_give_reason', sql`${t.giveReason} is null or ${t.issuedVia} = 'GRANT'`),
     // Serves the per-member count; the limit itself is `vouchers.per_member_limit`.
-    index('voucher_ownership_voucher_member_count_idx').on(t.voucherId, t.organizationEndUserId),
+    index('voucher_ownership_voucher_member_count_idx').on(t.voucherId, t.organizationCustomerId),
     // A voucher's copies, newest first (`GET …/vouchers/:id/copies`), paged without a sort.
     index('voucher_ownership_voucher_claimed_idx').on(t.voucherId, t.claimedAt.desc(), t.id.desc()),
     // The expiry sweep's scan: unused customer vouchers by deadline.
@@ -289,7 +289,7 @@ export const voucherOwnerships = pgTable(
     pgPolicy('tenant_isolation_voucher_ownerships', {
       for: 'all',
       to: authenticatedRole,
-      using: sql`exists (select 1 from ${organizationEndUsers} where ${organizationEndUsers.id} = ${t.organizationEndUserId} and ${organizationEndUsers.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))) and exists (select 1 from ${vouchers} where ${vouchers.id} = ${t.voucherId} and ${vouchers.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')))`,
+      using: sql`exists (select 1 from ${organizationCustomers} where ${organizationCustomers.id} = ${t.organizationCustomerId} and ${organizationCustomers.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))) and exists (select 1 from ${vouchers} where ${vouchers.id} = ${t.voucherId} and ${vouchers.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')))`,
     }),
   ],
 );

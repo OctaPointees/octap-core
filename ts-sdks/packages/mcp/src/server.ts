@@ -419,12 +419,12 @@ function registerPrompts(server: McpServer, tools: Set<ToolName>, allowedPrompts
       'find_customer',
       {
         title: 'Find a customer',
-        description: 'Look a customer up by name, email, phone or POS id, then summarize them.',
-        argsSchema: z.object({ who: z.string().min(1).max(100).describe('A name, email, phone number or POS id') }),
+        description: 'Look a customer up by name, email or phone, then summarize them.',
+        argsSchema: z.object({ who: z.string().min(1).max(100).describe('A name, email or phone number') }),
       },
       ({ who }) =>
         userMessage(
-          `Find the customer "${who}" with find_member (try it as a POS id too if nothing matches). If several ` +
+          `Find the customer "${who}" with find_member. If several ` +
             'match, list them and ask which one. Then use get_member with their transactions and vouchers to ' +
             'summarize their points, recent activity and vouchers held, in under 10 lines. Use only the OctaP tools.',
         ),
