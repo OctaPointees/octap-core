@@ -83,13 +83,13 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     await ctx
       .http()
       .post('/oauth/authorize/google')
-      .send({ requestId, credential: `owner|${requestId}`, allowWrite: options.allowWrite })
+      .send({ requestId, credential: `owner|${requestId}` })
       .expect(200);
     const { redirectTo } = (
       await ctx
         .http()
         .post('/oauth/authorize/organization')
-        .send({ requestId, organizationId: options.organizationId })
+        .send({ requestId, organizationId: options.organizationId, allowWrite: options.allowWrite })
         .expect(200)
     ).body;
     const tokens = await ctx

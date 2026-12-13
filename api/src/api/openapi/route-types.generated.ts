@@ -3,6 +3,8 @@ import type { ConsoleChangeRequestsController, PlatformChangeRequestsController 
 import type { CampaignsController } from '../rest/campaigns.controller.js';
 import type { ConsoleAnalyticsController } from '../rest/console-analytics.controller.js';
 import type { ConsoleApiCredentialsController } from '../rest/console-api-credentials.controller.js';
+import type { ConsoleAssistantChatsController } from '../rest/console-assistant-chats.controller.js';
+import type { ConsoleAssistantUsageController } from '../rest/console-assistant-usage.controller.js';
 import type { ConsoleAssistantController } from '../rest/console-assistant.controller.js';
 import type { ConsoleAuditLogController } from '../rest/console-audit-log.controller.js';
 import type { ConsoleCampaignsController } from '../rest/console-campaigns.controller.js';
@@ -82,6 +84,16 @@ export type ConsoleApiCredentialsController_issue_Body = Parameters<ConsoleApiCr
 export type ConsoleApiCredentialsController_rename_Response = Awaited<ReturnType<ConsoleApiCredentialsController['rename']>>;
 export type ConsoleApiCredentialsController_rename_Body = Parameters<ConsoleApiCredentialsController['rename']>[3];
 export type ConsoleApiCredentialsController_revoke_Response = Awaited<ReturnType<ConsoleApiCredentialsController['revoke']>>;
+export type ConsoleAssistantChatsController_listChats_Response = Awaited<ReturnType<ConsoleAssistantChatsController['listChats']>>;
+export type ConsoleAssistantChatsController_listChats_Query = Parameters<ConsoleAssistantChatsController['listChats']>[2];
+export type ConsoleAssistantChatsController_getChat_Response = Awaited<ReturnType<ConsoleAssistantChatsController['getChat']>>;
+export type ConsoleAssistantChatsController_saveChatDetails_Response = Awaited<ReturnType<ConsoleAssistantChatsController['saveChatDetails']>>;
+export type ConsoleAssistantChatsController_saveChatDetails_Body = Parameters<ConsoleAssistantChatsController['saveChatDetails']>[3];
+export type ConsoleAssistantChatsController_saveChatTurns_Response = Awaited<ReturnType<ConsoleAssistantChatsController['saveChatTurns']>>;
+export type ConsoleAssistantChatsController_saveChatTurns_Body = Parameters<ConsoleAssistantChatsController['saveChatTurns']>[3];
+export type ConsoleAssistantChatsController_deleteChat_Response = Awaited<ReturnType<ConsoleAssistantChatsController['deleteChat']>>;
+export type ConsoleAssistantUsageController_assistantUsage_Response = Awaited<ReturnType<ConsoleAssistantUsageController['assistantUsage']>>;
+export type ConsoleAssistantUsageController_assistantUsage_Query = Parameters<ConsoleAssistantUsageController['assistantUsage']>[2];
 export type ConsoleAssistantController_confirmation_Response = Awaited<ReturnType<ConsoleAssistantController['confirmation']>>;
 export type ConsoleAssistantController_cancelConfirmation_Response = Awaited<ReturnType<ConsoleAssistantController['cancelConfirmation']>>;
 export type ConsoleAssistantController_message_Body = Parameters<ConsoleAssistantController['message']>[2];

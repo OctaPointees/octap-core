@@ -4,6 +4,8 @@ import { LicenseRefusalInterceptor } from './license-refusal.interceptor.js';
 import { McpToolCallInterceptor } from './mcp-tool-call.interceptor.js';
 import { ConsoleMcpToolCallsController } from './console-mcp-tool-calls.controller.js';
 import { ConsoleMcpSettingsController } from './console-mcp-settings.controller.js';
+import { ConsoleAssistantUsageController } from './console-assistant-usage.controller.js';
+import { ConsoleAssistantChatsController } from './console-assistant-chats.controller.js';
 import { DomainModule } from '#domain/domain.module.js';
 import { AuthModule } from '#infra/auth/auth.module.js';
 import { ObservabilityModule } from '#observability/observability.module.js';
@@ -124,6 +126,8 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleAuditLogController,
     ConsoleMcpToolCallsController,
     ConsoleMcpSettingsController,
+    ConsoleAssistantUsageController,
+    ConsoleAssistantChatsController,
     ConsoleEvidenceController,
     ConsoleRewardsController,
     ConsoleVoucherBatchesController,

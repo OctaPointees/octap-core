@@ -5898,6 +5898,402 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/console/organizations/{organizationId}/assistant-usage": {
+      "get": {
+        "operationId": "ConsoleAssistantUsageController_assistantUsage",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantUsageController_assistantUsage_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Usage"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/assistant/chats": {
+      "get": {
+        "operationId": "ConsoleAssistantChatsController_listChats",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_listChats_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/assistant/chats/{chatId}": {
+      "get": {
+        "operationId": "ConsoleAssistantChatsController_getChat",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_getChat_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      },
+      "put": {
+        "operationId": "ConsoleAssistantChatsController_saveChatDetails",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_saveChatDetails_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleAssistantChatsController_saveChatDetails_Body"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "ConsoleAssistantChatsController_deleteChat",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_deleteChat_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/assistant/chats/{chatId}/turns": {
+      "put": {
+        "operationId": "ConsoleAssistantChatsController_saveChatTurns",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_saveChatTurns_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleAssistantChatsController_saveChatTurns_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/evidence": {
       "get": {
         "operationId": "ConsoleEvidenceController_list",
@@ -17464,6 +17860,12 @@
       "name": "Console Assistant"
     },
     {
+      "name": "Console Assistant Chats"
+    },
+    {
+      "name": "Console Assistant Usage"
+    },
+    {
       "name": "Console Audit Log"
     },
     {
@@ -18589,6 +18991,142 @@
           "revoked"
         ]
       },
+      "ConsoleAssistantChatsController_deleteChat_Response": {
+        "description": "`DELETE .../assistant/chats/{chatId}`: `deleted` is false when there was no such chat, which is fine.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted",
+          "id"
+        ]
+      },
+      "ConsoleAssistantChatsController_getChat_Response": {
+        "type": "object",
+        "properties": {
+          "turns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantChatTurn"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When a question was last asked in it, as the console says: the list is newest first.",
+            "type": "string"
+          },
+          "turnCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "archived",
+          "createdAt",
+          "id",
+          "title",
+          "turnCount",
+          "turns",
+          "updatedAt"
+        ]
+      },
+      "ConsoleAssistantChatsController_listChats_Query": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAssistantChatsController_listChats_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantChatSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ConsoleAssistantChatsController_saveChatDetails_Body": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "description": "ISO 8601 with an offset or Z, not in the future.",
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "title",
+          "updatedAt"
+        ]
+      },
+      "ConsoleAssistantChatsController_saveChatDetails_Response": {
+        "$ref": "#/components/schemas/AssistantChatSummary",
+        "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
+      },
+      "ConsoleAssistantChatsController_saveChatTurns_Body": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number"
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantChatTurn"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "turns"
+        ]
+      },
+      "ConsoleAssistantChatsController_saveChatTurns_Response": {
+        "$ref": "#/components/schemas/AssistantChatSummary",
+        "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
+      },
       "ConsoleAssistantController_cancelConfirmation_Response": {
         "description": "`DELETE /v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}` (OCT-422):\nthe user pressed Cancel, and the change the assistant prepared can't be made any more.",
         "type": "object",
@@ -18673,6 +19211,70 @@
         },
         "required": [
           "message"
+        ]
+      },
+      "ConsoleAssistantUsageController_assistantUsage_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAssistantUsageController_assistantUsage_Response": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AssistantUsageTotals"
+          },
+          "byDay": {
+            "description": "Oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantUsageDay"
+            }
+          },
+          "byUser": {
+            "description": "Most tokens (input plus output) first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantUsageUser"
+            }
+          },
+          "byModel": {
+            "description": "Most tokens (input plus output) first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantUsageModel"
+            }
+          }
+        },
+        "required": [
+          "byDay",
+          "byModel",
+          "byUser",
+          "from",
+          "timeZone",
+          "to",
+          "totals"
         ]
       },
       "ConsoleAuditLogController_list_Query": {
@@ -26163,9 +26765,6 @@
           },
           "credential": {
             "type": "string"
-          },
-          "allowWrite": {
-            "type": "boolean"
           }
         }
       },
@@ -26291,6 +26890,9 @@
           },
           "organizationId": {
             "type": "string"
+          },
+          "allowWrite": {
+            "type": "boolean"
           }
         }
       },
@@ -32881,6 +33483,249 @@
         "required": [
           "role",
           "text"
+        ]
+      },
+      "AssistantChatSummary": {
+        "description": "A chat as the list gives it, without its turns. Times are ISO 8601.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When a question was last asked in it, as the console says: the list is newest first.",
+            "type": "string"
+          },
+          "turnCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "archived",
+          "createdAt",
+          "id",
+          "title",
+          "turnCount",
+          "updatedAt"
+        ]
+      },
+      "AssistantChatTurn": {
+        "description": "One turn as the console records it. Fields other than `role` and `text` are the console's own.",
+        "type": "object",
+        "properties": {
+          "role": {
+            "enum": [
+              "assistant",
+              "user"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tools": {
+            "description": "The tools an answer read with, as the console shows them.",
+            "type": "array",
+            "items": {}
+          },
+          "confirmations": {
+            "description": "Changes an answer prepared, and what became of each, as the console shows them.",
+            "type": "array",
+            "items": {}
+          },
+          "at": {
+            "description": "Epoch ms, as the console records them.",
+            "type": "number"
+          },
+          "startedAt": {
+            "type": "number"
+          },
+          "durationMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "role",
+          "text"
+        ]
+      },
+      "AssistantUsageDay": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "description": "`YYYY-MM-DD` in the query's time zone. Days with no turns are left out.",
+            "type": "string"
+          },
+          "turns": {
+            "description": "Assistant turns that reached the model.",
+            "type": "number"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "cacheReadTokens": {
+            "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+            "type": "number"
+          },
+          "modelCalls": {
+            "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+            "type": "number"
+          },
+          "partialTurns": {
+            "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cacheReadTokens",
+          "date",
+          "inputTokens",
+          "modelCalls",
+          "outputTokens",
+          "partialTurns",
+          "turns"
+        ]
+      },
+      "AssistantUsageModel": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "description": "The provider's model id, such as `gpt-5`.",
+            "type": "string"
+          },
+          "turns": {
+            "description": "Assistant turns that reached the model.",
+            "type": "number"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "cacheReadTokens": {
+            "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+            "type": "number"
+          },
+          "modelCalls": {
+            "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+            "type": "number"
+          },
+          "partialTurns": {
+            "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cacheReadTokens",
+          "inputTokens",
+          "model",
+          "modelCalls",
+          "outputTokens",
+          "partialTurns",
+          "turns"
+        ]
+      },
+      "AssistantUsageTotals": {
+        "type": "object",
+        "properties": {
+          "turns": {
+            "description": "Assistant turns that reached the model.",
+            "type": "number"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "cacheReadTokens": {
+            "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+            "type": "number"
+          },
+          "modelCalls": {
+            "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+            "type": "number"
+          },
+          "partialTurns": {
+            "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cacheReadTokens",
+          "inputTokens",
+          "modelCalls",
+          "outputTokens",
+          "partialTurns",
+          "turns"
+        ]
+      },
+      "AssistantUsageUser": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "description": "The user's name or email as it is now; null once the user is removed.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          },
+          "turns": {
+            "description": "Assistant turns that reached the model.",
+            "type": "number"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "cacheReadTokens": {
+            "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+            "type": "number"
+          },
+          "modelCalls": {
+            "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+            "type": "number"
+          },
+          "partialTurns": {
+            "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cacheReadTokens",
+          "inputTokens",
+          "modelCalls",
+          "outputTokens",
+          "partialTurns",
+          "turns",
+          "user"
         ]
       },
       "AuditActorRef": {
