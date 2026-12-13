@@ -107,6 +107,10 @@ const SUBJECT_OF: SubjectOf = {
   'webhook.endpoint.auto_disabled': (data) => ({ kind: 'webhookEndpoint', id: data.endpointId }),
   'signer.refused_repeatedly': () => ({ kind: 'program' }),
   'organization.change_request.decided': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'organization.suspension_scheduled': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'organization.suspension_cancelled': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'organization.suspended': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'organization.reinstated': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
   'license.limit_refused': () => ({ kind: 'license' }),
   'platform.announcement': (data) => ({ kind: 'announcement', id: data.announcementId }),
 };

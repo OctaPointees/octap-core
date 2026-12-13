@@ -50,12 +50,8 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
   { name: 'changing what the sign-in page asks customers', method: 'PUT', path: /^sign-in-profile-fields$/ },
   { name: 'ending a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/end$`), ownerOnly: true },
   { name: 'archiving a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/archive$`), ownerOnly: true },
-  { name: "archiving a campaign's vouchers", method: 'POST', path: new RegExp(`^campaigns/${ID}/vouchers/archive$`) },
-  { name: 'archiving a voucher batch', method: 'POST', path: new RegExp(`^voucher-batches/${ID}/archive$`) },
   { name: 'creating an API key', method: 'POST', path: /^api-credentials$/ },
   { name: 'adding a webhook endpoint', method: 'POST', path: /^webhooks\/endpoints$/ },
-  { name: 'changing a webhook endpoint', method: 'PATCH', path: new RegExp(`^webhooks/endpoints/${ID}$`) },
-  { name: 'turning a webhook endpoint on', method: 'POST', path: new RegExp(`^webhooks/endpoints/${ID}/enable$`) },
   {
     name: "changing a webhook endpoint's secret",
     method: 'POST',

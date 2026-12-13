@@ -105,6 +105,79 @@ pass on stale figures. An earn never changes the funded sum, so it takes no part
 - DEACTIVATE: `{}` permanently changes ACTIVE to ARCHIVED; reinstatement is not recovery
   from archive. These are explicit enum values, added by migration 0018 for the two new types.
 
+## OctaP suspends an organization (OCT-439)
+
+Decided by Khánh, 2026-12-13: 7 days' notice by default, 0–30 days; at once (0 days) only for
+`SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and `LEGAL_REQUEST`; one System Admin decides, with no second
+approval, since at-once is limited to those reasons and every step is audited with the reason. This
+replaces OCT-436's "immediate" suspension with notice by default; it stays reversible. Members
+(OCT-436 D4, D6): OctaP tells no member, the shop does; while suspended, members keep and see their
+points, vouchers and history, and the member portal shows the shop as `PAUSED`, but nothing can be
+earned or redeemed (the shop's keys answer 403) until it is back. Points expire on their usual
+dates, no sooner.
+
+A System Admin can also suspend or reinstate in one step, without a separate proposal
+(`OrganizationSuspensionsRepository`):
+
+- GET `/v1/platform/organizations/:id/suspension-impact` first: what a suspension would stop. Active
+  customers and those with a points transaction in the last 30 days; points they hold and their worth
+  in ₫; live vouchers and vouchers customers hold unused; active campaigns; license orders waiting for
+  payment and when the license ends; live API keys and webhook endpoints; and a suspension already
+  scheduled.
+- POST `/v1/platform/organizations/:id/suspend` `{reasonCode, reason, notice?, noticeDays?}`. `reasonCode`
+  is one of `UNPAID_LICENSE`, `TERMS_VIOLATION`, `SUSPECTED_FRAUD`, `SECURITY_INCIDENT`,
+  `LEGAL_REQUEST`, `OTHER`. `reason` (1–1000 characters) is OctaP's own record. `notice` (up to 1000)
+  is what the organization's team reads; without one they read "Suspended by OctaP". `noticeDays`,
+  0–30 and 7 when omitted, is how long before it takes effect. 0 suspends at once, and only
+  `SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and `LEGAL_REQUEST` may (400 otherwise). ACTIVE only (409
+  otherwise). A new suspension replaces one still scheduled, which becomes CANCELLED.
+- POST `/v1/platform/organizations/:id/suspension/cancel` `{reason}` cancels the one scheduled (409
+  when there is none).
+- These are a System Admin's only way to suspend or reinstate: a platform-side SUSPEND or REINSTATE
+  proposal is a 400 pointing here, since a reviewed request would skip the notice, the events and the
+  email, and show the team why. An Owner may still ask to suspend their own organization.
+- A schedule never outlives the status it was made for: reinstating, approving an older SUSPEND,
+  REINSTATE or DEACTIVATE request, a new suspension, or the worker finding the organization no longer
+  active, each cancels it in the same transaction (`cancelScheduledSuspension`), with an
+  `organization.suspension_cancelled` event.
+- Reading the impact is recorded in the organization's audit log (`platform.suspension_impact.read`).
+  It counts ACTIVE customers only; activity is an earn or a redemption in the last 30 days; points are
+  the confirmed balances of ACTIVE customers (expired points not yet swept still count); a voucher is
+  live while ACTIVE and not past `expiresAt`.
+- POST `/v1/platform/organizations/:id/reinstate` `{reason}`. SUSPENDED only (409 otherwise). The team
+  reads "Reinstated by OctaP".
+
+Each suspension or reinstatement writes a SUSPEND or REINSTATE request already `APPROVED`, requested
+and reviewed by the System Admin, with `proposed` and `approved` audit rows and an
+`organization.change_request.decided` event, in one transaction. A scheduled SUSPEND keeps
+`effectiveAt` in its payload, with `appliedAt` null until `OrganizationSuspensionWorker` (worker,
+every `ORGANIZATION_SUSPENSION_POLL_INTERVAL_MS`, a minute) applies it: under the organization's lock,
+once. If the organization is no longer active by then, the schedule is cancelled instead.
+
+The business is told, and never why: the System Admin's `reason` goes only into the payload's
+`internalReason`, and the `reasonCode` stays there too. The platform list returns them; the
+organization's own list (`GET /v1/console/organizations/:id/change-requests`) leaves both out, and its
+audit rows and events carry the notice.
+
+- Webhooks and the console's notifications, for every member of the team:
+  `organization.suspension_scheduled` (`effectiveAt`, `notice`, `contactEmail`),
+  `organization.suspension_cancelled`, `organization.suspended` (`suspendedAt`, `notice`,
+  `contactEmail`) and `organization.reinstated`.
+- An email to each active Owner (`suspension-email.ts`, English then Vietnamese) when a suspension
+  is scheduled, applied, cancelled or lifted: the date, the notice and `contactEmail`, never why.
+  Queued in the change's own transaction (`outbound_emails`), so the email worker sends it, with
+  retries; nothing is queued where email isn't set up.
+- While scheduled, the organization works as usual, and `GET /v1/console/me` gives it a
+  `scheduledSuspension` (`effectiveAt`, `notice`, `contactEmail`), for the console's banner.
+- Once suspended, every route of the organization is a 403, its notification feed included, so the
+  `organization.suspended` notification can't be opened there: the team reads the notice from
+  `suspendedOrganizations` (below) and the Owner's email instead.
+- Once suspended, `GET /v1/console/me` and sign-in return it under `suspendedOrganizations`
+  (`suspendedAt`, `notice`, `contactEmail`), apart from `organizations`, and its routes stay 403. Its
+  API keys get 403 with `code: ORGANIZATION_SUSPENDED` and work again after reinstatement.
+- `contactEmail` is `OCTAP_SUPPORT_EMAIL`, where the team writes if they think it is a mistake; null
+  when it isn't set.
+
 All proposals snapshot organization status and retain the submission reason in payload
 when the decision replaces the request reason. An unexpected current status rejects approval.
 Rejection changes only the request. There is no maker/checker restriction beyond System Admin
@@ -124,9 +197,9 @@ from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGE
 | The budget cap | `POST change-requests` with `PROGRAM_CAP_CHANGE` |
 | Membership levels and thresholds | `PUT membership` |
 | What the sign-in page asks customers | `PUT sign-in-profile-fields` |
-| Ending or archiving a campaign, archiving its vouchers or a batch | `POST campaigns/:id/end`, `…/archive`, `…/vouchers/archive`, `POST voucher-batches/:id/archive` |
+| Ending or archiving a campaign | `POST campaigns/:id/end`, `POST campaigns/:id/archive` (archiving its vouchers or a batch: no code) |
 | Creating an API key | `POST api-credentials` (renaming: no code) |
-| Adding, changing or turning on a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `PATCH webhooks/endpoints/:id`, `POST …/:id/enable`, `POST …/:id/rotate-secret` (turning one off, a test or a replay: no code) |
+| Adding a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `POST …/:id/rotate-secret` (its events, turning it on or off, a test or a replay: no code) |
 | Exporting customer data | `POST exports`, `POST export-jobs` |
 | Which sites may host the customer sign-in popup | `PUT sign-in-origins` |
 | Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code) |
@@ -146,7 +219,8 @@ from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGE
    refusal instead. The console asks for the code, then repeats the request. The budget cap change
    also checks, in `AdministrationService.propose`, that the guard saw an open window for this request
    (`ConsoleRequest.emailCodeVerified`), so a path that skipped the guard can't change the cap.
-4. An MCP token never makes a listed change: preparing one is a 403 that says to use the console, and
+4. Of these, the MCP tools offered only blocking or unblocking a member and ending or archiving a
+   campaign; those tools are gone from `@octap/mcp`, the AI app sends the user to the console. An MCP token never makes a listed change: preparing one is a 403 that says to use the console, and
    so is the change itself. An export is a read for MCP (`McpReadAction`), so `export_csv` still works:
    MCP reads members anyway. An AI app passing a code along would weaken the check. The routes above
    that merchant servers call with an API key (`/v1/campaigns`, `/v1/rewards/voucher-batches`,

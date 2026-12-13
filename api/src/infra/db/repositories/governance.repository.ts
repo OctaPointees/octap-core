@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { cancelScheduledSuspension } from './organization-suspensions.repository.js';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, max, or } from 'drizzle-orm';
 import type {
@@ -70,6 +71,17 @@ export const OWNER_CONFIRMED_REASON = 'Applied without review: confirmed by the 
  */
 export const OWNER_VERIFIED_REASON = 'Applied without review: changed by the Owner after email verification';
 type Organization = typeof organizations.$inferSelect;
+
+/** What OctaP keeps to itself of a suspension it decided (OCT-439): why, in its words and as a code. */
+const INTERNAL_FIELDS = ['internalReason', 'reasonCode', 'cancelReason'];
+
+/** A request's payload as the organization's own team may read it: none of `INTERNAL_FIELDS`. */
+function teamPayload(payload: unknown): unknown {
+  if (!payload || typeof payload !== 'object' || !INTERNAL_FIELDS.some((field) => field in payload)) return payload;
+  const rest = { ...(payload as Record<string, unknown>) };
+  for (const field of INTERNAL_FIELDS) delete rest[field];
+  return rest;
+}
 const reviewer = alias(systemUsers, 'reviewer');
 
 /** The legal details an `UPDATE_IDENTITY` request was proposed against, to detect a stale approval. */
@@ -545,6 +557,12 @@ export class GovernanceRepository {
         throw new ConsoleConflictError('Organization status does not permit this request');
       if (input.requestType === 'REINSTATE' && !platform)
         throw new ConsoleAccessError('Only System Admin can propose reinstatement');
+      // OctaP suspends and reinstates in one step, with notice and the team told (OCT-439): never
+      // through a reviewed request, which would skip both and show the team why.
+      if (platform && (input.requestType === 'SUSPEND' || input.requestType === 'REINSTATE'))
+        throw new ConsoleValidationError(
+          'Suspend or reinstate with POST /v1/platform/organizations/:id/suspend or /reinstate',
+        );
       const owners = await tx
         .select()
         .from(organizationMemberships)
@@ -741,7 +759,7 @@ export class GovernanceRepository {
           id: row.id,
           requestType: row.requestType,
           status: row.status,
-          payload: row.payload,
+          payload: teamPayload(row.payload),
           requestedById: row.requestedById,
           requestReason:
             row.status === 'PENDING'
@@ -868,6 +886,8 @@ export class GovernanceRepository {
           case 'SUSPEND':
           case 'REINSTATE':
           case 'DEACTIVATE':
+            // A suspension OctaP scheduled would otherwise act later on a status this changed.
+            await cancelScheduledSuspension(tx, org.id, `Superseded by an approved ${request.requestType} request`);
             await tx
               .update(organizations)
               .set({

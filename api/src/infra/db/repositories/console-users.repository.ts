@@ -1,10 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
-import type { ConsoleIdentity } from '@octap/contracts';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { ConsoleIdentity, SuspendedOrganization } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { organizationMemberships, systemUsers } from '../schema/auth.schema.js';
+import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { withRls } from '../rls.js';
+import { scheduledSuspensions, supportEmail } from './organization-suspensions.repository.js';
 
 export class GoogleAccountLinkRequiredError extends Error {}
 
@@ -43,7 +44,7 @@ export class ConsoleUsersRepository {
   }
 
   async memberships(systemUserId: string): Promise<ConsoleIdentity['organizations']> {
-    return withRls(this.db, { userId: systemUserId }, async (tx) => {
+    const organizationsOf = await withRls(this.db, { userId: systemUserId }, async (tx) => {
       const rows = await tx
         .select({
           organizationId: organizations.id,
@@ -71,7 +72,102 @@ export class ConsoleUsersRepository {
         persona: row.role === 'OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER',
         organizationType: row.organizationType,
         representativeName: row.representativeName,
-      }));
+      })) satisfies ConsoleIdentity['organizations'];
+    });
+    if (organizationsOf.length === 0) return organizationsOf;
+    // A suspension OctaP scheduled (OCT-439), so the team sees it coming. Read on the server's own
+    // connection, for these organizations only: change requests aren't the team's to read here.
+    const scheduled = await this.db
+      .select({
+        organizationId: organizationChangeRequests.organizationId,
+        payload: organizationChangeRequests.payload,
+      })
+      .from(organizationChangeRequests)
+      .where(
+        scheduledSuspensions(
+          inArray(
+            organizationChangeRequests.organizationId,
+            organizationsOf.map((org) => org.organizationId),
+          ),
+        ),
+      );
+    return organizationsOf.map((org) => {
+      const payload = scheduled.find((row) => row.organizationId === org.organizationId)?.payload as
+        { effectiveAt: string; notice?: string | null } | undefined;
+      return payload
+        ? {
+            ...org,
+            scheduledSuspension: {
+              effectiveAt: payload.effectiveAt,
+              notice: payload.notice || null,
+              contactEmail: supportEmail(),
+            },
+          }
+        : org;
+    });
+  }
+
+  /**
+   * The user's organizations that OctaP suspended (OCT-439), with when and the notice written for
+   * the team, from the latest approved SUSPEND request. Read on the server's own connection, scoped to the user's memberships
+   * here, since the RLS-bound role cannot read an organization that is not active. Only the notice
+   * written for the team leaves here, never the System Admin's internal reason.
+   */
+  async suspendedMemberships(systemUserId: string): Promise<SuspendedOrganization[]> {
+    const rows = await this.db
+      .select({
+        organizationId: organizations.id,
+        name: organizations.name,
+        slug: organizations.slug,
+        role: organizationMemberships.role,
+        updatedAt: organizations.updatedAt,
+      })
+      .from(organizationMemberships)
+      .innerJoin(organizations, eq(organizations.id, organizationMemberships.organizationId))
+      .where(
+        and(
+          eq(organizationMemberships.systemUserId, systemUserId),
+          eq(organizationMemberships.status, 'ACTIVE'),
+          eq(organizations.status, 'SUSPENDED'),
+          inArray(organizationMemberships.role, ['OWNER', 'BUSINESS_DEVELOPER']),
+        ),
+      )
+      .orderBy(organizations.name, organizations.id);
+    if (rows.length === 0) return [];
+    // The suspension in force for each: its latest approved SUSPEND that took effect (one still
+    // scheduled is not it), one row per organization.
+    const requests = await this.db
+      .selectDistinctOn([organizationChangeRequests.organizationId], {
+        organizationId: organizationChangeRequests.organizationId,
+        payload: organizationChangeRequests.payload,
+        reviewedAt: organizationChangeRequests.reviewedAt,
+      })
+      .from(organizationChangeRequests)
+      .where(
+        and(
+          inArray(
+            organizationChangeRequests.organizationId,
+            rows.map((row) => row.organizationId),
+          ),
+          eq(organizationChangeRequests.requestType, 'SUSPEND'),
+          eq(organizationChangeRequests.status, 'APPROVED'),
+          sql`not (${organizationChangeRequests.payload} ? 'effectiveAt' and ${organizationChangeRequests.payload}->>'appliedAt' is null)`,
+        ),
+      )
+      .orderBy(organizationChangeRequests.organizationId, desc(organizationChangeRequests.reviewedAt));
+    return rows.map((row) => {
+      const latest = requests.find((request) => request.organizationId === row.organizationId);
+      const payload = (latest?.payload ?? {}) as { appliedAt?: unknown; notice?: unknown };
+      const appliedAt = typeof payload.appliedAt === 'string' ? payload.appliedAt : undefined;
+      return {
+        organizationId: row.organizationId,
+        name: row.name,
+        slug: row.slug,
+        persona: row.role === 'OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER',
+        suspendedAt: appliedAt ?? (latest?.reviewedAt ?? row.updatedAt).toISOString(),
+        notice: typeof payload.notice === 'string' && payload.notice ? payload.notice : null,
+        contactEmail: supportEmail(),
+      };
     });
   }
 }

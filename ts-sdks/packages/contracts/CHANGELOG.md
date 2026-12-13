@@ -5,6 +5,10 @@
 **Breaking on the wire.** `externalMemberId` is gone from every response and request, and from the
 `member.created` webhook. The sign-in share step is gone. A name and a phone number are per business.
 
+**Breaking:** `ConsoleIdentity.suspendedOrganizations` is a new required field (OCT-439), so code
+that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0.7.0**, widening the
+`^0.6.x` ranges in node, verify and api.
+
 ### Added
 
 - A code from the console user's own sign-in email before changes that affect customers (#229):
@@ -30,12 +34,25 @@
   (`{ email, sms, zalo }`, each the time the member agreed, or null).
 - `MemberPortalProgram.marketing`, and `MemberPortalMarketingRequest` / `MemberPortalMarketing` for
   `PUT /v1/me/programs/{membershipId}/marketing`.
+- OctaP suspends an organization with notice (OCT-439):
+  - `SuspendedOrganization` (`suspendedAt`, `notice`, `contactEmail`; never why) and
+    `ConsoleIdentity.suspendedOrganizations` (required): the organizations OctaP suspended, apart
+    from `organizations`.
+  - `ScheduledSuspension`, on `ConsoleIdentity.organizations[]` while one is scheduled.
+  - `ORGANIZATION_SUSPENSION_REASONS` / `OrganizationSuspensionReason`, `IMMEDIATE_SUSPENSION_REASONS`,
+    `DEFAULT_SUSPENSION_NOTICE_DAYS` and `MAX_SUSPENSION_NOTICE_DAYS`.
+  - `MemberPortalShop.status` gains `PAUSED`: a shop OctaP suspended, its points kept and shown
+    (`CLOSED` is now an archived shop only). A `switch` over it needs the new case.
+  - `OrganizationSuspendInput` (with `noticeDays`), `OrganizationSuspendResult`,
+    `OrganizationReinstateInput` (also the cancel body) and `OrganizationSuspensionImpact`.
+- Webhook events `organization.suspension_scheduled`, `organization.suspension_cancelled`,
+  `organization.suspended` and `organization.reinstated`, with `OrganizationSuspensionScheduledEventData`,
+  `OrganizationSuspendedEventData` and `OrganizationSuspensionEventData`, and their notification rules.
 
 ### Removed
 
 - `CapChangeCode`, `GovernanceProposal.verificationCode` and the `CAP_CHANGE` purpose: the budget cap
   change uses the shared email code check.
-
 - `externalMemberId` from `MemberProfile`, `MemberProfilePatch`, `MemberDirectoryQuery`,
   `InsightMember`, the voucher copy's `member` and `MemberCreatedEventData`. The members and
   transactions CSVs lose `pos_id`.

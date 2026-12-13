@@ -1,5 +1,6 @@
 import type { OrganizationIdentityInput, OrganizationType } from './console.js';
 import type { ProgramFlagReasons } from './program-terms.js';
+import type { OrganizationSuspensionReason } from './system-users.js';
 
 export type GovernanceRequestType =
   | 'UPDATE_PROFILE'
@@ -170,6 +171,83 @@ export interface ConsoleChangeRequest {
 export interface ConsoleChangeRequestPage {
   items: ConsoleChangeRequest[];
   nextCursor: string | null;
+}
+/**
+ * Body of `POST /v1/platform/organizations/:id/suspend` (OCT-439). Read
+ * `GET …/suspension-impact` first: it says what the suspension would stop.
+ */
+export interface OrganizationSuspendInput {
+  /** Internal to OctaP: never shown to the organization. */
+  reasonCode: OrganizationSuspensionReason;
+  /** For OctaP's own record and audit, 1–1000 characters. Never shown to the organization. */
+  reason: string;
+  /** For the organization's team, up to 1000 characters; omit or leave empty for none. */
+  notice?: string;
+  /**
+   * Days before it takes effect, 0–30; 7 when omitted. Meanwhile the organization works as usual and
+   * its team is told when it will stop. 0 suspends at once, only for `IMMEDIATE_SUSPENSION_REASONS`.
+   * A new suspension replaces one still scheduled.
+   */
+  noticeDays?: number;
+}
+/** What `POST …/suspend` did: suspended at once (`SUSPENDED`) or scheduled (`ACTIVE` until `effectiveAt`). */
+export interface OrganizationSuspendResult {
+  organizationId: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+  changeRequestId: string;
+  /** When the organization is, or will be, suspended. */
+  effectiveAt: string;
+}
+/**
+ * Body of `POST /v1/platform/organizations/:id/reinstate`, which lifts a suspension, and of
+ * `POST …/suspension/cancel`, which cancels one still scheduled.
+ */
+export interface OrganizationReinstateInput {
+  /** 1–1000 characters. */
+  reason: string;
+}
+/**
+ * `GET /v1/platform/organizations/:id/suspension-impact`: what suspending the organization would
+ * stop, for the System Admin to weigh first. A suspended organization's customers can't earn or
+ * redeem with it, its console and API keys stop, and its webhooks keep going out.
+ */
+export interface OrganizationSuspensionImpact {
+  organizationId: string;
+  name: string;
+  status: string;
+  customers: {
+    /** Active members. */
+    total: number;
+    /** Members with a points transaction in the last 30 days. */
+    activeLast30Days: number;
+  };
+  points: {
+    /** Confirmed points members hold, which they can't use while it is suspended. */
+    held: number;
+    /** What they are worth in ₫ at the program's point value; 0 without a program. */
+    valueVnd: number;
+  };
+  vouchers: {
+    /** Vouchers customers can claim now. */
+    live: number;
+    /** Vouchers customers hold and haven't used. */
+    heldUnused: number;
+  };
+  campaigns: { active: number };
+  money: {
+    /** License orders waiting for payment, and their total in ₫. */
+    openLicenseOrders: number;
+    openLicenseOrdersVnd: number;
+    /** When the license in force ends, or null with none. */
+    licenseEndsAt: string | null;
+  };
+  integrations: {
+    /** Live API keys that will be refused (`ORGANIZATION_SUSPENDED`). */
+    activeApiKeys: number;
+    activeWebhookEndpoints: number;
+  };
+  /** A suspension already scheduled, with its date. */
+  scheduledSuspension: { changeRequestId: string; effectiveAt: string } | null;
 }
 /** Body of an approve or reject decision. */
 export interface ReviewDecisionInput {

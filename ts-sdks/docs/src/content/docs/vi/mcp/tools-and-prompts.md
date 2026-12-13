@@ -138,11 +138,10 @@ Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** t
 | `pause_voucher_batch`, `resume_voucher_batch` | Tạm dừng hoặc mở lại việc nhận voucher của lô | ✅ | — |
 | `archive_voucher_batch` | Cất lô đi; voucher đang chạy vẫn chạy | ✅ | ✅ |
 | `create_campaign` | Một chiến dịch nháp mới: thời gian chạy, có hoặc không có hệ số nhân điểm | ✅ | ✅ |
-| `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Duyệt, tạm dừng, tiếp tục, kết thúc hoặc cất một chiến dịch | ✅ | — |
+| `activate_campaign`, `pause_campaign`, `resume_campaign` | Duyệt, tạm dừng hoặc tiếp tục một chiến dịch (kết thúc hoặc cất cần mã email, trong console) | ✅ | — |
 | `activate_campaign_vouchers`, `archive_campaign_vouchers` | Các voucher của chiến dịch, như một lô; bị từ chối khi chiến dịch đã kết thúc | ✅ | ✅ |
 | `pause_campaign_vouchers`, `resume_campaign_vouchers` | Dừng hoặc mở lại việc nhận voucher của chiến dịch | ✅ | — |
 | `update_member_details` | Metadata của thành viên | ✅ | — |
-| `block_member`, `unblock_member` | Chặn hoặc bỏ chặn thành viên | ✅ | — |
 | `rename_api_key`, `revoke_api_key` | Theo tiền tố khóa; không bao giờ tạo khóa mới (bí mật sẽ lộ vào hội thoại) | ✅ | ✅ khóa chỉ đọc |
 | `set_refund_policy` | Phiên bản chính sách hoàn mới, chỉ hiện các thay đổi | ✅ | — |
 | `set_voucher_approval_required` | Bật/tắt Owner duyệt voucher của Developer | ✅ | — |

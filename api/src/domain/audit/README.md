@@ -53,6 +53,8 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
   - `platform.audit_log.read` / `platform.request_log.read` / `platform.license_history.read`: a
     System Admin read this log, one organization's request log or its license history (`changes`: the view and filters, never the data), so the
     organization sees that OctaP looked (OCT-352)
+  - `platform.suspension_impact.read`: a System Admin read what suspending the organization would
+    stop (customers, points, vouchers, orders, keys; OCT-439), before deciding
 
   A change that changes nothing (disabling a disabled endpoint, suspending a suspended member)
   writes no row. Decisions made before OCT-352 are only in `organization_change_requests`.

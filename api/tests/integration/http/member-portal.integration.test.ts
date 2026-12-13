@@ -414,7 +414,17 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     expect(one.expiring).toEqual([{ points: 120, expiresAt: expect.any(String) }]);
     expect(one.shop).toMatchObject({ status: 'ACTIVE', websiteUrl: 'https://sang.example' });
     const two = programs.find((p: { membershipId: string }) => p.membershipId === w.memberships.aTwo);
-    expect(two.shop).toMatchObject({ status: 'CLOSED', websiteUrl: null });
+    // Suspended by OctaP: paused, its points kept and still shown (OCT-439 D6).
+    expect(two.shop).toMatchObject({ status: 'PAUSED', websiteUrl: null });
+    expect(two.points).toBeGreaterThan(0);
+    await ctx.db
+      .update(schema.organizations)
+      .set({ status: 'ARCHIVED' })
+      .where(eq(schema.organizations.id, w.shopTwo.id));
+    const archived = (await me('/programs').expect(200)).body.programs.find(
+      (p: { membershipId: string }) => p.membershipId === w.memberships.aTwo,
+    );
+    expect(archived.shop).toMatchObject({ status: 'CLOSED', websiteUrl: null });
   });
 
   it("shows the shop's order number on a purchase only: never a reversal's reason or an internal reference", async () => {

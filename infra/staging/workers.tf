@@ -27,6 +27,11 @@ locals {
     { name = "MAIL_FROM", value = "OctaP <${var.smtp_user}>" },
   ]
   email_enabled = var.smtp_user != "" && contains(var.api_feature_secrets, "SMTP_PASSWORD")
+  # OCTAP_SUPPORT_EMAIL (OCT-439), for the API and the main worker, which applies scheduled suspensions.
+  support_email = var.support_email != "" ? var.support_email : var.smtp_user
+  support_environment = local.support_email == "" ? [] : [
+    { name = "OCTAP_SUPPORT_EMAIL", value = local.support_email },
+  ]
 
   workers = {
     worker = {
@@ -55,6 +60,8 @@ locals {
         # Sends queued email (invitations) and its retries: on with SMTP_PASSWORD and OUTBOUND_EMAIL_KEY
         # in worker_feature_secrets.
         var.smtp_user != "" && contains(var.worker_feature_secrets, "SMTP_PASSWORD") ? local.smtp_environment : [],
+        # Whom a suspended business writes to (OCT-439): in the suspension events and emails.
+        local.support_environment,
       )
       # Optional secrets, only once their value is set (var.worker_feature_secrets).
       secrets    = var.worker_feature_secrets

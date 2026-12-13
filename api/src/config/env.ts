@@ -218,6 +218,11 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'WALRUS_CONSOLE_API_KEY', kind: text, readBy: WORKER },
   { name: 'WALRUS_CONSOLE_BUCKET_ID', kind: text, readBy: WORKER },
   { name: 'LICENSE_EXPIRY_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  // Applies suspensions OctaP scheduled once their notice runs out (OCT-439).
+  { name: 'ORGANIZATION_SUSPENSION_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  // Where a business writes when OctaP suspends it and it thinks that is a mistake (OCT-439). Unset,
+  // the console and the webhook events carry no address.
+  { name: 'OCTAP_SUPPORT_EMAIL', kind: text, readBy: BOTH },
   { name: 'PAYMENT_TRANSFER_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
 ];
 
