@@ -46,7 +46,7 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
       .returning();
     return insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: memberId,
+      organizationCustomerId: memberId,
       transactionType: 'EARN',
       pointsAmount: points,
       idempotencyKey: `earn-${randomUUID()}`,
@@ -327,7 +327,7 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
       const earn = await confirmedEarn(alice, 100, new Date('2026-11-01T00:00:00Z'));
       const reversal = await insertLoyaltyTransaction(ctx.db, {
         organizationId: orgId,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         transactionType: 'REVERSAL',
         pointsAmount: 100,
         idempotencyKey: `reverse-${randomUUID()}`,
@@ -407,7 +407,7 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
         .returning();
       const claim = await insertLoyaltyTransaction(ctx.db, {
         organizationId: orgId,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         transactionType: 'REDEEM',
         pointsAmount: 50,
         idempotencyKey: `claim-${randomUUID()}`,
@@ -418,7 +418,7 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
         .insert(schema.voucherOwnerships)
         .values({
           voucherId: coffee.id,
-          organizationEndUserId: alice,
+          organizationCustomerId: alice,
           loyaltyTransactionId: claim.id,
           serialCode: `S-${randomUUID()}`,
           status: 'CANCELLED',
@@ -426,7 +426,7 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
         .returning();
       const refund = await insertLoyaltyTransaction(ctx.db, {
         organizationId: orgId,
-        organizationEndUserId: alice,
+        organizationCustomerId: alice,
         transactionType: 'REVERSAL',
         pointsAmount: 50,
         idempotencyKey: `refund-${randomUUID()}`,
@@ -465,7 +465,12 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
       const gift = await voucher();
       const [owned] = await ctx.db
         .insert(schema.voucherOwnerships)
-        .values({ voucherId: gift.id, organizationEndUserId: bob, serialCode: `S-${randomUUID()}`, status: 'REDEEMED' })
+        .values({
+          voucherId: gift.id,
+          organizationCustomerId: bob,
+          serialCode: `S-${randomUUID()}`,
+          status: 'REDEEMED',
+        })
         .returning();
       await command({
         commandType: 'VOUCHER_GRANT',
@@ -503,7 +508,7 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
         .values(
           ['A', 'B', 'C'].map((suffix) => ({
             voucherId: gift.id,
-            organizationEndUserId: bob,
+            organizationCustomerId: bob,
             serialCode: `S-${suffix}-${randomUUID()}`,
             status: 'REDEEMED' as const,
           })),

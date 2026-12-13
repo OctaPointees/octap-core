@@ -49,10 +49,10 @@ try {
   const memberId = randomUUID();
   await database.begin(async (tx) => {
     await tx`insert into organizations (id, slug, name) values (${organizationId}, 'sdk-local-demo', 'SDK local demo')`;
-    await tx`insert into end_users (id, display_name, sui_address) values (${endUserId}, 'Prepared SDK demo member', '0xdemomember')`;
-    await tx`insert into organization_end_users (id, organization_id, end_user_id) values (${memberId}, ${organizationId}, ${endUserId})`;
-    await tx`insert into credit_ownerships (organization_end_user_id, confirmed_balance, sui_credit_account_id) values (${memberId}, 100, '0xdemoaccount')`;
-    await tx`insert into loyalty_transactions (organization_id, organization_end_user_id, transaction_type, points_amount, idempotency_key, status, metadata)
+    await tx`insert into customers (id, sui_address) values (${endUserId}, '0xdemomember')`;
+    await tx`insert into organization_customers (id, organization_id, customer_id, display_name) values (${memberId}, ${organizationId}, ${endUserId}, 'Prepared SDK demo member')`;
+    await tx`insert into credit_ownerships (organization_customer_id, confirmed_balance, sui_credit_account_id) values (${memberId}, 100, '0xdemoaccount')`;
+    await tx`insert into loyalty_transactions (organization_id, organization_customer_id, transaction_type, points_amount, idempotency_key, status, metadata)
       values (${organizationId}, ${memberId}, 'ADJUSTMENT', 100, 'sdk-demo-initial-balance', 'CONFIRMED', '{"demo":true,"syntheticBalance":true}')`;
     await tx`insert into api_credentials (organization_id, name, key_prefix, key_hash, scopes)
       values (${organizationId}, 'disposable-sdk-demo', ${credential.prefix}, ${credential.hash}, '["read","write"]')`;

@@ -364,7 +364,7 @@ export class OctaPointClient {
   }
 
   /**
-   * The copies members hold of one voucher, newest first: who holds each (name and your POS id, never
+   * The copies members hold of one voucher, newest first: who holds each (their name, never
    * contact details), how they got it (`issuedVia`), the points they paid, the order it was used on,
    * and the Sui transactions that issued and used it (`claimDigest`, `useDigest`, `null` until the
    * chain has them). Filter by `status` (comma-separated) or a `serial` prefix; pass `nextCursor` back

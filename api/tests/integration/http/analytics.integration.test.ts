@@ -42,7 +42,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
       .insert(schema.voucherOwnerships)
       .values({
         voucherId: voucher.id,
-        organizationEndUserId: ownerMemberId,
+        organizationCustomerId: ownerMemberId,
         serialCode: `S-${randomUUID()}`,
         ...overrides,
       })
@@ -76,7 +76,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
     // Inside the window: counts.
     const earnAlice = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'EARN',
       pointsAmount: 100,
       idempotencyKey: 'earn-alice',
@@ -85,7 +85,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
     });
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: bob,
+      organizationCustomerId: bob,
       transactionType: 'EARN',
       pointsAmount: 50,
       idempotencyKey: 'earn-bob',
@@ -94,7 +94,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
     });
     const redeemAlice = await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'REDEEM',
       pointsAmount: 30,
       idempotencyKey: 'redeem-alice',
@@ -103,7 +103,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
     });
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'REVERSAL',
       pointsAmount: 10,
       idempotencyKey: 'reversal-alice',
@@ -114,7 +114,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
     // Reversing a redemption gives the points back: it raises `net`, it does not lower it.
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'REVERSAL',
       pointsAmount: 30,
       idempotencyKey: 'reversal-redeem-alice',
@@ -125,7 +125,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
     // Outside what counts: PENDING (not yet real) and before the window.
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: bob,
+      organizationCustomerId: bob,
       transactionType: 'EARN',
       pointsAmount: 999,
       idempotencyKey: 'earn-bob-pending',
@@ -134,7 +134,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
     });
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'EARN',
       pointsAmount: 500,
       idempotencyKey: 'earn-alice-before',
@@ -207,7 +207,7 @@ describe('program analytics: how points and vouchers actually moved, for Owner a
   it('starts every day at UTC midnight, whatever time the window starts', async () => {
     await insertLoyaltyTransaction(ctx.db, {
       organizationId: orgId,
-      organizationEndUserId: alice,
+      organizationCustomerId: alice,
       transactionType: 'EARN',
       pointsAmount: 7,
       idempotencyKey: 'earn-late',

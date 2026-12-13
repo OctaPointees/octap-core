@@ -9,7 +9,7 @@ import {
 } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { licenses, licenseUsage } from '../schema/licensing.schema.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
 import { recordEvent } from './events.repository.js';
 import { licensePeriod, licenseState } from './license-period.js';
@@ -85,13 +85,13 @@ export async function activeMemberCount(tx: DrizzleDb, organizationId: string): 
   const [row] = await asOwnRole(tx, (own) =>
     own
       .select({ n: count() })
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
       .where(
         and(
-          eq(organizationEndUsers.organizationId, organizationId),
-          eq(organizationEndUsers.status, 'ACTIVE'),
-          eq(endUsers.status, 'ACTIVE'),
+          eq(organizationCustomers.organizationId, organizationId),
+          eq(organizationCustomers.status, 'ACTIVE'),
+          eq(customers.status, 'ACTIVE'),
         ),
       ),
   );

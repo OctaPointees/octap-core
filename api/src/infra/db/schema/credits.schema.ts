@@ -18,7 +18,7 @@ import {
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import type { TransactionFailureCode } from '@octap/contracts';
 import { organizations } from './organizations.schema.js';
-import { organizationEndUsers } from './members.schema.js';
+import { organizationCustomers } from './members.schema.js';
 import { organizationMemberships } from './auth.schema.js';
 import { campaigns } from './campaigns.schema.js';
 
@@ -57,10 +57,10 @@ export const creditOwnerships = pgTable(
   'credit_ownerships',
   {
     id: uuid('id').defaultRandom().primaryKey(),
-    organizationEndUserId: uuid('organization_end_user_id')
+    organizationCustomerId: uuid('organization_customer_id')
       .notNull()
       .unique()
-      .references(() => organizationEndUsers.id, { onDelete: 'cascade' }),
+      .references(() => organizationCustomers.id, { onDelete: 'cascade' }),
     suiCreditAccountId: text('sui_credit_account_id'),
     confirmedBalance: bigint('confirmed_balance', { mode: 'number' }).default(0).notNull(),
     pendingEarn: bigint('pending_earn', { mode: 'number' }).default(0).notNull(),
@@ -75,7 +75,7 @@ export const creditOwnerships = pgTable(
     pgPolicy('tenant_isolation_credit_ownerships', {
       for: 'all',
       to: authenticatedRole,
-      using: sql`exists (select 1 from ${organizationEndUsers} where ${organizationEndUsers.id} = ${t.organizationEndUserId} and ${organizationEndUsers.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')))`,
+      using: sql`exists (select 1 from ${organizationCustomers} where ${organizationCustomers.id} = ${t.organizationCustomerId} and ${organizationCustomers.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')))`,
     }),
   ],
 );
@@ -91,9 +91,9 @@ export const loyaltyTransactions = pgTable(
     organizationId: uuid('organization_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    organizationEndUserId: uuid('organization_end_user_id')
+    organizationCustomerId: uuid('organization_customer_id')
       .notNull()
-      .references(() => organizationEndUsers.id, { onDelete: 'cascade' }),
+      .references(() => organizationCustomers.id, { onDelete: 'cascade' }),
     createdByMembershipId: uuid('created_by_membership_id').references(() => organizationMemberships.id, {
       onDelete: 'set null',
     }),
@@ -168,7 +168,7 @@ export const loyaltyTransactions = pgTable(
     index('loyalty_tx_org_created_idx').on(t.organizationId, t.createdAt, t.id),
     // One member's history, newest first, and their totals: the member's transaction list, its cursor,
     // and the analytics member summary read only that member's rows, however large the organization's ledger.
-    index('loyalty_tx_org_member_created_idx').on(t.organizationId, t.organizationEndUserId, t.createdAt, t.id),
+    index('loyalty_tx_org_member_created_idx').on(t.organizationId, t.organizationCustomerId, t.createdAt, t.id),
     /** Trace by the business's order reference (T-C4). */
     index('loyalty_tx_org_receipt_idx')
       .on(t.organizationId, t.receiptReference)
@@ -210,7 +210,7 @@ export const creditBuckets = pgTable(
     pgPolicy('tenant_isolation_credit_buckets', {
       for: 'all',
       to: authenticatedRole,
-      using: sql`exists (select 1 from ${creditOwnerships} join ${organizationEndUsers} on ${organizationEndUsers.id} = ${creditOwnerships.organizationEndUserId} where ${creditOwnerships.id} = ${t.creditOwnershipId} and ${organizationEndUsers.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')))`,
+      using: sql`exists (select 1 from ${creditOwnerships} join ${organizationCustomers} on ${organizationCustomers.id} = ${creditOwnerships.organizationCustomerId} where ${creditOwnerships.id} = ${t.creditOwnershipId} and ${organizationCustomers.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id')))`,
     }),
   ],
 );

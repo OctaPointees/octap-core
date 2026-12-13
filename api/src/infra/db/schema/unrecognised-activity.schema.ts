@@ -13,7 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { authenticatedRole } from 'drizzle-orm/supabase';
 import { organizations } from './organizations.schema.js';
-import { organizationEndUsers } from './members.schema.js';
+import { organizationCustomers } from './members.schema.js';
 
 /** What the customer's account did without OctaP preparing it. */
 export type UnrecognisedActivityKind = 'SPEND' | 'CLAIM' | 'USE';
@@ -33,9 +33,9 @@ export const unrecognisedActivities = pgTable(
     organizationId: uuid('organization_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
-    organizationEndUserId: uuid('organization_end_user_id')
+    organizationCustomerId: uuid('organization_customer_id')
       .notNull()
-      .references(() => organizationEndUsers.id, { onDelete: 'cascade' }),
+      .references(() => organizationCustomers.id, { onDelete: 'cascade' }),
     kind: text('kind').$type<UnrecognisedActivityKind>().notNull(),
     /** The on-chain transaction and the event's place in it: one row per event. */
     digest: text('digest').notNull(),

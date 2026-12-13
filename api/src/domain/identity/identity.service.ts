@@ -12,17 +12,24 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
   CustomerSignInPhoneRequired,
-  CustomerSignInPhoneShare,
   CustomerSignInResult,
+  MarketingChannel,
   SentPhoneCode,
+  SignInProfileField,
   VerifyCustomerResponse,
   ZkLoginProofInputs,
 } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
-import { EnrollmentRefusedError, hasOwnName, IdentityRepository } from '#infra/db/repositories/identity.repository.js';
+import {
+  EnrollmentRefusedError,
+  IdentityRepository,
+  PhoneTakenError,
+  type MemberDetails,
+} from '#infra/db/repositories/identity.repository.js';
 import { EnokiClient, EnokiTokenRejectedError } from '#infra/clients/enoki/enoki.client.js';
 import { GoogleIdentityClient, type VerifiedGoogleCustomer } from '#infra/clients/google/google-identity.client.js';
 import { OneTimeCodesService, oneTimeCodeDelivery } from '#domain/otp/one-time-codes.service.js';
+import { customerProfile, type CustomerProfileInput } from './sign-in-profile.js';
 import { readCustomerToken, signCustomerToken } from './customer-token.js';
 import { canonicalOrigin } from './sign-in-origins.js';
 import { shortLivedNonce } from './session-key-life.js';
@@ -60,10 +67,10 @@ interface PendingSignIn {
 }
 
 /**
- * A customer past Google, waiting on the phone step. Nothing is enrolled yet. `VERIFY` (or none, as
- * before OCT-424): a new customer verifies a number (OCT-280). `SHARE`: a customer with a verified
- * number joins this business and says whether to share it (OCT-424). The proof is kept rather than
- * Google's token: it is useless without the merchant page's ephemeral key.
+ * A customer past Google, new to this business, waiting on the phone step: they give it a name and a
+ * number, and verify the number (OCT-280). Nothing is enrolled yet. The proof is kept rather than
+ * Google's token: it is useless without the merchant page's ephemeral key. `SHARE` was the share
+ * step of OCT-424, gone: one still in Redis from before is refused.
  */
 interface PendingPhone {
   step?: 'VERIFY' | 'SHARE';
@@ -74,11 +81,15 @@ interface PendingPhone {
   proof: ZkLoginProofInputs;
   maxEpoch: number;
   estimatedExpiration: number;
-  /** The number the last code went to, and when the customer agreed to share it. */
+  /** The number the last code went to, and when the customer agreed to give the business their details. */
   phoneNumber?: string;
   consentAt?: string;
-  /** The name the customer typed with it, saved once the number is verified. */
+  /** Google's name, kept for this business when the customer types none. */
+  googleName?: string | null;
+  /** The name the customer typed with it, given to this business once the number is verified. */
   displayName?: string;
+  /** The optional details this business asked for, given to it with the name. */
+  profile?: CustomerProfileInput;
 }
 
 /** A name the customer typed: trimmed, inner spaces collapsed, 1 to 80 characters, no control characters. */
@@ -99,6 +110,8 @@ export interface SignInPageView {
   googleClientId: string;
   nonce: string;
   origin: string;
+  /** What the new-customer step asks for besides name and phone, as the organization chose. */
+  profileFields: SignInProfileField[];
 }
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -170,6 +183,7 @@ export class IdentityService {
       googleClientId,
       nonce: nonce.nonce,
       origin,
+      profileFields: (organization.signInProfileFields ?? []) as SignInProfileField[],
     } satisfies SignInPageView;
   }
 
@@ -178,15 +192,14 @@ export class IdentityService {
    * of this request, which commits to the merchant page's ephemeral key, so a Google token minted for
    * anything else is refused. A request is used once.
    *
-   * A new customer (no number, no membership anywhere) gets `phoneRequired` instead (OCT-280): sign-in
-   * finishes on the same page with `sendSignInPhoneCode` and `verifySignInPhone`. A customer with a
-   * verified number who joins this business for the first time gets `phoneShareRequired` (OCT-424),
-   * and finishes with `shareSignInPhone`. A member of this business is never asked.
+   * A customer new to this business gets `phoneRequired` instead (OCT-280), even when other businesses
+   * know them: sign-in finishes on the same page with `sendSignInPhoneCode` and `verifySignInPhone`,
+   * giving this business a name and a verified number. A member of this business is never asked.
    */
   async completeSignIn(
     requestId: unknown,
     credential: unknown,
-  ): Promise<CustomerSignInResult | CustomerSignInPhoneRequired | CustomerSignInPhoneShare> {
+  ): Promise<CustomerSignInResult | CustomerSignInPhoneRequired> {
     const raw = typeof requestId === 'string' && requestId ? await this.redis.getdel(this.key(requestId)) : null;
     if (!raw) throw signInExpired();
     const pending = JSON.parse(raw) as PendingSignIn;
@@ -199,7 +212,7 @@ export class IdentityService {
     // Checked again: the list may have changed while the customer was choosing an account.
     await this.requireSignInOrganization(pending.organizationId, pending.origin);
 
-    const { endUser, suiAddress } = await this.findOrCreateEndUser(credential, google);
+    const { customer, suiAddress } = await this.findOrCreateCustomer(credential, google);
     const proofFor = () =>
       this.refusingBadTokens(() =>
         this.enoki.createZkLoginProof({
@@ -219,76 +232,70 @@ export class IdentityService {
       return seconds;
     };
 
-    if (!endUser.phoneNumber && !(await this.repo.hasMembership(endUser.id))) {
-      if (endUser.status !== 'ACTIVE') throw customerNotActive();
-      // Without codes a new customer could never finish: say so now, in words for the store.
+    // New to this business, whether or not others know them: they give it a name and a number, and
+    // verify the number, before they join. Each business keeps its own.
+    if (!(await this.repo.findEnrollment(pending.organizationId, customer.id))) {
+      if (customer.status !== 'ACTIVE') throw customerNotActive();
+      // Without codes a new member could never finish: say so now, in words for the store.
       if (oneTimeCodeDelivery() === 'off') throw signUpUnavailable();
       const ttl = left();
       const waiting: PendingPhone = {
         step: 'VERIFY',
         organizationId: pending.organizationId,
         origin: pending.origin,
-        endUserId: endUser.id,
+        endUserId: customer.id,
         suiAddress,
         // Enoki types its arrays as iterables; in JSON they are the plain arrays the contract names.
         proof: (await proofFor()) as unknown as ZkLoginProofInputs,
         maxEpoch: pending.maxEpoch,
         estimatedExpiration: pending.estimatedExpiration,
+        googleName: google.fullName ?? null,
       };
       await this.savePhoneStep(requestId as string, waiting, ttl);
-      return { phoneRequired: true, displayName: endUser.displayName ?? null };
+      return { phoneRequired: true, displayName: google.fullName ?? null };
     }
 
-    // Joining this business with a number verified for another one: asked once, here (OCT-424).
-    if (
-      endUser.phoneNumber &&
-      endUser.phoneVerifiedAt &&
-      !(await this.repo.findEnrollment(pending.organizationId, endUser.id))
-    ) {
-      if (endUser.status !== 'ACTIVE') throw customerNotActive();
-      const ttl = left();
-      await this.savePhoneStep(
-        requestId as string,
-        {
-          step: 'SHARE',
-          organizationId: pending.organizationId,
-          origin: pending.origin,
-          endUserId: endUser.id,
-          suiAddress,
-          proof: (await proofFor()) as unknown as ZkLoginProofInputs,
-          maxEpoch: pending.maxEpoch,
-          estimatedExpiration: pending.estimatedExpiration,
-        },
-        ttl,
-      );
-      return { phoneShareRequired: true, phoneNumberEnding: endUser.phoneNumber.slice(-4) };
-    }
-
-    const memberId = await this.enroll(pending.organizationId, endUser);
+    const memberId = await this.enroll(pending.organizationId, customer);
     const proof = (await proofFor()) as unknown as ZkLoginProofInputs;
-    return this.signedIn({ ...pending, endUserId: endUser.id, suiAddress, proof }, memberId);
+    return this.signedIn({ ...pending, endUserId: customer.id, suiAddress, proof }, memberId);
   }
 
   /**
-   * `POST /v1/identity/sign-in/phone` (OCT-280): sends a code to the number a new customer typed,
-   * once they agree to share it. Another number later replaces it. A number another customer has
-   * gets a code too, and is refused only after the right code: before that, saying so would tell
-   * anyone at the sign-in page whose number belongs to an OctaP customer.
+   * `POST /v1/identity/sign-in/phone` (OCT-280): sends a code to the number a customer new to this
+   * business typed, once they agree to give it their details. Another number later replaces it. A
+   * number another member of the business has gets a code too, and is refused only after the right
+   * code: before that, saying so would tell anyone at the sign-in page whose number is a member's.
    */
   async sendSignInPhoneCode(
     requestId: unknown,
-    body: { phoneNumber?: unknown; consent?: unknown; displayName?: unknown },
+    body: {
+      phoneNumber?: unknown;
+      consent?: unknown;
+      displayName?: unknown;
+      dateOfBirth?: unknown;
+      gender?: unknown;
+      address?: unknown;
+      occupation?: unknown;
+      monthlyIncome?: unknown;
+      marketingEmail?: unknown;
+      marketingSms?: unknown;
+      marketingZalo?: unknown;
+      maritalStatus?: unknown;
+    },
     ip?: string,
   ): Promise<SentPhoneCode> {
     const { pending, ttl } = await this.phoneStep(requestId, 'VERIFY');
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     const displayName = customerName(body.displayName);
+    // Only what this business's page asks for, each optional. Checked before a code is sent.
+    const organization = await this.repo.findSignInOrganization(pending.organizationId);
+    const profile = customerProfile(body, (organization?.signInProfileFields ?? []) as SignInProfileField[]);
     requireConsent(body.consent);
     const now = new Date();
     const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: pending.endUserId, ip }, now);
     await this.savePhoneStep(
       requestId as string,
-      { ...pending, phoneNumber, consentAt: now.toISOString(), displayName },
+      { ...pending, phoneNumber, consentAt: now.toISOString(), displayName, profile },
       ttl,
     );
     return {
@@ -299,8 +306,9 @@ export class IdentityService {
   }
 
   /**
-   * `POST /v1/identity/sign-in/phone/verify`: the code sent to the number. Right: the number is the
-   * customer's, verified, and sign-in finishes as `completeSignIn` would have, joining the business.
+   * `POST /v1/identity/sign-in/phone/verify`: the code sent to the number. Right: the customer joins
+   * the business with the name, the verified number and the details they gave it, and sign-in
+   * finishes as `completeSignIn` would have.
    */
   async verifySignInPhone(requestId: unknown, code: unknown): Promise<CustomerSignInResult> {
     const { pending } = await this.phoneStep(requestId, 'VERIFY');
@@ -308,39 +316,29 @@ export class IdentityService {
       throw new BadRequestException('Ask for a code for your phone number first.');
     await this.requireSignInOrganization(pending.organizationId, pending.origin);
     if (!(await this.codes.verify(phoneTarget(pending.phoneNumber), code))) throw wrongCode();
-    const set = await this.repo.setVerifiedPhone(pending.endUserId, pending.phoneNumber, {
-      verifiedAt: new Date(),
-      consentAt: new Date(pending.consentAt),
-    });
     // The step stays: the customer can try another number.
-    if (set === 'TAKEN') throw phoneTaken();
+    if (await this.repo.phoneTakenAt(pending.organizationId, pending.endUserId, pending.phoneNumber))
+      throw phoneTaken();
     // Once only, even if two tabs got here.
     if (!(await this.redis.getdel(this.phoneKey(requestId as string)))) throw signInExpired();
 
-    let endUser = await this.repo.findEndUserById(pending.endUserId);
-    if (!endUser) throw signInExpired();
-    // A name other than Google's is the customer's own from now on (`findOrCreateEndUser` keeps it).
-    if (pending.displayName && pending.displayName !== endUser.displayName)
-      endUser = (await this.repo.setCustomerName(endUser.id, pending.displayName)) ?? endUser;
-    // The customer agreed to share the number with this business when they asked for the code.
-    const memberId = await this.enroll(pending.organizationId, endUser, new Date(pending.consentAt));
-    return this.signedIn(pending, memberId);
-  }
-
-  /**
-   * `POST /v1/identity/sign-in/phone/share` (OCT-424): a customer with a verified number joins this
-   * business, sharing the number with it or not. No code: the number is already theirs. Not sharing
-   * still joins; the business then sees no number, and the customer isn't asked again.
-   */
-  async shareSignInPhone(requestId: unknown, share: unknown): Promise<CustomerSignInResult> {
-    if (typeof share !== 'boolean') throw new BadRequestException('share must be true or false');
-    const { pending } = await this.phoneStep(requestId, 'SHARE');
-    await this.requireSignInOrganization(pending.organizationId, pending.origin);
-    // Once only, even if two tabs got here.
-    if (!(await this.redis.getdel(this.phoneKey(requestId as string)))) throw signInExpired();
-    const endUser = await this.repo.findEndUserById(pending.endUserId);
-    if (!endUser) throw signInExpired();
-    const memberId = await this.enroll(pending.organizationId, endUser, share ? new Date() : undefined);
+    const customer = await this.repo.findCustomerById(pending.endUserId);
+    if (!customer) throw signInExpired();
+    // They agreed to give this business the number and the details, and to the offers they ticked,
+    // when they asked for the code.
+    const consentAt = new Date(pending.consentAt);
+    const { marketing = [], ...profile } = pending.profile ?? {};
+    const consentTo = (channel: MarketingChannel) => (marketing.includes(channel) ? consentAt : undefined);
+    const memberId = await this.enroll(pending.organizationId, customer, {
+      displayName: pending.displayName ?? pending.googleName ?? null,
+      phoneNumber: pending.phoneNumber,
+      phoneVerifiedAt: new Date(),
+      infoConsentAt: consentAt,
+      ...profile,
+      emailMarketingConsentAt: consentTo('EMAIL'),
+      smsMarketingConsentAt: consentTo('SMS'),
+      zaloMarketingConsentAt: consentTo('ZALO'),
+    });
     return this.signedIn(pending, memberId);
   }
 
@@ -355,13 +353,13 @@ export class IdentityService {
     if (!claims) throw invalidToken();
     if (claims.aud !== organizationId)
       throw new UnauthorizedException('This sign-in token was issued for another organization');
-    const endUser = await this.repo.findEndUserById(claims.sub);
-    const enrollment = endUser ? await this.repo.findEnrollment(organizationId, endUser.id) : undefined;
+    const customer = await this.repo.findCustomerById(claims.sub);
+    const enrollment = customer ? await this.repo.findEnrollment(organizationId, customer.id) : undefined;
     return {
-      endUserId: endUser?.id ?? null,
-      suiAddress: endUser?.suiAddress ?? claims.adr,
+      endUserId: customer?.id ?? null,
+      suiAddress: customer?.suiAddress ?? claims.adr,
       memberId: enrollment?.id ?? null,
-      active: endUser?.status === 'ACTIVE' && enrollment?.status === 'ACTIVE',
+      active: customer?.status === 'ACTIVE' && enrollment?.status === 'ACTIVE',
     };
   }
 
@@ -399,19 +397,14 @@ export class IdentityService {
     if (!organization.signInOrigins.includes(origin)) throw originNotAllowed();
   }
 
-  private async phoneStep(
-    requestId: unknown,
-    step: 'VERIFY' | 'SHARE',
-  ): Promise<{ pending: PendingPhone; ttl: number }> {
+  private async phoneStep(requestId: unknown, step: 'VERIFY'): Promise<{ pending: PendingPhone; ttl: number }> {
     if (typeof requestId !== 'string' || !requestId) throw signInExpired();
     const key = this.phoneKey(requestId);
     const [raw, ttl] = await Promise.all([this.redis.get(key), this.redis.ttl(key)]);
     if (!raw || ttl <= 0) throw signInExpired();
     const pending = JSON.parse(raw) as PendingPhone;
-    if ((pending.step ?? 'VERIFY') !== step)
-      throw new BadRequestException(
-        step === 'SHARE' ? 'Verify your phone number first.' : 'Your phone number is already verified.',
-      );
+    // A share step left from before this release: that sign-in must start again.
+    if ((pending.step ?? 'VERIFY') !== step) throw signInExpired();
     return { pending, ttl };
   }
 
@@ -421,70 +414,69 @@ export class IdentityService {
   }
 
   /**
-   * Enrolls the end user in one organization's loyalty program. Idempotent, including for concurrent
+   * Enrolls the customer in one organization's loyalty program. Idempotent, including for concurrent
    * requests; refuses an organization or customer that is not ACTIVE, checking again under row locks.
-   * `phoneConsentAt`: the customer shares their number with this business (OCT-424).
+   * `details`: what they give the business as they join it; a member signing in again gives nothing.
    */
   private async enroll(
     organizationId: string,
-    endUser: { id: string; status: string },
-    phoneConsentAt?: Date,
+    customer: { id: string; status: string },
+    details?: MemberDetails,
   ): Promise<string> {
-    if (endUser.status !== 'ACTIVE') throw customerNotActive();
-    const existing = await this.repo.findEnrollment(organizationId, endUser.id);
+    if (customer.status !== 'ACTIVE') throw customerNotActive();
+    const existing = await this.repo.findEnrollment(organizationId, customer.id);
     if (existing) {
-      if (phoneConsentAt) await this.repo.sharePhone(organizationId, endUser.id, phoneConsentAt);
+      // Joined in another tab while this one waited for its code: this one's details still count.
+      if (details) await this.setDetails(organizationId, customer.id, details);
       return existing.id;
     }
     let created: Awaited<ReturnType<IdentityRepository['enroll']>>;
     try {
-      created = await this.repo.enroll({ organizationId, endUserId: endUser.id, phoneConsentAt });
+      created = await this.repo.enroll({ organizationId, customerId: customer.id, details });
     } catch (err: unknown) {
       if (err instanceof EnrollmentRefusedError) {
         throw err.reason === 'ORGANIZATION_NOT_ACTIVE' ? organizationNotActive() : customerNotActive();
       }
+      if (err instanceof PhoneTakenError) throw phoneTaken();
       throw err;
     }
     if (created) return created.id;
-    if (phoneConsentAt) await this.repo.sharePhone(organizationId, endUser.id, phoneConsentAt);
-    const winner = await this.repo.findEnrollment(organizationId, endUser.id);
+    if (details) await this.setDetails(organizationId, customer.id, details);
+    const winner = await this.repo.findEnrollment(organizationId, customer.id);
     return winner!.id;
   }
 
+  private async setDetails(organizationId: string, customerId: string, details: MemberDetails) {
+    try {
+      await this.repo.setMemberDetails(organizationId, customerId, details);
+    } catch (err: unknown) {
+      if (err instanceof PhoneTakenError) throw phoneTaken();
+      throw err;
+    }
+  }
+
   /**
-   * Enoki validates the token and derives the address; this binds it to a global end user, and keeps
-   * Google's email, name and picture on them when they changed (OCT-280). A name the customer chose
-   * themselves stays: Google's name no longer replaces it.
+   * Enoki validates the token and derives the address; this binds it to a customer, and keeps Google's
+   * email and picture on them when they changed (OCT-280). Names are per business: Google's name is
+   * only offered at a business's sign-up.
    */
-  private async findOrCreateEndUser(idToken: string, google: VerifiedGoogleCustomer) {
+  private async findOrCreateCustomer(idToken: string, google: VerifiedGoogleCustomer) {
     const { address: suiAddress } = await this.refusingBadTokens(() => this.enoki.resolveZkLoginAddress(idToken));
-    const endUser =
-      (await this.repo.findEndUserBySuiAddress(suiAddress)) ??
-      (await this.repo.createEndUser({ suiAddress })) ??
-      (await this.repo.findEndUserBySuiAddress(suiAddress))!;
-    const ownName = hasOwnName(endUser.metadata);
-    const profile = {
-      email: google.email,
-      displayName: ownName ? endUser.displayName : google.fullName,
-      avatarUrl: google.avatarUrl,
-    };
-    const emailChanged = profile.email !== null && profile.email !== endUser.email;
-    const otherChanged =
-      (profile.displayName !== null && profile.displayName !== endUser.displayName) ||
-      profile.avatarUrl !== endUser.avatarUrl;
-    if (!emailChanged && !otherChanged) return { endUser, suiAddress };
-    // An email another customer has is never stored, so it differs at every sign-in: then the name
-    // and picture are written only when they changed.
+    const customer =
+      (await this.repo.findCustomerBySuiAddress(suiAddress)) ??
+      (await this.repo.createCustomer({ suiAddress })) ??
+      (await this.repo.findCustomerBySuiAddress(suiAddress))!;
+    const emailChanged = google.email !== null && google.email !== customer.email;
+    const otherChanged = google.avatarUrl !== customer.avatarUrl;
+    if (!emailChanged && !otherChanged) return { customer, suiAddress };
+    // An email another customer has is never stored, so it differs at every sign-in: then the
+    // picture is written only when it changed.
     const updated = await this.repo.updateGoogleProfile(
-      endUser.id,
-      {
-        email: profile.email ?? endUser.email,
-        displayName: profile.displayName ?? endUser.displayName,
-        avatarUrl: profile.avatarUrl,
-      },
+      customer.id,
+      { email: google.email ?? customer.email, avatarUrl: google.avatarUrl },
       { otherChanged },
     );
-    return { endUser: updated ?? endUser, suiAddress };
+    return { customer: updated ?? customer, suiAddress };
   }
 
   private async refusingBadTokens<T>(call: () => Promise<T>): Promise<T> {

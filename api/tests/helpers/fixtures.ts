@@ -63,7 +63,7 @@ export function buildLoyaltyTransaction(
   return {
     id: 'tx-earn-1',
     organizationId: 'org-1',
-    organizationEndUserId: 'user-1',
+    organizationCustomerId: 'user-1',
     createdByMembershipId: null,
     blockchainTransactionId: null,
     transactionType: 'EARN',

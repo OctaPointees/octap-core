@@ -80,8 +80,8 @@ export class UnrecognisedRefundProcessor {
       return;
     }
 
-    const accountId = await this.repo.creditAccountId(activity.organizationEndUserId);
-    if (!accountId) throw new Error(`No on-chain account for member ${activity.organizationEndUserId}`);
+    const accountId = await this.repo.creditAccountId(activity.organizationCustomerId);
+    if (!accountId) throw new Error(`No on-chain account for member ${activity.organizationCustomerId}`);
     const program = await resolveProgramConfig(this.programsRepo, activity.organizationId);
     const params = { accountId, reference: activity.reference };
 

@@ -66,7 +66,7 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 
 | Tool | Persona | Đầu vào | Dữ liệu trả về |
 | --- | --- | --- | --- |
-| `find_member` | Developer, Owner | `query` (tên/email/SĐT), `posId`, `status`, `levelId` (lấy từ `get_membership`), `limit` (1–50), `cursor` | Danh sách thành viên phân trang (`items`, `nextCursor`), kèm hạng thành viên của từng người, và `memberId` để gọi các tool khác |
+| `find_member` | Developer, Owner | `query` (tên/email/SĐT), `status`, `levelId` (lấy từ `get_membership`), `limit` (1–50), `cursor` | Danh sách thành viên phân trang (`items`, `nextCursor`), kèm hạng thành viên của từng người, và `memberId` để gọi các tool khác |
 | `get_member` | Developer, Owner | `memberId` (UUID), tùy chọn lấy kèm giao dịch & voucher | Hồ sơ thành viên, trạng thái, số dư điểm và tùy chọn giao dịch/voucher (ẩn mã serial) |
 | `get_membership` | Developer, Owner | Không | Các hạng thành viên: chế độ (`OFF`, `OCTAP`, `OWN_CODE`), quy tắc và đơn vị của nó (điểm, tiền theo đơn vị tiền tệ của tổ chức, số lần mua), cách khách bị hạ hạng, và mỗi hạng với mức cần đạt, điểm thưởng thêm và số khách đang giữ |
 | `get_member_level` | Developer, Owner | `memberIds` (1–20 UUID), `includeHistory` (chỉ với một thành viên) | Hạng của từng thành viên và còn cách hạng kế tiếp bao xa, ai gần nhất đứng đầu; với một thành viên, kèm các lần đổi hạng gần nhất (ai đổi và lý do, không bao giờ có user id) |
@@ -141,7 +141,7 @@ Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** t
 | `activate_campaign`, `pause_campaign`, `resume_campaign`, `end_campaign`, `archive_campaign` | Duyệt, tạm dừng, tiếp tục, kết thúc hoặc cất một chiến dịch | ✅ | — |
 | `activate_campaign_vouchers`, `archive_campaign_vouchers` | Các voucher của chiến dịch, như một lô; bị từ chối khi chiến dịch đã kết thúc | ✅ | ✅ |
 | `pause_campaign_vouchers`, `resume_campaign_vouchers` | Dừng hoặc mở lại việc nhận voucher của chiến dịch | ✅ | — |
-| `update_member_details` | Mã POS hoặc metadata của thành viên | ✅ | — |
+| `update_member_details` | Metadata của thành viên | ✅ | — |
 | `block_member`, `unblock_member` | Chặn hoặc bỏ chặn thành viên | ✅ | — |
 | `rename_api_key`, `revoke_api_key` | Theo tiền tố khóa; không bao giờ tạo khóa mới (bí mật sẽ lộ vào hội thoại) | ✅ | ✅ khóa chỉ đọc |
 | `set_refund_policy` | Phiên bản chính sách hoàn mới, chỉ hiện các thay đổi | ✅ | — |
@@ -165,7 +165,7 @@ Các MCP host có thể hiển thị trực tiếp các prompt sau cho người 
 
 | Prompt | Persona | Tham số | Mục đích |
 | --- | --- | --- | --- |
-| `find_customer` | Developer, Owner | `who` (tên, email, SĐT hoặc POS id) | Tìm khách hàng và tóm tắt trạng thái |
+| `find_customer` | Developer, Owner | `who` (tên, email hoặc SĐT) | Tìm khách hàng và tóm tắt trạng thái |
 | `summarize_member` | Developer, Owner | `memberId` | Tóm tắt số dư, lịch sử điểm gần đây và voucher đang giữ |
 | `check_member_transactions` | Developer, Owner | `memberId` | Tìm các giao dịch điểm đang `PENDING` hoặc lỗi để debug tích hợp |
 | `review_api_keys` | Developer, Owner | Không | Phát hiện API key chưa từng dùng, cũ hoặc có quyền ghi |

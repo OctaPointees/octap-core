@@ -291,7 +291,7 @@ describe('atomic voucher conversion', () => {
     ] as const) {
       const earn = await insertLoyaltyTransaction(db, {
         organizationId: orgId,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         transactionType: 'EARN',
         pointsAmount: amount,
         idempotencyKey: key,
@@ -318,14 +318,14 @@ describe('atomic voucher conversion', () => {
     const foreignMember = (await seedMember(db, other.id)).memberId;
     await expect(claim(voucher.id, 'foreign-key', foreignMember)).rejects.toMatchObject({ kind: 'NOT_FOUND' });
     await db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ status: 'BLOCKED' })
-      .where(eq(schema.organizationEndUsers.id, memberId));
+      .where(eq(schema.organizationCustomers.id, memberId));
     await expect(claim(voucher.id)).rejects.toThrow(/Member is not active/);
     await db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ status: 'ACTIVE' })
-      .where(eq(schema.organizationEndUsers.id, memberId));
+      .where(eq(schema.organizationCustomers.id, memberId));
     await db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgId));
     await expect(claim(voucher.id)).rejects.toThrow(/Organization is not active/);
   });
@@ -1034,9 +1034,9 @@ describe('customer-signed voucher use', () => {
     await expect(reserve(coupon.serialCode)).rejects.toThrow(/no on-chain record/);
     await db.update(schema.vouchers).set({ suiTermsId: '0xterms' }).where(eq(schema.vouchers.id, coupon.voucherId));
     await db
-      .update(schema.organizationEndUsers)
+      .update(schema.organizationCustomers)
       .set({ status: 'BLOCKED' })
-      .where(eq(schema.organizationEndUsers.id, memberId));
+      .where(eq(schema.organizationCustomers.id, memberId));
     await expect(reserve(coupon.serialCode)).rejects.toThrow(/Member is not active/);
     await expect(reserve('NO-SUCH-SERIAL')).rejects.toMatchObject({ kind: 'NOT_FOUND' });
   });
@@ -1316,7 +1316,7 @@ describe('organization refund policy snapshots', () => {
       .insert(schema.voucherOwnerships)
       .values({
         voucherId: voucher.id,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         serialCode: 'DEFAULT-SNAPSHOT',
       })
       .returning();

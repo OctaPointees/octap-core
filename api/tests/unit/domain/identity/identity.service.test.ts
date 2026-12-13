@@ -12,7 +12,11 @@ import type { CustomerSignInResult } from '@octap/contracts';
 import type { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
 import { IdentityService } from '#domain/identity/identity.service.js';
 import { readCustomerToken, signCustomerToken } from '#domain/identity/customer-token.js';
-import { EnrollmentRefusedError, type IdentityRepository } from '#infra/db/repositories/identity.repository.js';
+import {
+  EnrollmentRefusedError,
+  PhoneTakenError,
+  type IdentityRepository,
+} from '#infra/db/repositories/identity.repository.js';
 import { EnokiTokenRejectedError, type EnokiClient } from '#infra/clients/enoki/enoki.client.js';
 import type { GoogleIdentityClient } from '#infra/clients/google/google-identity.client.js';
 import { stub } from '../../../helpers/stub.js';
@@ -32,6 +36,8 @@ function fakeRedis() {
     data,
     client: stub<Redis>({
       set: async (key: string, value: string) => void data.set(key, value),
+      get: async (key: string) => data.get(key) ?? null,
+      ttl: async (key: string) => (data.has(key) ? 600 : -2),
       getdel: async (key: string) => {
         const value = data.get(key) ?? null;
         data.delete(key);
@@ -76,6 +82,7 @@ interface Options {
   enoki?: ReturnType<typeof enoki>;
   google?: GoogleIdentityClient;
   redis?: ReturnType<typeof fakeRedis>;
+  codes?: Partial<OneTimeCodesService>;
 }
 
 function service(repo: Repo, options: Options = {}) {
@@ -83,7 +90,7 @@ function service(repo: Repo, options: Options = {}) {
     stub<IdentityRepository>(repo),
     (options.enoki ?? enoki()) as unknown as EnokiClient,
     options.google ?? google(),
-    stub<OneTimeCodesService>({}),
+    stub<OneTimeCodesService>(options.codes ?? {}),
     (options.redis ?? fakeRedis()).client,
   );
 }
@@ -114,6 +121,7 @@ describe('IdentityService.startSignIn', () => {
       googleClientId: 'customer-client',
       nonce: NONCE,
       origin: SHOP,
+      profileFields: [],
     });
     const [[key, value]] = [...redis.data];
     expect(key).not.toContain(view.requestId);
@@ -123,6 +131,21 @@ describe('IdentityService.startSignIn', () => {
       ephemeralPublicKey: EPK,
       randomness: 'rand',
     });
+  });
+
+  it('tells the page which details the organization asks a new customer for', async () => {
+    const view = await start(
+      service({
+        findSignInOrganization: async () => ({
+          name: 'Shop',
+          logoUrl: null,
+          status: 'ACTIVE',
+          signInOrigins: [SHOP],
+          signInProfileFields: ['DATE_OF_BIRTH', 'ADDRESS'],
+        }),
+      }),
+    );
+    expect(view.profileFields).toEqual(['DATE_OF_BIRTH', 'ADDRESS']);
   });
 
   it.each([
@@ -201,7 +224,7 @@ describe('IdentityService.completeSignIn', () => {
   };
   const enrolled: Repo = {
     ...activeOrg(),
-    findEndUserBySuiAddress: async () => customer,
+    findCustomerBySuiAddress: async () => customer,
     findEnrollment: async () => ({ id: 'member-1' }),
   };
 
@@ -275,39 +298,40 @@ describe('IdentityService.completeSignIn', () => {
     await expect(completeAs(identity, requestId, 'google-jwt')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('creates the end user and enrolls them on a first sign-in', async () => {
-    const createEndUser = vi.fn(async (params: { suiAddress: string }) => ({ ...customer, ...params }));
-    const enroll = vi.fn(async (values: object) => ({ id: 'member-new', ...values }));
-    const { identity, requestId } = await started({
-      ...activeOrg(),
-      findEndUserBySuiAddress: async () => undefined,
-      createEndUser,
-      findEnrollment: async () => undefined,
-      enroll,
-    });
+  it('creates the customer and asks for the phone step on a first sign-in, joining no business yet', async () => {
+    vi.stubEnv('OTP_DELIVERY', 'mock');
+    vi.stubEnv('OTP_CODE_KEY', 'key');
+    const createCustomer = vi.fn(async (params: { suiAddress: string }) => ({ ...customer, ...params }));
+    const enroll = vi.fn();
+    const redis = fakeRedis();
+    const { identity, requestId } = await started(
+      {
+        ...activeOrg(),
+        findCustomerBySuiAddress: async () => undefined,
+        createCustomer,
+        findEnrollment: async () => undefined,
+        enroll,
+      },
+      { redis },
+    );
 
-    const result = await completeAs(identity, requestId, 'google-jwt');
-
-    expect(createEndUser).toHaveBeenCalledWith({ suiAddress: '0xabc' });
-    expect(enroll).toHaveBeenCalledWith({ organizationId: ORG, endUserId: 'end-user-1' });
-    expect(result.user.memberId).toBe('member-new');
+    expect(await identity.completeSignIn(requestId, 'google-jwt')).toEqual({ phoneRequired: true, displayName: null });
+    expect(createCustomer).toHaveBeenCalledWith({ suiAddress: '0xabc' });
+    expect(enroll).not.toHaveBeenCalled();
+    const [step] = [...redis.data.values()].map((value) => JSON.parse(value));
+    expect(step).toMatchObject({ step: 'VERIFY', organizationId: ORG, endUserId: 'end-user-1', suiAddress: '0xabc' });
   });
 
-  it('returns the winners when concurrent requests created the user and the membership first', async () => {
-    const findEndUserBySuiAddress = vi
+  it('signs in the member a concurrent request created the customer for', async () => {
+    const findCustomerBySuiAddress = vi
       .fn<() => Promise<typeof customer | undefined>>()
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(customer);
-    const findEnrollment = vi
-      .fn<() => Promise<{ id: string } | undefined>>()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce({ id: 'member-winner' });
     const { identity, requestId } = await started({
       ...activeOrg(),
-      findEndUserBySuiAddress,
-      createEndUser: async () => undefined,
-      findEnrollment,
-      enroll: async () => undefined,
+      findCustomerBySuiAddress,
+      createCustomer: async () => undefined,
+      findEnrollment: async () => ({ id: 'member-winner' }),
     });
 
     expect((await completeAs(identity, requestId, 'jwt')).user.memberId).toBe('member-winner');
@@ -316,23 +340,9 @@ describe('IdentityService.completeSignIn', () => {
   it('refuses a blocked customer', async () => {
     const { identity, requestId } = await started({
       ...enrolled,
-      findEndUserBySuiAddress: async () => ({ ...customer, status: 'BLOCKED' }),
+      findCustomerBySuiAddress: async () => ({ ...customer, status: 'BLOCKED' }),
     });
     await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(ForbiddenException);
-  });
-
-  it.each([
-    ['ORGANIZATION_NOT_ACTIVE', ConflictException],
-    ['CUSTOMER_NOT_ACTIVE', ForbiddenException],
-  ] as const)('maps a %s refusal from the locked recheck', async (reason, expected) => {
-    const { identity, requestId } = await started({
-      ...enrolled,
-      findEnrollment: async () => undefined,
-      enroll: async () => {
-        throw new EnrollmentRefusedError(reason);
-      },
-    });
-    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(expected);
   });
 
   it('refuses a request without a Google sign-in', async () => {
@@ -367,18 +377,6 @@ describe('IdentityService.completeSignIn', () => {
     await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
-  it('lets an unexpected enrollment failure through', async () => {
-    const failure = new Error('database is down');
-    const { identity, requestId } = await started({
-      ...enrolled,
-      findEnrollment: async () => undefined,
-      enroll: async () => {
-        throw failure;
-      },
-    });
-    await expect(completeAs(identity, requestId, 'jwt')).rejects.toBe(failure);
-  });
-
   it('turns a token Enoki rejects into a 401 and writes nothing', async () => {
     const chain = enoki({
       resolveZkLoginAddress: vi.fn(async () => {
@@ -386,7 +384,7 @@ describe('IdentityService.completeSignIn', () => {
       }),
     });
     const { identity, requestId } = await started(
-      { ...activeOrg(), createEndUser: () => expect.fail('should not create') },
+      { ...activeOrg(), createCustomer: () => expect.fail('should not create') },
       { enoki: chain },
     );
     await expect(completeAs(identity, requestId, 'jwt')).rejects.toBeInstanceOf(UnauthorizedException);
@@ -404,12 +402,108 @@ describe('IdentityService.completeSignIn', () => {
   });
 });
 
+describe('IdentityService.verifySignInPhone', () => {
+  const customer = { id: 'end-user-1', status: 'ACTIVE', suiAddress: '0xabc', email: null, avatarUrl: null };
+  const PHONE = '+84912345678';
+  const CONSENT = '2026-12-12T08:00:00.000Z';
+
+  /** A customer new to the business, as far as the code: the step holds the number and what they typed. */
+  async function waitingForCode(repo: Repo) {
+    vi.stubEnv('OTP_DELIVERY', 'mock');
+    vi.stubEnv('OTP_CODE_KEY', 'key');
+    const redis = fakeRedis();
+    const identity = service(
+      {
+        ...activeOrg(),
+        findCustomerBySuiAddress: async () => customer,
+        findCustomerById: async () => customer,
+        findEnrollment: async () => undefined,
+        phoneTakenAt: async () => false,
+        ...repo,
+      },
+      { redis, codes: { verify: async () => true } },
+    );
+    const { requestId } = await identity.startSignIn({ organizationId: ORG, origin: SHOP, ephemeralPublicKey: EPK });
+    await identity.completeSignIn(requestId, 'jwt');
+    const [key, value] = [...redis.data].find(([k]) => k.includes(':phone:'))!;
+    redis.data.set(
+      key,
+      JSON.stringify({
+        ...JSON.parse(value),
+        phoneNumber: PHONE,
+        consentAt: CONSENT,
+        displayName: 'Sam',
+        profile: { occupation: 'Chef' },
+      }),
+    );
+    return { identity, requestId };
+  }
+
+  it('joins the business with the verified number and what the customer typed', async () => {
+    const enroll = vi.fn(async () => ({ id: 'member-new' }));
+    const { identity, requestId } = await waitingForCode({ enroll });
+
+    expect((await identity.verifySignInPhone(requestId, '123456')).user.memberId).toBe('member-new');
+    expect(enroll).toHaveBeenCalledWith({
+      organizationId: ORG,
+      customerId: 'end-user-1',
+      details: {
+        displayName: 'Sam',
+        phoneNumber: PHONE,
+        phoneVerifiedAt: expect.any(Date),
+        infoConsentAt: new Date(CONSENT),
+        occupation: 'Chef',
+      },
+    });
+  });
+
+  it('gives the details to the membership another tab created, and signs in that member', async () => {
+    const setMemberDetails = vi.fn(async () => undefined);
+    const findEnrollment = vi
+      .fn<() => Promise<{ id: string } | undefined>>()
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValue({ id: 'member-winner' });
+    const { identity, requestId } = await waitingForCode({
+      findEnrollment,
+      enroll: async () => undefined,
+      setMemberDetails,
+    });
+
+    expect((await identity.verifySignInPhone(requestId, '123456')).user.memberId).toBe('member-winner');
+    expect(setMemberDetails).toHaveBeenCalledWith(ORG, 'end-user-1', expect.objectContaining({ phoneNumber: PHONE }));
+  });
+
+  it.each([
+    ['ORGANIZATION_NOT_ACTIVE', new EnrollmentRefusedError('ORGANIZATION_NOT_ACTIVE'), ConflictException],
+    ['CUSTOMER_NOT_ACTIVE', new EnrollmentRefusedError('CUSTOMER_NOT_ACTIVE'), ForbiddenException],
+    ['a number taken meanwhile', new PhoneTakenError(), ConflictException],
+  ] as const)('maps %s from the locked join', async (_name, failure, expected) => {
+    const { identity, requestId } = await waitingForCode({
+      enroll: async () => {
+        throw failure;
+      },
+    });
+    await expect(identity.verifySignInPhone(requestId, '123456')).rejects.toBeInstanceOf(expected);
+  });
+
+  it('lets an unexpected failure through', async () => {
+    const failure = new Error('database is down');
+    const { identity, requestId } = await waitingForCode({
+      enroll: async () => {
+        throw failure;
+      },
+    });
+    await expect(identity.verifySignInPhone(requestId, '123456')).rejects.toBe(failure);
+  });
+});
+
 describe('IdentityService.verifyCustomer', () => {
   const now = Math.floor(Date.now() / 1000);
   const token = (aud = ORG, exp = now + 600) =>
     signCustomerToken(KEY, { aud, sub: 'end-user-1', mid: 'member-1', adr: '0xabc', iat: now, exp });
   const repo: Repo = {
-    findEndUserById: async () => ({ id: 'end-user-1', status: 'ACTIVE', suiAddress: '0xabc' }),
+    findCustomerById: async () => ({ id: 'end-user-1', status: 'ACTIVE', suiAddress: '0xabc' }),
     findEnrollment: async () => ({ id: 'member-1', status: 'ACTIVE' }),
   };
 
@@ -440,12 +534,12 @@ describe('IdentityService.verifyCustomer', () => {
   it('reports a blocked customer or a removed membership as inactive', async () => {
     const blocked = service({
       ...repo,
-      findEndUserById: async () => ({ id: 'end-user-1', status: 'BLOCKED', suiAddress: '0xabc' }),
+      findCustomerById: async () => ({ id: 'end-user-1', status: 'BLOCKED', suiAddress: '0xabc' }),
     });
     await expect(blocked.verifyCustomer(token(), ORG)).resolves.toMatchObject({ active: false });
     const removed = service({ ...repo, findEnrollment: async () => undefined });
     await expect(removed.verifyCustomer(token(), ORG)).resolves.toMatchObject({ memberId: null, active: false });
-    const gone = service({ ...repo, findEndUserById: async () => undefined });
+    const gone = service({ ...repo, findCustomerById: async () => undefined });
     await expect(gone.verifyCustomer(token(), ORG)).resolves.toEqual({
       endUserId: null,
       suiAddress: '0xabc',

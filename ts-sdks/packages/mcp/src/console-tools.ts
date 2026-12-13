@@ -88,7 +88,6 @@ export interface MemberProfileView {
   email?: string | null;
   phoneNumber?: string | null;
   status?: string | null;
-  externalMemberId?: string | null;
   joinedAt?: string | null;
   /** `null`: no level, or the organization's levels are off. */
   level?: CustomerLevelView | null;
@@ -219,7 +218,6 @@ export interface ProgramView {
 
 export interface MemberSearch {
   q?: string;
-  externalMemberId?: string;
   status?: 'ACTIVE' | 'BLOCKED';
   /** Only customers with this membership level. */
   levelId?: string;
@@ -331,7 +329,6 @@ const MEMBER_PROFILE = z.object({
   email: nullableString,
   phoneNumber: nullableString,
   status: nullableString.describe('ACTIVE or BLOCKED'),
-  posId: nullableString.describe("The member's id in the merchant's own system (POS or CRM)"),
   joinedAt: nullableString,
   level: z
     .object({
@@ -380,7 +377,6 @@ function profileOf(member: MemberProfileView): z.infer<typeof MEMBER_PROFILE> {
     email: orNull(member.email),
     phoneNumber: orNull(member.phoneNumber),
     status: orNull(member.status),
-    posId: orNull(member.externalMemberId),
     joinedAt: orNull(member.joinedAt),
     level: levelOf(member.level),
   };
@@ -635,15 +631,14 @@ export function registerConsoleTools<Name extends string>(
       'find_member',
       {
         description:
-          "Find members of the organization by name, email or phone number (query), by the merchant's own " +
-          'member id (posId), by status, or by membership level (levelId, from get_membership). Each member ' +
+          'Find members of the organization by name, email or phone number (query), by status, or by ' +
+          'membership level (levelId, from get_membership). Each member ' +
           'comes with their level. Returns their member ids for the other member tools, a page at ' +
           'a time: pass nextCursor back as cursor for the next page. When several members match, show the user ' +
           'their names and masked contact details and ask which one: never read every match.',
         input: z
           .object({
             query: z.string().trim().min(1).max(100).optional().describe('Part of a name, email or phone number'),
-            posId: z.string().trim().min(1).max(100).optional().describe("The member's id in the POS or CRM"),
             status: z.enum(['ACTIVE', 'BLOCKED']).optional(),
             levelId: z
               .uuid()
@@ -662,7 +657,6 @@ export function registerConsoleTools<Name extends string>(
           const page = await findMembers(
             {
               ...(args.query ? { q: args.query } : {}),
-              ...(args.posId ? { externalMemberId: args.posId } : {}),
               ...(args.status ? { status: args.status } : {}),
               ...(args.levelId ? { levelId: args.levelId } : {}),
               limit: args.limit ?? 20,
@@ -675,7 +669,7 @@ export function registerConsoleTools<Name extends string>(
             members: page.items.map(profileOf),
             nextCursor: orNull(page.nextCursor),
             note:
-              several && (args.query || args.posId)
+              several && args.query
                 ? "Several members match. Ask the user which one before reading anyone's data."
                 : null,
           };
@@ -695,8 +689,8 @@ export function registerConsoleTools<Name extends string>(
       {
         description:
           'Read one member: profile, status and points balance, and optionally their most recent transactions ' +
-          'and the vouchers they hold, in one call. Use find_member first when you only have a name, email, ' +
-          'phone or POS id. Voucher serial codes are never returned.',
+          'and the vouchers they hold, in one call. Use find_member first when you only have a name, email ' +
+          'or phone. Voucher serial codes are never returned.',
         input: z
           .object({
             memberId: z.string().uuid().describe('From find_member'),

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, ilike, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, ilike, ne, or } from 'drizzle-orm';
 import type {
   MemberDirectoryQuery,
   MemberProfile,
@@ -9,7 +9,7 @@ import type {
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { ConsoleNotFoundError, ConsoleOrganizationsRepository } from './console-organizations.repository.js';
-import { endUsers, organizationEndUsers } from '../schema/members.schema.js';
+import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
 import { levelColumns, levelJoins, toCustomerLevel } from './membership.repository.js';
 import { recordAudit } from './audit.repository.js';
@@ -17,32 +17,33 @@ import { canonicalJson } from './operations.repository.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 
 /**
- * A member's phone number and when it was verified, as one business may read them: only when the
- * customer agreed to share the number with that business (OCT-424), otherwise null. Select it with
- * `organization_end_users` joined to `end_users`, as here and in the members CSV.
+ * What a member told one business: the number they gave it and verified, and the sign-up details its
+ * page asked for. Each business has its own; another business's never shows. Spread into a select on
+ * `organization_customers`, as here and in the members CSV.
  */
-export const sharedPhone = {
-  phoneNumber: sql<
-    string | null
-  >`case when ${organizationEndUsers.phoneConsentAt} is not null then ${endUsers.phoneNumber} end`.mapWith(
-    endUsers.phoneNumber,
-  ),
-  phoneVerifiedAt:
-    sql<Date | null>`case when ${organizationEndUsers.phoneConsentAt} is not null then ${endUsers.phoneVerifiedAt} end`.mapWith(
-      endUsers.phoneVerifiedAt,
-    ),
+export const memberDetails = {
+  phoneNumber: organizationCustomers.phoneNumber,
+  phoneVerifiedAt: organizationCustomers.phoneVerifiedAt,
+  dateOfBirth: organizationCustomers.dateOfBirth,
+  gender: organizationCustomers.gender,
+  address: organizationCustomers.address,
+  occupation: organizationCustomers.occupation,
+  monthlyIncome: organizationCustomers.monthlyIncome,
+  maritalStatus: organizationCustomers.maritalStatus,
+  emailMarketingConsentAt: organizationCustomers.emailMarketingConsentAt,
+  smsMarketingConsentAt: organizationCustomers.smsMarketingConsentAt,
+  zaloMarketingConsentAt: organizationCustomers.zaloMarketingConsentAt,
 };
 
 const fields = {
-  id: organizationEndUsers.id,
-  endUserId: organizationEndUsers.endUserId,
-  displayName: endUsers.displayName,
-  email: endUsers.email,
-  ...sharedPhone,
-  status: organizationEndUsers.status,
-  externalMemberId: organizationEndUsers.externalMemberId,
-  metadata: organizationEndUsers.metadata,
-  joinedAt: organizationEndUsers.joinedAt,
+  id: organizationCustomers.id,
+  endUserId: organizationCustomers.customerId,
+  displayName: organizationCustomers.displayName,
+  email: customers.email,
+  ...memberDetails,
+  status: organizationCustomers.status,
+  metadata: organizationCustomers.metadata,
+  joinedAt: organizationCustomers.joinedAt,
   levelId: levelColumns.id,
   levelName: levelColumns.name,
   levelSource: levelColumns.source,
@@ -50,8 +51,11 @@ const fields = {
   levelMultiplierBps: levelColumns.multiplierBps,
   levelMode: levelColumns.mode,
 };
-type Row = Omit<MemberProfile, 'joinedAt' | 'phoneVerifiedAt' | 'level'> & {
+type Row = Omit<MemberProfile, 'joinedAt' | 'phoneVerifiedAt' | 'level' | 'marketingConsent'> & {
   joinedAt: Date;
+  emailMarketingConsentAt: Date | null;
+  smsMarketingConsentAt: Date | null;
+  zaloMarketingConsentAt: Date | null;
   phoneVerifiedAt: Date | null;
   levelId: string | null;
   levelName: string | null;
@@ -67,10 +71,18 @@ function toProfile({
   levelReachedAt,
   levelMultiplierBps,
   levelMode,
+  emailMarketingConsentAt,
+  smsMarketingConsentAt,
+  zaloMarketingConsentAt,
   ...row
 }: Row): MemberProfile {
   return {
     ...row,
+    marketingConsent: {
+      email: emailMarketingConsentAt?.toISOString() ?? null,
+      sms: smsMarketingConsentAt?.toISOString() ?? null,
+      zalo: zaloMarketingConsentAt?.toISOString() ?? null,
+    },
     joinedAt: row.joinedAt.toISOString(),
     phoneVerifiedAt: row.phoneVerifiedAt?.toISOString() ?? null,
     level: toCustomerLevel({
@@ -94,32 +106,30 @@ export class MembersRepository {
       const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : undefined;
       const rows = await tx
         .select(fields)
-        .from(organizationEndUsers)
-        .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+        .from(organizationCustomers)
+        .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
         .leftJoin(membershipCustomerLevels, levelJoins.customer)
         .leftJoin(membershipLevels, levelJoins.level)
         .leftJoin(membershipSettings, levelJoins.settings)
         .where(
           and(
-            eq(organizationEndUsers.organizationId, organizationId),
-            query.cursor ? gt(organizationEndUsers.id, query.cursor) : undefined,
-            query.status ? eq(organizationEndUsers.status, query.status) : undefined,
-            query.externalMemberId ? eq(organizationEndUsers.externalMemberId, query.externalMemberId) : undefined,
+            eq(organizationCustomers.organizationId, organizationId),
+            query.cursor ? gt(organizationCustomers.id, query.cursor) : undefined,
+            query.status ? eq(organizationCustomers.status, query.status) : undefined,
             query.levelId
               ? and(eq(membershipCustomerLevels.levelId, query.levelId), ne(membershipSettings.mode, 'OFF'))
               : undefined,
             pattern
               ? or(
-                  ilike(endUsers.displayName, pattern),
-                  ilike(endUsers.email, pattern),
-                  // Only a number the customer shared with this business finds them (OCT-424).
-                  and(isNotNull(organizationEndUsers.phoneConsentAt), ilike(endUsers.phoneNumber, pattern)),
-                  ilike(organizationEndUsers.externalMemberId, pattern),
+                  ilike(organizationCustomers.displayName, pattern),
+                  ilike(customers.email, pattern),
+                  // Only the number the customer gave this business finds them.
+                  ilike(organizationCustomers.phoneNumber, pattern),
                 )
               : undefined,
           ),
         )
-        .orderBy(asc(organizationEndUsers.id))
+        .orderBy(asc(organizationCustomers.id))
         .limit((query.limit ?? 25) + 1);
       const more = rows.length > (query.limit ?? 25);
       if (more) rows.pop();
@@ -133,47 +143,47 @@ export class MembersRepository {
     return this.access.withAccess(userId, organizationId, false, async (tx) => {
       const [row] = await tx
         .select(fields)
-        .from(organizationEndUsers)
-        .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+        .from(organizationCustomers)
+        .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
         .leftJoin(membershipCustomerLevels, levelJoins.customer)
         .leftJoin(membershipLevels, levelJoins.level)
         .leftJoin(membershipSettings, levelJoins.settings)
-        .where(and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.id, memberId)));
+        .where(and(eq(organizationCustomers.organizationId, organizationId), eq(organizationCustomers.id, memberId)));
       if (!row) throw new ConsoleNotFoundError();
       return toProfile(row);
     });
   }
   /**
    * One member's profile for the organization's own server (API key). Reads on the connection's own
-   * role, as the console does: the tenant role cannot read `end_users`, where the name and email are.
+   * role, as the console does: the tenant role cannot read `customers`, where the name and email are.
    * The organization filter keeps every other organization's members out. Undefined when the member
    * is not in this organization.
    */
   async profile(organizationId: string, memberId: string): Promise<MemberProfile | undefined> {
     const [row] = await this.db
       .select(fields)
-      .from(organizationEndUsers)
-      .innerJoin(endUsers, eq(endUsers.id, organizationEndUsers.endUserId))
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
       .leftJoin(membershipCustomerLevels, levelJoins.customer)
       .leftJoin(membershipLevels, levelJoins.level)
       .leftJoin(membershipSettings, levelJoins.settings)
-      .where(and(eq(organizationEndUsers.organizationId, organizationId), eq(organizationEndUsers.id, memberId)));
+      .where(and(eq(organizationCustomers.organizationId, organizationId), eq(organizationCustomers.id, memberId)));
     return row && toProfile(row);
   }
   patch(userId: string, organizationId: string, memberId: string, input: MemberProfilePatch) {
     return this.access.withAccess(userId, organizationId, true, async (tx) => {
       const ofMember = and(
-        eq(organizationEndUsers.organizationId, organizationId),
-        eq(organizationEndUsers.id, memberId),
+        eq(organizationCustomers.organizationId, organizationId),
+        eq(organizationCustomers.id, memberId),
       );
-      const [before] = await tx.select().from(organizationEndUsers).where(ofMember).for('update');
+      const [before] = await tx.select().from(organizationCustomers).where(ofMember).for('update');
       if (!before) throw new ConsoleNotFoundError();
       // Back to ACTIVE takes a place under the license, like a new member does (OCT-329). The member
       // row is locked before the license row, the same order as enrolling one.
       if (input.status === 'ACTIVE' && before.status !== 'ACTIVE')
         await requireLicenseCapacity(tx, organizationId, 'members', () => activeMemberCount(tx, organizationId));
       await tx
-        .update(organizationEndUsers)
+        .update(organizationCustomers)
         .set({ ...input, updatedAt: new Date() })
         .where(ofMember);
       // Only what actually changed, `metadata` by content (Postgres reorders jsonb keys). Personal

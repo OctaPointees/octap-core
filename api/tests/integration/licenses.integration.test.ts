@@ -129,11 +129,14 @@ describe('licenses (OCT-329, part 1)', () => {
       // Neither counts: one is suspended here, the other blocked everywhere.
       const suspended = await seedMember(ctx.db, orgId);
       await ctx.db
-        .update(schema.organizationEndUsers)
+        .update(schema.organizationCustomers)
         .set({ status: 'SUSPENDED' })
-        .where(eq(schema.organizationEndUsers.id, suspended.memberId));
+        .where(eq(schema.organizationCustomers.id, suspended.memberId));
       const blocked = await seedMember(ctx.db, orgId);
-      await ctx.db.update(schema.endUsers).set({ status: 'BLOCKED' }).where(eq(schema.endUsers.id, blocked.endUser.id));
+      await ctx.db
+        .update(schema.customers)
+        .set({ status: 'BLOCKED' })
+        .where(eq(schema.customers.id, blocked.endUser.id));
       // The counter earn, POS reserve and paid claims take from (part 2); last month's doesn't count.
       await takeLicenseTransaction(ctx.db, orgId, new Date(Date.now() - 35 * 86_400_000));
       await takeLicenseTransaction(ctx.db, orgId, new Date());

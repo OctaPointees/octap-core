@@ -184,7 +184,7 @@ describe('IndexerRepository.skipPrunedGapIfNothingWaits', () => {
     const ledger = (values: Partial<typeof schema.loyaltyTransactions.$inferInsert>) =>
       insertLoyaltyTransaction(db, {
         organizationId: org.id,
-        organizationEndUserId: memberId,
+        organizationCustomerId: memberId,
         transactionType: 'EARN',
         pointsAmount: 100,
         idempotencyKey: randomUUID(),
@@ -201,7 +201,7 @@ describe('IndexerRepository.skipPrunedGapIfNothingWaits', () => {
     const ownership = async (values: Partial<typeof schema.voucherOwnerships.$inferInsert>) => {
       const [row] = await db
         .insert(schema.voucherOwnerships)
-        .values({ voucherId: voucher.id, organizationEndUserId: memberId, serialCode: randomUUID(), ...values })
+        .values({ voucherId: voucher.id, organizationCustomerId: memberId, serialCode: randomUUID(), ...values })
         .returning();
       return row;
     };

@@ -211,7 +211,6 @@ function fakeCore() {
         email: 'lan@example.test',
         phoneNumber: '+84900000001',
         status: 'ACTIVE',
-        externalMemberId: 'POS-77',
         metadata: { cccd: '079123456789' },
         joinedAt: '2026-10-01T00:00:00.000Z',
         balance: { organizationEndUserId: MEMBER, confirmedBalance: 42 },
@@ -227,7 +226,6 @@ function fakeCore() {
             email: 'lan@example.test',
             phoneNumber: null,
             status: 'ACTIVE',
-            externalMemberId: 'POS-77',
             metadata: { cccd: '079123456789' },
             joinedAt: '2026-10-01T00:00:00.000Z',
           },
@@ -404,7 +402,6 @@ function fakeCore() {
             email: 'lan@example.test',
             phoneNumber: '+84900000001',
             status: 'ACTIVE',
-            externalMemberId: 'POS-77',
             joinedAt: '2026-10-01T00:00:00.000Z',
             level: {
               id: GOLD,
@@ -703,7 +700,6 @@ describe('read tools on existing console routes (OCT-294)', () => {
           email: '[hidden]',
           phoneNumber: null,
           status: 'ACTIVE',
-          posId: 'POS-77',
           joinedAt: '2026-10-01T00:00:00.000Z',
           level: null,
         },
@@ -719,7 +715,7 @@ describe('read tools on existing console routes (OCT-294)', () => {
       limit: 2,
     });
     const detail = structured(member);
-    expect(detail.member.posId).toBe('POS-77');
+    expect(detail.member).not.toHaveProperty('posId');
     expect(detail.balance.confirmedBalance).toBe(42);
     expect(detail.recentTransactions).toEqual([expect.objectContaining({ transactionId: 'tx-9', status: 'PENDING' })]);
     expect(detail.vouchers.map((v: { ownershipId: string }) => v.ownershipId)).toEqual(['own-1', 'own-2']);
@@ -872,7 +868,7 @@ describe('contacts for the dashboard assistant', () => {
     fakeCore();
     const found = await call(ASSISTANT, 'find_member', { query: 'Lan' });
     expect(found.value.members[0]).toEqual(
-      expect.objectContaining({ displayName: 'Lan Nguyen', email: '[hidden]', phoneNumber: null, posId: 'POS-77' }),
+      expect.objectContaining({ displayName: 'Lan Nguyen', email: '[hidden]', phoneNumber: null }),
     );
 
     const member = await call(ASSISTANT, 'get_member', { memberId: MEMBER });
