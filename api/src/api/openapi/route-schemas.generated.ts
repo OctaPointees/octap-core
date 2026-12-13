@@ -901,6 +901,142 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "revoked"
     ]
   },
+  "ConsoleAssistantChatsController_deleteChat_Response": {
+    "description": "`DELETE .../assistant/chats/{chatId}`: `deleted` is false when there was no such chat, which is fine.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "deleted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "deleted",
+      "id"
+    ]
+  },
+  "ConsoleAssistantChatsController_getChat_Response": {
+    "type": "object",
+    "properties": {
+      "turns": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantChatTurn"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "description": "When a question was last asked in it, as the console says: the list is newest first.",
+        "type": "string"
+      },
+      "turnCount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "archived",
+      "createdAt",
+      "id",
+      "title",
+      "turnCount",
+      "turns",
+      "updatedAt"
+    ]
+  },
+  "ConsoleAssistantChatsController_listChats_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleAssistantChatsController_listChats_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantChatSummary"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "ConsoleAssistantChatsController_saveChatDetails_Body": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "createdAt": {
+        "description": "ISO 8601 with an offset or Z, not in the future.",
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "createdAt",
+      "title",
+      "updatedAt"
+    ]
+  },
+  "ConsoleAssistantChatsController_saveChatDetails_Response": {
+    "$ref": "#/components/schemas/AssistantChatSummary",
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
+  },
+  "ConsoleAssistantChatsController_saveChatTurns_Body": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "number"
+      },
+      "turns": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantChatTurn"
+        }
+      }
+    },
+    "required": [
+      "from",
+      "turns"
+    ]
+  },
+  "ConsoleAssistantChatsController_saveChatTurns_Response": {
+    "$ref": "#/components/schemas/AssistantChatSummary",
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
+  },
   "ConsoleAssistantController_cancelConfirmation_Response": {
     "description": "`DELETE /v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}` (OCT-422):\nthe user pressed Cancel, and the change the assistant prepared can't be made any more.",
     "type": "object",
@@ -985,6 +1121,70 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "message"
+    ]
+  },
+  "ConsoleAssistantUsageController_assistantUsage_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "userId": {
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleAssistantUsageController_assistantUsage_Response": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "totals": {
+        "$ref": "#/components/schemas/AssistantUsageTotals"
+      },
+      "byDay": {
+        "description": "Oldest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantUsageDay"
+        }
+      },
+      "byUser": {
+        "description": "Most tokens (input plus output) first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantUsageUser"
+        }
+      },
+      "byModel": {
+        "description": "Most tokens (input plus output) first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantUsageModel"
+        }
+      }
+    },
+    "required": [
+      "byDay",
+      "byModel",
+      "byUser",
+      "from",
+      "timeZone",
+      "to",
+      "totals"
     ]
   },
   "ConsoleAuditLogController_list_Query": {
@@ -1541,6 +1741,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     ]
   },
+  "ConsoleEvidenceController_connectDrive_Body": {
+    "type": "object",
+    "properties": {
+      "returnUrl": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "returnUrl"
+    ]
+  },
+  "ConsoleEvidenceController_connectDrive_Response": {
+    "description": "Where to send the Owner to allow OctaP to save to their Drive.",
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
   "ConsoleEvidenceController_detail_Response": {
     "type": "object",
     "properties": {
@@ -1640,12 +1863,43 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "archiveStatus": {
         "$ref": "#/components/schemas/EvidenceArchiveStatus"
+      },
+      "driveSavedAt": {
+        "description": "When the period's folder reached the Owner's Google Drive; null while not saved there.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "checkResult": {
+        "description": "OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed\nafter sealing), or null before the first check. Every sealed period is checked about once a day.",
+        "anyOf": [
+          {
+            "enum": [
+              "MATCH",
+              "MISMATCH"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "checkedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
       }
     },
     "required": [
       "archive",
       "archiveStatus",
       "auditCount",
+      "checkResult",
+      "checkedAt",
+      "driveSavedAt",
       "id",
       "ledgerCount",
       "manifestHash",
@@ -1655,6 +1909,140 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "seal",
       "status",
       "voucherCount"
+    ]
+  },
+  "ConsoleEvidenceController_disconnectDrive_Response": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "description": "False when this deployment cannot save to Google Drive at all.",
+        "type": "boolean"
+      },
+      "state": {
+        "$ref": "#/components/schemas/EvidenceDriveState"
+      },
+      "accountEmail": {
+        "description": "The Google account the folder is in.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "folderUrl": {
+        "description": "Opens the folder in Google Drive.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "connectedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedPeriodStart": {
+        "description": "The latest period saved, and when.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "pendingCount": {
+        "description": "Sealed periods not saved yet.",
+        "type": "number"
+      },
+      "problem": {
+        "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountEmail",
+      "available",
+      "connectedAt",
+      "folderUrl",
+      "lastSavedAt",
+      "lastSavedPeriodStart",
+      "pendingCount",
+      "problem",
+      "state"
+    ]
+  },
+  "ConsoleEvidenceController_driveStatus_Response": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "description": "False when this deployment cannot save to Google Drive at all.",
+        "type": "boolean"
+      },
+      "state": {
+        "$ref": "#/components/schemas/EvidenceDriveState"
+      },
+      "accountEmail": {
+        "description": "The Google account the folder is in.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "folderUrl": {
+        "description": "Opens the folder in Google Drive.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "connectedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedPeriodStart": {
+        "description": "The latest period saved, and when.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "pendingCount": {
+        "description": "Sealed periods not saved yet.",
+        "type": "number"
+      },
+      "problem": {
+        "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountEmail",
+      "available",
+      "connectedAt",
+      "folderUrl",
+      "lastSavedAt",
+      "lastSavedPeriodStart",
+      "pendingCount",
+      "problem",
+      "state"
     ]
   },
   "ConsoleEvidenceController_fullHistory_Response": {
@@ -1718,6 +2106,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "How many periods are sealed.",
         "type": "number"
       },
+      "changedPeriodCount": {
+        "description": "How many sealed periods OctaP's last daily check found changed since sealing.",
+        "type": "number"
+      },
+      "lastCheckedAt": {
+        "description": "When OctaP last checked a sealed period of the organization, null before any check.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "items": {
         "description": "Newest first.",
         "type": "array",
@@ -1733,7 +2132,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "changedPeriodCount",
       "items",
+      "lastCheckedAt",
       "nextCursor",
       "periodCount",
       "sealedThrough"
@@ -8015,6 +8416,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "EvidenceDriveController_callback_Query": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "code",
+      "error",
+      "state"
+    ]
+  },
+  "EvidenceDriveState": {
+    "description": "The Owner's own copy in Google Drive: after each seal, Core saves the period's folder there\n(the summary that is sealed, its records, CSV files to read them, and how to check them without\nOctaP). `GET /v1/console/organizations/{organizationId}/evidence/drive`, Owner only.\n\n- `NOT_CONNECTED`: no Drive is connected.\n- `CONNECTED`: Core saves each sealed period there.\n- `BROKEN`: saving stopped (access removed, the folder deleted, the Owner changed); `problem` says\n  why. Connecting again starts a new folder and saves every sealed period into it.",
+    "enum": [
+      "BROKEN",
+      "CONNECTED",
+      "NOT_CONNECTED"
+    ],
+    "type": "string"
+  },
   "EvidencePeriodStatus": {
     "description": "`SEALING` while the seal is on its way to the chain, then `SEALED` for good.",
     "enum": [
@@ -8413,9 +8842,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "credential": {
         "type": "string"
-      },
-      "allowWrite": {
-        "type": "boolean"
       }
     }
   },
@@ -8541,6 +8967,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "organizationId": {
         "type": "string"
+      },
+      "allowWrite": {
+        "type": "boolean"
       }
     }
   },
@@ -15420,6 +15849,249 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "text"
     ]
   },
+  "AssistantChatSummary": {
+    "description": "A chat as the list gives it, without its turns. Times are ISO 8601.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "description": "When a question was last asked in it, as the console says: the list is newest first.",
+        "type": "string"
+      },
+      "turnCount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "archived",
+      "createdAt",
+      "id",
+      "title",
+      "turnCount",
+      "updatedAt"
+    ]
+  },
+  "AssistantChatTurn": {
+    "description": "One turn as the console records it. Fields other than `role` and `text` are the console's own.",
+    "type": "object",
+    "properties": {
+      "role": {
+        "enum": [
+          "assistant",
+          "user"
+        ],
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "tools": {
+        "description": "The tools an answer read with, as the console shows them.",
+        "type": "array",
+        "items": {}
+      },
+      "confirmations": {
+        "description": "Changes an answer prepared, and what became of each, as the console shows them.",
+        "type": "array",
+        "items": {}
+      },
+      "at": {
+        "description": "Epoch ms, as the console records them.",
+        "type": "number"
+      },
+      "startedAt": {
+        "type": "number"
+      },
+      "durationMs": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "role",
+      "text"
+    ]
+  },
+  "AssistantUsageDay": {
+    "type": "object",
+    "properties": {
+      "date": {
+        "description": "`YYYY-MM-DD` in the query's time zone. Days with no turns are left out.",
+        "type": "string"
+      },
+      "turns": {
+        "description": "Assistant turns that reached the model.",
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadTokens": {
+        "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+        "type": "number"
+      },
+      "modelCalls": {
+        "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+        "type": "number"
+      },
+      "partialTurns": {
+        "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "cacheReadTokens",
+      "date",
+      "inputTokens",
+      "modelCalls",
+      "outputTokens",
+      "partialTurns",
+      "turns"
+    ]
+  },
+  "AssistantUsageModel": {
+    "type": "object",
+    "properties": {
+      "model": {
+        "description": "The provider's model id, such as `gpt-5`.",
+        "type": "string"
+      },
+      "turns": {
+        "description": "Assistant turns that reached the model.",
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadTokens": {
+        "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+        "type": "number"
+      },
+      "modelCalls": {
+        "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+        "type": "number"
+      },
+      "partialTurns": {
+        "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "cacheReadTokens",
+      "inputTokens",
+      "model",
+      "modelCalls",
+      "outputTokens",
+      "partialTurns",
+      "turns"
+    ]
+  },
+  "AssistantUsageTotals": {
+    "type": "object",
+    "properties": {
+      "turns": {
+        "description": "Assistant turns that reached the model.",
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadTokens": {
+        "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+        "type": "number"
+      },
+      "modelCalls": {
+        "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+        "type": "number"
+      },
+      "partialTurns": {
+        "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "cacheReadTokens",
+      "inputTokens",
+      "modelCalls",
+      "outputTokens",
+      "partialTurns",
+      "turns"
+    ]
+  },
+  "AssistantUsageUser": {
+    "type": "object",
+    "properties": {
+      "user": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "description": "The user's name or email as it is now; null once the user is removed.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ]
+      },
+      "turns": {
+        "description": "Assistant turns that reached the model.",
+        "type": "number"
+      },
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "cacheReadTokens": {
+        "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+        "type": "number"
+      },
+      "modelCalls": {
+        "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+        "type": "number"
+      },
+      "partialTurns": {
+        "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "cacheReadTokens",
+      "inputTokens",
+      "modelCalls",
+      "outputTokens",
+      "partialTurns",
+      "turns",
+      "user"
+    ]
+  },
   "AuditActorRef": {
     "type": "object",
     "properties": {
@@ -16128,11 +16800,42 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "archiveStatus": {
         "$ref": "#/components/schemas/EvidenceArchiveStatus"
+      },
+      "driveSavedAt": {
+        "description": "When the period's folder reached the Owner's Google Drive; null while not saved there.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "checkResult": {
+        "description": "OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed\nafter sealing), or null before the first check. Every sealed period is checked about once a day.",
+        "anyOf": [
+          {
+            "enum": [
+              "MATCH",
+              "MISMATCH"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "checkedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
       }
     },
     "required": [
       "archiveStatus",
       "auditCount",
+      "checkResult",
+      "checkedAt",
+      "driveSavedAt",
       "id",
       "ledgerCount",
       "periodEnd",

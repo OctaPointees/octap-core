@@ -300,20 +300,13 @@ export class McpOAuthService {
   /**
    * The sign-in page posts the Google ID token here. The token must carry the request id as its
    * nonce, so a Google token minted for anything else (the console itself, another request) is refused.
-   * `allowWrite` is the user's own choice on that page: a host that asked for `mcp:write` gets it only
-   * when the user ticked it; otherwise the connection is read-only.
+   * A read-only host is connected at once when the user has one organization. A host that asked for
+   * `mcp:write` always goes on to the organization step, even with one organization: that is where the
+   * user chooses whether it may make changes (`chooseOrganization`).
    */
-  async completeGoogleSignIn(
-    requestId: unknown,
-    credential: unknown,
-    allowWrite?: unknown,
-  ): Promise<AuthorizationStep> {
+  async completeGoogleSignIn(requestId: unknown, credential: unknown): Promise<AuthorizationStep> {
     const id = asString(requestId);
-    const found = id ? await this.pending(id) : null;
-    const pending =
-      found && !(allowWrite === true && found.scopes?.includes(MCP_WRITE_SCOPE))
-        ? { ...found, scopes: [MCP_SCOPE] }
-        : found;
+    const pending = id ? await this.pending(id) : null;
     if (!id || !pending || pending.userId)
       throw new NotFoundException('This sign-in expired. Start again from your MCP client.');
     if (typeof credential !== 'string') throw new UnauthorizedException('A Google sign-in is required');
@@ -331,7 +324,8 @@ export class McpOAuthService {
     const organizations = await this.users.memberships(user.id);
     if (organizations.length === 0)
       throw new UnauthorizedException('This Google account is not an Owner or Developer of any active organization.');
-    if (organizations.length === 1) return this.issueCode(id, pending, user.id, organizations[0]);
+    const asksWrite = pending.scopes?.includes(MCP_WRITE_SCOPE) === true;
+    if (organizations.length === 1 && !asksWrite) return this.issueCode(id, pending, user.id, organizations[0]);
     await this.redis.set(
       this.key('request', id),
       JSON.stringify({ ...pending, userId: user.id }),
@@ -343,16 +337,25 @@ export class McpOAuthService {
     };
   }
 
-  /** The user picked one of their organizations after signing in. */
-  async chooseOrganization(requestId: unknown, organizationId: unknown): Promise<AuthorizationStep> {
+  /**
+   * The user picked one of their organizations after signing in. `allowWrite` is their own choice on
+   * that step: a host that asked for `mcp:write` gets it only when the user ticked it; otherwise the
+   * connection is read-only.
+   */
+  async chooseOrganization(
+    requestId: unknown,
+    organizationId: unknown,
+    allowWrite?: unknown,
+  ): Promise<AuthorizationStep> {
     const id = asString(requestId);
-    const pending = id ? await this.pending(id) : null;
-    if (!id || !pending?.userId) throw new NotFoundException('This sign-in expired. Start again from your MCP client.');
-    const organization = (await this.users.memberships(pending.userId)).find(
+    const found = id ? await this.pending(id) : null;
+    if (!id || !found?.userId) throw new NotFoundException('This sign-in expired. Start again from your MCP client.');
+    const pending = allowWrite === true ? found : { ...found, scopes: [MCP_SCOPE] };
+    const organization = (await this.users.memberships(found.userId)).find(
       (candidate) => candidate.organizationId === organizationId,
     );
     if (!organization) throw new UnauthorizedException('You are not an Owner or Developer of that organization.');
-    return this.issueCode(id, pending, pending.userId, organization);
+    return this.issueCode(id, pending, found.userId, organization);
   }
 
   /** `POST /oauth/token`: exchanges a code once, checking client, redirect URI, PKCE and resource. */

@@ -25,6 +25,8 @@ import { OperationalHealthRepository } from './repositories/operational-health.r
 import { SandboxRepository } from './repositories/sandbox.repository.js';
 import { AuditRepository } from './repositories/audit.repository.js';
 import { McpToolCallsRepository } from './repositories/mcp-tool-calls.repository.js';
+import { AssistantUsageRepository } from './repositories/assistant-usage.repository.js';
+import { AssistantChatsRepository } from './repositories/assistant-chats.repository.js';
 import { OrganizationEventsRepository } from './repositories/events.repository.js';
 import { RequestLogsRepository } from './repositories/request-logs.repository.js';
 import { LicensesRepository } from './repositories/licenses.repository.js';
@@ -35,6 +37,7 @@ import { AnnouncementsRepository } from './repositories/announcements.repository
 import { LicenseOrdersRepository } from './repositories/license-orders.repository.js';
 import { PaymentTransfersRepository } from './repositories/payment-transfers.repository.js';
 import { EvidenceRepository } from './repositories/evidence.repository.js';
+import { EvidenceDriveRepository } from './repositories/evidence-drive.repository.js';
 import { LedgerRecordsRepository } from './repositories/ledger-records.repository.js';
 import { VoucherCopiesRepository } from './repositories/voucher-copies.repository.js';
 import { TraceRepository } from './repositories/trace.repository.js';
@@ -77,10 +80,13 @@ const repositories = [
   PaymentTransfersRepository,
   AuditRepository,
   McpToolCallsRepository,
+  AssistantUsageRepository,
+  AssistantChatsRepository,
   OneTimeCodesRepository,
   PublicReceiptsRepository,
   MemberPortalRepository,
   EvidenceRepository,
+  EvidenceDriveRepository,
   LedgerRecordsRepository,
   VoucherCopiesRepository,
   ProgramAnalyticsRepository,

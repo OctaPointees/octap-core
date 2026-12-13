@@ -6018,6 +6018,402 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/console/organizations/{organizationId}/assistant-usage": {
+      "get": {
+        "operationId": "ConsoleAssistantUsageController_assistantUsage",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeZone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantUsageController_assistantUsage_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Usage"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/assistant/chats": {
+      "get": {
+        "operationId": "ConsoleAssistantChatsController_listChats",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_listChats_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/assistant/chats/{chatId}": {
+      "get": {
+        "operationId": "ConsoleAssistantChatsController_getChat",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_getChat_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      },
+      "put": {
+        "operationId": "ConsoleAssistantChatsController_saveChatDetails",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_saveChatDetails_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleAssistantChatsController_saveChatDetails_Body"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "ConsoleAssistantChatsController_deleteChat",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_deleteChat_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/assistant/chats/{chatId}/turns": {
+      "put": {
+        "operationId": "ConsoleAssistantChatsController_saveChatTurns",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chatId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleAssistantChatsController_saveChatTurns_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Assistant Chats"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleAssistantChatsController_saveChatTurns_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/evidence": {
       "get": {
         "operationId": "ConsoleEvidenceController_list",
@@ -6132,6 +6528,164 @@
           "platformAdminOnly": false
         },
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/evidence/drive": {
+      "get": {
+        "operationId": "ConsoleEvidenceController_driveStatus",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleEvidenceController_driveStatus_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Evidence"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      },
+      "delete": {
+        "operationId": "ConsoleEvidenceController_disconnectDrive",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleEvidenceController_disconnectDrive_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Evidence"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/evidence/drive/connect": {
+      "post": {
+        "operationId": "ConsoleEvidenceController_connectDrive",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleEvidenceController_connectDrive_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Evidence"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsoleEvidenceController_connectDrive_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/console/organizations/{organizationId}/evidence/{periodId}": {
@@ -13622,6 +14176,69 @@
         "description": "**Auth:** none (public), rate limited per client IP."
       }
     },
+    "/v1/evidence-drive/callback": {
+      "get": {
+        "operationId": "EvidenceDriveController_callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Google's consent page comes back here. Redirects to the console page the connection started from, with `?drive=` set to `connected`, `cancelled`, `no-permission`, `not-owner` or `failed`; a 400 when the link is not one OctaP made or has expired.",
+            "headers": {
+              "Location": {
+                "description": "The file, for about a minute.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Evidence Drive"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
     "/v1/credits/earn": {
       "post": {
         "operationId": "CreditsController_earn",
@@ -17526,6 +18143,12 @@
       "name": "Console Assistant"
     },
     {
+      "name": "Console Assistant Chats"
+    },
+    {
+      "name": "Console Assistant Usage"
+    },
+    {
       "name": "Console Audit Log"
     },
     {
@@ -17623,6 +18246,9 @@
     },
     {
       "name": "Events"
+    },
+    {
+      "name": "Evidence Drive"
     },
     {
       "name": "Health"
@@ -18648,6 +19274,142 @@
           "revoked"
         ]
       },
+      "ConsoleAssistantChatsController_deleteChat_Response": {
+        "description": "`DELETE .../assistant/chats/{chatId}`: `deleted` is false when there was no such chat, which is fine.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted",
+          "id"
+        ]
+      },
+      "ConsoleAssistantChatsController_getChat_Response": {
+        "type": "object",
+        "properties": {
+          "turns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantChatTurn"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When a question was last asked in it, as the console says: the list is newest first.",
+            "type": "string"
+          },
+          "turnCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "archived",
+          "createdAt",
+          "id",
+          "title",
+          "turnCount",
+          "turns",
+          "updatedAt"
+        ]
+      },
+      "ConsoleAssistantChatsController_listChats_Query": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAssistantChatsController_listChats_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantChatSummary"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ConsoleAssistantChatsController_saveChatDetails_Body": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "description": "ISO 8601 with an offset or Z, not in the future.",
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "createdAt",
+          "title",
+          "updatedAt"
+        ]
+      },
+      "ConsoleAssistantChatsController_saveChatDetails_Response": {
+        "$ref": "#/components/schemas/AssistantChatSummary",
+        "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
+      },
+      "ConsoleAssistantChatsController_saveChatTurns_Body": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number"
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantChatTurn"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "turns"
+        ]
+      },
+      "ConsoleAssistantChatsController_saveChatTurns_Response": {
+        "$ref": "#/components/schemas/AssistantChatSummary",
+        "description": "A chat as the list gives it, without its turns. Times are ISO 8601."
+      },
       "ConsoleAssistantController_cancelConfirmation_Response": {
         "description": "`DELETE /v1/console/organizations/{organizationId}/assistant/confirmations/{confirmationId}` (OCT-422):\nthe user pressed Cancel, and the change the assistant prepared can't be made any more.",
         "type": "object",
@@ -18732,6 +19494,70 @@
         },
         "required": [
           "message"
+        ]
+      },
+      "ConsoleAssistantUsageController_assistantUsage_Query": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "ConsoleAssistantUsageController_assistantUsage_Response": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AssistantUsageTotals"
+          },
+          "byDay": {
+            "description": "Oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantUsageDay"
+            }
+          },
+          "byUser": {
+            "description": "Most tokens (input plus output) first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantUsageUser"
+            }
+          },
+          "byModel": {
+            "description": "Most tokens (input plus output) first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantUsageModel"
+            }
+          }
+        },
+        "required": [
+          "byDay",
+          "byModel",
+          "byUser",
+          "from",
+          "timeZone",
+          "to",
+          "totals"
         ]
       },
       "ConsoleAuditLogController_list_Query": {
@@ -19288,6 +20114,29 @@
           }
         ]
       },
+      "ConsoleEvidenceController_connectDrive_Body": {
+        "type": "object",
+        "properties": {
+          "returnUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "returnUrl"
+        ]
+      },
+      "ConsoleEvidenceController_connectDrive_Response": {
+        "description": "Where to send the Owner to allow OctaP to save to their Drive.",
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
       "ConsoleEvidenceController_detail_Response": {
         "type": "object",
         "properties": {
@@ -19387,12 +20236,43 @@
           },
           "archiveStatus": {
             "$ref": "#/components/schemas/EvidenceArchiveStatus"
+          },
+          "driveSavedAt": {
+            "description": "When the period's folder reached the Owner's Google Drive; null while not saved there.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "checkResult": {
+            "description": "OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed\nafter sealing), or null before the first check. Every sealed period is checked about once a day.",
+            "anyOf": [
+              {
+                "enum": [
+                  "MATCH",
+                  "MISMATCH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "archive",
           "archiveStatus",
           "auditCount",
+          "checkResult",
+          "checkedAt",
+          "driveSavedAt",
           "id",
           "ledgerCount",
           "manifestHash",
@@ -19402,6 +20282,140 @@
           "seal",
           "status",
           "voucherCount"
+        ]
+      },
+      "ConsoleEvidenceController_disconnectDrive_Response": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "description": "False when this deployment cannot save to Google Drive at all.",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EvidenceDriveState"
+          },
+          "accountEmail": {
+            "description": "The Google account the folder is in.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "folderUrl": {
+            "description": "Opens the folder in Google Drive.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "connectedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSavedPeriodStart": {
+            "description": "The latest period saved, and when.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSavedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingCount": {
+            "description": "Sealed periods not saved yet.",
+            "type": "number"
+          },
+          "problem": {
+            "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "accountEmail",
+          "available",
+          "connectedAt",
+          "folderUrl",
+          "lastSavedAt",
+          "lastSavedPeriodStart",
+          "pendingCount",
+          "problem",
+          "state"
+        ]
+      },
+      "ConsoleEvidenceController_driveStatus_Response": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "description": "False when this deployment cannot save to Google Drive at all.",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EvidenceDriveState"
+          },
+          "accountEmail": {
+            "description": "The Google account the folder is in.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "folderUrl": {
+            "description": "Opens the folder in Google Drive.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "connectedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSavedPeriodStart": {
+            "description": "The latest period saved, and when.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSavedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pendingCount": {
+            "description": "Sealed periods not saved yet.",
+            "type": "number"
+          },
+          "problem": {
+            "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "accountEmail",
+          "available",
+          "connectedAt",
+          "folderUrl",
+          "lastSavedAt",
+          "lastSavedPeriodStart",
+          "pendingCount",
+          "problem",
+          "state"
         ]
       },
       "ConsoleEvidenceController_fullHistory_Response": {
@@ -19465,6 +20479,17 @@
             "description": "How many periods are sealed.",
             "type": "number"
           },
+          "changedPeriodCount": {
+            "description": "How many sealed periods OctaP's last daily check found changed since sealing.",
+            "type": "number"
+          },
+          "lastCheckedAt": {
+            "description": "When OctaP last checked a sealed period of the organization, null before any check.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "items": {
             "description": "Newest first.",
             "type": "array",
@@ -19480,7 +20505,9 @@
           }
         },
         "required": [
+          "changedPeriodCount",
           "items",
+          "lastCheckedAt",
           "nextCursor",
           "periodCount",
           "sealedThrough"
@@ -25762,6 +26789,34 @@
         ],
         "type": "string"
       },
+      "EvidenceDriveController_callback_Query": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "state"
+        ]
+      },
+      "EvidenceDriveState": {
+        "description": "The Owner's own copy in Google Drive: after each seal, Core saves the period's folder there\n(the summary that is sealed, its records, CSV files to read them, and how to check them without\nOctaP). `GET /v1/console/organizations/{organizationId}/evidence/drive`, Owner only.\n\n- `NOT_CONNECTED`: no Drive is connected.\n- `CONNECTED`: Core saves each sealed period there.\n- `BROKEN`: saving stopped (access removed, the folder deleted, the Owner changed); `problem` says\n  why. Connecting again starts a new folder and saves every sealed period into it.",
+        "enum": [
+          "BROKEN",
+          "CONNECTED",
+          "NOT_CONNECTED"
+        ],
+        "type": "string"
+      },
       "EvidencePeriodStatus": {
         "description": "`SEALING` while the seal is on its way to the chain, then `SEALED` for good.",
         "enum": [
@@ -26160,9 +27215,6 @@
           },
           "credential": {
             "type": "string"
-          },
-          "allowWrite": {
-            "type": "boolean"
           }
         }
       },
@@ -26288,6 +27340,9 @@
           },
           "organizationId": {
             "type": "string"
+          },
+          "allowWrite": {
+            "type": "boolean"
           }
         }
       },
@@ -33167,6 +34222,249 @@
           "text"
         ]
       },
+      "AssistantChatSummary": {
+        "description": "A chat as the list gives it, without its turns. Times are ISO 8601.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When a question was last asked in it, as the console says: the list is newest first.",
+            "type": "string"
+          },
+          "turnCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "archived",
+          "createdAt",
+          "id",
+          "title",
+          "turnCount",
+          "updatedAt"
+        ]
+      },
+      "AssistantChatTurn": {
+        "description": "One turn as the console records it. Fields other than `role` and `text` are the console's own.",
+        "type": "object",
+        "properties": {
+          "role": {
+            "enum": [
+              "assistant",
+              "user"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tools": {
+            "description": "The tools an answer read with, as the console shows them.",
+            "type": "array",
+            "items": {}
+          },
+          "confirmations": {
+            "description": "Changes an answer prepared, and what became of each, as the console shows them.",
+            "type": "array",
+            "items": {}
+          },
+          "at": {
+            "description": "Epoch ms, as the console records them.",
+            "type": "number"
+          },
+          "startedAt": {
+            "type": "number"
+          },
+          "durationMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "role",
+          "text"
+        ]
+      },
+      "AssistantUsageDay": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "description": "`YYYY-MM-DD` in the query's time zone. Days with no turns are left out.",
+            "type": "string"
+          },
+          "turns": {
+            "description": "Assistant turns that reached the model.",
+            "type": "number"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "cacheReadTokens": {
+            "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+            "type": "number"
+          },
+          "modelCalls": {
+            "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+            "type": "number"
+          },
+          "partialTurns": {
+            "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cacheReadTokens",
+          "date",
+          "inputTokens",
+          "modelCalls",
+          "outputTokens",
+          "partialTurns",
+          "turns"
+        ]
+      },
+      "AssistantUsageModel": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "description": "The provider's model id, such as `gpt-5`.",
+            "type": "string"
+          },
+          "turns": {
+            "description": "Assistant turns that reached the model.",
+            "type": "number"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "cacheReadTokens": {
+            "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+            "type": "number"
+          },
+          "modelCalls": {
+            "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+            "type": "number"
+          },
+          "partialTurns": {
+            "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cacheReadTokens",
+          "inputTokens",
+          "model",
+          "modelCalls",
+          "outputTokens",
+          "partialTurns",
+          "turns"
+        ]
+      },
+      "AssistantUsageTotals": {
+        "type": "object",
+        "properties": {
+          "turns": {
+            "description": "Assistant turns that reached the model.",
+            "type": "number"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "cacheReadTokens": {
+            "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+            "type": "number"
+          },
+          "modelCalls": {
+            "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+            "type": "number"
+          },
+          "partialTurns": {
+            "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cacheReadTokens",
+          "inputTokens",
+          "modelCalls",
+          "outputTokens",
+          "partialTurns",
+          "turns"
+        ]
+      },
+      "AssistantUsageUser": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "description": "The user's name or email as it is now; null once the user is removed.",
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          },
+          "turns": {
+            "description": "Assistant turns that reached the model.",
+            "type": "number"
+          },
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "cacheReadTokens": {
+            "description": "Input tokens the provider read from its prompt cache; part of `inputTokens`, not added to it.",
+            "type": "number"
+          },
+          "modelCalls": {
+            "description": "Model calls: a turn makes more than one when Core asks the model to correct its answer.",
+            "type": "number"
+          },
+          "partialTurns": {
+            "description": "Turns whose counts are short: a model call was cut off before the provider reported its final\nusage, so the figures hold only what it had reported.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cacheReadTokens",
+          "inputTokens",
+          "modelCalls",
+          "outputTokens",
+          "partialTurns",
+          "turns",
+          "user"
+        ]
+      },
       "AuditActorRef": {
         "type": "object",
         "properties": {
@@ -33875,11 +35173,42 @@
           },
           "archiveStatus": {
             "$ref": "#/components/schemas/EvidenceArchiveStatus"
+          },
+          "driveSavedAt": {
+            "description": "When the period's folder reached the Owner's Google Drive; null while not saved there.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "checkResult": {
+            "description": "OctaP's own last check of the period against its seal: `MATCH`, `MISMATCH` (the data changed\nafter sealing), or null before the first check. Every sealed period is checked about once a day.",
+            "anyOf": [
+              {
+                "enum": [
+                  "MATCH",
+                  "MISMATCH"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
           "archiveStatus",
           "auditCount",
+          "checkResult",
+          "checkedAt",
+          "driveSavedAt",
           "id",
           "ledgerCount",
           "periodEnd",

@@ -4,6 +4,8 @@ import { LicenseRefusalInterceptor } from './license-refusal.interceptor.js';
 import { McpToolCallInterceptor } from './mcp-tool-call.interceptor.js';
 import { ConsoleMcpToolCallsController } from './console-mcp-tool-calls.controller.js';
 import { ConsoleMcpSettingsController } from './console-mcp-settings.controller.js';
+import { ConsoleAssistantUsageController } from './console-assistant-usage.controller.js';
+import { ConsoleAssistantChatsController } from './console-assistant-chats.controller.js';
 import { DomainModule } from '#domain/domain.module.js';
 import { AuthModule } from '#infra/auth/auth.module.js';
 import { ObservabilityModule } from '#observability/observability.module.js';
@@ -75,6 +77,7 @@ import {
 import { ConsoleAnalyticsController } from './console-analytics.controller.js';
 import { ConsoleExportsController, PublicExportsController } from './console-exports.controller.js';
 import { ConsoleExportJobsController, PublicExportJobsController } from './export-jobs.controller.js';
+import { EvidenceDriveController } from './evidence-drive.controller.js';
 import { SepayWebhookController } from './sepay-webhook.controller.js';
 @Module({
   imports: [DomainModule, AuthModule, ObservabilityModule, PostgresModule],
@@ -122,6 +125,8 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleAuditLogController,
     ConsoleMcpToolCallsController,
     ConsoleMcpSettingsController,
+    ConsoleAssistantUsageController,
+    ConsoleAssistantChatsController,
     ConsoleEvidenceController,
     ConsoleRewardsController,
     ConsoleVoucherBatchesController,
@@ -143,6 +148,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PublicExportsController,
     ConsoleExportJobsController,
     PublicExportJobsController,
+    EvidenceDriveController,
     CreditsController,
     RewardsController,
     VoucherBatchesController,

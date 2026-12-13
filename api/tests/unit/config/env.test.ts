@@ -13,6 +13,8 @@ describe('validateEnv', () => {
       disabledFeatures: [
         'zkLogin and sponsored transactions (ENOKI_API_KEY)',
         'console Google sign-in (CONSOLE_GOOGLE_CLIENT_ID)',
+        'Google Drive copies (CONSOLE_GOOGLE_CLIENT_SECRET)',
+        'Google Drive copies (EVIDENCE_DRIVE_TOKEN_KEY)',
         'customer sign-in (CUSTOMER_GOOGLE_CLIENT_ID)',
         'customer sign-in (CUSTOMER_TOKEN_SIGNING_KEY)',
         'public receipts (RECEIPT_LINK_KEY)',
@@ -116,6 +118,8 @@ describe('validateEnv', () => {
         SUI_NETWORK: 'mainnet',
         ENOKI_API_KEY: 'enoki',
         CONSOLE_GOOGLE_CLIENT_ID: 'google',
+        CONSOLE_GOOGLE_CLIENT_SECRET: 'google-secret',
+        EVIDENCE_DRIVE_TOKEN_KEY: KEY_32,
         CUSTOMER_GOOGLE_CLIENT_ID: 'customer-google',
         CUSTOMER_TOKEN_SIGNING_KEY: KEY_32,
         RECEIPT_LINK_KEY: KEY_32,
@@ -231,6 +235,8 @@ describe('assertValidEnv', () => {
 
   it('returns the disabled features when the environment is valid', () => {
     expect(assertValidEnv('api', { ...DB, ENOKI_API_KEY: 'e', CONSOLE_GOOGLE_CLIENT_ID: 'g' })).toEqual([
+      'Google Drive copies (CONSOLE_GOOGLE_CLIENT_SECRET)',
+      'Google Drive copies (EVIDENCE_DRIVE_TOKEN_KEY)',
       'customer sign-in (CUSTOMER_GOOGLE_CLIENT_ID)',
       'customer sign-in (CUSTOMER_TOKEN_SIGNING_KEY)',
       'public receipts (RECEIPT_LINK_KEY)',

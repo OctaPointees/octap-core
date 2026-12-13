@@ -181,6 +181,9 @@ resource "aws_ecs_task_definition" "api" {
       { name = "SUI_NETWORK", value = "testnet" },
       { name = "REDIS_URL", value = "rediss://${aws_elasticache_replication_group.redis.primary_endpoint_address}:6379" },
       { name = "CONSOLE_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
+      # Owners' own copies in Google Drive use the same client: they also need CONSOLE_GOOGLE_CLIENT_SECRET
+      # and EVIDENCE_DRIVE_TOKEN_KEY in api_feature_secrets (and worker_feature_secrets); until then the
+      # console says saving to Google Drive is not available. Google redirects to PUBLIC_API_URL below.
       # The consoles call this API from their own hosts, on the same site: only they may send the console
       # session cookie (OCT-432). That includes the internal OTP site (System Admins, /v1/platform). A
       # *.pages.dev preview is another site, so it signs in with Google each load.

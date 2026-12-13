@@ -3,6 +3,7 @@ import type {
   EvidenceArchiveAnchor,
   EvidenceAuditFact,
   EvidenceBundle,
+  EvidenceHistory,
   EvidenceLedgerFact,
   EvidenceManifest,
   EvidenceManifestV1,
@@ -26,6 +27,7 @@ import {
   type EvidenceFormat,
   type EvidencePeriodRow,
 } from '#infra/db/repositories/evidence.repository.js';
+import { walrusConsoleNetwork } from '#infra/clients/walrus/walrus-console.client.js';
 
 /** At most this many copies are named in one manifest; any more wait for the next period. */
 export const MAX_ARCHIVE_ANCHORS = 200;
@@ -153,6 +155,22 @@ export class EvidenceBuilder {
   async bundle(db: DrizzleDb, period: EvidencePeriodRow): Promise<EvidenceBundle> {
     if (!this.sealReference(period)) throw new Error(`Evidence period ${period.id} is not sealed yet`);
     return this.bundleOf(period, await this.rebuild(db, period));
+  }
+
+  /** The organization's evidence history from its sealed periods, oldest first. */
+  historyOf(organizationId: string, periods: readonly EvidencePeriodRow[], exportedAt = new Date()): EvidenceHistory {
+    return {
+      format: 'octap.evidence.history/v1',
+      organizationId,
+      exportedAt: exportedAt.toISOString(),
+      walrusNetwork: periods.some((period) => period.walrusBlobId) ? walrusConsoleNetwork() : null,
+      periods: periods.map((period) => ({
+        manifest: this.sealedManifest(period),
+        manifestHash: period.manifestHash,
+        seal: this.sealReference(period)!,
+        archive: { status: period.archiveStatus, walrusBlobId: period.walrusBlobId },
+      })),
+    };
   }
 
   /** The file of a sealed period from facts already rebuilt (`rebuild`). */
