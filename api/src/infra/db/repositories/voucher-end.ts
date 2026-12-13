@@ -14,6 +14,9 @@ export function endRefusal(
 ): string | null {
   if (voucher.endedEarly) return null;
   if (voucher.status === 'EXPIRED') return 'This voucher has already ended';
+  // Checked first: one being published is still a DRAFT until the chain confirms it.
+  if (voucher.publishStatus === 'PUBLISHING')
+    return 'This voucher is not live on-chain yet; pause it or wait until it is published';
   if (!(ENDABLE_VOUCHER_STATUSES as readonly string[]).includes(voucher.status))
     return 'Only a live, paused or sold-out voucher can be ended';
   if (voucher.publishStatus !== 'PUBLISHED')
