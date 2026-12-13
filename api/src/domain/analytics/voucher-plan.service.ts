@@ -9,7 +9,7 @@ import {
 } from '@octap/contracts';
 import { ProgramNotProvisionedError, resolveProgramConfig } from '#domain/programs/program-config.js';
 import { errorField } from '#domain/rewards/voucher-batch.js';
-import { validateVoucher } from '#domain/rewards/voucher-validation.js';
+import { assertVoucherDatesAhead, validateVoucher } from '#domain/rewards/voucher-validation.js';
 import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import {
   ProgramAnalyticsRepository,
@@ -67,6 +67,8 @@ export class VoucherPlanService {
     const createBody: CreateVoucherRequest = { ...voucher, code: voucher.code ?? 'PLAN' };
     try {
       validateVoucher(createBody);
+      // As creating it would: a start in the past is refused (an expiry in the past fails the 24 hours below).
+      assertVoucherDatesAhead({ startsAt: createBody.startsAt }, undefined, now.getTime());
     } catch (error) {
       if (!(error instanceof BadRequestException)) throw error;
       errors.push({ field: errorField(error.message), message: error.message });

@@ -3,6 +3,7 @@ import {
   BATCH_COMPARED_FIELDS,
   STATUS_COUNTS_LIST_EVERY_STATUS,
   checkBatchItems,
+  keepDatesAhead,
   errorField,
   parseBatchRequest,
   toBatchValues,
@@ -194,5 +195,52 @@ describe('voucherDifferences', () => {
 
   it('compares every field a batch item can set', () => {
     expect([...BATCH_COMPARED_FIELDS].sort()).toEqual(Object.keys(toBatchValues(item)).sort());
+  });
+});
+
+describe('keepDatesAhead', () => {
+  const now = Date.parse('2026-12-13T10:00:00Z');
+  const dayAgo = new Date(now - 86_400_000);
+  const item = (code: string, startsAt: Date | null, index = 0) => {
+    const { valid } = checkBatchItems([
+      { code, title: code, discountType: 'FREE_ITEM', ...(startsAt && { startsAt: startsAt.toISOString() }) },
+    ]);
+    return { ...valid[0], index };
+  };
+
+  it('lets future dates through without reading anything', async () => {
+    const invalid: Parameters<typeof keepDatesAhead>[1] = [];
+    const kept = await keepDatesAhead(
+      [item('LATER', new Date(now + 3_600_000))],
+      invalid,
+      () => expect.fail('nothing to look up'),
+      now,
+    );
+    expect(kept.map((i) => i.code)).toEqual(['LATER']);
+    expect(invalid).toEqual([]);
+  });
+
+  it('refuses a past start, unless the code is already a voucher with that start', async () => {
+    const invalid: Parameters<typeof keepDatesAhead>[1] = [];
+    const stored = new Map([['AGAIN', { startsAt: dayAgo, expiresAt: null }]]);
+    const kept = await keepDatesAhead(
+      [item('NEW', dayAgo, 0), item('AGAIN', dayAgo, 1), item('MOVED', new Date(now - 7_200_000), 2)],
+      invalid,
+      async (code) => stored.get(code) ?? (code === 'MOVED' ? { startsAt: dayAgo, expiresAt: null } : undefined),
+      now,
+    );
+    expect(kept.map((i) => i.code)).toEqual(['AGAIN']);
+    expect(invalid).toEqual([
+      {
+        index: 0,
+        code: 'NEW',
+        error: { code: 'INVALID', field: 'startsAt', message: 'startsAt cannot be in the past' },
+      },
+      {
+        index: 2,
+        code: 'MOVED',
+        error: { code: 'INVALID', field: 'startsAt', message: 'startsAt cannot be in the past' },
+      },
+    ]);
   });
 });

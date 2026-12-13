@@ -26,6 +26,7 @@ import {
 } from '#infra/db/repositories/rewards.repository.js';
 import { requireProgramConfig } from '../programs/program-config.js';
 import { actorOf, bodyOf, seenOf } from './console-rewards.service.js';
+import { PAST_DATE_GRACE_MS } from './voucher-validation.js';
 import { toHttpError, toVoucherDto } from './rewards.service.js';
 
 const READ_DENIED = 'Only an active Owner or Business Developer of an active organization can view its campaigns';
@@ -240,6 +241,7 @@ const CREATE_FIELDS = new Set(['name', 'description', 'startsAt', 'endsAt', 'mul
 /** A `CreateCampaignRequest`, checked field by field; any problem is a 400. */
 export function parseCreate(
   body: unknown,
+  now = Date.now(),
 ): Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'> {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new BadRequestException('Campaign body must be an object');
@@ -257,6 +259,9 @@ export function parseCreate(
   const startsAt = isoDate(input.startsAt, 'startsAt');
   const endsAt = isoDate(input.endsAt, 'endsAt');
   if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+  // A window can't be set in the past; "starts now" gets a few minutes for clock differences.
+  if (endsAt.getTime() <= now) throw new BadRequestException('endsAt must be in the future');
+  if (startsAt.getTime() < now - PAST_DATE_GRACE_MS) throw new BadRequestException('startsAt cannot be in the past');
   const multiplierBps = input.multiplierBps ?? null;
   if (
     multiplierBps !== null &&
