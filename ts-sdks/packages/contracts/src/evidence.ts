@@ -1,8 +1,10 @@
 /**
  * Audit evidence (OCT-77). At the end of each period, Core seals each organization's activity on
  * Sui: its confirmed ledger facts, its audit log rows and (from manifest v2) its voucher chain
- * writes, hashed into a manifest. A period keeps the format it was sealed in: periods sealed
- * before v2 stay v1 and still verify. Anyone holding a
+ * writes, hashed into a manifest. From manifest v3 a seal also names the Walrus copies of earlier
+ * periods that reached Walrus since the last seal, so a copy cannot be swapped or dropped unseen.
+ * A period keeps the format it was sealed in: periods sealed before v2 stay v1 and still verify.
+ * Anyone holding a
  * period's bundle can check it against that seal without trusting OctaP (`@octap/verify`).
  *
  * `GET /v1/console/organizations/{organizationId}/evidence…`, Owner only.
@@ -11,8 +13,12 @@
 /** `SEALING` while the seal is on its way to the chain, then `SEALED` for good. */
 export type EvidencePeriodStatus = 'SEALING' | 'SEALED';
 
-/** The encrypted copy on Walrus. `DISABLED` when this deployment keeps no copy, `SKIPPED` for an empty period. */
-export type EvidenceArchiveStatus = 'PENDING' | 'ARCHIVED' | 'DISABLED' | 'SKIPPED';
+/**
+ * The encrypted copy on Walrus. `DISABLED` when this deployment keeps no copy, `SKIPPED` for an empty
+ * period. `MISMATCH` when the period's data no longer matched its seal at copy time: no copy is kept,
+ * because it would not be the data that was sealed.
+ */
+export type EvidenceArchiveStatus = 'PENDING' | 'ARCHIVED' | 'DISABLED' | 'SKIPPED' | 'MISMATCH';
 
 /**
  * One loyalty transaction confirmed on-chain during the period. Only facts that never change once
@@ -101,8 +107,25 @@ export interface EvidenceManifestV2 extends Omit<EvidenceManifestV1, 'format'> {
   vouchers: EvidenceSection;
 }
 
+/** An earlier period's Walrus copy, as a later seal names it. */
+export interface EvidenceArchiveAnchor {
+  /** The start of the period the copy is of. */
+  periodStart: string;
+  /** The copy's Walrus blob id: a content address, so it names exactly one file. */
+  walrusBlobId: string;
+}
+
+/**
+ * v2 with the Walrus copies of earlier periods that reached Walrus since the last seal, oldest
+ * first. Each copy is named by exactly one later seal.
+ */
+export interface EvidenceManifestV3 extends Omit<EvidenceManifestV2, 'format'> {
+  format: 'octap.evidence.manifest/v3';
+  archives: EvidenceArchiveAnchor[];
+}
+
 /** A period's manifest, in the format it was sealed in. */
-export type EvidenceManifest = EvidenceManifestV1 | EvidenceManifestV2;
+export type EvidenceManifest = EvidenceManifestV1 | EvidenceManifestV2 | EvidenceManifestV3;
 
 /** Where a period's seal is on Sui. */
 export interface EvidenceSealReference {
@@ -130,8 +153,14 @@ export interface EvidenceBundleV2 extends Omit<EvidenceBundleV1, 'format' | 'man
   vouchers: EvidenceVoucherFact[];
 }
 
+/** The file of a period sealed as v3. */
+export interface EvidenceBundleV3 extends Omit<EvidenceBundleV2, 'format' | 'manifest'> {
+  format: 'octap.evidence/v3';
+  manifest: EvidenceManifestV3;
+}
+
 /** A period's file, in the format the period was sealed in. */
-export type EvidenceBundle = EvidenceBundleV1 | EvidenceBundleV2;
+export type EvidenceBundle = EvidenceBundleV1 | EvidenceBundleV2 | EvidenceBundleV3;
 
 export interface EvidencePeriodSummary {
   id: string;
@@ -160,7 +189,16 @@ export interface EvidencePeriodDetail extends EvidencePeriodSummary {
   previousManifestHash: string | null;
   /** Null while SEALING. */
   seal: EvidenceSealReference | null;
-  archive: { status: EvidenceArchiveStatus; walrusBlobId: string | null; archivedAt: string | null };
+  archive: {
+    status: EvidenceArchiveStatus;
+    walrusBlobId: string | null;
+    archivedAt: string | null;
+    /**
+     * The later period whose seal names this copy (manifest v3), null until one does. Only then is
+     * the copy's id itself under a seal.
+     */
+    anchoredIn: { periodId: string; periodStart: string } | null;
+  };
 }
 
 /**
@@ -175,6 +213,31 @@ export interface EvidenceRecomputation {
   /** Null while SEALING: there is nothing on-chain to check against yet. */
   seal: EvidenceSealReference | null;
   computedAt: string;
+}
+
+/** One sealed period in an organization's evidence history. */
+export interface EvidenceHistoryPeriod {
+  /** As sealed. */
+  manifest: EvidenceManifest;
+  manifestHash: string;
+  seal: EvidenceSealReference;
+  /** The period's own copy: where OctaP says it is. A later period's seal says whether that is so. */
+  archive: { status: EvidenceArchiveStatus; walrusBlobId: string | null };
+}
+
+/**
+ * Every sealed period of an organization, oldest first, as one file for an auditor
+ * (`npx @octap/verify history <file>`). Nothing in it is taken on trust: each manifest is checked
+ * against its seal on Sui, the chain of seals for gaps, each copy id against the later seal that
+ * names it, and each named copy against Walrus.
+ */
+export interface EvidenceHistory {
+  format: 'octap.evidence.history/v1';
+  organizationId: string;
+  exportedAt: string;
+  /** The Walrus network the copies are on, null when no period has a copy. */
+  walrusNetwork: string | null;
+  periods: EvidenceHistoryPeriod[];
 }
 
 /** Newest first. `limit` 1–100 (default 30), `cursor` from the last page's `nextCursor`. */

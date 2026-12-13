@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   EvidenceBundle,
   EvidenceBundleV2,
+  EvidenceBundleV3,
   EvidenceLedgerFact,
   EvidenceRecomputation,
   EvidenceVoucherFact,
@@ -9,8 +10,10 @@ import type {
 import {
   BUNDLE_FORMAT,
   BUNDLE_FORMAT_V2,
+  BUNDLE_FORMAT_V3,
   MANIFEST_FORMAT,
   MANIFEST_FORMAT_V2,
+  MANIFEST_FORMAT_V3,
   buildManifest,
   canonicalJson,
   encodeSealForTesting,
@@ -318,6 +321,109 @@ describe('format v2: voucher facts', () => {
     await expect(
       verifyRecomputation({ ...r, recomputedManifest: bundle.manifest }, readerOf(seal)),
     ).resolves.toMatchObject({ result: 'MATCH' });
+  });
+});
+
+describe("format v3: earlier periods' Walrus copies", () => {
+  const archives = [
+    { periodStart: '2026-11-23T00:00:00.000Z', walrusBlobId: 'blob-23' },
+    { periodStart: '2026-11-24T00:00:00.000Z', walrusBlobId: 'blob-24' },
+  ];
+
+  function v3(): { bundle: EvidenceBundleV3; seal: OnChainSeal } {
+    const manifest = buildManifest({
+      organizationId: ORG,
+      periodStart: START,
+      periodEnd: END,
+      ledger: [earn],
+      audit: [],
+      vouchers: [],
+      archives,
+      previousManifestHash: null,
+    });
+    const hash = manifestHash(manifest);
+    return {
+      seal: {
+        sealObjectId: SEAL_ID,
+        organizationId: ORG,
+        periodStartMs: Date.parse(START),
+        periodEndMs: Date.parse(END),
+        manifestHash: hash,
+        previousManifestHash: null,
+        sealedAtMs: Date.parse(END) + 600_000,
+        transactionDigest: 'SealTx',
+      },
+      bundle: {
+        format: BUNDLE_FORMAT_V3,
+        manifest,
+        manifestHash: hash,
+        seal: {
+          network: 'testnet',
+          packageId: '0x1',
+          sealObjectId: SEAL_ID,
+          transactionDigest: 'SealTx',
+          sealedAt: '',
+        },
+        ledger: [earn],
+        audit: [],
+        vouchers: [],
+      },
+    };
+  }
+
+  it('builds v3 when given copies, even none, and keeps only their two fields', () => {
+    const base = {
+      organizationId: ORG,
+      periodStart: START,
+      periodEnd: END,
+      ledger: [],
+      audit: [],
+      previousManifestHash: null,
+    };
+    expect(buildManifest({ ...base, vouchers: [], archives: [] })).toMatchObject({
+      format: MANIFEST_FORMAT_V3,
+      archives: [],
+    });
+    const extra = [{ ...archives[0], note: 'x' }] as unknown as typeof archives;
+    expect(buildManifest({ ...base, vouchers: [], archives: extra }).archives).toEqual([archives[0]]);
+    expect(buildManifest({ ...base, vouchers: [] }).format).toBe(MANIFEST_FORMAT_V2);
+    expect(() => buildManifest({ ...base, archives: [] } as never)).toThrow(/archives need vouchers/);
+  });
+
+  it('matches an untouched v3 bundle', async () => {
+    const { bundle, seal } = v3();
+    await expect(verifyBundle(bundle, readerOf(seal))).resolves.toMatchObject({ result: 'MATCH' });
+  });
+
+  it('refuses a v3 bundle that names another copy for a period, or leaves one out', async () => {
+    const { bundle, seal } = v3();
+    const swapped = structuredClone(bundle);
+    swapped.manifest.archives[0].walrusBlobId = 'other-blob';
+    await expect(verifyBundle(swapped, readerOf(seal))).resolves.toMatchObject({
+      result: 'MISMATCH',
+      mismatched: ['manifest'],
+    });
+    const dropped = structuredClone(bundle);
+    dropped.manifest.archives.pop();
+    await expect(verifyBundle(dropped, readerOf(seal))).resolves.toMatchObject({ result: 'MISMATCH' });
+    const unlisted = { ...bundle, manifest: { ...bundle.manifest, archives: undefined } } as never;
+    await expect(verifyBundle(unlisted, readerOf(seal))).rejects.toThrow(/Not an Octap evidence bundle/);
+  });
+
+  it('names the copies when two manifests of a period disagree only on them', async () => {
+    const { bundle, seal } = v3();
+    const r: EvidenceRecomputation = {
+      periodId: 'p',
+      sealedManifest: bundle.manifest,
+      recomputedManifest: { ...bundle.manifest, archives: [archives[0]] },
+      seal: bundle.seal,
+      computedAt: '',
+    };
+    await expect(verifyRecomputation(r, readerOf(seal))).resolves.toMatchObject({
+      result: 'MISMATCH',
+      mismatched: ['archives'],
+      reasons: ['The Walrus copy data has changed since it was sealed'],
+    });
   });
 });
 
