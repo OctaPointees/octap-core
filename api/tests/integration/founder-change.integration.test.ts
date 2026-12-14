@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { IDENTITY_CONSENT_VERSION, VERIFICATION_ATTEMPTS, type FounderChange } from '@octap/contracts';
+import {
+  FOUNDER_CHANGE_MAX_DOCUMENT_BYTES,
+  IDENTITY_CONSENT_VERSION,
+  VERIFICATION_ATTEMPTS,
+  type FounderChange,
+} from '@octap/contracts';
 import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedOrganization } from './support/db.js';
 import { EkycClient, type EkycVerification } from '#infra/clients/ekyc/ekyc.client.js';
@@ -284,5 +289,95 @@ describe('changing an organization’s founder', () => {
       .where(eq(schema.personVerifications.userId, ids.owner));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ nationalIdLast4: '5678', consentVersion: IDENTITY_CONSENT_VERSION });
+  });
+
+  it('refuses a malformed request, an objection out of turn, a missing file, and eKYC once done or out of tries', async () => {
+    const raw = (fields: Record<string, string>) => {
+      let call = ctx.http().post(route()).set('Authorization', auth('founder'));
+      for (const [key, value] of Object.entries(fields)) call = call.field(key, value);
+      return call.attach('documents', pdf('registration'), { filename: 'r.pdf', contentType: 'application/pdf' });
+    };
+    await raw({ targetUserId: 'not-a-uuid', reason: 'Sold' }).expect(400);
+    await raw({ targetUserId: ids.owner, reason: '   ' }).expect(400);
+    await raw({ targetUserId: ids.owner, reason: 'x'.repeat(1001) }).expect(400);
+    await ask('founder', ids.owner, [
+      Buffer.concat([pdf('big'), Buffer.alloc(FOUNDER_CHANGE_MAX_DOCUMENT_BYTES)]),
+    ]).expect(413);
+    // Nothing is waiting: nothing to object to or cancel, and no change shows.
+    await ctx.http().post(route('/objection')).set('Authorization', auth('founder')).send({ reason: 'No' }).expect(404);
+    expect((await ctx.http().get(route()).set('Authorization', auth('owner')).expect(200)).body).toEqual({});
+
+    // The founder can't object to their own request, nor once OctaP decided; a third Owner can't cancel.
+    const own = (await ask('founder', ids.owner).expect(201)).body as FounderChange;
+    await ctx.http().post(route('/objection')).set('Authorization', auth('founder')).send({ reason: 'No' }).expect(409);
+    await ctx
+      .http()
+      .get(`/v1/platform/change-requests/${own.id}/documents/00000000-0000-4000-8000-000000000000`)
+      .set('Authorization', auth('admin'))
+      .expect(404);
+    await ctx.db.insert(schema.organizationMemberships).values({
+      organizationId: orgId,
+      systemUserId: ids.admin,
+      role: 'OWNER',
+    });
+    await ctx.http().post(route('/cancel')).set('Authorization', auth('admin')).expect(403);
+    await ctx.http().post(route('/cancel')).set('Authorization', auth('founder')).expect(200);
+    const other = (await ask('owner', ids.owner).expect(201)).body as FounderChange;
+    await decide(other.id, 'approve').expect(201);
+    await ctx.http().post(route('/objection')).set('Authorization', auth('founder')).send({ reason: 'No' }).expect(409);
+
+    // A malformed attempt is refused before it counts.
+    const challenge = async () =>
+      (
+        await ctx
+          .http()
+          .post('/v1/console/me/verification/challenge')
+          .set('Authorization', auth('owner'))
+          .send({ consentVersion: IDENTITY_CONSENT_VERSION })
+          .expect(201)
+      ).body.token as string;
+    const attempt = (fields: Record<string, string>, frames = ACTIONS.length) => {
+      let call = ctx.http().post('/v1/console/me/verification/attempts').set('Authorization', auth('owner'));
+      for (const [key, value] of Object.entries(fields)) call = call.field(key, value);
+      call = call
+        .attach('front', png('front'), { filename: 'front.png', contentType: 'image/png' })
+        .attach('back', png('back'), { filename: 'back.png', contentType: 'image/png' });
+      for (let index = 0; index < frames; index += 1)
+        call = call.attach('frames', png(`frame-${index}`), { filename: `f${index}.png`, contentType: 'image/png' });
+      return call;
+    };
+    const token = await challenge();
+    const good = { token, nationalId: CCCD, fullName: 'Trần Thị Bình' };
+    await attempt({ nationalId: CCCD, fullName: 'Trần Thị Bình' }).expect(400);
+    await attempt({ ...good, nationalId: '123' }).expect(400);
+    await attempt({ ...good, fullName: 'B' }).expect(400);
+    await attempt(good, 0).expect(400);
+    await attempt(good, 1).expect(400);
+    await attempt({ ...good, token: 'someone-else' }).expect(400);
+    expect(
+      (await ctx.http().get('/v1/console/me/verification').set('Authorization', auth('owner'))).body,
+    ).toMatchObject({
+      attemptsLeft: VERIFICATION_ATTEMPTS,
+    });
+
+    // Out of tries: no new challenge. Verified: none needed.
+    for (let index = 0; index < VERIFICATION_ATTEMPTS; index += 1) {
+      answers.push(answer('failed', ['face_mismatch']));
+      await verifySelf('owner', 201);
+    }
+    await ctx
+      .http()
+      .post('/v1/console/me/verification/challenge')
+      .set('Authorization', auth('owner'))
+      .send({ consentVersion: IDENTITY_CONSENT_VERSION })
+      .expect(409);
+    await verifySelf('developer', 201);
+    expect(await founder()).toBe(ids.founder);
+    await ctx
+      .http()
+      .post('/v1/console/me/verification/challenge')
+      .set('Authorization', auth('developer'))
+      .send({ consentVersion: IDENTITY_CONSENT_VERSION })
+      .expect(409);
   });
 });
