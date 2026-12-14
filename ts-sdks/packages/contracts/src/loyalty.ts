@@ -34,7 +34,8 @@ export interface EarnPointsRequest {
   /**
    * A campaign of this organization whose earn boost applies to this purchase (OCT-340). It must be
    * ACTIVE, within its window and have a multiplier, or the earn is refused (422): it is never earned
-   * at the base rate instead. Omit for an ordinary earn. One campaign per earn.
+   * at the base rate instead. One campaign per earn. Omitted: the live campaign the business set to
+   * apply on its own (`autoApply`), with the highest multiplier, or an ordinary earn when none is.
    */
   campaignId?: string;
 }
@@ -193,6 +194,8 @@ export interface LoyaltyTransactionDto {
   metadata?: Record<string, unknown> | null;
   /** On an EARN: the campaign whose boost applied (OCT-340), or `null`. */
   campaignId?: string | null;
+  /** On an EARN: the campaign applied on its own (`autoApply`), the earn having named none. */
+  campaignAutoApplied?: boolean;
   /** On an EARN: the whole boost, in basis points; `10000` (1x) for none and for other types. */
   multiplierBps?: number;
   /** On an EARN: the membership level whose extra points boosted it (OCT-411), or `null`. */

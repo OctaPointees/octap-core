@@ -3,17 +3,21 @@ import {
   CAMPAIGN_MAX_DESCRIPTION_LENGTH,
   CAMPAIGN_MAX_MULTIPLIER_BPS,
   CAMPAIGN_MAX_NAME_LENGTH,
+  CAMPAIGN_VOUCHERS_MAX,
   type CampaignDetailDto,
   type CampaignDto,
   type CampaignVoucherActionResponse,
   type CreateCampaignRequest,
+  type UpdateCampaignRequest,
 } from '@octap/contracts';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import {
   CampaignsRepository,
   type Campaign,
+  type CampaignEdit,
   type CampaignTransition,
 } from '#infra/db/repositories/campaigns.repository.js';
+import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 import {
   ConsoleAccessError,
   ConsoleOrganizationsRepository,
@@ -31,7 +35,7 @@ import { toHttpError, toVoucherDto } from './rewards.service.js';
 
 const READ_DENIED = 'Only an active Owner or Business Developer of an active organization can view its campaigns';
 const WRITE_DENIED =
-  'Only an active Owner or Business Developer of an active organization can create campaigns or change their vouchers';
+  'Only an active Owner or Business Developer of an active organization can create or change campaigns or change their vouchers';
 const OWNER_DENIED =
   'Only an active Owner of an active organization can activate, pause, resume, end or archive a campaign';
 const PAUSE_DENIED = 'Only an active Owner of an active organization can pause or resume its rewards';
@@ -66,8 +70,10 @@ export class CampaignsService {
 /**
  * Campaigns from the console (OCT-340). The Owner and a Business Developer read them and create them
  * as DRAFTs. Only the Owner moves a campaign's own status: activating a DRAFT is its approval, and
- * nothing is boosted before it. An earn opts into a campaign with `campaignId`
- * (`campaign-boost.ts`); vouchers join one when they are created, alone or in a batch.
+ * nothing is boosted before it. An earn opts into a campaign with `campaignId`, or gets an
+ * auto-applied one (`campaign-boost.ts`). A DRAFT can be edited by either; an approved one only by the
+ * Owner, and only its name, description, end and auto-apply (`CampaignsRepository.update`). Vouchers
+ * join one when they are created, alone or in a batch, or later (`addVouchers`, `removeVouchers`).
  *
  * The bulk voucher actions (`…/vouchers/activate|pause|resume|archive`) are the batch ones
  * (`RewardsRepository`'s shared loop) over the campaign's vouchers, with the same rules for who may
@@ -128,6 +134,42 @@ export class ConsoleCampaignsService {
         toCampaignDto(await this.campaigns.create(orgId, values, userId, tx)),
       ),
     );
+  }
+
+  /** An edit; the repository decides what the campaign's status allows, and for whom. */
+  update(userId: string, orgId: string, campaignId: string, body: unknown): Promise<CampaignDto> {
+    const edit = parseUpdate(body);
+    return this.run(WRITE_DENIED, () =>
+      this.organizations.withEditorAccess(userId, orgId, async (tx, role) =>
+        toCampaignDto(await this.campaigns.update(orgId, campaignId, edit, role === 'OWNER', tx)),
+      ),
+    );
+  }
+
+  /** Adds existing vouchers, moving any from another campaign; returns the campaign with its vouchers. */
+  addVouchers(userId: string, orgId: string, campaignId: string, body: unknown): Promise<CampaignDetailDto> {
+    return this.linkVouchers(userId, orgId, campaignId, body, 'add');
+  }
+
+  /** Takes vouchers out of the campaign; they stay as they are, in no campaign. */
+  removeVouchers(userId: string, orgId: string, campaignId: string, body: unknown): Promise<CampaignDetailDto> {
+    return this.linkVouchers(userId, orgId, campaignId, body, 'remove');
+  }
+
+  private async linkVouchers(
+    userId: string,
+    orgId: string,
+    campaignId: string,
+    body: unknown,
+    mode: 'add' | 'remove',
+  ): Promise<CampaignDetailDto> {
+    const voucherIds = parseVoucherIds(body);
+    await this.run(WRITE_DENIED, () =>
+      this.organizations.withEditorAccess(userId, orgId, (tx) =>
+        this.rewardsRepo.setCampaignVouchers(orgId, campaignId, voucherIds, mode, tx),
+      ),
+    );
+    return this.detail(userId, orgId, campaignId);
   }
 
   transition(userId: string, orgId: string, campaignId: string, transition: CampaignTransition): Promise<CampaignDto> {
@@ -223,6 +265,7 @@ export function toCampaignDto(campaign: Campaign, now: Date = new Date()): Campa
     startsAt: campaign.startsAt.toISOString(),
     endsAt: campaign.endsAt.toISOString(),
     multiplierBps: campaign.multiplierBps,
+    autoApply: campaign.autoApply,
     earnBoostLive:
       campaign.status === 'ACTIVE' &&
       campaign.multiplierBps !== null &&
@@ -236,50 +279,104 @@ export function toCampaignDto(campaign: Campaign, now: Date = new Date()): Campa
   };
 }
 
-const CREATE_FIELDS = new Set(['name', 'description', 'startsAt', 'endsAt', 'multiplierBps']);
+const CREATE_FIELDS = new Set(['name', 'description', 'startsAt', 'endsAt', 'multiplierBps', 'autoApply']);
 
 /** A `CreateCampaignRequest`, checked field by field; any problem is a 400. */
 export function parseCreate(
   body: unknown,
   now = Date.now(),
-): Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'> {
+): Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps' | 'autoApply'> {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new BadRequestException('Campaign body must be an object');
   const input = body as Partial<Record<keyof CreateCampaignRequest, unknown>>;
   if (Object.keys(input).some((key) => !CREATE_FIELDS.has(key)))
     throw new BadRequestException('Campaign body contains unsupported fields');
-  const name = typeof input.name === 'string' ? input.name.trim() : '';
-  if (!name || name.length > CAMPAIGN_MAX_NAME_LENGTH)
-    throw new BadRequestException(`name must be a nonempty string of at most ${CAMPAIGN_MAX_NAME_LENGTH} characters`);
-  const description = input.description ?? null;
-  if (description !== null && (typeof description !== 'string' || description.length > CAMPAIGN_MAX_DESCRIPTION_LENGTH))
-    throw new BadRequestException(
-      `description must be a string of at most ${CAMPAIGN_MAX_DESCRIPTION_LENGTH} characters`,
-    );
+  const name = nameOf(input.name);
+  const description = descriptionOf(input.description ?? null);
   const startsAt = isoDate(input.startsAt, 'startsAt');
   const endsAt = isoDate(input.endsAt, 'endsAt');
   if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
   // A window can't be set in the past; "starts now" gets a few minutes for clock differences.
   if (endsAt.getTime() <= now) throw new BadRequestException('endsAt must be in the future');
   if (startsAt.getTime() < now - PAST_DATE_GRACE_MS) throw new BadRequestException('startsAt cannot be in the past');
-  const multiplierBps = input.multiplierBps ?? null;
+  const multiplierBps = multiplierOf(input.multiplierBps ?? null);
+  const autoApply = flagOf(input.autoApply ?? false, 'autoApply');
+  if (autoApply && multiplierBps === null)
+    throw new BadRequestException('Only a campaign with a multiplier can apply on its own');
+  return { name, description, startsAt, endsAt, multiplierBps, autoApply };
+}
+
+/**
+ * An `UpdateCampaignRequest`: only the fields sent, each checked alone; a change that leaves nothing is
+ * a 400. How they fit together and with the campaign's status is the repository's check.
+ */
+export function parseUpdate(body: unknown, now = Date.now()): CampaignEdit {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    throw new BadRequestException('Campaign body must be an object');
+  const input = body as Partial<Record<keyof UpdateCampaignRequest, unknown>>;
+  if (Object.keys(input).some((key) => !CREATE_FIELDS.has(key)))
+    throw new BadRequestException('Campaign body contains unsupported fields');
+  const edit: CampaignEdit = {};
+  if (input.name !== undefined) edit.name = nameOf(input.name);
+  if (input.description !== undefined) edit.description = descriptionOf(input.description);
+  if (input.startsAt !== undefined) {
+    edit.startsAt = isoDate(input.startsAt, 'startsAt');
+    if (edit.startsAt.getTime() < now - PAST_DATE_GRACE_MS)
+      throw new BadRequestException('startsAt cannot be in the past');
+  }
+  if (input.endsAt !== undefined) edit.endsAt = isoDate(input.endsAt, 'endsAt');
+  if (input.multiplierBps !== undefined) edit.multiplierBps = multiplierOf(input.multiplierBps);
+  if (input.autoApply !== undefined) edit.autoApply = flagOf(input.autoApply, 'autoApply');
+  if (Object.keys(edit).length === 0) throw new BadRequestException('Send at least one field to change');
+  return edit;
+}
+
+/** A `CampaignVouchersRequest`'s ids: 1 to `CAMPAIGN_VOUCHERS_MAX` voucher UUIDs, no repeats. */
+export function parseVoucherIds(body: unknown): string[] {
+  const input = (body && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+  if (Object.keys(input).some((key) => key !== 'voucherIds'))
+    throw new BadRequestException('Only voucherIds may be sent');
+  const ids = input.voucherIds;
   if (
-    multiplierBps !== null &&
-    (typeof multiplierBps !== 'number' ||
-      !Number.isInteger(multiplierBps) ||
-      multiplierBps <= 10_000 ||
-      multiplierBps > CAMPAIGN_MAX_MULTIPLIER_BPS)
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    ids.length > CAMPAIGN_VOUCHERS_MAX ||
+    ids.some((id) => typeof id !== 'string' || !UUID_PATTERN.test(id))
+  )
+    throw new BadRequestException(`voucherIds must be 1 to ${CAMPAIGN_VOUCHERS_MAX} voucher ids`);
+  if (new Set(ids).size !== ids.length) throw new BadRequestException('voucherIds has the same voucher twice');
+  return ids as string[];
+}
+
+function nameOf(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (!name || name.length > CAMPAIGN_MAX_NAME_LENGTH)
+    throw new BadRequestException(`name must be a nonempty string of at most ${CAMPAIGN_MAX_NAME_LENGTH} characters`);
+  return name;
+}
+
+function descriptionOf(value: unknown): string | null {
+  if (value !== null && (typeof value !== 'string' || value.length > CAMPAIGN_MAX_DESCRIPTION_LENGTH))
+    throw new BadRequestException(
+      `description must be a string of at most ${CAMPAIGN_MAX_DESCRIPTION_LENGTH} characters`,
+    );
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function multiplierOf(value: unknown): number | null {
+  if (
+    value !== null &&
+    (typeof value !== 'number' || !Number.isInteger(value) || value <= 10_000 || value > CAMPAIGN_MAX_MULTIPLIER_BPS)
   )
     throw new BadRequestException(
       `multiplierBps must be a whole number above 10000 (1x) and at most ${CAMPAIGN_MAX_MULTIPLIER_BPS} (10x), or null`,
     );
-  return {
-    name,
-    description: typeof description === 'string' && description.trim() ? description.trim() : null,
-    startsAt,
-    endsAt,
-    multiplierBps,
-  };
+  return value as number | null;
+}
+
+function flagOf(value: unknown, name: string): boolean {
+  if (typeof value !== 'boolean') throw new BadRequestException(`${name} must be true or false`);
+  return value;
 }
 
 function isoDate(value: unknown, field: string): Date {

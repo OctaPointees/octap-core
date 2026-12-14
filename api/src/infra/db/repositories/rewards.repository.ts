@@ -1943,6 +1943,76 @@ export class RewardsRepository {
     );
   }
 
+  /**
+   * Adds existing vouchers to a campaign, moving any from another, or takes them out of it. All or
+   * nothing: a voucher that is not this organization's is a 404, and one that can't change (adding an
+   * EXPIRED or ARCHIVED one, or taking out one not in this campaign) refuses the call, naming it.
+   * Adding locks the campaign FOR SHARE and refuses a closed one, like creating a voucher in it; the
+   * vouchers are locked FOR UPDATE, so a bulk action on either campaign sees them before or after.
+   * Each voucher that changes gets a `voucher.campaign_changed` audit row. Nothing else about a voucher
+   * changes: its dates, points and status are its own.
+   */
+  async setCampaignVouchers(
+    organizationId: string,
+    campaignId: string,
+    voucherIds: string[],
+    mode: 'add' | 'remove',
+    db: DrizzleDb = this.db,
+  ): Promise<number> {
+    return withTenant(db, organizationId, async (tx) => {
+      if (mode === 'add') await this.lockCampaignForVouchers(tx, organizationId, campaignId);
+      else {
+        const [campaign] = await tx
+          .select({ id: campaigns.id })
+          .from(campaigns)
+          .where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.id, campaignId)))
+          .for('share');
+        if (!campaign) throw notFound('Campaign not found');
+      }
+      const rows = await tx
+        .select({ id: vouchers.id, code: vouchers.code, status: vouchers.status, campaignId: vouchers.campaignId })
+        .from(vouchers)
+        .where(and(eq(vouchers.organizationId, organizationId), inArray(vouchers.id, voucherIds)))
+        .orderBy(asc(vouchers.code))
+        .for('update');
+      if (rows.length !== new Set(voucherIds).size) throw notFound('Voucher not found');
+      const refused =
+        mode === 'add'
+          ? rows.filter((row) => row.status === 'EXPIRED' || row.status === 'ARCHIVED')
+          : rows.filter((row) => row.campaignId !== campaignId);
+      if (refused.length > 0)
+        throw conflict(
+          mode === 'add'
+            ? `An expired or archived voucher can't join a campaign: ${refused.map((row) => row.code).join(', ')}`
+            : `Not in this campaign: ${refused.map((row) => row.code).join(', ')}`,
+        );
+      const to = mode === 'add' ? campaignId : null;
+      const changing = rows.filter((row) => row.campaignId !== to);
+      if (changing.length === 0) return 0;
+      await tx
+        .update(vouchers)
+        .set({ campaignId: to, updatedAt: new Date() })
+        .where(
+          and(
+            eq(vouchers.organizationId, organizationId),
+            inArray(
+              vouchers.id,
+              changing.map((row) => row.id),
+            ),
+          ),
+        );
+      for (const row of changing)
+        await recordAudit(tx, {
+          organizationId,
+          action: 'voucher.campaign_changed',
+          targetType: 'voucher',
+          targetId: row.id,
+          changes: { campaignId: { from: row.campaignId, to } },
+        });
+      return changing.length;
+    });
+  }
+
   /** The campaign's vouchers (OCT-340), in `code` order. */
   async listCampaignVouchers(organizationId: string, campaignId: string, db: DrizzleDb = this.db) {
     return withTenant(db, organizationId, (tx) =>

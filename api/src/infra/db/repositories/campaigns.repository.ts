@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, ne } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { campaigns } from '../schema/campaigns.schema.js';
@@ -9,6 +9,25 @@ import { outsideRequestContext, SYSTEM_ACTOR } from '#observability/request-cont
 
 export type Campaign = typeof campaigns.$inferSelect;
 export type CampaignStatus = Campaign['status'];
+/** The fields an edit may set; which ones a status allows is `EDITABLE`. */
+export type CampaignEdit = Partial<
+  Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps' | 'autoApply'>
+>;
+
+/**
+ * What can still change, by status. A DRAFT is unapproved, so everything. Once approved (ACTIVE or
+ * PAUSED) its start and multiplier are the terms earns were boosted with, sealed in the audit log, so
+ * they stay; its name, description, end and auto-apply can still move. ENDED and ARCHIVED are final.
+ */
+const EDITABLE: Partial<Record<CampaignStatus, (keyof CampaignEdit)[]>> = {
+  DRAFT: ['name', 'description', 'startsAt', 'endsAt', 'multiplierBps', 'autoApply'],
+  ACTIVE: ['name', 'description', 'endsAt', 'autoApply'],
+  PAUSED: ['name', 'description', 'endsAt', 'autoApply'],
+};
+
+/** The statuses whose edit is the Owner's alone: the approved campaigns. */
+export const OWNER_ONLY_EDIT: CampaignStatus[] = ['ACTIVE', 'PAUSED'];
+
 /** What an Owner can do to a campaign's own status. */
 export type CampaignTransition = 'activate' | 'pause' | 'resume' | 'end' | 'archive';
 
@@ -81,7 +100,7 @@ export class CampaignsRepository {
 
   async create(
     organizationId: string,
-    values: Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'>,
+    values: Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'> & { autoApply?: boolean },
     createdByUserId: string,
     db: DrizzleDb = this.db,
   ): Promise<Campaign> {
@@ -95,13 +114,14 @@ export class CampaignsRepository {
         action: 'campaign.created',
         targetType: 'campaign',
         targetId: campaign.id,
-        // The terms, which never change after creation: with the activation row (who approved it,
-        // and when) the sealed audit log (OCT-77) proves what each boosted earn on-chain was matched to.
+        // The terms: with the activation row (who approved it, and when) and each `campaign.updated`
+        // row, the sealed audit log (OCT-77) proves what each boosted earn on-chain was matched to.
         changes: {
           name: campaign.name,
           startsAt: campaign.startsAt.toISOString(),
           endsAt: campaign.endsAt.toISOString(),
           multiplierBps: campaign.multiplierBps,
+          autoApply: campaign.autoApply,
         },
       });
       return campaign;
@@ -147,6 +167,91 @@ export class CampaignsRepository {
         )
         .orderBy(desc(campaigns.createdAt), desc(campaigns.id)),
     );
+  }
+
+  /**
+   * The live campaign set to apply on its own (`autoApply`) that an earn naming none gets: ACTIVE,
+   * within its window, the highest multiplier, then the one ending first, then the oldest.
+   */
+  async findAutoApplied(
+    organizationId: string,
+    now = new Date(),
+    db: DrizzleDb = this.db,
+  ): Promise<Campaign | undefined> {
+    return withTenant(db, organizationId, async (tx) => {
+      const [campaign] = await tx
+        .select()
+        .from(campaigns)
+        .where(
+          and(
+            eq(campaigns.organizationId, organizationId),
+            eq(campaigns.autoApply, true),
+            eq(campaigns.status, 'ACTIVE'),
+            isNotNull(campaigns.multiplierBps),
+            lte(campaigns.startsAt, now),
+            gte(campaigns.endsAt, now),
+          ),
+        )
+        .orderBy(desc(campaigns.multiplierBps), asc(campaigns.endsAt), asc(campaigns.createdAt))
+        .limit(1);
+      return campaign;
+    });
+  }
+
+  /**
+   * Changes the fields `EDITABLE` allows for the campaign's status, under its row lock (so an earn's
+   * share lock waits, or sees the change), with one `campaign.updated` audit row of old and new values.
+   * Who may edit is the caller's check (`OWNER_ONLY_EDIT`); `isOwner` says who this is. Checks the
+   * result as a whole: the window, an end still in the future, auto-apply only with a multiplier.
+   */
+  async update(
+    organizationId: string,
+    id: string,
+    edit: CampaignEdit,
+    isOwner: boolean,
+    db: DrizzleDb = this.db,
+    now = new Date(),
+  ): Promise<Campaign> {
+    return withTenant(db, organizationId, async (tx) => {
+      const current = await this.lock(tx, organizationId, id, 'update');
+      const allowed = EDITABLE[current.status];
+      if (!allowed) throw new RewardsRuleError('CONFLICT', `A ${current.status} campaign can no longer be changed`);
+      if (OWNER_ONLY_EDIT.includes(current.status) && !isOwner)
+        throw new RewardsRuleError('FORBIDDEN', 'Only an Owner can change an approved campaign');
+      const fields = Object.keys(edit) as (keyof CampaignEdit)[];
+      const locked = fields.filter((field) => !allowed.includes(field));
+      if (locked.length > 0)
+        throw new RewardsRuleError(
+          'CONFLICT',
+          `An approved campaign keeps its ${locked.join(' and ')}: end it and create another to change them`,
+        );
+      const next = { ...current, ...edit };
+      if (next.endsAt <= next.startsAt) throw new RewardsRuleError('INVALID', 'endsAt must be after startsAt');
+      if (edit.endsAt !== undefined && next.endsAt <= now)
+        throw new RewardsRuleError('INVALID', 'endsAt must be in the future');
+      if (next.autoApply && next.multiplierBps === null)
+        throw new RewardsRuleError('INVALID', 'Only a campaign with a multiplier can apply on its own');
+      const changes: Record<string, { from: unknown; to: unknown }> = {};
+      const shown = (value: unknown) => (value instanceof Date ? value.toISOString() : value);
+      for (const field of fields) {
+        if (shown(current[field]) !== shown(next[field]))
+          changes[field] = { from: shown(current[field]), to: shown(next[field]) };
+      }
+      if (Object.keys(changes).length === 0) return current;
+      const [updated] = await tx
+        .update(campaigns)
+        .set({ ...edit, updatedAt: now })
+        .where(eq(campaigns.id, id))
+        .returning();
+      await recordAudit(tx, {
+        organizationId,
+        action: 'campaign.updated',
+        targetType: 'campaign',
+        targetId: id,
+        changes,
+      });
+      return updated;
+    });
   }
 
   /** Another organization's campaign is not found. */
