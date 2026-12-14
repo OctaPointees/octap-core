@@ -235,6 +235,7 @@ export class NotificationsService {
         ...(await this.notifications.pendingVoucherApprovals(tx, organizationId)),
         ...(await this.notifications.pendingCampaignApprovals(tx, organizationId, now)),
         ...(await this.notifications.underpaidOrders(tx, organizationId, now)),
+        ...(await this.notifications.authorizationRenewals(tx, organizationId, now)),
       );
       const license = await this.licenses.current(organizationId, now, tx);
       const state = license && licenseState(license.endsAt, now);

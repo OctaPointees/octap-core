@@ -232,7 +232,8 @@ again with `authorized=true` and an authorization letter (giấy uỷ quyền) t
   as the certificate), `representativeFront` and `representativeBack` (the representative's CCCD,
   JPEG, PNG or WebP up to 8 MB, as eKYC photos), and the letter's `authorizationSignedOn` (within
   the last `AUTHORIZATION_LETTER_MAX_AGE_DAYS`, 365, not after today) and `authorizationExpiresOn`
-  (after today), `YYYY-MM-DD` in Vietnam time. The representative's name and CCCD are typed from the
+  (after today, and at most `AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS`, 12, after signing: a letter
+  valid "until replaced" is typed with that date), `YYYY-MM-DD` in Vietnam time. The representative's name and CCCD are typed from the
   certificate as before.
 - The files are sealed and stored like the certificate's, on the same row, under the same
   `CERTIFICATE` consent (the letter and the representative's CCCD are part of the certificate review;
@@ -263,7 +264,17 @@ again with `authorized=true` and an authorization letter (giấy uỷ quyền) t
   retention sweep (`expireAuthorizations`, hourly) sets the company back to `NOT_VERIFIED`, audited
   `organization.authorization_expired`, so the existing `VERIFICATION_REQUIRED` guard asks the Owner
   for a new letter. A sweep, not a check on each read: one place changes the status, with an audit
-  row, and every reader (console, guard, analytics) sees the same thing. A change of legal
+  row, and every reader (console, guard, analytics) sees the same thing.
+- **The next letter, before this one expires** (decided by Hiếu, 2026-12-14, after Khánh's review of
+  #256): in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS` (30) the Owner sends the certificate with the
+  next letter (`OrganizationVerification.canRenew`), without eKYC again (their identity is on file
+  from the first one; refused, 409, if it isn't). The company stays `VERIFIED` meanwhile, and the
+  letter waits in the System Admin's queue as a `renewal`. Approving it moves `authorized_until` and
+  replaces the old certificate; rejecting it leaves the current letter in force, and the Owner may send
+  another. If the old one expires first, the sweep sets the company to `IN_REVIEW` (not
+  `NOT_VERIFIED`), since the next letter is already waiting. From `AUTHORIZATION_REMINDER_DAYS` (14)
+  before the expiry the Owner has an `authorizationRenewal` open item (`urgent` from 3 days), until the
+  next letter is sent. A change of legal
   representative (`UPDATE_IDENTITY`) resets the status and clears `authorized_until`, as before.
 - No notarised letter and no eKYC of the representative: OctaP holds no money for the business, and
   the eKYC rules for opening accounts (Circular 17/2024/TT-NHNN) cover payment accounts only. A
@@ -287,21 +298,26 @@ The steps of the check:
 - The answer is stored in `organization_verifications` (outcome, reasons, what was read from the card
   without the full CCCD or the address, the scores), and decides `organizations.verification_status`:
   - `PASSED`: `VERIFIED`. A waiting application is approved at once, with no reviewer (audited as
-    `SYSTEM`): the Owner membership and the trial, as a System Admin's approval does.
+    `SYSTEM`): the Owner membership and the trial, as a System Admin's approval does. If its tax ID or
+    CCCD became another account's meanwhile (`claimClash`; `begin` checks it before eKYC), the try is
+    still kept, with the reason `claim_conflict` (`CLAIM_CONFLICT_REASON`), and goes to a System Admin
+    (`IN_REVIEW`) instead of verifying.
   - `REVIEW`, or the `VERIFICATION_ATTEMPTS`th (5th) `FAILED`: `IN_REVIEW`, and the photos are kept for a
     System Admin in `organization_verification_evidence`, encrypted (AES-256-GCM, a derived key, the
     attempt's id as associated data), for at most 30 days (`VerificationEvidenceRetentionWorker`).
   - An earlier `FAILED`: the person tries again with a new challenge.
-  - What counts towards `VERIFICATION_ATTEMPTS`: `FAILED` tries since the last System Admin decision or
-    certificate (a new certificate, or an authorization that ran out, starts afresh), and not a company
-    card that only showed its holder isn't the legal representative (`not_legal_representative`):
-    that Owner sends an authorization letter instead of being locked out.
+  - What counts towards `VERIFICATION_ATTEMPTS`: every `FAILED` try over the organization's life since
+    the last System Admin decision, a `not_legal_representative` one included. A new certificate gives
+    no more tries: otherwise failing, re-uploading and failing again would never reach a System Admin,
+    and a slightly wrong name would give unlimited face checks against someone else's CCCD.
 - `GET /v1/console/organizations/:id/verification`: the status, attempts left, the newest attempt,
   the organization's type, whether a CCCD is on file, the System Admin's reason once they decided,
   and `reviewEmail` (`VERIFICATION_REVIEW_EMAIL`, null when unset): where the person can send
   documents for a review by hand when the automatic check can't verify them.
 
-A System Admin works the queue at `GET /v1/platform/verifications`, looks at a photo with
+A System Admin works the queue at `GET /v1/platform/verifications` (each item says if it is a
+`renewal`, and `claimConflict`: `TAX_ID` or `NATIONAL_ID` when another account's approved or verified
+organization holds it, so approving would be refused), looks at a photo with
 `GET /v1/platform/verifications/:organizationId/photos/:name` (each look is in the organization's
 audit log), and decides with `POST .../approve | reject { reason }`: `VERIFIED` or `REJECTED`, and a
 waiting application is approved or rejected with it. A rejection is final: the person can't try
@@ -314,6 +330,39 @@ A changed representative, CCCD or type (an approved `UPDATE_IDENTITY`) sets the 
 that is `VERIFIED` (409 otherwise).
 
 Not open to MCP: these are the person's own steps.
+
+### Verifying a company without a System Admin (follow-up)
+
+Asked by Khánh in the review of #256: verify a company automatically, as a household is, when a
+trusted source names its legal representative and they match the person eKYC proved; a System Admin
+only when it can't (no answer, a mismatch, the register not showing it active, an authorization
+letter). Not done yet, because no source Core can use names the representative today. What was found
+(2026-12-14):
+
+- **The law makes the name public.** Nghị định 168/2025/NĐ-CP, Art. 74(1): the legal representative's
+  full name is published free on dangkykinhdoanh.gov.vn, and Art. 3(6) gives that data legal value.
+  The certificate itself prints their ID number (Luật Doanh nghiệp 2020, Art. 28(3)).
+- **No API for a private company.** Art. 74(3) and Art. 80 open the database to state agencies only;
+  the portal's terms forbid trading its data without approval and any unauthorised access, so
+  scraping it is not an option. The tax authority's lookup has a CAPTCHA. Paid extracts (20,000 VND
+  each, Thông tư 47/2019/TT-BTC) are a manual request. Aggregators (masothue and the like) are not
+  official, can lag, and reusing their personal data runs into Luật 91/2025/QH15. The VietQR lookup
+  Core uses has no representative.
+- **Reading the uploaded file (OCR) proves nothing**: an edited image reads as well as a genuine one.
+  No QR code on the certificate is confirmed by any official text.
+- **Usable later:**
+  1. *The digitally signed certificate.* Registration offices now issue the certificate as a PDF
+     signed by the office (Hà Nội from 15/4/2025, Công văn 3824/UBND-KT; TP.HCM from 25/10/2025,
+     Thông báo 10441/TB-STC), "có giá trị pháp lý tương đương bản giấy". Core would check the PDF's
+     signature against the issuing CA, read the representative's name and ID number from it, and
+     compare them with eKYC. Free and automatic, for certificates issued that way; older ones, photos,
+     a bad signature or a mismatch go to a System Admin as today. Needs a real signed PDF first, to
+     pin the CA and the fields.
+  2. *A company-data provider* that reads the national register (Know Your Customer Ltd, QCC): the
+     representative by tax ID, for any company, at a price per lookup that is not public.
+
+  Either adds an automatic branch before the System Admin's review; the review stays the fallback,
+  and an authorization letter always goes to it.
 
 ### Organizations made before eKYC
 

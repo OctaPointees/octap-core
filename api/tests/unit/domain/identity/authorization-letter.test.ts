@@ -3,6 +3,7 @@ import {
   authorizationDatesProblem,
   authorizedUntil,
   isListedRepresentative,
+  latestExpiry,
   vietnamToday,
 } from '#infra/db/repositories/authorization-letter.js';
 
@@ -12,7 +13,18 @@ const now = new Date('2026-12-14T02:00:00Z');
 describe('authorization letter dates', () => {
   it('takes a letter signed within the last 365 days that has not expired', () => {
     expect(authorizationDatesProblem('2026-12-14', '2026-12-15', now)).toBeNull();
-    expect(authorizationDatesProblem('2025-12-14', '2027-06-30', now)).toBeNull();
+    expect(authorizationDatesProblem('2026-01-10', '2027-01-10', now)).toBeNull();
+  });
+
+  it('refuses a letter that runs more than 12 months from signing, a letter with no end date included', () => {
+    expect(authorizationDatesProblem('2026-01-10', '2027-01-11', now)).toMatch(/at most 12 months.*2027-01-10/);
+    expect(authorizationDatesProblem('2026-12-01', '2099-12-31', now)).toMatch(/at most 12 months/);
+  });
+
+  it('ends 12 months later on the same day, or the month’s last day', () => {
+    expect(latestExpiry('2026-03-15')).toBe('2027-03-15');
+    expect(latestExpiry('2028-02-29')).toBe('2029-02-28');
+    expect(latestExpiry('2026-12-31')).toBe('2027-12-31');
   });
 
   it('refuses a letter signed more than 365 days ago, or after today', () => {

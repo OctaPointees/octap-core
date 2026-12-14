@@ -11,8 +11,16 @@
 export const ORGANIZATIONS_PER_ACCOUNT = 5;
 /** The highest limit an account can be given, by the setting or by a System Admin. */
 export const MAX_ORGANIZATIONS_PER_ACCOUNT = 50;
-/** Failed eKYC attempts an organization gets before it goes to a System Admin. */
+/**
+ * Failed eKYC attempts an organization gets before it goes to a System Admin, over its whole life:
+ * a new certificate does not give more, and only a System Admin's decision starts the count again.
+ */
 export const VERIFICATION_ATTEMPTS = 5;
+/**
+ * The reason Core adds to a passing attempt whose tax ID or CCCD another account's approved or
+ * verified organization holds: the attempt is kept and goes to a System Admin instead of verifying.
+ */
+export const CLAIM_CONFLICT_REASON = 'claim_conflict';
 /** Days the photos of a verification waiting for review are kept, at most. */
 export const VERIFICATION_EVIDENCE_RETENTION_DAYS = 30;
 /**
@@ -217,6 +225,17 @@ export interface OrganizationVerification {
    * organization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.
    */
   authorizedUntil: string | null;
+  /**
+   * A company verified through an authorization letter, in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS`
+   * before `authorizedUntil`, with no newer letter waiting: the Owner may upload the certificate with
+   * the next letter now. It stays verified while a System Admin reviews it.
+   */
+  canRenew: boolean;
+  /**
+   * That next letter, waiting for a System Admin (the organization stays `VERIFIED` meanwhile). Null
+   * otherwise.
+   */
+  renewal: RegistrationCertificate | null;
   /** Failed attempts left before the organization goes to a System Admin. */
   attemptsLeft: number;
   /** The newest attempt, or null before the first. */
@@ -271,6 +290,17 @@ export interface CertificateAuthorization {
 
 /** How long before today an authorization letter may have been signed. */
 export const AUTHORIZATION_LETTER_MAX_AGE_DAYS = 365;
+/**
+ * How long an authorization letter counts, at most, from its signing date. A letter valid "until
+ * replaced", with no end date, is typed with this one (Stripe asks for a letter from the last 12 months).
+ */
+export const AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS = 12;
+/** Days before an authorization expires when its Owner may send the next letter, staying verified. */
+export const AUTHORIZATION_RENEWAL_WINDOW_DAYS = 30;
+/** Days before an authorization expires when its Owner sees an `authorizationRenewal` open item. */
+export const AUTHORIZATION_REMINDER_DAYS = 14;
+/** Days before it expires when that open item is urgent. */
+export const AUTHORIZATION_URGENT_DAYS = 3;
 
 /**
  * `POST /v1/console/organizations/:id/verification/certificate` (multipart, with the `file`): what the
@@ -286,7 +316,8 @@ export interface CertificateSubmission {
    * `true` when the Owner is not the legal representative: the multipart then also carries
    * `authorizationLetter` (PDF, JPEG, PNG or WebP, up to 10 MB), `representativeFront` and
    * `representativeBack` (the representative's CCCD photos, JPEG, PNG or WebP, up to 8 MB each), and
-   * these dates. The letter is signed within `AUTHORIZATION_LETTER_MAX_AGE_DAYS` and not expired.
+   * these dates. The letter is signed within `AUTHORIZATION_LETTER_MAX_AGE_DAYS`, not expired, and
+   * expires at most `AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS` after it was signed.
    */
   authorized?: boolean;
   /** `YYYY-MM-DD`, with `authorized`. */
@@ -307,6 +338,16 @@ export interface PlatformVerification {
   representativeName: string | null;
   nationalIdLast4: string | null;
   verificationStatus: OrganizationVerificationStatus;
+  /**
+   * The next authorization letter of a company that stays `VERIFIED` until its current one expires:
+   * approving it moves `authorizedUntil`, rejecting it leaves the current letter in force.
+   */
+  renewal: boolean;
+  /**
+   * What another account's approved or verified organization holds of this one's: its tax ID or its
+   * CCCD on file. Approving it is refused while it does; null when nothing clashes.
+   */
+  claimConflict: 'TAX_ID' | 'NATIONAL_ID' | null;
   applicantName: string;
   applicantEmail: string;
   /**

@@ -158,31 +158,35 @@ const representedByLetter = (organizationId: unknown) =>
     where c.organization_id = ${organizationId} and c.status in ('PENDING', 'ACCEPTED')
     and c.authorization_expires_on is not null)`;
 
+/** Whether an organization outside `own` holds this tax ID (`holdsClaims`). Case is ignored. No lock. */
+async function taxIdHeldElsewhere(tx: DrizzleDb, own: string[], taxId: string): Promise<boolean> {
+  const same = await tx
+    .select({ id: organizations.id })
+    .from(organizations)
+    .where(and(sql`upper(${organizations.taxId}) = upper(${taxId})`, holdsClaims()));
+  return same.some((org) => !own.includes(org.id));
+}
+
 /**
  * A tax ID may be shared by one account's organizations, never by two accounts': refuses one that an
  * organization outside `own` holds (`holdsClaims`). Case is ignored.
  */
 export async function requireTaxIdFree(tx: DrizzleDb, own: string[], taxId: string): Promise<void> {
   await lockClaim(tx, 'tax-id', taxId);
-  const same = await tx
-    .select({ id: organizations.id })
-    .from(organizations)
-    .where(and(sql`upper(${organizations.taxId}) = upper(${taxId})`, holdsClaims()));
-  if (same.some((org) => !own.includes(org.id)))
+  if (await taxIdHeldElsewhere(tx, own, taxId))
     throw new ConsoleConflictError('This tax ID is registered to another account');
 }
 
 /**
- * The same for a CCCD, by its lookup: on another account's organization that holds claims
- * (`holdsClaims`), or as the verified identity of a person other than `people`.
+ * Whether this CCCD (by its lookup) is another account's: on an organization outside `own` that holds
+ * claims (`holdsClaims`), or the verified identity of a person other than `people`. No lock.
  */
-export async function requireNationalIdFree(
+async function nationalIdHeldElsewhere(
   tx: DrizzleDb,
   own: string[],
   people: string[],
   nationalIdLookup: string,
-): Promise<void> {
-  await lockClaim(tx, 'cccd', nationalIdLookup);
+): Promise<boolean> {
   const same = await tx
     .select({ id: organizationIdentityDetails.organizationId })
     .from(organizationIdentityDetails)
@@ -194,24 +198,37 @@ export async function requireNationalIdFree(
         sql`not ${representedByLetter(organizations.id)}`,
       ),
     );
-  if (same.some((org) => !own.includes(org.id)))
-    throw new ConsoleConflictError('This CCCD is registered to another account');
+  if (same.some((org) => !own.includes(org.id))) return true;
   const persons = await tx
     .select({ id: systemUsers.id })
     .from(systemUsers)
     .where(eq(systemUsers.identityNationalIdLookup, nationalIdLookup));
-  if (persons.some((person) => !people.includes(person.id)))
+  return persons.some((person) => !people.includes(person.id));
+}
+
+/** The same for a CCCD: refuses one another account holds (`nationalIdHeldElsewhere`). */
+export async function requireNationalIdFree(
+  tx: DrizzleDb,
+  own: string[],
+  people: string[],
+  nationalIdLookup: string,
+): Promise<void> {
+  await lockClaim(tx, 'cccd', nationalIdLookup);
+  if (await nationalIdHeldElsewhere(tx, own, people, nationalIdLookup))
     throw new ConsoleConflictError('This CCCD is registered to another account');
 }
 
 /**
- * Before an organization becomes VERIFIED, or its application is approved: its tax ID and CCCD on file
- * must be no other account's approved or verified organization's (or another verified person's CCCD).
- * An application that squatted a company's tax ID can't be verified or approved once the real one is;
- * a System Admin rejects it. The account is the organization's active Owners, and the initial Owner of its pending
- * application (not yet a member).
+ * What of an organization's tax ID and CCCD on file another account's approved or verified organization
+ * holds (or another verified person's CCCD), or null. The account is the organization's active Owners,
+ * and the initial Owner of its pending application (not yet a member). With `lock`, holds the claims
+ * to the end of the transaction (`lockClaim`) before looking; without it, only reads (the review queue).
  */
-export async function requireClaimsFreeToVerify(tx: DrizzleDb, orgId: string): Promise<void> {
+export async function claimClash(
+  tx: DrizzleDb,
+  orgId: string,
+  lock: boolean,
+): Promise<'TAX_ID' | 'NATIONAL_ID' | null> {
   const [org] = await tx
     .select({
       taxId: organizations.taxId,
@@ -223,7 +240,7 @@ export async function requireClaimsFreeToVerify(tx: DrizzleDb, orgId: string): P
     .where(eq(organizations.id, orgId));
   // A representative's CCCD filed from an authorized certificate is not the account's claim.
   if (org?.byLetter) org.lookup = null;
-  if (!org || (!org.taxId && !org.lookup)) return;
+  if (!org || (!org.taxId && !org.lookup)) return null;
   const { owners, own } = await organizationsOfOwners(tx, orgId);
   const [application] = await tx
     .select({
@@ -243,6 +260,24 @@ export async function requireClaimsFreeToVerify(tx: DrizzleDb, orgId: string): P
     people.add(application.applicant);
     for (const id of await organizationsOfAccount(tx, application.applicant)) all.add(id);
   }
-  if (org.taxId) await requireTaxIdFree(tx, [...all], org.taxId);
-  if (org.lookup) await requireNationalIdFree(tx, [...all], [...people], org.lookup);
+  if (org.taxId) {
+    if (lock) await lockClaim(tx, 'tax-id', org.taxId);
+    if (await taxIdHeldElsewhere(tx, [...all], org.taxId)) return 'TAX_ID';
+  }
+  if (org.lookup) {
+    if (lock) await lockClaim(tx, 'cccd', org.lookup);
+    if (await nationalIdHeldElsewhere(tx, [...all], [...people], org.lookup)) return 'NATIONAL_ID';
+  }
+  return null;
+}
+
+/**
+ * Before an organization becomes VERIFIED, or its application is approved: its tax ID and CCCD on file
+ * must be no other account's (`claimClash`). An application that squatted a company's tax ID can't be
+ * verified or approved once the real one is; a System Admin rejects it.
+ */
+export async function requireClaimsFreeToVerify(tx: DrizzleDb, orgId: string): Promise<void> {
+  const clash = await claimClash(tx, orgId, true);
+  if (clash === 'TAX_ID') throw new ConsoleConflictError('This tax ID is registered to another account');
+  if (clash === 'NATIONAL_ID') throw new ConsoleConflictError('This CCCD is registered to another account');
 }

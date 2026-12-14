@@ -30,6 +30,7 @@ export type OpenItemKind =
   | 'campaignApproval'
   | 'voucherPublishFailed'
   | 'licenseRenewal'
+  | 'authorizationRenewal'
   | 'paymentUnderpaid'
   // Platform
   | 'organizationApplication'
@@ -322,6 +323,21 @@ export type OpenItem =
       graceEndsAt: string;
     }
   | {
+      /**
+       * A company verified through an authorization letter that expires within
+       * `AUTHORIZATION_REMINDER_DAYS`, with no next letter sent: past `authorizedUntil` the console
+       * needs verification again. `urgent` within `AUTHORIZATION_URGENT_DAYS`. Resolved by sending
+       * the next letter (`OrganizationVerification.canRenew`).
+       */
+      kind: 'authorizationRenewal';
+      /** The organization. */
+      id: string;
+      organizationId: string;
+      createdAt: string;
+      authorizedUntil: string;
+      urgent: boolean;
+    }
+  | {
       kind: 'paymentUnderpaid';
       /** The order. */
       id: string;
@@ -397,6 +413,7 @@ export interface OpenItemCountsByKind {
   campaignApproval?: number;
   voucherPublishFailed?: number;
   licenseRenewal?: number;
+  authorizationRenewal?: number;
   paymentUnderpaid?: number;
   organizationApplication?: number;
   changeRequest?: number;

@@ -5819,6 +5819,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "canRenew": {
+        "description": "A company verified through an authorization letter, in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS`\nbefore `authorizedUntil`, with no newer letter waiting: the Owner may upload the certificate with\nthe next letter now. It stays verified while a System Admin reviews it.",
+        "type": "boolean"
+      },
+      "renewal": {
+        "description": "That next letter, waiting for a System Admin (the organization stays `VERIFIED` meanwhile). Null\notherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -5904,6 +5919,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "attemptsLeft",
       "authorizedUntil",
+      "canRenew",
       "certificate",
       "consents",
       "latest",
@@ -5911,6 +5927,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId",
       "organizationStatus",
       "organizationType",
+      "renewal",
       "reviewEmail",
       "reviewReason",
       "verificationStatus",
@@ -6046,6 +6063,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "canRenew": {
+        "description": "A company verified through an authorization letter, in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS`\nbefore `authorizedUntil`, with no newer letter waiting: the Owner may upload the certificate with\nthe next letter now. It stays verified while a System Admin reviews it.",
+        "type": "boolean"
+      },
+      "renewal": {
+        "description": "That next letter, waiting for a System Admin (the organization stays `VERIFIED` meanwhile). Null\notherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -6131,6 +6163,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "attemptsLeft",
       "authorizedUntil",
+      "canRenew",
       "certificate",
       "consents",
       "latest",
@@ -6138,6 +6171,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId",
       "organizationStatus",
       "organizationType",
+      "renewal",
       "reviewEmail",
       "reviewReason",
       "verificationStatus",
@@ -6160,7 +6194,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "authorized": {
-        "description": "`true` when the Owner is not the legal representative: the multipart then also carries\n`authorizationLetter` (PDF, JPEG, PNG or WebP, up to 10 MB), `representativeFront` and\n`representativeBack` (the representative's CCCD photos, JPEG, PNG or WebP, up to 8 MB each), and\nthese dates. The letter is signed within `AUTHORIZATION_LETTER_MAX_AGE_DAYS` and not expired.",
+        "description": "`true` when the Owner is not the legal representative: the multipart then also carries\n`authorizationLetter` (PDF, JPEG, PNG or WebP, up to 10 MB), `representativeFront` and\n`representativeBack` (the representative's CCCD photos, JPEG, PNG or WebP, up to 8 MB each), and\nthese dates. The letter is signed within `AUTHORIZATION_LETTER_MAX_AGE_DAYS`, not expired, and\nexpires at most `AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS` after it was signed.",
         "type": "boolean"
       },
       "authorizationSignedOn": {
@@ -6250,6 +6284,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "canRenew": {
+        "description": "A company verified through an authorization letter, in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS`\nbefore `authorizedUntil`, with no newer letter waiting: the Owner may upload the certificate with\nthe next letter now. It stays verified while a System Admin reviews it.",
+        "type": "boolean"
+      },
+      "renewal": {
+        "description": "That next letter, waiting for a System Admin (the organization stays `VERIFIED` meanwhile). Null\notherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -6335,6 +6384,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "attemptsLeft",
       "authorizedUntil",
+      "canRenew",
       "certificate",
       "consents",
       "latest",
@@ -6342,6 +6392,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId",
       "organizationStatus",
       "organizationType",
+      "renewal",
       "reviewEmail",
       "reviewReason",
       "verificationStatus",
@@ -6448,6 +6499,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "canRenew": {
+        "description": "A company verified through an authorization letter, in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS`\nbefore `authorizedUntil`, with no newer letter waiting: the Owner may upload the certificate with\nthe next letter now. It stays verified while a System Admin reviews it.",
+        "type": "boolean"
+      },
+      "renewal": {
+        "description": "That next letter, waiting for a System Admin (the organization stays `VERIFIED` meanwhile). Null\notherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -6533,6 +6599,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "attemptsLeft",
       "authorizedUntil",
+      "canRenew",
       "certificate",
       "consents",
       "latest",
@@ -6540,6 +6607,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId",
       "organizationStatus",
       "organizationType",
+      "renewal",
       "reviewEmail",
       "reviewReason",
       "verificationStatus",
@@ -6649,6 +6717,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "canRenew": {
+        "description": "A company verified through an authorization letter, in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS`\nbefore `authorizedUntil`, with no newer letter waiting: the Owner may upload the certificate with\nthe next letter now. It stays verified while a System Admin reviews it.",
+        "type": "boolean"
+      },
+      "renewal": {
+        "description": "That next letter, waiting for a System Admin (the organization stays `VERIFIED` meanwhile). Null\notherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "attemptsLeft": {
         "description": "Failed attempts left before the organization goes to a System Admin.",
         "type": "number"
@@ -6734,6 +6817,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "attemptsLeft",
       "authorizedUntil",
+      "canRenew",
       "certificate",
       "consents",
       "latest",
@@ -6741,6 +6825,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId",
       "organizationStatus",
       "organizationType",
+      "renewal",
       "reviewEmail",
       "reviewReason",
       "verificationStatus",
@@ -23974,6 +24059,40 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "object",
         "properties": {
           "kind": {
+            "description": "A company verified through an authorization letter that expires within\n`AUTHORIZATION_REMINDER_DAYS`, with no next letter sent: past `authorizedUntil` the console\nneeds verification again. `urgent` within `AUTHORIZATION_URGENT_DAYS`. Resolved by sending\nthe next letter (`OrganizationVerification.canRenew`).",
+            "type": "string",
+            "const": "authorizationRenewal"
+          },
+          "id": {
+            "description": "The organization.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "authorizedUntil": {
+            "type": "string"
+          },
+          "urgent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "authorizedUntil",
+          "createdAt",
+          "id",
+          "kind",
+          "organizationId",
+          "urgent"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
             "type": "string",
             "const": "paymentUnderpaid"
           },
@@ -24232,6 +24351,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "licenseRenewal": {
         "type": "number"
       },
+      "authorizationRenewal": {
+        "type": "number"
+      },
       "paymentUnderpaid": {
         "type": "number"
       },
@@ -24457,6 +24579,25 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "verificationStatus": {
         "$ref": "#/components/schemas/OrganizationVerificationStatus"
       },
+      "renewal": {
+        "description": "The next authorization letter of a company that stays `VERIFIED` until its current one expires:\napproving it moves `authorizedUntil`, rejecting it leaves the current letter in force.",
+        "type": "boolean"
+      },
+      "claimConflict": {
+        "description": "What another account's approved or verified organization holds of this one's: its tax ID or its\nCCCD on file. Approving it is refused while it does; null when nothing clashes.",
+        "anyOf": [
+          {
+            "enum": [
+              "NATIONAL_ID",
+              "TAX_ID"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "applicantName": {
         "type": "string"
       },
@@ -24547,6 +24688,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "attempt",
       "attempts",
       "certificate",
+      "claimConflict",
       "legalName",
       "nationalIdLast4",
       "organizationId",
@@ -24556,6 +24698,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationType",
       "photos",
       "photosExpireAt",
+      "renewal",
       "representativeName",
       "taxId",
       "verificationStatus"

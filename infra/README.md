@@ -241,6 +241,33 @@ It needs the database, so it runs as a one-off task of the API's task definition
 
    The token passes as an environment override, so it is visible in the task's details and in CloudTrail until it expires; the tool never prints it. The result and the audit records (no token) are in `/octap/staging/api`.
 
+## Test organizations once eKYC is on
+
+With eKYC on (`ekyc_enabled` and `EKYC_SERVICE_KEY`), every organization that is not `VERIFIED` opens
+on its verification page and the rest of its console answers 403 `VERIFICATION_REQUIRED`
+(`api/src/domain/identity/README.md`, "Organizations made before eKYC"). OctaP's own test and demo
+organizations don't verify with a real CCCD: right after the deploy that turns this on, mark them with
+`scripts/mark-test-organizations-verified.mjs`, as a one-off task of the API's task definition (the
+staging database is reachable only from inside the VPC). Without `--apply` it only lists what it would
+change; read that first. It is refused on mainnet, and each organization gets an
+`organization.verification.marked_for_testing` audit row with the reason. Never for a real business.
+
+```sh
+mark_test_orgs() {                       # $1: "" for the dry run, "--apply" to change them
+  aws ecs run-task --cluster octap-staging --launch-type FARGATE --task-definition octap-staging-api \
+    --network-configuration "awsvpcConfiguration={subnets=[$(terraform output -json public_subnet_ids | jq -r '.[0]')],securityGroups=[$(terraform output -raw tasks_security_group_id)],assignPublicIp=ENABLED}" \
+    --overrides "$(jq -n --arg args "--reason \"OctaP test organizations\" $1 $ORGS" '{containerOverrides: [{
+      name: "api",
+      command: ["sh", "-c", ("node scripts/mark-test-organizations-verified.mjs " + $args)]
+    }]}')"
+}
+ORGS="demo-cafe 7c9e6679-..."            # slugs or ids, agreed beforehand
+mark_test_orgs ""                        # read its list in the logs, then:
+mark_test_orgs --apply
+```
+
+The result is in `/octap/staging/api`.
+
 ## The database's certificate (OCT-339)
 
 `DATABASE_URL` uses `sslmode=verify-full`: postgres.js connects over TLS and Node checks that RDS's

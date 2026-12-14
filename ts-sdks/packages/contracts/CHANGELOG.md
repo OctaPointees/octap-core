@@ -89,6 +89,16 @@ required `verificationStatus`, so code that builds a `ConsoleIdentity` must add 
   `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is
   a new required field (`null` unless the Owner ended it early). `voucher.expired` now carries
   `VoucherExpiredEventData`, which adds `endedEarly`.
+- The next authorization letter before the current one expires (#256, after Khánh's review):
+  `OrganizationVerification.canRenew` and `renewal`, `PlatformVerification.renewal`, the
+  `authorizationRenewal` open item (`AUTHORIZATION_REMINDER_DAYS` 14, `AUTHORIZATION_URGENT_DAYS` 3),
+  `AUTHORIZATION_RENEWAL_WINDOW_DAYS` (30) and `AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS` (12: a
+  letter counts at most 12 months from signing). `PlatformVerification.claimConflict` (`TAX_ID`,
+  `NATIONAL_ID` or null) and `CLAIM_CONFLICT_REASON` (`claim_conflict`, on a passing try whose tax ID
+  or CCCD another account took meanwhile: it goes to review). `VERIFICATION_ATTEMPTS` now counts over
+  the organization's life, `not_legal_representative` tries included. **Breaking for code that builds
+  these types**, and an exhaustive `switch` over `OpenItem['kind']` needs `authorizationRenewal`:
+  covered by the same 0.7.0 bump.
 - An Owner who is not the company's legal representative verifies it with an authorization letter
   (`onboarding.ts`): `CertificateSubmission.authorized`, `authorizationSignedOn`,
   `authorizationExpiresOn`; `RegistrationCertificate.authorization` (`CertificateAuthorization`);

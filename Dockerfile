@@ -60,6 +60,8 @@ COPY docker/postgres-init docker/postgres-init
 COPY scripts/migrate.mjs scripts/
 # The operator tool (docs: infra/README.md), run as a one-off task: it bootstraps the first System Admin.
 COPY scripts/console-operator.mjs scripts/
+# Marks OctaP's own test and demo organizations verified once eKYC is on (docs: infra/README.md), as a one-off task.
+COPY scripts/mark-test-organizations-verified.mjs scripts/
 
 USER node
 EXPOSE 3000
