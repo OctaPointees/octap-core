@@ -109,7 +109,7 @@ export const evidencePeriods = pgTable(
   ],
 );
 
-export const evidenceDriveStateEnum = pgEnum('evidence_drive_state', ['CONNECTED', 'BROKEN']);
+export const evidenceDriveStateEnum = pgEnum('evidence_drive_state', ['CHOOSING_FOLDER', 'CONNECTED', 'BROKEN']);
 
 /**
  * The Owner's Google Drive an organization's sealed periods are saved to: one per organization.
@@ -127,8 +127,15 @@ export const evidenceDriveConnections = pgTable(
     state: evidenceDriveStateEnum('state').default('CONNECTED').notNull(),
     accountEmail: text('account_email').notNull(),
     refreshTokenCiphertext: text('refresh_token_ciphertext').notNull(),
-    /** The "OctaP records" folder OctaP made in that Drive; every period's folder goes in it. */
-    rootFolderId: text('root_folder_id').notNull(),
+    /**
+     * The "OctaP records" folder OctaP made where the Owner chose (My Drive, a folder, or a shared
+     * drive); every period's folder goes in it. Null while `CHOOSING_FOLDER`.
+     */
+    rootFolderId: text('root_folder_id'),
+    /** Where the Owner chose, in words: the folder's or shared drive's name, or "My Drive". */
+    locationName: text('location_name'),
+    /** Whether that place is in a shared drive (the company's), not the account's own My Drive. */
+    inSharedDrive: boolean('in_shared_drive').default(false).notNull(),
     /** `history.json` in the root folder, rewritten after each save. */
     historyFileId: text('history_file_id'),
     /** The Owner who connected it: saving stops once they are no longer the Owner. */

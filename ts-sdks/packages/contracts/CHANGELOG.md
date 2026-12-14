@@ -5,12 +5,18 @@
 **Breaking on the wire.** `externalMemberId` is gone from every response and request, and from the
 `member.created` webhook. The sign-in share step is gone. A name and a phone number are per business.
 
+**Breaking (core #261):** `EvidenceDriveState` has a new member, `CHOOSING_FOLDER`, so exhaustive
+switches over it need a case; `EvidenceDriveStatus` has new required fields `folderPicker`,
+`locationName` and `inSharedDrive`, so code that builds one must add them.
+
 **Breaking:** `ConsoleIdentity.suspendedOrganizations` is a new required field (OCT-439), so code
 that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0.7.0**, widening the
 `^0.6.x` ranges in node, verify and api.
 
 ### Added
 
+- Choosing where the Google Drive copy is saved, a folder or a company's shared drive (core #261):
+  `EvidenceDrivePickerSession` and `EvidenceDriveFolderRequest`.
 - "End now" for a published voucher (core #254): `VoucherEndInput`, `VoucherEndResult`,
   `VoucherEndCopies` and `VoucherEndNotRefunded` for `POST …/vouchers/:id/end`, and
   `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is

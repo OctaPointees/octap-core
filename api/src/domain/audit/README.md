@@ -150,9 +150,15 @@ receipt went with which chain transaction. Sealing makes any later change to the
   - `GET /history`: every sealed period, for `npx @octap/verify history <file>`.
 - **The Owner's own copy in Google Drive** (`evidence-drive.*`). The Owner connects their Drive
   (`GET`/`DELETE /drive`, `POST /drive/connect`, then Google comes back to the public
-  `GET /v1/evidence-drive/callback`). Only the `drive.file` scope: OctaP sees only files it made. The
-  refresh token is stored encrypted (`EVIDENCE_DRIVE_TOKEN_KEY`). After each sealing run the worker
-  saves every sealed period not saved yet into its own folder, under an "OctaP records" folder:
+  `GET /v1/evidence-drive/callback`). Only the `drive.file` scope: OctaP sees only files it made and
+  the folder the Owner picks. The refresh token is stored encrypted (`EVIDENCE_DRIVE_TOKEN_KEY`).
+  The connection then waits in `CHOOSING_FOLDER`: the console opens Google's picker
+  (`POST /drive/picker` gives it a short-lived token from the Owner's own grant) and the Owner picks
+  a folder or a shared drive, or none for My Drive (`PUT /drive/folder`). OctaP makes the "OctaP
+  records" folder there; changing it later, or choosing again after the folder was lost, saves every
+  period again into the new one. Every Drive call reaches shared drives (`supportsAllDrives`). After
+  each sealing run the worker saves every sealed period not saved yet into its own folder, under that
+  "OctaP records" folder:
   `summary.json` (the manifest as sealed, in canonical JSON, so a plain SHA-256 of the file is the
   seal's `manifest_hash`), one `.jsonl` file per section (each one's SHA-256 is its section's hash),
   CSV files for Excel, `evidence.json` and a `README.txt` on checking it all without OctaP. Then

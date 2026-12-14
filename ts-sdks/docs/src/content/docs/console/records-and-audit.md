@@ -25,8 +25,11 @@ To check without OctaP, give your auditor **Download for auditor** for one day, 
 
 1. On **Audit › Sealed records**, click **Connect Google Drive**.
 2. Allow OctaP to save files to your Drive.
+3. Choose where to save: a folder in your Drive, or your company's **shared drive** so the records belong to the company, not to one person. Or click **Save to My Drive**.
 
-Each sealed day is saved within minutes into an "OctaP records" folder in your Drive. The copy is yours: OctaP can't change it, and anyone can check it against the seal. **Open folder** opens it. **Disconnect** stops new days; what is saved stays. If saving stops, click **Reconnect**.
+Each sealed day is saved within minutes into an "OctaP records" folder there. OctaP sees only that folder, nothing else in your Drive. **Change folder** saves every day again into a new place; the old folder stays as it is. The copy is yours: OctaP can't change it, and anyone can check it against the seal. **Open folder** opens it. **Disconnect** stops new days; what is saved stays. If saving stops, click **Reconnect** and choose the folder again.
+
+If your company uses Google Workspace, its admin may need to allow OctaP before you can save to a shared drive.
 
 ## Exports
 

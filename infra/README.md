@@ -174,6 +174,11 @@ Audit page; the main worker then saves each sealed period there. It uses the con
    random bytes in base64 (`openssl rand -base64 32`), the same way as above.
 3. Add both names to `api_feature_secrets` and to `worker_feature_secrets`, and apply. Without them
    the console says saving to Google Drive is not available.
+4. To let Owners choose a folder or a company's shared drive: enable the Google Picker API, create an
+   API key restricted to the console's sites (`https://dash.<domain>/*`) and to the Google Picker and
+   Google Drive APIs, and set it as `evidence_drive_picker_api_key` in `terraform.tfvars` (and the
+   repository variable `TF_VAR_EVIDENCE_DRIVE_PICKER_API_KEY`). It is a browser key, not a secret.
+   Without it Owners can only save to their My Drive.
 
 While the consent screen is in Testing, only its test users can connect, and Google ends each
 connection after 7 days: the Audit page then asks the Owner to connect again.

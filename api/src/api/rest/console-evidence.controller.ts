@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -15,6 +16,7 @@ import {
 import type {
   EvidenceBundle,
   EvidenceDriveConnectStart,
+  EvidenceDrivePickerSession,
   EvidenceDriveStatus,
   EvidenceHistory,
   EvidencePeriodDetail,
@@ -25,7 +27,7 @@ import { EvidenceService } from '#domain/audit/evidence.service.js';
 import { EvidenceDriveService } from '#domain/audit/evidence-drive.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
-import type { EvidenceDriveConnectBodyDto, EvidenceQueryDto } from '../dto/console.dto.js';
+import type { EvidenceDriveConnectBodyDto, EvidenceDriveFolderBodyDto, EvidenceQueryDto } from '../dto/console.dto.js';
 
 interface HeaderResponse {
   setHeader(name: string, value: string): void;
@@ -94,6 +96,34 @@ export class ConsoleEvidenceController {
     @Body() body: EvidenceDriveConnectBodyDto,
   ): Promise<EvidenceDriveConnectStart> {
     return this.drive.connect(req.consoleIdentity.user.id, orgId, body?.returnUrl);
+  }
+
+  /**
+   * What the console's Google picker needs for the Owner to choose a folder or shared drive: a
+   * short-lived token from their own grant, the picker's browser key and the project number.
+   */
+  @Post('drive/picker')
+  @Header('Cache-Control', 'no-store')
+  drivePicker(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<EvidenceDrivePickerSession> {
+    return this.drive.pickerSession(req.consoleIdentity.user.id, orgId);
+  }
+
+  /**
+   * Where to save: a folder or shared drive the Owner picked, or null for their My Drive. Core makes
+   * an "OctaP records" folder there and saves every sealed period into it; changing it later saves
+   * them all again into the new one. Returns the status after.
+   */
+  @Put('drive/folder')
+  @Header('Cache-Control', 'no-store')
+  chooseDriveFolder(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Body() body: EvidenceDriveFolderBodyDto,
+  ): Promise<EvidenceDriveStatus> {
+    return this.drive.chooseFolder(req.consoleIdentity.user.id, orgId, body?.folderId);
   }
 
   /** Stops saving to Google Drive, and returns the status after. What is already there stays: it is the Owner's. */

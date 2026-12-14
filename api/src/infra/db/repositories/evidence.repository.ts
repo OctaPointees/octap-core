@@ -9,7 +9,7 @@ import type {
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { blockchainTransactions, loyaltyTransactions } from '../schema/credits.schema.js';
-import { evidencePeriods } from '../schema/evidence.schema.js';
+import { evidenceDriveConnections, evidencePeriods } from '../schema/evidence.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
@@ -382,15 +382,33 @@ export class EvidenceRepository {
       .limit(limit);
   }
 
-  async setDriveFolder(id: string, driveFolderId: string): Promise<void> {
-    await this.db
+  /**
+   * Records the period's folder, only while the organization still saves into `rootFolderId`.
+   * False once the Owner changed folder or disconnected: the run that made it stops there.
+   */
+  async setDriveFolder(id: string, driveFolderId: string, rootFolderId: string): Promise<boolean> {
+    const updated = await this.db
       .update(evidencePeriods)
       .set({ driveFolderId, updatedAt: new Date() })
-      .where(eq(evidencePeriods.id, id));
+      .where(
+        and(
+          eq(evidencePeriods.id, id),
+          sql`exists (select 1 from ${evidenceDriveConnections} where ${evidenceDriveConnections.organizationId} = ${evidencePeriods.organizationId} and ${evidenceDriveConnections.rootFolderId} = ${rootFolderId} and ${evidenceDriveConnections.state} = 'CONNECTED')`,
+        ),
+      )
+      .returning({ id: evidencePeriods.id });
+    return updated.length > 0;
   }
 
-  async markDriveSaved(id: string, at: Date): Promise<void> {
-    await this.db.update(evidencePeriods).set({ driveSavedAt: at, updatedAt: at }).where(eq(evidencePeriods.id, id));
+  /**
+   * Marks the period saved into `driveFolderId`, unless the Owner changed folder (or disconnected)
+   * meanwhile: that cleared its saved state, and it is saved again into the new folder.
+   */
+  async markDriveSaved(id: string, driveFolderId: string, at: Date): Promise<void> {
+    await this.db
+      .update(evidencePeriods)
+      .set({ driveSavedAt: at, updatedAt: at })
+      .where(and(eq(evidencePeriods.id, id), eq(evidencePeriods.driveFolderId, driveFolderId)));
   }
 
   /** Sealed periods OctaP has not checked against their seal since `before`, never-checked first. */

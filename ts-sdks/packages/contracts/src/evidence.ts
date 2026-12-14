@@ -266,11 +266,13 @@ export interface EvidencePeriodQuery {
  * OctaP). `GET /v1/console/organizations/{organizationId}/evidence/drive`, Owner only.
  *
  * - `NOT_CONNECTED`: no Drive is connected.
+ * - `CHOOSING_FOLDER`: Google access is given; nothing is saved until the Owner chooses where
+ *   (`PUT …/evidence/drive/folder`).
  * - `CONNECTED`: Core saves each sealed period there.
  * - `BROKEN`: saving stopped (access removed, the folder deleted, the Owner changed); `problem` says
- *   why. Connecting again starts a new folder and saves every sealed period into it.
+ *   why. Choosing a folder again, or connecting again, saves every sealed period into a new folder.
  */
-export type EvidenceDriveState = 'NOT_CONNECTED' | 'CONNECTED' | 'BROKEN';
+export type EvidenceDriveState = 'NOT_CONNECTED' | 'CHOOSING_FOLDER' | 'CONNECTED' | 'BROKEN';
 
 export interface EvidenceDriveStatus {
   /** False when this deployment cannot save to Google Drive at all. */
@@ -278,8 +280,17 @@ export interface EvidenceDriveStatus {
   state: EvidenceDriveState;
   /** The Google account the folder is in. */
   accountEmail: string | null;
-  /** Opens the folder in Google Drive. */
+  /**
+   * Whether the Owner can pick a folder or shared drive in Google's picker
+   * (`POST …/evidence/drive/picker`). False: they can only save to their My Drive.
+   */
+  folderPicker: boolean;
+  /** Opens the "OctaP records" folder in Google Drive. */
   folderUrl: string | null;
+  /** Where the folder is, in words: the chosen folder's or shared drive's name, or "My Drive". */
+  locationName: string | null;
+  /** Whether it is in a shared drive (the company's), not the account's own My Drive. */
+  inSharedDrive: boolean;
   connectedAt: string | null;
   /** The latest period saved, and when. */
   lastSavedPeriodStart: string | null;
@@ -301,4 +312,26 @@ export interface EvidenceDriveConnectRequest {
 /** Where to send the Owner to allow OctaP to save to their Drive. */
 export interface EvidenceDriveConnectStart {
   url: string;
+}
+
+/**
+ * `POST …/evidence/drive/picker`: what the console's Google picker needs to let the Owner choose a
+ * folder or shared drive. `accessToken` is short-lived and reaches only what OctaP made or the
+ * Owner picks (Drive's `drive.file`). Owner only, and only their own grant.
+ */
+export interface EvidenceDrivePickerSession {
+  accessToken: string;
+  /** The picker's browser key: restricted to the console's sites, not a secret. */
+  apiKey: string;
+  /** The Google Cloud project number. */
+  appId: string;
+}
+
+/**
+ * `PUT …/evidence/drive/folder`: where to save. `folderId` is a folder or shared drive the Owner
+ * picked; null saves to the account's My Drive. Core makes an "OctaP records" folder inside it and
+ * saves every sealed period there, also when the Owner changes folder later.
+ */
+export interface EvidenceDriveFolderRequest {
+  folderId: string | null;
 }

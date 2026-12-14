@@ -1786,6 +1786,105 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     ]
   },
+  "ConsoleEvidenceController_chooseDriveFolder_Body": {
+    "type": "object",
+    "properties": {
+      "folderId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "folderId"
+    ]
+  },
+  "ConsoleEvidenceController_chooseDriveFolder_Response": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "description": "False when this deployment cannot save to Google Drive at all.",
+        "type": "boolean"
+      },
+      "state": {
+        "$ref": "#/components/schemas/EvidenceDriveState"
+      },
+      "accountEmail": {
+        "description": "The Google account the folder is in.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "folderPicker": {
+        "description": "Whether the Owner can pick a folder or shared drive in Google's picker\n(`POST …/evidence/drive/picker`). False: they can only save to their My Drive.",
+        "type": "boolean"
+      },
+      "folderUrl": {
+        "description": "Opens the \"OctaP records\" folder in Google Drive.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "locationName": {
+        "description": "Where the folder is, in words: the chosen folder's or shared drive's name, or \"My Drive\".",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "inSharedDrive": {
+        "description": "Whether it is in a shared drive (the company's), not the account's own My Drive.",
+        "type": "boolean"
+      },
+      "connectedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedPeriodStart": {
+        "description": "The latest period saved, and when.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "lastSavedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "pendingCount": {
+        "description": "Sealed periods not saved yet.",
+        "type": "number"
+      },
+      "problem": {
+        "description": "Why saving stopped, in words for the Owner; null unless `BROKEN`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "accountEmail",
+      "available",
+      "connectedAt",
+      "folderPicker",
+      "folderUrl",
+      "inSharedDrive",
+      "lastSavedAt",
+      "lastSavedPeriodStart",
+      "locationName",
+      "pendingCount",
+      "problem",
+      "state"
+    ]
+  },
   "ConsoleEvidenceController_connectDrive_Body": {
     "type": "object",
     "properties": {
@@ -1973,12 +2072,27 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "folderPicker": {
+        "description": "Whether the Owner can pick a folder or shared drive in Google's picker\n(`POST …/evidence/drive/picker`). False: they can only save to their My Drive.",
+        "type": "boolean"
+      },
       "folderUrl": {
-        "description": "Opens the folder in Google Drive.",
+        "description": "Opens the \"OctaP records\" folder in Google Drive.",
         "type": [
           "null",
           "string"
         ]
+      },
+      "locationName": {
+        "description": "Where the folder is, in words: the chosen folder's or shared drive's name, or \"My Drive\".",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "inSharedDrive": {
+        "description": "Whether it is in a shared drive (the company's), not the account's own My Drive.",
+        "type": "boolean"
       },
       "connectedAt": {
         "type": [
@@ -2015,12 +2129,37 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "accountEmail",
       "available",
       "connectedAt",
+      "folderPicker",
       "folderUrl",
+      "inSharedDrive",
       "lastSavedAt",
       "lastSavedPeriodStart",
+      "locationName",
       "pendingCount",
       "problem",
       "state"
+    ]
+  },
+  "ConsoleEvidenceController_drivePicker_Response": {
+    "description": "`POST …/evidence/drive/picker`: what the console's Google picker needs to let the Owner choose a\nfolder or shared drive. `accessToken` is short-lived and reaches only what OctaP made or the\nOwner picks (Drive's `drive.file`). Owner only, and only their own grant.",
+    "type": "object",
+    "properties": {
+      "accessToken": {
+        "type": "string"
+      },
+      "apiKey": {
+        "description": "The picker's browser key: restricted to the console's sites, not a secret.",
+        "type": "string"
+      },
+      "appId": {
+        "description": "The Google Cloud project number.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "accessToken",
+      "apiKey",
+      "appId"
     ]
   },
   "ConsoleEvidenceController_driveStatus_Response": {
@@ -2040,12 +2179,27 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "folderPicker": {
+        "description": "Whether the Owner can pick a folder or shared drive in Google's picker\n(`POST …/evidence/drive/picker`). False: they can only save to their My Drive.",
+        "type": "boolean"
+      },
       "folderUrl": {
-        "description": "Opens the folder in Google Drive.",
+        "description": "Opens the \"OctaP records\" folder in Google Drive.",
         "type": [
           "null",
           "string"
         ]
+      },
+      "locationName": {
+        "description": "Where the folder is, in words: the chosen folder's or shared drive's name, or \"My Drive\".",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "inSharedDrive": {
+        "description": "Whether it is in a shared drive (the company's), not the account's own My Drive.",
+        "type": "boolean"
       },
       "connectedAt": {
         "type": [
@@ -2082,9 +2236,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "accountEmail",
       "available",
       "connectedAt",
+      "folderPicker",
       "folderUrl",
+      "inSharedDrive",
       "lastSavedAt",
       "lastSavedPeriodStart",
+      "locationName",
       "pendingCount",
       "problem",
       "state"
@@ -9889,9 +10046,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "EvidenceDriveState": {
-    "description": "The Owner's own copy in Google Drive: after each seal, Core saves the period's folder there\n(the summary that is sealed, its records, CSV files to read them, and how to check them without\nOctaP). `GET /v1/console/organizations/{organizationId}/evidence/drive`, Owner only.\n\n- `NOT_CONNECTED`: no Drive is connected.\n- `CONNECTED`: Core saves each sealed period there.\n- `BROKEN`: saving stopped (access removed, the folder deleted, the Owner changed); `problem` says\n  why. Connecting again starts a new folder and saves every sealed period into it.",
+    "description": "The Owner's own copy in Google Drive: after each seal, Core saves the period's folder there\n(the summary that is sealed, its records, CSV files to read them, and how to check them without\nOctaP). `GET /v1/console/organizations/{organizationId}/evidence/drive`, Owner only.\n\n- `NOT_CONNECTED`: no Drive is connected.\n- `CHOOSING_FOLDER`: Google access is given; nothing is saved until the Owner chooses where\n  (`PUT …/evidence/drive/folder`).\n- `CONNECTED`: Core saves each sealed period there.\n- `BROKEN`: saving stopped (access removed, the folder deleted, the Owner changed); `problem` says\n  why. Choosing a folder again, or connecting again, saves every sealed period into a new folder.",
     "enum": [
       "BROKEN",
+      "CHOOSING_FOLDER",
       "CONNECTED",
       "NOT_CONNECTED"
     ],
