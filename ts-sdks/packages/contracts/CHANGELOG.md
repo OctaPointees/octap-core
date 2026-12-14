@@ -11,6 +11,8 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- Accepting an invitation needs a verified phone number: `PHONE_REQUIRED` and `PhoneRequiredError`,
+  the 409 body of `POST /v1/console/invitations/{token}/accept` from an account without one.
 - "End now" for a published voucher (core #254): `VoucherEndInput`, `VoucherEndResult`,
   `VoucherEndCopies` and `VoucherEndNotRefunded` for `POST …/vouchers/:id/end`, and
   `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is

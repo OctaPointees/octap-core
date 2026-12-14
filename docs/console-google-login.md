@@ -148,6 +148,10 @@ organization, and an inviter who is still an active Owner. It creates/reactivate
 BUSINESS_DEVELOPER membership and marks the invitation accepted atomically. Existing
 active membership is not overwritten. Bad tokens are 404; consumed/revoked/expired
 ones are 410; unauthorized actors/tenants are 403. No password/account-claim form is introduced.
+The invitee must also have a verified phone number (`POST /v1/console/me/phone/code`, then
+`POST /v1/console/me/phone`): without one the answer is 409 with `code: 'PHONE_REQUIRED'`, the
+invitation stays pending, and the same link works once the number is verified. Every team member is
+tied to a phone number this way; only an organization's first Owner also passes eKYC, at applying.
 
 With email set up (`SMTP_*`, `OUTBOUND_EMAIL_KEY`, `BUSINESS_CONSOLE_URL`), Core also emails the link
 (`BUSINESS_CONSOLE_URL/?invitation=<token>`): the email is queued in the invitation's transaction and

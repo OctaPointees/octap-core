@@ -500,3 +500,19 @@ export interface IdentityAccessReport {
   /** Identity files past their retention still stored (should be 0). */
   overdue: { photos: number; certificates: number };
 }
+
+/**
+ * The 409 `code` of an invitation accepted by an account with no verified phone number: verify one
+ * (`POST /v1/console/me/phone/code`, then `POST /v1/console/me/phone`), then accept again. The
+ * invitation stays pending and nothing was changed. Every team member is tied to a phone number;
+ * only an organization's first Owner also passes eKYC.
+ */
+export const PHONE_REQUIRED = 'PHONE_REQUIRED';
+
+/** The 409 body of an invitation accepted without a verified phone number. */
+export interface PhoneRequiredError {
+  statusCode: 409;
+  error: 'Conflict';
+  code: typeof PHONE_REQUIRED;
+  message: string;
+}

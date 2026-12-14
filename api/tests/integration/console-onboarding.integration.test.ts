@@ -1,9 +1,12 @@
 import { beforeAll, beforeEach, afterAll, describe, expect, it, vi } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedOrganization, seedCredential, seedLicensePlans, testNationalId } from './support/db.js';
 import { withRls } from '#infra/db/rls.js';
+
+const hashOf = (token: string) => `sha256:${createHash('sha256').update(token).digest('hex')}`;
 
 describe('console onboarding and protected portal operations', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
@@ -74,6 +77,43 @@ describe('console onboarding and protected portal operations', () => {
       .send({ email });
   const accept = (token: string, actor = 'developer') =>
     ctx.http().post(`/v1/console/invitations/${token}/accept`).set('Authorization', bearer(actor)).send({});
+
+  it('asks an invitee with no verified phone number to verify one, then accepts the same link', async () => {
+    const org = await approved();
+    const { token } = (await invite(org.id).expect(201)).body as { token: string };
+    await ctx.db
+      .update(schema.systemUsers)
+      .set({ phoneVerifiedAt: null })
+      .where(eq(schema.systemUsers.id, ids.developer));
+    expect((await accept(token).expect(409)).body).toMatchObject({
+      statusCode: 409,
+      code: 'PHONE_REQUIRED',
+      message: expect.stringMatching(/Verify your phone number/),
+    });
+    // Nothing changed: still pending, no membership.
+    const [pending] = await ctx.db
+      .select()
+      .from(schema.invitations)
+      .where(eq(schema.invitations.token, hashOf(token)));
+    expect(pending.status).toBe('PENDING');
+    expect(
+      await ctx.db
+        .select()
+        .from(schema.organizationMemberships)
+        .where(eq(schema.organizationMemberships.systemUserId, ids.developer)),
+    ).toEqual([]);
+    // Someone else's invitation is still refused as theirs first, before the phone is asked for.
+    await ctx.db
+      .update(schema.systemUsers)
+      .set({ phoneVerifiedAt: null })
+      .where(eq(schema.systemUsers.id, ids.stranger));
+    await accept(token, 'stranger').expect(403);
+    await ctx.db
+      .update(schema.systemUsers)
+      .set({ phoneVerifiedAt: new Date() })
+      .where(eq(schema.systemUsers.id, ids.developer));
+    expect((await accept(token).expect(201)).body).toEqual({ organizationId: org.id });
+  });
 
   it('lets only Owners suspend and restore Developers without changing ownership', async () => {
     const org = await approved();

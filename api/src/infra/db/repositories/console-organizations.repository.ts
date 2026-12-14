@@ -43,6 +43,7 @@ import {
   ConsoleConflictError,
   ConsoleGoneError,
   ConsoleNotFoundError,
+  ConsolePhoneRequiredError,
   ConsoleValidationError,
   requireSystemAdmin,
   withInitialOwners,
@@ -63,6 +64,7 @@ export {
   ConsoleConflictError,
   ConsoleGoneError,
   ConsoleNotFoundError,
+  ConsolePhoneRequiredError,
   ConsoleValidationError,
 } from './console-access.js';
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
@@ -1272,6 +1274,14 @@ export class ConsoleOrganizationsRepository {
         throw new ConsoleGoneError();
       if (existing && (existing.status === 'ACTIVE' || existing.role === 'OWNER'))
         throw new ConsoleConflictError('This account already has organization access');
+      // Every team member is tied to a verified phone number; only the first Owner also passes eKYC.
+      // The invitation stays pending, so the person verifies one and accepts the same link again.
+      const [invitee] = await tx
+        .select({ phoneVerifiedAt: systemUsers.phoneVerifiedAt })
+        .from(systemUsers)
+        .where(eq(systemUsers.id, identity.user.id));
+      if (!invitee?.phoneVerifiedAt)
+        throw new ConsolePhoneRequiredError('Verify your phone number, then accept the invitation again');
       // The team may have filled up since the invitation was sent (OCT-329).
       await requireTeamPlace(tx, row.organizationId);
       await tx

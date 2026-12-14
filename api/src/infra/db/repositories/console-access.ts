@@ -4,6 +4,8 @@ import { systemUsers } from '../schema/auth.schema.js';
 
 export class ConsoleAccessError extends Error {}
 export class ConsoleConflictError extends Error {}
+/** A conflict the person fixes by verifying a phone number first (`PHONE_REQUIRED`). */
+export class ConsolePhoneRequiredError extends ConsoleConflictError {}
 export class ConsoleGoneError extends Error {}
 export class ConsoleNotFoundError extends Error {}
 export class ConsoleValidationError extends Error {}

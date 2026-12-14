@@ -20,7 +20,7 @@ import type {
   SignInProfileFieldsDto,
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
-import type { RegisteredBusiness } from '@octap/contracts';
+import { PHONE_REQUIRED, type PhoneRequiredError, type RegisteredBusiness } from '@octap/contracts';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import { WebsiteProbeClient, sameSite } from '#infra/clients/web/website-probe.client.js';
 import { portalOrigins } from './member-portal-sign-in.service.js';
@@ -37,6 +37,7 @@ import {
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsoleOrganizationsRepository,
+  ConsolePhoneRequiredError,
   ConsoleValidationError,
 } from '#infra/db/repositories/console-organizations.repository.js';
 import {
@@ -264,6 +265,15 @@ export class ConsoleOrganizationsService {
     } catch (error) {
       if (error instanceof ConsoleAccessError)
         throw new ForbiddenException('You do not have permission for this organization or operation');
+      if (error instanceof ConsolePhoneRequiredError) {
+        const body: PhoneRequiredError = {
+          statusCode: 409,
+          error: 'Conflict',
+          code: PHONE_REQUIRED,
+          message: error.message,
+        };
+        throw new ConflictException(body);
+      }
       if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
       if (error instanceof ConsoleValidationError) throw new BadRequestException(error.message);
       if (error instanceof ConsoleGoneError)
