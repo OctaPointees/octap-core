@@ -1,0 +1,63 @@
+---
+title: Team and security
+description: Invite and suspend Business Developers, hand over ownership, the email code, notifications, and what happens if OctaP suspends the organization.
+---
+
+## Invite a Business Developer
+
+**Who can do this:** the Owner.
+
+1. Open **Team** and click **Invite Business Developer**.
+2. Enter the **Email** of the Google account they sign in with, and click **Send invitation**.
+3. Enter the email code.
+
+OctaP emails them a link. It works once, for that Google account, until it expires; you can also copy it and send it yourself. Under **Pending invitations**, **Resend** emails a new link (the earlier one stops working) and **Revoke** cancels it.
+
+A Business Developer builds the integration: API keys, webhook tests, voucher drafts, and reading members. See [who can do what](/console/overview/#who-can-do-what). Your plan limits how many team members you can have.
+
+## Suspend or restore access
+
+On **Team**, click **Suspend** next to a Business Developer. They can't open the organization until you click **Restore**, which needs the email code.
+
+## Hand over ownership
+
+Click **Make Owner** next to a Business Developer, give a reason, and click **Send for review**. A System admin reviews it. Once approved, they become the Owner and you become a Business Developer.
+
+## The email code
+
+Changes that affect your customers, or open a way to their data, ask for a 6-digit code sent to your sign-in email. One code covers all of these changes in that organization for 10 minutes:
+
+- blocking or unblocking a member;
+- setting a member's level by hand, or removing a level set by hand;
+- changing the budget cap;
+- changing the membership levels;
+- changing what the sign-in page asks customers;
+- ending or archiving a campaign;
+- creating an API key;
+- adding a webhook endpoint, or changing its secret;
+- exporting a CSV or a large export file;
+- changing which sites may host the sign-in popup;
+- inviting a staff member, or giving a suspended one access again.
+
+Changes that reduce exposure don't ask: suspending a teammate, revoking a key, pausing a campaign, turning a webhook off. An AI app can't make any change on this list; make it in the console.
+
+## Notifications
+
+Click the bell in the top bar, or **View all notifications**. **Needs action** lists what still needs someone, oldest first; each leaves once resolved. Filter by **Vouchers**, **Credits**, **Billing**, **Program**, **Requests**, **Webhooks** or **Announcements**, and click **Mark all as read**.
+
+A Business Developer gets no billing, program or request notifications.
+
+## If OctaP suspends the organization
+
+OctaP can suspend an organization, usually with 7 days' notice and at most 30. It suspends at once only for suspected fraud, a security incident or a legal request. The Owner gets an email, and the whole team a notification.
+
+**Before the date**, a banner says **OctaP will suspend this organization on** the date. Everything works as usual until then.
+
+**Once suspended:**
+
+- the organization shows as **Suspended** in your organizations, and its pages don't open;
+- your API keys stop working, so customers can't earn or redeem with you;
+- customers keep their points and vouchers and see your shop as paused. OctaP doesn't tell them; what to tell them is up to you;
+- points expire on their usual dates, no sooner.
+
+If you think it is a mistake, write to the address the banner shows. After OctaP reinstates the organization, your API keys work again.

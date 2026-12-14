@@ -62,6 +62,82 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Console guide',
+          translations: { vi: 'Hướng dẫn dùng console' },
+          items: [
+            {
+              label: 'The console at a glance',
+              translations: { vi: 'Tổng quan console' },
+              slug: 'console/overview',
+            },
+            {
+              label: 'Set up your business',
+              translations: { vi: 'Thiết lập doanh nghiệp' },
+              slug: 'console/set-up-your-business',
+            },
+            {
+              label: 'Program and budget',
+              translations: { vi: 'Chương trình và ngân sách' },
+              slug: 'console/program-and-budget',
+            },
+            {
+              label: 'Members',
+              translations: { vi: 'Thành viên' },
+              slug: 'console/members',
+            },
+            {
+              label: 'Transactions and proof',
+              translations: { vi: 'Giao dịch và bằng chứng' },
+              slug: 'console/transactions-and-proof',
+            },
+            {
+              label: 'Vouchers',
+              translations: { vi: 'Voucher' },
+              slug: 'console/vouchers',
+            },
+            {
+              label: 'Campaigns',
+              translations: { vi: 'Campaign' },
+              slug: 'console/campaigns',
+            },
+            {
+              label: 'Connect your systems',
+              translations: { vi: 'Kết nối hệ thống' },
+              slug: 'console/connect-your-systems',
+            },
+            {
+              label: 'Team and security',
+              translations: { vi: 'Nhóm và bảo mật' },
+              slug: 'console/team-and-security',
+            },
+            {
+              label: 'Records and audit',
+              translations: { vi: 'Hồ sơ và kiểm toán' },
+              slug: 'console/records-and-audit',
+            },
+            {
+              label: 'Plan and billing',
+              translations: { vi: 'Gói và thanh toán' },
+              slug: 'console/billing',
+            },
+            {
+              label: 'Troubleshooting',
+              translations: { vi: 'Xử lý sự cố' },
+              slug: 'console/troubleshooting',
+            },
+            {
+              label: 'Use OctaP with Claude',
+              translations: { vi: 'Dùng OctaP với Claude' },
+              slug: 'business/use-octap-with-claude',
+            },
+            {
+              label: 'Use the console Assistant',
+              translations: { vi: 'Dùng Assistant trong console' },
+              slug: 'business/use-the-console-assistant',
+            },
+          ],
+        },
+        {
           label: 'Concepts',
           translations: { vi: 'Khái niệm' },
           items: [
@@ -130,37 +206,6 @@ export default defineConfig({
               label: 'Tools and prompts',
               translations: { vi: 'Tool và prompt' },
               slug: 'mcp/tools-and-prompts',
-            },
-          ],
-        },
-        {
-          label: 'Platform & business guides',
-          translations: { vi: 'Hướng dẫn vận hành & nghiệp vụ' },
-          items: [
-            {
-              label: 'Use OctaP with Claude',
-              translations: { vi: 'Dùng OctaP với Claude' },
-              slug: 'business/use-octap-with-claude',
-            },
-            {
-              label: 'Use the console Assistant',
-              translations: { vi: 'Dùng Assistant trong console' },
-              slug: 'business/use-the-console-assistant',
-            },
-            {
-              label: 'Roles and business concepts',
-              translations: { vi: 'Vai trò và khái niệm nghiệp vụ' },
-              slug: 'business/roles-and-concepts',
-            },
-            {
-              label: 'Operator and cashier workflows',
-              translations: { vi: 'Quy trình vận hành và thu ngân' },
-              slug: 'business/operator-and-cashier-workflows',
-            },
-            {
-              label: 'Operational troubleshooting',
-              translations: { vi: 'Xử lý sự cố vận hành' },
-              slug: 'business/operational-troubleshooting',
             },
           ],
         },
