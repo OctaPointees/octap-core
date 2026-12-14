@@ -10,7 +10,7 @@ concurrency:
   # A newer commit supersedes a PR's run; every commit on dev or main keeps its own.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  typescript:
+  static:
     runs-on: ubuntu-latest
     services:
       # api-key.guard.ts needs this for rate limiting even in check:bootstrap
@@ -37,19 +37,66 @@ jobs:
       - name: MCP stdio CLI end-to-end test
         run: npm run test:mcp:e2e
       - run: npm run typecheck
-      - name: Unit tests
-        run: npm run test:unit
       - name: SDK demo regression tests
         run: npm run test:demo:sdk
-      # Unit + integration in one run, so the coverage gate (vitest.config.ts thresholds) counts
-      # the repositories exercised against real Postgres. Integration boots its own Postgres/Redis
-      # testcontainers through the runner's Docker.
-      - name: Integration tests + coverage gate
-        run: npm run test:coverage
+      # Self-contained (its own throwaway testcontainers Postgres/Redis), so it doesn't belong on
+      # the coverage-collecting shards below.
       - name: SDK demo against disposable API and database
         run: node scripts/sdk-demo-local.mjs
       - run: npm run check:bootstrap
       - run: npm run openapi:check
+
+  # Unit + integration in one run, so the coverage gate (vitest.config.ts thresholds, checked by
+  # the `coverage` job below) counts the repositories exercised against real Postgres. Sharded
+  # (OCT-355-adjacent: unsharded, this was the single slowest step in the whole workflow, ~9 of
+  # the typescript job's ~13 minutes) across N independent runs, each booting its own
+  # Postgres/Redis testcontainers through the runner's Docker. Thresholds are forced to 0 here:
+  # every shard only sees a slice of the codebase, so the real config's thresholds would fail
+  # every shard by design. The full-codebase check happens once, in `coverage`, against the
+  # merged report.
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Tests (shard ${{ matrix.shard }}/4)
+        run: >-
+          npx vitest run --coverage --shard=${{ matrix.shard }}/4 --reporter=default --reporter=blob
+          --coverage.thresholds.statements=0 --coverage.thresholds.branches=0
+          --coverage.thresholds.functions=0 --coverage.thresholds.lines=0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: .vitest/blob/*.json
+          retention-days: 1
+
+  # Merges every shard's blob report (test results + raw v8 coverage) with Vitest's own
+  # --merge-reports, then re-runs the coverage gate against the full, merged picture.
+  coverage:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blob-report-*
+          path: .vitest/blob
+          merge-multiple: true
+      - name: Merge shards + coverage gate
+        run: npx vitest --merge-reports --coverage
 
   # The deploy image (OCT-317): it builds, the migrations apply to an empty plain Postgres (the
   # shape RDS has) and apply again as a no-op, and the API it starts answers /health.
@@ -150,7 +197,7 @@ jobs:
   # only this repository's main branch (infra/staging/deploy.tf): no AWS keys are stored here.
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [typescript, image, terraform]
+    needs: [static, coverage, image, terraform]
     runs-on: ubuntu-latest
     permissions:
       contents: read
