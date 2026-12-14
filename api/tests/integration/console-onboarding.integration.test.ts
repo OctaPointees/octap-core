@@ -125,7 +125,7 @@ describe('console onboarding and protected portal operations', () => {
         .send(body);
     const persona = async (actor: string) =>
       (await ctx.http().get('/v1/console/me').set('Authorization', bearer(actor))).body.organizations.find(
-        (o: { id: string }) => o.id === org.id,
+        (o: { organizationId: string }) => o.organizationId === org.id,
       )?.persona;
     // Invitations are for Business Developers only.
     await ctx
