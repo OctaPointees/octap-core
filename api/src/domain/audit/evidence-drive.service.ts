@@ -1,20 +1,28 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { EvidenceDriveConnectStart, EvidenceDriveStatus } from '@octap/contracts';
+import type { EvidenceDriveConnectStart, EvidenceDrivePickerSession, EvidenceDriveStatus } from '@octap/contracts';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
 import { EvidenceDriveRepository } from '#infra/db/repositories/evidence-drive.repository.js';
-import { encryptDriveToken, readDriveState, signDriveState } from '#infra/db/evidence-drive.cipher.js';
+import {
+  decryptDriveToken,
+  encryptDriveToken,
+  readDriveState,
+  signDriveState,
+} from '#infra/db/evidence-drive.cipher.js';
 import {
   DRIVE_FILE_SCOPE,
+  DriveAccessRevokedError,
+  DriveFileMissingError,
   GoogleDriveClient,
   driveFolderUrl,
   driveRedirectUri,
@@ -22,6 +30,9 @@ import {
 
 /** How long the Owner has to finish Google's consent page. */
 const CONNECT_WINDOW_MS = 10 * 60_000;
+
+/** Where the copy goes when the Owner doesn't pick a folder. */
+const MY_DRIVE = 'My Drive';
 
 /** What the console reads from `?drive=` when the Owner comes back from Google. */
 export type DriveConnectOutcome = 'connected' | 'cancelled' | 'no-permission' | 'not-owner' | 'failed';
@@ -55,7 +66,10 @@ export class EvidenceDriveService {
         available: this.available,
         state: 'NOT_CONNECTED',
         accountEmail: null,
+        folderPicker: this.drive.picker !== null,
         folderUrl: null,
+        locationName: null,
+        inSharedDrive: false,
         connectedAt: null,
         lastSavedPeriodStart: null,
         lastSavedAt: null,
@@ -67,7 +81,10 @@ export class EvidenceDriveService {
       available: this.available,
       state: connection.state,
       accountEmail: connection.accountEmail,
-      folderUrl: driveFolderUrl(connection.rootFolderId),
+      folderPicker: this.drive.picker !== null,
+      folderUrl: connection.rootFolderId ? driveFolderUrl(connection.rootFolderId) : null,
+      locationName: connection.locationName,
+      inSharedDrive: connection.inSharedDrive,
       connectedAt: connection.connectedAt.toISOString(),
       lastSavedPeriodStart: progress.lastSavedPeriodStart?.toISOString() ?? null,
       lastSavedAt: progress.lastSavedAt?.toISOString() ?? null,
@@ -123,15 +140,13 @@ export class EvidenceDriveService {
     // Google lets the Owner untick the Drive box on its consent page.
     if (!grant.scopes.includes(DRIVE_FILE_SCOPE)) return back('no-permission');
     if (!(await this.connections.isOwner(state.organizationId, state.userId))) return back('not-owner');
+    // Nothing is made in the Drive yet: the Owner chooses where first (`chooseFolder`).
     try {
-      const name = await this.connections.organizationName(state.organizationId);
-      const rootFolderId = await this.drive.createFolder(grant.accessToken, `OctaP records – ${name}`);
       await this.connections.connect(
         {
           organizationId: state.organizationId,
           accountEmail: grant.accountEmail,
           refreshTokenCiphertext: encryptDriveToken(grant.refreshToken, state.organizationId),
-          rootFolderId,
           connectedByUserId: state.userId,
         },
         { type: 'USER', id: state.userId },
@@ -144,6 +159,58 @@ export class EvidenceDriveService {
   }
 
   /**
+   * A short-lived token for Google's picker in the console, from the Owner's own stored grant. It
+   * reaches only what OctaP made or the Owner picks (`drive.file`).
+   */
+  async pickerSession(userId: string, organizationId: string): Promise<EvidenceDrivePickerSession> {
+    const picker = this.drive.picker;
+    if (!this.available || !picker) throw new ServiceUnavailableException('Choosing a folder is not available');
+    const connection = await this.ownGrant(userId, organizationId);
+    return { accessToken: await this.accessToken(connection), apiKey: picker.apiKey, appId: picker.appId };
+  }
+
+  /**
+   * Saves into the folder or shared drive the Owner picked (null: their My Drive). OctaP makes an
+   * "OctaP records" folder there, and every sealed period is saved into it, also when this changes
+   * the folder of a copy already saving. The old folder stays as it is: it is the Owner's.
+   */
+  async chooseFolder(userId: string, organizationId: string, folderId: unknown): Promise<EvidenceDriveStatus> {
+    if (folderId !== null && (typeof folderId !== 'string' || !/^[\w-]{1,200}$/.test(folderId)))
+      throw new BadRequestException('folderId must be a Google Drive folder id, or null for My Drive');
+    if (!this.available) throw new ServiceUnavailableException('Saving to Google Drive is not available');
+    const connection = await this.ownGrant(userId, organizationId);
+    const token = await this.accessToken(connection);
+    let parentId: string | undefined;
+    let locationName = MY_DRIVE;
+    let inSharedDrive = false;
+    if (folderId) {
+      let folder;
+      try {
+        folder = await this.drive.folder(token, folderId);
+      } catch (error: unknown) {
+        if (error instanceof DriveFileMissingError) throw new BadRequestException('That folder is not in Google Drive');
+        throw error;
+      }
+      if (!folder.canAddChildren)
+        throw new BadRequestException('This Google account cannot add files to that folder. Choose another one.');
+      parentId = folder.id;
+      locationName = folder.name || MY_DRIVE;
+      inSharedDrive = folder.driveId !== null;
+    }
+    const name = await this.connections.organizationName(organizationId);
+    const rootFolderId = await this.drive.createFolder(token, `OctaP records – ${name}`, parentId);
+    const chosen = await this.connections.chooseFolder(
+      organizationId,
+      userId,
+      { rootFolderId, locationName, inSharedDrive },
+      { type: 'USER', id: userId },
+    );
+    // Disconnected or replaced meanwhile. The empty folder just made stays: OctaP never deletes in the Drive.
+    if (!chosen) throw new ConflictException('Connect Google Drive again');
+    return this.status(userId, organizationId);
+  }
+
+  /**
    * Stops saving and forgets the stored grant. What is already in the Drive stays there: it is the
    * Owner's. Not revoked at Google, for the reason in `callback`.
    */
@@ -152,6 +219,27 @@ export class EvidenceDriveService {
     const removed = await this.connections.disconnect(organizationId, { type: 'USER', id: userId });
     if (!removed) throw new NotFoundException('No Google Drive is connected');
     return this.status(userId, organizationId);
+  }
+
+  /** The stored grant, when it is this Owner's own: an Owner never acts with another user's grant. */
+  private async ownGrant(userId: string, organizationId: string) {
+    const connection = await this.asOwner(userId, organizationId, (tx) => this.connections.get(tx, organizationId));
+    if (!connection) throw new NotFoundException('No Google Drive is connected');
+    if (connection.connectedByUserId !== userId)
+      throw new ConflictException('Another Owner connected this Google Drive. Connect your own Google Drive.');
+    return connection;
+  }
+
+  private async accessToken(connection: { organizationId: string; refreshTokenCiphertext: string }) {
+    try {
+      return await this.drive.accessToken(
+        decryptDriveToken(connection.refreshTokenCiphertext, connection.organizationId),
+      );
+    } catch (error: unknown) {
+      if (error instanceof DriveAccessRevokedError)
+        throw new ConflictException('Google access was removed. Connect Google Drive again.');
+      throw error;
+    }
   }
 
   /** The URL if it is on one of the console's own origins, null otherwise. */

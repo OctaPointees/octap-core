@@ -67,6 +67,16 @@ describe('GoogleDriveClient setup', () => {
   });
 });
 
+describe('GoogleDriveClient picker', () => {
+  it("gives the picker's browser key and the project number that starts the client id", () => {
+    expect(drive.picker).toBeNull();
+    vi.stubEnv('EVIDENCE_DRIVE_PICKER_API_KEY', 'picker-key');
+    expect(drive.picker).toBeNull(); // 'client-id' starts with no project number
+    vi.stubEnv('CONSOLE_GOOGLE_CLIENT_ID', '526926893299-abc.apps.googleusercontent.com');
+    expect(drive.picker).toEqual({ apiKey: 'picker-key', appId: '526926893299' });
+  });
+});
+
 describe('GoogleDriveClient tokens', () => {
   it('exchanges the code for a grant, with the account email from the ID token and the scopes granted', async () => {
     fetchMock.mockResolvedValueOnce(
@@ -179,5 +189,48 @@ describe('GoogleDriveClient files', () => {
     );
     fetchMock.mockResolvedValueOnce(new Response('oops', { status: 502 }));
     await expect(drive.createFolder('access', 'x')).rejects.toThrow('Could not create a folder in Google Drive (502):');
+  });
+});
+
+describe('GoogleDriveClient shared drives and picked folders', () => {
+  it('reaches shared drives on every call', async () => {
+    fetchMock.mockImplementation(async () => json(200, { id: 'x', trashed: false }));
+    await drive.createFolder('t', 'n');
+    await drive.assertPresent('t', 'x');
+    await drive.trash('t', 'x');
+    await drive.upload('t', 'p', 'a.json', 'application/json', new Uint8Array([1]));
+    await drive.replace('t', 'x', 'application/json', new Uint8Array([1]));
+    for (const [url] of fetchMock.mock.calls) expect(String(url)).toContain('supportsAllDrives=true');
+  });
+
+  it('reads a picked folder: its name, its shared drive and whether files can be added', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(200, {
+        id: 'f',
+        name: 'Kế toán',
+        mimeType: 'application/vnd.google-apps.folder',
+        driveId: 'd1',
+        capabilities: { canAddChildren: true },
+      }),
+    );
+    await expect(drive.folder('t', 'f')).resolves.toEqual({
+      id: 'f',
+      name: 'Kế toán',
+      driveId: 'd1',
+      canAddChildren: true,
+    });
+    fetchMock.mockResolvedValueOnce(json(200, { id: 'f', mimeType: 'application/vnd.google-apps.folder' }));
+    await expect(drive.folder('t', 'f')).resolves.toEqual({ id: 'f', name: '', driveId: null, canAddChildren: false });
+  });
+
+  it('says a picked folder is missing when gone, trashed, or not a folder', async () => {
+    fetchMock.mockResolvedValueOnce(json(404, {}));
+    await expect(drive.folder('t', 'f')).rejects.toBeInstanceOf(DriveFileMissingError);
+    fetchMock.mockResolvedValueOnce(
+      json(200, { id: 'f', mimeType: 'application/vnd.google-apps.folder', trashed: true }),
+    );
+    await expect(drive.folder('t', 'f')).rejects.toBeInstanceOf(DriveFileMissingError);
+    fetchMock.mockResolvedValueOnce(json(200, { id: 'f', mimeType: 'text/plain' }));
+    await expect(drive.folder('t', 'f')).rejects.toBeInstanceOf(DriveFileMissingError);
   });
 });

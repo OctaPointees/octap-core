@@ -6,6 +6,8 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 const FOLDER = 'application/vnd.google-apps.folder';
+/** Every call also reaches shared drives (a company's), where an Owner may choose to save. */
+const ALL_DRIVES = 'supportsAllDrives=true';
 
 /** Only files OctaP makes: OctaP never sees anything else in the Owner's Drive. */
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -18,6 +20,22 @@ export class DriveAccessRevokedError extends Error {}
 export class DriveFileMissingError extends Error {}
 /** The Owner's Drive has no space left. Saving resumes on its own once space is freed. */
 export class DriveFullError extends Error {}
+
+/** A folder the Owner chose in Google's picker. */
+export interface DriveFolder {
+  id: string;
+  name: string;
+  /** The shared drive it is in, null in the account's own My Drive. */
+  driveId: string | null;
+  /** Whether the account may add files to it. */
+  canAddChildren: boolean;
+}
+
+/** What the console's Google picker needs: `appId` is the Google Cloud project number. */
+export interface DrivePickerConfig {
+  apiKey: string;
+  appId: string;
+}
 
 export interface DriveGrant {
   refreshToken: string;
@@ -49,6 +67,17 @@ export class GoogleDriveClient {
       process.env.CONSOLE_GOOGLE_CLIENT_SECRET?.trim() &&
       evidenceDriveKey(),
     );
+  }
+
+  /**
+   * Google's folder picker, for choosing where to save: its browser key (`EVIDENCE_DRIVE_PICKER_API_KEY`)
+   * and the project number, which starts the client id. Null without the key: the Owner can then
+   * only save to their My Drive.
+   */
+  get picker(): DrivePickerConfig | null {
+    const apiKey = process.env.EVIDENCE_DRIVE_PICKER_API_KEY?.trim();
+    const appId = process.env.CONSOLE_GOOGLE_CLIENT_ID?.trim().split('-')[0];
+    return apiKey && appId && /^\d+$/.test(appId) ? { apiKey, appId } : null;
   }
 
   /** The Google consent page. `prompt=consent` so Google always returns a refresh token. */
@@ -91,7 +120,7 @@ export class GoogleDriveClient {
   }
 
   async createFolder(accessToken: string, name: string, parentId?: string): Promise<string> {
-    const response = await fetch(`${FILES_URL}?fields=id`, {
+    const response = await fetch(`${FILES_URL}?fields=id&${ALL_DRIVES}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, mimeType: FOLDER, ...(parentId ? { parents: [parentId] } : {}) }),
@@ -99,9 +128,30 @@ export class GoogleDriveClient {
     return (await this.json(response, 'create a folder')).id as string;
   }
 
+  /**
+   * A folder the Owner picked (a shared drive's own top folder too). Throws `DriveFileMissingError`
+   * when it is gone, in the trash, or not a folder.
+   */
+  async folder(accessToken: string, folderId: string): Promise<DriveFolder> {
+    const fields = 'id,name,mimeType,driveId,trashed,capabilities/canAddChildren';
+    const response = await fetch(`${FILES_URL}/${encodeURIComponent(folderId)}?fields=${fields}&${ALL_DRIVES}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (response.status === 404) throw new DriveFileMissingError(folderId);
+    const body = await this.json(response, 'read a folder');
+    if (body.trashed === true || body.mimeType !== FOLDER) throw new DriveFileMissingError(folderId);
+    const capabilities = body.capabilities as { canAddChildren?: unknown } | undefined;
+    return {
+      id: String(body.id),
+      name: typeof body.name === 'string' ? body.name : '',
+      driveId: typeof body.driveId === 'string' ? body.driveId : null,
+      canAddChildren: capabilities?.canAddChildren === true,
+    };
+  }
+
   /** Throws `DriveFileMissingError` when the file or folder is gone or in the trash. */
   async assertPresent(accessToken: string, fileId: string): Promise<void> {
-    const response = await fetch(`${FILES_URL}/${encodeURIComponent(fileId)}?fields=id,trashed`, {
+    const response = await fetch(`${FILES_URL}/${encodeURIComponent(fileId)}?fields=id,trashed&${ALL_DRIVES}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (response.status === 404) throw new DriveFileMissingError(fileId);
@@ -111,7 +161,7 @@ export class GoogleDriveClient {
 
   /** Moves a file or folder OctaP made to the trash (a half-saved period's folder, before saving it again). */
   async trash(accessToken: string, fileId: string): Promise<void> {
-    const response = await fetch(`${FILES_URL}/${encodeURIComponent(fileId)}`, {
+    const response = await fetch(`${FILES_URL}/${encodeURIComponent(fileId)}?${ALL_DRIVES}`, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ trashed: true }),
@@ -128,7 +178,7 @@ export class GoogleDriveClient {
         `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
     );
     const tail = Buffer.from(`\r\n--${boundary}--`);
-    const response = await fetch(`${UPLOAD_URL}?uploadType=multipart&fields=id`, {
+    const response = await fetch(`${UPLOAD_URL}?uploadType=multipart&fields=id&${ALL_DRIVES}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
       body: Buffer.concat([head, Buffer.from(content), tail]),
@@ -138,11 +188,14 @@ export class GoogleDriveClient {
 
   /** Replaces a file's content. Throws `DriveFileMissingError` when it is gone. */
   async replace(accessToken: string, fileId: string, mimeType: string, content: Uint8Array): Promise<void> {
-    const response = await fetch(`${UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&fields=id`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': mimeType },
-      body: Buffer.from(content),
-    });
+    const response = await fetch(
+      `${UPLOAD_URL}/${encodeURIComponent(fileId)}?uploadType=media&fields=id&${ALL_DRIVES}`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': mimeType },
+        body: Buffer.from(content),
+      },
+    );
     if (response.status === 404) throw new DriveFileMissingError(fileId);
     await this.json(response, 'update a file');
   }

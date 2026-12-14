@@ -11,6 +11,9 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- Choosing where the Google Drive copy is saved, a folder or a company's shared drive: state
+  `CHOOSING_FOLDER`, `folderPicker`, `locationName` and `inSharedDrive` on `EvidenceDriveStatus`,
+  `EvidenceDrivePickerSession` and `EvidenceDriveFolderRequest`.
 - "End now" for a published voucher (core #254): `VoucherEndInput`, `VoucherEndResult`,
   `VoucherEndCopies` and `VoucherEndNotRefunded` for `POST …/vouchers/:id/end`, and
   `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is

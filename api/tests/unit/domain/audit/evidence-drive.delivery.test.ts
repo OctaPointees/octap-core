@@ -8,7 +8,7 @@ import {
   type GoogleDriveClient,
 } from '#infra/clients/google/google-drive.client.js';
 import type {
-  EvidenceDriveConnectionRow,
+  SavingDriveConnection,
   EvidenceDriveRepository,
 } from '#infra/db/repositories/evidence-drive.repository.js';
 import type { EvidencePeriodRow, EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
@@ -17,16 +17,18 @@ import { ORG, sealedPeriod } from './evidence-drive.fixtures.js';
 const KEY = Buffer.alloc(32, 9).toString('base64');
 
 async function setup(
-  options: { periods?: EvidencePeriodRow[]; owner?: boolean; connection?: Partial<EvidenceDriveConnectionRow> } = {},
+  options: { periods?: EvidencePeriodRow[]; owner?: boolean; connection?: Partial<SavingDriveConnection> } = {},
 ) {
   const { builder, period } = await sealedPeriod();
   const periods = options.periods ?? [period];
-  const connection: EvidenceDriveConnectionRow = {
+  const connection: SavingDriveConnection = {
     organizationId: ORG,
     state: 'CONNECTED',
     accountEmail: 'owner@example.com',
     refreshTokenCiphertext: encryptDriveToken('refresh-1', ORG),
     rootFolderId: 'root',
+    locationName: 'My Drive',
+    inSharedDrive: false,
     historyFileId: null,
     connectedByUserId: 'user-1',
     connectedAt: new Date(),
@@ -85,7 +87,7 @@ describe('EvidenceDriveDelivery.saveAll', () => {
     expect(names).toContain('points.csv');
     expect(names.at(-1)).toBe('history.json');
     expect(drive.upload.mock.calls.at(-1)![1]).toBe('root');
-    expect(evidence.markDriveSaved).toHaveBeenCalledWith(period.id, expect.any(Date));
+    expect(evidence.markDriveSaved).toHaveBeenCalledWith(period.id, 'folder-1', expect.any(Date));
     expect(connections.setHistoryFile).toHaveBeenCalledWith(ORG, 'file-history.json');
   });
 

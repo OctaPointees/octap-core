@@ -63,6 +63,12 @@ variable "console_google_client_id" {
   type        = string
 }
 
+variable "evidence_drive_picker_api_key" {
+  description = "The Google Picker browser key the console uses to choose a Drive folder (restricted to the console's sites and the Picker and Drive APIs; public, not a secret). Empty: Owners can only save to their My Drive. Set in terraform.tfvars."
+  type        = string
+  default     = ""
+}
+
 variable "api_feature_secrets" {
   description = <<-EOT
     The API's optional feature secrets (secrets.tf) to pass to it. A task can't start while a

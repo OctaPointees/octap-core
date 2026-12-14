@@ -4,7 +4,7 @@ import { decryptDriveToken } from '#infra/db/evidence-drive.cipher.js';
 import { EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
 import {
   EvidenceDriveRepository,
-  type EvidenceDriveConnectionRow,
+  type SavingDriveConnection,
 } from '#infra/db/repositories/evidence-drive.repository.js';
 import {
   DriveAccessRevokedError,
@@ -28,7 +28,7 @@ export const DRIVE_PROBLEMS = {
     'The Owner who connected this Drive is no longer the Owner. The new Owner can connect their own Google Drive.',
   accessRemoved: 'Google access was removed. Connect Google Drive again to keep saving your records.',
   folderMissing:
-    'The OctaP records folder was deleted or moved to the trash. Connect Google Drive again to start a new folder.',
+    'The OctaP records folder was deleted, moved to the trash, or is no longer shared with this account. Choose a folder again to keep saving.',
   driveFull: 'Your Google Drive is full. Saving resumes on its own once there is space.',
 } as const;
 
@@ -87,7 +87,7 @@ export class EvidenceDriveDelivery {
     return changed;
   }
 
-  private async save(connection: EvidenceDriveConnectionRow): Promise<number> {
+  private async save(connection: SavingDriveConnection): Promise<number> {
     const { organizationId } = connection;
     if (!(await this.connections.isOwner(organizationId, connection.connectedByUserId))) {
       await this.connections.markBroken(organizationId, DRIVE_PROBLEMS.ownerChanged);
@@ -123,7 +123,7 @@ export class EvidenceDriveDelivery {
         bundle: this.builder.bundleOf(period, built),
       });
       for (const file of files) await this.drive.upload(token, folderId, file.name, file.mimeType, file.content);
-      await this.evidence.markDriveSaved(period.id, new Date());
+      await this.evidence.markDriveSaved(period.id, folderId, new Date());
       saved++;
     }
     if (saved) await this.saveHistory(connection, token);
@@ -133,7 +133,7 @@ export class EvidenceDriveDelivery {
   }
 
   /** `history.json` in the root folder: every sealed period, for `npx @octap/verify history`. */
-  private async saveHistory(connection: EvidenceDriveConnectionRow, token: string): Promise<void> {
+  private async saveHistory(connection: SavingDriveConnection, token: string): Promise<void> {
     const periods = await this.evidence.sealedPeriods(this.db, connection.organizationId);
     const content = new TextEncoder().encode(
       `${JSON.stringify(this.builder.historyOf(connection.organizationId, periods), null, 2)}\n`,
@@ -151,7 +151,7 @@ export class EvidenceDriveDelivery {
   }
 
   /** Stops saving when the Owner must act; otherwise keeps the error and tries again next run. */
-  private async stopOrRetry(connection: EvidenceDriveConnectionRow, error: unknown): Promise<void> {
+  private async stopOrRetry(connection: SavingDriveConnection, error: unknown): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     this.logger.error(`saving evidence of ${connection.organizationId} to Google Drive failed: ${message}`);
     if (error instanceof DriveAccessRevokedError) {

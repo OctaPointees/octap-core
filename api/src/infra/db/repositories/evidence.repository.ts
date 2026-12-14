@@ -389,8 +389,15 @@ export class EvidenceRepository {
       .where(eq(evidencePeriods.id, id));
   }
 
-  async markDriveSaved(id: string, at: Date): Promise<void> {
-    await this.db.update(evidencePeriods).set({ driveSavedAt: at, updatedAt: at }).where(eq(evidencePeriods.id, id));
+  /**
+   * Marks the period saved into `driveFolderId`, unless the Owner changed folder (or disconnected)
+   * meanwhile: that cleared its saved state, and it is saved again into the new folder.
+   */
+  async markDriveSaved(id: string, driveFolderId: string, at: Date): Promise<void> {
+    await this.db
+      .update(evidencePeriods)
+      .set({ driveSavedAt: at, updatedAt: at })
+      .where(and(eq(evidencePeriods.id, id), eq(evidencePeriods.driveFolderId, driveFolderId)));
   }
 
   /** Sealed periods OctaP has not checked against their seal since `before`, never-checked first. */

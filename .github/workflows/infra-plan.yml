@@ -58,6 +58,7 @@ jobs:
       TF_VAR_sepay_api_base_url: ${{ vars.TF_VAR_SEPAY_API_BASE_URL }}
       TF_VAR_sepay_reconcile_interval_ms: ${{ vars.TF_VAR_SEPAY_RECONCILE_INTERVAL_MS }}
       TF_VAR_worker_feature_secrets: ${{ vars.TF_VAR_WORKER_FEATURE_SECRETS || '[]' }}
+      TF_VAR_evidence_drive_picker_api_key: ${{ vars.TF_VAR_EVIDENCE_DRIVE_PICKER_API_KEY || '' }}
       TF_VAR_db_password_version: ${{ vars.TF_VAR_DB_PASSWORD_VERSION || '1' }}
       TF_VAR_db_tunnel_enabled: ${{ vars.TF_VAR_DB_TUNNEL_ENABLED || 'false' }}
       TF_VAR_discord_application_id: ${{ vars.TF_VAR_DISCORD_APPLICATION_ID }}

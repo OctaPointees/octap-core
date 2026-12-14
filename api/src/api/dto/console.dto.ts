@@ -53,6 +53,7 @@ import type {
   McpSettingsInput,
   McpPersonAccessInput,
   EvidenceDriveConnectRequest,
+  EvidenceDriveFolderRequest,
   EvidencePeriodQuery,
   MemberSegmentQuery,
   ProgramAnalyticsQuery,
@@ -117,6 +118,7 @@ export type McpSettingsBodyDto = Wire<McpSettingsInput>;
 export type McpPersonAccessBodyDto = Wire<McpPersonAccessInput>;
 export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
 export type EvidenceDriveConnectBodyDto = Wire<EvidenceDriveConnectRequest>;
+export type EvidenceDriveFolderBodyDto = Wire<EvidenceDriveFolderRequest>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
 export type ExportQueryDto = Wire<ExportQuery>;
 export type ExportLinkBodyDto = Wire<ExportLinkInput>;
