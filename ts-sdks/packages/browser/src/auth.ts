@@ -10,7 +10,7 @@ import {
 } from './session-store.js';
 import { openSignInPopup, type SignInResult } from './sign-in-popup.js';
 import { SignerFrame, type SignerReply } from './signer-frame.js';
-import { checkSender, isZkProof, tokenExpiry } from './zklogin-signer.js';
+import { checkSender, isSandboxPlaceholder, isZkProof, SANDBOX_SIGNATURE, tokenExpiry } from './zklogin-signer.js';
 
 /** OctaP's API. Set `apiBaseUrl` only to reach another Core, such as one running locally. */
 export const DEFAULT_API_BASE_URL = 'https://api.octap.biz';
@@ -270,9 +270,14 @@ export class OctapAuth {
     return token;
   }
 
-  /** Lower-level signing: returns the zkLogin signature over base64 transaction bytes. */
+  /**
+   * Lower-level signing: returns the zkLogin signature over base64 transaction bytes. A sandbox
+   * reservation (your server used an `octap_test_` key) has no transaction to sign: it answers
+   * `SANDBOX_SIGNATURE` at once, without asking OctaP, so the sandbox runs your whole checkout.
+   */
   async signTransaction(transactionBytes: string): Promise<string> {
     const session = this.requireSession();
+    if (isSandboxPlaceholder(transactionBytes)) return SANDBOX_SIGNATURE;
     checkSender(transactionBytes, session.user.suiAddress);
     const reply = await this.signer.request('sign', { publicKey: session.signer.publicKey, transactionBytes });
     if (!reply.ok) {

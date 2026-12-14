@@ -32,7 +32,7 @@ Thành viên cần đủ điểm dùng được, địa chỉ Sui đã liên k�
 const signature = await auth.signTransaction(reservation.transactionBytes);
 ```
 
-`signTransaction` từ chối bytes có người gửi không phải là khách hàng đang đăng nhập, với mã `wrong-account`.
+`signTransaction` từ chối bytes có người gửi không phải là khách hàng đang đăng nhập, với mã `wrong-account`. Trong sandbox (server của bạn giữ điểm bằng key `octap_test_`) không có transaction nào để ký: hàm trả về `'sandbox'` ngay, nên cùng một đoạn code thanh toán chạy trọn luồng.
 
 ## 3. Hoàn tất
 

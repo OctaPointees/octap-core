@@ -104,7 +104,7 @@ auth.signAndFinalizeVoucherUse(use: SignableVoucherUse, options?: RequestOptions
 
 ## signTransaction
 
-Returns the zkLogin signature over base64 transaction bytes, and sends nothing. Refuses bytes whose sender isn't the signed-in customer.
+Returns the zkLogin signature over base64 transaction bytes, and sends nothing. Refuses bytes whose sender isn't the signed-in customer. For a sandbox reservation (made with an `octap_test_` key) it answers `'sandbox'` at once: there is no transaction to sign, and only a sandbox digest accepts it.
 
 ```ts
 auth.signTransaction(transactionBytes: string): Promise<string>

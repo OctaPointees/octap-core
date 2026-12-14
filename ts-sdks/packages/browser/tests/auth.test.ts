@@ -842,6 +842,29 @@ describe('signing', () => {
     await expect(errorFrom(auth.signTransaction('AAAA'))).resolves.toMatchObject({ code: 'not-signed-in' });
   });
 
+  it("answers a sandbox reservation's placeholder without asking OctaP, for a signed-in customer only", async () => {
+    // What Core's sandbox reserve returns as `transactionBytes` (OCT-297).
+    const placeholder = (marker: unknown) => toBase64(new TextEncoder().encode(JSON.stringify(marker)));
+    const sandbox = placeholder({ sandbox: true, digest: 'sandbox_0123abcd' });
+    await expect(errorFrom(authWith(fakeCore()).signTransaction(sandbox))).resolves.toMatchObject({
+      code: 'not-signed-in',
+    });
+
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    await expect(auth.signTransaction(sandbox)).resolves.toBe('sandbox');
+    expect(browser.approvals).toEqual([]);
+    // Anything else that isn't a transaction is still refused.
+    for (const marker of [
+      { sandbox: false, digest: 'sandbox_0123abcd' },
+      { sandbox: true, digest: 'Gx3f…' },
+      { sandbox: true },
+    ])
+      await expect(errorFrom(auth.signTransaction(placeholder(marker)))).resolves.toMatchObject({
+        code: 'invalid-claim',
+      });
+  });
+
   it('asks Core through the frame, for this organization, before signing', async () => {
     const auth = authWith(fakeCore());
     await signIn(auth, browser);

@@ -44,6 +44,26 @@ export function tokenExpiry(token: string): number | undefined {
   }
 }
 
+/**
+ * The signature a sandbox redemption is finalized with. A sandbox key's reservation (OCT-297) carries
+ * no Sui transaction, only a marker, and Core settles a `sandbox_…` digest with any signature. Core
+ * never accepts this one for a real digest: only a zkLogin signature over Core's own bytes spends points.
+ */
+export const SANDBOX_SIGNATURE = 'sandbox';
+
+/** Whether these are a sandbox reservation's placeholder bytes: base64 of `{"sandbox":true,"digest":"sandbox_…"}`. */
+export function isSandboxPlaceholder(transactionBytes: string): boolean {
+  try {
+    const marker = JSON.parse(new TextDecoder().decode(fromBase64(transactionBytes))) as {
+      sandbox?: unknown;
+      digest?: unknown;
+    } | null;
+    return marker?.sandbox === true && typeof marker.digest === 'string' && marker.digest.startsWith('sandbox_');
+  } catch {
+    return false;
+  }
+}
+
 /** Refuses bytes that cannot be read, or that name a different sender than the signed-in customer. */
 export function checkSender(transactionBytes: string, suiAddress: string): void {
   let sender: string | null | undefined;

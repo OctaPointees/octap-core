@@ -32,7 +32,7 @@ The member needs enough available points, a linked Sui address and an on-chain a
 const signature = await auth.signTransaction(reservation.transactionBytes);
 ```
 
-`signTransaction` refuses bytes whose sender isn't the signed-in customer, with the code `wrong-account`.
+`signTransaction` refuses bytes whose sender isn't the signed-in customer, with the code `wrong-account`. In the sandbox (your server reserved with an `octap_test_` key) there is no transaction to sign: it answers `'sandbox'` at once, so the same checkout code runs end to end.
 
 ## 3. Finalize
 

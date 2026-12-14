@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `signTransaction` (and so `signAndFinalize`) completes a sandbox redemption. When your server
+  reserves with an `octap_test_` key, Core returns placeholder bytes, not a Sui transaction; the SDK
+  refused them as unreadable, so a store couldn't run its checkout in the sandbox. It now answers
+  `'sandbox'` for them at once, without asking OctaP, and Core settles the sandbox digest with it.
+  Real transactions are signed as before, and Core never accepts this signature for one.
+
 ## 0.4.0
 
 Needs a Core with the signing frame (`GET /v1/identity/signer`). Upgrade, and if your site sends a
