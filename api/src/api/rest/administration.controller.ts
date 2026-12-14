@@ -52,7 +52,7 @@ export class ConsoleClosureController {
   constructor(private readonly administration: AdministrationService) {}
   @Get()
   @Header('Cache-Control', 'no-store')
-  view(
+  closure(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
   ): Promise<OrganizationClosure> {
@@ -60,7 +60,7 @@ export class ConsoleClosureController {
   }
   @Post('cancel')
   @Header('Cache-Control', 'no-store')
-  cancel(
+  cancelClosure(
     @Req() req: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
   ): Promise<OrganizationClosure> {

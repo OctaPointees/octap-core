@@ -25,7 +25,6 @@ import { organizations } from '../schema/organizations.schema.js';
 import { campaigns } from '../schema/campaigns.schema.js';
 import { organizationCustomers, customers } from '../schema/members.schema.js';
 import { recordEvent } from './events.repository.js';
-import { requireNotClosing } from './organization-closures.repository.js';
 import { recordAudit } from './audit.repository.js';
 import {
   recordVoucherEvent,
@@ -312,8 +311,6 @@ export class RewardsRepository {
     const status = data.status ?? 'ACTIVE';
     const creator = actorIds(actor);
     return withTenant(db, data.organizationId, async (tx) => {
-      // Closing (#19): no new vouchers.
-      await requireNotClosing(tx, data.organizationId);
       if (data.campaignId) await this.lockCampaignForVouchers(tx, data.organizationId, data.campaignId);
       const [voucher] = await tx
         .insert(vouchers)
@@ -509,8 +506,6 @@ export class RewardsRepository {
     expectedUpdatedAt: Date | null = null,
   ) {
     return withTenant(db, organizationId, async (tx) => {
-      // Closing (#19): no voucher goes live; pausing and editing go on.
-      if (patch.status === 'ACTIVE') await requireNotClosing(tx, organizationId);
       const current = await this.lockVoucher(tx, organizationId, id);
       if (current.status === 'PENDING_APPROVAL')
         throw conflict('The voucher is waiting for approval; withdraw it to make changes');
@@ -699,8 +694,6 @@ export class RewardsRepository {
     reason: string | null = null,
   ) {
     return withTenant(db, organizationId, async (tx) => {
-      // Closing (#19): approving would make a voucher live.
-      if (outcome === 'APPROVED') await requireNotClosing(tx, organizationId);
       const current = await this.lockVoucher(tx, organizationId, id);
       if (current.status !== 'PENDING_APPROVAL') throw conflict('The voucher is not waiting for approval');
       const pending = await this.pendingApproval(tx, id);
@@ -1540,7 +1533,6 @@ export class RewardsRepository {
     campaignId: string | null = null,
   ): Promise<{ batch: VoucherBatch | null; results: VoucherBatchWriteResult[] }> {
     return withTenant(db, organizationId, async (tx) => {
-      await requireNotClosing(tx, organizationId);
       // Checked on a dry run too, so a preview reports a closed campaign before the real call.
       if (campaignId) await this.lockCampaignForVouchers(tx, organizationId, campaignId);
       let batch: VoucherBatch | null = null;
@@ -1855,7 +1847,6 @@ export class RewardsRepository {
     db: DrizzleDb = this.db,
     seen: ReadonlyMap<string, Date> | null = null,
   ) {
-    await requireNotClosing(db, organizationId);
     return this.eachBatchVoucher(
       organizationId,
       batchId,
@@ -1910,7 +1901,6 @@ export class RewardsRepository {
     db: DrizzleDb = this.db,
     seen: ReadonlyMap<string, Date> | null = null,
   ) {
-    await requireNotClosing(db, organizationId);
     return this.eachCampaignVoucher(
       organizationId,
       campaignId,

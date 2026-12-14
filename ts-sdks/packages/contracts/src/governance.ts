@@ -255,9 +255,10 @@ export interface OrganizationSuspensionImpact {
   scheduledSuspension: { changeRequestId: string; effectiveAt: string } | null;
 }
 /**
- * How long a business's own closing waits once a System Admin approves it: its customers' notice to
- * use their points and vouchers. Until then nothing new is earned, created or activated
- * (409 `ORGANIZATION_CLOSING`); then the organization is archived for good.
+ * The least notice a business's own closing gives once a System Admin approves it (P2B 2019/1150
+ * Art. 4.2); a program that promises its members longer gives that. Until then nobody earns and no
+ * campaign starts (409 `ORGANIZATION_CLOSING`), while vouchers still run; then the organization is
+ * archived for good.
  */
 export const ORGANIZATION_CLOSURE_NOTICE_DAYS = 30;
 /** The error code of a write refused because the organization is closing. */
@@ -282,7 +283,11 @@ export interface OrganizationClosure {
   closesAt: string | null;
   /** Whether the caller is the founder, who alone asks, withdraws or cancels. */
   canRequest: boolean;
-  /** Days of notice after approval (`ORGANIZATION_CLOSURE_NOTICE_DAYS`). */
+  /**
+   * Days of notice after approval: the longest notice period among the organization's programs, never
+   * below `ORGANIZATION_CLOSURE_NOTICE_DAYS`. The request's own once asked; what asking now would give
+   * otherwise.
+   */
   noticeDays: number;
   impact: OrganizationClosureImpact;
 }

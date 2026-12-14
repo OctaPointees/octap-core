@@ -300,41 +300,36 @@ export class AdministrationService {
   }
   /** Where closing the organization stands and what it would end (#19), for its active Owners. */
   async closure(actor: string, orgId: string) {
-    return this.withOwnerErrors(() => this.closures.view(actor, orgId));
+    return this.withHttpErrors(() => this.closures.view(actor, orgId), null);
   }
   /** The founder withdraws a closing request, or cancels an approved closing before it happens (#19). */
   async cancelClosure(actor: string, orgId: string) {
-    return this.withOwnerErrors(() => this.closures.cancel(actor, orgId, closureEmailComposer(this.outbound)));
+    return this.withHttpErrors(() => this.closures.cancel(actor, orgId, closureEmailComposer(this.outbound)), null);
   }
-  private async withOwnerErrors<T>(work: () => Promise<T>): Promise<T> {
+  /**
+   * The repositories' refusals as HTTP errors. `forbidden` is what a refused access says; null keeps
+   * the refusal's own words (an Owner's route says who may, such as the founder alone).
+   */
+  private async withHttpErrors<T>(
+    work: () => Promise<T>,
+    forbidden: string | null = 'System Admin role required',
+    notFound = 'Organization not found',
+  ): Promise<T> {
     try {
       return await work();
     } catch (error) {
-      if (error instanceof ConsoleAccessError) throw new ForbiddenException(error.message);
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException(forbidden ?? error.message);
       if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
-      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
-      throw error;
-    }
-  }
-  private async withHttpErrors<T>(work: () => Promise<T>): Promise<T> {
-    try {
-      return await work();
-    } catch (error) {
-      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin role required');
-      if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
-      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException(notFound);
       throw error;
     }
   }
   async decide(actor: string, id: string, approve: boolean, reason: unknown) {
     const reviewReason = this.reason(reason);
-    try {
-      return await this.governance.decide(actor, id, approve, reviewReason, closureEmailComposer(this.outbound));
-    } catch (error) {
-      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin role required');
-      if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
-      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Request not found');
-      throw error;
-    }
+    return this.withHttpErrors(
+      () => this.governance.decide(actor, id, approve, reviewReason, closureEmailComposer(this.outbound)),
+      undefined,
+      'Request not found',
+    );
   }
 }

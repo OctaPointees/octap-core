@@ -1728,7 +1728,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "updatedAt"
     ]
   },
-  "ConsoleClosureController_cancel_Response": {
+  "ConsoleClosureController_cancelClosure_Response": {
     "description": "`GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the\norganization stands, and what it would end.\n\n- `NONE`: nobody asked. Only the founder (the Owner who created the organization) asks, with a\n  `DEACTIVATE` change request (`confirmation` is the organization's slug, and the email code).\n- `PENDING`: the founder asked and a System Admin hasn't decided. The founder may withdraw it.\n- `SCHEDULED`: approved; the organization closes at `closesAt`. The founder may still cancel it.",
     "type": "object",
     "properties": {
@@ -1765,7 +1765,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "noticeDays": {
-        "description": "Days of notice after approval (`ORGANIZATION_CLOSURE_NOTICE_DAYS`).",
+        "description": "Days of notice after approval: the longest notice period among the organization's programs, never\nbelow `ORGANIZATION_CLOSURE_NOTICE_DAYS`. The request's own once asked; what asking now would give\notherwise.",
         "type": "number"
       },
       "impact": {
@@ -1782,7 +1782,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "state"
     ]
   },
-  "ConsoleClosureController_view_Response": {
+  "ConsoleClosureController_closure_Response": {
     "description": "`GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the\norganization stands, and what it would end.\n\n- `NONE`: nobody asked. Only the founder (the Owner who created the organization) asks, with a\n  `DEACTIVATE` change request (`confirmation` is the organization's slug, and the email code).\n- `PENDING`: the founder asked and a System Admin hasn't decided. The founder may withdraw it.\n- `SCHEDULED`: approved; the organization closes at `closesAt`. The founder may still cancel it.",
     "type": "object",
     "properties": {
@@ -1819,7 +1819,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "noticeDays": {
-        "description": "Days of notice after approval (`ORGANIZATION_CLOSURE_NOTICE_DAYS`).",
+        "description": "Days of notice after approval: the longest notice period among the organization's programs, never\nbelow `ORGANIZATION_CLOSURE_NOTICE_DAYS`. The request's own once asked; what asking now would give\notherwise.",
         "type": "number"
       },
       "impact": {

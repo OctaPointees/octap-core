@@ -16,6 +16,7 @@ import { licenseOrders } from '../schema/licensing.schema.js';
 import { webhookEndpoints } from '../schema/webhooks.schema.js';
 import { programs } from '../schema/programs.schema.js';
 import { ConsoleConflictError, ConsoleNotFoundError } from './console-organizations.repository.js';
+import { pauseClosure, resumeClosure } from './organization-closures.repository.js';
 import { requireSystemAdmin } from './console-access.js';
 import { recordChangeRequestAudit, recordPlatformRead } from './audit.repository.js';
 import { recordEvent, recordInternalEvent } from './events.repository.js';
@@ -340,6 +341,8 @@ export class OrganizationSuspensionsRepository {
         })
         .returning();
       await tx.update(organizations).set({ status: 'ACTIVE', updatedAt: now }).where(eq(organizations.id, orgId));
+      // A closing paused by the suspension moves later by the days it lasted (#19).
+      await resumeClosure(tx, orgId, now);
       await this.recordDecision(tx, orgId, row.id, 'REINSTATE', REINSTATED_BY_OCTAP);
       await this.emailOwners(tx, org, compose, { kind: 'REINSTATED', effectiveAt: null, notice: null });
       await recordEvent(tx, {
@@ -418,6 +421,8 @@ export class OrganizationSuspensionsRepository {
   ) {
     const orgId = org.id;
     await tx.update(organizations).set({ status: 'SUSPENDED', updatedAt: now }).where(eq(organizations.id, orgId));
+    // A closing in its notice waits while the customers can only look (#19).
+    await pauseClosure(tx, orgId, now);
     await this.emailOwners(tx, org, compose, { kind: 'SUSPENDED', effectiveAt: now.toISOString(), notice });
     await recordEvent(
       tx,

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { VOUCHER_BATCH_MAX_ITEMS, VOUCHER_GIVE_MAX_REASON_LENGTH } from '@octap/contracts';
 import type {
   ClaimVoucherResponse,
@@ -11,7 +11,6 @@ import type {
   VoucherBatchDto,
   VoucherCopyPage,
   VoucherDto,
-  VoucherEndNotRefunded,
   VoucherEndResult,
 } from '@octap/contracts';
 import {
@@ -24,6 +23,7 @@ import { endRefusal } from '#infra/db/repositories/voucher-end.js';
 import { ReversalService } from '../credits/reversal.service.js';
 import { RewardsService } from './rewards.service.js';
 import { VoucherBatchService } from './voucher-batch.service.js';
+import { refundUnusedCopies } from './voucher-end-refunds.js';
 
 /**
  * The organization's reward catalog from the console session. The Owner and a Business Developer
@@ -201,34 +201,10 @@ export class ConsoleRewardsService {
         this.rewards.endVoucherEarly(orgId, voucherId, userId, tx),
       ),
     );
-    let refunded = 0;
-    const notRefunded: VoucherEndNotRefunded[] = [];
-    if (body.refundUnused === true) {
-      const { refundable } = await this.rewards.voucherEndCopies(orgId, voucherId);
-      for (const copy of refundable) {
-        try {
-          await this.reversals.reverseTransaction(
-            orgId,
-            {
-              transactionId: copy.loyaltyTransactionId,
-              // One per copy: a retry finds the refund already made rather than making another.
-              idempotencyKey: `voucher-end:${copy.id}`,
-              reason: VOUCHER_END_REFUND_REASON,
-            },
-            undefined,
-            { onlyUnused: true },
-          );
-          refunded += 1;
-        } catch (error) {
-          notRefunded.push({
-            voucherOwnershipId: copy.id,
-            serialCode: copy.serialCode,
-            // Core's own refusals say why (its refund policy, a use in flight); anything else stays generic.
-            reason: error instanceof HttpException ? error.message : 'It could not be refunded; try again',
-          });
-        }
-      }
-    }
+    const { refunded, notRefunded } =
+      body.refundUnused === true
+        ? await refundUnusedCopies(this.rewards, this.reversals, orgId, voucherId, VOUCHER_END_REFUND_REASON)
+        : { refunded: 0, notRefunded: [] };
     const { copies } = await this.rewards.voucherEndCopies(orgId, voucherId);
     const voucher = await this.rewards.getVoucher(orgId, voucherId);
     return { dryRun: false, voucher, copies, refunded, notRefunded };

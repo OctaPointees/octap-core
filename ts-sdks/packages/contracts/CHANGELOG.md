@@ -20,6 +20,8 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
   webhook events `organization.closure_scheduled`, `organization.closure_cancelled` and
   `organization.closed`; `ConsoleIdentity.organizations[].scheduledClosure`; and
   `MemberPortalShop.closesAt` (required: breaking for code that builds a `MemberPortalShop`).
+  The notice is the longest notice period among the organization's programs, never below 30 days.
+  While closing, earns and starting a campaign answer 409 `ORGANIZATION_CLOSING`; vouchers still run.
 
 - An organization may have several Owners. `ConsoleStaffAccessPatch` takes one change: `status`, or
   `persona` (`BUSINESS_OWNER` or `BUSINESS_DEVELOPER`). Any Owner makes a Business Developer an
@@ -79,6 +81,12 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 - Webhook events `organization.suspension_scheduled`, `organization.suspension_cancelled`,
   `organization.suspended` and `organization.reinstated`, with `OrganizationSuspensionScheduledEventData`,
   `OrganizationSuspendedEventData` and `OrganizationSuspensionEventData`, and their notification rules.
+
+### Changed
+
+- An archived organization's API keys are revoked (#19), whether a System Admin archived it or its
+  closing came due: they now get 401, where a System Admin's archive used to leave them active and
+  answering 403.
 
 ### Removed
 

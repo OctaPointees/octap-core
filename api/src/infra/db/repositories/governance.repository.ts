@@ -2,13 +2,15 @@ import { Inject, Injectable } from '@nestjs/common';
 import { cancelScheduledSuspension } from './organization-suspensions.repository.js';
 import {
   archiveOrganization,
+  closureNoticeDays,
+  pauseClosure,
+  resumeClosure,
   scheduleClosure,
   scheduledClosures,
   type ComposeClosureEmail,
 } from './organization-closures.repository.js';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, max, or } from 'drizzle-orm';
-import { ORGANIZATION_CLOSURE_NOTICE_DAYS } from '@octap/contracts';
 import type {
   ChangeRequestCommand,
   ConsoleChangeRequest,
@@ -658,7 +660,8 @@ export class GovernanceRepository {
         ...earnRate,
         ...ruleChange,
         ...capChange,
-        ...(closure ? { noticeDays: ORGANIZATION_CLOSURE_NOTICE_DAYS } : {}),
+        // The longest notice the organization's programs promise members, never below 30 days.
+        ...(closure ? { noticeDays: await closureNoticeDays(tx, orgId) } : {}),
         expectedStatus: org.status,
         ...(input.requestType === 'UPDATE_PROFILE' ? { expectedName: org.name } : {}),
         requestedReason: input.reason,
@@ -915,6 +918,9 @@ export class GovernanceRepository {
                 updatedAt: new Date(),
               })
               .where(eq(organizations.id, org.id));
+            // A closing in its notice pauses while suspended and moves later when reinstated (#19).
+            if (request.requestType === 'SUSPEND') await pauseClosure(tx, org.id, new Date());
+            else await resumeClosure(tx, org.id, new Date());
             break;
           case 'UPDATE_PROFILE':
             if (org.name !== payload.expectedName)
