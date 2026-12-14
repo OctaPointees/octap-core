@@ -143,13 +143,11 @@ export interface ConsoleStaff {
  */
 export type InvitationEmailDelivery = 'SENDING' | 'SENT' | 'FAILED';
 
-/** The two roles on an organization's team. An organization may have several of each. */
-export type ConsoleTeamPersona = 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
+/** An invitation is always to join as a Business Developer; an Owner then promotes them if needed. */
 export interface ConsoleInvitation {
   id: string;
   email: string;
-  /** The role the invitee joins with. */
-  persona: ConsoleTeamPersona;
+  persona: 'BUSINESS_DEVELOPER';
   status: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
   expiresAt: string;
   emailDelivery: InvitationEmailDelivery | null;
@@ -208,19 +206,19 @@ export interface ConsoleGoogleLoginInput {
   idToken: string;
 }
 /**
- * One change to another team member, made by an Owner: `status` suspends or restores them, `persona`
- * makes them an Owner or a Business Developer. Send exactly one. An Owner can't change their own
- * access, so an organization always keeps at least one active Owner.
+ * One change an Owner makes to a Business Developer: `status` suspends or restores them, `persona:
+ * "BUSINESS_OWNER"` makes them an Owner. Send exactly one. An organization may have several Owners,
+ * and nobody changes an Owner's access, so Owners are never demoted or suspended from the console.
  */
 export interface ConsoleStaffAccessPatch {
   status?: 'ACTIVE' | 'SUSPENDED';
-  persona?: ConsoleTeamPersona;
+  persona?: 'BUSINESS_OWNER';
 }
 export interface ConsoleInvitationInput {
   /** @format email */
   email: string;
-  /** `BUSINESS_DEVELOPER` by default. Only an organization's first Owner passes eKYC; every member verifies a phone number. */
-  persona?: ConsoleTeamPersona;
+  /** Invitations are always for Business Developers. Every invitee verifies a phone number; only the first Owner passes eKYC. */
+  persona?: 'BUSINESS_DEVELOPER';
 }
 
 /** `PATCH /v1/console/organizations/:id/settings`, Owner only. Send one field or more. */

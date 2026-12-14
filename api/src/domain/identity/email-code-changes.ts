@@ -6,10 +6,7 @@
  * never prepared for the user to confirm; an export is a read there, as MCP reads members anyway).
  *
  * Changes that reduce exposure stay fast, so someone cleaning up after an incident isn't slowed
- * down: suspending a Business Developer, revoking a key, pausing a campaign, turning a webhook off.
- * Every change to who holds which role needs the code, because a co-Owner could otherwise lock the
- * others out: changing anyone's role here, and suspending an Owner, which the staff route checks
- * itself (this list only sees the request, not whom it suspends).
+ * down: suspending a staff member, revoking a key, pausing a campaign, turning a webhook off.
  */
 interface EmailCodeChange {
   /** What the change is, for the refusal's message. */
@@ -78,7 +75,7 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     ownerOnly: true,
   },
   {
-    name: "changing a staff member's role",
+    name: 'making a Business Developer an Owner',
     method: 'PATCH',
     path: new RegExp(`^staff/${ID}$`),
     when: (body) => body.persona !== undefined,

@@ -835,9 +835,9 @@ export class GovernanceRepository {
           throw new ConsoleConflictError('Organization changed since this request was submitted');
         switch (request.requestType) {
           case 'TRANSFER_OWNERSHIP':
-            // An organization may have several Owners now: an Owner invites or promotes another one.
+            // An organization may have several Owners now: an Owner makes a Business Developer another Owner.
             throw new ConsoleConflictError(
-              'Ownership is no longer transferred: an Owner invites or promotes another Owner instead. Reject this request.',
+              'Ownership is no longer transferred: an Owner makes a Business Developer another Owner instead. Reject this request.',
             );
           case 'SUSPEND':
           case 'REINSTATE':

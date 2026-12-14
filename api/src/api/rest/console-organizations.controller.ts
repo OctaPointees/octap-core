@@ -13,7 +13,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Public } from '#infra/auth/public.decorator.js';
-import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import { ConsoleAccessGuard, McpWritable, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type {
@@ -31,10 +30,7 @@ import type { SignInOriginsBodyDto, SignInProfileFieldsBodyDto } from '../dto/id
 @UseGuards(ConsoleAccessGuard)
 @Controller('v1/console')
 export class ConsoleOrganizationsController {
-  constructor(
-    private readonly organizations: ConsoleOrganizationsService,
-    private readonly emailCodes: ConsoleEmailCodeService,
-  ) {}
+  constructor(private readonly organizations: ConsoleOrganizationsService) {}
   @Post('organization-requests')
   @Header('Cache-Control', 'no-store')
   apply(@Req() request: ConsoleRequest, @Body() body: OrganizationApplicationBodyDto) {
@@ -134,10 +130,7 @@ export class ConsoleOrganizationsController {
     @Param('userId', ParseUUIDPipe) userId: string,
     @Body() body: ConsoleStaffAccessBodyDto,
   ) {
-    const holder = { identity: request.consoleIdentity, sessionId: request.consoleSessionId };
-    return this.organizations.staffAccess(request.consoleIdentity.user.id, orgId, userId, body, () =>
-      this.emailCodes.isOpen(holder, orgId),
-    );
+    return this.organizations.staffAccess(request.consoleIdentity.user.id, orgId, userId, body);
   }
   @Post('organizations/:organizationId/invitations')
   @Header('Cache-Control', 'no-store')

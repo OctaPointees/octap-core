@@ -5928,11 +5928,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "description": "`BUSINESS_DEVELOPER` by default. Only an organization's first Owner passes eKYC; every member verifies a phone number.",
-        "enum": [
-          "BUSINESS_DEVELOPER",
-          "BUSINESS_OWNER"
-        ],
+        "description": "Invitations are always for Business Developers. Every invitee verifies a phone number; only the first Owner passes eKYC.",
+        "const": "BUSINESS_DEVELOPER",
         "type": "string"
       }
     },
@@ -5954,8 +5951,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "$ref": "#/components/schemas/ConsoleTeamPersona",
-        "description": "The role the invitee joins with."
+        "type": "string",
+        "const": "BUSINESS_DEVELOPER"
       },
       "status": {
         "enum": [
@@ -6192,8 +6189,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "$ref": "#/components/schemas/ConsoleTeamPersona",
-        "description": "The role the invitee joins with."
+        "type": "string",
+        "const": "BUSINESS_DEVELOPER"
       },
       "status": {
         "enum": [
@@ -6409,11 +6406,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "description": "The two roles on an organization's team. An organization may have several of each.",
-        "enum": [
-          "BUSINESS_DEVELOPER",
-          "BUSINESS_OWNER"
-        ],
+        "const": "BUSINESS_OWNER",
         "type": "string"
       }
     }
@@ -7864,14 +7857,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items",
       "nextCursor"
     ]
-  },
-  "ConsoleTeamPersona": {
-    "description": "The two roles on an organization's team. An organization may have several of each.",
-    "enum": [
-      "BUSINESS_DEVELOPER",
-      "BUSINESS_OWNER"
-    ],
-    "type": "string"
   },
   "ConsoleTraceController_trace_Query": {
     "type": "object",
@@ -18775,6 +18760,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleInvitation": {
+    "description": "An invitation is always to join as a Business Developer; an Owner then promotes them if needed.",
     "type": "object",
     "properties": {
       "id": {
@@ -18784,8 +18770,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "$ref": "#/components/schemas/ConsoleTeamPersona",
-        "description": "The role the invitee joins with."
+        "type": "string",
+        "const": "BUSINESS_DEVELOPER"
       },
       "status": {
         "enum": [

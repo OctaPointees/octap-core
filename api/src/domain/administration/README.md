@@ -41,7 +41,7 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   same transaction. Point expiry never changes after this.
 
 - TRANSFER_OWNERSHIP: no longer accepted (400). An organization may have several Owners, so an
-  Owner invites another Owner or promotes a Developer (`PATCH …/staff/:userId`) instead. A request
+  Owner makes a Business Developer another Owner (`PATCH …/staff/:userId`) instead. A request
   left pending from before can't be approved (409) and is rejected.
 - UPDATE_PROFILE: `{name}` is available only to System Admins. Owners rename directly
   through the existing profile endpoint.

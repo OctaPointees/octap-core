@@ -123,26 +123,6 @@ describe('a code from the sign-in email before changes that affect customers', (
     memberId = (await seedMember(ctx.db, orgId)).memberId;
   });
 
-  it('asks for a code to suspend an Owner, though suspending a Developer stays fast', async () => {
-    await ctx.db
-      .update(schema.organizationMemberships)
-      .set({ role: 'OWNER' })
-      .where(eq(schema.organizationMemberships.systemUserId, developerId));
-    const suspend = () => send({ method: 'patch', path: `staff/${developerId}`, body: { status: 'SUSPENDED' } });
-    const refused = await suspend().expect(403);
-    expect(refused.body).toMatchObject({ statusCode: 403, code: EMAIL_CODE_REQUIRED });
-    expect(refused.body.message).toContain('Suspending an Owner needs a code from your sign-in email first');
-    const [still] = await ctx.db
-      .select({ status: schema.organizationMemberships.status })
-      .from(schema.organizationMemberships)
-      .where(eq(schema.organizationMemberships.systemUserId, developerId));
-    expect(still.status).toBe('ACTIVE');
-    // Demoting needs the code too, and a Developer is then suspended without one.
-    await send({ method: 'patch', path: `staff/${developerId}`, body: { persona: 'BUSINESS_DEVELOPER' } }).expect(403);
-    await unlock();
-    await suspend().expect(200);
-  });
-
   it('refuses each listed change without a code, before anything runs, and lets it through after one', async () => {
     for (const change of guarded()) {
       const refused = await send(change).expect(403);

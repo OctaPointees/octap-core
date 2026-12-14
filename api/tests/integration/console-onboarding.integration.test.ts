@@ -115,14 +115,8 @@ describe('console onboarding and protected portal operations', () => {
     expect((await accept(token).expect(201)).body).toEqual({ organizationId: org.id });
   });
 
-  it('lets an organization have several Owners and Developers, invited or promoted', async () => {
+  it('lets an Owner make a Developer another Owner, but never change an Owner', async () => {
     const org = await approved();
-    const inviteAs = (email: string, persona: string) =>
-      ctx
-        .http()
-        .post(`/v1/console/organizations/${org.id}/invitations`)
-        .set('Authorization', bearer('owner'))
-        .send({ email, persona });
     const access = (actor: string, target: string, body: object) =>
       ctx
         .http()
@@ -133,30 +127,30 @@ describe('console onboarding and protected portal operations', () => {
       (await ctx.http().get('/v1/console/me').set('Authorization', bearer(actor))).body.organizations.find(
         (o: { id: string }) => o.id === org.id,
       )?.persona;
-    await inviteAs('stranger@example.com', 'OWNER').expect(400);
-    const ownerInvite = await inviteAs('stranger@example.com', 'BUSINESS_OWNER').expect(201);
-    expect(ownerInvite.body.persona).toBe('BUSINESS_OWNER');
-    await accept(ownerInvite.body.token, 'stranger').expect(201);
-    expect(await persona('stranger')).toBe('BUSINESS_OWNER');
-    await accept((await inviteAs('developer@example.com', 'BUSINESS_DEVELOPER').expect(201)).body.token).expect(201);
-    const listed = await ctx
+    // Invitations are for Business Developers only.
+    await ctx
       .http()
-      .get(`/v1/console/organizations/${org.id}/invitations`)
+      .post(`/v1/console/organizations/${org.id}/invitations`)
       .set('Authorization', bearer('owner'))
-      .expect(200);
-    expect(listed.body.map((i: { persona: string }) => i.persona).sort()).toEqual([
-      'BUSINESS_DEVELOPER',
-      'BUSINESS_OWNER',
-    ]);
-    // A second Owner promotes a Developer, and Owners may change each other but never themselves.
-    await access('developer', ids.stranger, { persona: 'BUSINESS_DEVELOPER' }).expect(403);
+      .send({ email: 'stranger@example.com', persona: 'BUSINESS_OWNER' })
+      .expect(400);
+    await accept((await invite(org.id, 'stranger@example.com').expect(201)).body.token, 'stranger').expect(201);
+    await accept((await invite(org.id).expect(201)).body.token).expect(201);
+    await access('developer', ids.stranger, { persona: 'BUSINESS_OWNER' }).expect(403);
+    await access('owner', ids.stranger, { persona: 'BUSINESS_DEVELOPER' }).expect(400);
+    await access('owner', ids.stranger, { persona: 'BUSINESS_OWNER' }).expect(200);
+    expect(await persona('stranger')).toBe('BUSINESS_OWNER');
+    // Two Owners now, and neither can touch the other: no demotion, no suspension.
+    await access('stranger', ids.owner, { status: 'SUSPENDED' }).expect(403);
+    await access('owner', ids.stranger, { status: 'SUSPENDED' }).expect(403);
+    await access('owner', ids.stranger, { persona: 'BUSINESS_OWNER' }).expect(403);
+    // The new Owner manages Developers like the first one.
+    await access('stranger', ids.developer, { status: 'SUSPENDED' }).expect(200);
+    await access('stranger', ids.developer, { persona: 'BUSINESS_OWNER' }).expect(409);
+    await access('stranger', ids.developer, { status: 'ACTIVE' }).expect(200);
     await access('stranger', ids.developer, { persona: 'BUSINESS_OWNER' }).expect(200);
     expect(await persona('developer')).toBe('BUSINESS_OWNER');
-    await access('stranger', ids.stranger, { persona: 'BUSINESS_DEVELOPER' }).expect(403);
-    await access('developer', ids.owner, { persona: 'BUSINESS_DEVELOPER' }).expect(200);
-    expect(await persona('owner')).toBe('BUSINESS_DEVELOPER');
-    await access('stranger', ids.developer, { status: 'SUSPENDED' }).expect(200);
-    await access('stranger', ids.developer, { persona: 'BUSINESS_DEVELOPER' }).expect(409);
+    expect(await persona('owner')).toBe('BUSINESS_OWNER');
     const changes = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'staff.role_changed'));
     expect(changes).toHaveLength(2);
   });

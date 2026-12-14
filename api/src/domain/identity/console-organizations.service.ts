@@ -20,14 +20,7 @@ import type {
   SignInProfileFieldsDto,
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
-import {
-  EMAIL_CODE_REQUIRED,
-  type EmailCodeRequiredError,
-  PHONE_REQUIRED,
-  type ConsoleTeamPersona,
-  type PhoneRequiredError,
-  type RegisteredBusiness,
-} from '@octap/contracts';
+import { PHONE_REQUIRED, type PhoneRequiredError, type RegisteredBusiness } from '@octap/contracts';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import { WebsiteProbeClient, sameSite } from '#infra/clients/web/website-probe.client.js';
 import { portalOrigins } from './member-portal-sign-in.service.js';
@@ -36,20 +29,17 @@ import { isLocalOrigin, signInOrigins } from './sign-in-origins.js';
 import { emailQueueConfigured, OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
 import type { OutboundEmailStatus } from '#infra/db/repositories/outbound-emails.repository.js';
 import { signInProfileFields } from './sign-in-profile.js';
-import { emailCodeNeeded } from './email-code-changes.js';
 import {
   type ComposeInvitationEmail,
   type InvitationEmailContext,
   ConsoleAccessError,
   ConsoleConflictError,
-  ConsoleEmailCodeRequiredError,
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsoleOrganizationsRepository,
   ConsolePhoneRequiredError,
   ConsoleValidationError,
   type StaffChange,
-  type TeamRole,
 } from '#infra/db/repositories/console-organizations.repository.js';
 import {
   IDENTITY_FIELDS,
@@ -79,7 +69,7 @@ export function invitationEmailText(context: InvitationEmailContext, token: stri
   return {
     subject: `${context.inviterName} invited you to ${context.organizationName} on OctaP`,
     text: [
-      `${context.inviterName} invited you to join ${context.organizationName} on OctaP as ${context.role === 'OWNER' ? 'an Owner' : 'a Business Developer'}.`,
+      `${context.inviterName} invited you to join ${context.organizationName} on OctaP as a Business Developer.`,
       '',
       `Accept the invitation: ${link}`,
       '',
@@ -87,15 +77,6 @@ export function invitationEmailText(context: InvitationEmailContext, token: stri
       "If you didn't expect this invitation, ignore this email.",
     ].join('\n'),
   };
-}
-
-/** The membership role of a team persona. */
-function roleOf(persona: ConsoleTeamPersona): TeamRole {
-  return persona === 'BUSINESS_OWNER' ? 'OWNER' : 'BUSINESS_DEVELOPER';
-}
-/** The team persona of an invitation's role. */
-function personaOf(role: string): ConsoleTeamPersona {
-  return role === 'OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER';
 }
 
 /** A display name: 2–160 characters once trimmed. */
@@ -285,15 +266,6 @@ export class ConsoleOrganizationsService {
     } catch (error) {
       if (error instanceof ConsoleAccessError)
         throw new ForbiddenException('You do not have permission for this organization or operation');
-      if (error instanceof ConsoleEmailCodeRequiredError) {
-        const body: EmailCodeRequiredError = {
-          statusCode: 403,
-          error: 'Forbidden',
-          code: EMAIL_CODE_REQUIRED,
-          message: emailCodeNeeded(error.change),
-        };
-        throw new ForbiddenException(body);
-      }
       if (error instanceof ConsolePhoneRequiredError) {
         const body: PhoneRequiredError = {
           statusCode: 409,
@@ -489,28 +461,21 @@ export class ConsoleOrganizationsService {
     return this.run(() => this.organizations.staff(userId, orgId));
   }
   /**
-   * One change an Owner makes to another member: `{ status }` or `{ persona }`, never both.
-   * `emailCodeOpen` says whether the user checked an email code just now, for suspending an Owner.
+   * One change an Owner makes to a Business Developer: `{ status }` suspends or restores them,
+   * `{ persona: 'BUSINESS_OWNER' }` makes them an Owner. Owners themselves are never changed.
    */
-  staffAccess(
-    userId: string,
-    orgId: string,
-    targetId: string,
-    input: Record<string, unknown>,
-    emailCodeOpen: () => Promise<boolean> = async () => false,
-  ) {
+  staffAccess(userId: string, orgId: string, targetId: string, input: Record<string, unknown>) {
     const keys = input && typeof input === 'object' ? Object.keys(input) : [];
     let change: StaffChange;
     if (keys.length === 1 && (input.status === 'ACTIVE' || input.status === 'SUSPENDED'))
       change = { status: input.status };
-    else if (keys.length === 1 && (input.persona === 'BUSINESS_OWNER' || input.persona === 'BUSINESS_DEVELOPER'))
-      change = { role: roleOf(input.persona) };
+    else if (keys.length === 1 && input.persona === 'BUSINESS_OWNER') change = { promote: true };
     else
       throw new BadRequestException(
-        'Send one change: status ACTIVE or SUSPENDED, or persona BUSINESS_OWNER or BUSINESS_DEVELOPER',
+        "Send one change to a Business Developer: status ACTIVE or SUSPENDED, or persona BUSINESS_OWNER. An Owner's access can't be changed",
       );
     return this.run(async () => {
-      await this.organizations.staffAccess(userId, orgId, targetId, change, emailCodeOpen);
+      await this.organizations.staffAccess(userId, orgId, targetId, change);
       return { updated: true };
     });
   }
@@ -525,20 +490,16 @@ export class ConsoleOrganizationsService {
       typeof input?.email !== 'string' ||
       input.email.length > 254 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()) ||
-      (input.persona !== undefined && input.persona !== 'BUSINESS_DEVELOPER' && input.persona !== 'BUSINESS_OWNER')
+      (input.persona !== undefined && input.persona !== 'BUSINESS_DEVELOPER')
     )
-      throw new BadRequestException(
-        'A valid email, and a persona of BUSINESS_OWNER or BUSINESS_DEVELOPER, are required',
-      );
+      throw new BadRequestException('A valid email and Business Developer invitation are required');
     const email = input.email.trim().toLowerCase();
-    const role = roleOf(input.persona === 'BUSINESS_OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER');
     return this.run(async () => {
       const token = randomBytes(32).toString('hex');
       const row = await this.organizations.invite(
         userId,
         orgId,
         email,
-        role,
         token,
         invitationEmailsConfigured() ? this.composer(email, token) : null,
       );
@@ -575,7 +536,7 @@ export class ConsoleOrganizationsService {
         ...row,
         status: row.status === 'PENDING' && row.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : row.status,
         expiresAt: row.expiresAt.toISOString(),
-        persona: personaOf(row.role),
+        persona: 'BUSINESS_DEVELOPER' as const,
         emailDelivery: emailDelivery(delivery.get(row.id)),
       }));
     });
@@ -590,14 +551,7 @@ export class ConsoleOrganizationsService {
   }
   /** An invitation as created or resent: its email is tried for a moment before answering. */
   private async created(
-    row: {
-      id: string;
-      email: string;
-      role: string;
-      status: ConsoleInvitation['status'];
-      expiresAt: Date;
-      emailId: string | null;
-    },
+    row: { id: string; email: string; status: ConsoleInvitation['status']; expiresAt: Date; emailId: string | null },
     token: string,
   ): Promise<CreatedConsoleInvitation> {
     const status = row.emailId ? await this.emails.tryNow(row.emailId, INVITATION_EMAIL_WAIT_MS) : null;
@@ -606,7 +560,7 @@ export class ConsoleOrganizationsService {
       email: row.email,
       status: row.status,
       expiresAt: row.expiresAt.toISOString(),
-      persona: personaOf(row.role),
+      persona: 'BUSINESS_DEVELOPER' as const,
       emailDelivery: emailDelivery(status),
       token,
     };
