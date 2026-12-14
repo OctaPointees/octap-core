@@ -183,6 +183,30 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     expect(liveHistory.items).toEqual([]);
   });
 
+  it("reads the organization's sandbox history with a sandbox key, the live one with a live key", async () => {
+    await earn(live, { idempotencyKey: 'live-earn' }).expect(201);
+    await earn(sandbox).expect(201);
+    await reserve().expect(201);
+    const history = (auth: { authorization: string }, query: Record<string, string> = {}) =>
+      ctx.http().get('/v1/credits/transactions').query(query).set(auth);
+
+    const own = (await history(sandbox).expect(200)).body;
+    expect(own.items.map((item: { transactionType: string }) => item.transactionType)).toEqual(['REDEEM', 'EARN']);
+    expect(
+      own.items.every((item: { isSandbox: boolean; ledger: unknown }) => item.isSandbox && item.ledger === null),
+    ).toBe(true);
+    expect((await history(sandbox, { type: 'EARN' }).expect(200)).body.items).toHaveLength(1);
+    expect((await history(sandbox, { memberId }).expect(200)).body.items).toHaveLength(2);
+    // A sandbox row keeps no campaign, and the key filter reads the live audit log.
+    expect((await history(sandbox, { campaignId: memberId }).expect(400)).body.message).toMatch(/campaignId/);
+    await history(sandbox, { credentialId: memberId }).expect(400);
+
+    const real = (await history(live).expect(200)).body;
+    expect(real.items).toHaveLength(1);
+    expect(real.items[0]).toMatchObject({ transactionType: 'EARN', idempotencyKey: 'live-earn' });
+    expect(real.items[0].isSandbox).toBeUndefined();
+  });
+
   it('refuses a redemption the sandbox balance cannot cover', async () => {
     await earn(sandbox).expect(201);
     await reserve({ pointsAmount: 5000 }).expect(400);

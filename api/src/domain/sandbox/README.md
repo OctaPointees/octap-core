@@ -17,6 +17,13 @@ changes. No real member's balance moves, nothing is sent to the chain, no webhoo
   `SandboxRepository` writes nothing else: no `credit_ownerships`, `loyalty_transactions`,
   `operations` or `organization_events`.
 
+## The license
+
+The sandbox is a license feature (`sandbox`, OCT-329). Without it a sandbox key is refused on every
+call (402 `LICENSE_FEATURE_NOT_INCLUDED`, `ApiKeyGuard`), the console can't issue one, and the
+console's earn and redeem below are refused the same way. Reading the sandbox and resetting it stay
+open, so an organization whose license lost the sandbox can still see and clear what it left.
+
 ## What a sandbox key can do
 
 | Route | In sandbox |
@@ -26,7 +33,8 @@ changes. No real member's balance moves, nothing is sent to the chain, no webhoo
 | `POST /v1/credits/redeem/finalize` | Public, like live. A `sandbox_…` digest settles on the sandbox ledger with any non-empty signature. An unsigned hold is released after 30 minutes, like a live one. |
 | `POST /v1/identity/verify` | Live and read-only: it only reads the customer (a POST so the ID token stays out of the URL). |
 | `GET /v1/credits/members/:id/balance`, `…/transactions` | The member's sandbox balance and sandbox history. |
-| Other GET routes | Live data, read-only. That includes the on-chain evidence routes (`GET /v1/credits/transactions`, `…/program`, `…/members/:id/reconciliation`, OCT-334): the sandbox has no chain to give evidence of, so they show the live ledger. |
+| `GET /v1/credits/transactions` | The organization's sandbox history, as the console's Sandbox view reads it: `type`, `status`, `memberId`, `from`/`to`. `campaignId` and `credentialId` are a 400: a sandbox row keeps no campaign. A sandbox row's `ledger` and `blockchainTransactionId` are `null`: nothing reached the chain. |
+| Other GET routes | Live data, read-only. That includes the other on-chain evidence routes (`…/program`, `…/members/:id/reconciliation`, OCT-334): the sandbox has no chain to give evidence of, so they show the live ledger. |
 | Every other write | 403 `SANDBOX_NOT_SUPPORTED`. |
 
 Every sandbox response carries `isSandbox: true`. Live responses do not have the field.
@@ -57,4 +65,4 @@ console or through MCP (`sandbox_earn`, `sandbox_redeem`, `reset_sandbox`, once 
 organization's active sandbox **write** keys: the one named by `credentialId`, or the newest. A
 sandbox row always names a key. With none, the route answers 409: create one in the console first.
 Issuing a key stays console-only, also for MCP: its response carries the secret
-(`domain/mcp-auth/README.md`).
+(`domain/mcp-auth/README.md`). Earn and redeem need the license's sandbox (see The license).

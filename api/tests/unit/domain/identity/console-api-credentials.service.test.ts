@@ -3,6 +3,12 @@ import { ConsoleApiCredentialsService } from '#domain/identity/console-api-crede
 import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import type { ApiCredentialsService, CredentialWriteOptions } from '#infra/auth/api-credentials.service.js';
 import type { ApiCredential } from '#infra/db/repositories/api-credentials.repository.js';
+import { requireLicenseFeature } from '#infra/db/repositories/license-enforcement.js';
+
+// The license read is the integration suite's (license-enforcement); here only who asks for it.
+vi.mock('#infra/db/repositories/license-enforcement.js', () => ({
+  requireLicenseFeature: vi.fn(async () => undefined),
+}));
 
 const createdAt = new Date('2026-11-11T00:00:00Z');
 const row = (scopes: string[]) =>
@@ -114,8 +120,11 @@ describe('ConsoleApiCredentialsService', () => {
     const { service, setRole } = setup({ issue, rename } as unknown as Partial<ApiCredentialsService>);
     setRole('BUSINESS_DEVELOPER');
 
+    vi.mocked(requireLicenseFeature).mockClear();
     const created = await service.issue('user', 'org', { name: 'test', scope: 'write', environment: 'SANDBOX' });
     expect(issue).toHaveBeenLastCalledWith('org', 'test', ['read', 'write'], 'tx', 'SANDBOX');
+    // A sandbox key needs the license's sandbox, checked in the same transaction.
+    expect(requireLicenseFeature).toHaveBeenCalledWith('tx', 'org', 'sandbox');
     expect(created).toMatchObject({ environment: 'SANDBOX', rawKey: 'octap_test_raw' });
     await expect(service.rename('user', 'org', 'c1', { name: 'renamed' })).resolves.toMatchObject({
       environment: 'SANDBOX',
@@ -123,6 +132,9 @@ describe('ConsoleApiCredentialsService', () => {
     await expect(service.issue('user', 'org', { name: 'x', scope: 'write', environment: 'LIVE' })).rejects.toThrow(
       'Only the Owner can create a live write key',
     );
+    vi.mocked(requireLicenseFeature).mockClear();
+    await service.issue('user', 'org', { name: 'reader', environment: 'LIVE' });
+    expect(requireLicenseFeature).not.toHaveBeenCalled();
     expect(() => service.issue('user', 'org', { name: 'x', environment: 'TEST' })).toThrow(
       'environment must be LIVE or SANDBOX',
     );
