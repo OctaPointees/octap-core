@@ -299,7 +299,10 @@ describe('ConsoleAccessGuard', () => {
   });
 
   describe('a change that needs a code from the sign-in email', () => {
-    const member = { user: { id: 'u', systemRole: 'NONE' }, organizations: [{ organizationId: 'org-a' }] };
+    const member = {
+      user: { id: 'u', systemRole: 'NONE' },
+      organizations: [{ organizationId: 'org-a', persona: 'BUSINESS_OWNER' }],
+    };
     const block = {
       method: 'PATCH',
       path: '/v1/console/organizations/org-a/members/m-1',
@@ -356,9 +359,12 @@ describe('ConsoleAccessGuard', () => {
         .run(invite)
         .result.catch((error) => error);
       expect(refused.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      // Changing a member is the Owner's too: the route refuses a Developer, with no code offered.
+      await expect(asDeveloper.run({ ...block, headers: bearer('google') }).result).resolves.toBe(true);
       // A change both may make still asks a Developer for a code.
-      const blocked = await asDeveloper.run({ ...block, headers: bearer('google') }).result.catch((error) => error);
-      expect(blocked.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      const key = { ...invite, path: '/v1/console/organizations/org-a/api-credentials', body: { name: 'POS' } };
+      const asked = await asDeveloper.run(key).result.catch((error) => error);
+      expect(asked.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
     });
 
     it('is left to the route for someone outside the business, and for other changes', async () => {
