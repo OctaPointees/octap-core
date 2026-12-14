@@ -162,6 +162,9 @@ getBalance(programId: string, memberId: string, options?): Promise<BalanceSnapsh
 | `asOfCheckpoint` | `string \| null` | Last Sui checkpoint indexed |
 | `observedAt` | `string` | When this was read, in ISO 8601 |
 | `stale` | `boolean` | True while something is pending |
+| `creditAccountId` | `string \| null` | The member's `CreditAccount` on Sui; `null` until their first earn opens it |
+
+With a sandbox key (`octap_test_`), this is the member's sandbox balance, with `isSandbox: true`. Its `creditAccountId` is `null` until their first sandbox earn, then `sandbox_…`: nothing on Sui, so don't link it to an explorer, but a check for an open account passes as it would live.
 
 With a `programId`, the program can be your program's row ID or on-chain ID, and any other value gets a 404. This form returns `BalanceSnapshot`: `confirmed_balance`, `pending_earn` and `pending_redemption` as strings, plus `as_of_checkpoint`, `observed_at` and `stale`.
 
@@ -257,12 +260,16 @@ listOrganizationTransactions(query?: OrganizationTransactionQuery, options?): Pr
 | `type` | `LoyaltyTxType` | Only this type, such as `EARN` |
 | `status` | `LoyaltyTxStatus` | Only this status, such as `CONFIRMED` |
 | `memberId` | `string` | Only this member |
+| `campaignId` | `string` | Only the earns this campaign boosted |
+| `credentialId` | `string` | Only what this API key wrote, revoked keys included |
 | `from` | `string` | Only transactions created at or after this ISO 8601 date-time (with an offset or `Z`) |
 | `to` | `string` | Only transactions created before this ISO 8601 date-time; after `from` |
 | `limit` | `number` | 1–100 |
 | `cursor` | `string` | `nextCursor` from the previous page |
 
 Returns `{ items, nextCursor }`, like `listTransactions`. A confirmed row carries `blockchainDigest` and `confirmedAt`. A cursor stays valid when its row's status changes later.
+
+With a sandbox key (`octap_test_`), this is your sandbox history: every row has `isSandbox: true`, and its `sandbox_…` digest is nothing on Sui, so don't link it to an explorer. `credentialId` is then a sandbox key, and `campaignId` is a 400: a sandbox row keeps no campaign.
 
 ## getProgram
 

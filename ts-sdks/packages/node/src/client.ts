@@ -256,7 +256,8 @@ export class OctaPointClient {
    * earns a campaign boosted) or `credentialId` (what one API key wrote, revoked keys included), and
    * by a time window with `from` (included) and `to` (excluded); pass
    * `nextCursor` back as `cursor` for the next page.
-   * A cursor stays valid when its row's status changes.
+   * A cursor stays valid when its row's status changes. With a sandbox key it is the sandbox history:
+   * `sandbox_…` digests are nothing on Sui, `credentialId` is a sandbox key, and `campaignId` is a 400.
    */
   async listOrganizationTransactions(
     query: OrganizationTransactionQuery = {},

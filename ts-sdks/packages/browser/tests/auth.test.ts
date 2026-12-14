@@ -962,6 +962,39 @@ describe('signAndFinalize', () => {
     await expect(errorFrom(auth.signAndFinalize(invalid))).resolves.toMatchObject({ code: 'invalid-claim' });
   });
 
+  it('finalizes a sandbox redemption with its own placeholder, and refuses a mismatched one before calling Core', async () => {
+    const placeholder = (digest: string) =>
+      toBase64(new TextEncoder().encode(JSON.stringify({ sandbox: true, digest })));
+    const core = fakeCore();
+    const auth = authWith(core);
+    await signIn(auth, browser);
+
+    await auth.signAndFinalize({
+      status: 'RESERVED',
+      digest: 'sandbox_aa',
+      transactionBytes: placeholder('sandbox_aa'),
+    });
+    expect(core.calls.at(-1)).toMatchObject({
+      path: '/v1/credits/redeem/finalize',
+      body: { digest: 'sandbox_aa', signature: 'sandbox' },
+    });
+    expect(browser.approvals).toEqual([]);
+
+    const calls = core.calls.length;
+    await expect(
+      errorFrom(
+        auth.signAndFinalize({ status: 'RESERVED', digest: 'DIGEST', transactionBytes: placeholder('sandbox_aa') }),
+      ),
+    ).resolves.toMatchObject({ code: 'invalid-claim', message: 'These sandbox bytes belong to another redemption.' });
+    await expect(
+      errorFrom(auth.signAndFinalizeVoucherUse({ digest: 'sandbox_aa', transactionBytes: placeholder('sandbox_aa') })),
+    ).resolves.toMatchObject({
+      code: 'invalid-claim',
+      message: 'Vouchers cannot be used in the sandbox. Use a live key.',
+    });
+    expect(core.calls).toHaveLength(calls);
+  });
+
   it('passes through a rate limit, the one failure that proves nothing was attempted', async () => {
     const core = fakeCore({
       '/v1/credits/redeem/finalize': () => Response.json({ message: 'Too many requests' }, { status: 429 }),

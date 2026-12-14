@@ -36,7 +36,7 @@ Voucher của từng thành viên cũng có huy hiệu này: **Verified: the mem
 
 Chuyển **Transactions** từ **Live** sang **Sandbox** để xem những gì API key sandbox và các nút thử trong console đã làm. Điểm sandbox là dữ liệu thử riêng: không ảnh hưởng số dư thật của thành viên, không gửi tới webhook, và không được xác minh. Bấm một dòng sandbox sẽ mở thành viên.
 
-Để thử, mở một thành viên, trong mục **Sandbox** nhập **Purchase amount** và bấm **Try a sandbox earn**. Để dùng số điểm đó, nhập **Points to redeem** và **Discount** rồi bấm **Try a sandbox redeem**: lần trừ điểm được hoàn tất ngay, vì không có thiết bị của khách để ký. Cả hai thao tác dùng API key sandbox có quyền ghi mới nhất của bạn, nên hãy tạo key đó trước trong **API keys**. Gói của bạn phải có **Sandbox keys**; nếu không, các nút bị khoá, nhưng vẫn xem và reset được số dư và lịch sử sandbox.
+Để thử, mở một thành viên, trong mục **Sandbox** nhập **Purchase amount** và bấm **Try a sandbox earn**. Để dùng số điểm đó, nhập **Points to redeem** và **Discount** rồi bấm **Try a sandbox redeem**: lần đổi điểm được hoàn tất ngay, vì không có thiết bị của khách để ký. Cả hai thao tác dùng API key sandbox có quyền ghi mới nhất của bạn, nên hãy tạo key đó trước trong **API keys**. Gói của bạn phải có **Sandbox keys**; nếu không, các nút bị khoá, nhưng vẫn xem và reset được số dư và lịch sử sandbox.
 
 Để xóa, bấm **Reset sandbox**. Mọi số dư và giao dịch sandbox của mọi thành viên bị xóa. Điểm thật không bị ảnh hưởng, và lần xóa được ghi trong **Action history**.
 

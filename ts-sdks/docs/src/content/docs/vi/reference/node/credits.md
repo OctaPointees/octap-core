@@ -162,6 +162,9 @@ getBalance(programId: string, memberId: string, options?): Promise<BalanceSnapsh
 | `asOfCheckpoint` | `string \| null` | Checkpoint Sui gần nhất đã được đọc |
 | `observedAt` | `string` | Thời điểm đọc, theo ISO 8601 |
 | `stale` | `boolean` | True khi còn khoản đang chờ |
+| `creditAccountId` | `string \| null` | `CreditAccount` của thành viên trên Sui; `null` cho tới lần tích điểm đầu tiên mở nó |
+
+Với key sandbox (`octap_test_`), đây là số dư sandbox của thành viên, kèm `isSandbox: true`. `creditAccountId` là `null` cho tới lần tích điểm sandbox đầu tiên, sau đó là `sandbox_…`: không có gì trên Sui nên đừng mở nó trên explorer, nhưng bước kiểm tra "tài khoản đã mở" vẫn qua như khi chạy thật.
 
 Khi truyền `programId`, giá trị có thể là ID của chương trình trong OctaP hoặc ID trên chain, giá trị khác trả 404. Dạng này trả về `BalanceSnapshot`: `confirmed_balance`, `pending_earn` và `pending_redemption` dạng chuỗi, cùng `as_of_checkpoint`, `observed_at` và `stale`.
 
@@ -257,12 +260,16 @@ listOrganizationTransactions(query?: OrganizationTransactionQuery, options?): Pr
 | `type` | `LoyaltyTxType` | Chỉ loại này, ví dụ `EARN` |
 | `status` | `LoyaltyTxStatus` | Chỉ trạng thái này, ví dụ `CONFIRMED` |
 | `memberId` | `string` | Chỉ thành viên này |
+| `campaignId` | `string` | Chỉ các lần tích điểm được chiến dịch này nhân điểm |
+| `credentialId` | `string` | Chỉ những gì API key này đã ghi, kể cả key đã thu hồi |
 | `from` | `string` | Chỉ giao dịch tạo từ mốc ngày giờ ISO 8601 này trở đi (có múi giờ hoặc `Z`) |
 | `to` | `string` | Chỉ giao dịch tạo trước mốc ngày giờ ISO 8601 này; phải sau `from` |
 | `limit` | `number` | 1–100 |
 | `cursor` | `string` | `nextCursor` của trang trước |
 
 Trả về `{ items, nextCursor }`, như `listTransactions`. Giao dịch đã xác nhận có `blockchainDigest` và `confirmedAt`. Cursor vẫn dùng được khi trạng thái của giao dịch đó đổi sau này.
+
+Với key sandbox (`octap_test_`), đây là lịch sử sandbox của bạn: mỗi dòng có `isSandbox: true`, và digest `sandbox_…` không có gì trên Sui nên đừng mở nó trên explorer. Khi đó `credentialId` là một key sandbox, còn `campaignId` trả 400: dòng sandbox không lưu chiến dịch.
 
 ## getProgram
 

@@ -208,9 +208,17 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     ).toBe(true);
     expect((await history(sandbox, { type: 'EARN' }).expect(200)).body.items).toHaveLength(1);
     expect((await history(sandbox, { memberId }).expect(200)).body.items).toHaveLength(2);
-    // A sandbox row keeps no campaign, and the key filter reads the live audit log.
-    expect((await history(sandbox, { campaignId: memberId }).expect(400)).body.message).toMatch(/campaignId/);
-    await history(sandbox, { credentialId: memberId }).expect(400);
+    // A sandbox row keeps no campaign; it does keep the sandbox key it was made under.
+    expect((await history(sandbox, { campaignId: memberId }).expect(400)).body.message).toMatch(
+      /campaignId isn't available in the sandbox/,
+    );
+    const [sandboxKey] = await ctx.db
+      .select({ id: schema.apiCredentials.id })
+      .from(schema.apiCredentials)
+      .where(eq(schema.apiCredentials.environment, 'SANDBOX'));
+    expect((await history(sandbox, { credentialId: sandboxKey.id }).expect(200)).body.items).toHaveLength(2);
+    expect((await history(sandbox, { credentialId: memberId }).expect(200)).body.items).toEqual([]);
+    await history(sandbox, { credentialId: 'not-a-key' }).expect(400);
 
     const real = (await history(live).expect(200)).body;
     expect(real.items).toHaveLength(1);

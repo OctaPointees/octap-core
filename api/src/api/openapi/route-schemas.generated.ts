@@ -3148,11 +3148,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "campaignId": {
-        "description": "One campaign's transactions: the earns it boosted (OCT-340).",
+        "description": "One campaign's transactions: the earns it boosted (OCT-340). A 400 with a sandbox key: a sandbox row keeps no campaign.",
         "type": "string"
       },
       "credentialId": {
-        "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+        "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
         "type": "string"
       },
       "from": {
@@ -7948,7 +7948,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleSandboxController_transactions_Query": {
-    "description": "The console's sandbox history. As `OrganizationTransactionQueryDto`, less `campaignId`: a sandbox row keeps none.",
+    "description": "The console's sandbox history. As `OrganizationTransactionQueryDto`, less `campaignId`: a sandbox row keeps none (400).",
     "type": "object",
     "properties": {
       "limit": {
@@ -7978,6 +7978,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "memberId": {
+        "type": "string"
+      },
+      "credentialId": {
+        "description": "One sandbox key's earns and redemptions.",
         "type": "string"
       },
       "from": {
@@ -9436,11 +9440,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "campaignId": {
-        "description": "One campaign's transactions: the earns it boosted (OCT-340).",
+        "description": "One campaign's transactions: the earns it boosted (OCT-340). A 400 with a sandbox key: a sandbox row keeps no campaign.",
         "type": "string"
       },
       "credentialId": {
-        "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.",
+        "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
         "type": "string"
       },
       "from": {

@@ -51,16 +51,21 @@ export function tokenExpiry(token: string): number | undefined {
  */
 export const SANDBOX_SIGNATURE = 'sandbox';
 
-/** Whether these are a sandbox reservation's placeholder bytes: base64 of `{"sandbox":true,"digest":"sandbox_…"}`. */
-export function isSandboxPlaceholder(transactionBytes: string): boolean {
+/**
+ * The digest a sandbox reservation's placeholder bytes stand for (base64 of
+ * `{"sandbox":true,"digest":"sandbox_…"}`), or null when they are anything else, as real Sui bytes are.
+ */
+export function sandboxPlaceholderDigest(transactionBytes: string): string | null {
   try {
     const marker = JSON.parse(new TextDecoder().decode(fromBase64(transactionBytes))) as {
       sandbox?: unknown;
       digest?: unknown;
     } | null;
-    return marker?.sandbox === true && typeof marker.digest === 'string' && marker.digest.startsWith('sandbox_');
+    return marker?.sandbox === true && typeof marker.digest === 'string' && marker.digest.startsWith('sandbox_')
+      ? marker.digest
+      : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

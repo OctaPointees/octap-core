@@ -10,7 +10,7 @@ import {
 } from './session-store.js';
 import { openSignInPopup, type SignInResult } from './sign-in-popup.js';
 import { SignerFrame, type SignerReply } from './signer-frame.js';
-import { checkSender, isSandboxPlaceholder, isZkProof, SANDBOX_SIGNATURE, tokenExpiry } from './zklogin-signer.js';
+import { checkSender, isZkProof, SANDBOX_SIGNATURE, sandboxPlaceholderDigest, tokenExpiry } from './zklogin-signer.js';
 
 /** OctaP's API. Set `apiBaseUrl` only to reach another Core, such as one running locally. */
 export const DEFAULT_API_BASE_URL = 'https://api.octap.biz';
@@ -103,6 +103,7 @@ export type AuthStateListener = (user: OctapUser | null) => void;
 const DEFAULT_TIMEOUT_MS = 35_000;
 /** Finalize waits for the chain's verdict, so it gets longer than an ordinary request. */
 const FINALIZE_TIMEOUT_MS = 90_000;
+const REDEEM_FINALIZE_PATH = '/v1/credits/redeem/finalize';
 /** Browsers run a longer `setTimeout` immediately. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -273,11 +274,11 @@ export class OctapAuth {
   /**
    * Lower-level signing: returns the zkLogin signature over base64 transaction bytes. A sandbox
    * reservation (your server used an `octap_test_` key) has no transaction to sign: it answers
-   * `SANDBOX_SIGNATURE` at once, without asking OctaP, so the sandbox runs your whole checkout.
+   * `'sandbox'` at once, without asking OctaP, so the sandbox runs your whole checkout.
    */
   async signTransaction(transactionBytes: string): Promise<string> {
     const session = this.requireSession();
-    if (isSandboxPlaceholder(transactionBytes)) return SANDBOX_SIGNATURE;
+    if (sandboxPlaceholderDigest(transactionBytes) !== null) return SANDBOX_SIGNATURE;
     checkSender(transactionBytes, session.user.suiAddress);
     const reply = await this.signer.request('sign', { publicKey: session.signer.publicKey, transactionBytes });
     if (!reply.ok) {
@@ -303,12 +304,7 @@ export class OctapAuth {
     if (claim.status !== 'RESERVED' || !claim.digest || !claim.transactionBytes) {
       throw new OctapAuthError('invalid-claim', 'Only a RESERVED claim with transaction bytes can be signed.');
     }
-    return this.submitSigned<FinalizedClaim>(
-      '/v1/credits/redeem/finalize',
-      claim.digest,
-      claim.transactionBytes,
-      options,
-    );
+    return this.submitSigned<FinalizedClaim>(REDEEM_FINALIZE_PATH, claim.digest, claim.transactionBytes, options);
   }
 
   /**
@@ -333,6 +329,13 @@ export class OctapAuth {
     transactionBytes: string,
     options: RequestOptions,
   ): Promise<T> {
+    // A sandbox placeholder finalizes only the sandbox redemption it was made for. Sent anywhere else,
+    // Core would refuse it, and the customer would be told the outcome is unknown.
+    const placeholder = sandboxPlaceholderDigest(transactionBytes);
+    if (placeholder !== null && path !== REDEEM_FINALIZE_PATH)
+      throw new OctapAuthError('invalid-claim', 'Vouchers cannot be used in the sandbox. Use a live key.');
+    if (placeholder !== null && placeholder !== digest)
+      throw new OctapAuthError('invalid-claim', 'These sandbox bytes belong to another redemption.');
     const signature = await this.signTransaction(transactionBytes);
     try {
       return await this.api.post<T>(
