@@ -1304,7 +1304,12 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .set({ authorizedUntil: new Date(Date.now() + 5 * 86_400_000) })
         .where(eq(schema.organizations.id, organizationId));
       await authorized({ signedOn: day(-1), expiresOn: day(100) }).expect(201);
-      await worker.sweepOnce(new Date(Date.now() + 6 * 86_400_000));
+      // The current letter then lapses before a System Admin looks.
+      await ctx.db
+        .update(schema.organizations)
+        .set({ authorizedUntil: new Date(Date.now() - 60_000) })
+        .where(eq(schema.organizations.id, organizationId));
+      await worker.sweepOnce(new Date());
       expect(await organization(organizationId)).toMatchObject({ verificationStatus: 'IN_REVIEW' });
       await ctx
         .http()
