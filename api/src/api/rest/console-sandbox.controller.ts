@@ -20,7 +20,9 @@ import type {
 } from '@octap/contracts';
 import { ConsoleSandboxService } from '#domain/sandbox/console-sandbox.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
+import { RequiresFeature } from '#infra/auth/requires-feature.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
+import { LicenseFeatureGuard } from './license-feature.guard.js';
 import type { ConsoleSandboxEarnBodyDto, ConsoleSandboxRedeemBodyDto } from '../dto/console.dto.js';
 import type { SandboxTransactionQueryDto } from '../dto/credits.dto.js';
 
@@ -29,6 +31,9 @@ import type { SandboxTransactionQueryDto } from '../dto/credits.dto.js';
  * with write access may use it too, once the user confirmed. Only the sandbox ledger changes. Anyone
  * on the team reads it: the history across members and a member's balance, for the console's
  * Live/Sandbox switch.
+ *
+ * Earning and redeeming need the license's sandbox, as a sandbox key does (402 without it). Reading
+ * and resetting don't: an organization whose license lost the sandbox can still see and clear it.
  */
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -60,6 +65,8 @@ export class ConsoleSandboxController {
 
   /** A sandbox earn for the member, as `POST /v1/credits/earn` with a sandbox key. */
   @Post('members/:memberId/earn')
+  @RequiresFeature('sandbox')
+  @UseGuards(LicenseFeatureGuard)
   @McpWritable({ type: 'member', param: 'memberId' })
   @Header('Cache-Control', 'no-store')
   earn(
@@ -73,6 +80,8 @@ export class ConsoleSandboxController {
 
   /** A sandbox redemption for the member, reserved and settled at once. */
   @Post('members/:memberId/redeem')
+  @RequiresFeature('sandbox')
+  @UseGuards(LicenseFeatureGuard)
   @McpWritable({ type: 'member', param: 'memberId' })
   @Header('Cache-Control', 'no-store')
   redeem(

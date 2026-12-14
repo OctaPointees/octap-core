@@ -37,9 +37,12 @@ export interface OrganizationTransactionQueryDto {
   type?: 'EARN' | 'REDEEM' | 'REVERSAL' | 'TRANSFER' | 'EXPIRY' | 'ADJUSTMENT';
   status?: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
   memberId?: string;
-  /** One campaign's transactions: the earns it boosted (OCT-340). */
+  /** One campaign's transactions: the earns it boosted (OCT-340). A 400 with a sandbox key: a sandbox row keeps no campaign. */
   campaignId?: string;
-  /** One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log. */
+  /**
+   * One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.
+   * With a sandbox key, the sandbox rows made under that key.
+   */
   credentialId?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created at or after it. */
   from?: string;
@@ -47,13 +50,15 @@ export interface OrganizationTransactionQueryDto {
   to?: string;
 }
 
-/** The console's sandbox history. As `OrganizationTransactionQueryDto`, less `campaignId`: a sandbox row keeps none. */
+/** The console's sandbox history. As `OrganizationTransactionQueryDto`, less `campaignId`: a sandbox row keeps none (400). */
 export interface SandboxTransactionQueryDto {
   limit?: string;
   cursor?: string;
   type?: 'EARN' | 'REDEEM' | 'REVERSAL' | 'TRANSFER' | 'EXPIRY' | 'ADJUSTMENT';
   status?: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
   memberId?: string;
+  /** One sandbox key's earns and redemptions. */
+  credentialId?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created at or after it. */
   from?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created before it. */

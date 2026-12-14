@@ -361,6 +361,70 @@ describe('license enforcement (OCT-329, part 2)', () => {
       expect(res.body).toMatchObject({ feature: 'sandbox' });
     });
 
+    it('refuses a sandbox earn or redeem from the console without the sandbox, but still reads and resets it', async () => {
+      const { memberId } = await seedMember(ctx.db, orgId);
+      await seedCredential(ctx.db, orgId, { environment: 'SANDBOX' });
+      const sandbox = (suffix: string) => `/v1/console/organizations/${orgId}/sandbox${suffix}`;
+      const earn = () =>
+        ctx
+          .http()
+          .post(sandbox(`/members/${memberId}/earn`))
+          .set(bearer('owner'))
+          .send({ purchaseAmount: 50_000 });
+      const redeem = () =>
+        ctx
+          .http()
+          .post(sandbox(`/members/${memberId}/redeem`))
+          .set(bearer('developer'))
+          .send({ pointsAmount: 1, discountAmount: 1000, currency: 'VND' });
+
+      // With the sandbox, the Owner earns; then the license loses it.
+      await earn().expect(201);
+      await license({ features: ALL.filter((feature) => feature !== 'sandbox') });
+      expect((await earn().expect(402)).body).toMatchObject({
+        code: 'LICENSE_FEATURE_NOT_INCLUDED',
+        feature: 'sandbox',
+      });
+      expect((await redeem().expect(402)).body).toMatchObject({ feature: 'sandbox' });
+      const rows = await ctx.db.select().from(schema.sandboxLoyaltyTransactions);
+      expect(rows).toHaveLength(1);
+
+      // What it left can still be read and cleared.
+      const balance = await ctx
+        .http()
+        .get(sandbox(`/members/${memberId}/balance`))
+        .set(bearer('developer'))
+        .expect(200);
+      expect(balance.body).toMatchObject({ confirmedBalance: 500, isSandbox: true });
+      await ctx.http().get(sandbox('/transactions')).set(bearer('owner')).expect(200);
+      expect((await ctx.http().delete(sandbox('')).set(bearer('owner')).expect(200)).body).toMatchObject({
+        transactionsCleared: 1,
+      });
+      // Someone outside the organization still learns nothing about its license.
+      await earn().set(bearer('outsider')).expect(403);
+    });
+
+    it('issues a sandbox key only with the sandbox; live keys whatever the license', async () => {
+      await license({ features: ['webhooks'] });
+      const issue = (actor: string, body: Record<string, unknown>) =>
+        ctx.http().post(`/v1/console/organizations/${orgId}/api-credentials`).set(bearer(actor)).send(body);
+      for (const actor of ['owner', 'developer'])
+        expect(
+          (await issue(actor, { name: 'test', scope: 'write', environment: 'SANDBOX' }).expect(402)).body,
+        ).toMatchObject({ feature: 'sandbox' });
+      await issue('owner', { name: 'live', scope: 'write' }).expect(201);
+      await issue('developer', { name: 'reader', environment: 'LIVE' }).expect(201);
+      const keys = await ctx.db.select().from(schema.apiCredentials);
+      expect(keys.map((key) => key.environment).sort()).toEqual(['LIVE', 'LIVE']);
+
+      await license({ features: ['sandbox'] });
+      expect(
+        (await issue('developer', { name: 'test', scope: 'write', environment: 'SANDBOX' }).expect(201)).body,
+      ).toMatchObject({
+        environment: 'SANDBOX',
+      });
+    });
+
     it("stops the assistant's token when the license loses the assistant", async () => {
       await license({ features: ALL.filter((feature) => feature !== 'assistant') });
       const token = await ctx.app.get(McpOAuthService).issueAssistantToken({

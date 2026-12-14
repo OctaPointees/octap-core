@@ -281,6 +281,8 @@ export class SandboxRepository {
       type?: SandboxTransaction['transactionType'];
       status?: SandboxTransaction['status'];
       memberId?: string;
+      /** The sandbox key the row was made under. */
+      credentialId?: string;
       from?: Date;
       to?: Date;
     },
@@ -306,6 +308,7 @@ export class SandboxRepository {
             filters.type ? eq(sandboxLoyaltyTransactions.transactionType, filters.type) : undefined,
             filters.status ? eq(sandboxLoyaltyTransactions.status, filters.status) : undefined,
             filters.memberId ? eq(sandboxLoyaltyTransactions.organizationCustomerId, filters.memberId) : undefined,
+            filters.credentialId ? eq(sandboxLoyaltyTransactions.credentialId, filters.credentialId) : undefined,
             filters.from ? gte(sandboxLoyaltyTransactions.createdAt, filters.from) : undefined,
             filters.to ? lt(sandboxLoyaltyTransactions.createdAt, filters.to) : undefined,
             cursor

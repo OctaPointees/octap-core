@@ -17,16 +17,24 @@ changes. No real member's balance moves, nothing is sent to the chain, no webhoo
   `SandboxRepository` writes nothing else: no `credit_ownerships`, `loyalty_transactions`,
   `operations` or `organization_events`.
 
+## The license
+
+The sandbox is a license feature (`sandbox`, OCT-329). Without it a sandbox key is refused on every
+call (402 `LICENSE_FEATURE_NOT_INCLUDED`, `ApiKeyGuard`), the console can't issue one, and the
+console's earn and redeem below are refused the same way. Reading the sandbox and resetting it stay
+open, so an organization whose license lost the sandbox can still see and clear what it left.
+
 ## What a sandbox key can do
 
 | Route | In sandbox |
 | --- | --- |
 | `POST /v1/credits/earn` | Same checks as live (member, program, `earnBps`, a named campaign and its multiplier (OCT-340), the 0-point rule, idempotency with 409 on a changed payload). CONFIRMED at once with a synthetic `sandbox_…` digest; the points are credited to the sandbox balance. The issuance budget is neither checked nor spent. |
 | `POST /v1/credits/redeem/reserve` | Same checks as live; holds the points in the sandbox balance (400 when it cannot cover them). Returns a `sandbox_…` digest and placeholder bytes. No Enoki. |
-| `POST /v1/credits/redeem/finalize` | Public, like live. A `sandbox_…` digest settles on the sandbox ledger with any non-empty signature. An unsigned hold is released after 30 minutes, like a live one. |
+| `POST /v1/credits/redeem/finalize` | Public, like live. A `sandbox_…` digest settles on the sandbox ledger with any non-empty signature. `@octap/browser-sdk`'s `signTransaction` recognises the placeholder bytes and answers `'sandbox'` without asking the signing frame, so a store's checkout runs unchanged. An unsigned hold is released after 30 minutes, like a live one. |
 | `POST /v1/identity/verify` | Live and read-only: it only reads the customer (a POST so the ID token stays out of the URL). |
-| `GET /v1/credits/members/:id/balance`, `…/transactions` | The member's sandbox balance and sandbox history. |
-| Other GET routes | Live data, read-only. That includes the on-chain evidence routes (`GET /v1/credits/transactions`, `…/program`, `…/members/:id/reconciliation`, OCT-334): the sandbox has no chain to give evidence of, so they show the live ledger. |
+| `GET /v1/credits/members/:id/balance`, `…/transactions` | The member's sandbox balance and sandbox history. `creditAccountId` is `null` until the member's first sandbox earn, then `sandbox_<memberId>`: no object on Sui, but a store that, as live, lets a customer redeem only once their account is open sees it open. |
+| `GET /v1/credits/transactions` | The organization's sandbox history, as the console's Sandbox view reads it: `type`, `status`, `memberId`, `credentialId` (the sandbox key a row was made under), `from`/`to`. `campaignId` is a 400: a sandbox row keeps no campaign. A sandbox row's `ledger` and `blockchainTransactionId` are `null`: nothing reached the chain. |
+| Other GET routes | Live data, read-only. That includes the other on-chain evidence routes (`…/program`, `…/members/:id/reconciliation`, OCT-334): the sandbox has no chain to give evidence of, so they show the live ledger. |
 | Every other write | 403 `SANDBOX_NOT_SUPPORTED`. |
 
 Every sandbox response carries `isSandbox: true`. Live responses do not have the field.
@@ -49,7 +57,7 @@ console or through MCP (`sandbox_earn`, `sandbox_redeem`, `reset_sandbox`, once 
 | --- | --- |
 | `POST /v1/console/organizations/:id/sandbox/members/:memberId/earn` | `{ purchaseAmount, campaignId?, idempotencyKey?, credentialId? }`. A sandbox earn, as `POST /v1/credits/earn` with a sandbox key. |
 | `POST /v1/console/organizations/:id/sandbox/members/:memberId/redeem` | `{ pointsAmount, discountAmount, currency, orderReference?, idempotencyKey?, credentialId? }`. A sandbox reserve and finalize at once: there is no customer device to sign. |
-| `GET /v1/console/organizations/:id/sandbox/transactions` | The sandbox history across members, newest first, for the console's Live/Sandbox switch on Transactions. Same paging and filters as the live `GET …/transactions` (`type`, `status`, `memberId`, `from`/`to`), less `campaignId`: a sandbox row keeps no campaign (400). Releases the organization's abandoned holds first. Anyone on the team may read it. |
+| `GET /v1/console/organizations/:id/sandbox/transactions` | The sandbox history across members, newest first, for the console's Live/Sandbox switch on Transactions. Same paging and filters as the live `GET …/transactions` (`type`, `status`, `memberId`, `credentialId`, `from`/`to`), less `campaignId`: a sandbox row keeps no campaign (400). Releases the organization's abandoned holds first. Anyone on the team may read it. |
 | `GET /v1/console/organizations/:id/sandbox/members/:memberId/balance` | The member's sandbox balance, as `GET /v1/credits/members/:id/balance` with a sandbox key. Anyone on the team may read it. |
 | `DELETE /v1/console/organizations/:id/sandbox` | Deletes every sandbox balance and transaction of the organization, pending holds included, and records `sandbox.reset` in the audit log (target `sandbox`, the counts in `changes`). Live data is untouched. |
 
@@ -57,4 +65,4 @@ console or through MCP (`sandbox_earn`, `sandbox_redeem`, `reset_sandbox`, once 
 organization's active sandbox **write** keys: the one named by `credentialId`, or the newest. A
 sandbox row always names a key. With none, the route answers 409: create one in the console first.
 Issuing a key stays console-only, also for MCP: its response carries the secret
-(`domain/mcp-auth/README.md`).
+(`domain/mcp-auth/README.md`). Earn and redeem need the license's sandbox (see The license).

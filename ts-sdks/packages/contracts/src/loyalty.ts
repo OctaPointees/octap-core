@@ -135,7 +135,10 @@ export interface CreditBalanceSnapshot {
   observedAt: string;
   /** True while `pendingEarn`/`pendingRedemption` is nonzero: part of this balance can still change. */
   stale: boolean;
-  /** The member's `CreditAccount` object on Sui; null until their first earn opens it. */
+  /**
+   * The member's `CreditAccount` object on Sui; null until their first earn opens it. A sandbox
+   * balance has `sandbox_…` after the first sandbox earn: no object on-chain, only "open" for your checks.
+   */
   creditAccountId: string | null;
 }
 

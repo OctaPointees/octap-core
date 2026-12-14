@@ -99,7 +99,8 @@ Every confirmed point movement is a Sui transaction. These reads let you show cu
 or check it yourself:
 
 - `listOrganizationTransactions` is your whole organization's history, newest first. Each confirmed
-  row has its `blockchainDigest` and `confirmedAt`; link the digest to a Sui explorer.
+  row has its `blockchainDigest` and `confirmedAt`; link the digest to a Sui explorer. With a sandbox
+  key it is your sandbox history instead, whose `sandbox_…` digests are nothing on Sui.
 - `getProgram` returns your earn rules as published on Sui. `policyStatus: 'MATCH'` means they are
   the rules OctaP applies.
 - `getBalanceReconciliation(memberId)` compares the balance OctaP records with what the member's

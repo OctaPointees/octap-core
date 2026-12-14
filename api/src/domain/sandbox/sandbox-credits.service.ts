@@ -181,15 +181,18 @@ export class SandboxCreditsService {
 
   /**
    * The organization's sandbox history across members, newest first (the console's Sandbox view of
-   * Transactions). Same paging and filters as the live `listOrganizationTransactions`: `type`,
-   * `status`, `memberId`, `from`/`to`. A sandbox row keeps no campaign, so there is no campaign filter.
+   * Transactions, and `GET /v1/credits/transactions` with a sandbox key). Same paging and filters as
+   * the live `listOrganizationTransactions`: `type`, `status`, `memberId`, `credentialId` (the sandbox
+   * key a row was made under), `from`/`to`. A sandbox row keeps no campaign: `campaignId` is a 400.
    */
   async listOrganizationTransactions(
     organizationId: string,
     query: Record<string, unknown> = {},
   ): Promise<LoyaltyTransactionPage> {
+    if (query.campaignId !== undefined)
+      throw new BadRequestException("campaignId isn't available in the sandbox: a sandbox row keeps no campaign");
     const unknown = Object.keys(query).filter(
-      (key) => !['limit', 'cursor', 'type', 'status', 'memberId', 'from', 'to'].includes(key),
+      (key) => !['limit', 'cursor', 'type', 'status', 'memberId', 'credentialId', 'from', 'to'].includes(key),
     );
     if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
@@ -204,6 +207,11 @@ export class SandboxCreditsService {
       throw new BadRequestException(`status must be one of ${TX_STATUSES.join(', ')}`);
     if (query.memberId !== undefined && (typeof query.memberId !== 'string' || !UUID_PATTERN.test(query.memberId)))
       throw new BadRequestException('memberId must be a UUID');
+    if (
+      query.credentialId !== undefined &&
+      (typeof query.credentialId !== 'string' || !UUID_PATTERN.test(query.credentialId))
+    )
+      throw new BadRequestException('credentialId must be a UUID');
     const range = parseTransactionRange(query);
     const page = await this.sandbox.listByOrganization(
       organizationId,
@@ -211,6 +219,7 @@ export class SandboxCreditsService {
         type: query.type as SandboxTransaction['transactionType'] | undefined,
         status: query.status as SandboxTransaction['status'] | undefined,
         memberId: query.memberId as string | undefined,
+        credentialId: query.credentialId as string | undefined,
         ...range,
       },
       limit,
@@ -252,8 +261,10 @@ function toBalance(organizationEndUserId: string, balance: SandboxBalance): Cred
     asOfCheckpoint: null,
     observedAt: new Date().toISOString(),
     stale: balance.pendingRedemption > 0,
-    // The sandbox ledger never opens a CreditAccount on Sui.
-    creditAccountId: null,
+    // The sandbox opens no CreditAccount on Sui. A store gates redemption on this field (live, the first
+    // earn opens the account), so it reads as open after the first sandbox earn, under a `sandbox_` id
+    // that names nothing on-chain, like a sandbox digest.
+    creditAccountId: balance.lifetimeEarned > 0 ? `sandbox_${organizationEndUserId}` : null,
     isSandbox: true,
   };
 }

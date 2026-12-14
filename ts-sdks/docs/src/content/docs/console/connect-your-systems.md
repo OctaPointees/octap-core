@@ -10,7 +10,7 @@ description: API keys, webhooks, the Request log, MCP apps and the Assistant, fr
 3. Click **Create key** and enter the [email code](/console/team-and-security/#the-email-code).
 4. Copy the key, tick **I've stored this key somewhere safe**, and close. It is shown only once.
 
-Keep keys on your server, never in a browser or mobile app. A sandbox key's points are separate test data. **Rename** changes only the label; **Revoke** stops the key on its next request and can't be undone. **View calls** opens its calls in the Request log.
+Keep keys on your server, never in a browser or mobile app. A sandbox key's points are separate test data, and a sandbox key needs **Sandbox keys** in your plan. **Rename** changes only the label; **Revoke** stops the key on its next request and can't be undone. **View calls** opens its calls in the Request log.
 
 **Who can do this:** a Business Developer creates sandbox keys and live read-only keys, and manages only those. Only the Owner creates live keys with write access.
 

@@ -93,6 +93,9 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
   });
 
   it('earns on the sandbox ledger: confirmed at once, real balance, chain and outbox untouched', async () => {
+    // Before any earn the account reads as not open yet, as live.
+    const before = await ctx.http().get(`/v1/credits/members/${memberId}/balance`).set(sandbox).expect(200);
+    expect(before.body.creditAccountId).toBeNull();
     const res = await earn(sandbox).expect(201);
     expect(res.body).toMatchObject({
       isSandbox: true,
@@ -110,9 +113,17 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     expect(await rows.deliveries()).toHaveLength(0);
 
     const balance = await ctx.http().get(`/v1/credits/members/${memberId}/balance`).set(sandbox).expect(200);
-    expect(balance.body).toMatchObject({ isSandbox: true, confirmedBalance: 1000, lifetimeEarned: 1000 });
+    // Open after the first sandbox earn, under an id that names nothing on Sui, so a store that lets a
+    // customer redeem only once their account is open runs its checkout in the sandbox too.
+    expect(balance.body).toMatchObject({
+      isSandbox: true,
+      confirmedBalance: 1000,
+      lifetimeEarned: 1000,
+      creditAccountId: `sandbox_${memberId}`,
+    });
     const liveBalance = await ctx.http().get(`/v1/credits/members/${memberId}/balance`).set(live).expect(200);
     expect(liveBalance.body.confirmedBalance).toBe(0);
+    expect(liveBalance.body.creditAccountId).toBeNull();
     expect(liveBalance.body).not.toHaveProperty('isSandbox');
   });
 
@@ -181,6 +192,38 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     const liveHistory = (await ctx.http().get(`/v1/credits/members/${memberId}/transactions`).set(live).expect(200))
       .body;
     expect(liveHistory.items).toEqual([]);
+  });
+
+  it("reads the organization's sandbox history with a sandbox key, the live one with a live key", async () => {
+    await earn(live, { idempotencyKey: 'live-earn' }).expect(201);
+    await earn(sandbox).expect(201);
+    await reserve().expect(201);
+    const history = (auth: { authorization: string }, query: Record<string, string> = {}) =>
+      ctx.http().get('/v1/credits/transactions').query(query).set(auth);
+
+    const own = (await history(sandbox).expect(200)).body;
+    expect(own.items.map((item: { transactionType: string }) => item.transactionType)).toEqual(['REDEEM', 'EARN']);
+    expect(
+      own.items.every((item: { isSandbox: boolean; ledger: unknown }) => item.isSandbox && item.ledger === null),
+    ).toBe(true);
+    expect((await history(sandbox, { type: 'EARN' }).expect(200)).body.items).toHaveLength(1);
+    expect((await history(sandbox, { memberId }).expect(200)).body.items).toHaveLength(2);
+    // A sandbox row keeps no campaign; it does keep the sandbox key it was made under.
+    expect((await history(sandbox, { campaignId: memberId }).expect(400)).body.message).toMatch(
+      /campaignId isn't available in the sandbox/,
+    );
+    const [sandboxKey] = await ctx.db
+      .select({ id: schema.apiCredentials.id })
+      .from(schema.apiCredentials)
+      .where(eq(schema.apiCredentials.environment, 'SANDBOX'));
+    expect((await history(sandbox, { credentialId: sandboxKey.id }).expect(200)).body.items).toHaveLength(2);
+    expect((await history(sandbox, { credentialId: memberId }).expect(200)).body.items).toEqual([]);
+    await history(sandbox, { credentialId: 'not-a-key' }).expect(400);
+
+    const real = (await history(live).expect(200)).body;
+    expect(real.items).toHaveLength(1);
+    expect(real.items[0]).toMatchObject({ transactionType: 'EARN', idempotencyKey: 'live-earn' });
+    expect(real.items[0].isSandbox).toBeUndefined();
   });
 
   it('refuses a redemption the sandbox balance cannot cover', async () => {
