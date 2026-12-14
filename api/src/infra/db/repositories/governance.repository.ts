@@ -29,6 +29,7 @@ import { withInitialOwners, requireSystemAdmin } from './console-access.js';
 import { acceptCommand, sumUnfailedAmounts } from './operations.repository.js';
 import { recordChangeRequestAudit } from './audit.repository.js';
 import { recordInternalEvent } from './events.repository.js';
+import { FounderChangeRepository, isFounderChange } from './founder-change.repository.js';
 import { ORGANIZATION_BUDGET_TOP_UP_COMMAND, ORGANIZATION_PROVISION_COMMAND } from './organizations.repository.js';
 import { programRuleChanges, programs } from '../schema/programs.schema.js';
 import { operations } from '../schema/operations.schema.js';
@@ -57,7 +58,7 @@ export const WITHIN_CAP_REASON = 'Applied without review: within the budget cap'
 /**
  * The decision recorded on an earn-rate or program rule change the Owner confirmed by typing the
  * organization's slug (OCT-407). Their risk is a slip, which the typed slug guards against; a cap
- * change needs an email code instead, and an ownership transfer still waits for a System Admin.
+ * change needs an email code instead, and a founder change still waits for a System Admin.
  */
 export const OWNER_CONFIRMED_REASON = 'Applied without review: confirmed by the Owner';
 /**
@@ -96,6 +97,7 @@ export class GovernanceRepository {
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
     private readonly access: ConsoleOrganizationsRepository,
     private readonly identityCipher: OrganizationIdentityCipher,
+    private readonly founderChanges: FounderChangeRepository,
   ) {}
   private admin = requireSystemAdmin;
   private async identitySnapshot(tx: Tx, org: Organization): Promise<IdentitySnapshot> {
@@ -799,7 +801,9 @@ export class GovernanceRepository {
       where: eq(organizationChangeRequests.id, requestId),
     });
     if (candidate?.requestType === 'CREATE_ORGANIZATION') return this.access.decide(actor, requestId, approve, reason);
-    return this.db.transaction(async (tx) => {
+    // A founder change's files, deleted from the bucket once the decision is committed.
+    const filesToDiscard: (string | null)[] = [];
+    const decided = await this.db.transaction(async (tx) => {
       await this.admin(tx, actor);
       const [request] = await tx
         .select()
@@ -835,10 +839,14 @@ export class GovernanceRepository {
           throw new ConsoleConflictError('Organization changed since this request was submitted');
         switch (request.requestType) {
           case 'TRANSFER_OWNERSHIP':
-            // An organization may have several Owners now: an Owner makes a Business Developer another Owner.
-            throw new ConsoleConflictError(
-              'Ownership is no longer transferred: an Owner makes a Business Developer another Owner instead. Reject this request.',
-            );
+            // A transfer of ownership asked for before founders existed can only be rejected; a founder
+            // change applies once approved and the new founder passed eKYC.
+            if (!isFounderChange(request.payload))
+              throw new ConsoleConflictError(
+                'Ownership is no longer transferred: an Owner makes a Business Developer another Owner instead. Reject this request.',
+              );
+            filesToDiscard.push(...(await this.founderChanges.decided(tx, request, true, new Date())));
+            break;
           case 'SUSPEND':
           case 'REINSTATE':
           case 'DEACTIVATE':
@@ -884,6 +892,8 @@ export class GovernanceRepository {
             throw new ConsoleConflictError('Unsupported request type');
         }
       }
+      if (!approve && request.requestType === 'TRANSFER_OWNERSHIP' && isFounderChange(request.payload))
+        filesToDiscard.push(...(await this.founderChanges.decided(tx, request, false, new Date())));
       // A decided request no longer needs its CCCD: approval has copied it, rejection discards it.
       await tx
         .delete(organizationChangeRequestSecrets)
@@ -918,5 +928,7 @@ export class GovernanceRepository {
       });
       return { organizationId: org.id };
     });
+    await this.founderChanges.discard(filesToDiscard);
+    return decided;
   }
 }

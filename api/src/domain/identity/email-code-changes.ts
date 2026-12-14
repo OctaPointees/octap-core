@@ -84,6 +84,7 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     ownerOnly: true,
   },
   { name: 'inviting a staff member', method: 'POST', path: /^invitations$/, ownerOnly: true },
+  { name: 'asking to change the founder', method: 'POST', path: /^founder-change$/, ownerOnly: true },
 ];
 
 /**

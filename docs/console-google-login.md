@@ -172,9 +172,40 @@ invitation acceptance. No bootstrap email/domain rule grants System Admin automa
 An organization may have several Owners and several Business Developers. Ownership is never
 transferred. Invitations are always for Business Developers, and any Owner makes a Developer another
 Owner. The founder (`organizations.founding_owner_id`: the applicant, or the first Owner a System
-Admin assigned; migration 0092 fills it in for existing organizations) is the only Owner who changes
+Admin assigned; migration 0093 fills it in for existing organizations) is the only Owner who changes
 another Owner's access. Nobody changes the founder's access, and nobody changes their own. Only the
 founder passes eKYC, at applying; everyone who joins later verifies a phone number before accepting.
+
+**Changing the founder.** When the business is sold or the founder leaves, another active Owner
+becomes the founder through a System Admin, never by the team alone:
+
+- `POST /v1/console/organizations/:organizationId/founder-change` (Owner, email code; multipart
+  `targetUserId`, `reason` and 1–5 `documents`: PDF, JPEG, PNG or WebP, 10 MB each). The founder asks
+  for any other Owner; another Owner asks when the founder can't (for themself or someone else). The
+  documents show the change: for a company with the same tax ID, the registration naming the new
+  legal representative, or an authorization letter and the representative's CCCD; for a household,
+  the registration naming the new head. A different tax ID is a different business: not this route.
+  One at a time per organization (409). It is a `TRANSFER_OWNERSHIP` change request with
+  `payload.version: 2`, sealed files in `founder_change_documents`.
+- `GET …/founder-change` shows the newest one to Owners (`FounderChange`: `PENDING`,
+  `AWAITING_VERIFICATION`, `APPLIED`, `REJECTED`, `CANCELLED`). While it waits for the System Admin,
+  the founder may object to one another Owner asked for (`POST …/founder-change/objection
+  { reason }`); the System Admin sees it in the request's payload. Nobody is emailed. The Owner who
+  asked, or the founder, cancels with `POST …/founder-change/cancel`.
+- The System Admin opens each file at `GET /v1/platform/change-requests/:id/documents/:documentId`
+  (audited) and decides with the usual `approve`/`reject`. Approval needs the new founder still an
+  active Owner (409), and applies at once when they are a verified person; otherwise it waits for
+  their eKYC. There is no waiting period. Applying sets `founding_owner_id`, audits
+  `organization.founder_changed`, and deletes the files (as do rejecting and cancelling). The old
+  founder stays an Owner, and the new founder may then change their access.
+- **The person's own eKYC** (`/v1/console/me/verification`, `…/challenge { consentVersion }`,
+  `…/attempts`): for someone who never passed eKYC, it checks their CCCD and full name, as typed,
+  against the card, with liveness and a face match. A pass makes them a verified person
+  (`system_users.identity_*`, one CCCD per account) and applies any founder change approved for them.
+  No photos are kept (`person_verifications` holds the outcome, reasons, scores and the CCCD's last
+  four digits), `VERIFICATION_ATTEMPTS` attempts that don't pass end it, and an unsure answer counts
+  as one: the person then emails documents for a review by hand. A transfer of ownership asked for
+  before founders existed (no `version`) can still only be rejected.
 
 Owner-only `PATCH /v1/console/organizations/:organizationId/staff/:userId` accepts exactly one
 change: `{ "status": "ACTIVE" | "SUSPENDED" }`, or `{ "persona": "BUSINESS_OWNER" |

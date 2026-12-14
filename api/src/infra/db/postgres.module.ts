@@ -16,6 +16,7 @@ import { ConsoleOperatorRepository } from './repositories/console-operator.repos
 import { ConsoleOrganizationsRepository } from './repositories/console-organizations.repository.js';
 import { ConsoleOnboardingRepository } from './repositories/console-onboarding.repository.js';
 import { OrganizationVerificationsRepository } from './repositories/organization-verifications.repository.js';
+import { FounderChangeRepository } from './repositories/founder-change.repository.js';
 import { OnboardingEventsRepository } from './repositories/onboarding-events.repository.js';
 import { AccountLimitsRepository } from './repositories/account-limits.repository.js';
 import { IdentityAlertsRepository } from './repositories/identity-alerts.repository.js';
@@ -64,6 +65,7 @@ const repositories = [
   ConsoleOrganizationsRepository,
   ConsoleOnboardingRepository,
   OrganizationVerificationsRepository,
+  FounderChangeRepository,
   OnboardingEventsRepository,
   AccountLimitsRepository,
   IdentityAlertsRepository,

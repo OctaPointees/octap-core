@@ -42,6 +42,7 @@ describe('a code from the sign-in email before changes that affect customers', (
     { method: 'patch', path: `staff/${developerId}`, body: { status: 'ACTIVE' } },
     { method: 'patch', path: `staff/${developerId}`, body: { persona: 'BUSINESS_OWNER' } },
     { method: 'post', path: 'invitations', body: { email: 'new@example.com' } },
+    { method: 'post', path: 'founder-change', body: { targetUserId: SOME_ID, reason: 'Sold' } },
   ];
   const send = (
     change: { method: 'post' | 'put' | 'patch' | 'delete'; path: string; body?: object },

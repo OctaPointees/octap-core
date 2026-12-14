@@ -63,7 +63,7 @@ export interface CertificateFile {
 /** The largest certificate file. */
 export const MAX_CERTIFICATE_BYTES = 10 * 1024 * 1024;
 /** What a certificate's first bytes must be, by its type: so a renamed file isn't taken for one. */
-const CERTIFICATE_SIGNATURES: Record<string, (data: Buffer) => boolean> = {
+export const CERTIFICATE_SIGNATURES: Record<string, (data: Buffer) => boolean> = {
   'application/pdf': (data) => data.subarray(0, 5).toString('latin1') === '%PDF-',
   'image/jpeg': (data) => data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff,
   'image/png': (data) => data.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])),
@@ -77,7 +77,7 @@ export const MAX_FRAMES = 8;
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-const OUTCOMES: Record<EkycVerification['status'], VerificationOutcome> = {
+export const OUTCOMES: Record<EkycVerification['status'], VerificationOutcome> = {
   passed: 'PASSED',
   review: 'REVIEW',
   failed: 'FAILED',
@@ -92,10 +92,10 @@ interface ChallengeBinding {
 }
 
 /** Where people email documents for a System Admin to review by hand, when set. */
-const reviewEmail = () => process.env.VERIFICATION_REVIEW_EMAIL?.trim() || null;
+export const reviewEmail = () => process.env.VERIFICATION_REVIEW_EMAIL?.trim() || null;
 const withEmail = (view: VerificationView): OrganizationVerification => ({ ...view, reviewEmail: reviewEmail() });
 
-const challengeKey = (token: string) => `ekyc:challenge:${createHash('sha256').update(token).digest('hex')}`;
+export const challengeKey = (token: string) => `ekyc:challenge:${createHash('sha256').update(token).digest('hex')}`;
 
 /**
  * The eKYC check of the person behind an organization (onboarding): Core issues the liveness
@@ -360,12 +360,12 @@ export class OrganizationVerificationService {
   }
 }
 
-function single(files: EkycImage[] | undefined, field: string): EkycImage {
+export function single(files: EkycImage[] | undefined, field: string): EkycImage {
   if (!files || files.length !== 1) throw new BadRequestException(`Send one photo as ${field}`);
   return files[0];
 }
 
-function image(photo: EkycImage): void {
+export function image(photo: EkycImage): void {
   if (!IMAGE_TYPES.has(photo.mimetype)) throw new BadRequestException('Photos must be JPEG, PNG or WebP');
   if (photo.buffer.length > MAX_PHOTO_BYTES) throw new BadRequestException('Each photo must be 8 MB or smaller');
 }

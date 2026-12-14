@@ -12,6 +12,8 @@ import type {
   IdentityConsentInput,
   IdentityAccessQuery,
   IdentityDataAlertResolution,
+  FounderChangeObjectionInput,
+  PersonVerificationChallengeInput,
 } from '@octap/contracts';
 import type { Wire } from './console.dto.js';
 
@@ -37,4 +39,24 @@ export interface VerificationSubmitBodyDto {
   mirrored?: string;
   /** The legal representative's CCCD, 12 digits, for a company. */
   nationalId?: string;
+}
+/** The text fields of a founder change request's multipart body; the files come as `documents`. */
+export interface FounderChangeRequestBodyDto {
+  /** The new founder: an active Owner of the organization. */
+  targetUserId: string;
+  /** Why the founder changes, for the System Admin: 1–1000 characters. */
+  reason: string;
+}
+export type FounderChangeObjectionBodyDto = Wire<FounderChangeObjectionInput>;
+export type PersonVerificationChallengeBodyDto = Wire<PersonVerificationChallengeInput>;
+/** The text fields of the person's own eKYC attempt; the photos come as files. */
+export interface PersonVerificationSubmitBodyDto {
+  /** The challenge token. */
+  token: string;
+  /** Your CCCD, 12 digits. */
+  nationalId: string;
+  /** Your full name, as on your CCCD. */
+  fullName: string;
+  /** `true` if the photos were flipped like a mirror. */
+  mirrored?: string;
 }

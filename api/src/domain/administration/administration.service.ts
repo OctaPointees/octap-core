@@ -94,6 +94,10 @@ export class AdministrationService {
     const reason = this.reason(body?.reason);
     if (!platform && body?.requestType === 'UPDATE_PROFILE')
       throw new BadRequestException('Use the organization profile endpoint to change the display name directly');
+    if (body?.requestType === 'TRANSFER_OWNERSHIP')
+      throw new BadRequestException(
+        'Ownership is not transferred: ask for a founder change with its documents at POST /v1/console/organizations/:organizationId/founder-change',
+      );
     if (!REQUEST_TYPES.includes(String(body?.requestType))) throw new BadRequestException('Invalid request type');
     if (platform && OWNER_PROPOSED.includes(String(body.requestType)))
       throw new ForbiddenException(

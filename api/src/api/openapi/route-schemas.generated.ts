@@ -1628,7 +1628,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "confirmation": {
-        "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without\nit such a change is a 400. It guards against a slip, not a taken-over session, so a cap change\nneeds a code from the Owner's email instead, and an ownership transfer still waits for a System\nAdmin. Only those request types accept it.",
+        "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without\nit such a change is a 400. It guards against a slip, not a taken-over session, so a cap change\nneeds a code from the Owner's email instead, and a founder change still waits for a System\nAdmin. Only those request types accept it.",
         "type": "string"
       }
     },
@@ -2626,6 +2626,261 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       }
     }
+  },
+  "ConsoleFounderChangeController_cancelFounderChange_Response": {
+    "$ref": "#/components/schemas/FounderChange",
+    "description": "A request to change the organization's founder (`GET /v1/console/organizations/:id/founder-change`):\nthe newest one, or none. Ownership isn't handed over: the new founder is already an Owner, and the\nold one stays an Owner."
+  },
+  "ConsoleFounderChangeController_founderChange_Response": {
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/FounderChange"
+      },
+      {
+        "type": "null"
+      }
+    ]
+  },
+  "ConsoleFounderChangeController_objectToFounderChange_Body": {
+    "type": "object",
+    "properties": {
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ]
+  },
+  "ConsoleFounderChangeController_objectToFounderChange_Response": {
+    "$ref": "#/components/schemas/FounderChange",
+    "description": "A request to change the organization's founder (`GET /v1/console/organizations/:id/founder-change`):\nthe newest one, or none. Ownership isn't handed over: the new founder is already an Owner, and the\nold one stays an Owner."
+  },
+  "ConsoleFounderChangeController_personVerificationChallenge_Body": {
+    "type": "object",
+    "properties": {
+      "consentVersion": {
+        "description": "The consent wording version the person agreed to (`IDENTITY_CONSENT_VERSION`).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "consentVersion"
+    ]
+  },
+  "ConsoleFounderChangeController_personVerificationChallenge_Response": {
+    "description": "`POST /v1/console/organizations/:id/verification/challenge`: the actions to photograph, in order,\none photo each. Always `neutral` (look at the camera) first, then 3 of `turn_left`, `turn_right`,\n`eyes_closed`, `smile`. Turns are the person's own left and right. Send `token` back with the\nphotos before `expiresAt`; it works once.",
+    "type": "object",
+    "properties": {
+      "challengeId": {
+        "type": "string"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "token": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "actions",
+      "challengeId",
+      "expiresAt",
+      "token"
+    ]
+  },
+  "ConsoleFounderChangeController_personVerification_Response": {
+    "description": "The person's own identity check (`GET /v1/console/me/verification`): whether eKYC verified them,\nand their attempts. Used by the new founder of a founder change.",
+    "type": "object",
+    "properties": {
+      "verified": {
+        "type": "boolean"
+      },
+      "fullName": {
+        "description": "The name read from the card, once verified.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "nationalIdLast4": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "type": "number"
+      },
+      "lastAttempt": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "$ref": "#/components/schemas/VerificationOutcome"
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "createdAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "outcome",
+              "reasons"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a review by hand when the check can't verify them; null when unset.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "fullName",
+      "lastAttempt",
+      "nationalIdLast4",
+      "reviewEmail",
+      "verified"
+    ]
+  },
+  "ConsoleFounderChangeController_requestFounderChange_Body": {
+    "description": "The text fields of a founder change request's multipart body; the files come as `documents`.",
+    "type": "object",
+    "properties": {
+      "targetUserId": {
+        "description": "The new founder: an active Owner of the organization.",
+        "type": "string"
+      },
+      "reason": {
+        "description": "Why the founder changes, for the System Admin: 1–1000 characters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason",
+      "targetUserId"
+    ]
+  },
+  "ConsoleFounderChangeController_requestFounderChange_Response": {
+    "$ref": "#/components/schemas/FounderChange",
+    "description": "A request to change the organization's founder (`GET /v1/console/organizations/:id/founder-change`):\nthe newest one, or none. Ownership isn't handed over: the new founder is already an Owner, and the\nold one stays an Owner."
+  },
+  "ConsoleFounderChangeController_submitPersonVerification_Body": {
+    "description": "The text fields of the person's own eKYC attempt; the photos come as files.",
+    "type": "object",
+    "properties": {
+      "token": {
+        "description": "The challenge token.",
+        "type": "string"
+      },
+      "nationalId": {
+        "description": "Your CCCD, 12 digits.",
+        "type": "string"
+      },
+      "fullName": {
+        "description": "Your full name, as on your CCCD.",
+        "type": "string"
+      },
+      "mirrored": {
+        "description": "`true` if the photos were flipped like a mirror.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "fullName",
+      "nationalId",
+      "token"
+    ]
+  },
+  "ConsoleFounderChangeController_submitPersonVerification_Response": {
+    "description": "The person's own identity check (`GET /v1/console/me/verification`): whether eKYC verified them,\nand their attempts. Used by the new founder of a founder change.",
+    "type": "object",
+    "properties": {
+      "verified": {
+        "type": "boolean"
+      },
+      "fullName": {
+        "description": "The name read from the card, once verified.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "nationalIdLast4": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "type": "number"
+      },
+      "lastAttempt": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "$ref": "#/components/schemas/VerificationOutcome"
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "createdAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "outcome",
+              "reasons"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents for a review by hand when the check can't verify them; null when unset.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "fullName",
+      "lastAttempt",
+      "nationalIdLast4",
+      "reviewEmail",
+      "verified"
+    ]
   },
   "ConsoleIdentityController_login_Body": {
     "type": "object",
@@ -10123,6 +10378,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "FounderChangeState": {
+    "description": "Where a founder change stands:\n- `PENDING`: waiting for a System Admin to check the documents;\n- `AWAITING_VERIFICATION`: approved, waiting for the new founder to pass eKYC\n  (`POST /v1/console/me/verification/attempts`);\n- `APPLIED`: the new founder is the founder;\n- `REJECTED` or `CANCELLED`: it ended without a change.",
+    "enum": [
+      "APPLIED",
+      "AWAITING_VERIFICATION",
+      "CANCELLED",
+      "PENDING",
+      "REJECTED"
+    ],
+    "type": "string"
+  },
   "GovernanceRequestStatus": {
     "enum": [
       "APPROVED",
@@ -12531,7 +12797,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "confirmation": {
-        "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without\nit such a change is a 400. It guards against a slip, not a taken-over session, so a cap change\nneeds a code from the Owner's email instead, and an ownership transfer still waits for a System\nAdmin. Only those request types accept it.",
+        "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without\nit such a change is a 400. It guards against a slip, not a taken-over session, so a cap change\nneeds a code from the Owner's email instead, and a founder change still waits for a System\nAdmin. Only those request types accept it.",
         "type": "string"
       }
     },
@@ -19747,6 +20013,162 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "sha256",
       "sizeBytes",
       "status"
+    ]
+  },
+  "FounderChange": {
+    "description": "A request to change the organization's founder (`GET /v1/console/organizations/:id/founder-change`):\nthe newest one, or none. Ownership isn't handed over: the new founder is already an Owner, and the\nold one stays an Owner.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "description": "The change request's id (`TRANSFER_OWNERSHIP`).",
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/FounderChangeState"
+      },
+      "requestedBy": {
+        "$ref": "#/components/schemas/FounderChangePerson"
+      },
+      "previousFounder": {
+        "description": "The founder when it was asked for.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/FounderChangePerson"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "newFounder": {
+        "$ref": "#/components/schemas/FounderChangePerson"
+      },
+      "requestedByFounder": {
+        "description": "Whether the founder asked for it themself. When another Owner did, the founder may object.",
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "objection": {
+        "description": "The founder's objection, for the System Admin to weigh; null when none.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "reason"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "newFounderVerified": {
+        "description": "Whether the new founder is a verified person (eKYC passed).",
+        "type": "boolean"
+      },
+      "documents": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/FounderChangeDocument"
+        }
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason once decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "decidedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "appliedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "appliedAt",
+      "createdAt",
+      "decidedAt",
+      "documents",
+      "id",
+      "newFounder",
+      "newFounderVerified",
+      "objection",
+      "previousFounder",
+      "reason",
+      "requestedBy",
+      "requestedByFounder",
+      "reviewReason",
+      "state"
+    ]
+  },
+  "FounderChangeDocument": {
+    "description": "One file sent with a founder change request; the file itself only a System Admin opens.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "mimetype": {
+        "type": "string"
+      },
+      "size": {
+        "type": "number"
+      },
+      "available": {
+        "description": "False once the request ended and the file was deleted.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "available",
+      "id",
+      "mimetype",
+      "size"
+    ]
+  },
+  "FounderChangePerson": {
+    "description": "A person of a founder change, as the team sees them.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "fullName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "email",
+      "fullName",
+      "id"
     ]
   },
   "ChangeRequestCommand": {

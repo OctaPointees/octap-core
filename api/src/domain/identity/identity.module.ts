@@ -25,6 +25,7 @@ import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { AccountLimitsService } from './account-limits.service.js';
 import { IdentityAccessService } from './identity-access.service.js';
 import { OrganizationVerificationService } from './organization-verification.service.js';
+import { FounderChangeService } from './founder-change.service.js';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { OrganizationVerificationService } from './organization-verification.ser
     WebsiteProbeClient,
     ConsolePhoneService,
     OrganizationVerificationService,
+    FounderChangeService,
     OnboardingMonitorService,
     AccountLimitsService,
     IdentityAccessService,
@@ -63,6 +65,7 @@ import { OrganizationVerificationService } from './organization-verification.ser
     IdentityAccessService,
     ConsolePhoneService,
     OrganizationVerificationService,
+    FounderChangeService,
     IdentityService,
     CustomerPhoneService,
     SponsoredTransactionService,
