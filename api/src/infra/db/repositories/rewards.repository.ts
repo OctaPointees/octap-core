@@ -921,6 +921,8 @@ export class RewardsRepository {
       }
       await this.requireActiveMember(tx, organizationId, memberId);
       if (!voucher.suiTermsId) throw invalid('Voucher terms are not published on-chain');
+      // Ended early: no new copy of it, as after its window closed by itself.
+      if (voucher.endedEarlyAt) throw conflict('This voucher was ended; give the member another voucher instead');
       if (expiresTooSoon(voucher)) throw invalid('Voucher expires too soon to be issued');
       await usedKeyConflict(tx, organizationId, idempotencyKey);
 

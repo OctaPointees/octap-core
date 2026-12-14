@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable } from '@nestjs/common';
 import { VOUCHER_BATCH_MAX_ITEMS, VOUCHER_GIVE_MAX_REASON_LENGTH } from '@octap/contracts';
 import type {
   ClaimVoucherResponse,
@@ -207,18 +207,24 @@ export class ConsoleRewardsService {
       const { refundable } = await this.rewards.voucherEndCopies(orgId, voucherId);
       for (const copy of refundable) {
         try {
-          await this.reversals.reverseTransaction(orgId, {
-            transactionId: copy.loyaltyTransactionId,
-            // One per copy: a retry finds the refund already made rather than making another.
-            idempotencyKey: `voucher-end:${copy.id}`,
-            reason: VOUCHER_END_REFUND_REASON,
-          });
+          await this.reversals.reverseTransaction(
+            orgId,
+            {
+              transactionId: copy.loyaltyTransactionId,
+              // One per copy: a retry finds the refund already made rather than making another.
+              idempotencyKey: `voucher-end:${copy.id}`,
+              reason: VOUCHER_END_REFUND_REASON,
+            },
+            undefined,
+            { onlyUnused: true },
+          );
           refunded += 1;
         } catch (error) {
           notRefunded.push({
             voucherOwnershipId: copy.id,
             serialCode: copy.serialCode,
-            reason: error instanceof Error ? error.message : 'It could not be refunded',
+            // Core's own refusals say why (its refund policy, a use in flight); anything else stays generic.
+            reason: error instanceof HttpException ? error.message : 'It could not be refunded; try again',
           });
         }
       }

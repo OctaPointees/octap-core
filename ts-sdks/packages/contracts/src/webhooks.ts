@@ -594,16 +594,17 @@ export interface VoucherSubmittedEventData extends VoucherLifecycleEventData {
   submittedBy: VoucherActorRef;
 }
 
-/**
- * `voucher.returned`: a submission left the approval queue without going live: an Owner rejected it
- * (`reason` says why) or it was withdrawn. The voucher is back to `DRAFT`. An approval sends no
- * `voucher.returned`; it starts publishing, and `voucher.activated` follows.
- */
 /** `voucher.expired`: status `EXPIRED`. */
 export interface VoucherExpiredEventData extends VoucherLifecycleEventData {
   /** Set when the Owner ended it early; `null` when its claim window closed by itself. */
   endedEarly: VoucherEndedEarly | null;
 }
+
+/**
+ * `voucher.returned`: a submission left the approval queue without going live: an Owner rejected it
+ * (`reason` says why) or it was withdrawn. The voucher is back to `DRAFT`. An approval sends no
+ * `voucher.returned`; it starts publishing, and `voucher.activated` follows.
+ */
 
 export interface VoucherReturnedEventData extends VoucherLifecycleEventData {
   approvalRequestId: string;

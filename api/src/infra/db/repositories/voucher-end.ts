@@ -19,8 +19,7 @@ export function endRefusal(
     return 'This voucher is not live on-chain yet; pause it or wait until it is published';
   if (!(ENDABLE_VOUCHER_STATUSES as readonly string[]).includes(voucher.status))
     return 'Only a live, paused or sold-out voucher can be ended';
-  if (voucher.publishStatus !== 'PUBLISHED')
-    return 'This voucher is not live on-chain yet; pause it or wait until it is published';
+  if (voucher.publishStatus !== 'PUBLISHED') return 'This voucher never went live, so there is nothing to end';
   if (voucher.expiresAt && voucher.expiresAt.getTime() <= now.getTime()) return 'This voucher has already ended';
   return null;
 }

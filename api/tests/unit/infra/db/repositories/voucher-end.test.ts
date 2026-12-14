@@ -56,7 +56,7 @@ describe('endRefusal', () => {
     [{ status: 'ARCHIVED' }, /live, paused or sold-out/],
     [{ status: 'PAUSED', publishStatus: 'PUBLISHING' }, /not live on-chain yet/],
     [{ status: 'DRAFT', publishStatus: 'PUBLISHING' }, /not live on-chain yet/],
-    [{ status: 'PAUSED', publishStatus: 'FAILED' }, /not live on-chain yet/],
+    [{ status: 'PAUSED', publishStatus: 'FAILED' }, /never went live/],
   ])('refuses %j', (overrides, message) => {
     expect(endRefusal({ ...live, ...overrides }, now)).toMatch(message);
   });
