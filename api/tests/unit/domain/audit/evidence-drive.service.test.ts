@@ -310,7 +310,7 @@ describe('EvidenceDriveService.chooseFolder', () => {
     expect(drive.createFolder).toHaveBeenCalledWith('access', 'OctaP records – Sáng Coffee', 'picked');
     expect(connections.chooseFolder).toHaveBeenCalledWith(
       ORG,
-      'user-1',
+      expect.objectContaining({ connectedByUserId: 'user-1', refreshTokenCiphertext: expect.any(String) }),
       { rootFolderId: 'new-root', locationName: 'Kế toán', inSharedDrive: true },
       { type: 'USER', id: 'user-1' },
     );
@@ -323,7 +323,7 @@ describe('EvidenceDriveService.chooseFolder', () => {
     expect(drive.createFolder).toHaveBeenCalledWith('access', 'OctaP records – Sáng Coffee', undefined);
     expect(connections.chooseFolder).toHaveBeenCalledWith(
       ORG,
-      'user-1',
+      expect.objectContaining({ connectedByUserId: 'user-1', refreshTokenCiphertext: expect.any(String) }),
       { rootFolderId: 'new-root', locationName: 'My Drive', inSharedDrive: false },
       { type: 'USER', id: 'user-1' },
     );
@@ -366,7 +366,7 @@ describe('EvidenceDriveService.chooseFolder', () => {
     await service.chooseFolder('user-1', ORG, 'p');
     expect(connections.chooseFolder).toHaveBeenCalledWith(
       ORG,
-      'user-1',
+      expect.objectContaining({ connectedByUserId: 'user-1', refreshTokenCiphertext: expect.any(String) }),
       { rootFolderId: 'new-root', locationName: 'My Drive', inSharedDrive: false },
       expect.anything(),
     );

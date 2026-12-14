@@ -90,12 +90,12 @@ export class EvidenceDriveDelivery {
   private async save(connection: SavingDriveConnection): Promise<number> {
     const { organizationId } = connection;
     if (!(await this.connections.isOwner(organizationId, connection.connectedByUserId))) {
-      await this.connections.markBroken(organizationId, DRIVE_PROBLEMS.ownerChanged);
+      await this.connections.markBroken(organizationId, connection.rootFolderId, DRIVE_PROBLEMS.ownerChanged);
       return 0;
     }
     const periods = await this.evidence.unsavedToDrive(organizationId, PERIODS_PER_RUN);
     if (!periods.length) {
-      if (connection.problem) await this.connections.setProblem(organizationId, null);
+      if (connection.problem) await this.connections.setProblem(organizationId, connection.rootFolderId, null);
       return 0;
     }
     const token = await this.drive.accessToken(decryptDriveToken(connection.refreshTokenCiphertext, organizationId));
@@ -114,7 +114,11 @@ export class EvidenceDriveDelivery {
       // A folder left half-saved by an interrupted run goes to the trash first.
       if (period.driveFolderId) await this.drive.trash(token, period.driveFolderId);
       const folderId = await this.drive.createFolder(token, periodFolderName(period), connection.rootFolderId);
-      await this.evidence.setDriveFolder(period.id, folderId);
+      if (!(await this.evidence.setDriveFolder(period.id, folderId, connection.rootFolderId))) {
+        // The Owner changed folder (or disconnected) during this run: the next run saves into the new one.
+        this.logger.log(`saving evidence of ${organizationId} stopped: the Google Drive folder changed`);
+        return saved;
+      }
       const files = periodFiles({
         organizationName,
         period,
@@ -127,7 +131,7 @@ export class EvidenceDriveDelivery {
       saved++;
     }
     if (saved) await this.saveHistory(connection, token);
-    if (connection.problem) await this.connections.setProblem(organizationId, null);
+    if (connection.problem) await this.connections.setProblem(organizationId, connection.rootFolderId, null);
     this.logger.log(`saved ${saved} evidence periods of ${organizationId} to Google Drive`);
     return saved;
   }
@@ -147,7 +151,7 @@ export class EvidenceDriveDelivery {
       }
     }
     const id = await this.drive.upload(token, connection.rootFolderId, 'history.json', 'application/json', content);
-    await this.connections.setHistoryFile(connection.organizationId, id);
+    await this.connections.setHistoryFile(connection.organizationId, connection.rootFolderId, id);
   }
 
   /** Stops saving when the Owner must act; otherwise keeps the error and tries again next run. */
@@ -155,14 +159,23 @@ export class EvidenceDriveDelivery {
     const message = error instanceof Error ? error.message : String(error);
     this.logger.error(`saving evidence of ${connection.organizationId} to Google Drive failed: ${message}`);
     if (error instanceof DriveAccessRevokedError) {
-      await this.connections.markBroken(connection.organizationId, DRIVE_PROBLEMS.accessRemoved);
+      await this.connections.markBroken(
+        connection.organizationId,
+        connection.rootFolderId,
+        DRIVE_PROBLEMS.accessRemoved,
+      );
     } else if (error instanceof DriveFileMissingError && error.message === connection.rootFolderId) {
-      await this.connections.markBroken(connection.organizationId, DRIVE_PROBLEMS.folderMissing);
+      await this.connections.markBroken(
+        connection.organizationId,
+        connection.rootFolderId,
+        DRIVE_PROBLEMS.folderMissing,
+      );
     } else if (error instanceof DriveFullError) {
-      await this.connections.setProblem(connection.organizationId, DRIVE_PROBLEMS.driveFull);
+      await this.connections.setProblem(connection.organizationId, connection.rootFolderId, DRIVE_PROBLEMS.driveFull);
     } else {
       await this.connections.setProblem(
         connection.organizationId,
+        connection.rootFolderId,
         'Saving to Google Drive is delayed. OctaP will try again shortly.',
       );
     }

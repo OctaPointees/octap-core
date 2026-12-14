@@ -98,12 +98,12 @@ export class EvidenceDriveRepository {
   /**
    * Saves into `folder` from now on: every sealed period is saved there again, so one folder holds
    * the whole history, and saving that had stopped starts again. Audited as connecting, or as
-   * changing the folder. False when there is no connection, or another user's grant is stored: an
-   * Owner only ever chooses where their own grant saves.
+   * changing the folder. False unless `grant` is still the one stored: the folder was made with it,
+   * so a grant replaced meanwhile (another account, another user) can't take it over.
    */
   async chooseFolder(
     organizationId: string,
-    userId: string,
+    grant: { connectedByUserId: string; refreshTokenCiphertext: string },
     folder: EvidenceDriveFolder,
     actor: AuditActor,
   ): Promise<boolean> {
@@ -113,11 +113,13 @@ export class EvidenceDriveRepository {
           state: evidenceDriveConnections.state,
           email: evidenceDriveConnections.accountEmail,
           by: evidenceDriveConnections.connectedByUserId,
+          token: evidenceDriveConnections.refreshTokenCiphertext,
         })
         .from(evidenceDriveConnections)
         .where(eq(evidenceDriveConnections.organizationId, organizationId))
         .for('update');
-      if (!current || current.by !== userId) return false;
+      if (!current || current.by !== grant.connectedByUserId || current.token !== grant.refreshTokenCiphertext)
+        return false;
       await tx
         .update(evidenceDriveConnections)
         .set({ ...folder, state: 'CONNECTED', historyFileId: null, problem: null, updatedAt: new Date() })
@@ -158,8 +160,11 @@ export class EvidenceDriveRepository {
     });
   }
 
-  /** Saving stopped for good until the Owner connects again; `problem` tells them why. */
-  async markBroken(organizationId: string, problem: string): Promise<void> {
+  /**
+   * Saving stopped for good until the Owner connects again; `problem` tells them why. Only for the
+   * folder the worker found it in: a folder chosen since is not stopped over the old one.
+   */
+  async markBroken(organizationId: string, rootFolderId: string, problem: string): Promise<void> {
     await this.db.transaction(async (tx) => {
       const [updated] = await tx
         .update(evidenceDriveConnections)
@@ -167,6 +172,7 @@ export class EvidenceDriveRepository {
         .where(
           and(
             eq(evidenceDriveConnections.organizationId, organizationId),
+            eq(evidenceDriveConnections.rootFolderId, rootFolderId),
             eq(evidenceDriveConnections.state, 'CONNECTED'),
           ),
         )
@@ -183,19 +189,20 @@ export class EvidenceDriveRepository {
     });
   }
 
-  /** A passing problem while still connected (null clears it). */
-  async setProblem(organizationId: string, problem: string | null): Promise<void> {
+  /** A passing problem while still saving into `rootFolderId` (null clears it). */
+  async setProblem(organizationId: string, rootFolderId: string, problem: string | null): Promise<void> {
     await this.db
       .update(evidenceDriveConnections)
       .set({ problem, updatedAt: new Date() })
-      .where(eq(evidenceDriveConnections.organizationId, organizationId));
+      .where(sameRoot(organizationId, rootFolderId));
   }
 
-  async setHistoryFile(organizationId: string, historyFileId: string): Promise<void> {
+  /** `history.json` of `rootFolderId`, kept only while that is still the folder saved into. */
+  async setHistoryFile(organizationId: string, rootFolderId: string, historyFileId: string): Promise<void> {
     await this.db
       .update(evidenceDriveConnections)
       .set({ historyFileId, updatedAt: new Date() })
-      .where(eq(evidenceDriveConnections.organizationId, organizationId));
+      .where(sameRoot(organizationId, rootFolderId));
   }
 
   /** Whether the user is still an active Owner of the organization. */
@@ -221,6 +228,13 @@ export class EvidenceDriveRepository {
       .where(eq(organizations.id, organizationId));
     return row?.name ?? organizationId;
   }
+}
+
+function sameRoot(organizationId: string, rootFolderId: string) {
+  return and(
+    eq(evidenceDriveConnections.organizationId, organizationId),
+    eq(evidenceDriveConnections.rootFolderId, rootFolderId),
+  );
 }
 
 async function clearSaved(tx: DrizzleDb, organizationId: string): Promise<void> {

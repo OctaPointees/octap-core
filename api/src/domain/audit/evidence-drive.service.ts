@@ -201,7 +201,7 @@ export class EvidenceDriveService {
     const rootFolderId = await this.drive.createFolder(token, `OctaP records – ${name}`, parentId);
     const chosen = await this.connections.chooseFolder(
       organizationId,
-      userId,
+      connection,
       { rootFolderId, locationName, inSharedDrive },
       { type: 'USER', id: userId },
     );
