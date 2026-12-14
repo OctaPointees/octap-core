@@ -16,7 +16,7 @@ description: Đặt quy tắc tích điểm, nạp thêm ngân sách, đổi m�
    - **Budget** và **Budget cap**: số điểm được phát hành ngay bây giờ, và mức tối đa ngân sách có thể đạt khi nạp thêm. **Member orders a month** và **Average order** chỉ giúp ước lượng hai con số này.
 3. Ghi lý do cho con số nào bị đánh dấu, rồi bấm **Send for review**.
 
-OctaP duyệt phần thiết lập một lần. **Program requests** hiện tiến độ. Khi trạng thái là **Live**, thành viên bắt đầu tích điểm được. Hạn dùng điểm không đổi được sau khi thiết lập.
+OctaP duyệt phần thiết lập một lần. **Program requests** hiện tiến độ. Khi trạng thái là **Live**, thành viên bắt đầu tích điểm được. Console không đổi được hạn dùng điểm sau khi thiết lập.
 
 ## Nạp thêm ngân sách
 
@@ -38,7 +38,7 @@ Mức trần mới áp dụng ngay, không ai duyệt. Mức trần không thể
 1. Bấm **Change earn rate**, nhập **New earn rate** và lý do.
 2. Gõ slug của organization để xác nhận.
 
-Thay đổi áp dụng không cần duyệt. Tỷ lệ cao hơn có hiệu lực ngay; tỷ lệ thấp hơn có hiệu lực sau thời gian báo trước, và các lần tích điểm trước đó vẫn theo tỷ lệ cũ. Mỗi loại thay đổi chỉ chạy một lệnh một lúc.
+Thay đổi áp dụng không cần duyệt. Tỷ lệ cao hơn có hiệu lực ngay; tỷ lệ thấp hơn có hiệu lực sau thời gian báo trước, và các lần tích điểm trước đó vẫn theo tỷ lệ cũ. Một thay đổi mới sẽ thay thế thay đổi đang chờ đến ngày áp dụng.
 
 ## Dashboard
 

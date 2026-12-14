@@ -30,7 +30,7 @@ Mỗi ngày đã niêm phong được lưu trong vài phút vào thư mục "Oct
 
 ## Exports
 
-**Transactions** và, với Owner, **Members** và **Action history** có nút **Export CSV**; **Vouchers** có **Export claims**. Mỗi lần xuất cần [mã xác nhận qua email](/vi/console/team-and-security/#mã-xác-nhận-qua-email).
+**Transactions** và, với Owner, **Members** và **Action history** có nút **Export CSV**; **Vouchers** có **Export claims**. Mỗi lần xuất cần [mã xác nhận qua email](/vi/console/team-and-security/#mã-xác-nhận-qua-email). Báo cáo chương trình hằng ngày (điểm đã tích và đã dùng mỗi ngày) không có nút riêng: Owner hoặc Business Developer lấy file CSV qua [Claude](/vi/business/use-octap-with-claude/) (`export_csv`).
 
 File trên 100.000 dòng sẽ được chuẩn bị trong **Exports** và giữ trong một ngày. Bấm **Download** khi trạng thái là **Ready**.
 

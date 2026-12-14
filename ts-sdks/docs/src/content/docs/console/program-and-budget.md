@@ -16,7 +16,7 @@ description: Set your points rules, top up the budget, change the cap and the ea
    - **Budget** and **Budget cap**: how many points you may issue now, and the most the budget can reach with top-ups. **Member orders a month** and **Average order** only help size them.
 3. Add a reason for any figure the form flags, then click **Send for review**.
 
-OctaP reviews the set-up once. **Program requests** shows its progress. Members can earn once it shows **Live**. Point expiry can't change after set-up.
+OctaP reviews the set-up once. **Program requests** shows its progress. Members can earn once it shows **Live**. The console can't change point expiry after set-up.
 
 ## Top up the budget
 
@@ -38,7 +38,7 @@ The new cap applies at once, with no review. It can't go below what the program 
 1. Click **Change earn rate** and enter the **New earn rate** and a reason.
 2. Type your organization's slug to confirm.
 
-It applies without review. A higher rate starts at once; a lower one starts after your notice period, and earns until then use the old rate. One change of each kind runs at a time.
+It applies without review. A higher rate starts at once; a lower one starts after your notice period, and earns until then use the old rate. A new change replaces one still waiting for its start date.
 
 ## Dashboard
 
