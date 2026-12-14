@@ -78,6 +78,8 @@ export interface ConsoleIdentity {
     logoUrl: string | null;
     /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */
     scheduledSuspension?: ScheduledSuspension;
+    /** Set while the organization is closing (its closing was approved); absent otherwise. */
+    scheduledClosure?: { closesAt: string };
   }>;
   /** Organizations the user belongs to that OctaP suspended, apart from the active ones above. */
   suspendedOrganizations: SuspendedOrganization[];

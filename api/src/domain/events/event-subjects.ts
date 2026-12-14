@@ -111,6 +111,9 @@ const SUBJECT_OF: SubjectOf = {
   'organization.suspension_cancelled': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
   'organization.suspended': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
   'organization.reinstated': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'organization.closure_scheduled': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'organization.closure_cancelled': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
+  'organization.closed': (data) => ({ kind: 'changeRequest', id: data.changeRequestId }),
   'license.limit_refused': () => ({ kind: 'license' }),
   'platform.announcement': (data) => ({ kind: 'announcement', id: data.announcementId }),
 };

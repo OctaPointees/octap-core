@@ -18,6 +18,8 @@ export interface MemberPortalMembershipRow {
   shopName: string;
   logoUrl: string | null;
   shopStatus: (typeof organizations.$inferSelect)['status'];
+  /** When the shop closes (#19), or null. */
+  closesAt: Date | null;
   signInOrigins: string[];
   points: number;
   pointsOnTheWay: number;
@@ -83,6 +85,7 @@ export class MemberPortalRepository {
         shopName: organizations.name,
         logoUrl: organizations.logoUrl,
         shopStatus: organizations.status,
+        closesAt: organizations.closesAt,
         signInOrigins: organizations.signInOrigins,
         points: creditOwnerships.confirmedBalance,
         pointsOnTheWay: creditOwnerships.pendingEarn,

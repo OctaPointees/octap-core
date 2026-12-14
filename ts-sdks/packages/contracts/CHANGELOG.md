@@ -15,6 +15,12 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- A business closes itself (#19): `ORGANIZATION_CLOSURE_NOTICE_DAYS`, `ORGANIZATION_CLOSING`,
+  `OrganizationClosure` and `OrganizationClosureImpact` (`GET /v1/console/organizations/:id/closure`);
+  webhook events `organization.closure_scheduled`, `organization.closure_cancelled` and
+  `organization.closed`; `ConsoleIdentity.organizations[].scheduledClosure`; and
+  `MemberPortalShop.closesAt` (required: breaking for code that builds a `MemberPortalShop`).
+
 - An organization may have several Owners. `ConsoleStaffAccessPatch` takes one change: `status`, or
   `persona` (`BUSINESS_OWNER` or `BUSINESS_DEVELOPER`). Any Owner makes a Business Developer an
   Owner; only the founder changes another Owner, marked by the new `ConsoleStaff.founder`.

@@ -53,6 +53,7 @@ export class ConsoleUsersRepository {
           organizationType: organizations.organizationType,
           representativeName: organizations.representativeName,
           logoUrl: organizations.logoUrl,
+          closesAt: organizations.closesAt,
           role: organizationMemberships.role,
         })
         .from(organizationMemberships)
@@ -74,6 +75,8 @@ export class ConsoleUsersRepository {
         organizationType: row.organizationType,
         representativeName: row.representativeName,
         logoUrl: row.logoUrl,
+        // Closing (#19): the whole team sees the date coming.
+        ...(row.closesAt ? { scheduledClosure: { closesAt: row.closesAt.toISOString() } } : {}),
       })) satisfies ConsoleIdentity['organizations'];
     });
     if (organizationsOf.length === 0) return organizationsOf;

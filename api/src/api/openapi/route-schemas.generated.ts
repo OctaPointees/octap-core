@@ -1728,6 +1728,114 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "updatedAt"
     ]
   },
+  "ConsoleClosureController_cancel_Response": {
+    "description": "`GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the\norganization stands, and what it would end.\n\n- `NONE`: nobody asked. Only the founder (the Owner who created the organization) asks, with a\n  `DEACTIVATE` change request (`confirmation` is the organization's slug, and the email code).\n- `PENDING`: the founder asked and a System Admin hasn't decided. The founder may withdraw it.\n- `SCHEDULED`: approved; the organization closes at `closesAt`. The founder may still cancel it.",
+    "type": "object",
+    "properties": {
+      "state": {
+        "enum": [
+          "NONE",
+          "PENDING",
+          "SCHEDULED"
+        ],
+        "type": "string"
+      },
+      "changeRequestId": {
+        "description": "The `DEACTIVATE` request, or null with none.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "requestedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "closesAt": {
+        "description": "When the organization closes: `SCHEDULED` only.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "canRequest": {
+        "description": "Whether the caller is the founder, who alone asks, withdraws or cancels.",
+        "type": "boolean"
+      },
+      "noticeDays": {
+        "description": "Days of notice after approval (`ORGANIZATION_CLOSURE_NOTICE_DAYS`).",
+        "type": "number"
+      },
+      "impact": {
+        "$ref": "#/components/schemas/OrganizationClosureImpact"
+      }
+    },
+    "required": [
+      "canRequest",
+      "changeRequestId",
+      "closesAt",
+      "impact",
+      "noticeDays",
+      "requestedAt",
+      "state"
+    ]
+  },
+  "ConsoleClosureController_view_Response": {
+    "description": "`GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the\norganization stands, and what it would end.\n\n- `NONE`: nobody asked. Only the founder (the Owner who created the organization) asks, with a\n  `DEACTIVATE` change request (`confirmation` is the organization's slug, and the email code).\n- `PENDING`: the founder asked and a System Admin hasn't decided. The founder may withdraw it.\n- `SCHEDULED`: approved; the organization closes at `closesAt`. The founder may still cancel it.",
+    "type": "object",
+    "properties": {
+      "state": {
+        "enum": [
+          "NONE",
+          "PENDING",
+          "SCHEDULED"
+        ],
+        "type": "string"
+      },
+      "changeRequestId": {
+        "description": "The `DEACTIVATE` request, or null with none.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "requestedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "closesAt": {
+        "description": "When the organization closes: `SCHEDULED` only.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "canRequest": {
+        "description": "Whether the caller is the founder, who alone asks, withdraws or cancels.",
+        "type": "boolean"
+      },
+      "noticeDays": {
+        "description": "Days of notice after approval (`ORGANIZATION_CLOSURE_NOTICE_DAYS`).",
+        "type": "number"
+      },
+      "impact": {
+        "$ref": "#/components/schemas/OrganizationClosureImpact"
+      }
+    },
+    "required": [
+      "canRequest",
+      "changeRequestId",
+      "closesAt",
+      "impact",
+      "noticeDays",
+      "requestedAt",
+      "state"
+    ]
+  },
   "ConsoleEmailCodeController_sendEmailCode_Response": {
     "description": "`POST /v1/console/organizations/:id/verification-code`: where the code went, masked.",
     "type": "object",
@@ -2976,6 +3084,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
+            },
+            "scheduledClosure": {
+              "description": "Set while the organization is closing (its closing was approved); absent otherwise.",
+              "type": "object",
+              "properties": {
+                "closesAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "closesAt"
+              ]
             }
           },
           "required": [
@@ -3090,6 +3210,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
+            },
+            "scheduledClosure": {
+              "description": "Set while the organization is closing (its closing was approved); absent otherwise.",
+              "type": "object",
+              "properties": {
+                "closesAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "closesAt"
+              ]
             }
           },
           "required": [
@@ -12037,6 +12169,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "membership.level.changed",
       "membership.settings.changed",
       "organization.change_request.decided",
+      "organization.closed",
+      "organization.closure_cancelled",
+      "organization.closure_scheduled",
       "organization.reinstated",
       "organization.suspended",
       "organization.suspension_cancelled",
@@ -19717,11 +19852,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "$ref": "#/components/schemas/EvidenceArchiveAnchor"
         }
       },
-      "vouchers": {
-        "$ref": "#/components/schemas/EvidenceSection"
-      },
       "organizationId": {
         "type": "string"
+      },
+      "vouchers": {
+        "$ref": "#/components/schemas/EvidenceSection"
       },
       "periodStart": {
         "type": "string"
@@ -20322,6 +20457,134 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       }
     }
+  },
+  "OrganizationClosureImpact": {
+    "description": "What closing the organization would end: the same figures a System Admin weighs for a suspension.",
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "customers": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "description": "Active members.",
+            "type": "number"
+          },
+          "activeLast30Days": {
+            "description": "Members with a points transaction in the last 30 days.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "activeLast30Days",
+          "total"
+        ]
+      },
+      "points": {
+        "type": "object",
+        "properties": {
+          "held": {
+            "description": "Confirmed points members hold, which they can't use while it is suspended.",
+            "type": "number"
+          },
+          "valueVnd": {
+            "description": "What they are worth in ₫ at the program's point value; 0 without a program.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "held",
+          "valueVnd"
+        ]
+      },
+      "vouchers": {
+        "type": "object",
+        "properties": {
+          "live": {
+            "description": "Vouchers customers can claim now.",
+            "type": "number"
+          },
+          "heldUnused": {
+            "description": "Vouchers customers hold and haven't used.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "heldUnused",
+          "live"
+        ]
+      },
+      "campaigns": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "active"
+        ]
+      },
+      "money": {
+        "type": "object",
+        "properties": {
+          "openLicenseOrders": {
+            "description": "License orders waiting for payment, and their total in ₫.",
+            "type": "number"
+          },
+          "openLicenseOrdersVnd": {
+            "type": "number"
+          },
+          "licenseEndsAt": {
+            "description": "When the license in force ends, or null with none.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "licenseEndsAt",
+          "openLicenseOrders",
+          "openLicenseOrdersVnd"
+        ]
+      },
+      "integrations": {
+        "type": "object",
+        "properties": {
+          "activeApiKeys": {
+            "description": "Live API keys that will be refused (`ORGANIZATION_SUSPENDED`).",
+            "type": "number"
+          },
+          "activeWebhookEndpoints": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "activeApiKeys",
+          "activeWebhookEndpoints"
+        ]
+      }
+    },
+    "required": [
+      "campaigns",
+      "customers",
+      "integrations",
+      "money",
+      "name",
+      "organizationId",
+      "points",
+      "status",
+      "vouchers"
+    ]
   },
   "CustomerSignInPhoneRequired": {
     "description": "`POST /v1/identity/sign-in/complete` for a customer new to this business: Google is done, but sign-in\nfinishes only once they give this business a name and verify a phone number on the same page. A\ncustomer of other businesses is asked too: each business keeps its own name and number for them.\nNothing is enrolled or returned until then.",
@@ -22174,9 +22437,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "PAUSED"
         ],
         "type": "string"
+      },
+      "closesAt": {
+        "description": "When an ACTIVE shop stops running rewards, because it is closing; null otherwise. Until then the\nmember uses the points and vouchers they hold, but earns no new ones.",
+        "type": [
+          "null",
+          "string"
+        ]
       }
     },
     "required": [
+      "closesAt",
       "logoUrl",
       "name",
       "status",

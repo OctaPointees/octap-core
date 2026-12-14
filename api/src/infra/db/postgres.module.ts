@@ -38,6 +38,7 @@ import { OrganizationEventsRepository } from './repositories/events.repository.j
 import { RequestLogsRepository } from './repositories/request-logs.repository.js';
 import { LicensesRepository } from './repositories/licenses.repository.js';
 import { OrganizationSuspensionsRepository } from './repositories/organization-suspensions.repository.js';
+import { OrganizationClosuresRepository } from './repositories/organization-closures.repository.js';
 import { NotificationsRepository } from './repositories/notifications.repository.js';
 import { OrganizationSlugsRepository } from './repositories/organization-slugs.repository.js';
 import { AnnouncementsRepository } from './repositories/announcements.repository.js';
@@ -87,6 +88,7 @@ const repositories = [
   SandboxRepository,
   LicensesRepository,
   OrganizationSuspensionsRepository,
+  OrganizationClosuresRepository,
   NotificationsRepository,
   OrganizationSlugsRepository,
   AnnouncementsRepository,

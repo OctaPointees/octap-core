@@ -4,6 +4,7 @@ import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { campaigns } from '../schema/campaigns.schema.js';
 import { recordAudit } from './audit.repository.js';
+import { requireNotClosing } from './organization-closures.repository.js';
 import { RewardsRuleError } from './rewards.repository.js';
 import { outsideRequestContext, SYSTEM_ACTOR } from '#observability/request-context.js';
 
@@ -86,6 +87,8 @@ export class CampaignsRepository {
     db: DrizzleDb = this.db,
   ): Promise<Campaign> {
     return withTenant(db, organizationId, async (tx) => {
+      // Closing (#19): no new campaigns.
+      await requireNotClosing(tx, organizationId);
       const [campaign] = await tx
         .insert(campaigns)
         .values({ ...values, organizationId, createdByUserId })
@@ -173,8 +176,10 @@ export class CampaignsRepository {
     db: DrizzleDb = this.db,
   ): Promise<Campaign> {
     return withTenant(db, organizationId, async (tx) => {
-      const current = await this.lock(tx, organizationId, id, 'update');
       const rule = TRANSITIONS[transition];
+      // Closing (#19): nothing starts or resumes boosting earns.
+      if (rule.to === 'ACTIVE') await requireNotClosing(tx, organizationId);
+      const current = await this.lock(tx, organizationId, id, 'update');
       if (!rule.from.includes(current.status))
         throw new RewardsRuleError('CONFLICT', `A ${current.status} campaign cannot ${transition}`);
       const now = new Date();

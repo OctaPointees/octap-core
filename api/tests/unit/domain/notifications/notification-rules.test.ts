@@ -14,6 +14,9 @@ const SUSPENSION_EVENTS: readonly string[] = [
   'organization.suspension_cancelled',
   'organization.suspended',
   'organization.reinstated',
+  // The organization closing (#19), on a date the whole team works towards.
+  'organization.closure_scheduled',
+  'organization.closure_cancelled',
 ];
 
 /** OCT-30: who is told what, and how urgently. */
@@ -34,6 +37,8 @@ describe('notification rules', () => {
     expect(severity('organization.suspended', {})).toBe('ACTION');
     expect(severity('organization.suspension_cancelled', {})).toBe('INFO');
     expect(severity('organization.reinstated', {})).toBe('INFO');
+    expect(severity('organization.closure_scheduled', {})).toBe('ACTION');
+    expect(severity('organization.closure_cancelled', {})).toBe('INFO');
   });
 
   it('never notifies routine successes', () => {

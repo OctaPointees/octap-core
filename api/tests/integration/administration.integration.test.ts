@@ -114,7 +114,8 @@ describe('platform organization governance', () => {
       .expect(401);
     const archive = await propose('DEACTIVATE', {}, true).expect(201);
     await decide(archive.body.id).expect(201);
-    await balance().expect(403);
+    // Archiving revokes the keys (#19): the key is unknown now, not refused.
+    await balance().expect(401);
     await propose('REINSTATE', {}, true).expect(409);
   });
   it('lets OctaP suspend at once for fraud, tells the team, and keeps why to OctaP', async () => {

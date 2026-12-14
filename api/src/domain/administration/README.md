@@ -104,7 +104,41 @@ pass on stale figures. An earn never changes the funded sum, so it takes no part
 - SUSPEND: `{}` changes ACTIVE to SUSPENDED.
 - REINSTATE: `{}` is proposed by System Admin and changes SUSPENDED to ACTIVE.
 - DEACTIVATE: `{}` permanently changes ACTIVE to ARCHIVED; reinstatement is not recovery
-  from archive. These are explicit enum values, added by migration 0018 for the two new types.
+  from archive. These are explicit enum values, added by migration 0018 for the two new types. A
+  System Admin's own request archives at once; the founder's own request closes after notice (below).
+
+## A business closes itself (#19)
+
+Decided by Khánh, 2026-12-14: only the founder (`organizations.founding_owner_id`, the Owner who
+created the organization) asks; a System Admin approves; customers get
+`ORGANIZATION_CLOSURE_NOTICE_DAYS` (30) days' notice before the organization is archived.
+
+- **Asking.** `POST /v1/console/organizations/:id/change-requests` `{requestType: 'DEACTIVATE',
+  reason, confirmation}`: the founder only (403 for anyone else), `confirmation` is the organization's
+  slug typed exactly (400 otherwise), and the console guard asks for the email code first
+  (`EMAIL_CODE_CHANGES`). One at a time: a second one while one waits or is scheduled is a 409. The
+  payload records `noticeDays`.
+- **Reading.** `GET /v1/console/organizations/:id/closure`, for any active Owner: `state` (`NONE`,
+  `PENDING`, `SCHEDULED`), the request, `closesAt`, `canRequest` (the founder) and the same figures a
+  System Admin weighs for a suspension (`impactFigures`).
+- **Taking it back.** `POST …/closure/cancel`, the founder only: a request still waiting is withdrawn,
+  an approved one is cancelled before its date (`closes_at` cleared, `organization.closure_cancelled`,
+  an email to each Owner). A 409 when there is neither.
+- **Approval** sets `effectiveAt` in the payload and `organizations.closes_at` (migration 0093), sends
+  `organization.closure_scheduled` (webhook and console notification) and emails each active Owner.
+  The team sees `scheduledClosure` in `GET /v1/console/me`; the member portal shows the shop's
+  `closesAt`. OctaP doesn't write to the business's customers: the business does, as with a
+  suspension.
+- **During the notice** (`requireNotClosing`, 409 `ORGANIZATION_CLOSING` with `closesAt`): no earn,
+  no new voucher, voucher batch or campaign, and nothing activated (a voucher, a batch, a campaign's
+  vouchers, an approval, a campaign started or resumed). Redemptions, voucher use, refunds, pausing,
+  ending and reads go on.
+- **Closing** (`OrganizationClosureWorker`, on the suspension worker's interval): under the
+  organization's lock, once, `archiveOrganization` sets `ARCHIVED`, cancels a scheduled suspension,
+  queues `organization.closed` (the last event the endpoints get), then revokes the API keys, turns
+  the webhook endpoints off, revokes pending invitations and cancels the organization's other
+  pending change requests, with an `organization.archived` audit row counting each. A System Admin's
+  own approved DEACTIVATE runs the same archive at once.
 
 ## OctaP suspends an organization (OCT-439)
 

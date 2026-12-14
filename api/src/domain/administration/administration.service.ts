@@ -14,8 +14,10 @@ import {
   type OrganizationSuspensionReason,
 } from '@octap/contracts';
 import { OrganizationSuspensionsRepository } from '#infra/db/repositories/organization-suspensions.repository.js';
+import { OrganizationClosuresRepository } from '#infra/db/repositories/organization-closures.repository.js';
 import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
 import { suspensionEmailComposer } from './suspension-email.js';
+import { closureEmailComposer } from './closure-email.js';
 import { GovernanceRepository } from '#infra/db/repositories/governance.repository.js';
 import {
   ConsoleAccessError,
@@ -66,13 +68,15 @@ const OWNER_PROPOSED = [
  * The requests an Owner may confirm by typing the organization's slug, so they apply without review
  * (OCT-407): every change to the program's rules.
  */
-const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', ...PROGRAM_RULE_REQUESTS];
+/** Types the Owner confirms by typing the slug: program rule changes, and closing the organization (#19). */
+const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', ...PROGRAM_RULE_REQUESTS, 'DEACTIVATE'];
 @Injectable()
 export class AdministrationService {
   constructor(
     private readonly governance: GovernanceRepository,
     private readonly suspensions: OrganizationSuspensionsRepository,
     private readonly outbound: OutboundEmailsService,
+    private readonly closures: OrganizationClosuresRepository,
   ) {}
   private reason(value: unknown) {
     if (typeof value !== 'string' || !value.trim() || value.length > 1000)
@@ -106,7 +110,7 @@ export class AdministrationService {
     const confirmation = body.confirmation;
     if (confirmation !== undefined) {
       if (!CONFIRMED_TYPES.includes(String(body.requestType)))
-        throw new BadRequestException('confirmation is only for a change to the program rules');
+        throw new BadRequestException('confirmation is only for a change to the program rules or closing');
       if (typeof confirmation !== 'string' || confirmation.length > 100)
         throw new BadRequestException('confirmation must be the organization slug');
     }
@@ -189,7 +193,8 @@ export class AdministrationService {
         { ownerVerified: !platform && body.requestType === 'PROGRAM_CAP_CHANGE' && emailCodeVerified },
       );
     } catch (error) {
-      if (error instanceof ConsoleAccessError) throw new ForbiddenException('Owner access required');
+      // Each refusal says who may (closing is the founder's alone, #19).
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException(error.message || 'Owner access required');
       if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
       if (error instanceof ConsoleValidationError) throw new BadRequestException(error.message);
       if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
@@ -293,6 +298,24 @@ export class AdministrationService {
   async suspensionImpact(actor: string, orgId: string) {
     return this.withHttpErrors(() => this.suspensions.impact(actor, orgId));
   }
+  /** Where closing the organization stands and what it would end (#19), for its active Owners. */
+  async closure(actor: string, orgId: string) {
+    return this.withOwnerErrors(() => this.closures.view(actor, orgId));
+  }
+  /** The founder withdraws a closing request, or cancels an approved closing before it happens (#19). */
+  async cancelClosure(actor: string, orgId: string) {
+    return this.withOwnerErrors(() => this.closures.cancel(actor, orgId, closureEmailComposer(this.outbound)));
+  }
+  private async withOwnerErrors<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException(error.message);
+      if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      throw error;
+    }
+  }
   private async withHttpErrors<T>(work: () => Promise<T>): Promise<T> {
     try {
       return await work();
@@ -306,7 +329,7 @@ export class AdministrationService {
   async decide(actor: string, id: string, approve: boolean, reason: unknown) {
     const reviewReason = this.reason(reason);
     try {
-      return await this.governance.decide(actor, id, approve, reviewReason);
+      return await this.governance.decide(actor, id, approve, reviewReason, closureEmailComposer(this.outbound));
     } catch (error) {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin role required');
       if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);

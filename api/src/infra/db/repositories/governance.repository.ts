@@ -1,7 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { cancelScheduledSuspension } from './organization-suspensions.repository.js';
+import {
+  archiveOrganization,
+  scheduleClosure,
+  scheduledClosures,
+  type ComposeClosureEmail,
+} from './organization-closures.repository.js';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, max, or } from 'drizzle-orm';
+import { ORGANIZATION_CLOSURE_NOTICE_DAYS } from '@octap/contracts';
 import type {
   ChangeRequestCommand,
   ConsoleChangeRequest,
@@ -578,6 +585,34 @@ export class GovernanceRepository {
         throw new ConsoleValidationError(
           'Suspend or reinstate with POST /v1/platform/organizations/:id/suspend or /reinstate',
         );
+      // A business closes itself (#19): only its founder asks, typing its slug, with the email code (the
+      // console guard); approval then gives customers notice before it is archived.
+      const closure = input.requestType === 'DEACTIVATE' && !platform;
+      if (closure) {
+        if (org.foundingOwnerId !== actor)
+          throw new ConsoleAccessError('Only the Owner who created the organization can ask to close it');
+        if (input.confirmation !== org.slug)
+          throw new ConsoleValidationError(
+            "Closing the organization can't be undone: set confirmation to the organization's slug, typed exactly",
+          );
+      }
+      if (input.requestType === 'DEACTIVATE') {
+        const [inPlay] = await tx
+          .select({ id: organizationChangeRequests.id })
+          .from(organizationChangeRequests)
+          .where(
+            or(
+              and(
+                eq(organizationChangeRequests.organizationId, orgId),
+                eq(organizationChangeRequests.requestType, 'DEACTIVATE'),
+                eq(organizationChangeRequests.status, 'PENDING'),
+              ),
+              scheduledClosures(eq(organizationChangeRequests.organizationId, orgId)),
+            ),
+          )
+          .limit(1);
+        if (inPlay) throw new ConsoleConflictError('Closing this organization is already requested');
+      }
       const identity =
         input.requestType === 'UPDATE_IDENTITY' ? await this.identityPayload(tx, org, input.payload) : undefined;
       const earnRate =
@@ -623,6 +658,7 @@ export class GovernanceRepository {
         ...earnRate,
         ...ruleChange,
         ...capChange,
+        ...(closure ? { noticeDays: ORGANIZATION_CLOSURE_NOTICE_DAYS } : {}),
         expectedStatus: org.status,
         ...(input.requestType === 'UPDATE_PROFILE' ? { expectedName: org.name } : {}),
         requestedReason: input.reason,
@@ -795,7 +831,13 @@ export class GovernanceRepository {
       return { items: await withInitialOwners(tx, rows), nextCursor: more ? rows.at(-1)!.id : null };
     });
   }
-  async decide(actor: string, requestId: string, approve: boolean, reason: string) {
+  async decide(
+    actor: string,
+    requestId: string,
+    approve: boolean,
+    reason: string,
+    closureEmail: ComposeClosureEmail = null,
+  ) {
     // CREATE_ORGANIZATION shares OCT-39's single atomic implementation, including slug release.
     const candidate = await this.db.query.organizationChangeRequests.findFirst({
       where: eq(organizationChangeRequests.id, requestId),
@@ -847,20 +889,29 @@ export class GovernanceRepository {
               );
             filesToDiscard.push(...(await this.founderChanges.decided(tx, request, true, new Date())));
             break;
+          case 'DEACTIVATE':
+            // The founder's own request closes after notice; a System Admin's archives at once. Either
+            // way the archive revokes keys, turns off webhooks and cancels what is pending.
+            if (typeof payload.noticeDays === 'number' && payload.noticeDays > 0)
+              await scheduleClosure(
+                tx,
+                org,
+                request.id,
+                request.payload as Record<string, unknown>,
+                payload.noticeDays,
+                new Date(),
+                closureEmail,
+              );
+            else await archiveOrganization(tx, org, request.id, new Date(), closureEmail);
+            break;
           case 'SUSPEND':
           case 'REINSTATE':
-          case 'DEACTIVATE':
             // A suspension OctaP scheduled would otherwise act later on a status this changed.
             await cancelScheduledSuspension(tx, org.id, `Superseded by an approved ${request.requestType} request`);
             await tx
               .update(organizations)
               .set({
-                status:
-                  request.requestType === 'SUSPEND'
-                    ? 'SUSPENDED'
-                    : request.requestType === 'REINSTATE'
-                      ? 'ACTIVE'
-                      : 'ARCHIVED',
+                status: request.requestType === 'SUSPEND' ? 'SUSPENDED' : 'ACTIVE',
                 updatedAt: new Date(),
               })
               .where(eq(organizations.id, org.id));

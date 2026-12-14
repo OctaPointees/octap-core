@@ -38,6 +38,11 @@ export interface MemberPortalShop {
    * does. CLOSED: the shop no longer runs rewards (archived); its history stays readable.
    */
   status: 'ACTIVE' | 'PAUSED' | 'CLOSED';
+  /**
+   * When an ACTIVE shop stops running rewards, because it is closing; null otherwise. Until then the
+   * member uses the points and vouchers they hold, but earns no new ones.
+   */
+  closesAt: string | null;
 }
 
 export interface MemberPortalExpiring {

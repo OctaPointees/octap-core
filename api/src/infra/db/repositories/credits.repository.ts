@@ -23,6 +23,7 @@ import {
   OperationPayloadConflictError,
 } from './operations.repository.js';
 import { recordEvent } from './events.repository.js';
+import { requireNotClosing } from './organization-closures.repository.js';
 import { recordAudit } from './audit.repository.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { hasRequestActor } from '#observability/request-context.js';
@@ -770,6 +771,8 @@ export class CreditsRepository {
       }
 
       return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
+        // Closing (#19): no new earns; redemptions and confirmations go on.
+        await requireNotClosing(tx, params.organizationId);
         await params.gate?.(tx);
         let ownership = await tx.query.creditOwnerships.findFirst({
           where: eq(creditOwnerships.organizationCustomerId, params.organizationEndUserId),

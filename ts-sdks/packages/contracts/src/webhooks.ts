@@ -175,6 +175,27 @@ export interface OrganizationSuspendedEventData {
 export interface OrganizationSuspensionEventData {
   changeRequestId: string;
 }
+/**
+ * `organization.closure_scheduled`: OctaP approved the business's request to close, and it closes at
+ * `closesAt`. Until then customers use what they hold, but nothing new is earned, created or
+ * activated (409 `ORGANIZATION_CLOSING`). Tell your customers now.
+ */
+export interface OrganizationClosureScheduledEventData {
+  changeRequestId: string;
+  closesAt: string;
+}
+/** `organization.closure_cancelled`: the founder cancelled a scheduled closing; everything works again. */
+export interface OrganizationClosureCancelledEventData {
+  changeRequestId: string;
+}
+/**
+ * `organization.closed`: the organization is archived for good. Its API keys are revoked and its
+ * webhook endpoints turned off, so this is the last event they receive.
+ */
+export interface OrganizationClosedEventData {
+  changeRequestId: string;
+  closedAt: string;
+}
 
 /** Every event OctaP delivers; sent as `x-octap-event-type` and as the body's `type`. */
 export type WebhookEventType =
@@ -215,6 +236,9 @@ export type WebhookEventType =
   | 'organization.suspension_cancelled'
   | 'organization.suspended'
   | 'organization.reinstated'
+  | 'organization.closure_scheduled'
+  | 'organization.closure_cancelled'
+  | 'organization.closed'
   | 'membership.level.changed'
   | 'membership.settings.changed'
   | 'member.created'
@@ -670,6 +694,9 @@ export type WebhookEvent =
   | WebhookEventOf<'organization.suspension_cancelled', OrganizationSuspensionEventData>
   | WebhookEventOf<'organization.suspended', OrganizationSuspendedEventData>
   | WebhookEventOf<'organization.reinstated', OrganizationSuspensionEventData>
+  | WebhookEventOf<'organization.closure_scheduled', OrganizationClosureScheduledEventData>
+  | WebhookEventOf<'organization.closure_cancelled', OrganizationClosureCancelledEventData>
+  | WebhookEventOf<'organization.closed', OrganizationClosedEventData>
   | WebhookEventOf<'membership.level.changed', MembershipLevelChangedEventData>
   | WebhookEventOf<'membership.settings.changed', MembershipSettingsChangedEventData>
   | WebhookEventOf<'member.created', MemberCreatedEventData>
@@ -718,6 +745,9 @@ export const WEBHOOK_EVENT_TYPES = [
   'organization.suspension_cancelled',
   'organization.suspended',
   'organization.reinstated',
+  'organization.closure_scheduled',
+  'organization.closure_cancelled',
+  'organization.closed',
   'membership.level.changed',
   'membership.settings.changed',
   'member.created',

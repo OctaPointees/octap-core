@@ -55,6 +55,13 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     when: (body) => body.requestType === 'PROGRAM_CAP_CHANGE',
     ownerOnly: true,
   },
+  {
+    name: 'closing the organization',
+    method: 'POST',
+    path: /^change-requests$/,
+    when: (body) => body.requestType === 'DEACTIVATE',
+    ownerOnly: true,
+  },
   { name: 'changing the membership levels', method: 'PUT', path: /^membership$/, ownerOnly: true },
   { name: 'changing what the sign-in page asks customers', method: 'PUT', path: /^sign-in-profile-fields$/ },
   { name: 'ending a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/end$`), ownerOnly: true },

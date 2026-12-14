@@ -254,6 +254,38 @@ export interface OrganizationSuspensionImpact {
   /** A suspension already scheduled, with its date. */
   scheduledSuspension: { changeRequestId: string; effectiveAt: string } | null;
 }
+/**
+ * How long a business's own closing waits once a System Admin approves it: its customers' notice to
+ * use their points and vouchers. Until then nothing new is earned, created or activated
+ * (409 `ORGANIZATION_CLOSING`); then the organization is archived for good.
+ */
+export const ORGANIZATION_CLOSURE_NOTICE_DAYS = 30;
+/** The error code of a write refused because the organization is closing. */
+export const ORGANIZATION_CLOSING = 'ORGANIZATION_CLOSING';
+/** What closing the organization would end: the same figures a System Admin weighs for a suspension. */
+export type OrganizationClosureImpact = Omit<OrganizationSuspensionImpact, 'scheduledSuspension'>;
+/**
+ * `GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the
+ * organization stands, and what it would end.
+ *
+ * - `NONE`: nobody asked. Only the founder (the Owner who created the organization) asks, with a
+ *   `DEACTIVATE` change request (`confirmation` is the organization's slug, and the email code).
+ * - `PENDING`: the founder asked and a System Admin hasn't decided. The founder may withdraw it.
+ * - `SCHEDULED`: approved; the organization closes at `closesAt`. The founder may still cancel it.
+ */
+export interface OrganizationClosure {
+  state: 'NONE' | 'PENDING' | 'SCHEDULED';
+  /** The `DEACTIVATE` request, or null with none. */
+  changeRequestId: string | null;
+  requestedAt: string | null;
+  /** When the organization closes: `SCHEDULED` only. */
+  closesAt: string | null;
+  /** Whether the caller is the founder, who alone asks, withdraws or cancels. */
+  canRequest: boolean;
+  /** Days of notice after approval (`ORGANIZATION_CLOSURE_NOTICE_DAYS`). */
+  noticeDays: number;
+  impact: OrganizationClosureImpact;
+}
 /** Body of an approve or reject decision. */
 export interface ReviewDecisionInput {
   /** 1–1000 characters. */
