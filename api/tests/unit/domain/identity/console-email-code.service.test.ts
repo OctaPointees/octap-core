@@ -5,6 +5,7 @@ import { ConsoleEmailCodeService, maskEmail } from '#domain/identity/console-ema
 import {
   EMAIL_CODE_CHANGES,
   emailCodeChangeOf,
+  emailCodeEntryOf,
   emailCodeNeeded,
   emailCodeOnlyInConsole,
 } from '#domain/identity/email-code-changes.js';
@@ -134,5 +135,15 @@ describe('emailCodeChangeOf', () => {
       'Ending a campaign needs a code from your sign-in email first. Nothing was changed.',
     );
     expect(emailCodeOnlyInConsole('ending a campaign')).toContain('Do it in the OctaP console.');
+  });
+
+  it('marks every change to a member as the Owner’s, so a Business Developer is refused, not asked for a code', () => {
+    const member = `/v1/console/organizations/${ORG}/members/m-1`;
+    for (const [method, path, body] of [
+      ['PATCH', member, { status: 'BLOCKED' }],
+      ['PUT', `${member}/level`, { levelId: 'l-1' }],
+      ['DELETE', `${member}/level/manual`, {}],
+    ] as const)
+      expect(emailCodeEntryOf(method, path, ORG, body)?.ownerOnly, `${method} ${path}`).toBe(true);
   });
 });

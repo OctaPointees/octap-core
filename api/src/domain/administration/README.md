@@ -206,6 +206,9 @@ from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGE
 | Which sites may host the customer sign-in popup | `PUT sign-in-origins` |
 | Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code) |
 
+Owner-only (`ownerOnly`): every member change (status, metadata, a level by hand), the budget cap,
+membership levels, ending or archiving a campaign, and inviting or restoring staff.
+
 1. `POST …/verification-code` sends a 6-digit `SENSITIVE_CHANGE` code to the user's own sign-in
    email (any active member of the business; the one-time code limits apply). It answers the masked
    address, `expiresAt` and `resendAfter`.
