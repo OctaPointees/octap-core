@@ -179,8 +179,9 @@ accepts exactly one change: `{ "status": "ACTIVE" | "SUSPENDED" }`, or
 `{ "persona": "BUSINESS_OWNER" | "BUSINESS_DEVELOPER" }` to change the role of an active member
 (audited as `staff.role_changed`). The target ID is a system user ID from the staff list, Owner or
 Developer. An Owner can't change their own access (403), so the organization always keeps the Owner
-making the change. Restoring access or making someone an Owner needs the email code; suspending
-or making an Owner a Developer doesn't. Authorization and the update run in
+making the change. Restoring access, changing anyone's role and suspending an Owner need the email
+code (403 `EMAIL_CODE_REQUIRED`), so a co-Owner can't lock the others out with a stolen session;
+suspending a Business Developer doesn't, so cleaning up after an incident stays fast. Authorization and the update run in
 one transaction, locking the organization before its memberships. System Admin
 status does not bypass tenant membership. Suspension revokes pending invitations
 for that account's stored email; acceptance also rejects invitations issued at or before

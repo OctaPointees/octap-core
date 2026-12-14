@@ -41,6 +41,7 @@ import { programTermsOf } from './organizations.repository.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
+  ConsoleEmailCodeRequiredError,
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsolePhoneRequiredError,
@@ -62,6 +63,7 @@ import { organizationVerificationEvidence } from '../schema/organizations.schema
 export {
   ConsoleAccessError,
   ConsoleConflictError,
+  ConsoleEmailCodeRequiredError,
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsolePhoneRequiredError,
@@ -930,9 +932,16 @@ export class ConsoleOrganizationsRepository {
   /**
    * One change an Owner makes to another team member: suspend or restore them (`status`), or make
    * them an Owner or a Business Developer (`role`). An Owner never changes their own access, so the
-   * organization always keeps an active Owner: the one making the change.
+   * organization always keeps an active Owner: the one making the change. Suspending another Owner
+   * needs an open email-code window (`emailCodeOpen`); the guard already asked for it for the rest.
    */
-  async staffAccess(userId: string, organizationId: string, targetId: string, change: StaffChange) {
+  async staffAccess(
+    userId: string,
+    organizationId: string,
+    targetId: string,
+    change: StaffChange,
+    emailCodeOpen: () => Promise<boolean>,
+  ) {
     return this.db.transaction(async (tx) => {
       await this.member(tx, userId, organizationId, true);
       if (targetId === userId) throw new ConsoleAccessError();
@@ -967,6 +976,13 @@ export class ConsoleOrganizationsRepository {
         return;
       }
       const { status } = change;
+      if (
+        status === 'SUSPENDED' &&
+        target.role === 'OWNER' &&
+        target.status !== 'SUSPENDED' &&
+        !(await emailCodeOpen())
+      )
+        throw new ConsoleEmailCodeRequiredError('suspending an Owner');
       // Restoring a suspended member takes a place on the team again (OCT-329).
       if (status === 'ACTIVE' && target.status !== 'ACTIVE') await requireTeamPlace(tx, organizationId);
       await tx

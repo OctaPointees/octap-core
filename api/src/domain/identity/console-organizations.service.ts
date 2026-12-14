@@ -21,6 +21,8 @@ import type {
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
 import {
+  EMAIL_CODE_REQUIRED,
+  type EmailCodeRequiredError,
   PHONE_REQUIRED,
   type ConsoleTeamPersona,
   type PhoneRequiredError,
@@ -34,11 +36,13 @@ import { isLocalOrigin, signInOrigins } from './sign-in-origins.js';
 import { emailQueueConfigured, OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
 import type { OutboundEmailStatus } from '#infra/db/repositories/outbound-emails.repository.js';
 import { signInProfileFields } from './sign-in-profile.js';
+import { emailCodeNeeded } from './email-code-changes.js';
 import {
   type ComposeInvitationEmail,
   type InvitationEmailContext,
   ConsoleAccessError,
   ConsoleConflictError,
+  ConsoleEmailCodeRequiredError,
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsoleOrganizationsRepository,
@@ -281,6 +285,15 @@ export class ConsoleOrganizationsService {
     } catch (error) {
       if (error instanceof ConsoleAccessError)
         throw new ForbiddenException('You do not have permission for this organization or operation');
+      if (error instanceof ConsoleEmailCodeRequiredError) {
+        const body: EmailCodeRequiredError = {
+          statusCode: 403,
+          error: 'Forbidden',
+          code: EMAIL_CODE_REQUIRED,
+          message: emailCodeNeeded(error.change),
+        };
+        throw new ForbiddenException(body);
+      }
       if (error instanceof ConsolePhoneRequiredError) {
         const body: PhoneRequiredError = {
           statusCode: 409,
@@ -475,8 +488,17 @@ export class ConsoleOrganizationsService {
   staff(userId: string, orgId: string) {
     return this.run(() => this.organizations.staff(userId, orgId));
   }
-  /** One change an Owner makes to another member: `{ status }` or `{ persona }`, never both. */
-  staffAccess(userId: string, orgId: string, targetId: string, input: Record<string, unknown>) {
+  /**
+   * One change an Owner makes to another member: `{ status }` or `{ persona }`, never both.
+   * `emailCodeOpen` says whether the user checked an email code just now, for suspending an Owner.
+   */
+  staffAccess(
+    userId: string,
+    orgId: string,
+    targetId: string,
+    input: Record<string, unknown>,
+    emailCodeOpen: () => Promise<boolean> = async () => false,
+  ) {
     const keys = input && typeof input === 'object' ? Object.keys(input) : [];
     let change: StaffChange;
     if (keys.length === 1 && (input.status === 'ACTIVE' || input.status === 'SUSPENDED'))
@@ -488,7 +510,7 @@ export class ConsoleOrganizationsService {
         'Send one change: status ACTIVE or SUSPENDED, or persona BUSINESS_OWNER or BUSINESS_DEVELOPER',
       );
     return this.run(async () => {
-      await this.organizations.staffAccess(userId, orgId, targetId, change);
+      await this.organizations.staffAccess(userId, orgId, targetId, change, emailCodeOpen);
       return { updated: true };
     });
   }
