@@ -84,12 +84,17 @@ const requireTeamPlace = (tx: Tx, organizationId: string) =>
       );
     return team;
   });
+/** One change to a team member: suspend or restore them, or change their role. */
+export type StaffChange = { status: 'ACTIVE' | 'SUSPENDED' } | { role: TeamRole };
+/** The roles on an organization's team. An organization may have several of each. */
+export type TeamRole = 'OWNER' | 'BUSINESS_DEVELOPER';
 /** What an invitation email says, from the invitation it was made for. */
 export interface InvitationEmailContext {
   invitationId: string;
   organizationId: string;
   organizationName: string;
   inviterName: string;
+  role: TeamRole;
   expiresAt: Date;
 }
 /** Makes the queued email for an invitation; null sends none (email isn't set up). */
@@ -922,9 +927,15 @@ export class ConsoleOrganizationsRepository {
       }));
     });
   }
-  async staffAccess(userId: string, organizationId: string, targetId: string, status: 'ACTIVE' | 'SUSPENDED') {
+  /**
+   * One change an Owner makes to another team member: suspend or restore them (`status`), or make
+   * them an Owner or a Business Developer (`role`). An Owner never changes their own access, so the
+   * organization always keeps an active Owner: the one making the change.
+   */
+  async staffAccess(userId: string, organizationId: string, targetId: string, change: StaffChange) {
     return this.db.transaction(async (tx) => {
       await this.member(tx, userId, organizationId, true);
+      if (targetId === userId) throw new ConsoleAccessError();
       const [target] = await tx
         .select()
         .from(organizationMemberships)
@@ -936,8 +947,27 @@ export class ConsoleOrganizationsRepository {
         )
         .for('update');
       if (!target) throw new ConsoleNotFoundError();
-      if (target.role !== 'BUSINESS_DEVELOPER') throw new ConsoleAccessError();
-      // Restoring a suspended Developer takes a place on the team again (OCT-329).
+      if (target.role !== 'OWNER' && target.role !== 'BUSINESS_DEVELOPER') throw new ConsoleAccessError();
+      if ('role' in change) {
+        if (target.status !== 'ACTIVE')
+          throw new ConsoleConflictError('Restore this person before changing their role');
+        if (target.role !== change.role) {
+          await tx
+            .update(organizationMemberships)
+            .set({ role: change.role, updatedAt: new Date() })
+            .where(eq(organizationMemberships.id, target.id));
+          await recordAudit(tx, {
+            organizationId,
+            action: 'staff.role_changed',
+            targetType: 'system_user',
+            targetId,
+            changes: { role: { from: target.role, to: change.role } },
+          });
+        }
+        return;
+      }
+      const { status } = change;
+      // Restoring a suspended member takes a place on the team again (OCT-329).
       if (status === 'ACTIVE' && target.status !== 'ACTIVE') await requireTeamPlace(tx, organizationId);
       await tx
         .update(organizationMemberships)
@@ -1039,7 +1069,7 @@ export class ConsoleOrganizationsRepository {
         ),
       });
       if (existing)
-        throw new ConsoleConflictError('This organization already has an Owner; use the ownership workflow');
+        throw new ConsoleConflictError('This organization already has an Owner; that Owner invites any other');
       const target = await tx.query.systemUsers.findFirst({ where: eq(systemUsers.id, targetId) });
       if (!target?.googleSubject) throw new ConsoleValidationError('The initial Owner must first sign in with Google');
       await tx
@@ -1049,16 +1079,6 @@ export class ConsoleOrganizationsRepository {
           target: [organizationMemberships.organizationId, organizationMemberships.systemUserId],
           set: { role: 'OWNER', status: 'ACTIVE', updatedAt: new Date() },
         });
-      await tx.insert(organizationChangeRequests).values({
-        organizationId,
-        requestedById: userId,
-        reviewedById: userId,
-        requestType: 'TRANSFER_OWNERSHIP',
-        status: 'APPROVED',
-        payload: { bootstrap: true, previousOwnerId: null, targetUserId: targetId },
-        reason: 'System Admin assigned the first Owner of an active ownerless organization',
-        reviewedAt: new Date(),
-      });
       await recordAudit(tx, {
         organizationId,
         action: 'organization.owner_assigned',
@@ -1092,6 +1112,7 @@ export class ConsoleOrganizationsRepository {
     userId: string,
     organizationId: string,
     email: string,
+    role: TeamRole,
     token: string,
     compose: ComposeInvitationEmail = null,
   ) {
@@ -1116,7 +1137,7 @@ export class ConsoleOrganizationsRepository {
           organizationId,
           invitedById: userId,
           email,
-          role: 'BUSINESS_DEVELOPER',
+          role,
           token: hashToken(token),
           expiresAt: new Date(Date.now() + 7 * 86400_000),
         })
@@ -1191,6 +1212,7 @@ export class ConsoleOrganizationsRepository {
       organizationId: invitation.organizationId,
       organizationName: organization?.name ?? 'an organization',
       inviterName: inviter?.fullName ?? 'An Owner',
+      role: invitation.role === 'OWNER' ? 'OWNER' : 'BUSINESS_DEVELOPER',
       expiresAt: invitation.expiresAt,
     });
     await queueEmail(tx, email);
@@ -1219,11 +1241,17 @@ export class ConsoleOrganizationsRepository {
         .select({
           id: invitations.id,
           email: invitations.email,
+          role: invitations.role,
           status: invitations.status,
           expiresAt: invitations.expiresAt,
         })
         .from(invitations)
-        .where(and(eq(invitations.organizationId, organizationId), eq(invitations.role, 'BUSINESS_DEVELOPER')))
+        .where(
+          and(
+            eq(invitations.organizationId, organizationId),
+            inArray(invitations.role, ['OWNER', 'BUSINESS_DEVELOPER']),
+          ),
+        )
         .orderBy(desc(invitations.createdAt))
         .limit(100);
     });
@@ -1260,8 +1288,12 @@ export class ConsoleOrganizationsRepository {
       await this.member(tx, candidate.invitedById, candidate.organizationId, true);
       const [row] = await tx.select().from(invitations).where(eq(invitations.id, candidate.id)).for('update');
       if (row.status !== 'PENDING' || row.expiresAt.getTime() <= Date.now()) throw new ConsoleGoneError();
-      if (row.email !== identity.user.email.toLowerCase() || row.role !== 'BUSINESS_DEVELOPER')
+      if (
+        row.email !== identity.user.email.toLowerCase() ||
+        (row.role !== 'OWNER' && row.role !== 'BUSINESS_DEVELOPER')
+      )
         throw new ConsoleAccessError();
+      const role: TeamRole = row.role;
       const existing = await tx.query.organizationMemberships.findFirst({
         where: and(
           eq(organizationMemberships.organizationId, row.organizationId),
@@ -1272,8 +1304,7 @@ export class ConsoleOrganizationsRepository {
       // Suspension invalidates older invitations even when email-based revocation missed one.
       if (existing?.status === 'SUSPENDED' && row.createdAt.getTime() <= existing.updatedAt.getTime())
         throw new ConsoleGoneError();
-      if (existing && (existing.status === 'ACTIVE' || existing.role === 'OWNER'))
-        throw new ConsoleConflictError('This account already has organization access');
+      if (existing?.status === 'ACTIVE') throw new ConsoleConflictError('This account already has organization access');
       // Every team member is tied to a verified phone number; only the first Owner also passes eKYC.
       // The invitation stays pending, so the person verifies one and accepts the same link again.
       const [invitee] = await tx
@@ -1286,10 +1317,10 @@ export class ConsoleOrganizationsRepository {
       await requireTeamPlace(tx, row.organizationId);
       await tx
         .insert(organizationMemberships)
-        .values({ organizationId: row.organizationId, systemUserId: identity.user.id, role: 'BUSINESS_DEVELOPER' })
+        .values({ organizationId: row.organizationId, systemUserId: identity.user.id, role })
         .onConflictDoUpdate({
           target: [organizationMemberships.organizationId, organizationMemberships.systemUserId],
-          set: { role: 'BUSINESS_DEVELOPER', status: 'ACTIVE', updatedAt: new Date() },
+          set: { role, status: 'ACTIVE', updatedAt: new Date() },
         });
       await tx
         .update(invitations)
@@ -1301,6 +1332,7 @@ export class ConsoleOrganizationsRepository {
         targetType: 'invitation',
         targetId: row.id,
         actor: { type: 'USER', id: identity.user.id },
+        changes: { role },
       });
       return { organizationId: row.organizationId };
     });

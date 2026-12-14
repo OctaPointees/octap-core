@@ -9,12 +9,7 @@ import type {
   GovernanceRequestType,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import {
-  organizationChangeRequests,
-  organizationChangeRequestSecrets,
-  organizationMemberships,
-  systemUsers,
-} from '../schema/auth.schema.js';
+import { organizationChangeRequests, organizationChangeRequestSecrets, systemUsers } from '../schema/auth.schema.js';
 import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
 import {
@@ -581,16 +576,6 @@ export class GovernanceRepository {
         throw new ConsoleValidationError(
           'Suspend or reinstate with POST /v1/platform/organizations/:id/suspend or /reinstate',
         );
-      const owners = await tx
-        .select()
-        .from(organizationMemberships)
-        .where(
-          and(
-            eq(organizationMemberships.organizationId, orgId),
-            eq(organizationMemberships.role, 'OWNER'),
-            eq(organizationMemberships.status, 'ACTIVE'),
-          ),
-        );
       const identity =
         input.requestType === 'UPDATE_IDENTITY' ? await this.identityPayload(tx, org, input.payload) : undefined;
       const earnRate =
@@ -639,13 +624,7 @@ export class GovernanceRepository {
         expectedStatus: org.status,
         ...(input.requestType === 'UPDATE_PROFILE' ? { expectedName: org.name } : {}),
         requestedReason: input.reason,
-        ...(input.requestType === 'TRANSFER_OWNERSHIP' ? { previousOwnerId: owners[0]?.systemUserId } : {}),
       };
-      if (input.requestType === 'TRANSFER_OWNERSHIP') {
-        if (owners.length !== 1) throw new ConsoleConflictError('Transfer requires exactly one active Owner');
-        const target = await this.target(tx, orgId, input.payload.targetUserId!);
-        Object.assign(payload, { targetName: target.fullName, targetEmail: target.email });
-      }
       const [row] = await tx
         .insert(organizationChangeRequests)
         .values({
@@ -692,22 +671,6 @@ export class GovernanceRepository {
           return action(tx);
         })
       : this.access.withAccess(actor, orgId, true, action);
-  }
-  private async target(tx: Tx, orgId: string, userId: string) {
-    const [target] = await tx
-      .select({
-        role: organizationMemberships.role,
-        status: organizationMemberships.status,
-        subject: systemUsers.googleSubject,
-        fullName: systemUsers.fullName,
-        email: systemUsers.email,
-      })
-      .from(organizationMemberships)
-      .innerJoin(systemUsers, eq(systemUsers.id, organizationMemberships.systemUserId))
-      .where(and(eq(organizationMemberships.organizationId, orgId), eq(organizationMemberships.systemUserId, userId)));
-    if (!target?.subject || target.role !== 'BUSINESS_DEVELOPER' || target.status !== 'ACTIVE')
-      throw new ConsoleConflictError('New Owner must be an active Google-bound Developer in this organization');
-    return target;
   }
   /**
    * The organization's own requests, newest first, for an active Owner or Business Developer, with the
@@ -871,36 +834,11 @@ export class GovernanceRepository {
         if (org.status !== payload.expectedStatus)
           throw new ConsoleConflictError('Organization changed since this request was submitted');
         switch (request.requestType) {
-          case 'TRANSFER_OWNERSHIP': {
-            const owners = await tx
-              .select()
-              .from(organizationMemberships)
-              .where(
-                and(
-                  eq(organizationMemberships.organizationId, org.id),
-                  eq(organizationMemberships.role, 'OWNER'),
-                  eq(organizationMemberships.status, 'ACTIVE'),
-                ),
-              )
-              .for('update');
-            if (owners.length !== 1 || owners[0].systemUserId !== payload.previousOwnerId)
-              throw new ConsoleConflictError('Ownership changed since submission');
-            await this.target(tx, org.id, payload.targetUserId!);
-            await tx
-              .update(organizationMemberships)
-              .set({ role: 'BUSINESS_DEVELOPER', updatedAt: new Date() })
-              .where(eq(organizationMemberships.id, owners[0].id));
-            await tx
-              .update(organizationMemberships)
-              .set({ role: 'OWNER', updatedAt: new Date() })
-              .where(
-                and(
-                  eq(organizationMemberships.organizationId, org.id),
-                  eq(organizationMemberships.systemUserId, payload.targetUserId!),
-                ),
-              );
-            break;
-          }
+          case 'TRANSFER_OWNERSHIP':
+            // An organization may have several Owners now: an Owner invites or promotes another one.
+            throw new ConsoleConflictError(
+              'Ownership is no longer transferred: an Owner invites or promotes another Owner instead. Reject this request.',
+            );
           case 'SUSPEND':
           case 'REINSTATE':
           case 'DEACTIVATE':

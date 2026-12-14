@@ -66,26 +66,24 @@ describe('platform organization governance', () => {
       .post(`/v1/platform/change-requests/${id}/${decision}`)
       .set('Authorization', auth(actor))
       .send({ reason: 'Reviewed identity and request' });
-  it('atomically transfers ownership and rejects replay and stale transfer requests', async () => {
-    const request = await propose('TRANSFER_OWNERSHIP', { targetUserId: ids.developer }).expect(201);
-    const stale = await propose('TRANSFER_OWNERSHIP', { targetUserId: ids.developer }).expect(201);
-    await decide(request.body.id, 'approve', 'owner').expect(403);
-    const results = await Promise.all([decide(request.body.id), decide(request.body.id)]);
-    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+  it('no longer transfers ownership: new requests are refused and a past pending one can only be rejected', async () => {
+    // An organization may have several Owners: an Owner invites or promotes another one instead.
+    await propose('TRANSFER_OWNERSHIP', { targetUserId: ids.developer }).expect(400);
+    const [past] = await ctx.db
+      .insert(schema.organizationChangeRequests)
+      .values({
+        organizationId: orgId,
+        requestedById: ids.owner,
+        requestType: 'TRANSFER_OWNERSHIP',
+        payload: { targetUserId: ids.developer, previousOwnerId: ids.owner, expectedStatus: 'ACTIVE' },
+        reason: 'Requested before Owners could be several',
+      })
+      .returning();
+    expect((await decide(past.id).expect(409)).body.message).toContain('no longer transferred');
+    await decide(past.id, 'reject').expect(201);
     const rows = await ctx.db.select().from(schema.organizationMemberships);
-    expect(rows.find((r) => r.systemUserId === ids.owner)?.role).toBe('BUSINESS_DEVELOPER');
-    expect(rows.find((r) => r.systemUserId === ids.developer)?.role).toBe('OWNER');
-    await decide(stale.body.id).expect(409);
-    await decide(request.body.id, 'reject').expect(409);
-    const record = await ctx.db.query.organizationChangeRequests.findFirst({
-      where: eq(schema.organizationChangeRequests.id, request.body.id),
-    });
-    expect(record).toMatchObject({
-      status: 'APPROVED',
-      reviewedById: ids.admin,
-      reason: 'Reviewed identity and request',
-    });
-    expect(record?.reviewedAt).not.toBeNull();
+    expect(rows.find((r) => r.systemUserId === ids.owner)?.role).toBe('OWNER');
+    expect(rows.find((r) => r.systemUserId === ids.developer)?.role).toBe('BUSINESS_DEVELOPER');
   });
   it('suspends and reinstates portal/API access without resurrecting revoked credentials', async () => {
     const { memberId } = await seedMember(ctx.db, orgId);
@@ -557,11 +555,10 @@ describe('platform organization governance', () => {
       reviewerEmail: 'admin@example.com',
     });
   });
-  it('validates proposals/decisions and rejects unauthorized actors and ineligible ownership targets', async () => {
+  it('validates proposals/decisions and rejects unauthorized actors', async () => {
     await propose('SUSPEND', {}, false, 'developer').expect(403);
     await propose('SUSPEND', {}, false, 'outsider').expect(403);
     await propose('SUSPEND', {}, true, 'owner').expect(403);
-    await propose('TRANSFER_OWNERSHIP', { targetUserId: ids.outsider }).expect(409);
     await propose('TRANSFER_OWNERSHIP', { targetUserId: 'bad' }).expect(400);
     await propose('UPDATE_PROFILE', { name: 'x' }).expect(400);
     await propose('UPDATE_PROFILE', { name: 'Valid Name' }).expect(400);

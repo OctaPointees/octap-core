@@ -40,7 +40,6 @@ import {
 const PROGRAM_RULE_REQUESTS = ['UPDATE_POINT_VALUE', 'UPDATE_POINT_EXPIRY', 'UPDATE_NOTICE_PERIOD'];
 const REQUEST_TYPES = [
   'UPDATE_PROFILE',
-  'TRANSFER_OWNERSHIP',
   'DEACTIVATE',
   'SUSPEND',
   'REINSTATE',
@@ -112,34 +111,27 @@ export class AdministrationService {
       throw new BadRequestException('Invalid payload');
     const input = payload as Record<string, unknown>;
     const allowed =
-      body.requestType === 'TRANSFER_OWNERSHIP'
-        ? ['targetUserId']
-        : body.requestType === 'UPDATE_PROFILE'
-          ? ['name']
-          : body.requestType === 'BUDGET_TOP_UP'
-            ? ['amount']
-            : body.requestType === 'UPDATE_EARN_RATE'
-              ? ['earnBps', 'flagReasons']
-              : body.requestType === 'PROVISION_PROGRAM'
-                ? PROVISION_PROGRAM_FIELDS
-                : body.requestType === 'PROGRAM_CAP_CHANGE'
-                  ? ['budgetCap']
-                  : body.requestType === 'UPDATE_POINT_VALUE'
-                    ? ['pointValueVnd']
-                    : body.requestType === 'UPDATE_POINT_EXPIRY'
-                      ? ['expiryMonths', 'flagReasons']
-                      : body.requestType === 'UPDATE_NOTICE_PERIOD'
-                        ? ['noticeDays']
-                        : body.requestType === 'UPDATE_IDENTITY'
-                          ? [...IDENTITY_FIELDS]
-                          : [];
+      body.requestType === 'UPDATE_PROFILE'
+        ? ['name']
+        : body.requestType === 'BUDGET_TOP_UP'
+          ? ['amount']
+          : body.requestType === 'UPDATE_EARN_RATE'
+            ? ['earnBps', 'flagReasons']
+            : body.requestType === 'PROVISION_PROGRAM'
+              ? PROVISION_PROGRAM_FIELDS
+              : body.requestType === 'PROGRAM_CAP_CHANGE'
+                ? ['budgetCap']
+                : body.requestType === 'UPDATE_POINT_VALUE'
+                  ? ['pointValueVnd']
+                  : body.requestType === 'UPDATE_POINT_EXPIRY'
+                    ? ['expiryMonths', 'flagReasons']
+                    : body.requestType === 'UPDATE_NOTICE_PERIOD'
+                      ? ['noticeDays']
+                      : body.requestType === 'UPDATE_IDENTITY'
+                        ? [...IDENTITY_FIELDS]
+                        : [];
     if (Object.keys(input).some((key) => !allowed.includes(key)))
       throw new BadRequestException('Unexpected request fields');
-    if (
-      body.requestType === 'TRANSFER_OWNERSHIP' &&
-      (typeof input.targetUserId !== 'string' || !uuid.test(input.targetUserId))
-    )
-      throw new BadRequestException('Valid targetUserId is required');
     if (
       body.requestType === 'UPDATE_PROFILE' &&
       (typeof input.name !== 'string' || input.name.trim().length < 2 || input.name.length > 160)

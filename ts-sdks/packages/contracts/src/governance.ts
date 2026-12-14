@@ -4,6 +4,7 @@ import type { OrganizationSuspensionReason } from './system-users.js';
 
 export type GovernanceRequestType =
   | 'UPDATE_PROFILE'
+  /** Past requests only: an organization may have several Owners, so ownership isn't transferred any more. */
   | 'TRANSFER_OWNERSHIP'
   | 'DEACTIVATE'
   | 'BUDGET_TOP_UP'
@@ -73,6 +74,7 @@ export interface GovernanceProposal {
    */
   payload: {
     name?: string;
+    /** Past `TRANSFER_OWNERSHIP` requests only. */
     targetUserId?: string;
     amount?: number;
     earnBps?: number;

@@ -40,6 +40,7 @@ describe('a code from the sign-in email before changes that affect customers', (
     { method: 'post', path: 'export-jobs', body: { kind: 'members' } },
     { method: 'put', path: 'sign-in-origins', body: { origins: ['https://shop.example'] } },
     { method: 'patch', path: `staff/${developerId}`, body: { status: 'ACTIVE' } },
+    { method: 'patch', path: `staff/${developerId}`, body: { persona: 'BUSINESS_OWNER' } },
     { method: 'post', path: 'invitations', body: { email: 'new@example.com' } },
   ];
   const send = (
@@ -151,6 +152,7 @@ describe('a code from the sign-in email before changes that affect customers', (
       .expect(200);
     for (const change of [
       { method: 'patch' as const, path: `staff/${developerId}`, body: { status: 'SUSPENDED' } },
+      { method: 'patch' as const, path: `staff/${developerId}`, body: { persona: 'BUSINESS_DEVELOPER' } },
       { method: 'patch' as const, path: `api-credentials/${SOME_ID}`, body: { name: 'x' } },
       { method: 'post' as const, path: `campaigns/${SOME_ID}/pause` },
       { method: 'post' as const, path: `webhooks/endpoints/${SOME_ID}/disable` },

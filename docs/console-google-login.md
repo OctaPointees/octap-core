@@ -144,8 +144,8 @@ them, not the anon/authenticated Data API roles.
 
 POST `/v1/console/invitations/:token/accept` requires a verified Google bearer token,
 matching current verified Google email, a pending/unexpired invitation, active
-organization, and an inviter who is still an active Owner. It creates/reactivates only
-BUSINESS_DEVELOPER membership and marks the invitation accepted atomically. Existing
+organization, and an inviter who is still an active Owner. It creates or reactivates the membership
+with the invitation's role (Owner or Business Developer) and marks the invitation accepted atomically. Existing
 active membership is not overwritten. Bad tokens are 404; consumed/revoked/expired
 ones are 410; unauthorized actors/tenants are 403. No password/account-claim form is introduced.
 The invitee must also have a verified phone number (`POST /v1/console/me/phone/code`, then
@@ -169,10 +169,18 @@ invitation acceptance. No bootstrap email/domain rule grants System Admin automa
 
 ## OCT-63 staff access and first Owner
 
+An organization may have several Owners and several Business Developers. Ownership is never
+transferred: an Owner invites another Owner (`persona: "BUSINESS_OWNER"` on the invitation) or
+promotes a Developer. Only the first Owner passes eKYC, at applying; everyone who joins later
+verifies a phone number before accepting.
+
 Owner-only `PATCH /v1/console/organizations/:organizationId/staff/:userId`
-accepts exactly `{ "status": "ACTIVE" | "SUSPENDED" }`. The target ID is a system
-user ID from the staff list. Only Business Developer memberships can be changed;
-Owner changes and role promotion are rejected. Authorization and the update run in
+accepts exactly one change: `{ "status": "ACTIVE" | "SUSPENDED" }`, or
+`{ "persona": "BUSINESS_OWNER" | "BUSINESS_DEVELOPER" }` to change the role of an active member
+(audited as `staff.role_changed`). The target ID is a system user ID from the staff list, Owner or
+Developer. An Owner can't change their own access (403), so the organization always keeps the Owner
+making the change. Restoring access or making someone an Owner needs the email code; suspending
+or making an Owner a Developer doesn't. Authorization and the update run in
 one transaction, locking the organization before its memberships. System Admin
 status does not bypass tenant membership. Suspension revokes pending invitations
 for that account's stored email; acceptance also rejects invitations issued at or before
@@ -184,8 +192,8 @@ System Admin-only `POST /v1/platform/organizations/:organizationId/owner` accept
 first Owner of an ACTIVE organization, including promoting an existing Developer.
 Any existing Owner membership, even suspended, rejects this bootstrap with 409.
 Concurrent attempts serialize on the organization. Pending applications must use
-the approval workflow. This endpoint is not ownership transfer or account recovery;
-those governance workflows remain OCT-208. There is no bootstrap form in Web.
+the approval workflow. It is recorded in the audit log (`organization.owner_assigned`). Once an
+organization has an Owner, that Owner invites any other. There is no bootstrap form in Web.
 
 ## Organization setup types and deferred CCCD verification
 

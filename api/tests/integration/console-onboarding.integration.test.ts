@@ -115,7 +115,53 @@ describe('console onboarding and protected portal operations', () => {
     expect((await accept(token).expect(201)).body).toEqual({ organizationId: org.id });
   });
 
-  it('lets only Owners suspend and restore Developers without changing ownership', async () => {
+  it('lets an organization have several Owners and Developers, invited or promoted', async () => {
+    const org = await approved();
+    const inviteAs = (email: string, persona: string) =>
+      ctx
+        .http()
+        .post(`/v1/console/organizations/${org.id}/invitations`)
+        .set('Authorization', bearer('owner'))
+        .send({ email, persona });
+    const access = (actor: string, target: string, body: object) =>
+      ctx
+        .http()
+        .patch(`/v1/console/organizations/${org.id}/staff/${target}`)
+        .set('Authorization', bearer(actor))
+        .send(body);
+    const persona = async (actor: string) =>
+      (await ctx.http().get('/v1/console/me').set('Authorization', bearer(actor))).body.organizations.find(
+        (o: { id: string }) => o.id === org.id,
+      )?.persona;
+    await inviteAs('stranger@example.com', 'OWNER').expect(400);
+    const ownerInvite = await inviteAs('stranger@example.com', 'BUSINESS_OWNER').expect(201);
+    expect(ownerInvite.body.persona).toBe('BUSINESS_OWNER');
+    await accept(ownerInvite.body.token, 'stranger').expect(201);
+    expect(await persona('stranger')).toBe('BUSINESS_OWNER');
+    await accept((await inviteAs('developer@example.com', 'BUSINESS_DEVELOPER').expect(201)).body.token).expect(201);
+    const listed = await ctx
+      .http()
+      .get(`/v1/console/organizations/${org.id}/invitations`)
+      .set('Authorization', bearer('owner'))
+      .expect(200);
+    expect(listed.body.map((i: { persona: string }) => i.persona).sort()).toEqual([
+      'BUSINESS_DEVELOPER',
+      'BUSINESS_OWNER',
+    ]);
+    // A second Owner promotes a Developer, and Owners may change each other but never themselves.
+    await access('developer', ids.stranger, { persona: 'BUSINESS_DEVELOPER' }).expect(403);
+    await access('stranger', ids.developer, { persona: 'BUSINESS_OWNER' }).expect(200);
+    expect(await persona('developer')).toBe('BUSINESS_OWNER');
+    await access('stranger', ids.stranger, { persona: 'BUSINESS_DEVELOPER' }).expect(403);
+    await access('developer', ids.owner, { persona: 'BUSINESS_DEVELOPER' }).expect(200);
+    expect(await persona('owner')).toBe('BUSINESS_DEVELOPER');
+    await access('stranger', ids.developer, { status: 'SUSPENDED' }).expect(200);
+    await access('stranger', ids.developer, { persona: 'BUSINESS_DEVELOPER' }).expect(409);
+    const changes = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'staff.role_changed'));
+    expect(changes).toHaveLength(2);
+  });
+
+  it('lets only Owners suspend and restore other team members', async () => {
     const org = await approved();
     await accept((await invite(org.id).expect(201)).body.token).expect(201);
     const access = (actor: string, target: string, body: object) =>
@@ -127,7 +173,8 @@ describe('console onboarding and protected portal operations', () => {
     for (const actor of ['developer', 'stranger', 'admin'])
       await access(actor, ids.developer, { status: 'SUSPENDED' }).expect(403);
     await access('owner', ids.owner, { status: 'SUSPENDED' }).expect(403);
-    await access('owner', ids.developer, { status: 'ACTIVE', role: 'OWNER' }).expect(400);
+    await access('owner', ids.developer, { status: 'ACTIVE', persona: 'BUSINESS_OWNER' }).expect(400);
+    await access('owner', ids.developer, { role: 'OWNER' }).expect(400);
     await access('owner', ids.developer, { status: 'DELETED' }).expect(400);
     await access('owner', ids.stranger, { status: 'ACTIVE' }).expect(404);
     const pending = await invite(org.id).expect(201);
@@ -200,19 +247,19 @@ describe('console onboarding and protected portal operations', () => {
       .values({ organizationId: org.id, systemUserId: ids.owner, role: 'BUSINESS_DEVELOPER' });
     const results = await Promise.all([bootstrap('admin'), bootstrap('admin')]);
     expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    // Recorded in the audit log only: no ownership-transfer request any more.
+    expect(
+      await ctx.db
+        .select()
+        .from(schema.organizationChangeRequests)
+        .where(eq(schema.organizationChangeRequests.organizationId, org.id)),
+    ).toEqual([]);
     const audits = await ctx.db
       .select()
-      .from(schema.organizationChangeRequests)
-      .where(eq(schema.organizationChangeRequests.organizationId, org.id));
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'organization.owner_assigned'));
     expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({
-      requestedById: ids.admin,
-      reviewedById: ids.admin,
-      requestType: 'TRANSFER_OWNERSHIP',
-      status: 'APPROVED',
-      payload: { bootstrap: true, previousOwnerId: null, targetUserId: ids.owner },
-    });
-    expect(audits[0].reviewedAt).toBeInstanceOf(Date);
+    expect(audits[0]).toMatchObject({ organizationId: org.id, targetId: ids.owner, changes: { bootstrap: true } });
     await ctx.db
       .update(schema.organizationMemberships)
       .set({ status: 'SUSPENDED' })

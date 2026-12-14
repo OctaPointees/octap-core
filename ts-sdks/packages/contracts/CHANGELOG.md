@@ -11,6 +11,11 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- An organization may have several Owners. `ConsoleInvitationInput.persona` takes `BUSINESS_OWNER`
+  as well as `BUSINESS_DEVELOPER` (`ConsoleTeamPersona`), and `ConsoleInvitation.persona` says which.
+  `ConsoleStaffAccessPatch` takes one change: `status`, or `persona` to make another member an Owner
+  or a Developer. Ownership is no longer transferred: a `TRANSFER_OWNERSHIP` change request is a 400,
+  and the type stays only for past requests.
 - Accepting an invitation needs a verified phone number: `PHONE_REQUIRED` and `PhoneRequiredError`,
   the 409 body of `POST /v1/console/invitations/{token}/accept` from an account without one.
 - "End now" for a published voucher (core #254): `VoucherEndInput`, `VoucherEndResult`,

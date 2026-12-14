@@ -1580,6 +1580,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "type": "string"
               },
               "targetUserId": {
+                "description": "Past `TRANSFER_OWNERSHIP` requests only.",
                 "type": "string"
               },
               "amount": {
@@ -5927,7 +5928,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "const": "BUSINESS_DEVELOPER",
+        "description": "`BUSINESS_DEVELOPER` by default. Only an organization's first Owner passes eKYC; every member verifies a phone number.",
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
         "type": "string"
       }
     },
@@ -5949,8 +5954,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "$ref": "#/components/schemas/ConsoleTeamPersona",
+        "description": "The role the invitee joins with."
       },
       "status": {
         "enum": [
@@ -6187,8 +6192,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "$ref": "#/components/schemas/ConsoleTeamPersona",
+        "description": "The role the invitee joins with."
       },
       "status": {
         "enum": [
@@ -6402,11 +6407,16 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "SUSPENDED"
         ],
         "type": "string"
+      },
+      "persona": {
+        "description": "The two roles on an organization's team. An organization may have several of each.",
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
+        "type": "string"
       }
-    },
-    "required": [
-      "status"
-    ]
+    }
   },
   "ConsoleOrganizationsController_staffAccess_Response": {
     "type": "object",
@@ -7854,6 +7864,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items",
       "nextCursor"
     ]
+  },
+  "ConsoleTeamPersona": {
+    "description": "The two roles on an organization's team. An organization may have several of each.",
+    "enum": [
+      "BUSINESS_DEVELOPER",
+      "BUSINESS_OWNER"
+    ],
+    "type": "string"
   },
   "ConsoleTraceController_trace_Query": {
     "type": "object",
@@ -12311,6 +12329,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "type": "string"
               },
               "targetUserId": {
+                "description": "Past `TRANSFER_OWNERSHIP` requests only.",
                 "type": "string"
               },
               "amount": {
@@ -18765,8 +18784,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "$ref": "#/components/schemas/ConsoleTeamPersona",
+        "description": "The role the invitee joins with."
       },
       "status": {
         "enum": [

@@ -143,10 +143,13 @@ export interface ConsoleStaff {
  */
 export type InvitationEmailDelivery = 'SENDING' | 'SENT' | 'FAILED';
 
+/** The two roles on an organization's team. An organization may have several of each. */
+export type ConsoleTeamPersona = 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
 export interface ConsoleInvitation {
   id: string;
   email: string;
-  persona: 'BUSINESS_DEVELOPER';
+  /** The role the invitee joins with. */
+  persona: ConsoleTeamPersona;
   status: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
   expiresAt: string;
   emailDelivery: InvitationEmailDelivery | null;
@@ -204,13 +207,20 @@ export interface ConsoleGoogleLoginInput {
   /** Google ID token from the console sign-in. */
   idToken: string;
 }
+/**
+ * One change to another team member, made by an Owner: `status` suspends or restores them, `persona`
+ * makes them an Owner or a Business Developer. Send exactly one. An Owner can't change their own
+ * access, so an organization always keeps at least one active Owner.
+ */
 export interface ConsoleStaffAccessPatch {
-  status: 'ACTIVE' | 'SUSPENDED';
+  status?: 'ACTIVE' | 'SUSPENDED';
+  persona?: ConsoleTeamPersona;
 }
 export interface ConsoleInvitationInput {
   /** @format email */
   email: string;
-  persona?: 'BUSINESS_DEVELOPER';
+  /** `BUSINESS_DEVELOPER` by default. Only an organization's first Owner passes eKYC; every member verifies a phone number. */
+  persona?: ConsoleTeamPersona;
 }
 
 /** `PATCH /v1/console/organizations/:id/settings`, Owner only. Send one field or more. */
