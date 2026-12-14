@@ -616,7 +616,8 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
 
     await ctx.http().post(path('/drive/picker')).set(as('owner')).expect(503);
     await ctx.http().put(path('/drive/folder')).set(as('owner')).send({ folderId: null }).expect(503);
-    await ctx.http().post(path('/drive/picker')).set(as('developer')).expect(403);
+    // A Developer never reaches it: unavailable here comes first, as for connecting.
+    await ctx.http().post(path('/drive/picker')).set(as('developer')).expect(503);
 
     await repo.setDriveFolder(periodId, 'old-folder');
     await repo.markDriveSaved(periodId, 'old-folder', new Date());
