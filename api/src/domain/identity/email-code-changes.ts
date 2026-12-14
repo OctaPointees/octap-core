@@ -32,12 +32,19 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     method: 'PATCH',
     path: new RegExp(`^members/${ID}$`),
     when: (body) => 'status' in body,
+    ownerOnly: true,
   },
-  { name: "setting a member's level by hand", method: 'PUT', path: new RegExp(`^members/${ID}/level$`) },
+  {
+    name: "setting a member's level by hand",
+    method: 'PUT',
+    path: new RegExp(`^members/${ID}/level$`),
+    ownerOnly: true,
+  },
   {
     name: "removing a member's level set by hand",
     method: 'DELETE',
     path: new RegExp(`^members/${ID}/level/manual$`),
+    ownerOnly: true,
   },
   {
     name: 'changing the budget cap',

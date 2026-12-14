@@ -195,9 +195,16 @@ describe('a code from the sign-in email before changes that affect customers', (
     const refused = await send({ method: 'post', path: 'invitations', body: { email: 'new@example.com' } }, developer);
     expect(refused.status).toBe(403);
     expect(refused.body.code).toBeUndefined();
-    // A change a Developer may make still asks them for a code.
-    const block = { method: 'patch' as const, path: `members/${memberId}`, body: { status: 'BLOCKED' } };
-    expect((await send(block, developer).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
+    // Changing a member is the Owner's: blocking, metadata and a hand-set level (Hiếu, 2026-12-14).
+    for (const change of [
+      { method: 'patch' as const, path: `members/${memberId}`, body: { status: 'BLOCKED' } },
+      { method: 'patch' as const, path: `members/${memberId}`, body: { metadata: { tier: 'gold' } } },
+      { method: 'delete' as const, path: `members/${memberId}/level/manual`, body: {} },
+    ]) {
+      const response = await send(change, developer);
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBeUndefined();
+    }
   });
 
   it('opens the window for one console session, not for the same person signed in elsewhere', async () => {
