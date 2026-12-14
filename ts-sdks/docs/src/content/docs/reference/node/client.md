@@ -39,9 +39,12 @@ Every method takes `RequestOptions` as its last argument.
 
 | Area | Methods |
 | --- | --- |
-| [Identity and credits](/reference/node/credits/) | `verifyCustomer`, `earnPoints`, `getBalance`, `getIssuanceBudget`, `getLicense`, `listTransactions`, `reservePosRedemption`, `finalizePosRedemption`, `reverseTransaction` |
-| [Vouchers](/reference/node/vouchers/) | `createVoucher`, `updateVoucher`, `listVouchers`, `getVoucher`, `claimVoucher`, `getVoucherClaim`, `finalizeVoucherClaim`, `grantVoucher`, `prepareVoucherUse`, `finalizeVoucherUse`, `listMemberVouchers`, `listVoucherCopies`, `getVoucherRefundPolicy`, `listVoucherRefundPolicyHistory` |
-| [Webhooks](/reference/node/webhooks/) | `listWebhookEndpoints`, `listWebhookDeliveries`, `verifyWebhookSignature`, `constructWebhookEvent` |
+| [Identity and credits](/reference/node/credits/) | `verifyCustomer`, `earnPoints`, `getBalance`, `getIssuanceBudget`, `getLicense`, `listTransactions`, `listOrganizationTransactions`, `getProgram`, `getProgramRules`, `getBalanceReconciliation`, `reservePosRedemption`, `finalizePosRedemption`, `reverseTransaction` |
+| [Campaigns and membership](/reference/node/credits/#listcampaigns) | `listCampaigns`, `getCampaign`, `getMembership`, `getMemberProfile`, `getMemberLevel`, `setMemberLevel` |
+| [Vouchers](/reference/node/vouchers/) | `createVoucher`, `updateVoucher`, `listVouchers`, `getVoucher`, `createVouchers`, `listVoucherBatches`, `getVoucherBatch`, `activateVoucherBatch`, `pauseVoucherBatch`, `resumeVoucherBatch`, `archiveVoucherBatch`, `claimVoucher`, `getVoucherClaim`, `finalizeVoucherClaim`, `grantVoucher`, `reissueVoucher`, `prepareVoucherUse`, `finalizeVoucherUse`, `listMemberVouchers`, `listVoucherCopies`, `getVoucherTermsLedger`, `getVoucherOwnershipLedger`, `getVoucherRefundPolicy`, `listVoucherRefundPolicyHistory` |
+| [Webhooks](/reference/node/webhooks/) | `listWebhookEndpoints`, `listWebhookDeliveries`, `listEvents` |
+
+These are functions you import, not client methods: `parseVoucherCsv` ([Vouchers](/reference/node/vouchers/#parsevouchercsv)), `constructWebhookEvent` and `verifyWebhookSignature` ([Webhooks](/reference/node/webhooks/#constructwebhookevent)).
 
 ## Out of scope
 

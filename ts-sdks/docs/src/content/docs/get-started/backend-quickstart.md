@@ -70,7 +70,7 @@ try {
   await client.earnPoints(request);
 } catch (error) {
   if (error instanceof OctaApiError && error.statusCode === 400) {
-    // Refused, nothing happened. A purchase too small to earn one point also lands here.
+    // Refused, nothing happened.
   } else if (error instanceof OctaNetworkError) {
     // The request may have reached OctaP. Repeat it with the same idempotency key.
   } else {

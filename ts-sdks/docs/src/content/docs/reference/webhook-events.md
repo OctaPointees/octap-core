@@ -39,7 +39,7 @@ An endpoint receives every type unless the Owner chose some. To read events your
 | [`budget.low`](#budgetlow) | The issuance budget crossed 80% or 95% used | Checked every few minutes, one per crossing |
 | [`license.usage_threshold`](#licenseusage_threshold) | This license month's transactions reached 80% or 100% of the license's limit | Queued with the transaction, once per threshold and license month |
 | [`license.expiry_notice`](#licenseexpiry_notice) | Your license is 30, 7 or 1 days from its end, entered its grace period, or expired | Checked every 15 minutes, one per step |
-| [`program.provisioned` and the other program and budget changes](#program-and-budget-changes) | A change your Owner requested and OctaP approved was applied, or was not | Queued when the worker finishes |
+| [`program.provisioned` and the other program and budget changes](#program-and-budget-changes) | A change to your program's terms was applied, or was not | Queued when the worker finishes |
 | [`license.activated`, `license.renewed`, `license.upgraded`](#licenseactivated-licenserenewed-and-licenseupgraded) | Your transfer paid a license order | Queued with the payment, once per order |
 | [`license.payment_needs_attention`](#licensepayment_needs_attention) | A transfer for one of your orders couldn't pay it | Queued with the transfer |
 | [`organization.suspension_scheduled` and the other suspension events](#organization-suspension-events) | OctaP scheduled, cancelled, applied or lifted a suspension of your organization | Queued with the change |
@@ -82,7 +82,7 @@ The hold was released and nothing was credited. The key stays used, so [a retry 
 | `organizationEndUserId` | `string` | |
 | `purchaseAmount` | `number \| null` | `null` only for older transactions |
 | `estimatedPoints` | `number` | The estimate that was held |
-| `failureCode` | `'BUDGET_EXHAUSTED' \| 'REJECTED'` | `BUDGET_EXHAUSTED`: [request a top-up](/concepts/issuance-budget/#request-a-top-up), then retry. `REJECTED`: any other definite failure. |
+| `failureCode` | `'BUDGET_EXHAUSTED' \| 'REJECTED'` | `BUDGET_EXHAUSTED`: [request a top-up](/concepts/issuance-budget/#top-up), then retry. `REJECTED`: any other definite failure. |
 
 ## credits.redemption.confirmed
 
@@ -228,7 +228,7 @@ An Owner saved the membership settings. Customers it moves each get their own `m
 
 ## budget.low
 
-Your [issuance budget](/concepts/issuance-budget/) is running low. [Request a top-up](/concepts/issuance-budget/#request-a-top-up) before earns start being refused.
+Your [issuance budget](/concepts/issuance-budget/) is running low. [Request a top-up](/concepts/issuance-budget/#top-up) before earns start being refused.
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -275,7 +275,7 @@ Each step is sent once. A license that was already renewed sends nothing more, u
 
 ## Program and budget changes
 
-Your program's terms are yours to choose: your Owner requests each change in the console, an OctaP System Admin approves or rejects it, and a worker applies it on the chain. These events report how an approved change ended.
+Your program's terms are yours to choose, and your Owner makes each change in the console. Only setting up the program waits for an OctaP System Admin's approval. A top-up within the budget cap and a change to the earn rate or the rules apply without review. A worker puts each change on the chain, and these events report how it ended. A budget cap change involves no chain transaction, so it sends none of them.
 
 | Event | Sent when | Fields |
 | --- | --- | --- |
@@ -289,7 +289,7 @@ Your program's terms are yours to choose: your Owner requests each change in the
 | `program.rules.changed` | A version of your rules took effect: at once for a change good for members, on its date for one announced earlier | `rules`, as above |
 | `program.rules.failed` | A % back or expiry change could not be put on the chain | `version`, `change`, `outcome`, `reason` |
 
-`outcome` is `FAILED` when nothing reached the chain, so your Owner can request it again. It is `UNKNOWN` when the change may have reached the chain: OctaP never retries it, an operator checks the chain, and no other change of the same kind is approved until then. `changeRequestId` is null only for a change made before requests carried it, or one the worker applied on its date.
+`outcome` is `FAILED` when nothing reached the chain, so your Owner can request it again. It is `UNKNOWN` when the change may have reached the chain: OctaP never retries it, an operator checks the chain, and no other change of the same kind is accepted until then. `changeRequestId` is null only for a change made before requests carried it, or one the worker applied on its date.
 
 Use `program.rules.scheduled` to tell your customers ahead, for example "From 9 Jan 2027, 1 point = 5 ₫". `GET /v1/credits/program/rules` (`getProgramRules()` in `@octap/sdk`) returns the same versions at any time.
 

@@ -50,4 +50,4 @@ That split is why so much of the SDK reports `PENDING` first. See [Points lifecy
 
 Customers sign in with Google, and zkLogin turns that into a Sui address they control without a wallet. The Browser SDK handles all of it through OctaP's public routes.
 
-All merchants currently share one OctaP Google client ID. So a token a customer showed to another merchant also verifies on your backend: treat it as proof of who the customer is, not as consent to anything. Moving to per-merchant clients later would change customers' wallets.
+OctaP signs the customer's token for your organization, so a token a customer showed to another merchant is refused on your backend. Treat it as proof of who the customer is, not as consent to anything. See [Verify a customer](/guides/verify-a-customer/).

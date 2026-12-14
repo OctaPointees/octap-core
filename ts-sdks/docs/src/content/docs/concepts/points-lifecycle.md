@@ -7,7 +7,7 @@ Sui is the authority on confirmed points, and a chain transaction takes time. So
 
 ## Earning
 
-1. **You send a purchase amount.** OctaP counts it in whole point-values, then calculates `floor(floor(purchaseAmount ÷ pointValueVnd) × earnBps ÷ 10000)`, where `earnBps` is your program's % back in basis points (300 = 3%) and `pointValueVnd` what one point is worth in ₫. With 1 point = 1 ₫ that is simply `floor(purchaseAmount × earnBps ÷ 10000)`. The chain is sent `purchase_amount = floor(purchase ÷ point value)` and applies the rate itself. A purchase too small to earn a whole point is recorded as a `CONFIRMED` earn of 0 points and never sent to the chain. An earn that names a [campaign](/guides/earn-and-reverse-points/#boost-an-earn-with-a-campaign) is also multiplied by its `multiplierBps ÷ 10000`, with one rounding over the whole product.
+1. **You send a purchase amount.** OctaP counts it in whole point-values, then calculates `floor(floor(purchaseAmount ÷ pointValueVnd) × earnBps ÷ 10000)`, where `earnBps` is your program's % back in basis points (300 = 3%) and `pointValueVnd` what one point is worth in ₫. With 1 point = 1 ₫ that is `floor(purchaseAmount × earnBps ÷ 10000)`. The chain is sent `purchase_amount = floor(purchase ÷ point value)` and applies the rate itself. A purchase too small to earn a whole point is recorded as a `CONFIRMED` earn of 0 points and never sent to the chain. An earn that names a [campaign](/guides/earn-and-reverse-points/#boost-an-earn-with-a-campaign) is also multiplied by its `multiplierBps ÷ 10000`, with one rounding over the whole product.
 2. **The estimate is held.** The transaction is `PENDING` and the estimate is in `pendingEarn`. The customer can't spend it.
 3. **The chain answers.** On confirmation, the actual amount moves into `confirmedBalance`. On failure, the hold is released and nothing is credited.
 
@@ -15,7 +15,7 @@ For example, 100,000 at 100 basis points (1%) and 1 point = 1 ₫ reserves 1,000
 
 `earnBps` changes only through your Owner's `UPDATE_EARN_RATE` request, which the Owner confirms by typing the organization's slug. An earn still pending when the new rate reaches the chain confirms at the new rate, which is one way the estimate can differ.
 
-A purchase that rounds down to zero points is refused with a 400, because the chain would abort it. Each earn also has to fit your [issuance budget](/concepts/issuance-budget/).
+Each earn has to fit your [issuance budget](/concepts/issuance-budget/).
 
 ## What each field means
 

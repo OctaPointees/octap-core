@@ -3,7 +3,7 @@ title: Run it locally
 description: Run the voucher demo on your machine, then test a real sign-in on Sui Testnet.
 ---
 
-Two examples in `octap-core` use the public SDK methods. Run both from the repository root after [setting up the workspace](/get-started/installation/#use-them-today).
+Two examples in `octap-core` use the public SDK methods. Run both from the repository root after [setting up the workspace](/get-started/installation/#work-from-the-repository).
 
 ## Voucher demo
 

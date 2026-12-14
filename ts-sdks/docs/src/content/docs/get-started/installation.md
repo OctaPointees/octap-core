@@ -46,4 +46,4 @@ npm run build
 
 - **Node SDK:** a runtime with a global `fetch`. The repository itself requires Node `>=24.15 <25`.
 - **Browser SDK:** a modern browser that can load Google's sign-in script.
-- **From OctaP:** an API key, your organization ID, and for sign-in, the shared Google client ID with your site's origin added to it.
+- **From OctaP:** an API key, your organization ID, and for sign-in, your site's origin added to your organization's sign-in origins in the console (**Settings**, then **Customer sign-in**). There is no Google client ID to set up.

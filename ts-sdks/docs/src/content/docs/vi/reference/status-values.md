@@ -5,30 +5,30 @@ description: Ý nghĩa của từng trạng thái giao dịch, voucher và webho
 
 ## Trạng thái giao dịch
 
-`LoyaltyTxStatus`, trên các lệnh earn, redeem và lịch sử.
+`LoyaltyTxStatus`, trên các lần tích điểm, đổi điểm và trong lịch sử.
 
 | Trạng thái | Ý nghĩa |
 | --- | --- |
 | `PENDING` | Đã nhận và đang chờ chain, hoặc chờ chữ ký của khách hàng |
 | `CONFIRMED` | Chain đã xác nhận |
-| `FAILED` | Chắc chắn thất bại, và mọi khoản giữ đã được giải phóng |
-| `REVERSED` | Đã xác nhận, và sau đó bị đảo |
+| `FAILED` | Chắc chắn thất bại, và mọi khoản điểm đang giữ đã được trả lại |
+| `REVERSED` | Đã xác nhận, rồi sau đó được hoàn |
 
 ## Loại giao dịch
 
 `LoyaltyTxType`: `EARN`, `REDEEM`, `REVERSAL`, `TRANSFER`, `EXPIRY` hoặc `ADJUSTMENT`.
 
-## Trạng thái claim voucher
+## Trạng thái voucher của khách
 
-`VoucherOwnershipStatus`, trên các claim và voucher của thành viên.
+`VoucherOwnershipStatus`, trên các lượt nhận voucher và voucher của thành viên.
 
 | Trạng thái | Ý nghĩa | Tiếp theo |
 | --- | --- | --- |
-| `RESERVED` | Đang chờ chain, khách hàng chưa sở hữu | Claim trả phí: ký và finalize. Tặng hoặc claim miễn phí: chờ. |
-| `AVAILABLE` | Đã sở hữu và sẵn sàng dùng | Chuẩn bị lượt dùng để khách hàng ký |
+| `RESERVED` | Đang chờ chain, khách hàng chưa sở hữu | Nhận voucher trả phí: khách ký rồi hoàn tất. Được tặng hoặc nhận miễn phí: chờ. |
+| `AVAILABLE` | Đã sở hữu và sẵn sàng dùng | Chuẩn bị một lượt dùng để khách hàng ký |
 | `REDEEMED` | Đã dùng | Không có |
 | `EXPIRED` | Đã quá hạn | Không có |
-| `CANCELLED` | Thất bại, bị bỏ dở hoặc đã hoàn tiền | Key mới có thể claim lại |
+| `CANCELLED` | Thất bại, bị bỏ dở hoặc đã hoàn điểm | Có thể nhận lại với một idempotency key mới |
 
 ## Trạng thái voucher
 
@@ -36,13 +36,13 @@ description: Ý nghĩa của từng trạng thái giao dịch, voucher và webho
 
 | Trạng thái | Ý nghĩa |
 | --- | --- |
-| `DRAFT` | Chưa mở |
-| `PENDING_APPROVAL` | Đang chờ Owner duyệt, khi tổ chức bật yêu cầu duyệt. Không sửa hay claim được. Được duyệt thì được publish và thành `ACTIVE`; bị từ chối hoặc rút lại thì về `DRAFT`. |
-| `ARCHIVED` | Nháp (hoặc voucher đang chờ duyệt) của một lô đã archive. Chưa từng live, không sửa, gửi duyệt hay claim được. Import lại `code` của nó ở một lô mới thì nó thành `DRAFT` ở đó. |
-| `ACTIVE` | Có thể claim |
-| `PAUSED` | Tạm dừng claim |
+| `DRAFT` | Chưa mở cho khách |
+| `PENDING_APPROVAL` | Đang chờ Owner duyệt, khi tổ chức bật yêu cầu duyệt. Không sửa hay nhận được. Được duyệt thì voucher được phát hành và thành `ACTIVE`; bị từ chối hoặc rút lại thì về `DRAFT`. |
+| `ARCHIVED` | Bản nháp (hoặc voucher đang chờ duyệt) của một lô đã lưu trữ. Chưa từng phát hành, không sửa, gửi duyệt hay nhận được. Nhập lại `code` của nó trong một lô mới thì nó thành `DRAFT` ở lô đó. |
+| `ACTIVE` | Khách nhận được |
+| `PAUSED` | Tạm dừng cho nhận |
 | `EXPIRED` | Đã qua ngày kết thúc |
-| `DEPLETED` | Hết tồn kho. Lần hoàn tiền trả lại tồn kho sẽ đưa nó về `ACTIVE`. |
+| `DEPLETED` | Hết tồn kho. Một lần hoàn điểm có trả lại tồn kho sẽ đưa nó về `ACTIVE`. |
 
 ## Trạng thái webhook
 

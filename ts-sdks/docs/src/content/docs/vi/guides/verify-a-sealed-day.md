@@ -1,9 +1,9 @@
 ---
 title: Kiểm tra một ngày đã niêm phong
-description: Để kiểm toán viên đối chiếu dữ liệu điểm và audit của một ngày với bản niêm phong trên Sui, không cần tài khoản OctaP và không phải tin OctaP.
+description: Để kiểm toán viên đối chiếu dữ liệu điểm và nhật ký thao tác của một ngày với bản niêm phong trên Sui, không cần tài khoản OctaP và không phải tin OctaP.
 ---
 
-Khi một kỳ kết thúc (mặc định là một ngày UTC), OctaP niêm phong sổ điểm và audit log của từng tổ chức trong kỳ đó: ghi mã băm (hash) của dữ liệu kỳ lên Sui, nối chuỗi với kỳ trước. Sau đó kiểm toán viên có thể kiểm tra dữ liệu mình nhận được có đúng là dữ liệu đã niêm phong hay không. Họ không cần tài khoản OctaP, và phép kiểm không tin gì từ OctaP ngoài chính dữ liệu trong file.
+Khi một kỳ kết thúc (mặc định là một ngày UTC), OctaP niêm phong dữ liệu điểm và nhật ký thao tác của từng tổ chức trong kỳ đó: ghi mã băm (hash) của dữ liệu kỳ lên Sui, nối chuỗi với kỳ trước. Sau đó kiểm toán viên kiểm tra được dữ liệu mình nhận có đúng là dữ liệu đã niêm phong hay không. Họ không cần tài khoản OctaP, và phép kiểm không tin gì từ OctaP ngoài chính dữ liệu trong file.
 
 ## 1. Owner tải dữ liệu của ngày
 
@@ -69,7 +69,7 @@ File trong Drive mà ai đó đã sửa, kể cả OctaP, sẽ không còn ra đ
 - Chứng minh dữ liệu của một ngày đã niêm phong không bị sửa kể từ lúc niêm phong. Vì mỗi ngày nối chuỗi với ngày trước, cũng không thể tráo một ngày bằng ngày khác mà phép kiểm không phát hiện.
 - Không chứng minh dữ liệu ghi vào ngay từ đầu là đúng. Nếu hệ thống của merchant khai sai số tiền đơn hàng, bản niêm phong ghi đúng con số sai đó.
 - Dữ liệu ghi sau lần niêm phong gần nhất chưa được bảo vệ cho tới lần niêm phong kế tiếp.
-- Đọc bản niêm phong cũ cần một full node còn giữ lịch sử đó. Full node công khai có thể xoá bớt giao dịch cũ; dùng archive node hoặc node của chính kiểm toán viên qua `--rpc` để tránh việc này.
+- Đọc bản niêm phong cũ cần một full node còn giữ lịch sử đó. Full node công khai có thể xoá bớt giao dịch cũ; để tránh việc này, dùng archive node hoặc node của chính kiểm toán viên qua `--rpc`.
 
 ## Dùng trong code
 

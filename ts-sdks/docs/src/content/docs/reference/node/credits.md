@@ -89,6 +89,57 @@ getCampaign(campaignId: string, options?): Promise<CampaignDto>
 
 Another organization's campaign is a 404.
 
+## getMembership
+
+Reads your membership levels, lowest first. While levels are off, `levels` is empty.
+
+`GET /v1/membership` · Scope: `read`
+
+```ts
+getMembership(options?): Promise<MembershipSettingsDto>
+```
+
+| Returned field | Type | Description |
+| --- | --- | --- |
+| `mode` | `'OFF' \| 'OCTAP' \| 'OWN_CODE'` | `OCTAP`: OctaP moves members by a rule. `OWN_CODE`: your server sets levels with `setMemberLevel` |
+| `rule` | `'POINTS_EARNED' \| 'MONEY_SPENT' \| 'PURCHASE_COUNT' \| 'MANUAL' \| null` | What moves a member up |
+| `downgrade` | `'NEVER' \| 'YEARLY'` | |
+| `levels` | `MembershipLevelDto[]` | Each with `id`, `name`, `target` and `multiplierBps` |
+
+## getMemberProfile
+
+Reads one member's name, email, status and level. The phone number is included only when the customer shares it with your business. Use it on your server, for example to email a customer after `membership.level.changed`.
+
+`GET /v1/members/:memberId` · Scope: `read`
+
+```ts
+getMemberProfile(memberId: string, options?): Promise<MemberProfile>
+```
+
+## getMemberLevel
+
+Reads a member's level and how far the next one is.
+
+`GET /v1/membership/members/:memberId` · Scope: `read`
+
+```ts
+getMemberLevel(memberId: string, options?): Promise<MembershipProgressDto>
+```
+
+`level` is `null` when the member has none or levels are off. `progress` is set only while OctaP moves members by a rule that counts something: `total` so far, and `next` with the `remaining` amount.
+
+## setMemberLevel
+
+Sets a member's level, or clears it with `levelId: null`. In `OWN_CODE` mode this is how your levels reach OctaP. While OctaP runs the levels, a level set here counts as set by hand, and the rule leaves it alone.
+
+`PUT /v1/membership/members/:memberId/level` · Scope: `write`
+
+```ts
+setMemberLevel(memberId: string, input: { levelId: string | null; reason?: string }, options?): Promise<MembershipProgressDto>
+```
+
+Your license must include membership levels. While levels are off it is a 409, and a level of another organization is a 404. `reason` is kept in the member's level history; leave personal data out of it.
+
 ## getBalance
 
 Reads a member's balance.
@@ -233,6 +284,24 @@ getProgram(options?): Promise<ProgramEvidence>
 | `pendingPointValue` | `{ vnd, effectiveAt } \| null` | A scheduled point-value decrease, or `null` |
 | `policyStatus` | `'MATCH' \| 'MISMATCH' \| 'UNAVAILABLE'` | `MATCH` when the chain's rules are the ones OctaP applies. `UNAVAILABLE` when the chain could not be read. |
 | `policy` | `ProgramPolicyEvidence \| null` | The on-chain policy: `version`, `earnBps`, `expiryMs`, `publishedDigest`, `publishedAt`. `null` when `UNAVAILABLE`. |
+
+## getProgramRules
+
+Reads your program's rules over time.
+
+`GET /v1/credits/program/rules` · Scope: `read`
+
+```ts
+getProgramRules(options?): Promise<ProgramRules>
+```
+
+| Returned field | Type | Description |
+| --- | --- | --- |
+| `current` | `ProgramRulesVersion` | The rules in force now |
+| `upcoming` | `ProgramRulesVersion[]` | Changes announced for a later date, soonest first. A change that gives members less waits the program's notice period |
+| `history` | `ProgramRulesVersion[]` | Every version in force so far, newest first, `current` included |
+
+Show `upcoming` to customers, for example "From 9 Jan 2027, 1 point = 5 ₫". The [`program.rules.scheduled`](/reference/webhook-events/#program-and-budget-changes) webhook tells you when a change is announced.
 
 ## getBalanceReconciliation
 

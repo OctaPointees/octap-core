@@ -1,11 +1,11 @@
 ---
-title: Định danh và credits
-description: Các method Node SDK để xác minh khách hàng, earn, đọc số dư và tiêu điểm.
+title: Định danh và điểm
+description: Các method Node SDK để xác minh khách hàng, tích điểm, đọc số dư và tiêu điểm.
 ---
 
 ## verifyCustomer
 
-Kiểm tra customer token lấy từ `getIdToken()` của Browser SDK. Không ghi gì.
+Kiểm tra token của khách lấy từ `getIdToken()` của Browser SDK. Không ghi gì vào hệ thống.
 
 `POST /v1/identity/verify` · Scope: `read`
 
@@ -13,18 +13,18 @@ Kiểm tra customer token lấy từ `getIdToken()` của Browser SDK. Không gh
 verifyCustomer(token: string, options?): Promise<VerifyCustomerResponse>
 ```
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `endUserId` | `string \| null` | Chỉ `null` nếu tài khoản của khách bị xóa sau khi đăng nhập |
 | `suiAddress` | `string` | Địa chỉ của khách hàng |
-| `memberId` | `string \| null` | ID của họ trong tổ chức của bạn. Đăng nhập đã đăng ký họ, nên chỉ `null` nếu tư cách thành viên bị xóa. |
+| `memberId` | `string \| null` | ID của họ trong tổ chức của bạn. Khi đăng nhập, khách đã được ghi danh làm thành viên, nên chỉ `null` nếu tư cách thành viên bị xóa. |
 | `active` | `boolean` | Chỉ true khi các thao tác phần thưởng sẽ chấp nhận thành viên này |
 
 Ném `OctaApiError` với status 401 nếu token không hợp lệ, hết hạn, hoặc được cấp cho tổ chức khác.
 
 ## earnPoints
 
-Nhận một lệnh earn cho giao dịch mua. [Hướng dẫn](/vi/guides/earn-and-reverse-points/)
+Ghi nhận một lần tích điểm cho giao dịch mua. [Hướng dẫn](/vi/guides/earn-and-reverse-points/)
 
 `POST /v1/credits/earn` · Scope: `write`
 
@@ -39,18 +39,18 @@ earnPoints(request: EarnPointsRequest, options?): Promise<EarnPointsResponse>
 | `idempotencyKey` | `string` | **Bắt buộc.** Không đổi qua các lần thử lại. |
 | `receiptReference` | `string` | Mã tham chiếu của bạn. |
 | `metadata` | `object` | Dữ liệu của bạn, lưu cùng giao dịch. |
-| `campaignId` | `string` | Campaign có hệ số nhân áp dụng. Campaign phải thuộc tổ chức của bạn, đang `ACTIVE`, trong thời hạn và có hệ số nhân, nếu không lệnh earn trả 422. Bỏ trống cho lệnh earn thường. |
+| `campaignId` | `string` | Campaign có hệ số nhân áp dụng. Campaign phải thuộc tổ chức của bạn, đang `ACTIVE`, trong thời hạn và có hệ số nhân, nếu không request trả 422. Bỏ trống khi tích điểm thường. |
 
 Nếu thành viên có hạng thành viên được cộng thêm điểm, OctaP tự cộng. Bạn không cần gửi gì thêm. Campaign và hạng cộng dồn với nhau: 2x và 1.5x thành 2.5x, và tổng không bao giờ quá 10x.
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `transactionId` | `string` | |
 | `organizationEndUserId` | `string` | |
 | `purchaseAmount` | `number \| null` | Chỉ `null` với giao dịch cũ |
 | `estimatedPoints` | `number \| null` | Có giá trị khi `PENDING` |
 | `pointsEarned` | `number \| null` | Số điểm thực tế, sau khi xác nhận |
-| `newBalance` | `number` | Số dư đã xác nhận, chưa gồm lệnh earn đang chờ này |
+| `newBalance` | `number` | Số dư đã xác nhận, chưa gồm lần tích điểm đang chờ này |
 | `status` | [`LoyaltyTxStatus`](/vi/reference/status-values/) | |
 | `idempotencyKey` | `string` | |
 | `multiplierBps` | `number` | Tổng hệ số nhân: 10000 là 1x (không cộng), 25000 là 2.5x |
@@ -58,7 +58,7 @@ Nếu thành viên có hạng thành viên được cộng thêm điểm, OctaP 
 
 ## listCampaigns
 
-Liệt kê các campaign của bạn, mới nhất trước, không gồm campaign đã lưu trữ. Owner tạo và duyệt campaign trên console; máy POS đọc ở đây để cho thu ngân chọn.
+Liệt kê các campaign của bạn, mới nhất trước, không gồm campaign đã lưu trữ. Owner tạo và duyệt campaign trên console; máy bán hàng đọc danh sách ở đây để thu ngân chọn.
 
 `GET /v1/campaigns` · Scope: `read`
 
@@ -68,16 +68,16 @@ listCampaigns(query?: { live?: boolean }, options?): Promise<CampaignDto[]>
 
 Với `live: true`, chỉ trả các campaign có `earnBoostLive` là `true`: đang `ACTIVE`, trong khoảng `startsAt`–`endsAt` và có `multiplierBps`. Gửi `id` được chọn làm `campaignId` trong [`earnPoints`](#earnpoints).
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `id` | `string` | Gửi làm `campaignId` |
 | `name`, `description` | `string`, `string \| null` | |
 | `status` | `'DRAFT' \| 'ACTIVE' \| 'PAUSED' \| 'ENDED' \| 'ARCHIVED'` | Campaign `ACTIVE` hoặc `PAUSED` tự chuyển sang `ENDED` khi đã qua `endsAt` |
 | `startsAt`, `endsAt` | `string` | ISO 8601 |
 | `multiplierBps` | `number \| null` | 20000 là x2. `null` với campaign chỉ gom voucher |
-| `earnBoostLive` | `boolean` | Lệnh earn gửi kèm campaign này có đang được nhân điểm không |
+| `earnBoostLive` | `boolean` | Lần tích điểm gửi kèm campaign này hiện có được nhân điểm không |
 
-Campaign có thể hết hiệu lực giữa lúc lấy danh sách và lúc earn, khi đó lệnh earn trả 422: earn lại không kèm `campaignId`, hoặc lấy lại danh sách.
+Campaign có thể hết hiệu lực giữa lúc lấy danh sách và lúc tích điểm, khi đó request trả 422: tích điểm lại không kèm `campaignId`, hoặc lấy lại danh sách.
 
 ## getCampaign
 
@@ -88,6 +88,57 @@ getCampaign(campaignId: string, options?): Promise<CampaignDto>
 ```
 
 Campaign của tổ chức khác trả 404.
+
+## getMembership
+
+Đọc các hạng thành viên của bạn, từ thấp lên cao. Khi tính năng hạng đang tắt, `levels` rỗng.
+
+`GET /v1/membership` · Scope: `read`
+
+```ts
+getMembership(options?): Promise<MembershipSettingsDto>
+```
+
+| Trường trả về | Kiểu | Mô tả |
+| --- | --- | --- |
+| `mode` | `'OFF' \| 'OCTAP' \| 'OWN_CODE'` | `OCTAP`: OctaP tự xếp hạng thành viên theo một quy tắc. `OWN_CODE`: server của bạn đặt hạng bằng `setMemberLevel` |
+| `rule` | `'POINTS_EARNED' \| 'MONEY_SPENT' \| 'PURCHASE_COUNT' \| 'MANUAL' \| null` | Điều gì đưa thành viên lên hạng |
+| `downgrade` | `'NEVER' \| 'YEARLY'` | |
+| `levels` | `MembershipLevelDto[]` | Mỗi hạng có `id`, `name`, `target` và `multiplierBps` |
+
+## getMemberProfile
+
+Đọc tên, email, trạng thái và hạng của một thành viên. Số điện thoại chỉ có khi khách chia sẻ nó với doanh nghiệp của bạn. Chỉ dùng trên server, ví dụ để gửi email cho khách sau sự kiện `membership.level.changed`.
+
+`GET /v1/members/:memberId` · Scope: `read`
+
+```ts
+getMemberProfile(memberId: string, options?): Promise<MemberProfile>
+```
+
+## getMemberLevel
+
+Đọc hạng hiện tại của một thành viên và còn bao xa tới hạng tiếp theo.
+
+`GET /v1/membership/members/:memberId` · Scope: `read`
+
+```ts
+getMemberLevel(memberId: string, options?): Promise<MembershipProgressDto>
+```
+
+`level` là `null` khi thành viên chưa có hạng hoặc tính năng hạng đang tắt. `progress` chỉ có khi OctaP xếp hạng theo một quy tắc có đếm: `total` là số đã tích lũy, `next` cho biết hạng kế tiếp và `remaining` còn thiếu.
+
+## setMemberLevel
+
+Đặt hạng cho một thành viên, hoặc bỏ hạng với `levelId: null`. Ở chế độ `OWN_CODE`, đây là cách hạng do bạn tính được đưa vào OctaP. Khi OctaP đang tự xếp hạng, hạng đặt ở đây được xem như đặt tay, và quy tắc sẽ không thay đổi nó.
+
+`PUT /v1/membership/members/:memberId/level` · Scope: `write`
+
+```ts
+setMemberLevel(memberId: string, input: { levelId: string | null; reason?: string }, options?): Promise<MembershipProgressDto>
+```
+
+License của bạn phải có tính năng hạng thành viên. Khi tính năng hạng đang tắt, request trả 409; hạng của tổ chức khác trả 404. `reason` được lưu trong lịch sử hạng của thành viên, nên đừng ghi dữ liệu cá nhân vào đó.
 
 ## getBalance
 
@@ -100,7 +151,7 @@ getBalance(memberId: string, options?): Promise<CreditBalanceSnapshot>
 getBalance(programId: string, memberId: string, options?): Promise<BalanceSnapshot>
 ```
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `organizationEndUserId` | `string` | |
 | `confirmedBalance` | `number` | Số điểm tiêu được |
@@ -108,11 +159,11 @@ getBalance(programId: string, memberId: string, options?): Promise<BalanceSnapsh
 | `pendingRedemption` | `number` | Số điểm đang giữ cho một lệnh tiêu |
 | `lifetimeEarned` | `number` | |
 | `lifetimeRedeemed` | `number` | |
-| `asOfCheckpoint` | `string \| null` | Checkpoint Sui gần nhất đã index |
+| `asOfCheckpoint` | `string \| null` | Checkpoint Sui gần nhất đã được đọc |
 | `observedAt` | `string` | Thời điểm đọc, theo ISO 8601 |
 | `stale` | `boolean` | True khi còn khoản đang chờ |
 
-Khi có `programId`, giá trị có thể là ID dòng hoặc ID on-chain của chương trình, các giá trị khác nhận 404. Dạng này trả về `BalanceSnapshot`: `confirmed_balance`, `pending_earn` và `pending_redemption` dạng chuỗi, cùng `as_of_checkpoint`, `observed_at` và `stale`.
+Khi truyền `programId`, giá trị có thể là ID của chương trình trong OctaP hoặc ID trên chain, giá trị khác trả 404. Dạng này trả về `BalanceSnapshot`: `confirmed_balance`, `pending_earn` và `pending_redemption` dạng chuỗi, cùng `as_of_checkpoint`, `observed_at` và `stale`.
 
 ## getIssuanceBudget
 
@@ -124,15 +175,15 @@ Khi có `programId`, giá trị có thể là ID dòng hoặc ID on-chain của 
 getIssuanceBudget(options?): Promise<IssuanceBudgetDto>
 ```
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `organizationId` | `string` | |
-| `remaining` | `number` | Số điểm còn lại trên mọi shard. Các lệnh earn đang xử lý chưa bị trừ. |
-| `initialBudget` | `number` | Số đặt khi provision, trước mọi lần top-up |
-| `capacity` | `number` | `initialBudget` cộng mọi lần top-up đã áp dụng |
+| `remaining` | `number` | Số điểm còn lại trên mọi shard. Các lần tích điểm đang xử lý chưa bị trừ. |
+| `initialBudget` | `number` | Số đặt lúc thiết lập chương trình, trước mọi lần nạp thêm |
+| `capacity` | `number` | `initialBudget` cộng mọi lần nạp thêm đã áp dụng |
 | `warningThreshold` | `80 \| 95 \| null` | Mức phần trăm đã dùng mà shard đầy nhất đã vượt |
 | `shards` | `{ shardId, remaining }[]` | Shard không mượn nhau |
-| `recentTopUps` | `{ operationId, amount, status, createdAt }[]` | Mới nhất trước, tối đa 20 |
+| `recentTopUps` | `{ operationId, amount, status, createdAt }[]` | Các lần nạp thêm, mới nhất trước, tối đa 20 |
 | `observedAt` | `string` | Thời điểm đọc, theo ISO 8601 |
 
 Ném `OctaApiError` với status 404 nếu bạn không có chương trình đang hoạt động, và 503 nếu không đọc được chain.
@@ -147,7 +198,7 @@ Ném `OctaApiError` với status 404 nếu bạn không có chương trình đan
 getLicense(options?): Promise<OrganizationLicenseDto>
 ```
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `organizationId` | `string` | |
 | `license` | `LicenseDto \| null` | `null` nếu tổ chức chưa có license |
@@ -189,11 +240,11 @@ do {
 } while (cursor);
 ```
 
-Với lệnh earn chưa xác nhận, `pointsAmount` là `null` và `estimatedPoints` chứa số ước tính. Lệnh earn thất bại có `null` ở cả hai.
+Với lần tích điểm chưa xác nhận, `pointsAmount` là `null` và `estimatedPoints` chứa số ước tính. Lần tích điểm thất bại có `null` ở cả hai.
 
 ## listOrganizationTransactions
 
-Liệt kê giao dịch của cả tổ chức, mới nhất trước, kèm bằng chứng trên Sui của mỗi giao dịch đã xác nhận. Gắn `blockchainDigest` vào một Sui explorer để khách hàng thấy bản ghi công khai.
+Liệt kê giao dịch của cả tổ chức, mới nhất trước, kèm bằng chứng trên Sui của mỗi giao dịch đã xác nhận. Mở `blockchainDigest` trên một Sui explorer để khách hàng xem bản ghi công khai.
 
 `GET /v1/credits/transactions` · Scope: `read`
 
@@ -223,7 +274,7 @@ Trả về `{ items, nextCursor }`, như `listTransactions`. Giao dịch đã x�
 getProgram(options?): Promise<ProgramEvidence>
 ```
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `programId` | `string` | |
 | `status` | `string` | |
@@ -233,6 +284,24 @@ getProgram(options?): Promise<ProgramEvidence>
 | `expiryMs` | `number` | Thời hạn của điểm đã tích |
 | `policyStatus` | `'MATCH' \| 'MISMATCH' \| 'UNAVAILABLE'` | `MATCH` khi luật trên chain đúng là luật OctaP áp dụng. `UNAVAILABLE` khi không đọc được chain. |
 | `policy` | `ProgramPolicyEvidence \| null` | Chính sách trên chain: `version`, `earnBps`, `expiryMs`, `publishedDigest`, `publishedAt`. `null` khi `UNAVAILABLE`. |
+
+## getProgramRules
+
+Đọc luật của chương trình qua các thời kỳ.
+
+`GET /v1/credits/program/rules` · Scope: `read`
+
+```ts
+getProgramRules(options?): Promise<ProgramRules>
+```
+
+| Trường trả về | Kiểu | Mô tả |
+| --- | --- | --- |
+| `current` | `ProgramRulesVersion` | Luật đang áp dụng |
+| `upcoming` | `ProgramRulesVersion[]` | Các thay đổi đã báo trước cho một ngày sau, gần nhất trước. Thay đổi bất lợi cho thành viên phải chờ hết thời gian báo trước của chương trình |
+| `history` | `ProgramRulesVersion[]` | Mọi phiên bản đã từng áp dụng, mới nhất trước, gồm cả `current` |
+
+Hiện `upcoming` cho khách, ví dụ "Từ 9/1/2027, 1 điểm = 5 ₫". Webhook [`program.rules.scheduled`](/vi/reference/webhook-events/#thay-đổi-chương-trình-và-ngân-sách) báo cho bạn khi một thay đổi được công bố.
 
 ## getBalanceReconciliation
 
@@ -244,12 +313,12 @@ So số dư của một thành viên mà OctaP ghi nhận với số `CreditAcco
 getBalanceReconciliation(memberId: string, options?): Promise<BalanceReconciliation>
 ```
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `status` | `'MATCH' \| 'PENDING' \| 'MISMATCH' \| 'UNAVAILABLE'` | `PENDING`: vẫn còn thao tác của thành viên này đang lên chain, hãy hỏi lại sau ít giây. `MISMATCH`: không còn gì đang xử lý mà hai số vẫn khác nhau. |
 | `creditAccountId` | `string \| null` | `null` trước lần tích điểm đầu tiên của thành viên |
 | `recordedBalance` | `number` | `confirmedBalance` của OctaP |
-| `ledgerBalance` | `number \| null` | Số chain cho biết có thể chi; `null` khi `UNAVAILABLE` |
+| `ledgerBalance` | `number \| null` | Số điểm chain cho biết có thể chi; `null` khi `UNAVAILABLE` |
 | `difference` | `number \| null` | `ledgerBalance - recordedBalance` |
 | `checkedAt` | `string` | ISO 8601. Kết quả được cache tối đa 30 giây. |
 
@@ -272,21 +341,21 @@ reservePosRedemption(request: ReservePosRedemptionRequest, options?): Promise<Re
 | `discountAmount` | `number` | **Bắt buộc.** Mức giảm cho đơn đó, theo đơn vị chính của `currency`. Lớn hơn 0. |
 | `currency` | `string` | **Bắt buộc.** Mã ISO 4217, ví dụ `VND`. |
 
-Ba tham số cuối được hash vào giao dịch redeem on-chain mà khách hàng ký.
+Ba tham số cuối được băm vào giao dịch đổi điểm trên chain mà khách hàng ký.
 
-| Field trả về | Kiểu | Mô tả |
+| Trường trả về | Kiểu | Mô tả |
 | --- | --- | --- |
 | `transactionId` | `string` | |
-| `digest` | `string \| null` | Chỉ `null` nếu key này đã xử lý xong |
+| `digest` | `string \| null` | Chỉ `null` nếu idempotency key này đã xử lý xong |
 | `transactionBytes` | `string \| null` | Base64, để khách hàng ký |
 | `status` | [`LoyaltyTxStatus`](/vi/reference/status-values/) | |
 | `idempotencyKey` | `string` | |
 
 ## finalizePosRedemption
 
-Gửi chữ ký của khách hàng. Hủy request không hoàn tác được giao dịch đã gửi.
+Gửi chữ ký của khách hàng. Hủy request cũng không hoàn tác được giao dịch đã gửi.
 
-`POST /v1/credits/redeem/finalize` · Public: chữ ký xác nhận lệnh này
+`POST /v1/credits/redeem/finalize` · Không cần key: chữ ký của khách cho phép lệnh này
 
 ```ts
 finalizePosRedemption(request: { digest: string; signature: string }, options?): Promise<FinalizePosRedemptionResponse>
@@ -296,7 +365,7 @@ Trả về `transactionId`, `organizationEndUserId`, `pointsRedeemed`, `newBalan
 
 ## reverseTransaction
 
-Đảo một giao dịch `EARN` hoặc `REDEEM` đã xác nhận. [Hướng dẫn](/vi/guides/earn-and-reverse-points/)
+Hoàn một giao dịch `EARN` hoặc `REDEEM` đã xác nhận. [Hướng dẫn](/vi/guides/earn-and-reverse-points/)
 
 `POST /v1/credits/transactions/:transactionId/reverse` · Scope: `write`
 
@@ -306,8 +375,8 @@ reverseTransaction(request: ReverseTransactionRequest, options?): Promise<Revers
 
 | Tham số | Kiểu | Mô tả |
 | --- | --- | --- |
-| `transactionId` | `string` | **Bắt buộc.** Giao dịch cần đảo. |
+| `transactionId` | `string` | **Bắt buộc.** Giao dịch cần hoàn. |
 | `idempotencyKey` | `string` | **Bắt buộc.** |
 | `reason` | `string` | **Bắt buộc.** |
 
-Trả về `reversalTransactionId`, `reversedTransactionId`, `organizationEndUserId`, `pointsAmount`, `newBalance` và `idempotencyKey`. Lệnh earn có điểm đã bị tiêu, đang bị lệnh đổi điểm giữ lại, hoặc sẽ hết hạn trong 10 phút thì không đảo được: `409`.
+Trả về `reversalTransactionId`, `reversedTransactionId`, `organizationEndUserId`, `pointsAmount`, `newBalance` và `idempotencyKey`. Lần tích điểm mà điểm đã bị tiêu, đang bị một lần đổi điểm giữ lại, hoặc sẽ hết hạn trong 10 phút thì không hoàn được: `409`.
