@@ -135,6 +135,11 @@ export interface ConsoleStaff {
   email: string;
   persona: OrganizationPersona;
   status: string;
+  /**
+   * The Owner who created the organization. Only they change another Owner's access (demote, suspend,
+   * restore), and nobody changes theirs.
+   */
+  founder: boolean;
 }
 /**
  * Where the invitation email is: `SENDING` until the SMTP server took it (retried for about 2.5
@@ -206,13 +211,14 @@ export interface ConsoleGoogleLoginInput {
   idToken: string;
 }
 /**
- * One change an Owner makes to a Business Developer: `status` suspends or restores them, `persona:
- * "BUSINESS_OWNER"` makes them an Owner. Send exactly one. An organization may have several Owners,
- * and nobody changes an Owner's access, so Owners are never demoted or suspended from the console.
+ * One change an Owner makes to another team member: `status` suspends or restores them, `persona`
+ * makes them an Owner or a Business Developer. Send exactly one. Any Owner manages Business
+ * Developers and makes them Owners; only the founder (`ConsoleStaff.founder`) changes another Owner,
+ * and nobody changes the founder or themselves.
  */
 export interface ConsoleStaffAccessPatch {
   status?: 'ACTIVE' | 'SUSPENDED';
-  persona?: 'BUSINESS_OWNER';
+  persona?: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
 }
 export interface ConsoleInvitationInput {
   /** @format email */

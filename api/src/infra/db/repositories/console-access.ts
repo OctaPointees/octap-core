@@ -4,6 +4,12 @@ import { systemUsers } from '../schema/auth.schema.js';
 
 export class ConsoleAccessError extends Error {}
 export class ConsoleConflictError extends Error {}
+/** A change the person makes only with an open email-code window (`EMAIL_CODE_REQUIRED`). */
+export class ConsoleEmailCodeRequiredError extends Error {
+  constructor(readonly change: string) {
+    super(change);
+  }
+}
 /** A conflict the person fixes by verifying a phone number first (`PHONE_REQUIRED`). */
 export class ConsolePhoneRequiredError extends ConsoleConflictError {}
 export class ConsoleGoneError extends Error {}

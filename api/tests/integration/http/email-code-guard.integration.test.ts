@@ -123,6 +123,29 @@ describe('a code from the sign-in email before changes that affect customers', (
     memberId = (await seedMember(ctx.db, orgId)).memberId;
   });
 
+  it('asks the founder for a code to suspend an Owner, though suspending a Developer stays fast', async () => {
+    const [owner] = await ctx.db
+      .select({ id: schema.systemUsers.id })
+      .from(schema.systemUsers)
+      .where(eq(schema.systemUsers.email, 'owner@example.com'));
+    await ctx.db
+      .update(schema.organizations)
+      .set({ foundingOwnerId: owner.id })
+      .where(eq(schema.organizations.id, orgId));
+    await ctx.db
+      .update(schema.organizationMemberships)
+      .set({ role: 'OWNER' })
+      .where(eq(schema.organizationMemberships.systemUserId, developerId));
+    const suspend = () => send({ method: 'patch', path: `staff/${developerId}`, body: { status: 'SUSPENDED' } });
+    const refused = await suspend().expect(403);
+    expect(refused.body).toMatchObject({ statusCode: 403, code: EMAIL_CODE_REQUIRED });
+    expect(refused.body.message).toContain('Suspending an Owner needs a code from your sign-in email first');
+    // Demoting needs the code too.
+    await send({ method: 'patch', path: `staff/${developerId}`, body: { persona: 'BUSINESS_DEVELOPER' } }).expect(403);
+    await unlock();
+    await suspend().expect(200);
+  });
+
   it('refuses each listed change without a code, before anything runs, and lets it through after one', async () => {
     for (const change of guarded()) {
       const refused = await send(change).expect(403);

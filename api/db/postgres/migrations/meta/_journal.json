@@ -645,6 +645,13 @@
       "when": 1797203156043,
       "tag": "0091_voucher_ended_early",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1797233951431,
+      "tag": "0092_founding_owner",
+      "breakpoints": true
     }
   ]
 }

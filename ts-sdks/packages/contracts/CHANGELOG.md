@@ -11,10 +11,12 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
-- An organization may have several Owners: `ConsoleStaffAccessPatch` takes one change, `status`, or
-  `persona: "BUSINESS_OWNER"` to make a Business Developer an Owner. Invitations stay for Business
-  Developers, and an Owner's access is never changed. Ownership is no longer transferred: a
-  `TRANSFER_OWNERSHIP` change request is a 400, and the type stays only for past requests.
+- An organization may have several Owners. `ConsoleStaffAccessPatch` takes one change: `status`, or
+  `persona` (`BUSINESS_OWNER` or `BUSINESS_DEVELOPER`). Any Owner makes a Business Developer an
+  Owner; only the founder changes another Owner, marked by the new `ConsoleStaff.founder`.
+  **Breaking for code that builds a `ConsoleStaff`:** `founder` is a new required field. Invitations
+  stay for Business Developers. Ownership is no longer transferred: a `TRANSFER_OWNERSHIP` change
+  request is a 400, and the type stays only for past requests.
 - Accepting an invitation needs a verified phone number: `PHONE_REQUIRED` and `PhoneRequiredError`,
   the 409 body of `POST /v1/console/invitations/{token}/accept` from an account without one.
 - "End now" for a published voucher (core #254): `VoucherEndInput`, `VoucherEndResult`,

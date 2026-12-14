@@ -6406,7 +6406,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "const": "BUSINESS_OWNER",
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
         "type": "string"
       }
     }
@@ -6428,7 +6431,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "type": "object",
       "properties": {
         "persona": {
+          "enum": [
+            "BUSINESS_DEVELOPER",
+            "BUSINESS_OWNER"
+          ],
           "type": "string"
+        },
+        "founder": {
+          "type": "boolean"
         },
         "id": {
           "type": "string"
@@ -6445,6 +6455,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "required": [
         "email",
+        "founder",
         "fullName",
         "id",
         "persona",

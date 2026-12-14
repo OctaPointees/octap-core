@@ -20,7 +20,14 @@ import type {
   SignInProfileFieldsDto,
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
-import { PHONE_REQUIRED, type PhoneRequiredError, type RegisteredBusiness } from '@octap/contracts';
+import {
+  EMAIL_CODE_REQUIRED,
+  PHONE_REQUIRED,
+  type EmailCodeRequiredError,
+  type PhoneRequiredError,
+  type RegisteredBusiness,
+} from '@octap/contracts';
+import { emailCodeNeeded } from './email-code-changes.js';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import { WebsiteProbeClient, sameSite } from '#infra/clients/web/website-probe.client.js';
 import { portalOrigins } from './member-portal-sign-in.service.js';
@@ -34,6 +41,7 @@ import {
   type InvitationEmailContext,
   ConsoleAccessError,
   ConsoleConflictError,
+  ConsoleEmailCodeRequiredError,
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsoleOrganizationsRepository,
@@ -266,6 +274,15 @@ export class ConsoleOrganizationsService {
     } catch (error) {
       if (error instanceof ConsoleAccessError)
         throw new ForbiddenException('You do not have permission for this organization or operation');
+      if (error instanceof ConsoleEmailCodeRequiredError) {
+        const body: EmailCodeRequiredError = {
+          statusCode: 403,
+          error: 'Forbidden',
+          code: EMAIL_CODE_REQUIRED,
+          message: emailCodeNeeded(error.change),
+        };
+        throw new ForbiddenException(body);
+      }
       if (error instanceof ConsolePhoneRequiredError) {
         const body: PhoneRequiredError = {
           statusCode: 409,
@@ -461,21 +478,29 @@ export class ConsoleOrganizationsService {
     return this.run(() => this.organizations.staff(userId, orgId));
   }
   /**
-   * One change an Owner makes to a Business Developer: `{ status }` suspends or restores them,
-   * `{ persona: 'BUSINESS_OWNER' }` makes them an Owner. Owners themselves are never changed.
+   * One change an Owner makes to another member: `{ status }` suspends or restores them, `{ persona }`
+   * makes them an Owner or a Business Developer. Only the founder changes another Owner.
+   * `emailCodeOpen` says whether the user checked an email code just now, for suspending an Owner.
    */
-  staffAccess(userId: string, orgId: string, targetId: string, input: Record<string, unknown>) {
+  staffAccess(
+    userId: string,
+    orgId: string,
+    targetId: string,
+    input: Record<string, unknown>,
+    emailCodeOpen: () => Promise<boolean> = async () => false,
+  ) {
     const keys = input && typeof input === 'object' ? Object.keys(input) : [];
     let change: StaffChange;
     if (keys.length === 1 && (input.status === 'ACTIVE' || input.status === 'SUSPENDED'))
       change = { status: input.status };
-    else if (keys.length === 1 && input.persona === 'BUSINESS_OWNER') change = { promote: true };
+    else if (keys.length === 1 && (input.persona === 'BUSINESS_OWNER' || input.persona === 'BUSINESS_DEVELOPER'))
+      change = { role: input.persona === 'BUSINESS_OWNER' ? 'OWNER' : 'BUSINESS_DEVELOPER' };
     else
       throw new BadRequestException(
-        "Send one change to a Business Developer: status ACTIVE or SUSPENDED, or persona BUSINESS_OWNER. An Owner's access can't be changed",
+        'Send one change: status ACTIVE or SUSPENDED, or persona BUSINESS_OWNER or BUSINESS_DEVELOPER',
       );
     return this.run(async () => {
-      await this.organizations.staffAccess(userId, orgId, targetId, change);
+      await this.organizations.staffAccess(userId, orgId, targetId, change, emailCodeOpen);
       return { updated: true };
     });
   }

@@ -41,6 +41,7 @@ import { programTermsOf } from './organizations.repository.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
+  ConsoleEmailCodeRequiredError,
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsolePhoneRequiredError,
@@ -62,6 +63,7 @@ import { organizationVerificationEvidence } from '../schema/organizations.schema
 export {
   ConsoleAccessError,
   ConsoleConflictError,
+  ConsoleEmailCodeRequiredError,
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsolePhoneRequiredError,
@@ -84,8 +86,8 @@ const requireTeamPlace = (tx: Tx, organizationId: string) =>
       );
     return team;
   });
-/** One change to a Business Developer: suspend or restore them, or make them an Owner. */
-export type StaffChange = { status: 'ACTIVE' | 'SUSPENDED' } | { promote: true };
+/** One change to a team member: suspend or restore them, or set their role. */
+export type StaffChange = { status: 'ACTIVE' | 'SUSPENDED' } | { role: 'OWNER' | 'BUSINESS_DEVELOPER' };
 /** What an invitation email says, from the invitation it was made for. */
 export interface InvitationEmailContext {
   invitationId: string;
@@ -181,6 +183,8 @@ export async function settleApplication(
     await tx
       .insert(organizationMemberships)
       .values({ organizationId: org.id, systemUserId: initialOwnerId, role: 'OWNER' });
+    // The founder: the only Owner who may change another Owner's access.
+    await tx.update(organizations).set({ foundingOwnerId: initialOwnerId }).where(eq(organizations.id, org.id));
     // An approved organization starts on the trial (OCT-329).
     await grantTrialLicense(tx, org.id);
   }
@@ -900,6 +904,10 @@ export class ConsoleOrganizationsRepository {
   async staff(userId: string, organizationId: string) {
     return this.db.transaction(async (tx) => {
       await this.member(tx, userId, organizationId, true, false);
+      const [org] = await tx
+        .select({ foundingOwnerId: organizations.foundingOwnerId })
+        .from(organizations)
+        .where(eq(organizations.id, organizationId));
       const rows = await tx
         .select({
           id: systemUsers.id,
@@ -920,18 +928,31 @@ export class ConsoleOrganizationsRepository {
         .limit(100);
       return rows.map(({ role, ...row }) => ({
         ...row,
-        persona: role === 'OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER',
+        persona: role === 'OWNER' ? ('BUSINESS_OWNER' as const) : ('BUSINESS_DEVELOPER' as const),
+        founder: row.id === org?.foundingOwnerId,
       }));
     });
   }
   /**
-   * One change an Owner makes to a Business Developer: suspend or restore them (`status`), or make
-   * them an Owner (`promote`). Nobody changes an Owner's access, their own included, so a co-Owner
-   * can never lock the others out, and Owners are never demoted.
+   * One change an Owner makes to another team member: suspend or restore them (`status`), or set
+   * their role (`role`). Any Owner manages Business Developers and makes them Owners. Only the
+   * founder (`organizations.founding_owner_id`) changes another Owner's access, and nobody changes
+   * the founder's, nor their own. Suspending an Owner needs an open email-code window
+   * (`emailCodeOpen`); the guard asks for it before the other changes that need one.
    */
-  async staffAccess(userId: string, organizationId: string, targetId: string, change: StaffChange) {
+  async staffAccess(
+    userId: string,
+    organizationId: string,
+    targetId: string,
+    change: StaffChange,
+    emailCodeOpen: () => Promise<boolean>,
+  ) {
     return this.db.transaction(async (tx) => {
       await this.member(tx, userId, organizationId, true);
+      const [org] = await tx
+        .select({ foundingOwnerId: organizations.foundingOwnerId })
+        .from(organizations)
+        .where(eq(organizations.id, organizationId));
       const [target] = await tx
         .select()
         .from(organizationMemberships)
@@ -943,24 +964,34 @@ export class ConsoleOrganizationsRepository {
         )
         .for('update');
       if (!target) throw new ConsoleNotFoundError();
-      if (target.role !== 'BUSINESS_DEVELOPER') throw new ConsoleAccessError();
-      if ('promote' in change) {
+      if (target.role !== 'OWNER' && target.role !== 'BUSINESS_DEVELOPER') throw new ConsoleAccessError();
+      if (targetId === userId || targetId === org?.foundingOwnerId) throw new ConsoleAccessError();
+      if (target.role === 'OWNER' && userId !== org?.foundingOwnerId) throw new ConsoleAccessError();
+      if ('role' in change) {
+        if (target.role === change.role) return;
         if (target.status !== 'ACTIVE')
-          throw new ConsoleConflictError('Restore this person before making them an Owner');
+          throw new ConsoleConflictError('Restore this person before changing their role');
         await tx
           .update(organizationMemberships)
-          .set({ role: 'OWNER', updatedAt: new Date() })
+          .set({ role: change.role, updatedAt: new Date() })
           .where(eq(organizationMemberships.id, target.id));
         await recordAudit(tx, {
           organizationId,
           action: 'staff.role_changed',
           targetType: 'system_user',
           targetId,
-          changes: { role: { from: target.role, to: 'OWNER' } },
+          changes: { role: { from: target.role, to: change.role } },
         });
         return;
       }
       const { status } = change;
+      if (
+        status === 'SUSPENDED' &&
+        target.role === 'OWNER' &&
+        target.status !== 'SUSPENDED' &&
+        !(await emailCodeOpen())
+      )
+        throw new ConsoleEmailCodeRequiredError('suspending an Owner');
       // Restoring a suspended member takes a place on the team again (OCT-329).
       if (status === 'ACTIVE' && target.status !== 'ACTIVE') await requireTeamPlace(tx, organizationId);
       await tx
@@ -1075,6 +1106,7 @@ export class ConsoleOrganizationsRepository {
           target: [organizationMemberships.organizationId, organizationMemberships.systemUserId],
           set: { role: 'OWNER', status: 'ACTIVE', updatedAt: new Date() },
         });
+      await tx.update(organizations).set({ foundingOwnerId: targetId }).where(eq(organizations.id, organizationId));
       await recordAudit(tx, {
         organizationId,
         action: 'organization.owner_assigned',

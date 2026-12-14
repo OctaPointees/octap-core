@@ -53,6 +53,12 @@ export const organizations = pgTable(
     slug: text('slug').notNull().unique(),
     name: text('name').notNull(),
     organizationType: organizationTypeEnum('organization_type'),
+    /**
+     * The Owner who created the organization: the applicant, or the first Owner a System Admin
+     * assigned. Only they demote, suspend or restore another Owner, and nobody changes their access.
+     * A `system_users` id, without a foreign key (that schema imports this one).
+     */
+    foundingOwnerId: uuid('founding_owner_id'),
     representativeName: text('representative_name'),
     legalName: text('legal_name'),
     taxId: text('tax_id'),

@@ -170,16 +170,19 @@ invitation acceptance. No bootstrap email/domain rule grants System Admin automa
 ## OCT-63 staff access and first Owner
 
 An organization may have several Owners and several Business Developers. Ownership is never
-transferred. Invitations are always for Business Developers, and an Owner makes a Developer another
-Owner. Nobody changes an Owner's access from the console, their own included: no demotion and no
-suspension, so a co-Owner can never lock the others out. Only the first Owner passes eKYC, at
-applying; everyone who joins later verifies a phone number before accepting.
+transferred. Invitations are always for Business Developers, and any Owner makes a Developer another
+Owner. The founder (`organizations.founding_owner_id`: the applicant, or the first Owner a System
+Admin assigned; migration 0092 fills it in for existing organizations) is the only Owner who changes
+another Owner's access. Nobody changes the founder's access, and nobody changes their own. Only the
+founder passes eKYC, at applying; everyone who joins later verifies a phone number before accepting.
 
-Owner-only `PATCH /v1/console/organizations/:organizationId/staff/:userId` changes a Business
-Developer and accepts exactly one change: `{ "status": "ACTIVE" | "SUSPENDED" }`, or
-`{ "persona": "BUSINESS_OWNER" }` to make an active Developer an Owner (audited as
-`staff.role_changed`). An Owner as the target is a 403. Restoring access and making someone an Owner
-need the email code; suspending a Developer doesn't, so cleaning up after an incident stays fast.
+Owner-only `PATCH /v1/console/organizations/:organizationId/staff/:userId` accepts exactly one
+change: `{ "status": "ACTIVE" | "SUSPENDED" }`, or `{ "persona": "BUSINESS_OWNER" |
+"BUSINESS_DEVELOPER" }` (audited as `staff.role_changed`). Any Owner may change a Business Developer;
+an Owner as the target needs the founder (403 otherwise), and the founder or the caller as the
+target is always a 403. The staff list marks the founder (`founder: true`). Restoring access,
+changing anyone's role and suspending an Owner need the email code (403 `EMAIL_CODE_REQUIRED`);
+suspending a Business Developer doesn't, so cleaning up after an incident stays fast.
 Authorization and the update run in
 one transaction, locking the organization before its memberships. System Admin
 status does not bypass tenant membership. Suspension revokes pending invitations
@@ -192,7 +195,8 @@ System Admin-only `POST /v1/platform/organizations/:organizationId/owner` accept
 first Owner of an ACTIVE organization, including promoting an existing Developer.
 Any existing Owner membership, even suspended, rejects this bootstrap with 409.
 Concurrent attempts serialize on the organization. Pending applications must use
-the approval workflow. It is recorded in the audit log (`organization.owner_assigned`). Once an
+the approval workflow. That Owner becomes the founder, and it is recorded in the audit log
+(`organization.owner_assigned`). Once an
 organization has an Owner, that Owner promotes a Business Developer to add another. There is no bootstrap form in Web.
 
 ## Organization setup types and deferred CCCD verification

@@ -69,7 +69,6 @@ describe('ConsoleOrganizationsService', () => {
       {},
       { status: 'DELETED' },
       { persona: 'OWNER' },
-      { persona: 'BUSINESS_DEVELOPER' },
       { status: 'SUSPENDED', persona: 'BUSINESS_OWNER' },
     ]) {
       expect(() => service.staffAccess('user', 'org', 'target', input)).toThrow('Send one change');

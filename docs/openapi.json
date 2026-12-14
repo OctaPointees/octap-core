@@ -26444,7 +26444,10 @@
             "type": "string"
           },
           "persona": {
-            "const": "BUSINESS_OWNER",
+            "enum": [
+              "BUSINESS_DEVELOPER",
+              "BUSINESS_OWNER"
+            ],
             "type": "string"
           }
         }
@@ -26466,7 +26469,14 @@
           "type": "object",
           "properties": {
             "persona": {
+              "enum": [
+                "BUSINESS_DEVELOPER",
+                "BUSINESS_OWNER"
+              ],
               "type": "string"
+            },
+            "founder": {
+              "type": "boolean"
             },
             "id": {
               "type": "string"
@@ -26483,6 +26493,7 @@
           },
           "required": [
             "email",
+            "founder",
             "fullName",
             "id",
             "persona",
