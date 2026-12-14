@@ -1,5 +1,5 @@
 {
-  "id": "66a3c584-4c5f-420d-b96a-2845968b218a",
+  "id": "fd2dc3ba-2762-4784-a1cd-2d611b2ee209",
   "prevId": "f362d46c-8f32-485c-abd2-55f096e74c89",
   "version": "7",
   "dialect": "postgresql",
@@ -1635,12 +1635,6 @@
           "name": "organization_type",
           "type": "organization_type",
           "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "founding_owner_id": {
-          "name": "founding_owner_id",
-          "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
@@ -8820,7 +8814,20 @@
           "name": "root_folder_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "location_name": {
+          "name": "location_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "in_shared_drive": {
+          "name": "in_shared_drive",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "history_file_id": {
           "name": "history_file_id",
@@ -10987,6 +10994,7 @@
       "name": "evidence_drive_state",
       "schema": "public",
       "values": [
+        "CHOOSING_FOLDER",
         "CONNECTED",
         "BROKEN"
       ]

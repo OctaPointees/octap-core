@@ -8,7 +8,7 @@ import {
   type GoogleDriveClient,
 } from '#infra/clients/google/google-drive.client.js';
 import type {
-  EvidenceDriveConnectionRow,
+  SavingDriveConnection,
   EvidenceDriveRepository,
 } from '#infra/db/repositories/evidence-drive.repository.js';
 import type { EvidencePeriodRow, EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
@@ -17,16 +17,18 @@ import { ORG, sealedPeriod } from './evidence-drive.fixtures.js';
 const KEY = Buffer.alloc(32, 9).toString('base64');
 
 async function setup(
-  options: { periods?: EvidencePeriodRow[]; owner?: boolean; connection?: Partial<EvidenceDriveConnectionRow> } = {},
+  options: { periods?: EvidencePeriodRow[]; owner?: boolean; connection?: Partial<SavingDriveConnection> } = {},
 ) {
   const { builder, period } = await sealedPeriod();
   const periods = options.periods ?? [period];
-  const connection: EvidenceDriveConnectionRow = {
+  const connection: SavingDriveConnection = {
     organizationId: ORG,
     state: 'CONNECTED',
     accountEmail: 'owner@example.com',
     refreshTokenCiphertext: encryptDriveToken('refresh-1', ORG),
     rootFolderId: 'root',
+    locationName: 'My Drive',
+    inSharedDrive: false,
     historyFileId: null,
     connectedByUserId: 'user-1',
     connectedAt: new Date(),
@@ -36,7 +38,7 @@ async function setup(
   };
   const evidence = {
     unsavedToDrive: vi.fn(async () => periods),
-    setDriveFolder: vi.fn(async () => undefined),
+    setDriveFolder: vi.fn(async () => true),
     markDriveSaved: vi.fn(async () => undefined),
     recordCheck: vi.fn(async () => undefined),
     sealedPeriods: vi.fn(async () => periods),
@@ -79,14 +81,27 @@ describe('EvidenceDriveDelivery.saveAll', () => {
     await expect(delivery.saveAll()).resolves.toBe(1);
     expect(drive.accessToken).toHaveBeenCalledWith('refresh-1');
     expect(drive.createFolder).toHaveBeenCalledWith('access-1', '2026-12-12', 'root');
-    expect(evidence.setDriveFolder).toHaveBeenCalledWith(period.id, 'folder-1');
+    expect(evidence.setDriveFolder).toHaveBeenCalledWith(period.id, 'folder-1', 'root');
     const names = drive.upload.mock.calls.map((call) => call[2]);
     expect(names).toContain('summary.json');
     expect(names).toContain('points.csv');
     expect(names.at(-1)).toBe('history.json');
     expect(drive.upload.mock.calls.at(-1)![1]).toBe('root');
-    expect(evidence.markDriveSaved).toHaveBeenCalledWith(period.id, expect.any(Date));
-    expect(connections.setHistoryFile).toHaveBeenCalledWith(ORG, 'file-history.json');
+    expect(evidence.markDriveSaved).toHaveBeenCalledWith(period.id, 'folder-1', expect.any(Date));
+    expect(connections.setHistoryFile).toHaveBeenCalledWith(ORG, 'root', 'file-history.json');
+  });
+
+  it('stops the run, writing nothing more, once the Owner changed folder during it', async () => {
+    const { period: second } = await sealedPeriod({ id: 'second-period' });
+    const { delivery, evidence, connections, drive } = await setup({
+      periods: [(await sealedPeriod()).period, second],
+    });
+    vi.mocked(evidence.setDriveFolder).mockResolvedValueOnce(false);
+    await expect(delivery.saveAll()).resolves.toBe(0);
+    expect(drive.upload).not.toHaveBeenCalled();
+    expect(evidence.markDriveSaved).not.toHaveBeenCalled();
+    expect(connections.setHistoryFile).not.toHaveBeenCalled();
+    expect(drive.createFolder).toHaveBeenCalledTimes(1);
   });
 
   it('rewrites history.json in place once it exists, and starts a new one if it was deleted', async () => {
@@ -98,7 +113,7 @@ describe('EvidenceDriveDelivery.saveAll', () => {
     const gone = await setup({ connection: { historyFileId: 'hist' } });
     gone.drive.replace.mockRejectedValueOnce(new DriveFileMissingError('hist'));
     await gone.delivery.saveAll();
-    expect(gone.connections.setHistoryFile).toHaveBeenCalledWith(ORG, 'file-history.json');
+    expect(gone.connections.setHistoryFile).toHaveBeenCalledWith(ORG, 'root', 'file-history.json');
   });
 
   it('never saves a period whose data changed after sealing, and marks it changed instead', async () => {
@@ -120,7 +135,7 @@ describe('EvidenceDriveDelivery.saveAll', () => {
   it('stops saving, with a reason for the Owner, once the Owner who connected it is no longer the Owner', async () => {
     const { delivery, connections, drive } = await setup({ owner: false });
     await delivery.saveAll();
-    expect(connections.markBroken).toHaveBeenCalledWith(ORG, DRIVE_PROBLEMS.ownerChanged);
+    expect(connections.markBroken).toHaveBeenCalledWith(ORG, 'root', DRIVE_PROBLEMS.ownerChanged);
     expect(drive.accessToken).not.toHaveBeenCalled();
   });
 
@@ -128,12 +143,12 @@ describe('EvidenceDriveDelivery.saveAll', () => {
     const revoked = await setup();
     revoked.drive.accessToken.mockRejectedValueOnce(new DriveAccessRevokedError('gone'));
     await revoked.delivery.saveAll();
-    expect(revoked.connections.markBroken).toHaveBeenCalledWith(ORG, DRIVE_PROBLEMS.accessRemoved);
+    expect(revoked.connections.markBroken).toHaveBeenCalledWith(ORG, 'root', DRIVE_PROBLEMS.accessRemoved);
 
     const deleted = await setup();
     deleted.drive.assertPresent.mockRejectedValueOnce(new DriveFileMissingError('root'));
     await deleted.delivery.saveAll();
-    expect(deleted.connections.markBroken).toHaveBeenCalledWith(ORG, DRIVE_PROBLEMS.folderMissing);
+    expect(deleted.connections.markBroken).toHaveBeenCalledWith(ORG, 'root', DRIVE_PROBLEMS.folderMissing);
   });
 
   it('keeps the connection and tries again next run after a passing failure', async () => {
@@ -141,7 +156,7 @@ describe('EvidenceDriveDelivery.saveAll', () => {
     drive.upload.mockRejectedValueOnce(new Error('Could not save README.txt in Google Drive (503)'));
     await expect(delivery.saveAll()).resolves.toBe(0);
     expect(connections.markBroken).not.toHaveBeenCalled();
-    expect(connections.setProblem).toHaveBeenCalledWith(ORG, expect.stringMatching(/try again shortly/));
+    expect(connections.setProblem).toHaveBeenCalledWith(ORG, 'root', expect.stringMatching(/try again shortly/));
   });
 
   it('says the Drive is full, and keeps the connection so saving resumes once there is space', async () => {
@@ -149,7 +164,7 @@ describe('EvidenceDriveDelivery.saveAll', () => {
     drive.upload.mockRejectedValueOnce(new DriveFullError('Google Drive is full'));
     await expect(delivery.saveAll()).resolves.toBe(0);
     expect(connections.markBroken).not.toHaveBeenCalled();
-    expect(connections.setProblem).toHaveBeenCalledWith(ORG, DRIVE_PROBLEMS.driveFull);
+    expect(connections.setProblem).toHaveBeenCalledWith(ORG, 'root', DRIVE_PROBLEMS.driveFull);
   });
 
   it('does nothing when this deployment cannot save to Google Drive', async () => {
@@ -186,7 +201,7 @@ describe('EvidenceDriveDelivery when everything is saved', () => {
   it('clears an earlier delay notice once nothing is left to save', async () => {
     const { delivery, connections, drive } = await setup({ periods: [], connection: { problem: 'delayed' } });
     await expect(delivery.saveAll()).resolves.toBe(0);
-    expect(connections.setProblem).toHaveBeenCalledWith(ORG, null);
+    expect(connections.setProblem).toHaveBeenCalledWith(ORG, 'root', null);
     expect(drive.accessToken).not.toHaveBeenCalled();
   });
 });

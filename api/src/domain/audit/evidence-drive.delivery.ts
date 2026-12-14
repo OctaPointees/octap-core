@@ -4,7 +4,7 @@ import { decryptDriveToken } from '#infra/db/evidence-drive.cipher.js';
 import { EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
 import {
   EvidenceDriveRepository,
-  type EvidenceDriveConnectionRow,
+  type SavingDriveConnection,
 } from '#infra/db/repositories/evidence-drive.repository.js';
 import {
   DriveAccessRevokedError,
@@ -28,7 +28,7 @@ export const DRIVE_PROBLEMS = {
     'The Owner who connected this Drive is no longer the Owner. The new Owner can connect their own Google Drive.',
   accessRemoved: 'Google access was removed. Connect Google Drive again to keep saving your records.',
   folderMissing:
-    'The OctaP records folder was deleted or moved to the trash. Connect Google Drive again to start a new folder.',
+    'The OctaP records folder was deleted, moved to the trash, or is no longer shared with this account. Reconnect to choose a new folder.',
   driveFull: 'Your Google Drive is full. Saving resumes on its own once there is space.',
 } as const;
 
@@ -87,15 +87,15 @@ export class EvidenceDriveDelivery {
     return changed;
   }
 
-  private async save(connection: EvidenceDriveConnectionRow): Promise<number> {
+  private async save(connection: SavingDriveConnection): Promise<number> {
     const { organizationId } = connection;
     if (!(await this.connections.isOwner(organizationId, connection.connectedByUserId))) {
-      await this.connections.markBroken(organizationId, DRIVE_PROBLEMS.ownerChanged);
+      await this.connections.markBroken(organizationId, connection.rootFolderId, DRIVE_PROBLEMS.ownerChanged);
       return 0;
     }
     const periods = await this.evidence.unsavedToDrive(organizationId, PERIODS_PER_RUN);
     if (!periods.length) {
-      if (connection.problem) await this.connections.setProblem(organizationId, null);
+      if (connection.problem) await this.connections.setProblem(organizationId, connection.rootFolderId, null);
       return 0;
     }
     const token = await this.drive.accessToken(decryptDriveToken(connection.refreshTokenCiphertext, organizationId));
@@ -114,7 +114,11 @@ export class EvidenceDriveDelivery {
       // A folder left half-saved by an interrupted run goes to the trash first.
       if (period.driveFolderId) await this.drive.trash(token, period.driveFolderId);
       const folderId = await this.drive.createFolder(token, periodFolderName(period), connection.rootFolderId);
-      await this.evidence.setDriveFolder(period.id, folderId);
+      if (!(await this.evidence.setDriveFolder(period.id, folderId, connection.rootFolderId))) {
+        // The Owner changed folder (or disconnected) during this run: the next run saves into the new one.
+        this.logger.log(`saving evidence of ${organizationId} stopped: the Google Drive folder changed`);
+        return saved;
+      }
       const files = periodFiles({
         organizationName,
         period,
@@ -123,17 +127,17 @@ export class EvidenceDriveDelivery {
         bundle: this.builder.bundleOf(period, built),
       });
       for (const file of files) await this.drive.upload(token, folderId, file.name, file.mimeType, file.content);
-      await this.evidence.markDriveSaved(period.id, new Date());
+      await this.evidence.markDriveSaved(period.id, folderId, new Date());
       saved++;
     }
     if (saved) await this.saveHistory(connection, token);
-    if (connection.problem) await this.connections.setProblem(organizationId, null);
+    if (connection.problem) await this.connections.setProblem(organizationId, connection.rootFolderId, null);
     this.logger.log(`saved ${saved} evidence periods of ${organizationId} to Google Drive`);
     return saved;
   }
 
   /** `history.json` in the root folder: every sealed period, for `npx @octap/verify history`. */
-  private async saveHistory(connection: EvidenceDriveConnectionRow, token: string): Promise<void> {
+  private async saveHistory(connection: SavingDriveConnection, token: string): Promise<void> {
     const periods = await this.evidence.sealedPeriods(this.db, connection.organizationId);
     const content = new TextEncoder().encode(
       `${JSON.stringify(this.builder.historyOf(connection.organizationId, periods), null, 2)}\n`,
@@ -147,22 +151,31 @@ export class EvidenceDriveDelivery {
       }
     }
     const id = await this.drive.upload(token, connection.rootFolderId, 'history.json', 'application/json', content);
-    await this.connections.setHistoryFile(connection.organizationId, id);
+    await this.connections.setHistoryFile(connection.organizationId, connection.rootFolderId, id);
   }
 
   /** Stops saving when the Owner must act; otherwise keeps the error and tries again next run. */
-  private async stopOrRetry(connection: EvidenceDriveConnectionRow, error: unknown): Promise<void> {
+  private async stopOrRetry(connection: SavingDriveConnection, error: unknown): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     this.logger.error(`saving evidence of ${connection.organizationId} to Google Drive failed: ${message}`);
     if (error instanceof DriveAccessRevokedError) {
-      await this.connections.markBroken(connection.organizationId, DRIVE_PROBLEMS.accessRemoved);
+      await this.connections.markBroken(
+        connection.organizationId,
+        connection.rootFolderId,
+        DRIVE_PROBLEMS.accessRemoved,
+      );
     } else if (error instanceof DriveFileMissingError && error.message === connection.rootFolderId) {
-      await this.connections.markBroken(connection.organizationId, DRIVE_PROBLEMS.folderMissing);
+      await this.connections.markBroken(
+        connection.organizationId,
+        connection.rootFolderId,
+        DRIVE_PROBLEMS.folderMissing,
+      );
     } else if (error instanceof DriveFullError) {
-      await this.connections.setProblem(connection.organizationId, DRIVE_PROBLEMS.driveFull);
+      await this.connections.setProblem(connection.organizationId, connection.rootFolderId, DRIVE_PROBLEMS.driveFull);
     } else {
       await this.connections.setProblem(
         connection.organizationId,
+        connection.rootFolderId,
         'Saving to Google Drive is delayed. OctaP will try again shortly.',
       );
     }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
@@ -14,7 +15,12 @@ import type {
 } from '#infra/db/repositories/evidence-drive.repository.js';
 import type { EvidenceRepository } from '#infra/db/repositories/evidence.repository.js';
 import { encryptDriveToken, readDriveState, signDriveState } from '#infra/db/evidence-drive.cipher.js';
-import { DRIVE_FILE_SCOPE, GoogleDriveClient } from '#infra/clients/google/google-drive.client.js';
+import {
+  DRIVE_FILE_SCOPE,
+  DriveAccessRevokedError,
+  DriveFileMissingError,
+  GoogleDriveClient,
+} from '#infra/clients/google/google-drive.client.js';
 
 const ORG = '0b6c2f1e-1111-4222-8333-444455556666';
 const AUDIT_PAGE = 'https://dash.octap.example/organizations/sang/audit';
@@ -31,6 +37,8 @@ function setup(
           accountEmail: 'owner@example.com',
           refreshTokenCiphertext: encryptDriveToken('old-refresh', ORG),
           rootFolderId: 'root',
+          locationName: 'My Drive',
+          inSharedDrive: false,
           historyFileId: null,
           connectedByUserId: 'user-1',
           connectedAt: new Date('2026-12-13T01:00:00Z'),
@@ -56,6 +64,7 @@ function setup(
     isOwner: vi.fn(async () => options.owner ?? true),
     organizationName: vi.fn(async () => 'Sáng Coffee'),
     connect: vi.fn(async () => connection),
+    chooseFolder: vi.fn(async () => true),
     disconnect: vi.fn(async () => connection),
   };
   const drive = new GoogleDriveClient();
@@ -66,8 +75,14 @@ function setup(
     scopes: ['openid', 'email', DRIVE_FILE_SCOPE],
   });
   vi.spyOn(drive, 'createFolder').mockResolvedValue('new-root');
-  // Exchanging the code and making the folder are the only calls to Google; anything else, such as
-  // a revoke, would reach fetch.
+  vi.spyOn(drive, 'accessToken').mockResolvedValue('access');
+  vi.spyOn(drive, 'folder').mockResolvedValue({
+    id: 'picked',
+    name: 'Kế toán',
+    driveId: 'shared-1',
+    canAddChildren: true,
+  });
+  // These are the only calls to Google; anything else, such as a revoke, would reach fetch.
   const google = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected call to Google'));
   const service = new EvidenceDriveService(
     organizations as unknown as ConsoleOrganizationsRepository,
@@ -95,7 +110,8 @@ const state = (overrides: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   vi.stubEnv('EVIDENCE_DRIVE_TOKEN_KEY', Buffer.alloc(32, 5).toString('base64'));
-  vi.stubEnv('CONSOLE_GOOGLE_CLIENT_ID', 'client-id');
+  vi.stubEnv('CONSOLE_GOOGLE_CLIENT_ID', '526926893299-abc.apps.googleusercontent.com');
+  vi.stubEnv('EVIDENCE_DRIVE_PICKER_API_KEY', 'picker-key');
   vi.stubEnv('CONSOLE_GOOGLE_CLIENT_SECRET', 'client-secret');
   vi.stubEnv('PUBLIC_API_URL', 'https://api.octap.example');
   vi.stubEnv('CONSOLE_ORIGINS', 'https://dash.octap.example,https://admin.octap.example');
@@ -136,13 +152,14 @@ describe('EvidenceDriveService.connect', () => {
 });
 
 describe('EvidenceDriveService.callback', () => {
-  it('connects the Drive in a new OctaP folder and goes back connected, revoking nothing at Google', async () => {
+  it('stores the grant, makes nothing in the Drive yet, and goes back connected, revoking nothing at Google', async () => {
     const { service, connections, drive, google } = setup();
     const to = await service.callback({ code: 'code', state: state() });
     expect(to).toBe(`${AUDIT_PAGE}?drive=connected`);
-    expect(drive.createFolder).toHaveBeenCalledWith('access', 'OctaP records – Sáng Coffee');
+    // The Owner chooses where before OctaP makes anything there.
+    expect(drive.createFolder).not.toHaveBeenCalled();
     expect(connections.connect).toHaveBeenCalledWith(
-      expect.objectContaining({ organizationId: ORG, accountEmail: 'owner@example.com', rootFolderId: 'new-root' }),
+      expect.objectContaining({ organizationId: ORG, accountEmail: 'owner@example.com', connectedByUserId: 'user-1' }),
       { type: 'USER', id: 'user-1' },
     );
     const stored = (connections.connect.mock.calls[0] as unknown as [{ refreshTokenCiphertext: string }])[0];
@@ -197,11 +214,10 @@ describe('EvidenceDriveService.callback', () => {
     expect(former.google).not.toHaveBeenCalled();
   });
 
-  it('goes back failed, and keeps no grant, when Google or the folder fails', async () => {
-    const { service, drive, connections, google } = setup();
-    vi.mocked(drive.createFolder).mockRejectedValueOnce(new Error('quota'));
+  it('goes back failed when the grant cannot be stored', async () => {
+    const { service, connections, google } = setup();
+    vi.mocked(connections.connect).mockRejectedValueOnce(new Error('database away'));
     await expect(service.callback({ code: 'c', state: state() })).resolves.toBe(`${AUDIT_PAGE}?drive=failed`);
-    expect(connections.connect).not.toHaveBeenCalled();
     expect(google).not.toHaveBeenCalled();
   });
 });
@@ -220,7 +236,10 @@ describe('EvidenceDriveService.status and disconnect', () => {
       available: true,
       state: 'CONNECTED',
       accountEmail: 'owner@example.com',
+      folderPicker: true,
       folderUrl: 'https://drive.google.com/drive/folders/root',
+      locationName: 'My Drive',
+      inSharedDrive: false,
       connectedAt: '2026-12-13T01:00:00.000Z',
       lastSavedPeriodStart: '2026-12-12T00:00:00.000Z',
       lastSavedAt: '2026-12-13T00:15:00.000Z',
@@ -230,7 +249,16 @@ describe('EvidenceDriveService.status and disconnect', () => {
     await expect(setup({ connection: null }).service.status('user-1', ORG)).resolves.toMatchObject({
       state: 'NOT_CONNECTED',
       folderUrl: null,
+      locationName: null,
     });
+    await expect(
+      setup({ connection: { state: 'CHOOSING_FOLDER', rootFolderId: null, locationName: null } }).service.status(
+        'user-1',
+        ORG,
+      ),
+    ).resolves.toMatchObject({ state: 'CHOOSING_FOLDER', folderUrl: null });
+    vi.stubEnv('EVIDENCE_DRIVE_PICKER_API_KEY', '');
+    await expect(setup().service.status('user-1', ORG)).resolves.toMatchObject({ folderPicker: false });
   });
 
   it('disconnects by forgetting the grant, without revoking it at Google; a Drive never connected is a 404', async () => {
@@ -240,6 +268,107 @@ describe('EvidenceDriveService.status and disconnect', () => {
     expect(google).not.toHaveBeenCalled();
     await expect(setup({ connection: null }).service.disconnect('user-1', ORG)).rejects.toBeInstanceOf(
       NotFoundException,
+    );
+  });
+});
+
+describe('EvidenceDriveService.pickerSession', () => {
+  it("gives the Owner's picker a token from their own grant, the browser key and the project number", async () => {
+    const { service, drive } = setup({ connection: { state: 'CHOOSING_FOLDER', rootFolderId: null } });
+    await expect(service.pickerSession('user-1', ORG)).resolves.toEqual({
+      accessToken: 'access',
+      apiKey: 'picker-key',
+      appId: '526926893299',
+    });
+    expect(drive.accessToken).toHaveBeenCalledWith('old-refresh');
+  });
+
+  it("refuses without the picker key, without a connection, with another user's grant, or a removed one", async () => {
+    vi.stubEnv('EVIDENCE_DRIVE_PICKER_API_KEY', '');
+    await expect(setup().service.pickerSession('user-1', ORG)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    vi.stubEnv('EVIDENCE_DRIVE_PICKER_API_KEY', 'picker-key');
+    await expect(setup({ connection: null }).service.pickerSession('user-1', ORG)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(
+      setup({ connection: { connectedByUserId: 'user-2' } }).service.pickerSession('user-1', ORG),
+    ).rejects.toBeInstanceOf(ConflictException);
+    const removed = setup();
+    vi.mocked(removed.drive.accessToken).mockRejectedValueOnce(new DriveAccessRevokedError('gone'));
+    await expect(removed.service.pickerSession('user-1', ORG)).rejects.toBeInstanceOf(ConflictException);
+    await expect(setup({ denied: true }).service.pickerSession('user-1', ORG)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+});
+
+describe('EvidenceDriveService.chooseFolder', () => {
+  it('makes the OctaP folder inside a picked shared drive folder and saves there', async () => {
+    const { service, drive, connections } = setup({ connection: { state: 'CHOOSING_FOLDER', rootFolderId: null } });
+    await service.chooseFolder('user-1', ORG, 'picked');
+    expect(drive.folder).toHaveBeenCalledWith('access', 'picked');
+    expect(drive.createFolder).toHaveBeenCalledWith('access', 'OctaP records – Sáng Coffee', 'picked');
+    expect(connections.chooseFolder).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({ connectedByUserId: 'user-1', refreshTokenCiphertext: expect.any(String) }),
+      { rootFolderId: 'new-root', locationName: 'Kế toán', inSharedDrive: true },
+      { type: 'USER', id: 'user-1' },
+    );
+  });
+
+  it('makes it in My Drive for null', async () => {
+    const { service, drive, connections } = setup();
+    await service.chooseFolder('user-1', ORG, null);
+    expect(drive.folder).not.toHaveBeenCalled();
+    expect(drive.createFolder).toHaveBeenCalledWith('access', 'OctaP records – Sáng Coffee', undefined);
+    expect(connections.chooseFolder).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({ connectedByUserId: 'user-1', refreshTokenCiphertext: expect.any(String) }),
+      { rootFolderId: 'new-root', locationName: 'My Drive', inSharedDrive: false },
+      { type: 'USER', id: 'user-1' },
+    );
+  });
+
+  it('refuses a malformed id, a folder that is gone, one the account cannot add to, and a lost connection', async () => {
+    await expect(setup().service.chooseFolder('user-1', ORG, '../x')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(setup().service.chooseFolder('user-1', ORG, 42)).rejects.toBeInstanceOf(BadRequestException);
+
+    const gone = setup();
+    vi.mocked(gone.drive.folder).mockRejectedValueOnce(new DriveFileMissingError('picked'));
+    await expect(gone.service.chooseFolder('user-1', ORG, 'picked')).rejects.toBeInstanceOf(BadRequestException);
+
+    const failing = setup();
+    vi.mocked(failing.drive.folder).mockRejectedValueOnce(new Error('Google away'));
+    await expect(failing.service.chooseFolder('user-1', ORG, 'picked')).rejects.toThrow('Google away');
+
+    const readOnly = setup();
+    vi.mocked(readOnly.drive.folder).mockResolvedValueOnce({
+      id: 'picked',
+      name: '',
+      driveId: null,
+      canAddChildren: false,
+    });
+    await expect(readOnly.service.chooseFolder('user-1', ORG, 'picked')).rejects.toBeInstanceOf(BadRequestException);
+    expect(readOnly.drive.createFolder).not.toHaveBeenCalled();
+
+    vi.stubEnv('CONSOLE_GOOGLE_CLIENT_SECRET', '');
+    await expect(setup().service.chooseFolder('user-1', ORG, null)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    vi.stubEnv('CONSOLE_GOOGLE_CLIENT_SECRET', 'client-secret');
+
+    const lost = setup();
+    vi.mocked(lost.connections.chooseFolder).mockResolvedValueOnce(false);
+    await expect(lost.service.chooseFolder('user-1', ORG, null)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('names an unnamed My Drive folder "My Drive"', async () => {
+    const { service, drive, connections } = setup();
+    vi.mocked(drive.folder).mockResolvedValueOnce({ id: 'p', name: '', driveId: null, canAddChildren: true });
+    await service.chooseFolder('user-1', ORG, 'p');
+    expect(connections.chooseFolder).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({ connectedByUserId: 'user-1', refreshTokenCiphertext: expect.any(String) }),
+      { rootFolderId: 'new-root', locationName: 'My Drive', inSharedDrive: false },
+      expect.anything(),
     );
   });
 });

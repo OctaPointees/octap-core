@@ -614,31 +614,76 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
       .send({ returnUrl: 'https://dash.example/audit' })
       .expect(503);
 
-    await repo.markDriveSaved(periodId, new Date());
-    await drive.connect(
-      {
-        organizationId: orgId,
-        accountEmail: 'owner@example.com',
-        refreshTokenCiphertext: 'v1.a.b.c',
-        rootFolderId: 'root-folder',
-        connectedByUserId: ownerId,
-      },
-      { type: 'USER', id: ownerId },
-    );
-    // Connecting starts saving over, into the new folder.
-    expect(await status()).toMatchObject({
-      state: 'CONNECTED',
+    await ctx.http().post(path('/drive/picker')).set(as('owner')).expect(503);
+    await ctx.http().put(path('/drive/folder')).set(as('owner')).send({ folderId: null }).expect(503);
+    // A Developer never reaches it: unavailable here comes first, as for connecting.
+    await ctx.http().post(path('/drive/picker')).set(as('developer')).expect(503);
+
+    // Saved earlier, into a Drive connected before.
+    await ctx.db
+      .update(schema.evidencePeriods)
+      .set({ driveFolderId: 'old-folder', driveSavedAt: new Date() })
+      .where(eq(schema.evidencePeriods.id, periodId));
+    const grant = {
+      organizationId: orgId,
       accountEmail: 'owner@example.com',
-      folderUrl: 'https://drive.google.com/drive/folders/root-folder',
+      refreshTokenCiphertext: 'v1.a.b.c',
+      connectedByUserId: ownerId,
+    };
+    await drive.connect(grant, { type: 'USER', id: ownerId });
+    // Access given, nothing saved until the Owner chooses where; what was saved before is saved again.
+    expect(await status()).toMatchObject({
+      state: 'CHOOSING_FOLDER',
+      accountEmail: 'owner@example.com',
+      folderUrl: null,
+      locationName: null,
       pendingCount: 1,
       lastSavedAt: null,
     });
-    expect(await repo.unsavedToDrive(orgId, 10)).toHaveLength(1);
-
-    await drive.markBroken(orgId, 'Google access was removed.');
-    expect(await status()).toMatchObject({ state: 'BROKEN', problem: 'Google access was removed.' });
     expect(await drive.connected()).toEqual([]);
 
+    const shared = { rootFolderId: 'root-folder', locationName: 'Kế toán', inSharedDrive: true };
+    // Only with the grant the folder was made with: not another user's, nor one replaced meanwhile.
+    const ownGrant = { connectedByUserId: ownerId, refreshTokenCiphertext: grant.refreshTokenCiphertext };
+    const choose = (by: Partial<typeof ownGrant>) =>
+      drive.chooseFolder(orgId, { ...ownGrant, ...by }, shared, { type: 'USER', id: ownerId });
+    expect(await choose({ connectedByUserId: randomUUID() })).toBe(false);
+    expect(await choose({ refreshTokenCiphertext: 'v1.other.account.grant' })).toBe(false);
+    expect(await choose({})).toBe(true);
+    expect(await status()).toMatchObject({
+      state: 'CONNECTED',
+      folderUrl: 'https://drive.google.com/drive/folders/root-folder',
+      locationName: 'Kế toán',
+      inSharedDrive: true,
+    });
+    expect(await drive.connected()).toHaveLength(1);
+
+    // A run that started in the old folder writes nothing once the Owner changed folder: the period
+    // it was saving, the next one, history.json and any problem all stay with the new folder.
+    expect(await repo.setDriveFolder(periodId, 'period-in-old-root', 'root-folder')).toBe(true);
+    const myDrive = { rootFolderId: 'root-2', locationName: 'My Drive', inSharedDrive: false };
+    await drive.chooseFolder(orgId, ownGrant, myDrive, { type: 'USER', id: ownerId });
+    await repo.markDriveSaved(periodId, 'period-in-old-root', new Date());
+    expect(await repo.setDriveFolder(periodId, 'next-in-old-root', 'root-folder')).toBe(false);
+    await drive.setHistoryFile(orgId, 'root-folder', 'history-in-old-root');
+    await drive.setProblem(orgId, 'root-folder', 'Saving to Google Drive is delayed.');
+    await drive.markBroken(orgId, 'root-folder', 'The OctaP records folder was deleted.');
+    expect(await repo.unsavedToDrive(orgId, 10)).toHaveLength(1);
+    const [row] = await ctx.db
+      .select()
+      .from(schema.evidenceDriveConnections)
+      .where(eq(schema.evidenceDriveConnections.organizationId, orgId));
+    expect(row).toMatchObject({ state: 'CONNECTED', rootFolderId: 'root-2', historyFileId: null, problem: null });
+
+    await drive.markBroken(orgId, 'root-2', 'Google access was removed.');
+    expect(await status()).toMatchObject({ state: 'BROKEN', problem: 'Google access was removed.' });
+    expect(await drive.connected()).toEqual([]);
+    // Choosing a folder again starts saving again.
+    await drive.chooseFolder(orgId, ownGrant, shared, { type: 'USER', id: ownerId });
+    expect(await status()).toMatchObject({ state: 'CONNECTED', problem: null });
+
+    // Connecting again replaces it: that stops the Drive that was saving.
+    await drive.connect(grant, { type: 'USER', id: ownerId });
     expect((await ctx.http().delete(path('/drive')).set(as('owner')).expect(200)).body).toMatchObject({
       state: 'NOT_CONNECTED',
     });
@@ -650,7 +695,14 @@ describe('audit evidence: sealed periods, bundles and checks, Owner only (OCT-77
         .where(eq(schema.auditLog.targetId, orgId))
         .orderBy(schema.auditLog.occurredAt)
     ).map((row) => row.action);
-    expect(actions).toEqual(['evidence_drive.connected', 'evidence_drive.stopped', 'evidence_drive.disconnected']);
+    // The grant never given a folder, removed last, saved nothing: no record of stopping it.
+    expect(actions).toEqual([
+      'evidence_drive.connected',
+      'evidence_drive.folder_changed',
+      'evidence_drive.stopped',
+      'evidence_drive.folder_changed',
+      'evidence_drive.disconnected',
+    ]);
   });
 
   it("records OctaP's daily check, counts changed periods, and never saves a changed one to Drive", async () => {
