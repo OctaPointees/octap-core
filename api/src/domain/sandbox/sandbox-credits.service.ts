@@ -252,8 +252,10 @@ function toBalance(organizationEndUserId: string, balance: SandboxBalance): Cred
     asOfCheckpoint: null,
     observedAt: new Date().toISOString(),
     stale: balance.pendingRedemption > 0,
-    // The sandbox ledger never opens a CreditAccount on Sui.
-    creditAccountId: null,
+    // The sandbox opens no CreditAccount on Sui. A store gates redemption on this field (live, the first
+    // earn opens the account), so it reads as open after the first sandbox earn, under a `sandbox_` id
+    // that names nothing on-chain, like a sandbox digest.
+    creditAccountId: balance.lifetimeEarned > 0 ? `sandbox_${organizationEndUserId}` : null,
     isSandbox: true,
   };
 }

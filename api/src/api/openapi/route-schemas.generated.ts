@@ -7741,7 +7741,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "creditAccountId": {
-        "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it.",
+        "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it. A sandbox\nbalance has `sandbox_…` after the first sandbox earn: no object on-chain, only \"open\" for your checks.",
         "type": [
           "null",
           "string"
@@ -9309,7 +9309,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "creditAccountId": {
-        "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it.",
+        "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it. A sandbox\nbalance has `sandbox_…` after the first sandbox earn: no object on-chain, only \"open\" for your checks.",
         "type": [
           "null",
           "string"
@@ -20865,7 +20865,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "creditAccountId": {
-        "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it.",
+        "description": "The member's `CreditAccount` object on Sui; null until their first earn opens it. A sandbox\nbalance has `sandbox_…` after the first sandbox earn: no object on-chain, only \"open\" for your checks.",
         "type": [
           "null",
           "string"

@@ -93,6 +93,9 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
   });
 
   it('earns on the sandbox ledger: confirmed at once, real balance, chain and outbox untouched', async () => {
+    // Before any earn the account reads as not open yet, as live.
+    const before = await ctx.http().get(`/v1/credits/members/${memberId}/balance`).set(sandbox).expect(200);
+    expect(before.body.creditAccountId).toBeNull();
     const res = await earn(sandbox).expect(201);
     expect(res.body).toMatchObject({
       isSandbox: true,
@@ -110,9 +113,17 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     expect(await rows.deliveries()).toHaveLength(0);
 
     const balance = await ctx.http().get(`/v1/credits/members/${memberId}/balance`).set(sandbox).expect(200);
-    expect(balance.body).toMatchObject({ isSandbox: true, confirmedBalance: 1000, lifetimeEarned: 1000 });
+    // Open after the first sandbox earn, under an id that names nothing on Sui, so a store that lets a
+    // customer redeem only once their account is open runs its checkout in the sandbox too.
+    expect(balance.body).toMatchObject({
+      isSandbox: true,
+      confirmedBalance: 1000,
+      lifetimeEarned: 1000,
+      creditAccountId: `sandbox_${memberId}`,
+    });
     const liveBalance = await ctx.http().get(`/v1/credits/members/${memberId}/balance`).set(live).expect(200);
     expect(liveBalance.body.confirmedBalance).toBe(0);
+    expect(liveBalance.body.creditAccountId).toBeNull();
     expect(liveBalance.body).not.toHaveProperty('isSandbox');
   });
 
