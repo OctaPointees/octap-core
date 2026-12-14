@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ConflictException } from '@nestjs/common';
 import { ConsoleRewardsService } from '#domain/rewards/console-rewards.service.js';
 import type { RewardsService } from '#domain/rewards/rewards.service.js';
+import type { ReversalService } from '#domain/credits/reversal.service.js';
 import {
   ConsoleAccessError,
   type ConsoleOrganizationsRepository,
@@ -22,12 +24,22 @@ function setup(access: 'granted' | 'denied' = 'granted', role: 'OWNER' | 'BUSINE
     approveVoucher: vi.fn(async () => ({ id: 'v-1' })),
     rejectVoucher: vi.fn(async () => ({ id: 'v-1' })),
     grantVoucher: vi.fn(async () => ({ voucherOwnershipId: 'own-1' })),
+    endVoucherEarly: vi.fn(async () => ({ id: 'v-1', status: 'EXPIRED' })),
+    voucherEndCopies: vi.fn(async () => ({
+      copies: { paidUnused: 2, freeUnused: 1, used: 3, pending: 0 },
+      refundable: [
+        { id: 'own-1', serialCode: 'S-1', loyaltyTransactionId: 'tx-1' },
+        { id: 'own-2', serialCode: 'S-2', loyaltyTransactionId: 'tx-2' },
+      ],
+    })),
   };
+  const reversals = { reverseTransaction: vi.fn(async () => ({})) };
   const service = new ConsoleRewardsService(
     organizations as unknown as ConsoleOrganizationsRepository,
     rewards as unknown as RewardsService,
+    reversals as unknown as ReversalService,
   );
-  return { service, organizations, rewards };
+  return { service, organizations, rewards, reversals };
 }
 
 const voucher = { code: 'C', title: 'T', discountType: 'FREE_ITEM' as const, pointsCost: 100 };
@@ -230,6 +242,79 @@ describe('ConsoleRewardsService', () => {
       const { service, rewards } = setup();
       await expect(service.give('user', 'org', 'v-1', input as never)).rejects.toThrow(message);
       expect(rewards.grantVoucher).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('end', () => {
+    const live = { id: 'v-1', status: 'ACTIVE', publishStatus: 'PUBLISHED', expiresAt: null, endedEarly: null };
+
+    it('ends the voucher inside the Owner check and refunds nothing unless asked', async () => {
+      const { service, organizations, rewards, reversals } = setup();
+      const result = await service.end('user', 'org', 'v-1', {});
+      expect(organizations.withOwnerAccess).toHaveBeenCalledWith('user', 'org', expect.any(Function));
+      expect(rewards.endVoucherEarly).toHaveBeenCalledWith('org', 'v-1', 'user', 'tx');
+      expect(reversals.reverseTransaction).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ dryRun: false, refunded: 0, notRefunded: [] });
+    });
+
+    it('refunds each unused paid copy through its own reversal, after ending, and reports the ones refused', async () => {
+      const { service, rewards, reversals } = setup();
+      rewards.voucherEndCopies.mockResolvedValueOnce({
+        copies: { paidUnused: 3, freeUnused: 0, used: 0, pending: 0 },
+        refundable: ['1', '2', '3'].map((n) => ({
+          id: `own-${n}`,
+          serialCode: `S-${n}`,
+          loyaltyTransactionId: `tx-${n}`,
+        })),
+      });
+      reversals.reverseTransaction
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new ConflictException('Unused coupon refunds are disabled'))
+        .mockRejectedValueOnce(new Error('connection reset: secret host'));
+      const result = await service.end('user', 'org', 'v-1', { refundUnused: true });
+      expect(rewards.endVoucherEarly.mock.invocationCallOrder[0]).toBeLessThan(
+        reversals.reverseTransaction.mock.invocationCallOrder[0],
+      );
+      expect(reversals.reverseTransaction).toHaveBeenCalledWith(
+        'org',
+        { transactionId: 'tx-1', idempotencyKey: 'voucher-end:own-1', reason: expect.any(String) },
+        undefined,
+        { onlyUnused: true },
+      );
+      expect(result.refunded).toBe(1);
+      expect(result.notRefunded).toEqual([
+        { voucherOwnershipId: 'own-2', serialCode: 'S-2', reason: 'Unused coupon refunds are disabled' },
+        // Anything that isn't Core's own refusal stays generic: no driver or host text.
+        { voucherOwnershipId: 'own-3', serialCode: 'S-3', reason: 'It could not be refunded; try again' },
+      ]);
+    });
+
+    it('a dry run only counts, and refuses a voucher that cannot be ended', async () => {
+      const { service, rewards, reversals } = setup();
+      rewards.getVoucher.mockResolvedValueOnce(live as never);
+      const result = await service.end('user', 'org', 'v-1', { dryRun: true, refundUnused: true });
+      expect(result).toMatchObject({ dryRun: true, copies: { paidUnused: 2, freeUnused: 1, used: 3, pending: 0 } });
+      expect(rewards.endVoucherEarly).not.toHaveBeenCalled();
+      expect(reversals.reverseTransaction).not.toHaveBeenCalled();
+
+      rewards.getVoucher.mockResolvedValueOnce({ ...live, status: 'DRAFT', publishStatus: 'NOT_PUBLISHED' } as never);
+      await expect(service.end('user', 'org', 'v-1', { dryRun: true })).rejects.toMatchObject({ status: 409 });
+    });
+
+    it.each([
+      [{ reason: 'x' }, /Only refundUnused and dryRun/],
+      [{ refundUnused: 'yes' }, /refundUnused must be true or false/],
+      [{ dryRun: 1 }, /dryRun must be true or false/],
+    ])('refuses %j before any access check', async (input, message) => {
+      const { service, organizations } = setup();
+      await expect(service.end('user', 'org', 'v-1', input as never)).rejects.toThrow(message);
+      expect(organizations.withOwnerAccess).not.toHaveBeenCalled();
+    });
+
+    it('is Owner only', async () => {
+      const { service, rewards } = setup('denied');
+      await expect(service.end('user', 'org', 'v-1', {})).rejects.toMatchObject({ status: 403 });
+      expect(rewards.endVoucherEarly).not.toHaveBeenCalled();
     });
   });
 });

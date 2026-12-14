@@ -161,6 +161,13 @@ export const vouchers = pgTable(
       onDelete: 'set null',
     }),
     activatedAt: timestamp('activated_at', { withTimezone: true }),
+    /**
+     * Set when the Owner ended the voucher early ("End now"): it went `EXPIRED` then, before its claim
+     * window closed. Null for a voucher that expired by itself or is still running. The user is null
+     * when that account was deleted since.
+     */
+    endedEarlyAt: timestamp('ended_early_at', { withTimezone: true }),
+    endedEarlyByUserId: uuid('ended_early_by_user_id').references(() => systemUsers.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -169,6 +176,8 @@ export const vouchers = pgTable(
     // Never both, as for a batch's creator.
     check('vouchers_one_creator', sql`num_nonnulls(${t.createdByUserId}, ${t.createdByCredentialId}) <= 1`),
     check('vouchers_one_activator', sql`num_nonnulls(${t.activatedByUserId}, ${t.activatedByCredentialId}) <= 1`),
+    // Ending early leaves the voucher EXPIRED for good.
+    check('vouchers_ended_early_expired', sql`${t.endedEarlyAt} is null or ${t.status}::text = 'EXPIRED'`),
     index('vouchers_import_batch_idx').on(t.importBatchId),
     index('vouchers_campaign_idx').on(t.campaignId),
     // Composite, so a voucher can only belong to a campaign of its own organization.

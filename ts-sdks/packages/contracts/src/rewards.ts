@@ -189,10 +189,24 @@ export interface VoucherDto {
    */
   activatedBy: VoucherActorRef;
   activatedAt: string | null;
+  /** Set when the Owner ended it early ("End now", `status: 'EXPIRED'`); `null` otherwise. */
+  endedEarly: VoucherEndedEarly | null;
   createdAt: string;
   updatedAt: string;
   /** Catalog reads only (list and detail): how many copies members hold, by status. */
   copyCounts?: VoucherCopyCounts;
+}
+
+/**
+ * The Owner ended a published voucher before its claim window closed (`POST …/vouchers/:id/end`). It
+ * is `EXPIRED` from then on, like a voucher whose window closed: nobody can claim or be given it, and it
+ * can't come back. Its terms on-chain stay as published, and copies members hold keep their own
+ * deadline. To offer it again, duplicate it under a new code.
+ */
+export interface VoucherEndedEarly {
+  endedAt: string;
+  /** The Owner who ended it; `null` when that account was deleted since. */
+  endedBy: VoucherActorRef;
 }
 
 /**

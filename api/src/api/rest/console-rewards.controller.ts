@@ -11,7 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import type { ClaimVoucherResponse, VoucherCopyPage, VoucherDto } from '@octap/contracts';
+import type { ClaimVoucherResponse, VoucherCopyPage, VoucherDto, VoucherEndResult } from '@octap/contracts';
 import { ConsoleRewardsService } from '#domain/rewards/console-rewards.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
@@ -19,6 +19,7 @@ import type {
   ConsoleVoucherBodyDto,
   ConsoleVoucherPatchBodyDto,
   VoucherApproveBodyDto,
+  VoucherEndBodyDto,
   VoucherGiveBodyDto,
   VoucherRejectBodyDto,
 } from '../dto/console.dto.js';
@@ -133,5 +134,20 @@ export class ConsoleRewardsController {
     @Body() body: VoucherGiveBodyDto,
   ): Promise<ClaimVoucherResponse> {
     return this.rewards.give(req.consoleIdentity.user.id, orgId, id, body);
+  }
+  /**
+   * The Owner ends a published voucher now ("End now"): `EXPIRED`, can't be restored. `refundUnused`
+   * refunds the unused copies bought with points; `dryRun` only counts. Not MCP-writable: it can't be
+   * undone, so it stays an Owner's own act in the console.
+   */
+  @Post(':id/end')
+  @Header('Cache-Control', 'no-store')
+  end(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: VoucherEndBodyDto,
+  ): Promise<VoucherEndResult> {
+    return this.rewards.end(req.consoleIdentity.user.id, orgId, id, body);
   }
 }

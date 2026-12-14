@@ -711,4 +711,126 @@ describe('console rewards: list, create, edit, pause and activate from a Google 
       expect(response.body.totalSupply).toBe(5);
     });
   });
+
+  describe('ending a voucher now', () => {
+    const end = (actor: Actor, id: string, body: Record<string, unknown> = {}) =>
+      ctx.http().post(`${path()}/${id}/end`).set(as(actor)).send(body);
+    const claim = (id: string, key: string) =>
+      ctx
+        .http()
+        .post(`/v1/rewards/vouchers/${id}/claim`)
+        .set(apiKey)
+        .send({ organizationEndUserId: memberId, idempotencyKey: key });
+    const copyOf = async (ownershipId: string) =>
+      (await ctx.db.query.voucherOwnerships.findFirst({ where: eq(schema.voucherOwnerships.id, ownershipId) }))!;
+
+    it('makes it EXPIRED for good, stops claims, and says it ended early', async () => {
+      const { id } = (await create('owner').expect(201)).body as { id: string };
+      const { id: kept } = (await create('owner', { ...reward, code: 'kept' }).expect(201)).body as { id: string };
+      await activate(id);
+      await activate(kept);
+
+      const ended = await end('owner', id).expect(201);
+      expect(ended.headers['cache-control']).toBe('no-store');
+      expect(ended.body).toMatchObject({
+        dryRun: false,
+        refunded: 0,
+        notRefunded: [],
+        copies: { paidUnused: 0, freeUnused: 0, used: 0, pending: 0 },
+        voucher: {
+          id,
+          status: 'EXPIRED',
+          publishStatus: 'PUBLISHED',
+          endedEarly: { endedAt: expect.any(String), endedBy: { type: 'USER', id: ids.owner } },
+        },
+      });
+      expect((await ctx.http().get(`${path()}/${kept}`).set(as('owner')).expect(200)).body.endedEarly).toBeNull();
+
+      // Nothing brings it back or hands it out.
+      expect((await claim(id, 'after-end').expect(400)).body.message).toMatch(/not active/);
+      expect((await patch('owner', id, { status: 'ACTIVE' }).expect(409)).body.message).toMatch(/expired/);
+      // Ending it again changes nothing and sends nothing.
+      const again = await end('owner', id).expect(201);
+      expect(again.body.voucher.endedEarly).toEqual(ended.body.voucher.endedEarly);
+
+      const events = await ctx.db
+        .select()
+        .from(schema.organizationEvents)
+        .where(eq(schema.organizationEvents.type, 'voucher.expired'));
+      expect(events.map((event) => event.payload)).toEqual([
+        expect.objectContaining({
+          voucherId: id,
+          status: 'EXPIRED',
+          endedEarly: { endedAt: ended.body.voucher.endedEarly.endedAt, endedBy: { type: 'USER', id: ids.owner } },
+        }),
+      ]);
+      const [row] = await ctx.db.select().from(schema.vouchers).where(eq(schema.vouchers.id, id));
+      expect(row).toMatchObject({ status: 'EXPIRED', endedEarlyByUserId: ids.owner });
+    });
+
+    it('counts the copies first, then refunds the unused paid one and leaves the given one usable', async () => {
+      const { id } = (await create('owner').expect(201)).body as { id: string };
+      await activate(id);
+      const paid = (await claim(id, 'paid').expect(201)).body as { voucherOwnershipId: string; digest: string };
+      await ctx
+        .http()
+        .post('/v1/credits/redeem/finalize')
+        .send({ digest: paid.digest, signature: 'customer-signature' })
+        .expect(201);
+      const given = (
+        await action('owner', id, 'give', {
+          organizationEndUserId: memberId,
+          reason: 'Sorry about the wait',
+          idempotencyKey: 'given',
+        }).expect(201)
+      ).body as { voucherOwnershipId: string };
+      // What the chain does once it issues the given copy.
+      await ctx.db
+        .update(schema.voucherOwnerships)
+        .set({ status: 'AVAILABLE', pendingOperationId: null })
+        .where(eq(schema.voucherOwnerships.id, given.voucherOwnershipId));
+
+      const dry = await end('owner', id, { dryRun: true, refundUnused: true }).expect(201);
+      expect(dry.body).toMatchObject({
+        dryRun: true,
+        refunded: 0,
+        copies: { paidUnused: 1, freeUnused: 1, used: 0, pending: 0 },
+        voucher: { status: 'ACTIVE', endedEarly: null },
+      });
+
+      const ended = await end('owner', id, { refundUnused: true }).expect(201);
+      expect(ended.body).toMatchObject({
+        refunded: 1,
+        notRefunded: [],
+        copies: { paidUnused: 0, freeUnused: 1, used: 0, pending: 0 },
+        voucher: { status: 'EXPIRED' },
+      });
+      expect((await copyOf(paid.voucherOwnershipId)).status).toBe('CANCELLED');
+      expect((await copyOf(given.voucherOwnershipId)).status).toBe('AVAILABLE');
+      // Its unit came back to the count, but it stays ended.
+      const [row] = await ctx.db.select().from(schema.vouchers).where(eq(schema.vouchers.id, id));
+      expect(row).toMatchObject({ status: 'EXPIRED', claimedCount: 1 });
+      // A retry finds nothing left to refund.
+      expect((await end('owner', id, { refundUnused: true }).expect(201)).body.refunded).toBe(0);
+    });
+
+    it('refuses one not on-chain yet, and is the Owner’s alone', async () => {
+      const { id: draft } = (await create('owner', { ...reward, code: 'draft' }).expect(201)).body as { id: string };
+      expect((await end('owner', draft).expect(409)).body.message).toMatch(/live, paused or sold-out/);
+      await patch('owner', draft, { status: 'ACTIVE' }).expect(200);
+      expect((await end('owner', draft).expect(409)).body.message).toMatch(/not live on-chain yet/);
+
+      const { id } = (await create('owner').expect(201)).body as { id: string };
+      await activate(id);
+      for (const actor of ['developer', 'stranger', 'inactive', 'outsider'] as const)
+        expect((await end(actor, id).expect(403)).body.message).toMatch(/Only an active Owner/);
+      for (const body of [{ reason: 'x' }, { refundUnused: 'yes' }, { dryRun: 1 }])
+        await end('owner', id, body).expect(400);
+      await end('owner', '00000000-0000-4000-8000-000000000001').expect(404);
+      const theirs = (await create('outsider', { ...reward, code: 'theirs' }, otherOrgId).expect(201)).body
+        .id as string;
+      await end('owner', theirs).expect(404);
+      expect((await ctx.http().get(`${path()}/${id}`).set(as('owner')).expect(200)).body.status).toBe('ACTIVE');
+    });
+  });
 });

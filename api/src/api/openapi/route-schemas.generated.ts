@@ -7279,6 +7279,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "ConsoleRewardsController_detail_Response": {
     "$ref": "#/components/schemas/VoucherDto"
   },
+  "ConsoleRewardsController_end_Body": {
+    "type": "object",
+    "properties": {
+      "refundUnused": {
+        "description": "Cancel and refund the unused copies bought with points. Default false.",
+        "type": "boolean"
+      },
+      "dryRun": {
+        "description": "Change nothing: answer the copies it would affect, for the confirm dialog. Default false.",
+        "type": "boolean"
+      }
+    }
+  },
+  "ConsoleRewardsController_end_Response": {
+    "type": "object",
+    "properties": {
+      "dryRun": {
+        "type": "boolean"
+      },
+      "voucher": {
+        "$ref": "#/components/schemas/VoucherDto",
+        "description": "The voucher as it is now: `EXPIRED` with `endedEarly`, unless `dryRun`."
+      },
+      "copies": {
+        "$ref": "#/components/schemas/VoucherEndCopies",
+        "description": "The copies before ending (dry run), or as they are after it."
+      },
+      "refunded": {
+        "description": "Copies cancelled and refunded by this call.",
+        "type": "number"
+      },
+      "notRefunded": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/VoucherEndNotRefunded"
+        }
+      }
+    },
+    "required": [
+      "copies",
+      "dryRun",
+      "notRefunded",
+      "refunded",
+      "voucher"
+    ]
+  },
   "ConsoleRewardsController_give_Body": {
     "type": "object",
     "properties": {
@@ -18759,6 +18805,54 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "VoucherEndCopies": {
+    "description": "The copies of one voucher, by what ending it does to them.",
+    "type": "object",
+    "properties": {
+      "paidUnused": {
+        "description": "Unused copies bought with points: refundable, under each one's refund policy.",
+        "type": "number"
+      },
+      "freeUnused": {
+        "description": "Unused copies given or claimed for free: they stay usable until their own deadline.",
+        "type": "number"
+      },
+      "used": {
+        "description": "Used copies: unchanged.",
+        "type": "number"
+      },
+      "pending": {
+        "description": "Claims or uses the chain hasn't settled yet: left alone.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "freeUnused",
+      "paidUnused",
+      "pending",
+      "used"
+    ]
+  },
+  "VoucherEndNotRefunded": {
+    "description": "A copy `refundUnused` couldn't refund, and why (its refund policy, a use in flight, …).",
+    "type": "object",
+    "properties": {
+      "voucherOwnershipId": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason",
+      "serialCode",
+      "voucherOwnershipId"
+    ]
+  },
   "EvidenceArchiveAnchor": {
     "description": "An earlier period's Walrus copy, as a later seal names it.",
     "type": "object",
@@ -24819,6 +24913,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "endedEarly": {
+        "description": "Set when the Owner ended it early (\"End now\", `status: 'EXPIRED'`); `null` otherwise.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VoucherEndedEarly"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "createdAt": {
         "type": "string"
       },
@@ -24837,6 +24942,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "code",
       "createdAt",
       "createdBy",
+      "endedEarly",
       "id",
       "organizationId",
       "perMemberLimit",
@@ -24846,6 +24952,23 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title",
       "updatedAt",
       "validForDays"
+    ]
+  },
+  "VoucherEndedEarly": {
+    "description": "The Owner ended a published voucher before its claim window closed (`POST …/vouchers/:id/end`). It\nis `EXPIRED` from then on, like a voucher whose window closed: nobody can claim or be given it, and it\ncan't come back. Its terms on-chain stay as published, and copies members hold keep their own\ndeadline. To offer it again, duplicate it under a new code.",
+    "type": "object",
+    "properties": {
+      "endedAt": {
+        "type": "string"
+      },
+      "endedBy": {
+        "$ref": "#/components/schemas/VoucherActorRef",
+        "description": "The Owner who ended it; `null` when that account was deleted since."
+      }
+    },
+    "required": [
+      "endedAt",
+      "endedBy"
     ]
   },
   "VoucherFieldDifference": {

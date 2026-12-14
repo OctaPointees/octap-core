@@ -370,6 +370,6 @@ OctaP có thể tạm ngưng một tổ chức: license chưa trả, vi phạm q
 | `voucher.publish.failed` | Điều khoản không lên được chain. Sửa voucher rồi activate lại. |
 | `voucher.paused` | Owner hoặc API key đã tạm dừng nó. Claim dừng lại. |
 | `voucher.archived` | Batch của nó bị archive trước khi lên chain. Voucher không dùng được nữa. |
-| `voucher.expired` | Thời hạn claim (`expiresAt`) đã đóng khi voucher đang chạy, tạm dừng hoặc hết số lượng. Voucher chuyển sang `EXPIRED`: không ai claim được nữa, và không tạm dừng hay chạy lại được. Voucher khách đã nhận vẫn giữ hạn dùng riêng (`voucher.member_expired`). |
+| `voucher.expired` | Thời hạn claim (`expiresAt`) đã đóng khi voucher đang chạy, tạm dừng hoặc hết số lượng, hoặc Owner đã kết thúc sớm: khi đó `endedEarly` cho biết lúc nào và ai (`{ endedAt, endedBy }`), còn không thì là `null`. Voucher chuyển sang `EXPIRED`: không ai claim được nữa, và không tạm dừng hay chạy lại được. Voucher khách đã nhận vẫn giữ hạn dùng riêng (`voucher.member_expired`); khi kết thúc sớm, các bản đổi bằng điểm chưa dùng có thể được hoàn điểm, mỗi bản có `credits.reversed` riêng. |
 
 Lần duyệt không có event riêng: việc publish bắt đầu, sau đó là `voucher.activated` hoặc `voucher.publish.failed`. Voucher bị tạm dừng trong lúc publish vẫn tạm dừng sau khi publish xong, nên chỉ gửi `voucher.activated` khi được chạy lại. Hết số lượng không gửi event. Event hết hạn đến trong khoảng một phút sau hạn.

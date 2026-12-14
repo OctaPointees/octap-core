@@ -194,6 +194,17 @@ export class RewardsService {
     return this.withApproval(organizationId, voucher, tx);
   }
 
+  /** The Owner ends a published voucher now ("End now"): `EXPIRED` for good (`RewardsRepository.endVoucherEarly`). */
+  async endVoucherEarly(organizationId: string, voucherId: string, userId: string, tx?: DrizzleDb) {
+    const voucher = await mapErrors(this.rewardsRepo.endVoucherEarly(organizationId, voucherId, userId, tx));
+    return this.withApproval(organizationId, voucher, tx);
+  }
+
+  /** A voucher's copies by what ending it does to them, and the unused ones bought with points. */
+  voucherEndCopies(organizationId: string, voucherId: string) {
+    return mapErrors(this.rewardsRepo.voucherEndCopies(organizationId, voucherId));
+  }
+
   async withdrawVoucher(organizationId: string, voucherId: string, userId: string, tx?: DrizzleDb) {
     const voucher = await mapErrors(this.rewardsRepo.withdrawVoucher(organizationId, voucherId, userId, tx));
     return this.withApproval(organizationId, voucher, tx);
@@ -501,6 +512,12 @@ export function toVoucherDto(
     createdBy: voucherActorRef(voucher.createdByUserId, voucher.createdByCredentialId),
     activatedBy: voucherActorRef(voucher.activatedByUserId, voucher.activatedByCredentialId),
     activatedAt: voucher.activatedAt ? new Date(voucher.activatedAt).toISOString() : null,
+    endedEarly: voucher.endedEarlyAt
+      ? {
+          endedAt: new Date(voucher.endedEarlyAt).toISOString(),
+          endedBy: voucherActorRef(voucher.endedEarlyByUserId, null),
+        }
+      : null,
     createdAt: new Date(voucher.createdAt).toISOString(),
     updatedAt: new Date(voucher.updatedAt).toISOString(),
   };

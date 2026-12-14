@@ -72,6 +72,38 @@ describe('ReversalService', () => {
     expect(result.newBalance).toBe(80);
   });
 
+  it('onlyUnused refunds an unused copy, but not a used or expired one the policy would refund', async () => {
+    let evaluate!: (coupon: never, nowMs: number) => { allowed: boolean; reason: string };
+    const repo = stub<CreditsRepository>({
+      findTransactionByIdempotency: async () => undefined,
+      findTransactionByIdForOrganization: async () => confirmedEarn({ transactionType: 'REDEEM' }),
+      recordReversalTransaction: async (params: { evaluateRefund: typeof evaluate }) => {
+        evaluate = params.evaluateRefund;
+        return {
+          reversal: buildLoyaltyTransaction({ id: 'tx-reversal-3', idempotencyKey: 'reverse-1', pointsAmount: 50 }),
+          reversedOriginal: confirmedEarn({ status: 'REVERSED' }),
+          newBalance: 80,
+        };
+      },
+    });
+    await new ReversalService(repo).reverseTransaction('org-1', reverse(), undefined, { onlyUnused: true });
+
+    const now = Date.parse('2026-12-14T00:00:00Z');
+    const generous = {
+      version: 1,
+      allowUnused: true,
+      allowExpired: true,
+      allowRedeemed: true,
+      restockUnused: true,
+      refundWindowDays: null,
+    };
+    const coupon = (status: string, expiresAt: Date | null) =>
+      ({ status, claimedAt: new Date(now - 1000), expiresAt, refundPolicySnapshot: generous }) as never;
+    expect(evaluate(coupon('AVAILABLE', new Date(now + 1000)), now).allowed).toBe(true);
+    expect(evaluate(coupon('REDEEMED', null), now)).toMatchObject({ allowed: false, reason: /used or expired/ });
+    expect(evaluate(coupon('AVAILABLE', new Date(now - 1000)), now)).toMatchObject({ allowed: false });
+  });
+
   it('the same idempotency key replays the same result instead of reversing twice', async () => {
     const repo = stub<CreditsRepository>({
       findTransactionByIdempotency: async (_orgId: string, key: string) =>
