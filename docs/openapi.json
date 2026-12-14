@@ -38715,6 +38715,7 @@
           },
           "verificationStatus": {
             "enum": [
+              "NOT_VERIFIED",
               "REJECTED",
               "VERIFIED"
             ],
@@ -38826,6 +38827,7 @@
           },
           "verificationStatus": {
             "enum": [
+              "NOT_VERIFIED",
               "REJECTED",
               "VERIFIED"
             ],

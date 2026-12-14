@@ -17382,6 +17382,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "verificationStatus": {
         "enum": [
+          "NOT_VERIFIED",
           "REJECTED",
           "VERIFIED"
         ],
@@ -17493,6 +17494,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "verificationStatus": {
         "enum": [
+          "NOT_VERIFIED",
           "REJECTED",
           "VERIFIED"
         ],

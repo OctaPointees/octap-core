@@ -1025,7 +1025,8 @@ export class OrganizationVerificationsRepository {
       // An authorized Owner's CCCD is theirs, not the company's: it stays on their account only.
       const authorizedOwner = company && isAuthorized(await this.certificate(tx, organizationId));
       // The CCCD the person typed is the one the card proved: kept, as a household's is at applying.
-      // Another account took that CCCD meanwhile: it isn't kept, and the try goes to review (below).
+      // Another account took that CCCD meanwhile: it is still filed (the card proved it), so the queue
+      // shows the clash and approving is refused, but not kept as the person's, and the try goes to review.
       let typedTaken = false;
       if (typedNationalId && attempt.outcome === 'PASSED' && !authorizedOwner) {
         try {
@@ -1035,7 +1036,7 @@ export class OrganizationVerificationsRepository {
           typedTaken = true;
         }
       }
-      if (typedNationalId && attempt.outcome === 'PASSED' && !authorizedOwner && !typedTaken) {
+      if (typedNationalId && attempt.outcome === 'PASSED' && !authorizedOwner) {
         const details = {
           nationalIdEncrypted: this.cipher.encrypt(typedNationalId, organizationId),
           nationalIdLast4: typedNationalId.slice(-4),
@@ -1412,7 +1413,14 @@ export class OrganizationVerificationsRepository {
         .where(eq(organizationVerifications.organizationId, organizationId))
         .orderBy(desc(organizationVerifications.createdAt))
         .limit(1);
-      const status = approve || renewing ? ('VERIFIED' as const) : ('REJECTED' as const);
+      // Its authorization lapsed while the next letter waited (`expireAuthorizations`): a rejection sets it
+      // back to NOT_VERIFIED, so the Owner can send another, as a company that sent none can.
+      const lapsedRenewal =
+        org.verificationStatus === 'IN_REVIEW' &&
+        !!org.authorizedUntil &&
+        org.authorizedUntil.getTime() <= now.getTime();
+      const status =
+        approve || renewing ? ('VERIFIED' as const) : lapsedRenewal ? ('NOT_VERIFIED' as const) : ('REJECTED' as const);
       // Verified through an authorization letter: until the letter expires.
       const certificateInForce = org.organizationType === 'COMPANY' ? await this.certificate(tx, organizationId) : null;
       const until =
@@ -1614,9 +1622,11 @@ export class OrganizationVerificationsRepository {
         isNotNull(organizations.authorizedUntil),
         lt(organizations.authorizedUntil, now),
       );
+      // `authorized_until` stays (in the past): it tells `review` this company renewed on time, so
+      // rejecting the letter sets it back to NOT_VERIFIED, as for a company that sent none, not REJECTED.
       const toReview = await tx
         .update(organizations)
-        .set({ verificationStatus: 'IN_REVIEW', verifiedAt: null, authorizedUntil: null, updatedAt: now })
+        .set({ verificationStatus: 'IN_REVIEW', verifiedAt: null, updatedAt: now })
         .where(and(lapsed, pendingLetter))
         .returning({ id: organizations.id });
       const expired = await tx

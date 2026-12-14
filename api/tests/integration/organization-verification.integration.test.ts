@@ -804,6 +804,33 @@ describe('organization onboarding: phone, limits and eKYC', () => {
   });
 
   describe('eKYC', () => {
+    it('files a typed CCCD another account took during eKYC, so the queue flags it and approving is refused', async () => {
+      // An active household of 'other' with no CCCD on file: it types one for the check.
+      const org = await seedOrganization(ctx.db, { representativeName: 'Nguyen Van An' });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.other, role: 'OWNER' });
+      const mine = (await apply(household('mine')).expect(201)).body.id as string;
+      const { token } = (await challenge(org.id, 'other').expect(201)).body as { token: string };
+      duringVerify = () => approveRequestFor(mine).expect(201);
+      answers.push(answer('passed', []));
+      const result = (await submit(org.id, token, 'other', { nationalId: '079200001234' }).expect(201)).body;
+      expect(result).toMatchObject({
+        verificationStatus: 'IN_REVIEW',
+        latest: { outcome: 'PASSED', reasons: ['claim_conflict'] },
+      });
+      const queue = (
+        await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin')).expect(200)
+      ).body as { organizationId: string; claimConflict: string | null }[];
+      expect(queue.find((item) => item.organizationId === org.id)).toMatchObject({ claimConflict: 'NATIONAL_ID' });
+      await ctx
+        .http()
+        .post(`/v1/platform/verifications/${org.id}/approve`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'ok' })
+        .expect(409);
+    });
+
     it('keeps a passing try whose CCCD another account took meanwhile, and sends it to review with the reason', async () => {
       const theirs = await organizationOf((await apply(household('theirs'), 'other').expect(201)).body.id as string);
       const mine = (await apply(household('mine')).expect(201)).body.id as string;
@@ -1266,14 +1293,32 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       // The first (no letter) was replaced by the letter; the letter, once the next one was accepted.
       expect(certificates.map((row) => row.status)).toEqual(['REPLACED', 'REPLACED', 'ACCEPTED']);
 
-      // Past the letter's expiry, the sweep asks for a new one.
       const worker = new VerificationEvidenceRetentionWorker(ctx.app.get(OrganizationVerificationsRepository));
       await worker.sweepOnce(new Date(Date.now() + 62 * 86_400_000));
       expect(await organization(organizationId)).toMatchObject({ verificationStatus: 'VERIFIED' });
-      await worker.sweepOnce(new Date(Date.now() + 202 * 86_400_000));
+
+      // A next letter sent on time but reviewed only after the current one lapsed, then rejected: the
+      // company is NOT_VERIFIED, as one that sent none, and the Owner sends another (not REJECTED for good).
+      await ctx.db
+        .update(schema.organizations)
+        .set({ authorizedUntil: new Date(Date.now() + 5 * 86_400_000) })
+        .where(eq(schema.organizations.id, organizationId));
+      await authorized({ signedOn: day(-1), expiresOn: day(100) }).expect(201);
+      await worker.sweepOnce(new Date(Date.now() + 6 * 86_400_000));
+      expect(await organization(organizationId)).toMatchObject({ verificationStatus: 'IN_REVIEW' });
+      await ctx
+        .http()
+        .post(`/v1/platform/verifications/${organizationId}/reject`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'The letter is not signed' })
+        .expect(201);
       expect(await organization(organizationId)).toMatchObject({
         verificationStatus: 'NOT_VERIFIED',
         authorizedUntil: null,
+      });
+      // Their identity is on file: the new letter goes straight to a System Admin.
+      expect((await authorized({ signedOn: day(-1), expiresOn: day(100) }).expect(201)).body).toMatchObject({
+        verificationStatus: 'IN_REVIEW',
       });
     });
 

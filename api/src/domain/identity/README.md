@@ -272,7 +272,9 @@ again with `authorized=true` and an authorization letter (giấy uỷ quyền) t
   letter waits in the System Admin's queue as a `renewal`. Approving it moves `authorized_until` and
   replaces the old certificate; rejecting it leaves the current letter in force, and the Owner may send
   another. If the old one expires first, the sweep sets the company to `IN_REVIEW` (not
-  `NOT_VERIFIED`), since the next letter is already waiting. From `AUTHORIZATION_REMINDER_DAYS` (14)
+  `NOT_VERIFIED`), since the next letter is already waiting, and keeps `authorized_until` (in the
+  past) to say so: rejecting that letter then sets the company to `NOT_VERIFIED`, not `REJECTED`, so an
+  Owner who renewed on time can send another, as one who sent none can. From `AUTHORIZATION_REMINDER_DAYS` (14)
   before the expiry the Owner has an `authorizationRenewal` open item (`urgent` from 3 days), until the
   next letter is sent. A change of legal
   representative (`UPDATE_IDENTITY`) resets the status and clears `authorized_until`, as before.
@@ -301,7 +303,9 @@ The steps of the check:
     `SYSTEM`): the Owner membership and the trial, as a System Admin's approval does. If its tax ID or
     CCCD became another account's meanwhile (`claimClash`; `begin` checks it before eKYC), the try is
     still kept, with the reason `claim_conflict` (`CLAIM_CONFLICT_REASON`), and goes to a System Admin
-    (`IN_REVIEW`) instead of verifying.
+    (`IN_REVIEW`) instead of verifying. A CCCD typed for the check is filed even then (the card proved
+    it), so the queue's `claimConflict` shows the clash and approving is refused; it is not kept as the
+    person's identity.
   - `REVIEW`, or the `VERIFICATION_ATTEMPTS`th (5th) `FAILED`: `IN_REVIEW`, and the photos are kept for a
     System Admin in `organization_verification_evidence`, encrypted (AES-256-GCM, a derived key, the
     attempt's id as associated data), for at most 30 days (`VerificationEvidenceRetentionWorker`).
@@ -331,13 +335,12 @@ that is `VERIFIED` (409 otherwise).
 
 Not open to MCP: these are the person's own steps.
 
-### Verifying a company without a System Admin (follow-up)
+### Verifying a company without a System Admin (not done)
 
-Asked by Khánh in the review of #256: verify a company automatically, as a household is, when a
-trusted source names its legal representative and they match the person eKYC proved; a System Admin
-only when it can't (no answer, a mismatch, the register not showing it active, an authorization
-letter). Not done yet, because no source Core can use names the representative today. What was found
-(2026-12-14):
+Decided by Khánh, 2026-12-14 (#256): a company stays manual. A System Admin confirms every company
+after the representative's eKYC. Verifying it automatically, as a household is, would need a trusted
+source that names its legal representative, and no source Core can use does today. What was found
+(2026-12-14), as background:
 
 - **The law makes the name public.** Nghị định 168/2025/NĐ-CP, Art. 74(1): the legal representative's
   full name is published free on dangkykinhdoanh.gov.vn, and Art. 3(6) gives that data legal value.
@@ -361,8 +364,8 @@ letter). Not done yet, because no source Core can use names the representative t
   2. *A company-data provider* that reads the national register (Know Your Customer Ltd, QCC): the
      representative by tax ID, for any company, at a price per lookup that is not public.
 
-  Either adds an automatic branch before the System Admin's review; the review stays the fallback,
-  and an authorization letter always goes to it.
+  Either would add an automatic branch before the System Admin's review, which would stay the
+  fallback; an authorization letter would always go to it. Neither is planned.
 
 ### Organizations made before eKYC
 
