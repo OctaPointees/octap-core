@@ -27,7 +27,7 @@ OctaP tự kiểm tra lại mỗi ngày đã niêm phong một lần mỗi ngày
 2. Cho phép OctaP lưu file vào Drive của bạn.
 3. Chọn nơi lưu: một thư mục trong Drive của bạn, hoặc **Drive dùng chung (shared drive)** của công ty để hồ sơ thuộc về công ty chứ không thuộc về một cá nhân. Hoặc bấm **Save to My Drive**.
 
-Mỗi ngày đã niêm phong được lưu trong vài phút vào thư mục "OctaP records" ở đó. OctaP chỉ thấy thư mục này, không thấy gì khác trong Drive của bạn. **Change folder** lưu lại mọi ngày vào nơi mới; thư mục cũ giữ nguyên. Bản sao này thuộc về bạn: OctaP không sửa được, và ai cũng đối chiếu được nó với dấu niêm phong. **Open folder** mở thư mục. **Disconnect** ngừng lưu các ngày mới; những gì đã lưu vẫn còn. Nếu việc lưu bị dừng, bấm **Reconnect**, hoặc **Choose folder** khi thư mục đã bị xoá.
+Mỗi ngày đã niêm phong được lưu trong vài phút vào thư mục "OctaP records" ở đó. OctaP chỉ thấy thư mục này, không thấy gì khác trong Drive của bạn. **Change folder** lưu lại mọi ngày vào nơi mới; thư mục cũ giữ nguyên. Bản sao này thuộc về bạn: OctaP không sửa được, và ai cũng đối chiếu được nó với dấu niêm phong. **Open folder** mở thư mục. **Disconnect** ngừng lưu các ngày mới; những gì đã lưu vẫn còn. Nếu việc lưu bị dừng, bấm **Reconnect** rồi chọn lại thư mục.
 
 Nếu công ty dùng Google Workspace, quản trị viên có thể cần cho phép OctaP trước khi lưu được vào drive dùng chung.
 

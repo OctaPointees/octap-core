@@ -28,7 +28,7 @@ export const DRIVE_PROBLEMS = {
     'The Owner who connected this Drive is no longer the Owner. The new Owner can connect their own Google Drive.',
   accessRemoved: 'Google access was removed. Connect Google Drive again to keep saving your records.',
   folderMissing:
-    'The OctaP records folder was deleted, moved to the trash, or is no longer shared with this account. Choose a folder again to keep saving.',
+    'The OctaP records folder was deleted, moved to the trash, or is no longer shared with this account. Reconnect to choose a new folder.',
   driveFull: 'Your Google Drive is full. Saving resumes on its own once there is space.',
 } as const;
 
