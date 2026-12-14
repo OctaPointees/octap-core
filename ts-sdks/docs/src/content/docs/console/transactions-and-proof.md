@@ -36,7 +36,7 @@ Voucher copies show the same badge: **Verified: the member received this voucher
 
 Switch **Transactions** from **Live** to **Sandbox** to see what your sandbox API keys and the console's test buttons did. Sandbox points are separate test data: nothing there reaches a member's real balance or your webhooks, and none of it is verified. A sandbox row opens the member.
 
-To try it, open a member, enter a **Purchase amount** and click **Try a sandbox earn**. It uses your newest sandbox write key, so create one first under **API keys**. Your plan must include **Sandbox keys**.
+To try it, open a member and, under **Sandbox**, enter a **Purchase amount** and click **Try a sandbox earn**. To spend those points, enter **Points to redeem** and a **Discount** and click **Try a sandbox redeem**: the redemption is settled at once, since there is no customer device to sign it. Both use your newest sandbox write key, so create one first under **API keys**. Your plan must include **Sandbox keys**; without it the buttons are locked, but the sandbox balance and history can still be read and reset.
 
 To clear it, click **Reset sandbox**. Every sandbox balance and transaction is deleted, for every member. Live points are not touched, and the reset is recorded in **Action history**.
 

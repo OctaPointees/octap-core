@@ -10,7 +10,7 @@ description: API key, webhook, Request log, MCP apps và Assistant, nhìn từ p
 3. Bấm **Create key** và nhập [mã xác nhận qua email](/vi/console/team-and-security/#mã-xác-nhận-qua-email).
 4. Sao chép key, tích **I've stored this key somewhere safe**, rồi đóng. Key chỉ hiện một lần.
 
-Chỉ giữ key trên server, không bao giờ đặt trong trình duyệt hay ứng dụng di động. Điểm của key sandbox là dữ liệu thử riêng. **Rename** chỉ đổi tên hiển thị; **Revoke** vô hiệu key từ lệnh gọi kế tiếp và không hoàn tác được. **View calls** mở các lệnh gọi của key trong Request log.
+Chỉ giữ key trên server, không bao giờ đặt trong trình duyệt hay ứng dụng di động. Điểm của key sandbox là dữ liệu thử riêng, và key sandbox cần gói của bạn có **Sandbox keys**. **Rename** chỉ đổi tên hiển thị; **Revoke** vô hiệu key từ lệnh gọi kế tiếp và không hoàn tác được. **View calls** mở các lệnh gọi của key trong Request log.
 
 **Ai làm được:** Business Developer tạo key sandbox và key thật chỉ đọc, và chỉ quản lý được các key đó. Chỉ Owner tạo được key thật có quyền ghi.
 

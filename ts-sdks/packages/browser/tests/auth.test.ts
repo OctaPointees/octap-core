@@ -842,6 +842,29 @@ describe('signing', () => {
     await expect(errorFrom(auth.signTransaction('AAAA'))).resolves.toMatchObject({ code: 'not-signed-in' });
   });
 
+  it("answers a sandbox reservation's placeholder without asking OctaP, for a signed-in customer only", async () => {
+    // What Core's sandbox reserve returns as `transactionBytes` (OCT-297).
+    const placeholder = (marker: unknown) => toBase64(new TextEncoder().encode(JSON.stringify(marker)));
+    const sandbox = placeholder({ sandbox: true, digest: 'sandbox_0123abcd' });
+    await expect(errorFrom(authWith(fakeCore()).signTransaction(sandbox))).resolves.toMatchObject({
+      code: 'not-signed-in',
+    });
+
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    await expect(auth.signTransaction(sandbox)).resolves.toBe('sandbox');
+    expect(browser.approvals).toEqual([]);
+    // Anything else that isn't a transaction is still refused.
+    for (const marker of [
+      { sandbox: false, digest: 'sandbox_0123abcd' },
+      { sandbox: true, digest: 'Gx3f…' },
+      { sandbox: true },
+    ])
+      await expect(errorFrom(auth.signTransaction(placeholder(marker)))).resolves.toMatchObject({
+        code: 'invalid-claim',
+      });
+  });
+
   it('asks Core through the frame, for this organization, before signing', async () => {
     const auth = authWith(fakeCore());
     await signIn(auth, browser);
@@ -937,6 +960,39 @@ describe('signAndFinalize', () => {
     const auth = authWith(fakeCore());
     await signIn(auth, browser);
     await expect(errorFrom(auth.signAndFinalize(invalid))).resolves.toMatchObject({ code: 'invalid-claim' });
+  });
+
+  it('finalizes a sandbox redemption with its own placeholder, and refuses a mismatched one before calling Core', async () => {
+    const placeholder = (digest: string) =>
+      toBase64(new TextEncoder().encode(JSON.stringify({ sandbox: true, digest })));
+    const core = fakeCore();
+    const auth = authWith(core);
+    await signIn(auth, browser);
+
+    await auth.signAndFinalize({
+      status: 'RESERVED',
+      digest: 'sandbox_aa',
+      transactionBytes: placeholder('sandbox_aa'),
+    });
+    expect(core.calls.at(-1)).toMatchObject({
+      path: '/v1/credits/redeem/finalize',
+      body: { digest: 'sandbox_aa', signature: 'sandbox' },
+    });
+    expect(browser.approvals).toEqual([]);
+
+    const calls = core.calls.length;
+    await expect(
+      errorFrom(
+        auth.signAndFinalize({ status: 'RESERVED', digest: 'DIGEST', transactionBytes: placeholder('sandbox_aa') }),
+      ),
+    ).resolves.toMatchObject({ code: 'invalid-claim', message: 'These sandbox bytes belong to another redemption.' });
+    await expect(
+      errorFrom(auth.signAndFinalizeVoucherUse({ digest: 'sandbox_aa', transactionBytes: placeholder('sandbox_aa') })),
+    ).resolves.toMatchObject({
+      code: 'invalid-claim',
+      message: 'Vouchers cannot be used in the sandbox. Use a live key.',
+    });
+    expect(core.calls).toHaveLength(calls);
   });
 
   it('passes through a rate limit, the one failure that proves nothing was attempted', async () => {

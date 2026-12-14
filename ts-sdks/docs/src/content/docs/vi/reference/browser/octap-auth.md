@@ -103,7 +103,7 @@ auth.signAndFinalizeVoucherUse(use: SignableVoucherUse, options?: RequestOptions
 
 ## signTransaction
 
-Trả về chữ ký zkLogin cho transaction bytes dạng base64, và không gửi gì đi. Từ chối bytes có người gửi không phải khách hàng đang đăng nhập.
+Trả về chữ ký zkLogin cho transaction bytes dạng base64, và không gửi gì đi. Từ chối bytes có người gửi không phải khách hàng đang đăng nhập. Với lần giữ điểm trong sandbox (tạo bằng key `octap_test_`), hàm trả về `'sandbox'` ngay: không có transaction nào để ký, và chỉ digest sandbox chấp nhận chữ ký này.
 
 ```ts
 auth.signTransaction(transactionBytes: string): Promise<string>

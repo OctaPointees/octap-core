@@ -18,7 +18,7 @@ A license limits:
 | **API keys** | Active keys, sandbox ones too | New ones are refused |
 | **Team members** | The Owner and Business Developers | New ones are refused |
 
-And it includes features: **Voucher batches**, **Voucher approval**, **Webhooks**, **MCP apps**, **Assistant**, **Sandbox keys** and **Membership levels**. Without a feature, what exists keeps working and new uses are refused. A license month runs from the license's start date, not the calendar month.
+And it includes features: **Voucher batches**, **Voucher approval**, **Webhooks**, **MCP apps**, **Assistant**, **Sandbox keys** and **Membership levels**. Without a feature, what exists keeps working and new uses are refused. **Sandbox keys** is the exception: without it, every call with a sandbox key is refused, and the console's sandbox earn and redeem stop. The sandbox balances and history can still be read and reset. Sandbox keys still count towards **API keys**, so revoke the ones you no longer need. A license month runs from the license's start date, not the calendar month.
 
 ## Usage and notices
 

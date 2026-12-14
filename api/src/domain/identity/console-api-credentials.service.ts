@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import type { ConsoleCredential, CreatedConsoleCredential } from '@octap/contracts';
 import { ApiCredentialsService } from '#infra/auth/api-credentials.service.js';
 import type { ApiCredential } from '#infra/db/repositories/api-credentials.repository.js';
+import { requireLicenseFeature } from '#infra/db/repositories/license-enforcement.js';
 import {
   ConsoleAccessError,
   ConsoleOrganizationsRepository,
@@ -35,7 +36,10 @@ export class ConsoleApiCredentialsService {
     return this.run(async () => (await this.organizations.credentials(userId, orgId)).map(toConsoleCredential));
   }
 
-  /** `read` is the default; only the Owner may ask for `write`. */
+  /**
+   * `read` is the default; only the Owner may ask for a live `write` key. A sandbox key needs the
+   * license's sandbox (402 without it): it would be refused on every call anyway.
+   */
   issue(userId: string, orgId: string, input: Record<string, unknown>): Promise<CreatedConsoleCredential> {
     if (
       !input ||
@@ -51,11 +55,12 @@ export class ConsoleApiCredentialsService {
     const environment = input.environment ?? 'LIVE';
     const scopes = input.scope === 'write' ? ['read', 'write'] : ['read'];
     return this.run(async () => {
-      const { credential, rawKey } = await this.organizations.withDeveloperAccess(userId, orgId, (tx, role) => {
+      const { credential, rawKey } = await this.organizations.withDeveloperAccess(userId, orgId, async (tx, role) => {
         if (role !== 'OWNER' && environment === 'LIVE' && scopes.includes('write'))
           throw new ForbiddenException(
             'Only the Owner can create a live write key; a Business Developer creates read keys and sandbox keys',
           );
+        if (environment === 'SANDBOX') await requireLicenseFeature(tx, orgId, 'sandbox');
         return this.apiCredentials.issue(orgId, name, scopes, tx, environment);
       });
       return { ...toConsoleCredential(credential), rawKey };

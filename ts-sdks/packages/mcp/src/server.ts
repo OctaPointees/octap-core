@@ -313,11 +313,13 @@ export function integrateSdkText(tools: ReadonlySet<ToolName>): string {
       'then read the delivery with list_webhook_deliveries. '
     : 'If there is an ACTIVE endpoint, read its latest deliveries with list_webhook_deliveries. ';
   const sandboxTry = tools.has('sandbox_earn')
-    ? 'If nothing has arrived yet, offer to show a first earn end to end with sandbox_earn for a test member ' +
+    ? 'If nothing has arrived yet and the plan includes Sandbox keys, offer to show a first earn end to end with ' +
+      'sandbox_earn for a test member ' +
       '(only once I agree; test points only), then find it with search_request_logs. '
     : '';
   const steps = [
-    '1. API key: list_api_keys. Done when there is an ACTIVE key. A SANDBOX write key is enough to start; I ' +
+    '1. API key: list_api_keys. Done when there is an ACTIVE key. A SANDBOX write key is enough to start when ' +
+      'the plan includes Sandbox keys; I ' +
       'create it myself in the console (API keys, environment SANDBOX), where its secret is shown once: never ask ' +
       'me to paste it here. Going live needs a LIVE key, and only an Owner can create a LIVE key with the write ' +
       'scope. Docs: concepts/api-keys-and-scopes, get-started/installation.',

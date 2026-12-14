@@ -111,7 +111,9 @@ backend before you try again.
 ## Lower-level signing
 
 `auth.signTransaction(transactionBytes)` is the lower-level call: it returns the zkLogin signature
-and sends nothing. It refuses bytes whose sender is not the signed-in customer.
+and sends nothing. It refuses bytes whose sender is not the signed-in customer. For a sandbox
+reservation (your server used an `octap_test_` key) there is nothing to sign: it answers `'sandbox'`,
+which finalizes only a sandbox digest.
 
 ## Errors
 

@@ -18,7 +18,7 @@ License giới hạn:
 | **API keys** | Key đang hoạt động, tính cả key sandbox | Từ chối key mới |
 | **Team members** | Owner và các Business Developer | Từ chối người mới |
 
-License còn quy định các tính năng: **Voucher batches**, **Voucher approval**, **Webhooks**, **MCP apps**, **Assistant**, **Sandbox keys** và **Membership levels**. Nếu thiếu một tính năng, những gì đã có vẫn chạy, chỉ việc dùng mới bị từ chối. Tháng license tính từ ngày license bắt đầu, không theo tháng dương lịch.
+License còn quy định các tính năng: **Voucher batches**, **Voucher approval**, **Webhooks**, **MCP apps**, **Assistant**, **Sandbox keys** và **Membership levels**. Nếu thiếu một tính năng, những gì đã có vẫn chạy, chỉ việc dùng mới bị từ chối. Riêng **Sandbox keys** thì khác: thiếu nó, mọi lệnh gọi bằng key sandbox đều bị từ chối, và nút tích, đổi điểm sandbox trong console cũng ngừng. Số dư và lịch sử sandbox vẫn xem và reset được. Key sandbox vẫn tính vào giới hạn **API keys**, nên hãy thu hồi những key không còn dùng. Tháng license tính từ ngày license bắt đầu, không theo tháng dương lịch.
 
 ## Mức sử dụng và thông báo
 
