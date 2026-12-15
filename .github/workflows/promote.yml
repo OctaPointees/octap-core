@@ -28,7 +28,8 @@ permissions:
 env:
   # The checks a promoted commit must have passed (their names on the commit), one per line.
   REQUIRED_CHECKS: |
-    typescript
+    static
+    coverage
     image
     terraform
 
