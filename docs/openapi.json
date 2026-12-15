@@ -27984,7 +27984,7 @@
             "type": "string"
           },
           "campaignId": {
-            "description": "The campaign it belongs to (OCT-340): one of this organization's that is not ENDED or ARCHIVED.\nSet only on create; it never changes afterwards.",
+            "description": "The campaign it belongs to (OCT-340): one of this organization's that is not ENDED or ARCHIVED.\nSet on create; later the console moves it (`CampaignVouchersRequest`), not a voucher update.",
             "type": "string"
           },
           "description": {
@@ -37341,7 +37341,7 @@
             "type": "string"
           },
           "campaignId": {
-            "description": "The campaign it belongs to (OCT-340): one of this organization's that is not ENDED or ARCHIVED.\nSet only on create; it never changes afterwards.",
+            "description": "The campaign it belongs to (OCT-340): one of this organization's that is not ENDED or ARCHIVED.\nSet on create; later the console moves it (`CampaignVouchersRequest`), not a voucher update.",
             "type": "string"
           }
         },
@@ -45117,7 +45117,7 @@
             "type": "string"
           },
           "campaignId": {
-            "description": "The campaign it belongs to (OCT-340): one of this organization's that is not ENDED or ARCHIVED.\nSet only on create; it never changes afterwards.",
+            "description": "The campaign it belongs to (OCT-340): one of this organization's that is not ENDED or ARCHIVED.\nSet on create; later the console moves it (`CampaignVouchersRequest`), not a voucher update.",
             "type": "string"
           },
           "description": {
