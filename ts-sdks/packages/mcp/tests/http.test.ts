@@ -212,6 +212,13 @@ function fakeCore() {
         phoneNumber: '+84900000001',
         status: 'ACTIVE',
         metadata: { cccd: '079123456789' },
+        // What a store may ask at sign-in: the console shows it, no model ever does.
+        dateOfBirth: '1998-04-12',
+        gender: 'FEMALE',
+        address: '12 Nguyen Hue, District 1',
+        occupation: 'Software engineer',
+        monthlyIncome: 'FROM_10M_TO_20M',
+        maritalStatus: 'SINGLE',
         joinedAt: '2026-10-01T00:00:00.000Z',
         balance: { organizationEndUserId: MEMBER, confirmedBalance: 42 },
       });
@@ -888,6 +895,7 @@ describe('contacts for the dashboard assistant', () => {
     const member = await call(GOOD, 'get_member', { memberId: MEMBER });
     expect(member.value.member).toEqual(expect.objectContaining({ email: '[hidden]', phoneNumber: '[hidden]' }));
     expect(member.text).not.toMatch(/lan@example\.test|\+84900000001/);
+    expect(member.text).not.toMatch(/1998-04-12|FEMALE|Nguyen Hue|Software engineer|FROM_10M_TO_20M|SINGLE/);
     const client = await connect(await handler(), GOOD);
     try {
       const schema = (await client.listTools()).tools.find((t) => t.name === 'get_member')?.outputSchema;
@@ -897,6 +905,7 @@ describe('contacts for the dashboard assistant', () => {
         members: [expect.objectContaining({ displayName: 'Lan Nguyen' })],
       });
       expect(client.getInstructions()).toContain('never shown to you');
+      expect(client.getInstructions()).toContain('Do not say the member has none');
     } finally {
       await client.close();
     }
