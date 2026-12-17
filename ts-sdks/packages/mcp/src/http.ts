@@ -50,11 +50,18 @@ export const CARD_INSTRUCTION =
   'again, without reading it first (list_vouchers with its code, get_voucher_batch, list_campaigns).';
 /** The extension a host declares when it draws MCP Apps (`io.modelcontextprotocol/ui`). */
 export const MCP_APPS_EXTENSION = 'io.modelcontextprotocol/ui';
-/** Every host: contacts are hidden from the model (`hidden-contacts.ts`). */
+/**
+ * Every host: contacts are hidden from the model (`hidden-contacts.ts`), and the profile details a store asks
+ * for at sign-in are never in a tool's answer. Without the second sentence a model told "what is her date of
+ * birth" answers that the member has none, when the store may well have it.
+ */
 export const HIDDEN_CONTACTS_INSTRUCTION =
   'Email addresses and phone numbers are never shown to you: tools show them as [hidden]. You can still find ' +
   'a customer by email or phone with find_member. If the user asks for a contact, say you do not see contact ' +
-  'details and that they can see them on the member in the console.';
+  "details and that they can see them on the member in the console. A member's other personal details (date " +
+  'of birth, gender, address, occupation, monthly income, marital status, marketing consent) are kept from you ' +
+  'too, even when the store collected them: if asked, say only that you are not given them and that they can ' +
+  'see them on the member in the console. Do not say the member has none, and do not guess whether they do.';
 
 export interface HttpServerOptions {
   /** Core's base URL, which is also the OAuth authorization server. */

@@ -1219,6 +1219,10 @@ export class CreditsRepository {
     );
 
     return withActiveMember(this.db, params.organizationId, params.organizationEndUserId, async (tx) => {
+      // As in earn: two reserves under one key at once would both find no command and both insert
+      // it, and the second would fail the unique index (DEF-003). Locked, the second waits, then
+      // finds the first's command and replays its hold.
+      await lockIdempotencyKey(tx, params.organizationId, params.idempotencyKey);
       const { operation, isNew } = await acceptCommand(tx, {
         tenantId: params.organizationId,
         idempotencyKey: params.idempotencyKey,
