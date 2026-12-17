@@ -113,7 +113,7 @@ Decided by Hiếu, 2026-12-17 (OCT-436 D1–D8 and the review of #264). Any Owne
 approves; customers get notice before the organization is archived. OctaP can also close it itself.
 
 - **Asking.** `POST /v1/console/organizations/:id/change-requests` `{requestType: 'DEACTIVATE',
-reason, confirmation}`: any active Owner (403 for a Business Developer), `confirmation` is the
+  reason, confirmation}`: any active Owner (403 for a Business Developer), `confirmation` is the
   organization's slug typed exactly (400 otherwise), and the console guard asks for the email code
   first (`EMAIL_CODE_CHANGES`). The payload stays empty. One at a time: a second one while one waits
   or is scheduled is a 409.
@@ -147,8 +147,8 @@ reason, confirmation}`: any active Owner (403 for a Business Developer), `confir
   each poll tries again until the date. A pass that ended or refunded something, the pass that
   finishes, and the first failing pass each write one `organization.closure_refunds` audit row, so a
   copy that keeps failing isn't recorded every minute for the whole notice. The first failure emails
-  the Owners and OctaP's support (`OCTAP_SUPPORT_EMAIL`), once. Copies claimed during the notice aren't refunded: they are usable
-  until the closing date, like given and free copies.
+  the Owners and OctaP's support (`OCTAP_SUPPORT_EMAIL`), once. Copies claimed during the notice
+  aren't refunded: they are usable until the closing date, like given and free copies.
 - **During the notice** (`requireNotClosing`, 409 `ORGANIZATION_CLOSING` with `closesAt`; the message
   carries no date, the console formats `closesAt`): no earn (a purchase below one point too), no new
   campaign, no campaign started or resumed, no license order and no license granted by a System Admin.
@@ -177,7 +177,8 @@ reason, confirmation}`: any active Owner (403 for a Business Developer), `confir
   `{ reasonCode, immediate? }`), an active or suspended organization. `immediate: true` only for
   `SUSPECTED_FRAUD`, `SECURITY_INCIDENT` or `LEGAL_REQUEST` (400 otherwise): at approval the refunds
   run, then the archive (`OrganizationClosureService.closeNow`; the worker finishes either if it
-  throws). Copies a refund refused are counted in the archive row and the closed email, as above. Any other closing gives the same notice as an Owner's, starting paused when the organization
+  throws). Copies a refund refused are counted in the archive row and the closed email, as above. Any
+  other closing gives the same notice as an Owner's, starting paused when the organization
   is suspended. The reason code stays internal.
 
 License orders: approval cancels the organization's pending license orders, so a QR code shown before
@@ -273,20 +274,20 @@ A console change that affects the business's customers, or opens a way to their 
 from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGES`
 (`domain/identity/email-code-changes.ts`), under `/v1/console/organizations/:id/`:
 
-| Change                                              | Route                                                                                                                                                                                                                          |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Block or unblock a member                           | `PATCH members/:memberId` with `status` (metadata alone: no code)                                                                                                                                                              |
-| A member's level by hand                            | `PUT members/:memberId/level`, `DELETE members/:memberId/level/manual`                                                                                                                                                         |
-| The budget cap                                      | `POST change-requests` with `PROGRAM_CAP_CHANGE`                                                                                                                                                                               |
-| Membership levels and thresholds                    | `PUT membership`                                                                                                                                                                                                               |
-| What the sign-in page asks customers                | `PUT sign-in-profile-fields`                                                                                                                                                                                                   |
-| Ending or archiving a campaign                      | `POST campaigns/:id/end`, `POST campaigns/:id/archive` (archiving its vouchers or a batch: no code)                                                                                                                            |
-| Editing an approved campaign                        | `PATCH campaigns/:id` on an ACTIVE or PAUSED campaign (a DRAFT: no code). Not in the list: the route asks under the campaign's lock, once the edit is valid, with the same 403 `EMAIL_CODE_REQUIRED`, and an AI app is refused |
-| Creating an API key                                 | `POST api-credentials` (renaming: no code)                                                                                                                                                                                     |
-| Adding a webhook endpoint, or changing its secret   | `POST webhooks/endpoints`, `POST …/:id/rotate-secret` (its events, turning it on or off, a test or a replay: no code)                                                                                                          |
-| Exporting customer data                             | `POST exports`, `POST export-jobs`                                                                                                                                                                                             |
-| Which sites may host the customer sign-in popup     | `PUT sign-in-origins`                                                                                                                                                                                                          |
-| Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code)                                                                                                                                                  |
+| Change | Route |
+| --- | --- |
+| Block or unblock a member | `PATCH members/:memberId` with `status` (metadata alone: no code) |
+| A member's level by hand | `PUT members/:memberId/level`, `DELETE members/:memberId/level/manual` |
+| The budget cap | `POST change-requests` with `PROGRAM_CAP_CHANGE` |
+| Membership levels and thresholds | `PUT membership` |
+| What the sign-in page asks customers | `PUT sign-in-profile-fields` |
+| Ending or archiving a campaign | `POST campaigns/:id/end`, `POST campaigns/:id/archive` (archiving its vouchers or a batch: no code) |
+| Editing an approved campaign | `PATCH campaigns/:id` on an ACTIVE or PAUSED campaign (a DRAFT: no code). Not in the list: the route asks under the campaign's lock, once the edit is valid, with the same 403 `EMAIL_CODE_REQUIRED`, and an AI app is refused |
+| Creating an API key | `POST api-credentials` (renaming: no code) |
+| Adding a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `POST …/:id/rotate-secret` (its events, turning it on or off, a test or a replay: no code) |
+| Exporting customer data | `POST exports`, `POST export-jobs` |
+| Which sites may host the customer sign-in popup | `PUT sign-in-origins` |
+| Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code) |
 
 Owner-only (`ownerOnly`, the route itself refuses a Business Developer, who is never asked for a
 code): blocking or unblocking a member, a level by hand, the budget cap, membership levels, ending,
