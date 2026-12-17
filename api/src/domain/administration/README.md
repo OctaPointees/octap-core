@@ -144,10 +144,11 @@ approves; customers get notice before the organization is archived. OctaP can al
   copies, so a crash between ending a voucher and refunding its copies loses nothing. A pass runs under
   the request's lock (`FOR UPDATE SKIP LOCKED`), so two workers never run one closing's pass at once.
   `refundsPending` stays set while anything is left, a copy whose use is still settling included, and
-  each poll tries again until the date. Each pass that did or failed something writes one
-  `organization.closure_refunds` audit row; the first failure emails the Owners and OctaP's support
-  (`OCTAP_SUPPORT_EMAIL`), once. Copies claimed during the notice aren't refunded: they are usable
-  until the closing date, like given and free copies.
+  each poll tries again until the date. A pass that ended or refunded something, the pass that
+  finishes, and the first failing pass each write one `organization.closure_refunds` audit row, so a
+  copy that keeps failing isn't recorded every minute for the whole notice. The first failure emails
+  the Owners and OctaP's support (`OCTAP_SUPPORT_EMAIL`), once. Copies claimed during the notice
+  aren't refunded: they are usable until the closing date, like given and free copies.
 - **During the notice** (`requireNotClosing`, 409 `ORGANIZATION_CLOSING` with `closesAt`; the message
   carries no date, the console formats `closesAt`): no earn (a purchase below one point too), no new
   campaign, no campaign started or resumed, no license order and no license granted by a System Admin.
@@ -165,7 +166,9 @@ approves; customers get notice before the organization is archived. OctaP can al
   `archiveOrganization` sets `ARCHIVED`, cancels a scheduled suspension, queues `organization.closed`
   (the last event the endpoints get), then revokes the API keys, turns the webhook endpoints off,
   revokes pending invitations and cancels the organization's other pending change requests, with an
-  `organization.archived` audit row counting each, and any copies still unrefunded.
+  `organization.archived` audit row counting each, and any copies still unrefunded. Nothing is retried
+  after the archive (points can't be spent then): the closed email tells the Owners how many copies
+  were left, and goes to OctaP's support too when any were.
 - **After the archive** its active Owners find it in `/me` `archivedOrganizations` and keep reading its
   sealed records, read-only (`withSealedRecordsAccess`: the evidence list, history, a period, its
   check and its bundle). Every other console read stays closed. The member portal keeps showing
@@ -174,11 +177,16 @@ approves; customers get notice before the organization is archived. OctaP can al
   `{ reasonCode, immediate? }`), an active or suspended organization. `immediate: true` only for
   `SUSPECTED_FRAUD`, `SECURITY_INCIDENT` or `LEGAL_REQUEST` (400 otherwise): at approval the refunds
   run, then the archive (`OrganizationClosureService.closeNow`; the worker finishes either if it
-  fails). Any other closing gives the same notice as an Owner's, starting paused when the organization
+  throws). Copies a refund refused are counted in the archive row and the closed email, as above. Any
+  other closing gives the same notice as an Owner's, starting paused when the organization
   is suspended. The reason code stays internal.
 
-Known gaps: the closing reason is free text (reason lists come in a later PR, Hiếu 2026-12-14). A
-license order placed before the approval and paid during the notice still extends the license. After
+License orders: approval cancels the organization's pending license orders, so a QR code shown before
+it can't renew the license during the notice. Money sent to one anyway is an unmatched transfer
+(`ORDER_CANCELED`) for a System Admin to refund. The approval's payload counts them
+(`canceledLicenseOrders`).
+
+Known gaps: the closing reason is free text (reason lists come in a later PR, Hiếu 2026-12-14). After
 the archive, the daily evidence seal and its Drive copy keep running (`trust`).
 
 ## OctaP suspends an organization (OCT-439)

@@ -16,6 +16,7 @@ import {
 import { apiCredentials, organizations } from '../schema/organizations.schema.js';
 import { programs } from '../schema/programs.schema.js';
 import { webhookEndpoints } from '../schema/webhooks.schema.js';
+import { licenseOrders } from '../schema/licensing.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { ENDABLE_VOUCHER_STATUSES } from './voucher-end.js';
 import { asOwnRole } from '../rls.js';
@@ -40,7 +41,10 @@ export interface ClosureEmailContext {
   /** When it closes or closed (ISO): scheduled, closed and unrefunded only. */
   closesAt: string | null;
   contactEmail: string | null;
-  /** `REFUNDS_INCOMPLETE` only: how many unused copies bought with points weren't refunded yet. */
+  /**
+   * `REFUNDS_INCOMPLETE`: how many unused copies bought with points weren't refunded yet. `CLOSED`: how
+   * many still weren't when it closed (none: left out).
+   */
   unrefunded?: number;
 }
 
@@ -268,6 +272,15 @@ export async function scheduleClosure(
 ): Promise<{ closesAt: Date }> {
   const closesAt = new Date(now.getTime() + noticeDays * DAY_MS);
   const paused = org.status === 'SUSPENDED' && noticeDays > 0;
+  // No license is bought for time after the closing date: a QR code shown before the approval stops
+  // working too. Money sent to it anyway is unmatched (`ORDER_CANCELED`), for a System Admin to refund.
+  const canceledOrders = await asOwnRole(tx, (inner) =>
+    inner
+      .update(licenseOrders)
+      .set({ status: 'CANCELED', updatedAt: now })
+      .where(and(eq(licenseOrders.organizationId, org.id), eq(licenseOrders.status, 'PENDING')))
+      .returning({ id: licenseOrders.id }),
+  );
   await tx
     .update(organizationChangeRequests)
     .set({
@@ -280,6 +293,7 @@ export async function scheduleClosure(
         refundsPending: true,
         refundsReportedAt: null,
         pausedAt: paused ? now.toISOString() : null,
+        canceledLicenseOrders: canceledOrders.length,
       },
     })
     .where(eq(organizationChangeRequests.id, changeRequestId));
@@ -318,7 +332,14 @@ export async function archiveOrganization(
     .update(organizations)
     .set({ status: 'ARCHIVED', closesAt: null, updatedAt: now })
     .where(eq(organizations.id, org.id));
-  await emailOwners(tx, org, compose, { kind: 'CLOSED', closesAt: now.toISOString() });
+  // Copies still unrefunded are listed in the audit row below; OctaP's support hears of them too.
+  await emailOwners(
+    tx,
+    org,
+    compose,
+    { kind: 'CLOSED', closesAt: now.toISOString(), unrefunded: unrefundedCopies },
+    unrefundedCopies > 0,
+  );
   await recordEvent(
     tx,
     {
@@ -538,7 +559,8 @@ export class OrganizationClosuresRepository {
       // Suspended meanwhile, an Owner's closing waits for the reinstatement (`resumeClosure`); a System
       // Admin's immediate archive goes ahead.
       if (org.status === 'SUSPENDED' && !payload.immediate) return false;
-      // Refunds never finished: the closing goes ahead, and what is left is recorded and reported.
+      // Refunds never finished: the closing goes ahead, and the closed email and the audit row say how
+      // many copies are left (nothing is tried after the archive: points can't be spent then).
       const left = payload.refundsPending ? await this.refundsLeftIn(tx, organizationId, payload, now) : undefined;
       const unrefunded = left ? left.copiesToRefund.length + left.copiesSettling : 0;
       await tx
@@ -547,14 +569,6 @@ export class OrganizationClosuresRepository {
         .where(eq(organizationChangeRequests.id, id));
       // Archived another way meanwhile: nothing more to do.
       if (org.status === 'ARCHIVED') return false;
-      if (unrefunded > 0 && !payload.refundsReportedAt)
-        await emailOwners(
-          tx,
-          org,
-          compose,
-          { kind: 'REFUNDS_INCOMPLETE', closesAt: now.toISOString(), unrefunded },
-          true,
-        );
       await archiveOrganization(tx, org, id, now, compose, unrefunded);
       return true;
     });
@@ -625,8 +639,9 @@ export class OrganizationClosuresRepository {
   /**
    * One refund pass of one closing, under its request's lock, skipped (null) when another worker holds
    * it or it is no longer pending. `pass` ends and refunds what `left` lists, on other connections; then
-   * `refundsPending` stays set while anything is left, the pass is recorded when it did or failed
-   * something, and the first failure is reported to the Owners and OctaP's support.
+   * `refundsPending` stays set while anything is left. The pass is recorded in the audit log when it
+   * ended or refunded something, when it finished, and at the first failure, which is also reported to
+   * the Owners and OctaP's support: a copy that keeps failing isn't recorded again every minute.
    */
   async refundPass(
     id: string,
@@ -666,7 +681,7 @@ export class OrganizationClosuresRepository {
           },
         })
         .where(eq(organizationChangeRequests.id, id));
-      if (result.endedVouchers + result.refundedCopies > 0 || failed || done)
+      if (result.endedVouchers + result.refundedCopies > 0 || report || done)
         await recordAudit(tx, {
           organizationId,
           action: 'organization.closure_refunds',
