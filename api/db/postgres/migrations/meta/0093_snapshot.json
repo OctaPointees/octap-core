@@ -1,5 +1,5 @@
 {
-  "id": "bb51d35d-2d14-4341-8393-20c46e33c08e",
+  "id": "95dea0e0-691b-4ffa-a6d2-ac7694113175",
   "prevId": "fd2dc3ba-2762-4784-a1cd-2d611b2ee209",
   "version": "7",
   "dialect": "postgresql",
@@ -3897,6 +3897,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3924,6 +3930,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "voucher_ownership_campaign_idx": {
+          "name": "voucher_ownership_campaign_idx",
+          "columns": [
+            {
+              "expression": "campaign_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"voucher_ownerships\".\"campaign_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4063,6 +4085,19 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "voucher_ownerships_campaign_id_campaigns_id_fk": {
+          "name": "voucher_ownerships_campaign_id_campaigns_id_fk",
+          "tableFrom": "voucher_ownerships",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
         "voucher_ownerships_reissued_from_fk": {
@@ -6860,6 +6895,19 @@
           "notNull": false,
           "default": "'{}'::jsonb"
         },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campaign_auto_applied": {
+          "name": "campaign_auto_applied",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "digest": {
           "name": "digest",
           "type": "text",
@@ -6964,6 +7012,21 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "sandbox_tx_campaign_fk": {
+          "name": "sandbox_tx_campaign_fk",
+          "tableFrom": "sandbox_loyalty_transactions",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "organization_id",
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "organization_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -6995,6 +7058,10 @@
         "sandbox_tx_digest": {
           "name": "sandbox_tx_digest",
           "value": "\"sandbox_loyalty_transactions\".\"digest\" like 'sandbox\\_%'"
+        },
+        "sandbox_tx_campaign_auto_applied": {
+          "name": "sandbox_tx_campaign_auto_applied",
+          "value": "not \"sandbox_loyalty_transactions\".\"campaign_auto_applied\" or \"sandbox_loyalty_transactions\".\"campaign_id\" is not null"
         }
       },
       "isRLSEnabled": false

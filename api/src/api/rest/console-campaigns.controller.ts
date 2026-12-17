@@ -24,11 +24,12 @@ import type {
 
 /**
  * Campaigns from the console (OCT-340): the Owner and a Business Developer list, read and create
- * them (as DRAFT), edit a DRAFT, and add or take out vouchers; only the Owner edits an approved one,
- * and activates (approves), pauses, resumes, ends or archives one. The `vouchers/activate|pause|resume|archive`
- * routes act on every voucher of the campaign, with the batch routes' rules. Every
- * change is also open to an MCP host the user allowed to make changes, once confirmed (`@McpWritable`,
- * OCT-314). See `ConsoleCampaignsService`.
+ * them (as DRAFT), edit a DRAFT, and add or take out vouchers; only the Owner edits an approved one
+ * (with an email code, and never through an AI app), and activates (approves), pauses, resumes, ends
+ * or archives one. The `vouchers/activate|pause|resume|archive` routes act on every voucher of the
+ * campaign, with the batch routes' rules. Every change is also open to an MCP host the user allowed
+ * to make changes, once confirmed (`@McpWritable`, OCT-314), except an approved campaign's edit. See
+ * `ConsoleCampaignsService`.
  */
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -76,7 +77,11 @@ export class ConsoleCampaignsController {
     @Param('campaignId', ParseUUIDPipe) campaignId: string,
     @Body() body: UpdateCampaignBodyDto,
   ): Promise<CampaignDto> {
-    return this.campaigns.update(req.consoleIdentity.user.id, orgId, campaignId, body);
+    return this.campaigns.update(req.consoleIdentity.user.id, orgId, campaignId, body, {
+      holder: { identity: req.consoleIdentity, sessionId: req.consoleSessionId },
+      // An MCP host's write, or one the user confirmed from the dashboard assistant (OCT-422).
+      throughAi: req.mcpToken !== undefined || req.mcpConfirmation !== undefined,
+    });
   }
 
   @Post(':campaignId/vouchers/add')

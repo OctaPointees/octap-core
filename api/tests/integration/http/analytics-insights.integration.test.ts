@@ -94,6 +94,8 @@ describe('analytics for the assistant: performance, segments, a member summary a
         claimedAt: daysAgo(6),
         status: 'REDEEMED',
         redeemedAt: daysAgo(2),
+        // Each copy keeps the campaign it was claimed in, as issuing one records it.
+        campaignId,
       },
       // Claimed this window, still unused, deadline in 3 days.
       {
@@ -102,6 +104,7 @@ describe('analytics for the assistant: performance, segments, a member summary a
         serialCode: randomUUID(),
         claimedAt: daysAgo(6),
         expiresAt: daysAgo(-3),
+        campaignId,
       },
     ]);
   });

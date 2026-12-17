@@ -270,13 +270,26 @@ describe('EarnService campaigns (OCT-340)', () => {
     );
   });
 
-  it('refuses an auto-applied earn whose campaign stopped applying on its own in between', async () => {
+  // The store named no campaign, so it must never get a 422 about one: a 409 says try again, and the
+  // retry gets whatever applies then.
+  it.each([
+    ['stopped applying on its own', { autoApply: false }],
+    ['was paused', { status: 'PAUSED' }],
+    ['was ended', { status: 'ENDED' }],
+    ['reached its end', { startsAt: new Date(NOW - 120_000), endsAt: new Date(NOW - 60_000) }],
+  ])('asks to retry (409) an auto-applied earn whose campaign %s in between', async (_label, change) => {
     const auto = campaign({ autoApply: true });
-    const { service } = withCampaign(undefined, { ...auto, autoApply: false }, auto);
+    const { service } = withCampaign(undefined, { ...auto, ...change }, auto);
     await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({
       status: 409,
-      message: expect.stringMatching(/stopped applying on its own/),
+      message: expect.stringMatching(/applied on its own changed while earning; try again/),
     });
+  });
+
+  it('asks to retry (409) an auto-applied earn whose campaign is gone under the lock', async () => {
+    const auto = campaign({ autoApply: true });
+    const { service } = withCampaign(undefined, undefined, auto);
+    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 409 });
   });
 
   it.each([

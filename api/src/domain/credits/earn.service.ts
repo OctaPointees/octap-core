@@ -142,14 +142,22 @@ export class EarnService {
         gate: async (tx: DrizzleDb) => {
           if (boost?.campaignId) {
             const locked = await this.campaigns.findLocked(tx, organizationId, boost.campaignId);
-            await campaignBoost(
+            const check = campaignBoost(
               { find: async () => locked, findAutoApplied: async () => undefined },
               organizationId,
               boost.campaignId,
             );
-            // One applied on its own must still be: the Owner may have turned that off in between.
-            if (boost.autoApplied && !locked?.autoApply)
-              throw new ConflictException('A campaign stopped applying on its own while earning; try again');
+            if (!boost.autoApplied) await check;
+            // The store named no campaign, so one applied on its own that ended, was paused or stopped
+            // applying on its own in between is never a 422 about it: the earn is retried (409), and
+            // the retry gets whatever applies then, or none.
+            else if (
+              !(await check.then(
+                () => locked!.autoApply,
+                () => false,
+              ))
+            )
+              throw new ConflictException('The campaign applied on its own changed while earning; try again');
           }
           if (!sameLevel(level, await this.membership.levelBoost(tx, organizationId, request.organizationEndUserId)))
             throw new ConflictException("The customer's membership level changed while earning; try again");

@@ -201,14 +201,17 @@ export class CampaignsRepository {
   /**
    * Changes the fields `EDITABLE` allows for the campaign's status, under its row lock (so an earn's
    * share lock waits, or sees the change), with one `campaign.updated` audit row of old and new values.
-   * Who may edit is the caller's check (`OWNER_ONLY_EDIT`); `isOwner` says who this is. Checks the
-   * result as a whole: the window, an end still in the future, auto-apply only with a multiplier.
+   * An approved campaign (`OWNER_ONLY_EDIT`) is the Owner's alone (`isOwner` says who this is), and
+   * `approvedEdit` runs under the lock once the edit is known to be valid and to change something:
+   * the caller's own check (the email code), which throws to refuse. One whose window is over is
+   * ended, though the sweep may not have marked it yet, so it is final too. Checks the result as a
+   * whole: the window, an end still in the future, auto-apply only with a multiplier.
    */
   async update(
     organizationId: string,
     id: string,
     edit: CampaignEdit,
-    isOwner: boolean,
+    who: { isOwner: boolean; approvedEdit?: () => Promise<void> },
     db: DrizzleDb = this.db,
     now = new Date(),
   ): Promise<Campaign> {
@@ -216,7 +219,11 @@ export class CampaignsRepository {
       const current = await this.lock(tx, organizationId, id, 'update');
       const allowed = EDITABLE[current.status];
       if (!allowed) throw new RewardsRuleError('CONFLICT', `A ${current.status} campaign can no longer be changed`);
-      if (OWNER_ONLY_EDIT.includes(current.status) && !isOwner)
+      const approved = OWNER_ONLY_EDIT.includes(current.status);
+      // Moving the end later would start it again, while the console already shows it ENDED.
+      if (approved && current.endsAt < now)
+        throw new RewardsRuleError('CONFLICT', 'This campaign has already ended and can no longer be changed');
+      if (approved && !who.isOwner)
         throw new RewardsRuleError('FORBIDDEN', 'Only an Owner can change an approved campaign');
       const fields = Object.keys(edit) as (keyof CampaignEdit)[];
       const locked = fields.filter((field) => !allowed.includes(field));
@@ -238,6 +245,8 @@ export class CampaignsRepository {
           changes[field] = { from: shown(current[field]), to: shown(next[field]) };
       }
       if (Object.keys(changes).length === 0) return current;
+      // Last, so a code is asked for only for an edit that is valid and changes something.
+      if (approved) await who.approvedEdit?.();
       const [updated] = await tx
         .update(campaigns)
         .set({ ...edit, updatedAt: now })

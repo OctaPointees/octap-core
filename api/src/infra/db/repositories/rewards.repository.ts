@@ -1133,6 +1133,8 @@ export class RewardsRepository {
         reissuedFromOwnershipId: params.reissue?.fromOwnershipId,
         reissueReason: params.reissue?.reason,
         giveReason: params.grant ? params.giveReason : undefined,
+        // Counted in this campaign for good, wherever the voucher moves later.
+        campaignId: voucher.campaignId,
         issuedVia: params.reissue
           ? 'REISSUE'
           : params.loyaltyTransactionId
@@ -1949,6 +1951,9 @@ export class RewardsRepository {
    * EXPIRED or ARCHIVED one, or taking out one not in this campaign) refuses the call, naming it.
    * Adding locks the campaign FOR SHARE and refuses a closed one, like creating a voucher in it; the
    * vouchers are locked FOR UPDATE, so a bulk action on either campaign sees them before or after.
+   * A closed campaign (`campaignClosed`) keeps its vouchers: taking one out, or moving one to another
+   * campaign, would let it go live again, which its closed campaign forbids. The campaigns they leave
+   * are locked FOR SHARE too, so none closes unseen.
    * Each voucher that changes gets a `voucher.campaign_changed` audit row. Nothing else about a voucher
    * changes: its dates, points and status are its own.
    */
@@ -1963,11 +1968,12 @@ export class RewardsRepository {
       if (mode === 'add') await this.lockCampaignForVouchers(tx, organizationId, campaignId);
       else {
         const [campaign] = await tx
-          .select({ id: campaigns.id })
+          .select({ status: campaigns.status, endsAt: campaigns.endsAt })
           .from(campaigns)
           .where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.id, campaignId)))
           .for('share');
         if (!campaign) throw notFound('Campaign not found');
+        if (campaignClosed(campaign)) throw conflict('A closed campaign keeps its vouchers');
       }
       const rows = await tx
         .select({ id: vouchers.id, code: vouchers.code, status: vouchers.status, campaignId: vouchers.campaignId })
@@ -1989,6 +1995,21 @@ export class RewardsRepository {
       const to = mode === 'add' ? campaignId : null;
       const changing = rows.filter((row) => row.campaignId !== to);
       if (changing.length === 0) return 0;
+      const leaving = [...new Set(changing.flatMap((row) => (row.campaignId ? [row.campaignId] : [])))];
+      if (mode === 'add' && leaving.length > 0) {
+        const closed = (
+          await tx
+            .select({ id: campaigns.id, status: campaigns.status, endsAt: campaigns.endsAt })
+            .from(campaigns)
+            .where(and(eq(campaigns.organizationId, organizationId), inArray(campaigns.id, leaving)))
+            .for('share')
+        ).filter(campaignClosed);
+        const stuck = changing.filter((row) => closed.some((campaign) => campaign.id === row.campaignId));
+        if (stuck.length > 0)
+          throw conflict(
+            `A closed campaign keeps its vouchers, so these can't move: ${stuck.map((row) => row.code).join(', ')}`,
+          );
+      }
       await tx
         .update(vouchers)
         .set({ campaignId: to, updatedAt: new Date() })

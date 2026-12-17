@@ -11,6 +11,12 @@ import {
   type UpdateCampaignRequest,
 } from '@octap/contracts';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
+import { ConsoleEmailCodeService, type EmailCodeHolder } from '#domain/identity/console-email-code.service.js';
+import {
+  EDITING_AN_APPROVED_CAMPAIGN,
+  emailCodeOnlyInConsole,
+  emailCodeRequiredBody,
+} from '#domain/identity/email-code-changes.js';
 import {
   CampaignsRepository,
   type Campaign,
@@ -39,6 +45,13 @@ const WRITE_DENIED =
 const OWNER_DENIED =
   'Only an active Owner of an active organization can activate, pause, resume, end or archive a campaign';
 const PAUSE_DENIED = 'Only an active Owner of an active organization can pause or resume its rewards';
+
+/** Who sends an edit, for the email code an approved campaign's edit needs. */
+export interface CampaignEditAccess {
+  holder: EmailCodeHolder;
+  /** An MCP host's write, or one confirmed from the dashboard assistant: never with a code. */
+  throughAi: boolean;
+}
 
 /**
  * Campaigns for a merchant API key (OCT-340): read only, so a POS can list the campaigns that boost
@@ -87,6 +100,7 @@ export class ConsoleCampaignsService {
     private readonly campaigns: CampaignsRepository,
     private readonly rewardsRepo: RewardsRepository,
     private readonly programsRepo: ProgramsRepository,
+    private readonly emailCodes: ConsoleEmailCodeService,
   ) {}
 
   private async run<T>(message: string, action: () => Promise<T>): Promise<T> {
@@ -136,12 +150,30 @@ export class ConsoleCampaignsService {
     );
   }
 
-  /** An edit; the repository decides what the campaign's status allows, and for whom. */
-  update(userId: string, orgId: string, campaignId: string, body: unknown): Promise<CampaignDto> {
+  /**
+   * An edit; the repository decides what the campaign's status allows, and for whom. An approved
+   * campaign's edit needs the Owner's email code, as ending it does (`EDITING_AN_APPROVED_CAMPAIGN`),
+   * and an AI app can't make it. The repository asks under the campaign's lock, so a DRAFT approved
+   * while the edit waits is checked as approved.
+   */
+  update(
+    userId: string,
+    orgId: string,
+    campaignId: string,
+    body: unknown,
+    access: CampaignEditAccess,
+  ): Promise<CampaignDto> {
     const edit = parseUpdate(body);
+    const approvedEdit = async () => {
+      if (access.throughAi) throw new ForbiddenException(emailCodeOnlyInConsole(EDITING_AN_APPROVED_CAMPAIGN));
+      if (!(await this.emailCodes.isOpen(access.holder, orgId)))
+        throw new ForbiddenException(emailCodeRequiredBody(EDITING_AN_APPROVED_CAMPAIGN));
+    };
     return this.run(WRITE_DENIED, () =>
       this.organizations.withEditorAccess(userId, orgId, async (tx, role) =>
-        toCampaignDto(await this.campaigns.update(orgId, campaignId, edit, role === 'OWNER', tx)),
+        toCampaignDto(
+          await this.campaigns.update(orgId, campaignId, edit, { isOwner: role === 'OWNER', approvedEdit }, tx),
+        ),
       ),
     );
   }

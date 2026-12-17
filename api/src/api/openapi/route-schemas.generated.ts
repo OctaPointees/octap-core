@@ -3411,7 +3411,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "campaignId": {
-        "description": "One campaign's transactions: the earns it boosted (OCT-340). A 400 with a sandbox key: a sandbox row keeps no campaign.",
+        "description": "One campaign's transactions: the earns it boosted (OCT-340), named or applied on its own; sandbox ones with a sandbox key.",
         "type": "string"
       },
       "credentialId": {
@@ -9703,7 +9703,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "campaignId": {
-        "description": "One campaign's transactions: the earns it boosted (OCT-340). A 400 with a sandbox key: a sandbox row keeps no campaign.",
+        "description": "One campaign's transactions: the earns it boosted (OCT-340), named or applied on its own; sandbox ones with a sandbox key.",
         "type": "string"
       },
       "credentialId": {

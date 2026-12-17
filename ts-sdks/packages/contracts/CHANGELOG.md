@@ -22,6 +22,10 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
   `campaignAutoApplied` on a loyalty transaction and on `credits.earned`. An earn that names no
   campaign now gets the live auto-applied one with the highest multiplier. **Breaking for code that
   builds a `CampaignDto`:** `autoApply` is a new required field.
+  - Editing an ACTIVE or PAUSED campaign answers 403 `EMAIL_CODE_REQUIRED` without the email code,
+    as ending it does; through an AI app it is refused.
+  - A sandbox transaction now carries `campaignId` and `campaignAutoApplied` like a live one, and the
+    sandbox history takes the `campaignId` filter (it was a 400).
 - Choosing where the Google Drive copy is saved, a folder or a company's shared drive (core #261):
   `EvidenceDrivePickerSession` and `EvidenceDriveFolderRequest`.
 - "End now" for a published voucher (core #254): `VoucherEndInput`, `VoucherEndResult`,
