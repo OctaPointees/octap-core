@@ -1,10 +1,4 @@
-import {
-  Injectable,
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { OperationPayloadConflictError } from '#infra/db/repositories/operations.repository.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
@@ -16,6 +10,7 @@ import { BASE_MULTIPLIER_BPS, campaignBoost, combinedMultiplierBps } from './cam
 import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import { MembershipRepository, type LevelBoost } from '#infra/db/repositories/membership.repository.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
+import { AwaitingBudgetNotifier } from './awaiting-budget-notifier.js';
 
 type LoyaltyTransaction = Awaited<ReturnType<CreditsRepository['recordEarnTransaction']>>['transaction'];
 
@@ -24,7 +19,9 @@ function toEarnResponse(transaction: LoyaltyTransaction, newBalance: number): Ea
     transactionId: transaction.id,
     organizationEndUserId: transaction.organizationCustomerId,
     purchaseAmount: transaction.purchaseAmount,
-    estimatedPoints: transaction.status === 'PENDING' ? transaction.pointsAmount : null,
+    // Waiting for budget: fixed at acceptance, credited once a top-up covers them.
+    estimatedPoints:
+      transaction.status === 'PENDING' || transaction.status === 'AWAITING_BUDGET' ? transaction.pointsAmount : null,
     pointsEarned:
       transaction.status === 'CONFIRMED' || transaction.status === 'REVERSED' ? transaction.pointsAmount : null,
     newBalance,
@@ -74,6 +71,7 @@ export class EarnService {
     private readonly issuanceBudget: IssuanceBudgetService,
     private readonly campaigns: CampaignsRepository,
     private readonly membership: MembershipRepository,
+    private readonly awaitingBudget?: AwaitingBudgetNotifier,
   ) {}
 
   async executeEarn(organizationId: string, request: EarnPointsRequest): Promise<EarnPointsResponse> {
@@ -102,12 +100,12 @@ export class EarnService {
       ? combinedMultiplierBps(boost.multiplierBps, level?.multiplierBps ?? BASE_MULTIPLIER_BPS)
       : BASE_MULTIPLIER_BPS;
     const campaignMultiplierBps = boost?.multiplierBps ?? BASE_MULTIPLIER_BPS;
-    const { estimatedPoints, levelBonusPoints, pointValueVnd } = boost
+    const { estimatedPoints, levelBonusPoints, pointValueVnd, covered } = boost
       ? await this.estimatePoints(organizationId, request.purchaseAmount, request.idempotencyKey, {
           multiplierBps,
           campaignMultiplierBps,
         })
-      : { estimatedPoints: accepted!.pointsAmount, levelBonusPoints: 0, pointValueVnd: undefined };
+      : { estimatedPoints: accepted!.pointsAmount, levelBonusPoints: 0, pointValueVnd: undefined, covered: true };
 
     if (estimatedPoints === 0) {
       const { transaction, newBalance } = await this.recordNoPoints(organizationId, request, {
@@ -118,7 +116,7 @@ export class EarnService {
       return toEarnResponse(transaction, newBalance);
     }
 
-    const { transaction, newBalance } = await this.creditsRepo
+    const { transaction, newBalance, isNew } = await this.creditsRepo
       .recordEarnTransaction({
         organizationId,
         organizationEndUserId: request.organizationEndUserId,
@@ -135,6 +133,8 @@ export class EarnService {
         campaignMultiplierBps,
         multiplierBps,
         ...(level ? { level, levelBonusPoints } : {}),
+        // The budget can't cover it now: it waits for a top-up instead of being refused (never sent short).
+        awaitingBudget: !covered,
         // The checks above ran outside the earn's transaction: an Owner could pause, end or edit the
         // campaign, or change the customer's level, in between. Checking again inside closes that window.
         // An approved campaign's multiplier can't change, so its status, end and auto-apply are all that
@@ -168,6 +168,7 @@ export class EarnService {
         throw mapMemberEligibilityError(error);
       });
 
+    if (isNew && transaction.status === 'AWAITING_BUDGET') await this.awaitingBudget?.startedWaiting(organizationId);
     return toEarnResponse(transaction, newBalance);
   }
 
@@ -212,22 +213,21 @@ export class EarnService {
   }
 
   /**
-   * The points, and how many of them only the level gave: the total less what the campaign alone
-   * would give. Rejects before reserving anything: the chain-submit worker would otherwise fail the
-   * earn after it was accepted.
+   * The points, how many of them only the level gave (the total less what the campaign alone would
+   * give), and whether the budget covers them now. One it doesn't is accepted to wait for a top-up.
    */
   private async estimatePoints(
     organizationId: string,
     purchaseAmount: number,
     idempotencyKey: string,
     { multiplierBps, campaignMultiplierBps }: { multiplierBps: number; campaignMultiplierBps: number },
-  ): Promise<{ estimatedPoints: number; levelBonusPoints: number; pointValueVnd: number }> {
+  ): Promise<{ estimatedPoints: number; levelBonusPoints: number; pointValueVnd: number; covered: boolean }> {
     const program = await requireProgramConfig(this.programsRepo, organizationId);
     const estimatedPoints = pointsForPurchase(purchaseAmount, program.earnBps, multiplierBps, program.pointValueVnd);
-    if (estimatedPoints === 0) return { estimatedPoints, levelBonusPoints: 0, pointValueVnd: program.pointValueVnd };
-    if (!(await this.issuanceBudget.canCover(program, idempotencyKey, estimatedPoints))) {
-      throw new UnprocessableEntityException('The issuance budget cannot cover this earn; request a top-up');
-    }
+    if (estimatedPoints === 0)
+      return { estimatedPoints, levelBonusPoints: 0, pointValueVnd: program.pointValueVnd, covered: true };
+    // Budget never goes negative: an earn the budget can't cover waits for a top-up (`AWAITING_BUDGET`).
+    const covered = await this.issuanceBudget.canCover(program, idempotencyKey, estimatedPoints, organizationId);
     // Not `pointsForPurchase`: without the level, a small purchase may round to 0 points, which is fine here.
     const withoutLevel = pointsForPurchaseAmount(
       purchaseAmount,
@@ -235,6 +235,11 @@ export class EarnService {
       program.pointValueVnd,
       campaignMultiplierBps,
     );
-    return { estimatedPoints, levelBonusPoints: estimatedPoints - withoutLevel, pointValueVnd: program.pointValueVnd };
+    return {
+      estimatedPoints,
+      levelBonusPoints: estimatedPoints - withoutLevel,
+      pointValueVnd: program.pointValueVnd,
+      covered,
+    };
   }
 }

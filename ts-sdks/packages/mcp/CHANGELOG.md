@@ -4,6 +4,10 @@
 
 ### Changed
 
+- `get_budget` returns earns waiting for a top-up (`awaitingEarns`, `awaitingPoints`), the top-up that
+  sends them all (`topUpNeeded`) and the cap raise it needs first (`capRaiseNeeded`); `warningThreshold`
+  is the highest of the Owner's alert percentages reached.
+
 - The server instructions say a member's sign-in details (date of birth, gender, address, occupation,
   monthly income, marital status, marketing consent) are kept from the model, so it no longer answers that
   the member has none. No tool returns them; the user sees them on the member in the console.

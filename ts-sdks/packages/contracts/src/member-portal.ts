@@ -96,6 +96,11 @@ export interface MemberPortalActivity {
   /** The level that added bonus points to this purchase. */
   levelBonus: { levelName: string; points: number } | null;
   ledger: LedgerRecord | null;
+  /**
+   * Present, and true, on points earned that wait for the shop to top up its points budget: they
+   * count in `pointsOnTheWay`, and arrive once it does, or the earn fails after 72 hours.
+   */
+  awaitingBudget?: true;
   /** This line's public receipt page (`/r/t/<token>`). Null while receipts are off. */
   receiptPath: string | null;
 }

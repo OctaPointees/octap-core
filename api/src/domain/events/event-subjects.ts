@@ -35,6 +35,11 @@ const SUBJECT_OF: SubjectOf = {
     id: data.transactionId,
     memberId: data.organizationEndUserId,
   }),
+  'credits.earn.awaiting_budget': (data) => ({
+    kind: 'loyaltyTransaction',
+    id: data.transactionId,
+    memberId: data.organizationEndUserId,
+  }),
   'credits.redemption.confirmed': (data) => ({
     kind: 'loyaltyTransaction',
     id: data.transactionId,
@@ -88,6 +93,8 @@ const SUBJECT_OF: SubjectOf = {
   'membership.settings.changed': () => ({ kind: 'membershipSettings' }),
   'member.created': (data) => ({ kind: 'member', id: data.organizationEndUserId }),
   'budget.low': () => ({ kind: 'issuanceBudget' }),
+  'budget.issuance_unusual': () => ({ kind: 'issuanceBudget' }),
+  'points.expiring': (data) => ({ kind: 'member', id: data.organizationEndUserId }),
   'license.usage_threshold': () => ({ kind: 'license' }),
   'license.expiry_notice': () => ({ kind: 'license' }),
   'budget.topped_up': () => ({ kind: 'issuanceBudget' }),

@@ -35,7 +35,7 @@ export interface OrganizationTransactionQueryDto {
   limit?: string;
   cursor?: string;
   type?: 'EARN' | 'REDEEM' | 'REVERSAL' | 'TRANSFER' | 'EXPIRY' | 'ADJUSTMENT';
-  status?: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
+  status?: 'PENDING' | 'AWAITING_BUDGET' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
   memberId?: string;
   /** One campaign's transactions: the earns it boosted (OCT-340), named or applied on its own; sandbox ones with a sandbox key. */
   campaignId?: string;
@@ -55,7 +55,7 @@ export interface SandboxTransactionQueryDto {
   limit?: string;
   cursor?: string;
   type?: 'EARN' | 'REDEEM' | 'REVERSAL' | 'TRANSFER' | 'EXPIRY' | 'ADJUSTMENT';
-  status?: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
+  status?: 'PENDING' | 'AWAITING_BUDGET' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
   memberId?: string;
   /** One sandbox key's earns and redemptions. */
   credentialId?: string;

@@ -71,6 +71,7 @@ function fixture({
   const credits = {
     confirmEarnOnChain: vi.fn(async () => ({ id: 'btx' })),
     failEarnOnChain: vi.fn(async () => {}),
+    holdEarnForBudget: vi.fn(async () => ({ held: true, firstWaiting: false })),
     confirmPosRedemptionOnChain: vi.fn(async () => ({ id: 'btx' })),
     failPosRedemptionOnChain: vi.fn(async () => {}),
     findTransactionByIdempotency: vi.fn(async () =>
@@ -224,6 +225,25 @@ describe('ChainOutcomeReconciler', () => {
       },
     });
 
+    await expect(reconciler.reconcileOnce()).resolves.toEqual(['waiting']);
+    expect(credits.holdEarnForBudget).toHaveBeenCalledWith({ loyaltyTransactionId: 'tx-1', operationId: 'op-1' });
+    expect(credits.failEarnOnChain).not.toHaveBeenCalled();
+  });
+
+  it('fails an exhausted earn that no longer waits (it settled meanwhile)', async () => {
+    const { credits, reconciler } = fixture({
+      operations: [unknownEarn()],
+      outcomes: {
+        'DIGEST-E': {
+          digest: 'DIGEST-E',
+          status: 'failure',
+          errorMessage: 'MoveAbort',
+          moveAbort: { module: 'budget_shard', functionName: 'debit', abortCode: '2' },
+          events: [],
+        },
+      },
+      creditsRepo: { holdEarnForBudget: vi.fn(async () => ({ held: false, firstWaiting: false })) },
+    });
     await reconciler.reconcileOnce();
     expect(credits.failEarnOnChain).toHaveBeenCalledWith(expect.objectContaining({ failureCode: 'BUDGET_EXHAUSTED' }));
   });

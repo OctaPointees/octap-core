@@ -50,6 +50,8 @@ import { LedgerRecordsRepository } from './repositories/ledger-records.repositor
 import { VoucherCopiesRepository } from './repositories/voucher-copies.repository.js';
 import { TraceRepository } from './repositories/trace.repository.js';
 import { ProgramAnalyticsRepository } from './repositories/program-analytics.repository.js';
+import { BudgetAlertsRepository } from './repositories/budget-alerts.repository.js';
+import { PointsExpiryRepository } from './repositories/points-expiry.repository.js';
 import { ExportsRepository } from './repositories/exports.repository.js';
 import { ExportJobsRepository } from './repositories/export-jobs.repository.js';
 import { MemberInsightsRepository } from './repositories/member-insights.repository.js';
@@ -107,6 +109,8 @@ const repositories = [
   LedgerRecordsRepository,
   VoucherCopiesRepository,
   ProgramAnalyticsRepository,
+  PointsExpiryRepository,
+  BudgetAlertsRepository,
   ExportsRepository,
   ExportJobsRepository,
   MemberInsightsRepository,

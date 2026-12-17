@@ -1187,7 +1187,8 @@ export function registerConsoleTools<Name extends string>(
       {
         description:
           'Read how many more points the organization can issue: remaining, capacity, the share used, a ' +
-          'low-budget warning (80 or 95 percent), and recent top-ups. Points, not money.',
+          "low-budget warning (the highest of the Owner's alert percentages reached), earns waiting for a " +
+          'top-up and the top-up they need, and recent top-ups. Points, not money.',
         input: EMPTY_INPUT,
         notFound:
           'This organization has no active loyalty program yet, so it has no points budget. A platform admin ' +
@@ -1197,7 +1198,13 @@ export function registerConsoleTools<Name extends string>(
           capacity: nullableNumber.describe('The initial budget plus every top-up'),
           initialBudget: nullableNumber,
           usedPercent: nullableNumber,
-          warningThreshold: nullableNumber.describe('80 or 95 once a shard has used that share, otherwise null'),
+          warningThreshold: nullableNumber.describe(
+            "The highest of the Owner's alert percentages (80 and 95 by default) a shard has used, otherwise null",
+          ),
+          awaitingEarns: nullableNumber.describe('Earns waiting for a top-up; they fail after 72 hours without one'),
+          awaitingPoints: nullableNumber,
+          topUpNeeded: nullableNumber.describe('The smallest top-up that sends every waiting earn'),
+          capRaiseNeeded: nullableNumber.describe('How far the budget cap must rise first for that top-up to fit'),
           lowestShardRemaining: nullableNumber.describe(
             'Earns can fail when one shard runs out, even while the total is above zero',
           ),
@@ -1218,6 +1225,10 @@ export function registerConsoleTools<Name extends string>(
             usedPercent:
               capacity && remaining !== null ? Math.round(((capacity - remaining) / capacity) * 1000) / 10 : null,
             warningThreshold: orNull(budget.warningThreshold),
+            awaitingEarns: orNull(budget.awaiting?.earns),
+            awaitingPoints: orNull(budget.awaiting?.points),
+            topUpNeeded: orNull(budget.awaiting?.topUpNeeded),
+            capRaiseNeeded: orNull(budget.awaiting?.capRaiseNeeded),
             lowestShardRemaining: shards.length ? Math.min(...shards.map((shard) => shard.remaining)) : null,
             recentTopUps: (budget.recentTopUps ?? []).map((topUp) => ({
               amount: orNull(topUp.amount),

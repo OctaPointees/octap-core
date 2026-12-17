@@ -25,6 +25,7 @@ An endpoint receives every type unless the Owner chose some. To read events your
 | --- | --- | --- |
 | [`credits.earned`](#creditsearned) | An earn was accepted, and is still pending | Queued with the earn |
 | [`credits.earn.confirmed`](#creditsearnconfirmed) | The chain confirmed an earn | Exactly one per transaction is queued |
+| [`credits.earn.awaiting_budget`](#creditsearnawaiting_budget) | An accepted earn waits for a budget top-up | Queued when it starts waiting |
 | [`credits.earn.failed`](#creditsearnfailed) | An accepted earn definitely failed | Queued with the failure |
 | [`credits.redemption.confirmed`](#creditsredemptionconfirmed) | The chain confirmed a spend, for checkout or a paid voucher | Exactly one per transaction is queued |
 | [`credits.reversed`](#creditsreversed) | A confirmed earn or redemption was reversed | Queued with the reversal |
@@ -36,7 +37,9 @@ An endpoint receives every type unless the Owner chose some. To read events your
 | [`voucher.granted`](#vouchergranted) | The chain recorded a grant, free claim or reissue | Exactly one per voucher is queued |
 | [`voucher.redeemed`](#voucherredeemed) | The customer signed and the chain marked a voucher used | Exactly one per voucher is queued |
 | [`activity.unrecognised`](#activityunrecognised) | A customer's account spent points, claimed a voucher or used one in a transaction OctaP didn't prepare | Queued when the chain shows it, once per transaction event |
-| [`budget.low`](#budgetlow) | The issuance budget crossed 80% or 95% used | Checked every few minutes, one per crossing |
+| [`budget.low`](#budgetlow) | The issuance budget crossed one of the Owner's percentages (80% and 95% by default), or lasts the Owner's days or fewer | Checked every 5 minutes, one per crossing, at most one a day for days left |
+| [`budget.issuance_unusual`](#budgetissuance_unusual) | More points went out today than the Owner's daily limit, or none for the Owner's quiet hours | Checked every 5 minutes, at most one a day, one per quiet spell |
+| [`points.expiring`](#pointsexpiring) | A customer's points expire within 30 days, then within 7 | Checked every 10 minutes, once per step for the same points |
 | [`license.usage_threshold`](#licenseusage_threshold) | This license month's transactions reached 80% or 100% of the license's limit | Queued with the transaction, once per threshold and license month |
 | [`license.expiry_notice`](#licenseexpiry_notice) | Your license is 30, 7 or 1 days from its end, entered its grace period, or expired | Checked every 15 minutes, one per step |
 | [`program.provisioned` and the other program and budget changes](#program-and-budget-changes) | A change to your program's terms was applied, or was not | Queued when the worker finishes |
@@ -82,7 +85,21 @@ The hold was released and nothing was credited. The key stays used, so [a retry 
 | `organizationEndUserId` | `string` | |
 | `purchaseAmount` | `number \| null` | `null` only for older transactions |
 | `estimatedPoints` | `number` | The estimate that was held |
-| `failureCode` | `'BUDGET_EXHAUSTED' \| 'REJECTED'` | `BUDGET_EXHAUSTED`: [request a top-up](/concepts/issuance-budget/#top-up), then retry. `REJECTED`: any other definite failure. |
+| `failureCode` | `'BUDGET_EXHAUSTED' \| 'REJECTED' \| 'CANCELLED'` | `BUDGET_EXHAUSTED`: it [waited 72 hours for budget](#creditsearnawaiting_budget) and no top-up covered it. `REJECTED`: any other definite failure, an earn that stopped waiting because the program, organization or license stopped accepting earns included. `CANCELLED`: you reversed it while it waited. |
+
+## credits.earn.awaiting_budget
+
+The [issuance budget](/concepts/issuance-budget/) can't cover this earn, so instead of refusing it OctaP holds it: no budget is used and no points are credited yet. The customer sees the points as pending. Once a top-up covers it, it is sent as usual, oldest first, and `credits.earn.confirmed` follows. If no top-up covers it within 72 hours, `credits.earn.failed` follows with `BUDGET_EXHAUSTED`. A retry under the same key returns the waiting earn; to cancel it (an order cancelled), [reverse it](/guides/earn-and-reverse-points/): nothing is taken back and it fails with `CANCELLED`.
+
+It is sent when an earn is accepted that way, and when the chain refuses an earn already accepted because its budget shard ran dry. The earn's points are the ones computed when it was accepted.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `transactionId` | `string` | |
+| `organizationEndUserId` | `string` | |
+| `purchaseAmount` | `number \| null` | |
+| `estimatedPoints` | `number` | The points it will credit once sent |
+| `awaitingUntil` | `string` | When it fails without a top-up: 72 hours after it was accepted |
 
 ## credits.redemption.confirmed
 
@@ -228,13 +245,41 @@ An Owner saved the membership settings. Customers it moves each get their own `m
 
 ## budget.low
 
-Your [issuance budget](/concepts/issuance-budget/) is running low. [Request a top-up](/concepts/issuance-budget/#top-up) before earns start being refused.
+Your [issuance budget](/concepts/issuance-budget/) is running low. [Top up](/concepts/issuance-budget/#top-up) before earns start waiting for budget. The Owner chooses when it is sent (Settings, Program, Budget alerts): up to five percentages of the budget used, 80 and 95 by default, and a number of days left, 14 by default. Each percentage alerts once per crossing; a top-up that brings usage back under it lets it alert again. Days left alert at most once a day, judged at the last 30 days' pace. Nothing is sent before the program's first earn.
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `threshold` | `80 \| 95` | The percentage used that was crossed |
+| `trigger` | `'USED_PERCENT' \| 'DAYS_LEFT'` | Which alert it is |
+| `threshold` | `number` | The highest of the Owner's percentages used now, 0 for none (1–99) |
 | `remaining` | `number` | Points left across all shards |
 | `capacity` | `number` | Initial budget plus every applied top-up |
+| `daysLeft` | `number \| null` | How many days the budget lasts at the last 30 days' pace; `null` with no earns in that time |
+| `daysLeftThreshold` | `number \| null` | The Owner's days; `null` when that alert is off |
+| `awaitingEarns` | `number` | Earns [waiting for budget](#creditsearnawaiting_budget) now |
+| `awaitingPoints` | `number` | Their points |
+
+## budget.issuance_unusual
+
+Points went out in a way the Owner asked to hear about: more than the Owner's daily limit since midnight in your organization's time zone (`DAILY_ABOVE`), or none for the Owner's quiet hours (`NO_EARNS`). Both are off until the Owner sets them. A busy day can be a leaked API key or a faulty integration; a quiet spell can be a store that stopped sending earns.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `trigger` | `'DAILY_ABOVE' \| 'NO_EARNS'` | |
+| `points` | `number` | Points issued today; `0` for `NO_EARNS` |
+| `threshold` | `number` | The Owner's daily points, or quiet hours |
+| `date` | `string` | Your organization's day, `YYYY-MM-DD` |
+| `lastEarnAt` | `string \| null` | When the last earn was accepted |
+
+## points.expiring
+
+A reminder for your customer: points of theirs expire soon. It arrives when points first fall within 30 days of their expiry (`daysBefore: 30`), then within 7 (`7`). Points first seen within 7 days get only the 7-day one, and the same points never get the same step twice. Use it to tell the customer, for example by email.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `organizationEndUserId` | `string` | |
+| `points` | `number` | Their points that reached this step |
+| `expiresAt` | `string` | When the first of them expire |
+| `daysBefore` | `30 \| 7` | |
 
 ## license.usage_threshold
 

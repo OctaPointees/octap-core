@@ -32,7 +32,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TRANSACTION_TYPES = ['ADJUSTMENT', 'EARN', 'EXPIRY', 'REDEEM', 'REVERSAL', 'TRANSFER'];
-const TRANSACTION_STATUSES = ['CONFIRMED', 'FAILED', 'PENDING', 'REVERSED'];
+const TRANSACTION_STATUSES = ['AWAITING_BUDGET', 'CONFIRMED', 'FAILED', 'PENDING', 'REVERSED'];
 
 /**
  * Each dataset: who may export it (Owners only for personal data and the audit log), which filters it

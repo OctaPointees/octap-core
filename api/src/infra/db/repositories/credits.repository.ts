@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  EARN_AWAITING_BUDGET_HOURS,
   voucherUseDeadline,
   type EarnFailureCode,
   type PosRedemptionBenefit,
@@ -54,6 +55,74 @@ async function lockPendingTransaction(tx: DrizzleDb, loyaltyTransactionId: strin
     .where(eq(loyaltyTransactions.id, loyaltyTransactionId))
     .for('update');
   return row?.status === 'PENDING' ? row : null;
+}
+
+/** The earn command's type; the chain-submit worker sends commands of it (see `chain-outcome.reconciler.ts`). */
+const EARN_COMMAND = 'CREDIT_EARN_CHAIN_SUBMIT';
+const AWAITING_BUDGET_MS = EARN_AWAITING_BUDGET_HOURS * 60 * 60 * 1000;
+
+/** When an earn accepted at `createdAt` stops waiting for budget. */
+export const awaitingUntil = (createdAt: Date): Date => new Date(createdAt.getTime() + AWAITING_BUDGET_MS);
+
+/** An earn waiting for budget, as the release and expiry need it. */
+export interface AwaitingEarn {
+  transactionId: string;
+  operationId: string;
+  organizationEndUserId: string;
+  idempotencyKey: string;
+  points: number;
+  createdAt: Date;
+}
+
+/** Row-locks an earn and returns it if it is still AWAITING_BUDGET (null otherwise). */
+async function lockAwaitingTransaction(tx: DrizzleDb, loyaltyTransactionId: string) {
+  const [row] = await tx
+    .select()
+    .from(loyaltyTransactions)
+    .where(eq(loyaltyTransactions.id, loyaltyTransactionId))
+    .for('update');
+  return row?.status === 'AWAITING_BUDGET' && row.transactionType === 'EARN' ? row : null;
+}
+
+/** Ends a held earn as FAILED: its pending points and license count back, its command FAILED, `credits.earn.failed`. */
+async function failHeldEarn(
+  tx: DrizzleDb,
+  earn: typeof loyaltyTransactions.$inferSelect,
+  failureCode: EarnFailureCode,
+  reason: string,
+) {
+  await tx
+    .update(loyaltyTransactions)
+    .set({ status: 'FAILED', failureCode, updatedAt: new Date() })
+    .where(eq(loyaltyTransactions.id, earn.id));
+  await releaseLicenseTransaction(tx, earn.organizationId, earn.createdAt);
+  const ownership = await lockOwnership(tx, earn.organizationCustomerId);
+  if (ownership)
+    await tx
+      .update(creditOwnerships)
+      .set({ pendingEarn: Number(ownership.pendingEarn) - Number(earn.pointsAmount), updatedAt: new Date() })
+      .where(eq(creditOwnerships.id, ownership.id));
+  await tx
+    .update(operations)
+    .set({ status: 'FAILED', errorMessage: reason, updatedAt: new Date() })
+    .where(
+      and(
+        eq(operations.tenantId, earn.organizationId),
+        eq(operations.idempotencyKey, earn.idempotencyKey),
+        eq(operations.status, 'AWAITING_BUDGET'),
+      ),
+    );
+  await recordEvent(tx, {
+    organizationId: earn.organizationId,
+    type: 'credits.earn.failed',
+    payload: {
+      transactionId: earn.id,
+      organizationEndUserId: earn.organizationCustomerId,
+      purchaseAmount: earn.purchaseAmount,
+      estimatedPoints: Number(earn.pointsAmount),
+      failureCode,
+    },
+  });
 }
 
 /**
@@ -192,18 +261,19 @@ export async function expireDueBuckets(
     return 0;
   }
 
-  await tx
-    .update(creditBuckets)
-    .set({ remaining: 0 })
-    .where(
-      inArray(
-        creditBuckets.id,
-        due.map((b) => b.id),
-      ),
-    );
-
   const total = due.reduce((sum, b) => sum + Number(b.remaining), 0);
   const forfeited = Math.min(total, Math.max(Number(ownership.confirmedBalance), 0));
+  // Each bucket keeps what it forfeited (Insights counts expiry from buckets): the capped total,
+  // nearest expiry first, the order the chain spends them in.
+  let left = forfeited;
+  for (const bucket of due) {
+    const lost = Math.min(left, Number(bucket.remaining));
+    left -= lost;
+    await tx
+      .update(creditBuckets)
+      .set({ remaining: 0, expiredAmount: sql`${creditBuckets.expiredAmount} + ${lost}` })
+      .where(eq(creditBuckets.id, bucket.id));
+  }
   if (forfeited > 0) {
     await tx
       .update(creditOwnerships)
@@ -748,6 +818,11 @@ export class CreditsRepository {
      * earn back. The earn re-checks its campaign (under a share lock) and the customer's level here.
      */
     gate?: (tx: DrizzleDb) => Promise<unknown>;
+    /**
+     * The budget can't cover it now: accept it as AWAITING_BUDGET, its command held until a top-up
+     * covers it, and send `credits.earn.awaiting_budget` instead of `credits.earned`.
+     */
+    awaitingBudget?: boolean;
   }) {
     return this.db.transaction(async (outer) => {
       await lockIdempotencyKey(outer, params.organizationId, params.idempotencyKey);
@@ -842,7 +917,7 @@ export class CreditsRepository {
             purchaseAmount: params.purchaseAmount,
             idempotencyKey: params.idempotencyKey,
             receiptReference: params.receiptReference,
-            status: 'PENDING',
+            status: params.awaitingBudget ? 'AWAITING_BUDGET' : 'PENDING',
             metadata: params.metadata ?? {},
             ...appliedCampaign(params),
             multiplierBps: params.multiplierBps ?? 10_000,
@@ -862,6 +937,31 @@ export class CreditsRepository {
         await takeLicenseTransaction(tx, params.organizationId, transaction.createdAt);
         // Unchanged until chain confirmation; see pendingEarn above for the in-flight amount.
         const newBalance = Number(ownership.confirmedBalance);
+        if (params.awaitingBudget) {
+          // Held: the chain-submit worker takes only PENDING commands.
+          await tx
+            .update(operations)
+            .set({ status: 'AWAITING_BUDGET', errorMessage: 'Waiting for budget', updatedAt: new Date() })
+            .where(
+              and(
+                eq(operations.tenantId, params.organizationId),
+                eq(operations.idempotencyKey, params.idempotencyKey),
+                eq(operations.status, 'PENDING'),
+              ),
+            );
+          await recordEvent(tx, {
+            organizationId: params.organizationId,
+            type: 'credits.earn.awaiting_budget',
+            payload: {
+              transactionId: transaction.id,
+              organizationEndUserId: params.organizationEndUserId,
+              purchaseAmount: params.purchaseAmount,
+              estimatedPoints: params.estimatedPoints,
+              awaitingUntil: awaitingUntil(transaction.createdAt).toISOString(),
+            },
+          });
+          return { transaction, newBalance, isNew: true };
+        }
         // Outbox (OCT-325): accepted exactly when the earn is; a retry under the same key never gets here.
         await recordEvent(tx, {
           organizationId: params.organizationId,
@@ -1142,6 +1242,218 @@ export class CreditsRepository {
         });
       },
     );
+  }
+
+  /**
+   * The chain refused an earn because its budget shard ran dry (`BUDGET_EXHAUSTED`): instead of failing
+   * it, hold it for budget. Nothing landed, so its digest is forgotten and the command can be sent
+   * again once a top-up covers it. Its points stay pending and its license count stays taken. Returns
+   * whether it was held, and whether it is the only earn of its organization waiting now (the first
+   * one tells the Owners).
+   */
+  async holdEarnForBudget(params: {
+    loyaltyTransactionId: string;
+    operationId: string;
+  }): Promise<{ held: boolean; firstWaiting: boolean }> {
+    return inTenantOf(
+      this.db,
+      (db) => tenantOf.loyaltyTransaction(db, params.loyaltyTransactionId),
+      async (tx) => {
+        const pending = await lockPendingTransaction(tx, params.loyaltyTransactionId);
+        if (!pending) return { held: false, firstWaiting: false };
+        const [earn] = await tx
+          .update(loyaltyTransactions)
+          .set({ status: 'AWAITING_BUDGET', updatedAt: new Date() })
+          .where(eq(loyaltyTransactions.id, params.loyaltyTransactionId))
+          .returning();
+        await tx
+          .update(operations)
+          .set({
+            status: 'AWAITING_BUDGET',
+            suiTxDigest: null,
+            suiTxExpirationEpoch: null,
+            errorMessage: 'Waiting for budget',
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(operations.id, params.operationId),
+              inArray(operations.status, ['PENDING', 'PROCESSING', 'UNKNOWN']),
+            ),
+          );
+        await recordEvent(tx, {
+          organizationId: earn.organizationId,
+          type: 'credits.earn.awaiting_budget',
+          payload: {
+            transactionId: earn.id,
+            organizationEndUserId: earn.organizationCustomerId,
+            purchaseAmount: earn.purchaseAmount,
+            estimatedPoints: Number(earn.pointsAmount),
+            awaitingUntil: awaitingUntil(earn.createdAt).toISOString(),
+          },
+        });
+        const [{ waiting }] = await tx
+          .select({ waiting: sql<number>`count(*)::int` })
+          .from(loyaltyTransactions)
+          .where(
+            and(
+              eq(loyaltyTransactions.organizationId, earn.organizationId),
+              eq(loyaltyTransactions.status, 'AWAITING_BUDGET'),
+            ),
+          );
+        return { held: true, firstWaiting: waiting === 1 };
+      },
+    );
+  }
+
+  /** The organization's earns waiting for budget, oldest first: the order they are sent in. */
+  async listAwaitingBudget(organizationId: string): Promise<AwaitingEarn[]> {
+    return withTenant(this.db, organizationId, async (tx) => {
+      const rows = await tx
+        .select({
+          transactionId: loyaltyTransactions.id,
+          operationId: operations.id,
+          organizationEndUserId: loyaltyTransactions.organizationCustomerId,
+          idempotencyKey: loyaltyTransactions.idempotencyKey,
+          points: loyaltyTransactions.pointsAmount,
+          createdAt: loyaltyTransactions.createdAt,
+        })
+        .from(operations)
+        .innerJoin(
+          loyaltyTransactions,
+          and(
+            eq(loyaltyTransactions.organizationId, operations.tenantId),
+            eq(loyaltyTransactions.idempotencyKey, operations.idempotencyKey),
+          ),
+        )
+        .where(
+          and(
+            eq(operations.tenantId, organizationId),
+            eq(operations.status, 'AWAITING_BUDGET'),
+            eq(operations.commandType, EARN_COMMAND),
+            eq(loyaltyTransactions.status, 'AWAITING_BUDGET'),
+          ),
+        )
+        .orderBy(asc(operations.createdAt), asc(operations.id));
+      return rows.map((row) => ({ ...row, points: Number(row.points) }));
+    });
+  }
+
+  /** How many earns wait for budget, their points, and the oldest one's acceptance. */
+  async awaitingBudgetSummary(
+    organizationId: string,
+  ): Promise<{ earns: number; points: number; oldestCreatedAt: Date | null }> {
+    return withTenant(this.db, organizationId, async (tx) => {
+      const [row] = await tx
+        .select({
+          earns: sql<number>`count(*)::int`,
+          points: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
+          oldest: sql<string | null>`min(${loyaltyTransactions.createdAt})`,
+        })
+        .from(loyaltyTransactions)
+        .where(
+          and(
+            eq(loyaltyTransactions.organizationId, organizationId),
+            eq(loyaltyTransactions.status, 'AWAITING_BUDGET'),
+          ),
+        );
+      return {
+        earns: row.earns,
+        points: Number(row.points),
+        oldestCreatedAt: row.oldest ? new Date(row.oldest) : null,
+      };
+    });
+  }
+
+  /** Organizations with an earn waiting for budget. Platform-wide, as the connection's own role (worker only). */
+  async organizationsAwaitingBudget(): Promise<string[]> {
+    const rows = await this.db
+      .selectDistinct({ organizationId: operations.tenantId })
+      .from(operations)
+      .where(and(eq(operations.status, 'AWAITING_BUDGET'), eq(operations.commandType, EARN_COMMAND)));
+    return rows.map((row) => row.organizationId);
+  }
+
+  /**
+   * A top-up covers this earn: back to PENDING with its command, which the chain-submit worker then
+   * sends as any other earn. Its points, fixed at acceptance, don't change. Only while it still waits.
+   */
+  async releaseAwaitingEarn(earn: Pick<AwaitingEarn, 'transactionId' | 'operationId'>): Promise<boolean> {
+    return inTenantOf(
+      this.db,
+      (db) => tenantOf.loyaltyTransaction(db, earn.transactionId),
+      async (tx) => {
+        if (!(await lockAwaitingTransaction(tx, earn.transactionId))) return false;
+        await tx
+          .update(loyaltyTransactions)
+          .set({ status: 'PENDING', updatedAt: new Date() })
+          .where(eq(loyaltyTransactions.id, earn.transactionId));
+        const released = await tx
+          .update(operations)
+          .set({ status: 'PENDING', errorMessage: null, updatedAt: new Date() })
+          .where(and(eq(operations.id, earn.operationId), eq(operations.status, 'AWAITING_BUDGET')))
+          .returning({ id: operations.id });
+        if (released.length === 0) throw new Error(`earn ${earn.transactionId} waits, but its command does not`);
+        return true;
+      },
+    );
+  }
+
+  /**
+   * An earn stops waiting without being sent: `BUDGET_EXHAUSTED` when no top-up came in time,
+   * `REJECTED` when its program, organization or license stopped accepting earns. Only while it waits.
+   */
+  async failAwaitingEarn(params: { loyaltyTransactionId: string; failureCode: EarnFailureCode; reason: string }) {
+    return inTenantOf(
+      this.db,
+      (db) => tenantOf.loyaltyTransaction(db, params.loyaltyTransactionId),
+      async (tx) => {
+        const earn = await lockAwaitingTransaction(tx, params.loyaltyTransactionId);
+        if (!earn) return false;
+        await failHeldEarn(tx, earn, params.failureCode, params.reason);
+        return true;
+      },
+    );
+  }
+
+  /**
+   * The business reversed an earn still waiting for budget (an order cancelled): it is cancelled
+   * instead, with nothing to take back, as a 0-point REVERSAL so a retry under the same key answers the
+   * same. The earn ends FAILED (`CANCELLED`).
+   */
+  async cancelAwaitingEarn(params: {
+    organizationId: string;
+    loyaltyTransactionId: string;
+    idempotencyKey: string;
+    reason: string;
+  }) {
+    return withTenant(this.db, params.organizationId, async (tx) => {
+      const earn = await lockAwaitingTransaction(tx, params.loyaltyTransactionId);
+      if (!earn) return null;
+      await failHeldEarn(tx, earn, 'CANCELLED', 'Cancelled while waiting for budget');
+      const [reversal] = await tx
+        .insert(loyaltyTransactions)
+        .values({
+          organizationId: params.organizationId,
+          organizationCustomerId: earn.organizationCustomerId,
+          transactionType: 'REVERSAL',
+          pointsAmount: 0,
+          idempotencyKey: params.idempotencyKey,
+          receiptReference: params.reason,
+          status: 'CONFIRMED',
+          reversesTransactionId: earn.id,
+          metadata: { reversedTransactionType: 'EARN', cancelledAwaitingBudget: true },
+        })
+        .returning();
+      await recordAudit(tx, {
+        organizationId: params.organizationId,
+        action: 'credits.earn_cancelled',
+        targetType: 'loyalty_transaction',
+        targetId: earn.id,
+        changes: { reason: params.reason, points: Number(earn.pointsAmount) },
+      });
+      return { reversal, newBalance: await balanceOf(tx, earn.organizationCustomerId) };
+    });
   }
 
   async findOperationForClaim(organizationId: string, idempotencyKey: string) {

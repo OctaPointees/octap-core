@@ -22,7 +22,15 @@ export interface BalanceSnapshot {
 }
 
 export type LoyaltyTxType = 'EARN' | 'REDEEM' | 'REVERSAL' | 'TRANSFER' | 'EXPIRY' | 'ADJUSTMENT';
-export type LoyaltyTxStatus = 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
+/**
+ * - `AWAITING_BUDGET`: an earn the program's budget could not cover. It holds no budget and credits
+ *   nothing; OctaP sends it once a top-up covers it, in the order earns arrived, or fails it
+ *   (`BUDGET_EXHAUSTED`) `EARN_AWAITING_BUDGET_HOURS` after it was accepted.
+ */
+export type LoyaltyTxStatus = 'PENDING' | 'AWAITING_BUDGET' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
+
+/** How long an earn waits for a top-up before it fails with `BUDGET_EXHAUSTED`. */
+export const EARN_AWAITING_BUDGET_HOURS = 72;
 
 export interface EarnPointsRequest {
   organizationEndUserId: string;
@@ -212,7 +220,8 @@ export interface LoyaltyTransactionPage {
   nextCursor: string | null;
 }
 
-export type BudgetWarningThreshold = 80 | 95;
+/** A percentage of the budget used, 1–99: one of the Owner's `BudgetAlertSettings.usedPercents`. */
+export type BudgetWarningThreshold = number;
 
 export interface IssuanceBudgetShard {
   shardId: string;
@@ -246,14 +255,87 @@ export interface IssuanceBudgetDto {
    * refused until a `PROGRAM_CAP_CHANGE` raises the cap.
    */
   topUpHeadroom: number;
-  /** 80 or 95 once the fullest shard has used that percentage of its share, otherwise null. */
+  /**
+   * The highest of the Owner's `usedPercents` the fullest shard has reached, otherwise null. With
+   * the default settings, 80 or 95.
+   */
   warningThreshold: BudgetWarningThreshold | null;
+  /** How much of its share the fullest shard has used, 0–100, rounded down: what `usedPercents` are judged on. */
+  usedPercent: number;
+  /** Earns waiting for a top-up (`AWAITING_BUDGET`). */
+  awaiting: IssuanceBudgetAwaiting;
   /** A shard never borrows from another, so an earn can fail while the total is above zero. */
   shards: IssuanceBudgetShard[];
   /** Latest first, at most 20. */
   recentTopUps: IssuanceBudgetTopUp[];
   observedAt: string;
 }
+
+/** The earns waiting for budget, and what it takes to send them all. */
+export interface IssuanceBudgetAwaiting {
+  earns: number;
+  points: number;
+  /** The smallest top-up that covers every waiting earn now: `points` less what the shards still hold, at least 0. */
+  topUpNeeded: number;
+  /** How far `budgetCap` must rise first for that top-up to fit (`topUpNeeded` less `topUpHeadroom`), at least 0. */
+  capRaiseNeeded: number;
+  /** When the oldest waiting earn fails if no top-up covers it; null when none waits. */
+  oldestExpiresAt: string | null;
+}
+
+/** Default `BudgetAlertSettings`: what a program has until its Owner changes them. */
+export const BUDGET_ALERT_DEFAULTS: BudgetAlertSettings = {
+  usedPercents: [80, 95],
+  daysLeft: 14,
+  dailyPoints: null,
+  quietHours: null,
+  email: true,
+};
+
+/** The bounds `PUT …/budget/alerts` enforces. */
+export const BUDGET_ALERT_LIMITS = {
+  /** At least one, at most five percentages, each 1–99. */
+  usedPercents: { min: 1, max: 99, count: 5 },
+  daysLeft: { min: 1, max: 365 },
+  dailyPoints: { min: 1, max: Number.MAX_SAFE_INTEGER },
+  quietHours: { min: 1, max: 168 },
+} as const;
+
+/**
+ * When OctaP warns an Owner about the issuance budget. Every alert is a `budget.low` or
+ * `budget.issuance_unusual` event: in the console's notifications, by email to every Owner while
+ * `email` is on, and to webhooks subscribed to it. Checked every 5 minutes; "today" is the
+ * organization's own day (`timeZone`).
+ */
+export interface BudgetAlertSettings {
+  /**
+   * Percentages of the budget used, lowest first, judged on the fullest shard (a dry shard refuses
+   * earns while others still have budget). One alert each time usage rises past a higher one; a
+   * top-up that brings usage back under one lets it alert again.
+   */
+  usedPercents: number[];
+  /**
+   * Alert when the budget would last this many days or fewer at the last 30 days' pace, at most once a
+   * day; null is off. Insights' `BUDGET_LOW` signal uses the same number (14 when off).
+   */
+  daysLeft: number | null;
+  /** Alert when the points issued since midnight pass this, once a day; null is off. */
+  dailyPoints: number | null;
+  /** Alert when no earn has come in for this many hours, once per quiet spell; null is off. */
+  quietHours: number | null;
+  /** Email the Owners each alert, with a link to top up. */
+  email: boolean;
+}
+
+/** `GET /v1/console/organizations/{organizationId}/budget/alerts`: Owners and Business Developers read it. */
+export interface BudgetAlertsDto extends BudgetAlertSettings {
+  organizationId: string;
+  /** When an Owner last changed them; null while they are the defaults set at provisioning. */
+  updatedAt: string | null;
+}
+
+/** `PUT /v1/console/organizations/{organizationId}/budget/alerts`: Owner only, every field required. */
+export type UpdateBudgetAlertsRequest = BudgetAlertSettings;
 
 /**
  * `GET /v1/credits/transactions` and `GET /v1/console/organizations/{organizationId}/transactions`:

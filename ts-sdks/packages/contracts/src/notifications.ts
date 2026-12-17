@@ -67,6 +67,11 @@ const always = (severity: NotificationSeverity) => (): NotificationSeverity => s
 export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRule<T> | null } = {
   'credits.earned': null,
   'credits.earn.confirmed': null,
+  // Customers wait for points until the Owner tops up: the Owner must act.
+  'credits.earn.awaiting_budget': {
+    console: { audience: 'OWNER', severity: always('WARNING') },
+    groupBy: 'organizationEndUserId',
+  },
   'credits.earn.failed': {
     console: { audience: 'MEMBER', severity: always('WARNING') },
     groupBy: 'failureCode',
@@ -110,6 +115,9 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   // The customer sees it at the till or in the claim; a hold that ran out is routine.
   'credits.redemption.failed': null,
   'budget.low': { console: { audience: 'OWNER', severity: always('WARNING') } },
+  'budget.issuance_unusual': { console: { audience: 'OWNER', severity: always('WARNING') } },
+  // A reminder to the customer, sent by the business's own systems.
+  'points.expiring': null,
   'license.usage_threshold': {
     console: { audience: 'OWNER', severity: always('WARNING') },
     // The System Admin hears of 100% only: 80% is the Owner's early warning.

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `earnPoints` no longer answers 422 when the issuance budget can't cover the earn: the earn comes back
+  as `AWAITING_BUDGET` and waits up to 72 hours for a top-up (see `credits.earn.awaiting_budget`).
+  `reverseTransaction` on a waiting earn cancels it, with `pointsAmount: 0`.
+
 ## 0.8.6
 
 Additive only. Needs `@octap/contracts` 0.6.8 or later.

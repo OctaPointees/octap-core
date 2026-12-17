@@ -63,6 +63,24 @@ export class ReversalService {
     }
     if (original.transactionType === 'EARN' && original.pointsAmount === 0)
       throw new BadRequestException('This purchase earned no points, so there is nothing to reverse');
+    // Waiting for budget: nothing was credited, so there is nothing to take back. Cancel it instead.
+    if (original.transactionType === 'EARN' && original.status === 'AWAITING_BUDGET') {
+      const cancelled = await this.creditsRepo.cancelAwaitingEarn({
+        organizationId,
+        loyaltyTransactionId: original.id,
+        idempotencyKey: request.idempotencyKey,
+        reason: request.reason,
+      });
+      if (!cancelled) throw new ConflictException('The earn stopped waiting for budget meanwhile; try again');
+      return {
+        reversalTransactionId: cancelled.reversal.id,
+        reversedTransactionId: original.id,
+        organizationEndUserId: original.organizationCustomerId,
+        pointsAmount: 0,
+        newBalance: cancelled.newBalance,
+        idempotencyKey: cancelled.reversal.idempotencyKey,
+      };
+    }
     if (original.status !== 'CONFIRMED') {
       throw new BadRequestException(
         original.status === 'REVERSED'

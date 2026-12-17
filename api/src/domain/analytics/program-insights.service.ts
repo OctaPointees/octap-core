@@ -1,7 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { ProgramCirculation, ProgramInsights, ProgramSignal } from '@octap/contracts';
+import {
+  BUDGET_ALERT_DEFAULTS,
+  type PointsExpirySummary,
+  type ProgramCirculation,
+  type ProgramInsights,
+  type ProgramSignal,
+} from '@octap/contracts';
 import { IssuanceBudgetService } from '#domain/credits/issuance-budget.service.js';
 import { ProgramAnalyticsRepository } from '#infra/db/repositories/program-analytics.repository.js';
+import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
+import { PointsExpiryService } from './points-expiry.service.js';
 import { ProgramAnalyticsService } from './program-analytics.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -9,7 +17,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const EXPIRING_DAYS = 7;
 /** A change in points earned this large, either way, is a signal. */
 const EARN_CHANGE = 0.2;
-const BUDGET_LOW_DAYS = 14;
 const REVERSAL_SHARE = 0.1;
 
 /**
@@ -27,6 +34,8 @@ export class ProgramInsightsService {
     private readonly analytics: ProgramAnalyticsService,
     private readonly repository: ProgramAnalyticsRepository,
     private readonly budget: IssuanceBudgetService,
+    private readonly pointsExpiry: PointsExpiryService,
+    private readonly programs: ProgramsRepository,
   ) {}
 
   async insights(userId: string, organizationId: string, input: Record<string, unknown>): Promise<ProgramInsights> {
@@ -41,9 +50,19 @@ export class ProgramInsightsService {
       this.analytics.voucherPerformance(userId, organizationId, { ...range, limit: '3' }),
     ]);
     const now = new Date();
-    const expiring = await this.analytics.withMemberAccess(userId, organizationId, (tx) =>
-      this.repository.expiringUnused(tx, organizationId, now, new Date(now.getTime() + EXPIRING_DAYS * DAY_MS)),
-    );
+    const { expiring, pointsExpiry } = await this.analytics.withMemberAccess(userId, organizationId, async (tx) => ({
+      expiring: await this.repository.expiringUnused(
+        tx,
+        organizationId,
+        now,
+        new Date(now.getTime() + EXPIRING_DAYS * DAY_MS),
+      ),
+      pointsExpiry: await this.pointsExpiry.summary(tx, organizationId, { from, to }, now),
+    }));
+    // The Owner's "days of budget left" alert, so the page and the alert never disagree; while it is
+    // off, the default still marks the signal.
+    const program = await this.programs.findByOrganization(organizationId);
+    const budgetLowDays = program?.budgetAlertDaysLeft ?? BUDGET_ALERT_DEFAULTS.daysLeft!;
     const days = (to.getTime() - from.getTime()) / DAY_MS;
     const earnedPerDay = Math.round((current.circulation.earned / days) * 100) / 100;
     const budget = await this.budget
@@ -69,7 +88,11 @@ export class ProgramInsightsService {
       expiringSoon: { days: EXPIRING_DAYS, vouchers: expiring },
       segments,
       topVouchers: top.items,
-      signals: signalsOf(current.circulation, previous.circulation, budget?.daysLeft ?? null, expiring, segments),
+      pointsExpiry,
+      signals: signalsOf(current.circulation, previous.circulation, budget?.daysLeft ?? null, expiring, segments, {
+        budgetLowDays,
+        pointsExpiry,
+      }),
     };
   }
 }
@@ -81,9 +104,11 @@ export function signalsOf(
   daysLeft: number | null,
   expiring: number,
   segments: { active: number; lapsing: number },
+  options: { budgetLowDays?: number; pointsExpiry?: PointsExpirySummary } = {},
 ): ProgramSignal[] {
   const signals: ProgramSignal[] = [];
-  if (daysLeft !== null && daysLeft <= BUDGET_LOW_DAYS) signals.push({ code: 'BUDGET_LOW', value: daysLeft });
+  const budgetLowDays = options.budgetLowDays ?? BUDGET_ALERT_DEFAULTS.daysLeft!;
+  if (daysLeft !== null && daysLeft <= budgetLowDays) signals.push({ code: 'BUDGET_LOW', value: daysLeft });
   if (previous.earned > 0) {
     const change = (current.earned - previous.earned) / previous.earned;
     const percent = Math.round(change * 100);
@@ -93,6 +118,8 @@ export function signalsOf(
   if (current.earned > 0 && current.reversed / current.earned >= REVERSAL_SHARE)
     signals.push({ code: 'REVERSALS_HIGH', value: Math.round((current.reversed / current.earned) * 100) });
   if (expiring > 0) signals.push({ code: 'VOUCHERS_EXPIRING', value: expiring });
+  if (options.pointsExpiry?.expires && options.pointsExpiry.expiringIn30Days > 0)
+    signals.push({ code: 'POINTS_EXPIRING', value: options.pointsExpiry.expiringIn30Days });
   if (segments.lapsing > segments.active) signals.push({ code: 'MEMBERS_LAPSING', value: segments.lapsing });
   return signals;
 }

@@ -81,8 +81,11 @@ Events (types in `@octap/contracts`' `WebhookEvent`):
 | --- | --- | --- |
 | `credits.earned` | an earn is accepted (still PENDING on-chain), not on a retried key | `CreditsRepository.recordEarnTransaction` |
 | `credits.earn.confirmed` | the chain confirmed an earn | `CreditsRepository.confirmEarnOnChain` |
-| `credits.earn.failed` | an accepted earn definitely failed | `CreditsRepository.failEarnOnChain` |
-| `budget.low` | the fullest budget shard crossed 80% or 95% used | `ProgramsRepository.recordBudgetWarning` |
+| `credits.earn.failed` | an accepted earn definitely failed, or stopped waiting for budget | `CreditsRepository.failEarnOnChain`, `failAwaitingEarn`, `cancelAwaitingEarn` |
+| `credits.earn.awaiting_budget` | an accepted earn waits for a budget top-up | `CreditsRepository.recordEarnTransaction`, `holdEarnForBudget` |
+| `budget.low` | the fullest budget shard crossed one of the Owner's percentages used, or the budget lasts the Owner's days or fewer | `BudgetAlertsRepository.record` (`BudgetWarningWorker`) |
+| `budget.issuance_unusual` | more points today than the Owner's daily limit, or no earn for the Owner's quiet hours | `BudgetAlertsRepository.record` (`BudgetWarningWorker`) |
+| `points.expiring` | a customer's points are 30, then 7, days from expiry | `PointsExpiryRepository.noticeExpiringPoints` (`PointsExpiringWorker`) |
 | `license.usage_threshold` | this license month's transactions reached 80% or 100% of the limit | `takeLicenseTransaction` |
 | `license.expiry_notice` | the latest license is 30/7/1 days from its end, entered grace, or expired; or a renewed license is 30/7/1 days from its end and the next one lacks some of its features (`featuresLost`) | `LicensesRepository.recordExpiryNotices` (`LicenseExpiryWorker`) |
 | `license.activated` / `license.renewed` / `license.upgraded` | a SePay transfer paid a license order: a license from now, following one still in force, or a higher tier from now with the days left added | `PaymentTransfersRepository.processNext` (`PaymentTransferWorker`) |

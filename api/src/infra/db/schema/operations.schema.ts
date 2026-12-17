@@ -16,7 +16,9 @@ export const operations = pgTable(
       .references(() => organizations.id, { onDelete: 'cascade' }),
     idempotencyKey: text('idempotency_key').notNull(),
     commandType: text('command_type').notNull(),
-    /** PENDING -> PROCESSING -> SUBMITTED | FAILED, or UNKNOWN if a worker died mid-PROCESSING
+    /** An earn the budget can't cover waits as AWAITING_BUDGET (no digest, nothing sent) until a
+     * top-up covers it (back to PENDING) or it fails (FAILED).
+     * PENDING -> PROCESSING -> SUBMITTED | FAILED, or UNKNOWN if a worker died mid-PROCESSING
      * (see `recoverStaleProcessing`) or a submit's outcome was lost: never auto-retried — that
      * could create a second business effect — but settled by `suiTxDigest` (OCT-52's
      * `ChainOutcomeReconciler`). */
@@ -62,6 +64,10 @@ export const operations = pgTable(
     index('operations_unconfirmed_idx')
       .on(t.id)
       .where(sql`${t.status} = 'SUBMITTED' and ${t.confirmedAt} is null`),
+    /** Earns waiting for budget, oldest first: sent in the order they arrived. */
+    index('operations_awaiting_budget_idx')
+      .on(t.tenantId, t.createdAt)
+      .where(sql`${t.status} = 'AWAITING_BUDGET'`),
     /** Trace by a Sui digest the chain has not confirmed yet (T-C4). */
     index('operations_tenant_digest_idx')
       .on(t.tenantId, t.suiTxDigest)

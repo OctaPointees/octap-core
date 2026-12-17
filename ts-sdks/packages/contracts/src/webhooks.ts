@@ -205,6 +205,7 @@ export type WebhookEventType =
   | 'credits.earned'
   | 'credits.earn.confirmed'
   | 'credits.earn.failed'
+  | 'credits.earn.awaiting_budget'
   | 'credits.redemption.confirmed'
   | 'credits.reversed'
   | 'activity.unrecognised'
@@ -220,6 +221,8 @@ export type WebhookEventType =
   | 'voucher.expired'
   | 'voucher.member_expired'
   | 'budget.low'
+  | 'budget.issuance_unusual'
+  | 'points.expiring'
   | 'license.usage_threshold'
   | 'license.expiry_notice'
   | 'budget.topped_up'
@@ -294,7 +297,31 @@ export interface CreditsChainConfirmedEventData {
   voucher?: { voucherOwnershipId: string; expiresAt: string | null };
 }
 
-export type EarnFailureCode = 'BUDGET_EXHAUSTED' | 'REJECTED';
+/**
+ * Why an accepted earn failed:
+ * - `BUDGET_EXHAUSTED`: the program's budget could not cover it, and no top-up came within
+ *   `EARN_AWAITING_BUDGET_HOURS` (or, before earns waited, at once).
+ * - `REJECTED`: the chain refused it, or it was waiting for budget when the program, organization or
+ *   license stopped accepting earns.
+ * - `CANCELLED`: the business reversed it while it was waiting for budget.
+ */
+export type EarnFailureCode = 'BUDGET_EXHAUSTED' | 'REJECTED' | 'CANCELLED';
+
+/**
+ * `credits.earn.awaiting_budget`: an accepted earn the program's budget can't cover now. Nothing is
+ * credited and no budget is used. OctaP sends it once a top-up covers it, in the order earns arrived:
+ * then `credits.earn.confirmed` follows as usual. If none comes by `awaitingUntil`,
+ * `credits.earn.failed` follows with `BUDGET_EXHAUSTED`. Reversing it meanwhile cancels it
+ * (`credits.earn.failed` with `CANCELLED`). A retry under the same key returns it, still waiting.
+ */
+export interface CreditsEarnAwaitingBudgetEventData {
+  transactionId: string;
+  organizationEndUserId: string;
+  purchaseAmount: number | null;
+  estimatedPoints: number;
+  /** When it fails if no top-up covers it first. */
+  awaitingUntil: string;
+}
 
 /**
  * `credits.earn.failed`: an accepted earn definitely failed. Its hold was released and nothing was
@@ -398,13 +425,63 @@ export interface VoucherMemberExpiringEventData {
 export const VOUCHER_EXPIRING_NOTICE_DAYS = 3;
 
 /**
- * `budget.low`: the fullest budget shard crossed a threshold. Sent once per crossing; a top-up that
- * brings usage back below it lets it fire again. Checked periodically, not on each earn.
+ * `budget.low`, by `trigger`:
+ * - `USED_PERCENT`: the fullest budget shard rose past one of the Owner's `usedPercents`. Sent once per
+ *   crossing; a top-up that brings usage back below it lets it fire again.
+ * - `DAYS_LEFT`: at the last 30 days' pace the budget lasts fewer than the Owner's `daysLeft`. At most
+ *   once a day.
+ * Checked every 5 minutes, not on each earn.
  */
 export interface BudgetLowEventData {
+  /** The highest `usedPercents` value reached now; 0 when none is (only on a `DAYS_LEFT` alert). */
   threshold: BudgetWarningThreshold;
   remaining: number;
   capacity: number;
+  trigger: 'USED_PERCENT' | 'DAYS_LEFT';
+  /** At the last 30 days' pace; null when nothing was issued in them. */
+  daysLeft: number | null;
+  /** The Owner's `daysLeft` setting the alert compared against; null when it is off. */
+  daysLeftThreshold: number | null;
+  /** Earns waiting for a top-up, and their points. */
+  awaitingEarns: number;
+  awaitingPoints: number;
+}
+
+/**
+ * `budget.issuance_unusual`: points are being issued unusually, by the Owner's own settings:
+ * - `DAILY_ABOVE`: the points issued since midnight (the organization's time zone) passed
+ *   `threshold`, the Owner's `dailyPoints`. Once a day. A leaked API key or a store sending wrong
+ *   earns looks like this.
+ * - `NO_EARNS`: no earn came in for `threshold` hours, the Owner's `quietHours`. Once per quiet
+ *   spell: the next earn starts a new one. A store that stopped sending earns looks like this.
+ */
+export interface BudgetIssuanceUnusualEventData {
+  trigger: 'DAILY_ABOVE' | 'NO_EARNS';
+  /** `DAILY_ABOVE`: the points issued today. `NO_EARNS`: 0. */
+  points: number;
+  /** The setting it passed: points a day, or hours. */
+  threshold: number;
+  /** The organization's day it was checked on, `YYYY-MM-DD`. */
+  date: string;
+  /** The last earn accepted before it was checked; null before the first. */
+  lastEarnAt: string | null;
+}
+
+/** How long before a customer's points expire `points.expiring` is sent: once at 30 days, once at 7. */
+export const POINTS_EXPIRING_NOTICE_DAYS = [30, 7] as const;
+
+/**
+ * `points.expiring`: some of a customer's points expire within `daysBefore` days unless they spend
+ * them. Sent at most once per customer for each of `POINTS_EXPIRING_NOTICE_DAYS` for the same points:
+ * points already within 7 days when first seen get only the 7-day one.
+ */
+export interface PointsExpiringEventData {
+  organizationEndUserId: string;
+  /** The points that expire within `daysBefore` days and were not in an earlier notice of this step. */
+  points: number;
+  /** When the first of them expires. */
+  expiresAt: string;
+  daysBefore: (typeof POINTS_EXPIRING_NOTICE_DAYS)[number];
 }
 
 /**
@@ -665,6 +742,7 @@ export type WebhookEvent =
   | WebhookEventOf<'credits.earned', CreditsEarnedEventData>
   | WebhookEventOf<'credits.earn.confirmed', CreditsChainConfirmedEventData>
   | WebhookEventOf<'credits.earn.failed', CreditsEarnFailedEventData>
+  | WebhookEventOf<'credits.earn.awaiting_budget', CreditsEarnAwaitingBudgetEventData>
   | WebhookEventOf<'credits.redemption.confirmed', CreditsChainConfirmedEventData>
   | WebhookEventOf<'credits.reversed', ReversalEventData>
   | WebhookEventOf<'activity.unrecognised', ActivityUnrecognisedEventData>
@@ -680,6 +758,8 @@ export type WebhookEvent =
   | WebhookEventOf<'voucher.expired', VoucherExpiredEventData>
   | WebhookEventOf<'voucher.member_expired', VoucherMemberExpiredEventData>
   | WebhookEventOf<'budget.low', BudgetLowEventData>
+  | WebhookEventOf<'budget.issuance_unusual', BudgetIssuanceUnusualEventData>
+  | WebhookEventOf<'points.expiring', PointsExpiringEventData>
   | WebhookEventOf<'license.usage_threshold', LicenseUsageThresholdEventData>
   | WebhookEventOf<'license.expiry_notice', LicenseExpiryNoticeEventData>
   | WebhookEventOf<'budget.topped_up', BudgetToppedUpEventData>
@@ -714,6 +794,7 @@ export const WEBHOOK_EVENT_TYPES = [
   'credits.earned',
   'credits.earn.confirmed',
   'credits.earn.failed',
+  'credits.earn.awaiting_budget',
   'credits.redemption.confirmed',
   'credits.redemption.failed',
   'credits.reversed',
@@ -731,6 +812,8 @@ export const WEBHOOK_EVENT_TYPES = [
   'voucher.member_expired',
   'voucher.member_expiring',
   'budget.low',
+  'budget.issuance_unusual',
+  'points.expiring',
   'budget.topped_up',
   'budget.top_up.failed',
   'program.provisioned',

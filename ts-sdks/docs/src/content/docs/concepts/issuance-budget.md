@@ -74,15 +74,21 @@ This API isn't part of the SDK, because cap changes use a console session, not a
 
 ## Get a warning before it runs out
 
-OctaP checks every few minutes and sends the [`budget.low`](/reference/webhook-events/#budgetlow) webhook when your budget crosses 80% and 95% used. Each crossing sends one event. A top-up that brings usage back below a threshold lets it fire again.
+OctaP checks every 5 minutes and sends the [`budget.low`](/reference/webhook-events/#budgetlow) webhook when your budget crosses one of the Owner's percentages used (80% and 95% by default), or will last the Owner's number of days or fewer at the last 30 days' pace (14 by default). Each crossing sends one event, and days left at most one a day. A top-up that brings usage back below a percentage lets it fire again. Nothing is sent before the program's first earn.
 
-Usage is measured against `capacity`, which is your initial budget plus every applied top-up. With several shards, it follows the fullest one, because a dry shard refuses earns even while others have budget left. `warningThreshold` in `getIssuanceBudget` shows the current level.
+The Owner can also ask for [`budget.issuance_unusual`](/reference/webhook-events/#budgetissuance_unusual): more points in one day than a limit, or no earns for some hours. Every alert also shows in the console's notifications and, unless the Owner turns it off, is emailed to every Owner with a link to top up. Owners change these in the console (Settings, Program, Budget alerts); Business Developers can read them. Every change goes to the audit log.
+
+Usage is measured against `capacity`, which is your initial budget plus every applied top-up. With several shards, it follows the fullest one, because a dry shard refuses earns even while others have budget left. `warningThreshold` in `getIssuanceBudget` shows the highest of the Owner's percentages reached, and `usedPercent` the share used.
 
 ## When the budget runs out
 
-- **Before accepting:** an earn that the budget can't cover gets a 422, and nothing is reserved.
-- **After accepting:** earns in flight aren't counted in that check, so an accepted earn can still fail. You then get the [`credits.earn.failed`](/reference/webhook-events/#creditsearnfailed) webhook with `failureCode: 'BUDGET_EXHAUSTED'`.
+The budget never goes below zero, and an earn is never refused for it. An earn the budget can't cover is accepted as `AWAITING_BUDGET` instead, and you get [`credits.earn.awaiting_budget`](/reference/webhook-events/#creditsearnawaiting_budget). That happens when it is accepted, or later, if the chain finds the earn's shard dry. A waiting earn uses no budget and credits nothing yet; the customer sees its points as pending.
 
-To retry a failed earn after a top-up, use a [new idempotency key](/guides/earn-and-reverse-points/#when-an-earn-fails).
+- **After a top-up:** waiting earns are sent oldest first, as far as the top-up goes, each with the points computed when it was accepted. `awaiting` in `getIssuanceBudget` shows how many wait, their points, the smallest top-up that sends them all (`topUpNeeded`) and how far the cap must rise first for it (`capRaiseNeeded`).
+- **After 72 hours without one:** it fails with [`credits.earn.failed`](/reference/webhook-events/#creditsearnfailed) and `failureCode: 'BUDGET_EXHAUSTED'`. Its pending points and license transaction are given back. To try again after a top-up, use a [new idempotency key](/guides/earn-and-reverse-points/#when-an-earn-fails).
+- **Cancelled order:** reverse the waiting earn. Nothing is taken back, and it fails with `CANCELLED`.
+- **Program, organization or license stops accepting earns:** waiting earns fail with `REJECTED`, and no budget alert is sent.
+
+An earn draws only on its own shard, chosen by its idempotency key. With several shards, an earn waits while its shard is dry even if another shard has budget.
 
 A program with several budget shards splits its budget evenly, and a shard never borrows from another. So an earn can be refused while `remaining` is above zero. `shards` shows each amount.

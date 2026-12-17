@@ -3,6 +3,7 @@ import { EarnService, pointsForPurchase } from '#domain/credits/earn.service.js'
 import type { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { OperationPayloadConflictError } from '#infra/db/repositories/operations.repository.js';
 import type { IssuanceBudgetService } from '#domain/credits/issuance-budget.service.js';
+import type { AwaitingBudgetNotifier } from '#domain/credits/awaiting-budget-notifier.js';
 import type { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import type { LevelBoost, MembershipRepository } from '#infra/db/repositories/membership.repository.js';
 import { stub } from '../../../helpers/stub.js';
@@ -65,6 +66,7 @@ describe('EarnService', () => {
       campaignId: undefined,
       campaignMultiplierBps: 10_000,
       multiplierBps: 10_000,
+      awaitingBudget: false,
       gate: expect.any(Function),
     });
   });
@@ -92,17 +94,36 @@ describe('EarnService', () => {
     const service = new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS, NO_LEVEL);
     await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 409 });
   });
-  it('rejects an earn the budget cannot cover, before reserving anything', async () => {
+  it('accepts an earn the budget cannot cover as waiting for budget, and tells the Owners', async () => {
     const { repo, recordEarnTransaction } = setup();
+    recordEarnTransaction.mockImplementationOnce((async (params: { idempotencyKey: string }) => ({
+      transaction: buildLoyaltyTransaction({
+        id: 'tx-1',
+        organizationCustomerId: 'user-1',
+        purchaseAmount: 100000,
+        pointsAmount: 1000,
+        status: 'AWAITING_BUDGET',
+        idempotencyKey: params.idempotencyKey,
+      }),
+      newBalance: 150,
+      isNew: true,
+    })) as never);
+    const startedWaiting = vi.fn(async () => {});
     const service = new EarnService(
       repo,
       PROGRAMS_REPO,
       stub<IssuanceBudgetService>({ canCover: async () => false }),
       NO_CAMPAIGNS,
       NO_LEVEL,
+      stub<AwaitingBudgetNotifier>({ startedWaiting }),
     );
-    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 422 });
-    expect(recordEarnTransaction).not.toHaveBeenCalled();
+    await expect(service.executeEarn('org-1', request)).resolves.toMatchObject({
+      status: 'AWAITING_BUDGET',
+      estimatedPoints: 1000,
+      pointsEarned: null,
+    });
+    expect(recordEarnTransaction).toHaveBeenCalledWith(expect.objectContaining({ awaitingBudget: true }));
+    expect(startedWaiting).toHaveBeenCalledWith('org-1');
   });
   it('records a purchase too small to earn a point as a 0-point earn, never sent to the chain', async () => {
     const { repo, recordEarnTransaction } = setup();
@@ -408,9 +429,11 @@ describe('EarnService membership level extra points (OCT-411)', () => {
 
   it('checks the budget against the boosted points', async () => {
     const { service, canCover, recordEarnTransaction } = withLevel(GOLD, { canCover: async () => false });
-    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 422 });
-    expect(canCover).toHaveBeenCalledWith(expect.anything(), 'idem-1', 1500);
-    expect(recordEarnTransaction).not.toHaveBeenCalled();
+    await service.executeEarn('org-1', request);
+    expect(canCover).toHaveBeenCalledWith(expect.anything(), 'idem-1', 1500, 'org-1');
+    expect(recordEarnTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ estimatedPoints: 1500, awaitingBudget: true }),
+    );
   });
 
   it('refuses an earn whose level changed while it was accepted (409), so a retry gets the new level', async () => {

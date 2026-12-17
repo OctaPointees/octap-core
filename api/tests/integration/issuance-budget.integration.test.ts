@@ -477,10 +477,25 @@ describe('issuance budget', () => {
       (await deliveriesWithEvents(ctx.db))
         .filter((delivery) => delivery.eventType === 'budget.low')
         .map((delivery) => delivery.payload);
+    /** The budget.low fields this block checks; days left and waiting earns are covered in budget-alerts. */
+    const percentWarning = (threshold: number, remaining: number, capacity: number) =>
+      expect.objectContaining({ trigger: 'USED_PERCENT', threshold, remaining, capacity });
 
     beforeEach(async () => {
       // What the Owner does in the console; covered in console-webhooks-refund-policy.
       await ctx.app.get(WebhookEndpointsService).register(orgId, 'https://merchant.test/hooks');
+      // Alerts start with the first earn; days left is off so only the percentages speak here.
+      const { memberId } = await seedMember(ctx.db, orgId);
+      await ctx
+        .http()
+        .post('/v1/credits/earn')
+        .set({ authorization: `Bearer ${(await seedCredential(ctx.db, orgId)).rawKey}` })
+        .send({ organizationEndUserId: memberId, purchaseAmount: 100_000, idempotencyKey: 'first-earn' })
+        .expect(201);
+      await ctx.db
+        .update(schema.programs)
+        .set({ budgetAlertDaysLeft: null })
+        .where(eq(schema.programs.organizationId, orgId));
     });
     afterEach(() => {
       remaining(1_000_000n);
@@ -493,11 +508,11 @@ describe('issuance budget', () => {
       remaining(200_000n);
       await check();
       await check();
-      expect(await warnings()).toEqual([{ threshold: 80, remaining: 200_000, capacity: 1_000_000 }]);
+      expect(await warnings()).toEqual([percentWarning(80, 200_000, 1_000_000)]);
 
       remaining(50_000n);
       await check();
-      expect((await warnings()).at(-1)).toEqual({ threshold: 95, remaining: 50_000, capacity: 1_000_000 });
+      expect((await warnings()).at(-1)).toEqual(percentWarning(95, 50_000, 1_000_000));
       expect(await warnings()).toHaveLength(2);
 
       await propose(1_000_000).expect(201);
@@ -509,7 +524,7 @@ describe('issuance budget', () => {
 
       remaining(400_000n);
       await check();
-      expect((await warnings()).at(-1)).toEqual({ threshold: 80, remaining: 400_000, capacity: 2_000_000 });
+      expect((await warnings()).at(-1)).toEqual(percentWarning(80, 400_000, 2_000_000));
       const budget = await ctx
         .http()
         .get(`/v1/platform/organizations/${orgId}/budget`)
@@ -529,7 +544,7 @@ describe('issuance budget', () => {
         return shardId === '0xfull' ? 500_000n : 10_000n;
       });
       await check();
-      expect(await warnings()).toEqual([{ threshold: 95, remaining: 510_000, capacity: 1_000_000 }]);
+      expect(await warnings()).toEqual([percentWarning(95, 510_000, 1_000_000)]);
     });
   });
 
@@ -548,10 +563,13 @@ describe('issuance budget', () => {
       auth = { authorization: `Bearer ${(await seedCredential(ctx.db, orgId)).rawKey}` };
     });
 
-    it('refuses what the shard cannot cover, and still accepts when the chain cannot be read', async () => {
+    it('holds what the shard cannot cover for budget, and still accepts when the chain cannot be read', async () => {
       ctx.adapters.suiBuilder.budgetShardRemaining.mockResolvedValueOnce(999n);
-      await earn('too-big').expect(422);
-      expect(await ctx.db.select().from(schema.loyaltyTransactions)).toEqual([]);
+      expect((await earn('too-big').expect(201)).body).toMatchObject({
+        status: 'AWAITING_BUDGET',
+        estimatedPoints: 1000,
+        pointsEarned: null,
+      });
 
       ctx.adapters.suiBuilder.budgetShardRemaining.mockResolvedValueOnce(1000n);
       await earn('exact-fit').expect(201);

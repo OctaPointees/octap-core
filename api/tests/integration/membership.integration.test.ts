@@ -975,12 +975,13 @@ describe('membership levels', () => {
       expect((await earnApi({ idempotencyKey: 'after' }).expect(201)).body.estimatedPoints).toBe(1200);
     });
 
-    it('refuses an earn the budget cannot cover once the extra points are counted', async () => {
+    it('holds an earn the budget cannot cover once the extra points are counted', async () => {
       const levels = await turnOn(manual(12_000, 100_000));
       await setByOwner(levels.Gold).expect(200);
       // The seeded budget is 1,000,000 points. 20,000,000 at 1% is 200,000, which fits; at 10x it is 2,000,000.
-      await earnApi({ purchaseAmount: 20_000_000, idempotencyKey: 'too-much' }).expect(422);
-      expect(await command('too-much')).toBeUndefined();
+      const held = (await earnApi({ purchaseAmount: 20_000_000, idempotencyKey: 'too-much' }).expect(201)).body;
+      expect(held).toMatchObject({ status: 'AWAITING_BUDGET', estimatedPoints: 2_000_000 });
+      expect(await command('too-much')).toMatchObject({ status: 'AWAITING_BUDGET' });
     });
 
     it('takes back every point of a boosted earn when it is reversed', async () => {

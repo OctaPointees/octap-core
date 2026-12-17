@@ -40,7 +40,7 @@ Thời hạn của campaign chỉ quyết định những lần tích điểm n�
 
 ### Biết khi nào điểm tiêu được
 
-Phản hồi có trạng thái `PENDING`. Hãy xử lý theo webhook [`credits.earn.confirmed`](/vi/reference/webhook-events/#creditsearnconfirmed), hoặc đọc lịch sử:
+Phản hồi có trạng thái `PENDING`, hoặc `AWAITING_BUDGET` khi [ngân sách phát hành](/vi/concepts/issuance-budget/) chưa đủ: lượt tích điểm chờ nạp thêm tối đa 72 giờ, rồi được gửi hoặc thất bại. Hãy xử lý theo webhook [`credits.earn.confirmed`](/vi/reference/webhook-events/#creditsearnconfirmed), hoặc đọc lịch sử:
 
 ```ts
 const {
@@ -61,13 +61,13 @@ Lần tích điểm đầu tiên của thành viên cũng mở tài khoản on-c
 | 403 | Tổ chức hoặc thành viên không hoạt động, hoặc key thiếu `write` |
 | 404 | Thành viên không thuộc tổ chức của bạn |
 | 409 | Key đã được dùng cho một request khác |
-| 422 | Chương trình của tổ chức bạn chưa được thiết lập, hoặc [ngân sách phát hành](/vi/concepts/issuance-budget/) không đủ cho lần tích điểm này |
+| 422 | Chương trình của tổ chức bạn chưa được thiết lập |
 
 ### Khi tích điểm thất bại
 
 Lệnh tích điểm đã được nhận vẫn có thể thất bại trên chain. Khoản giữ được giải phóng, không có gì được cộng, và bạn nhận webhook [`credits.earn.failed`](/vi/reference/webhook-events/#creditsearnfailed).
 
-Key vẫn được tính là đã dùng, nên gửi lại request sẽ nhận lại đúng kết quả `FAILED` đó. Lệnh `FAILED` chắc chắn không cộng điểm nào, nên thử lại với key **mới** là an toàn. Chỉ làm vậy với `FAILED`: sau timeout hoặc trạng thái `PENDING`, hãy giữ nguyên key.
+Key vẫn được tính là đã dùng, nên gửi lại request sẽ nhận lại đúng kết quả `FAILED` đó. Lệnh `FAILED` chắc chắn không cộng điểm nào, nên thử lại với key **mới** là an toàn. Chỉ làm vậy với `FAILED`: sau timeout hoặc trạng thái `PENDING` hay `AWAITING_BUDGET`, hãy giữ nguyên key.
 
 ## Hoàn một giao dịch
 
@@ -81,6 +81,6 @@ const reversal = await client.reverseTransaction({
 });
 ```
 
-Bạn hoàn được giao dịch `EARN` và `REDEEM` đã xác nhận. Một `EARN` chỉ hoàn được khi toàn bộ điểm của nó chưa bị tiêu, không bị một lần đổi điểm đang chạy giữ lại, và còn hơn 10 phút mới hết hạn, giống quy tắc trên chain. Nếu không, lệnh trả `409`, và bạn bù cho khách theo cách khác ngoài OctaP. Giao dịch `PENDING` không hoàn được: nó sẽ hoàn tất hoặc được giải phóng.
+Bạn hoàn được giao dịch `EARN` và `REDEEM` đã xác nhận. Một `EARN` chỉ hoàn được khi toàn bộ điểm của nó chưa bị tiêu, không bị một lần đổi điểm đang chạy giữ lại, và còn hơn 10 phút mới hết hạn, giống quy tắc trên chain. Nếu không, lệnh trả `409`, và bạn bù cho khách theo cách khác ngoài OctaP. Giao dịch `PENDING` không hoàn được: nó sẽ hoàn tất hoặc được giải phóng. Hoàn tác một lượt `AWAITING_BUDGET` sẽ hủy nó: không trừ gì, phản hồi có `pointsAmount: 0`, và lượt đó thất bại với `CANCELLED`.
 
 Để hoàn một lần nhận voucher trả phí, hãy hoàn giao dịch `REDEEM` của nó. Xem [Hoàn tiền](/vi/guides/manage-vouchers/#hoàn-tiền).

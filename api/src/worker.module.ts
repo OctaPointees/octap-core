@@ -5,6 +5,7 @@ import { InfrastructureModule } from './infra/infrastructure.module.js';
 import { SuiModule } from './infra/clients/sui/sui.module.js';
 import { ProgramAdminModule } from './infra/clients/sui/program-admin.module.js';
 import { BudgetWarningWorker } from './domain/credits/budget-warning.worker.js';
+import { PointsExpiringWorker } from './domain/credits/points-expiring.worker.js';
 import { ChainSubmitWorker } from './domain/credits/chain-submit.worker.js';
 import { ChainSubmitProcessor } from './domain/credits/chain-submit.processor.js';
 import { ChainOutcomeReconciler } from './domain/credits/chain-outcome.reconciler.js';
@@ -61,6 +62,7 @@ const ORG_SETUP: Provider[] = [
 
 const EVERYTHING_ELSE: Provider[] = [
   BudgetWarningWorker,
+  PointsExpiringWorker,
   ChainSubmitWorker,
   ChainSubmitProcessor,
   ChainOutcomeReconciler,

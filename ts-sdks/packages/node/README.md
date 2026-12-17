@@ -125,7 +125,9 @@ const accepted = await client.earnPoints({
 
 - **Small purchases.** A purchase too small to earn a whole point is answered at once as a
   CONFIRMED earn of 0 points (live and sandbox alike), with nothing sent to the chain.
-- **Rejected earns.** An earn the issuance budget can't cover is a 422.
+- **Earns waiting for budget.** An earn the issuance budget can't cover is accepted as
+  `AWAITING_BUDGET` (`credits.earn.awaiting_budget`). It is sent once a top-up covers it, or fails with
+  `BUDGET_EXHAUSTED` after 72 hours. Reversing it cancels it.
 - **Failed earns.** An accepted earn that fails sends `credits.earn.failed`. Its key stays used, so
   a retry needs a new key.
 - **Until the chain confirms.** History shows `pointsAmount: null` and a separate

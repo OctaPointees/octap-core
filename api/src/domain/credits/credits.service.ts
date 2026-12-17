@@ -14,6 +14,9 @@ import { parseTransactionRange } from './transaction-range.js';
 import { ledgerRecordOfTransaction } from './ledger-record.js';
 import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 
+/** An earn the chain hasn't confirmed: on its way, or waiting for budget. */
+const unconfirmed = (status: LoyaltyTxStatus) => status === 'PENDING' || status === 'AWAITING_BUDGET';
+
 @Injectable()
 export class CreditsService {
   constructor(
@@ -164,7 +167,7 @@ export class CreditsService {
 }
 
 const TX_TYPES: LoyaltyTxType[] = ['EARN', 'REDEEM', 'REVERSAL', 'TRANSFER', 'EXPIRY', 'ADJUSTMENT'];
-const TX_STATUSES: LoyaltyTxStatus[] = ['PENDING', 'CONFIRMED', 'FAILED', 'REVERSED'];
+const TX_STATUSES: LoyaltyTxStatus[] = ['PENDING', 'AWAITING_BUDGET', 'CONFIRMED', 'FAILED', 'REVERSED'];
 
 function toPageItem(item: {
   row: typeof loyaltyTransactions.$inferSelect;
@@ -197,11 +200,12 @@ function toTransactionDto(
     blockchainDigest: digest,
     transactionType: tx.transactionType,
     pointsAmount:
-      tx.transactionType === 'EARN' && (tx.status === 'PENDING' || tx.status === 'FAILED')
+      tx.transactionType === 'EARN' && (unconfirmed(tx.status) || tx.status === 'FAILED')
         ? null
         : Number(tx.pointsAmount),
     purchaseAmount: tx.purchaseAmount,
-    estimatedPoints: tx.transactionType === 'EARN' && tx.status === 'PENDING' ? Number(tx.pointsAmount) : null,
+    // Until the chain confirms an earn (also while it waits for budget), its points are an estimate.
+    estimatedPoints: tx.transactionType === 'EARN' && unconfirmed(tx.status) ? Number(tx.pointsAmount) : null,
     idempotencyKey: tx.idempotencyKey,
     receiptReference: tx.receiptReference,
     status: tx.status,

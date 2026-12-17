@@ -449,13 +449,39 @@ describe('ChainSubmitProcessor digest-first submit (OCT-52)', () => {
     expect(markFailed).toHaveBeenCalledWith('op-1', 'InsufficientGas while resolving');
   });
 
-  it('reports an exhausted budget when the executed earn aborts on its budget shard', async () => {
+  it('holds an earn for budget when it aborts on its dry budget shard, instead of failing it', async () => {
+    const failEarnOnChain = vi.fn(async () => {});
+    const markFailed = vi.fn(async () => {});
+    const holdEarnForBudget = vi.fn(async () => ({ held: true, firstWaiting: true }));
+    await processor(
+      { recordSubmitDigest: async () => {}, markFailed },
+      {
+        getCreditOwnershipByEndUserId: async () => ({ id: 'ownership-1', suiCreditAccountId: '0xacc1' }),
+        failEarnOnChain,
+        holdEarnForBudget,
+      },
+      {
+        signEarn: async () => ({ digest: 'DIGEST', bytes: 'b', signature: 's', expirationEpoch: null }),
+        execute: async () => ({
+          ...fakeChainResult({ status: 'failure', errorMessage: 'MoveAbort' }),
+          moveAbort: { module: 'budget_shard', functionName: 'debit', abortCode: '2' },
+        }),
+      },
+    ).process(buildOperation());
+
+    expect(holdEarnForBudget).toHaveBeenCalledWith(expect.objectContaining({ operationId: buildOperation().id }));
+    expect(failEarnOnChain).not.toHaveBeenCalled();
+    expect(markFailed).not.toHaveBeenCalled();
+  });
+
+  it('reports an exhausted budget when the aborted earn no longer waits to be held', async () => {
     const failEarnOnChain = vi.fn(async () => {});
     await processor(
       { recordSubmitDigest: async () => {}, markFailed: async () => {} },
       {
         getCreditOwnershipByEndUserId: async () => ({ id: 'ownership-1', suiCreditAccountId: '0xacc1' }),
         failEarnOnChain,
+        holdEarnForBudget: async () => ({ held: false, firstWaiting: false }),
       },
       {
         signEarn: async () => ({ digest: 'DIGEST', bytes: 'b', signature: 's', expirationEpoch: null }),

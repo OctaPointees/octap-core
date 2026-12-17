@@ -59,6 +59,7 @@ import type {
   EvidencePeriodQuery,
   MemberSegmentQuery,
   ProgramAnalyticsQuery,
+  PointsExpiryQuery,
   ExportQuery,
   ExportLinkInput,
   TopMembersQuery,
@@ -124,6 +125,7 @@ export type EvidenceQueryDto = Wire<EvidencePeriodQuery>;
 export type EvidenceDriveConnectBodyDto = Wire<EvidenceDriveConnectRequest>;
 export type EvidenceDriveFolderBodyDto = Wire<EvidenceDriveFolderRequest>;
 export type ProgramAnalyticsQueryDto = Wire<ProgramAnalyticsQuery>;
+export type PointsExpiryQueryDto = Wire<PointsExpiryQuery>;
 export type ExportQueryDto = Wire<ExportQuery>;
 export type ExportLinkBodyDto = Wire<ExportLinkInput>;
 export type TopMembersQueryDto = Wire<TopMembersQuery>;
