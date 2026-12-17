@@ -40,10 +40,9 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   `ORGANIZATION_PROGRAM_PROVISION` command (idempotency key `program-provision-<requestId>`) in the
   same transaction. Point expiry never changes after this.
 
-- TRANSFER_OWNERSHIP: `{targetUserId}` must select an active, Google-bound Developer
-  in that organization. Exactly one active Owner is required. Approval demotes the
-  previous Owner to active Developer and promotes the target to Owner in one transaction.
-  Changed ownership/target eligibility rejects stale approval; roles cannot be chosen in payloads.
+- TRANSFER_OWNERSHIP: no longer accepted (400). An organization may have several Owners, so an
+  Owner makes a Business Developer another Owner (`PATCH …/staff/:userId`) instead. A request
+  left pending from before can't be approved (409) and is rejected.
 - UPDATE_PROFILE: `{name}` is available only to System Admins. Owners rename directly
   through the existing profile endpoint.
 - UPDATE_IDENTITY: any of `{legalName, taxId, representativeName, nationalId, organizationType}`,
@@ -88,7 +87,7 @@ The request is inserted `APPROVED` with the reason "Applied without review: conf
 (no reviewer; the Owner is the actor of both audit rows, and no `organization.change_request.decided`
 event is sent, as for a top-up). `confirmation` is accepted only on these request types (400
 otherwise) and is never stored. It guards against a slip, not a taken-over session, so a cap change
-needs the email code instead, and an ownership transfer still waits for a System Admin.
+needs the email code instead.
 
 Every top-up and cap change runs under the organization row lock (`FOR UPDATE`) and re-checks the cap
 against the operations as they are at that moment, so a top-up and a cap decrease can never both

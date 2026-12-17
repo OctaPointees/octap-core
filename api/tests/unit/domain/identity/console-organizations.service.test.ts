@@ -61,8 +61,17 @@ describe('ConsoleOrganizationsService', () => {
       { email: 12 },
       { email: 'bad address@example.com' },
       { email: 'x'.repeat(255) + '@example.com' },
+      { email: 'dev@example.com', persona: 'BUSINESS_OWNER' },
     ]) {
       expect(() => service.invite('user', 'org', input)).toThrow('valid email');
+    }
+    for (const input of [
+      {},
+      { status: 'DELETED' },
+      { persona: 'OWNER' },
+      { status: 'SUSPENDED', persona: 'BUSINESS_OWNER' },
+    ]) {
+      expect(() => service.staffAccess('user', 'org', 'target', input)).toThrow('Send one change');
     }
   });
 
@@ -344,6 +353,7 @@ describe('ConsoleOrganizationsService', () => {
       'a'.repeat(64),
     );
     expect(email.subject).toBe('Lan invited you to Thread & Co on OctaP');
+    expect(email.text).toContain('as a Business Developer.');
     expect(email.text).toContain(`Accept the invitation: https://dash.octap.example/?invitation=${'a'.repeat(64)}`);
     expect(email.text).toContain('until 2026-12-19');
     vi.unstubAllEnvs();

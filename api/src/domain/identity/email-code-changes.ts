@@ -8,10 +8,12 @@ import { EMAIL_CODE_REQUIRED, type EmailCodeRequiredError } from '@octap/contrac
  * never prepared for the user to confirm; an export is a read there, as MCP reads members anyway).
  *
  * Changes that reduce exposure stay fast, so someone cleaning up after an incident isn't slowed
- * down: suspending a staff member, revoking a key, pausing a campaign, turning a webhook off.
+ * down: suspending a Business Developer, revoking a key, pausing a campaign, turning a webhook off.
+ * Changing anyone's role needs the code, and so does suspending an Owner, which the staff route
+ * checks itself (this list sees only the request, not whom it suspends).
  *
- * One change isn't listed because the request alone can't say whether it needs a code: editing a
- * campaign needs one only once the campaign is approved. Its route checks under the campaign's lock
+ * Editing a campaign isn't listed for the same reason: it needs a code only once the campaign is
+ * approved, which the request alone can't say. Its route checks under the campaign's lock
  * (`EDITING_AN_APPROVED_CAMPAIGN`), with the same answers.
  */
 interface EmailCodeChange {
@@ -77,10 +79,18 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     name: 'giving a staff member access again',
     method: 'PATCH',
     path: new RegExp(`^staff/${ID}$`),
-    when: (body) => body.status !== 'SUSPENDED',
+    when: (body) => body.status !== 'SUSPENDED' && body.persona === undefined,
+    ownerOnly: true,
+  },
+  {
+    name: "changing a staff member's role",
+    method: 'PATCH',
+    path: new RegExp(`^staff/${ID}$`),
+    when: (body) => body.persona !== undefined,
     ownerOnly: true,
   },
   { name: 'inviting a staff member', method: 'POST', path: /^invitations$/, ownerOnly: true },
+  { name: 'asking to change the founder', method: 'POST', path: /^founder-change$/, ownerOnly: true },
 ];
 
 /**

@@ -4,6 +4,10 @@ import type { OrganizationSuspensionReason } from './system-users.js';
 
 export type GovernanceRequestType =
   | 'UPDATE_PROFILE'
+  /**
+   * A founder change (`payload.version: 2`), asked for at `…/organizations/{id}/founder-change` with
+   * documents, never through this proposal. Older ones transferred ownership and can only be rejected.
+   */
   | 'TRANSFER_OWNERSHIP'
   | 'DEACTIVATE'
   | 'BUDGET_TOP_UP'
@@ -73,6 +77,7 @@ export interface GovernanceProposal {
    */
   payload: {
     name?: string;
+    /** Past `TRANSFER_OWNERSHIP` requests only. */
     targetUserId?: string;
     amount?: number;
     earnBps?: number;
@@ -93,7 +98,7 @@ export interface GovernanceProposal {
    * The organization's slug, typed exactly by the Owner, for a change that applies without review: an
    * `UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without
    * it such a change is a 400. It guards against a slip, not a taken-over session, so a cap change
-   * needs a code from the Owner's email instead, and an ownership transfer still waits for a System
+   * needs a code from the Owner's email instead, and a founder change still waits for a System
    * Admin. Only those request types accept it.
    */
   confirmation?: string;

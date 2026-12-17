@@ -148,6 +148,10 @@ organization, and an inviter who is still an active Owner. It creates/reactivate
 BUSINESS_DEVELOPER membership and marks the invitation accepted atomically. Existing
 active membership is not overwritten. Bad tokens are 404; consumed/revoked/expired
 ones are 410; unauthorized actors/tenants are 403. No password/account-claim form is introduced.
+The invitee must also have a verified phone number (`POST /v1/console/me/phone/code`, then
+`POST /v1/console/me/phone`): without one the answer is 409 with `code: 'PHONE_REQUIRED'`, the
+invitation stays pending, and the same link works once the number is verified. Every team member is
+tied to a phone number this way; only an organization's first Owner also passes eKYC, at applying.
 
 With email set up (`SMTP_*`, `OUTBOUND_EMAIL_KEY`, `BUSINESS_CONSOLE_URL`), Core also emails the link
 (`BUSINESS_CONSOLE_URL/?invitation=<token>`): the email is queued in the invitation's transaction and
@@ -165,10 +169,52 @@ invitation acceptance. No bootstrap email/domain rule grants System Admin automa
 
 ## OCT-63 staff access and first Owner
 
-Owner-only `PATCH /v1/console/organizations/:organizationId/staff/:userId`
-accepts exactly `{ "status": "ACTIVE" | "SUSPENDED" }`. The target ID is a system
-user ID from the staff list. Only Business Developer memberships can be changed;
-Owner changes and role promotion are rejected. Authorization and the update run in
+An organization may have several Owners and several Business Developers. Ownership is never
+transferred. Invitations are always for Business Developers, and any Owner makes a Developer another
+Owner. The founder (`organizations.founding_owner_id`: the applicant, or the first Owner a System
+Admin assigned; migration 0094 fills it in for existing organizations) is the only Owner who changes
+another Owner's access. Nobody changes the founder's access, and nobody changes their own. Only the
+founder passes eKYC, at applying; everyone who joins later verifies a phone number before accepting.
+
+**Changing the founder.** When the business is sold or the founder leaves, another active Owner
+becomes the founder through a System Admin, never by the team alone:
+
+- `POST /v1/console/organizations/:organizationId/founder-change` (Owner, email code; multipart
+  `targetUserId`, `reason` and 1–5 `documents`: PDF, JPEG, PNG or WebP, 10 MB each). The founder asks
+  for any other Owner; another Owner asks when the founder can't (for themself or someone else). The
+  documents show the change: for a company with the same tax ID, the registration naming the new
+  legal representative, or an authorization letter and the representative's CCCD; for a household,
+  the registration naming the new head. A different tax ID is a different business: not this route.
+  One at a time per organization (409). It is a `TRANSFER_OWNERSHIP` change request with
+  `payload.version: 2`, sealed files in `founder_change_documents`.
+- `GET …/founder-change` shows the newest one to Owners (`FounderChange`: `PENDING`,
+  `AWAITING_VERIFICATION`, `APPLIED`, `REJECTED`, `CANCELLED`). While it waits for the System Admin,
+  the founder may object to one another Owner asked for (`POST …/founder-change/objection
+  { reason }`); the System Admin sees it in the request's payload. Nobody is emailed. The Owner who
+  asked, or the founder, cancels with `POST …/founder-change/cancel`.
+- The System Admin opens each file at `GET /v1/platform/change-requests/:id/documents/:documentId`
+  (audited) and decides with the usual `approve`/`reject`. Approval needs the new founder still an
+  active Owner (409), and applies at once when they are a verified person; otherwise it waits for
+  their eKYC. There is no waiting period. Applying sets `founding_owner_id`, audits
+  `organization.founder_changed`, and deletes the files (as do rejecting and cancelling). The old
+  founder stays an Owner, and the new founder may then change their access.
+- **The person's own eKYC** (`/v1/console/me/verification`, `…/challenge { consentVersion }`,
+  `…/attempts`): for someone who never passed eKYC, it checks their CCCD and full name, as typed,
+  against the card, with liveness and a face match. A pass makes them a verified person
+  (`system_users.identity_*`, one CCCD per account) and applies any founder change approved for them.
+  No photos are kept (`person_verifications` holds the outcome, reasons, scores and the CCCD's last
+  four digits), `VERIFICATION_ATTEMPTS` attempts that don't pass end it, and an unsure answer counts
+  as one: the person then emails documents for a review by hand. A transfer of ownership asked for
+  before founders existed (no `version`) can still only be rejected.
+
+Owner-only `PATCH /v1/console/organizations/:organizationId/staff/:userId` accepts exactly one
+change: `{ "status": "ACTIVE" | "SUSPENDED" }`, or `{ "persona": "BUSINESS_OWNER" |
+"BUSINESS_DEVELOPER" }` (audited as `staff.role_changed`). Any Owner may change a Business Developer;
+an Owner as the target needs the founder (403 otherwise), and the founder or the caller as the
+target is always a 403. The staff list marks the founder (`founder: true`). Restoring access,
+changing anyone's role and suspending an Owner need the email code (403 `EMAIL_CODE_REQUIRED`);
+suspending a Business Developer doesn't, so cleaning up after an incident stays fast.
+Authorization and the update run in
 one transaction, locking the organization before its memberships. System Admin
 status does not bypass tenant membership. Suspension revokes pending invitations
 for that account's stored email; acceptance also rejects invitations issued at or before
@@ -180,8 +226,9 @@ System Admin-only `POST /v1/platform/organizations/:organizationId/owner` accept
 first Owner of an ACTIVE organization, including promoting an existing Developer.
 Any existing Owner membership, even suspended, rejects this bootstrap with 409.
 Concurrent attempts serialize on the organization. Pending applications must use
-the approval workflow. This endpoint is not ownership transfer or account recovery;
-those governance workflows remain OCT-208. There is no bootstrap form in Web.
+the approval workflow. That Owner becomes the founder, and it is recorded in the audit log
+(`organization.owner_assigned`). Once an
+organization has an Owner, that Owner promotes a Business Developer to add another. There is no bootstrap form in Web.
 
 ## Organization setup types and deferred CCCD verification
 

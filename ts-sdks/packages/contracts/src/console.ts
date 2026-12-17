@@ -135,6 +135,11 @@ export interface ConsoleStaff {
   email: string;
   persona: OrganizationPersona;
   status: string;
+  /**
+   * The Owner who created the organization. Only they change another Owner's access (demote, suspend,
+   * restore), and nobody changes theirs.
+   */
+  founder: boolean;
 }
 /**
  * Where the invitation email is: `SENDING` until the SMTP server took it (retried for about 2.5
@@ -143,6 +148,7 @@ export interface ConsoleStaff {
  */
 export type InvitationEmailDelivery = 'SENDING' | 'SENT' | 'FAILED';
 
+/** An invitation is always to join as a Business Developer; an Owner then promotes them if needed. */
 export interface ConsoleInvitation {
   id: string;
   email: string;
@@ -204,12 +210,20 @@ export interface ConsoleGoogleLoginInput {
   /** Google ID token from the console sign-in. */
   idToken: string;
 }
+/**
+ * One change an Owner makes to another team member: `status` suspends or restores them, `persona`
+ * makes them an Owner or a Business Developer. Send exactly one. Any Owner manages Business
+ * Developers and makes them Owners; only the founder (`ConsoleStaff.founder`) changes another Owner,
+ * and nobody changes the founder or themselves.
+ */
 export interface ConsoleStaffAccessPatch {
-  status: 'ACTIVE' | 'SUSPENDED';
+  status?: 'ACTIVE' | 'SUSPENDED';
+  persona?: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
 }
 export interface ConsoleInvitationInput {
   /** @format email */
   email: string;
+  /** Invitations are always for Business Developers. Every invitee verifies a phone number; only the first Owner passes eKYC. */
   persona?: 'BUSINESS_DEVELOPER';
 }
 

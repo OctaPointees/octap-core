@@ -15,6 +15,20 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- An organization may have several Owners. `ConsoleStaffAccessPatch` takes one change: `status`, or
+  `persona` (`BUSINESS_OWNER` or `BUSINESS_DEVELOPER`). Any Owner makes a Business Developer an
+  Owner; only the founder changes another Owner, marked by the new `ConsoleStaff.founder`.
+  **Breaking for code that builds a `ConsoleStaff`:** `founder` is a new required field. Invitations
+  stay for Business Developers. Ownership is no longer transferred: proposing a `TRANSFER_OWNERSHIP`
+  change request is a 400.
+- Changing the founder through a System Admin, with documents, once the new founder passed eKYC:
+  `FounderChange`, `FounderChangeState`, `FounderChangeDocument`, `FounderChangePerson`,
+  `FounderChangeObjectionInput`, `FOUNDER_CHANGE_MAX_DOCUMENTS` and
+  `FOUNDER_CHANGE_MAX_DOCUMENT_BYTES` for `…/organizations/{id}/founder-change`; and the person's own
+  eKYC check, `PersonVerification` and `PersonVerificationChallengeInput` for
+  `/v1/console/me/verification`. A founder change is a `TRANSFER_OWNERSHIP` request again.
+- Accepting an invitation needs a verified phone number: `PHONE_REQUIRED` and `PhoneRequiredError`,
+  the 409 body of `POST /v1/console/invitations/{token}/accept` from an account without one.
 - Campaigns go further: `UpdateCampaignRequest` (`PATCH …/campaigns/:id`; an approved campaign keeps
   its start and multiplier), `CampaignVouchersRequest` and `CAMPAIGN_VOUCHERS_MAX`
   (`…/campaigns/:id/vouchers/add|remove`, to add existing vouchers, move them from another campaign or

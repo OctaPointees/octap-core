@@ -9,12 +9,7 @@ import type {
   GovernanceRequestType,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import {
-  organizationChangeRequests,
-  organizationChangeRequestSecrets,
-  organizationMemberships,
-  systemUsers,
-} from '../schema/auth.schema.js';
+import { organizationChangeRequests, organizationChangeRequestSecrets, systemUsers } from '../schema/auth.schema.js';
 import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
 import {
@@ -34,6 +29,7 @@ import { withInitialOwners, requireSystemAdmin } from './console-access.js';
 import { acceptCommand, sumUnfailedAmounts } from './operations.repository.js';
 import { recordChangeRequestAudit } from './audit.repository.js';
 import { recordInternalEvent } from './events.repository.js';
+import { FounderChangeRepository, isFounderChange } from './founder-change.repository.js';
 import { ORGANIZATION_BUDGET_TOP_UP_COMMAND, ORGANIZATION_PROVISION_COMMAND } from './organizations.repository.js';
 import { programRuleChanges, programs } from '../schema/programs.schema.js';
 import { operations } from '../schema/operations.schema.js';
@@ -62,7 +58,7 @@ export const WITHIN_CAP_REASON = 'Applied without review: within the budget cap'
 /**
  * The decision recorded on an earn-rate or program rule change the Owner confirmed by typing the
  * organization's slug (OCT-407). Their risk is a slip, which the typed slug guards against; a cap
- * change needs an email code instead, and an ownership transfer still waits for a System Admin.
+ * change needs an email code instead, and a founder change still waits for a System Admin.
  */
 export const OWNER_CONFIRMED_REASON = 'Applied without review: confirmed by the Owner';
 /**
@@ -101,6 +97,7 @@ export class GovernanceRepository {
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
     private readonly access: ConsoleOrganizationsRepository,
     private readonly identityCipher: OrganizationIdentityCipher,
+    private readonly founderChanges: FounderChangeRepository,
   ) {}
   private admin = requireSystemAdmin;
   private async identitySnapshot(tx: Tx, org: Organization): Promise<IdentitySnapshot> {
@@ -581,16 +578,6 @@ export class GovernanceRepository {
         throw new ConsoleValidationError(
           'Suspend or reinstate with POST /v1/platform/organizations/:id/suspend or /reinstate',
         );
-      const owners = await tx
-        .select()
-        .from(organizationMemberships)
-        .where(
-          and(
-            eq(organizationMemberships.organizationId, orgId),
-            eq(organizationMemberships.role, 'OWNER'),
-            eq(organizationMemberships.status, 'ACTIVE'),
-          ),
-        );
       const identity =
         input.requestType === 'UPDATE_IDENTITY' ? await this.identityPayload(tx, org, input.payload) : undefined;
       const earnRate =
@@ -639,13 +626,7 @@ export class GovernanceRepository {
         expectedStatus: org.status,
         ...(input.requestType === 'UPDATE_PROFILE' ? { expectedName: org.name } : {}),
         requestedReason: input.reason,
-        ...(input.requestType === 'TRANSFER_OWNERSHIP' ? { previousOwnerId: owners[0]?.systemUserId } : {}),
       };
-      if (input.requestType === 'TRANSFER_OWNERSHIP') {
-        if (owners.length !== 1) throw new ConsoleConflictError('Transfer requires exactly one active Owner');
-        const target = await this.target(tx, orgId, input.payload.targetUserId!);
-        Object.assign(payload, { targetName: target.fullName, targetEmail: target.email });
-      }
       const [row] = await tx
         .insert(organizationChangeRequests)
         .values({
@@ -692,22 +673,6 @@ export class GovernanceRepository {
           return action(tx);
         })
       : this.access.withAccess(actor, orgId, true, action);
-  }
-  private async target(tx: Tx, orgId: string, userId: string) {
-    const [target] = await tx
-      .select({
-        role: organizationMemberships.role,
-        status: organizationMemberships.status,
-        subject: systemUsers.googleSubject,
-        fullName: systemUsers.fullName,
-        email: systemUsers.email,
-      })
-      .from(organizationMemberships)
-      .innerJoin(systemUsers, eq(systemUsers.id, organizationMemberships.systemUserId))
-      .where(and(eq(organizationMemberships.organizationId, orgId), eq(organizationMemberships.systemUserId, userId)));
-    if (!target?.subject || target.role !== 'BUSINESS_DEVELOPER' || target.status !== 'ACTIVE')
-      throw new ConsoleConflictError('New Owner must be an active Google-bound Developer in this organization');
-    return target;
   }
   /**
    * The organization's own requests, newest first, for an active Owner or Business Developer, with the
@@ -836,7 +801,9 @@ export class GovernanceRepository {
       where: eq(organizationChangeRequests.id, requestId),
     });
     if (candidate?.requestType === 'CREATE_ORGANIZATION') return this.access.decide(actor, requestId, approve, reason);
-    return this.db.transaction(async (tx) => {
+    // A founder change's files, deleted from the bucket once the decision is committed.
+    const filesToDiscard: (string | null)[] = [];
+    const decided = await this.db.transaction(async (tx) => {
       await this.admin(tx, actor);
       const [request] = await tx
         .select()
@@ -871,36 +838,15 @@ export class GovernanceRepository {
         if (org.status !== payload.expectedStatus)
           throw new ConsoleConflictError('Organization changed since this request was submitted');
         switch (request.requestType) {
-          case 'TRANSFER_OWNERSHIP': {
-            const owners = await tx
-              .select()
-              .from(organizationMemberships)
-              .where(
-                and(
-                  eq(organizationMemberships.organizationId, org.id),
-                  eq(organizationMemberships.role, 'OWNER'),
-                  eq(organizationMemberships.status, 'ACTIVE'),
-                ),
-              )
-              .for('update');
-            if (owners.length !== 1 || owners[0].systemUserId !== payload.previousOwnerId)
-              throw new ConsoleConflictError('Ownership changed since submission');
-            await this.target(tx, org.id, payload.targetUserId!);
-            await tx
-              .update(organizationMemberships)
-              .set({ role: 'BUSINESS_DEVELOPER', updatedAt: new Date() })
-              .where(eq(organizationMemberships.id, owners[0].id));
-            await tx
-              .update(organizationMemberships)
-              .set({ role: 'OWNER', updatedAt: new Date() })
-              .where(
-                and(
-                  eq(organizationMemberships.organizationId, org.id),
-                  eq(organizationMemberships.systemUserId, payload.targetUserId!),
-                ),
+          case 'TRANSFER_OWNERSHIP':
+            // A transfer of ownership asked for before founders existed can only be rejected; a founder
+            // change applies once approved and the new founder passed eKYC.
+            if (!isFounderChange(request.payload))
+              throw new ConsoleConflictError(
+                'Ownership is no longer transferred: an Owner makes a Business Developer another Owner instead. Reject this request.',
               );
+            filesToDiscard.push(...(await this.founderChanges.decided(tx, request, true, new Date())));
             break;
-          }
           case 'SUSPEND':
           case 'REINSTATE':
           case 'DEACTIVATE':
@@ -946,6 +892,8 @@ export class GovernanceRepository {
             throw new ConsoleConflictError('Unsupported request type');
         }
       }
+      if (!approve && request.requestType === 'TRANSFER_OWNERSHIP' && isFounderChange(request.payload))
+        filesToDiscard.push(...(await this.founderChanges.decided(tx, request, false, new Date())));
       // A decided request no longer needs its CCCD: approval has copied it, rejection discards it.
       await tx
         .delete(organizationChangeRequestSecrets)
@@ -980,5 +928,7 @@ export class GovernanceRepository {
       });
       return { organizationId: org.id };
     });
+    await this.founderChanges.discard(filesToDiscard);
+    return decided;
   }
 }

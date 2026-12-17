@@ -27,3 +27,4 @@ export * from './one-time-codes.schema.js';
 export * from './outbound-emails.schema.js';
 export * from './unrecognised-activity.schema.js';
 export * from './onboarding.schema.js';
+export * from './founder-change.schema.js';

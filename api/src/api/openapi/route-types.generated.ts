@@ -11,6 +11,7 @@ import type { ConsoleCampaignsController } from '../rest/console-campaigns.contr
 import type { ConsoleEmailCodeController } from '../rest/console-email-code.controller.js';
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
 import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
+import type { ConsoleFounderChangeController } from '../rest/console-founder-change.controller.js';
 import type { ConsoleIdentityController } from '../rest/console-identity.controller.js';
 import type { ConsoleLedgerController, PlatformLedgerController } from '../rest/console-ledger.controller.js';
 import type { ConsoleMcpSettingsController } from '../rest/console-mcp-settings.controller.js';
@@ -148,6 +149,17 @@ export type ConsoleEvidenceController_bundle_Response = Awaited<ReturnType<Conso
 export type ConsoleExportsController_createExportLink_Response = Awaited<ReturnType<ConsoleExportsController['createExportLink']>>;
 export type ConsoleExportsController_createExportLink_Body = Parameters<ConsoleExportsController['createExportLink']>[2];
 export type ConsoleExportsController_downloadExport_Query = Parameters<ConsoleExportsController['downloadExport']>[3];
+export type ConsoleFounderChangeController_founderChange_Response = Awaited<ReturnType<ConsoleFounderChangeController['founderChange']>>;
+export type ConsoleFounderChangeController_requestFounderChange_Response = Awaited<ReturnType<ConsoleFounderChangeController['requestFounderChange']>>;
+export type ConsoleFounderChangeController_requestFounderChange_Body = Parameters<ConsoleFounderChangeController['requestFounderChange']>[3];
+export type ConsoleFounderChangeController_objectToFounderChange_Response = Awaited<ReturnType<ConsoleFounderChangeController['objectToFounderChange']>>;
+export type ConsoleFounderChangeController_objectToFounderChange_Body = Parameters<ConsoleFounderChangeController['objectToFounderChange']>[2];
+export type ConsoleFounderChangeController_cancelFounderChange_Response = Awaited<ReturnType<ConsoleFounderChangeController['cancelFounderChange']>>;
+export type ConsoleFounderChangeController_personVerification_Response = Awaited<ReturnType<ConsoleFounderChangeController['personVerification']>>;
+export type ConsoleFounderChangeController_personVerificationChallenge_Response = Awaited<ReturnType<ConsoleFounderChangeController['personVerificationChallenge']>>;
+export type ConsoleFounderChangeController_personVerificationChallenge_Body = Parameters<ConsoleFounderChangeController['personVerificationChallenge']>[1];
+export type ConsoleFounderChangeController_submitPersonVerification_Response = Awaited<ReturnType<ConsoleFounderChangeController['submitPersonVerification']>>;
+export type ConsoleFounderChangeController_submitPersonVerification_Body = Parameters<ConsoleFounderChangeController['submitPersonVerification']>[2];
 export type ConsoleIdentityController_login_Response = Awaited<ReturnType<ConsoleIdentityController['login']>>;
 export type ConsoleIdentityController_login_Body = Parameters<ConsoleIdentityController['login']>[0];
 export type ConsoleIdentityController_signOut_Response = Awaited<ReturnType<ConsoleIdentityController['signOut']>>;

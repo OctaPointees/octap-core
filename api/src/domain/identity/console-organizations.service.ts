@@ -20,7 +20,8 @@ import type {
   SignInProfileFieldsDto,
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
-import type { RegisteredBusiness } from '@octap/contracts';
+import { PHONE_REQUIRED, type PhoneRequiredError, type RegisteredBusiness } from '@octap/contracts';
+import { emailCodeRequiredBody } from './email-code-changes.js';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import { WebsiteProbeClient, sameSite } from '#infra/clients/web/website-probe.client.js';
 import { portalOrigins } from './member-portal-sign-in.service.js';
@@ -34,10 +35,13 @@ import {
   type InvitationEmailContext,
   ConsoleAccessError,
   ConsoleConflictError,
+  ConsoleEmailCodeRequiredError,
   ConsoleGoneError,
   ConsoleNotFoundError,
   ConsoleOrganizationsRepository,
+  ConsolePhoneRequiredError,
   ConsoleValidationError,
+  type StaffChange,
 } from '#infra/db/repositories/console-organizations.repository.js';
 import {
   IDENTITY_FIELDS,
@@ -264,6 +268,17 @@ export class ConsoleOrganizationsService {
     } catch (error) {
       if (error instanceof ConsoleAccessError)
         throw new ForbiddenException('You do not have permission for this organization or operation');
+      if (error instanceof ConsoleEmailCodeRequiredError)
+        throw new ForbiddenException(emailCodeRequiredBody(error.change));
+      if (error instanceof ConsolePhoneRequiredError) {
+        const body: PhoneRequiredError = {
+          statusCode: 409,
+          error: 'Conflict',
+          code: PHONE_REQUIRED,
+          message: error.message,
+        };
+        throw new ConflictException(body);
+      }
       if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
       if (error instanceof ConsoleValidationError) throw new BadRequestException(error.message);
       if (error instanceof ConsoleGoneError)
@@ -449,14 +464,30 @@ export class ConsoleOrganizationsService {
   staff(userId: string, orgId: string) {
     return this.run(() => this.organizations.staff(userId, orgId));
   }
-  staffAccess(userId: string, orgId: string, targetId: string, input: Record<string, unknown>) {
-    if (
-      (input?.status !== 'ACTIVE' && input?.status !== 'SUSPENDED') ||
-      Object.keys(input).some((key) => key !== 'status')
-    )
-      throw new BadRequestException('Only ACTIVE or SUSPENDED Developer access can be changed');
+  /**
+   * One change an Owner makes to another member: `{ status }` suspends or restores them, `{ persona }`
+   * makes them an Owner or a Business Developer. Only the founder changes another Owner.
+   * `emailCodeOpen` says whether the user checked an email code just now, for suspending an Owner.
+   */
+  staffAccess(
+    userId: string,
+    orgId: string,
+    targetId: string,
+    input: Record<string, unknown>,
+    emailCodeOpen: () => Promise<boolean> = async () => false,
+  ) {
+    const keys = input && typeof input === 'object' ? Object.keys(input) : [];
+    let change: StaffChange;
+    if (keys.length === 1 && (input.status === 'ACTIVE' || input.status === 'SUSPENDED'))
+      change = { status: input.status };
+    else if (keys.length === 1 && (input.persona === 'BUSINESS_OWNER' || input.persona === 'BUSINESS_DEVELOPER'))
+      change = { role: input.persona === 'BUSINESS_OWNER' ? 'OWNER' : 'BUSINESS_DEVELOPER' };
+    else
+      throw new BadRequestException(
+        'Send one change: status ACTIVE or SUSPENDED, or persona BUSINESS_OWNER or BUSINESS_DEVELOPER',
+      );
     return this.run(async () => {
-      await this.organizations.staffAccess(userId, orgId, targetId, input.status as 'ACTIVE' | 'SUSPENDED');
+      await this.organizations.staffAccess(userId, orgId, targetId, change, emailCodeOpen);
       return { updated: true };
     });
   }
