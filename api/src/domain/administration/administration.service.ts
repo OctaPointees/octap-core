@@ -18,6 +18,7 @@ import { OrganizationClosuresRepository } from '#infra/db/repositories/organizat
 import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
 import { suspensionEmailComposer } from './suspension-email.js';
 import { closureEmailComposer } from './closure-email.js';
+import { OrganizationClosureService } from './organization-closure.service.js';
 import { GovernanceRepository } from '#infra/db/repositories/governance.repository.js';
 import {
   ConsoleAccessError,
@@ -77,6 +78,7 @@ export class AdministrationService {
     private readonly suspensions: OrganizationSuspensionsRepository,
     private readonly outbound: OutboundEmailsService,
     private readonly closures: OrganizationClosuresRepository,
+    private readonly closings: OrganizationClosureService,
   ) {}
   private reason(value: unknown) {
     if (typeof value !== 'string' || !value.trim() || value.length > 1000)
@@ -137,7 +139,10 @@ export class AdministrationService {
                       ? ['noticeDays']
                       : body.requestType === 'UPDATE_IDENTITY'
                         ? [...IDENTITY_FIELDS]
-                        : [];
+                        : // Why OctaP closes it, and whether at once; an Owner's closing carries nothing (#19).
+                          body.requestType === 'DEACTIVATE' && platform
+                          ? ['reasonCode', 'immediate']
+                          : [];
     if (Object.keys(input).some((key) => !allowed.includes(key)))
       throw new BadRequestException('Unexpected request fields');
     if (
@@ -193,7 +198,7 @@ export class AdministrationService {
         { ownerVerified: !platform && body.requestType === 'PROGRAM_CAP_CHANGE' && emailCodeVerified },
       );
     } catch (error) {
-      // Each refusal says who may (closing is the founder's alone, #19).
+      // Each refusal says why.
       if (error instanceof ConsoleAccessError) throw new ForbiddenException(error.message || 'Owner access required');
       if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
       if (error instanceof ConsoleValidationError) throw new BadRequestException(error.message);
@@ -302,13 +307,16 @@ export class AdministrationService {
   async closure(actor: string, orgId: string) {
     return this.withHttpErrors(() => this.closures.view(actor, orgId), null);
   }
-  /** The founder withdraws a closing request, or cancels an approved closing before it happens (#19). */
+  /**
+   * Any Owner withdraws a closing request, or cancels an approved closing before it happens (#19); what
+   * was ended and refunded at approval stays so.
+   */
   async cancelClosure(actor: string, orgId: string) {
     return this.withHttpErrors(() => this.closures.cancel(actor, orgId, closureEmailComposer(this.outbound)), null);
   }
   /**
    * The repositories' refusals as HTTP errors. `forbidden` is what a refused access says; null keeps
-   * the refusal's own words (an Owner's route says who may, such as the founder alone).
+   * the refusal's own words (an Owner's route says who may).
    */
   private async withHttpErrors<T>(
     work: () => Promise<T>,
@@ -326,10 +334,17 @@ export class AdministrationService {
   }
   async decide(actor: string, id: string, approve: boolean, reason: unknown) {
     const reviewReason = this.reason(reason);
-    return this.withHttpErrors(
+    const result = await this.withHttpErrors(
       () => this.governance.decide(actor, id, approve, reviewReason, closureEmailComposer(this.outbound)),
       undefined,
       'Request not found',
     );
+    // A System Admin's immediate closing (#19): the members' refunds, then the archive, now.
+    if ('closeNow' in result) {
+      const { closeNow, ...decided } = result;
+      if (closeNow) await this.closings.closeNow(decided.organizationId);
+      return decided;
+    }
+    return result;
   }
 }

@@ -20,8 +20,15 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
   webhook events `organization.closure_scheduled`, `organization.closure_cancelled` and
   `organization.closed`; `ConsoleIdentity.organizations[].scheduledClosure`; and
   `MemberPortalShop.closesAt` (required: breaking for code that builds a `MemberPortalShop`).
-  The notice is the longest notice period among the organization's programs, never below 30 days.
-  While closing, earns and starting a campaign answer 409 `ORGANIZATION_CLOSING`; vouchers still run.
+  The notice is the longest notice period among the organization's programs, read at approval, never
+  below 30 days. Any Owner asks, withdraws or cancels. While closing, earns, starting a campaign and
+  license orders answer 409 `ORGANIZATION_CLOSING` (`OrganizationClosingError`, with `closesAt`);
+  vouchers still run.
+  - `OrganizationClosure.paused` and `.refundsPending` (required: breaking for code that builds one).
+  - `ScheduledClosure` `{ closesAt, paused }` for `scheduledClosure`, also on a `SuspendedOrganization`.
+  - `ConsoleIdentity.archivedOrganizations` (`ArchivedOrganization`, required: breaking for code that
+    builds a `ConsoleIdentity`): closed organizations whose Owners keep reading their sealed records.
+  - `GovernanceProposal.payload.reasonCode` and `.immediate`, for a System Admin's `DEACTIVATE`.
 
 - An organization may have several Owners. `ConsoleStaffAccessPatch` takes one change: `status`, or
   `persona` (`BUSINESS_OWNER` or `BUSINESS_DEVELOPER`). Any Owner makes a Business Developer an

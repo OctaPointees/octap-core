@@ -184,7 +184,10 @@ export interface OrganizationClosureScheduledEventData {
   changeRequestId: string;
   closesAt: string;
 }
-/** `organization.closure_cancelled`: the founder cancelled a scheduled closing; everything works again. */
+/**
+ * `organization.closure_cancelled`: an Owner cancelled a scheduled closing; everything works again.
+ * Vouchers ended and copies refunded at approval stay so.
+ */
 export interface OrganizationClosureCancelledEventData {
   changeRequestId: string;
 }

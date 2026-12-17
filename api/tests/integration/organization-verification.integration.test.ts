@@ -355,7 +355,11 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .http()
         .post(`/v1/platform/organizations/${org.id}/change-requests`)
         .set('Authorization', bearer('admin'))
-        .send({ requestType: 'DEACTIVATE', reason: 'Closed', payload: {} })
+        .send({
+          requestType: 'DEACTIVATE',
+          reason: 'Closed',
+          payload: { reasonCode: 'LEGAL_REQUEST', immediate: true },
+        })
         .expect(201);
       // Asked for, not decided: it still counts.
       await apply(household('second')).expect(409);

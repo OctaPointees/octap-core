@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { cancelScheduledSuspension } from './organization-suspensions.repository.js';
 import {
-  archiveOrganization,
   closureNoticeDays,
   pauseClosure,
   resumeClosure,
@@ -17,6 +16,7 @@ import type {
   GovernanceProposal,
   GovernanceRequestType,
 } from '@octap/contracts';
+import { IMMEDIATE_SUSPENSION_REASONS, ORGANIZATION_SUSPENSION_REASONS } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationChangeRequestSecrets, systemUsers } from '../schema/auth.schema.js';
 import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
@@ -88,6 +88,42 @@ function teamPayload(payload: unknown): unknown {
   for (const field of INTERNAL_FIELDS) delete rest[field];
   return rest;
 }
+/**
+ * A System Admin's `DEACTIVATE` (#19): why OctaP closes the organization, and whether at approval.
+ * Archiving at once is only for the reasons that may suspend at once; any other closing gives the
+ * members the same notice as an Owner's.
+ */
+function platformClosurePayload(payload: GovernanceProposal['payload'] | undefined) {
+  const reasonCode = payload?.reasonCode;
+  if (!(ORGANIZATION_SUSPENSION_REASONS as readonly unknown[]).includes(reasonCode))
+    throw new ConsoleValidationError(`reasonCode must be one of ${ORGANIZATION_SUSPENSION_REASONS.join(', ')}`);
+  if (payload?.immediate !== undefined && typeof payload.immediate !== 'boolean')
+    throw new ConsoleValidationError('immediate must be true or false');
+  const immediate = payload?.immediate === true;
+  if (immediate && !(IMMEDIATE_SUSPENSION_REASONS as readonly unknown[]).includes(reasonCode))
+    throw new ConsoleValidationError(
+      `Only ${IMMEDIATE_SUSPENSION_REASONS.join(', ')} close at once; any other closing gives the members notice`,
+    );
+  return { reasonCode, immediate };
+}
+
+/**
+ * Whether a `DEACTIVATE` closes at approval: a System Admin's with `immediate`, or one asked before
+ * closings gave notice (neither an Owner's notice nor a reason code), which always closed at once.
+ */
+function closesImmediately(payload: unknown): boolean {
+  const closing = (payload ?? {}) as { immediate?: unknown; noticeDays?: unknown; reasonCode?: unknown };
+  return closing.immediate === true || (closing.noticeDays === undefined && closing.reasonCode === undefined);
+}
+
+function withoutClosureFields<T extends object | undefined>(payload: T) {
+  if (!payload) return payload;
+  const rest: Record<string, unknown> = { ...payload };
+  delete rest.reasonCode;
+  delete rest.immediate;
+  return rest as T;
+}
+
 const reviewer = alias(systemUsers, 'reviewer');
 
 /** The legal details an `UPDATE_IDENTITY` request was proposed against, to detect a stale approval. */
@@ -577,8 +613,14 @@ export class GovernanceRepository {
     const action = async (tx: Tx) => {
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, orgId)).for('update');
       if (!org) throw new ConsoleNotFoundError('Organization not found');
-      if (input.requestType === 'REINSTATE' ? org.status !== 'SUSPENDED' : org.status !== 'ACTIVE')
-        throw new ConsoleConflictError('Organization status does not permit this request');
+      // OctaP may close a suspended organization too (#19); everything else needs it active.
+      const allowed =
+        input.requestType === 'REINSTATE'
+          ? org.status === 'SUSPENDED'
+          : input.requestType === 'DEACTIVATE' && platform
+            ? org.status === 'ACTIVE' || org.status === 'SUSPENDED'
+            : org.status === 'ACTIVE';
+      if (!allowed) throw new ConsoleConflictError('Organization status does not permit this request');
       if (input.requestType === 'REINSTATE' && !platform)
         throw new ConsoleAccessError('Only System Admin can propose reinstatement');
       // OctaP suspends and reinstates in one step, with notice and the team told (OCT-439): never
@@ -587,17 +629,16 @@ export class GovernanceRepository {
         throw new ConsoleValidationError(
           'Suspend or reinstate with POST /v1/platform/organizations/:id/suspend or /reinstate',
         );
-      // A business closes itself (#19): only its founder asks, typing its slug, with the email code (the
-      // console guard); approval then gives customers notice before it is archived.
+      // A business closes itself (#19): any Owner asks, typing its slug, with the email code (the console
+      // guard); approval then gives customers notice before it is archived. A System Admin's closing names
+      // why, and archives at approval only for the reasons that may suspend at once.
       const closure = input.requestType === 'DEACTIVATE' && !platform;
-      if (closure) {
-        if (org.foundingOwnerId !== actor)
-          throw new ConsoleAccessError('Only the Owner who created the organization can ask to close it');
-        if (input.confirmation !== org.slug)
-          throw new ConsoleValidationError(
-            "Closing the organization can't be undone: set confirmation to the organization's slug, typed exactly",
-          );
-      }
+      if (closure && input.confirmation !== org.slug)
+        throw new ConsoleValidationError(
+          "Closing the organization can't be undone: set confirmation to the organization's slug, typed exactly",
+        );
+      const platformClosure =
+        input.requestType === 'DEACTIVATE' && platform ? platformClosurePayload(input.payload) : undefined;
       if (input.requestType === 'DEACTIVATE') {
         const [inPlay] = await tx
           .select({ id: organizationChangeRequests.id })
@@ -656,12 +697,14 @@ export class GovernanceRepository {
               ? OWNER_VERIFIED_REASON
               : undefined;
       const payload = {
-        ...(identity ?? input.payload),
+        // `reasonCode` and `immediate` are a System Admin's closing's alone (`platformClosure`).
+        ...withoutClosureFields(identity ?? input.payload),
         ...earnRate,
         ...ruleChange,
         ...capChange,
-        // The longest notice the organization's programs promise members, never below 30 days.
+        // What the notice would be as of asking; fixed again at approval, when it starts.
         ...(closure ? { noticeDays: await closureNoticeDays(tx, orgId) } : {}),
+        ...platformClosure,
         expectedStatus: org.status,
         ...(input.requestType === 'UPDATE_PROFILE' ? { expectedName: org.name } : {}),
         requestedReason: input.reason,
@@ -848,6 +891,8 @@ export class GovernanceRepository {
     if (candidate?.requestType === 'CREATE_ORGANIZATION') return this.access.decide(actor, requestId, approve, reason);
     // A founder change's files, deleted from the bucket once the decision is committed.
     const filesToDiscard: (string | null)[] = [];
+    // A System Admin's immediate closing (#19): refunded and archived once this commits.
+    let closeNow = false;
     const decided = await this.db.transaction(async (tx) => {
       await this.admin(tx, actor);
       const [request] = await tx
@@ -892,21 +937,24 @@ export class GovernanceRepository {
               );
             filesToDiscard.push(...(await this.founderChanges.decided(tx, request, true, new Date())));
             break;
-          case 'DEACTIVATE':
-            // The founder's own request closes after notice; a System Admin's archives at once. Either
-            // way the archive revokes keys, turns off webhooks and cancels what is pending.
-            if (typeof payload.noticeDays === 'number' && payload.noticeDays > 0)
-              await scheduleClosure(
-                tx,
-                org,
-                request.id,
-                request.payload as Record<string, unknown>,
-                payload.noticeDays,
-                new Date(),
-                closureEmail,
-              );
-            else await archiveOrganization(tx, org, request.id, new Date(), closureEmail);
+          case 'DEACTIVATE': {
+            // Closes after notice, counted from now and read now (a program's notice raised while the
+            // request waited is the one members get); a System Admin's immediate closing at once. Either
+            // way the worker ends the vouchers live now and refunds the copies bought with points held
+            // now, then archives: keys revoked, webhooks off, what is pending cancelled.
+            const immediate = closesImmediately(request.payload);
+            closeNow = immediate;
+            await scheduleClosure(
+              tx,
+              org,
+              request.id,
+              request.payload as Record<string, unknown>,
+              immediate ? 0 : await closureNoticeDays(tx, org.id),
+              new Date(),
+              closureEmail,
+            );
             break;
+          }
           case 'SUSPEND':
           case 'REINSTATE':
             // A suspension OctaP scheduled would otherwise act later on a status this changed.
@@ -986,6 +1034,6 @@ export class GovernanceRepository {
       return { organizationId: org.id };
     });
     await this.founderChanges.discard(filesToDiscard);
-    return decided;
+    return { ...decided, closeNow: approve && closeNow };
   }
 }

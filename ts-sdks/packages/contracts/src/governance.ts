@@ -74,6 +74,16 @@ export interface GovernanceProposal {
    *   at once; shorter after the notice and only to points earned from then on.
    * - `UPDATE_NOTICE_PERIOD`: `{ noticeDays }`, 30–90. Longer applies at once; shorter after the
    *   current notice.
+   *
+   * Closing the organization (`DEACTIVATE`, #19):
+   * - Any active Owner of an active organization asks, with `confirmation` set to its slug and the code
+   *   from their sign-in email (`EMAIL_CODE_REQUIRED`); the payload stays empty. A System Admin approves
+   *   it, and it closes after `OrganizationClosure.noticeDays`, counted from the approval.
+   * - A System Admin asks with `{ reasonCode, immediate? }` (`ORGANIZATION_SUSPENSION_REASONS`), for an
+   *   active or suspended organization. `immediate: true` archives it at approval, after refunding its
+   *   members' unused vouchers bought with points; only `IMMEDIATE_SUSPENSION_REASONS` may (400
+   *   otherwise). Without it the organization gets the same notice as an Owner's closing, paused while
+   *   it is suspended.
    */
   payload: {
     name?: string;
@@ -93,13 +103,17 @@ export interface GovernanceProposal {
     expectedMonthlySales?: number;
     /** The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code. */
     flagReasons?: ProgramFlagReasons;
+    /** A System Admin's `DEACTIVATE` only: why OctaP closes the organization. */
+    reasonCode?: OrganizationSuspensionReason;
+    /** A System Admin's `DEACTIVATE` only: archive at approval, for `IMMEDIATE_SUSPENSION_REASONS` only. */
+    immediate?: boolean;
   } & IdentityChangePayload;
   /**
    * The organization's slug, typed exactly by the Owner, for a change that applies without review: an
    * `UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without
    * it such a change is a 400. It guards against a slip, not a taken-over session, so a cap change
    * needs a code from the Owner's email instead, and a founder change still waits for a System
-   * Admin. Only those request types accept it.
+   * Admin. Only those request types accept it, and an Owner's `DEACTIVATE`, which needs both.
    */
   confirmation?: string;
 }
@@ -263,25 +277,45 @@ export interface OrganizationSuspensionImpact {
 export const ORGANIZATION_CLOSURE_NOTICE_DAYS = 30;
 /** The error code of a write refused because the organization is closing. */
 export const ORGANIZATION_CLOSING = 'ORGANIZATION_CLOSING';
+/**
+ * The 409 body of a write refused because the organization is closing: earning, a new campaign,
+ * starting or resuming one, a license order or renewal. `message` is English for logs; a console shows
+ * its own words with `closesAt` in the reader's language.
+ */
+export interface OrganizationClosingError {
+  statusCode: 409;
+  code: typeof ORGANIZATION_CLOSING;
+  /** When the organization closes. */
+  closesAt: string;
+  message: string;
+}
 /** What closing the organization would end: the same figures a System Admin weighs for a suspension. */
 export type OrganizationClosureImpact = Omit<OrganizationSuspensionImpact, 'scheduledSuspension'>;
 /**
  * `GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the
  * organization stands, and what it would end.
  *
- * - `NONE`: nobody asked. Only the founder (the Owner who created the organization) asks, with a
- *   `DEACTIVATE` change request (`confirmation` is the organization's slug, and the email code).
- * - `PENDING`: the founder asked and a System Admin hasn't decided. The founder may withdraw it.
- * - `SCHEDULED`: approved; the organization closes at `closesAt`. The founder may still cancel it.
+ * - `NONE`: nobody asked. Any Owner asks, with a `DEACTIVATE` change request (`confirmation` is the
+ *   organization's slug, and the email code).
+ * - `PENDING`: an Owner asked and a System Admin hasn't decided. Any Owner may withdraw it.
+ * - `SCHEDULED`: approved; the organization closes at `closesAt`. Any Owner may still cancel it, but
+ *   the vouchers ended and refunded at approval stay ended (an Owner can duplicate one).
+ *
+ * At approval every voucher then live ends, and every unused copy members hold that they bought with
+ * points is refunded, whatever its refund policy. Other copies, and copies claimed during the notice,
+ * are usable until the closing date at the latest. Points and copies still unused then are lost. No
+ * license order or renewal is taken during the notice; license time already paid isn't refunded.
  */
 export interface OrganizationClosure {
   state: 'NONE' | 'PENDING' | 'SCHEDULED';
   /** The `DEACTIVATE` request, or null with none. */
   changeRequestId: string | null;
   requestedAt: string | null;
-  /** When the organization closes: `SCHEDULED` only. */
+  /** When the organization closes: `SCHEDULED` only, and null while `paused`. */
   closesAt: string | null;
-  /** Whether the caller is the founder, who alone asks, withdraws or cancels. */
+  /** `SCHEDULED` only: a suspension pauses the countdown, and the date moves later at reinstatement. */
+  paused: boolean;
+  /** Whether the caller may ask now: any Owner while the organization is active and nothing is asked. */
   canRequest: boolean;
   /**
    * Days of notice after approval: the longest notice period among the organization's programs, never
@@ -289,6 +323,11 @@ export interface OrganizationClosure {
    * otherwise.
    */
   noticeDays: number;
+  /**
+   * `SCHEDULED` only: unused copies bought with points that weren't refunded yet. OctaP keeps trying
+   * until the closing date, and tells the Owners and OctaP's support when one fails.
+   */
+  refundsPending: number;
   impact: OrganizationClosureImpact;
 }
 /** Body of an approve or reject decision. */

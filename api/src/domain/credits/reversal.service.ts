@@ -20,8 +20,12 @@ export class ReversalService {
      * Refund a voucher claim only while its copy is still unused (`AVAILABLE`, before its deadline),
      * whatever the policy allows for used or expired ones. "End now" refunds only unused copies, and
      * one may be used or expire between its list and its refund.
+     *
+     * `closing`: the organization is closing (#19), and every unused copy held at approval is refunded
+     * whatever its refund policy says: the business closes, the member did nothing wrong. Still only an
+     * unused (`AVAILABLE`) one; the closing chose it, its own deadline included.
      */
-    options: { onlyUnused?: boolean } = {},
+    options: { onlyUnused?: boolean; closing?: boolean } = {},
   ): Promise<ReverseTransactionResponse> {
     const existingByIdempotency = await this.creditsRepo.findTransactionByIdempotency(
       organizationId,
@@ -77,6 +81,15 @@ export class ReversalService {
         // Judged on the locked coupon's effective state, including AVAILABLE past expiry. The Owner's
         // refund policy is the only gate: any `write` key may refund what the policy allows.
         evaluateRefund: (coupon, nowMs) => {
+          if (options.closing)
+            return coupon.status === 'AVAILABLE'
+              ? {
+                  allowed: true,
+                  nextStatus: 'CANCELLED',
+                  restock: false,
+                  reason: 'Refunded because the business is closing',
+                }
+              : { allowed: false, couponStatus: coupon.status, reason: 'It was used in the meantime' };
           const decision = evaluateVoucherRefund(coupon, nowMs);
           if (options.onlyUnused && decision.allowed && decision.nextStatus !== 'CANCELLED')
             return { allowed: false, couponStatus: coupon.status, reason: 'It was used or expired in the meantime' };

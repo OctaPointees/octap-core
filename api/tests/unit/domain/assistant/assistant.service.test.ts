@@ -38,6 +38,7 @@ const identity = (persona: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER' = 'BUSINESS_O
     },
   ],
   suspendedOrganizations: [],
+  archivedOrganizations: [],
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 

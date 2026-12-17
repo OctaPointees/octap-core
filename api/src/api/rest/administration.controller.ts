@@ -42,8 +42,8 @@ export class ConsoleChangeRequestsController {
   }
 }
 /**
- * A business closing itself (#19): what it would end, and the founder taking the request back. The
- * founder asks with a `DEACTIVATE` change request (above).
+ * A business closing itself (#19): what it would end, and any Owner taking the request back. Any
+ * Owner asks with a `DEACTIVATE` change request (above).
  */
 @Public()
 @UseGuards(ConsoleAccessGuard)

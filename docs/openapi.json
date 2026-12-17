@@ -22807,7 +22807,7 @@
             "type": "string"
           },
           "payload": {
-            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, noticeDays?, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `noticeDays` the notice period for changes that give members less (30–90 days, default\n  30), `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` is still accepted in place of `expiryMonths`\n  from older consoles: it counts as the nearest whole number of months, through the same bands.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, with no\n  bound but never below what the program is already funded with. No chain call and no review: it\n  needs a code from the Owner's own sign-in email first (`EMAIL_CODE_REQUIRED`), and applies at once.\n\nChanges after launch are versions of the program's rules (`ProgramRules`), each with an effective\ndate: a change good for members applies at once, one that gives them less is announced first and\napplies exactly the program's notice period (`noticeDays`, 30–90) later; a date once announced never\nmoves. None needs review once `confirmation`\nholds the organization's slug, and a new change of a kind replaces one of that kind still waiting\nfor its date.\n- `UPDATE_EARN_RATE` (above): a lower % back applies after the notice, and earns until then use the\n  old rate.\n- `UPDATE_POINT_VALUE`: `{ pointValueVnd }`, 1–1,000,000. Higher applies at once; lower after the\n  notice. The % back stays the same, so members earn fewer points of a higher value.\n- `UPDATE_POINT_EXPIRY`: `{ expiryMonths, flagReasons? }`, 6–36 or `null` for never. Longer applies\n  at once; shorter after the notice and only to points earned from then on.\n- `UPDATE_NOTICE_PERIOD`: `{ noticeDays }`, 30–90. Longer applies at once; shorter after the\n  current notice.",
+            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, noticeDays?, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `noticeDays` the notice period for changes that give members less (30–90 days, default\n  30), `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` is still accepted in place of `expiryMonths`\n  from older consoles: it counts as the nearest whole number of months, through the same bands.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, with no\n  bound but never below what the program is already funded with. No chain call and no review: it\n  needs a code from the Owner's own sign-in email first (`EMAIL_CODE_REQUIRED`), and applies at once.\n\nChanges after launch are versions of the program's rules (`ProgramRules`), each with an effective\ndate: a change good for members applies at once, one that gives them less is announced first and\napplies exactly the program's notice period (`noticeDays`, 30–90) later; a date once announced never\nmoves. None needs review once `confirmation`\nholds the organization's slug, and a new change of a kind replaces one of that kind still waiting\nfor its date.\n- `UPDATE_EARN_RATE` (above): a lower % back applies after the notice, and earns until then use the\n  old rate.\n- `UPDATE_POINT_VALUE`: `{ pointValueVnd }`, 1–1,000,000. Higher applies at once; lower after the\n  notice. The % back stays the same, so members earn fewer points of a higher value.\n- `UPDATE_POINT_EXPIRY`: `{ expiryMonths, flagReasons? }`, 6–36 or `null` for never. Longer applies\n  at once; shorter after the notice and only to points earned from then on.\n- `UPDATE_NOTICE_PERIOD`: `{ noticeDays }`, 30–90. Longer applies at once; shorter after the\n  current notice.\n\nClosing the organization (`DEACTIVATE`, #19):\n- Any active Owner of an active organization asks, with `confirmation` set to its slug and the code\n  from their sign-in email (`EMAIL_CODE_REQUIRED`); the payload stays empty. A System Admin approves\n  it, and it closes after `OrganizationClosure.noticeDays`, counted from the approval.\n- A System Admin asks with `{ reasonCode, immediate? }` (`ORGANIZATION_SUSPENSION_REASONS`), for an\n  active or suspended organization. `immediate: true` archives it at approval, after refunding its\n  members' unused vouchers bought with points; only `IMMEDIATE_SUSPENSION_REASONS` may (400\n  otherwise). Without it the organization gets the same notice as an Owner's closing, paused while\n  it is suspended.",
             "allOf": [
               {
                 "type": "object",
@@ -22855,6 +22855,22 @@
                   "flagReasons": {
                     "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
                     "$ref": "#/components/schemas/ProgramFlagReasons"
+                  },
+                  "reasonCode": {
+                    "description": "A System Admin's `DEACTIVATE` only: why OctaP closes the organization.",
+                    "enum": [
+                      "LEGAL_REQUEST",
+                      "OTHER",
+                      "SECURITY_INCIDENT",
+                      "SUSPECTED_FRAUD",
+                      "TERMS_VIOLATION",
+                      "UNPAID_LICENSE"
+                    ],
+                    "type": "string"
+                  },
+                  "immediate": {
+                    "description": "A System Admin's `DEACTIVATE` only: archive at approval, for `IMMEDIATE_SUSPENSION_REASONS` only.",
+                    "type": "boolean"
                   }
                 }
               },
@@ -22864,7 +22880,7 @@
             ]
           },
           "confirmation": {
-            "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without\nit such a change is a 400. It guards against a slip, not a taken-over session, so a cap change\nneeds a code from the Owner's email instead, and a founder change still waits for a System\nAdmin. Only those request types accept it.",
+            "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without\nit such a change is a 400. It guards against a slip, not a taken-over session, so a cap change\nneeds a code from the Owner's email instead, and a founder change still waits for a System\nAdmin. Only those request types accept it, and an Owner's `DEACTIVATE`, which needs both.",
             "type": "string"
           }
         },
@@ -22965,7 +22981,7 @@
         ]
       },
       "ConsoleClosureController_cancelClosure_Response": {
-        "description": "`GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the\norganization stands, and what it would end.\n\n- `NONE`: nobody asked. Only the founder (the Owner who created the organization) asks, with a\n  `DEACTIVATE` change request (`confirmation` is the organization's slug, and the email code).\n- `PENDING`: the founder asked and a System Admin hasn't decided. The founder may withdraw it.\n- `SCHEDULED`: approved; the organization closes at `closesAt`. The founder may still cancel it.",
+        "description": "`GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the\norganization stands, and what it would end.\n\n- `NONE`: nobody asked. Any Owner asks, with a `DEACTIVATE` change request (`confirmation` is the\n  organization's slug, and the email code).\n- `PENDING`: an Owner asked and a System Admin hasn't decided. Any Owner may withdraw it.\n- `SCHEDULED`: approved; the organization closes at `closesAt`. Any Owner may still cancel it, but\n  the vouchers ended and refunded at approval stay ended (an Owner can duplicate one).\n\nAt approval every voucher then live ends, and every unused copy members hold that they bought with\npoints is refunded, whatever its refund policy. Other copies, and copies claimed during the notice,\nare usable until the closing date at the latest. Points and copies still unused then are lost. No\nlicense order or renewal is taken during the notice; license time already paid isn't refunded.",
         "type": "object",
         "properties": {
           "state": {
@@ -22990,18 +23006,26 @@
             ]
           },
           "closesAt": {
-            "description": "When the organization closes: `SCHEDULED` only.",
+            "description": "When the organization closes: `SCHEDULED` only, and null while `paused`.",
             "type": [
               "null",
               "string"
             ]
           },
+          "paused": {
+            "description": "`SCHEDULED` only: a suspension pauses the countdown, and the date moves later at reinstatement.",
+            "type": "boolean"
+          },
           "canRequest": {
-            "description": "Whether the caller is the founder, who alone asks, withdraws or cancels.",
+            "description": "Whether the caller may ask now: any Owner while the organization is active and nothing is asked.",
             "type": "boolean"
           },
           "noticeDays": {
             "description": "Days of notice after approval: the longest notice period among the organization's programs, never\nbelow `ORGANIZATION_CLOSURE_NOTICE_DAYS`. The request's own once asked; what asking now would give\notherwise.",
+            "type": "number"
+          },
+          "refundsPending": {
+            "description": "`SCHEDULED` only: unused copies bought with points that weren't refunded yet. OctaP keeps trying\nuntil the closing date, and tells the Owners and OctaP's support when one fails.",
             "type": "number"
           },
           "impact": {
@@ -23014,12 +23038,14 @@
           "closesAt",
           "impact",
           "noticeDays",
+          "paused",
+          "refundsPending",
           "requestedAt",
           "state"
         ]
       },
       "ConsoleClosureController_closure_Response": {
-        "description": "`GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the\norganization stands, and what it would end.\n\n- `NONE`: nobody asked. Only the founder (the Owner who created the organization) asks, with a\n  `DEACTIVATE` change request (`confirmation` is the organization's slug, and the email code).\n- `PENDING`: the founder asked and a System Admin hasn't decided. The founder may withdraw it.\n- `SCHEDULED`: approved; the organization closes at `closesAt`. The founder may still cancel it.",
+        "description": "`GET /v1/console/organizations/:organizationId/closure`, for its active Owners: where closing the\norganization stands, and what it would end.\n\n- `NONE`: nobody asked. Any Owner asks, with a `DEACTIVATE` change request (`confirmation` is the\n  organization's slug, and the email code).\n- `PENDING`: an Owner asked and a System Admin hasn't decided. Any Owner may withdraw it.\n- `SCHEDULED`: approved; the organization closes at `closesAt`. Any Owner may still cancel it, but\n  the vouchers ended and refunded at approval stay ended (an Owner can duplicate one).\n\nAt approval every voucher then live ends, and every unused copy members hold that they bought with\npoints is refunded, whatever its refund policy. Other copies, and copies claimed during the notice,\nare usable until the closing date at the latest. Points and copies still unused then are lost. No\nlicense order or renewal is taken during the notice; license time already paid isn't refunded.",
         "type": "object",
         "properties": {
           "state": {
@@ -23044,18 +23070,26 @@
             ]
           },
           "closesAt": {
-            "description": "When the organization closes: `SCHEDULED` only.",
+            "description": "When the organization closes: `SCHEDULED` only, and null while `paused`.",
             "type": [
               "null",
               "string"
             ]
           },
+          "paused": {
+            "description": "`SCHEDULED` only: a suspension pauses the countdown, and the date moves later at reinstatement.",
+            "type": "boolean"
+          },
           "canRequest": {
-            "description": "Whether the caller is the founder, who alone asks, withdraws or cancels.",
+            "description": "Whether the caller may ask now: any Owner while the organization is active and nothing is asked.",
             "type": "boolean"
           },
           "noticeDays": {
             "description": "Days of notice after approval: the longest notice period among the organization's programs, never\nbelow `ORGANIZATION_CLOSURE_NOTICE_DAYS`. The request's own once asked; what asking now would give\notherwise.",
+            "type": "number"
+          },
+          "refundsPending": {
+            "description": "`SCHEDULED` only: unused copies bought with points that weren't refunded yet. OctaP keeps trying\nuntil the closing date, and tells the Owners and OctaP's support when one fails.",
             "type": "number"
           },
           "impact": {
@@ -23068,6 +23102,8 @@
           "closesAt",
           "impact",
           "noticeDays",
+          "paused",
+          "refundsPending",
           "requestedAt",
           "state"
         ]
@@ -24322,16 +24358,8 @@
                   "$ref": "#/components/schemas/ScheduledSuspension"
                 },
                 "scheduledClosure": {
-                  "description": "Set while the organization is closing (its closing was approved); absent otherwise.",
-                  "type": "object",
-                  "properties": {
-                    "closesAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "closesAt"
-                  ]
+                  "description": "Set while the organization is closing (its closing was approved; never paused here); absent otherwise.",
+                  "$ref": "#/components/schemas/ScheduledClosure"
                 }
               },
               "required": [
@@ -24352,12 +24380,20 @@
               "$ref": "#/components/schemas/SuspendedOrganization"
             }
           },
+          "archivedOrganizations": {
+            "description": "Organizations that closed where the user is an Owner: only their sealed records can be read.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchivedOrganization"
+            }
+          },
           "expiresAt": {
             "description": "Expiration of the Google credential; Core does not issue a separate console token.",
             "type": "string"
           }
         },
         "required": [
+          "archivedOrganizations",
           "expiresAt",
           "organizations",
           "suspendedOrganizations",
@@ -24448,16 +24484,8 @@
                   "$ref": "#/components/schemas/ScheduledSuspension"
                 },
                 "scheduledClosure": {
-                  "description": "Set while the organization is closing (its closing was approved); absent otherwise.",
-                  "type": "object",
-                  "properties": {
-                    "closesAt": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "closesAt"
-                  ]
+                  "description": "Set while the organization is closing (its closing was approved; never paused here); absent otherwise.",
+                  "$ref": "#/components/schemas/ScheduledClosure"
                 }
               },
               "required": [
@@ -24478,12 +24506,20 @@
               "$ref": "#/components/schemas/SuspendedOrganization"
             }
           },
+          "archivedOrganizations": {
+            "description": "Organizations that closed where the user is an Owner: only their sealed records can be read.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchivedOrganization"
+            }
+          },
           "expiresAt": {
             "description": "Expiration of the Google credential; Core does not issue a separate console token.",
             "type": "string"
           }
         },
         "required": [
+          "archivedOrganizations",
           "expiresAt",
           "organizations",
           "suspendedOrganizations",
@@ -34115,7 +34151,7 @@
             "type": "string"
           },
           "payload": {
-            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, noticeDays?, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `noticeDays` the notice period for changes that give members less (30–90 days, default\n  30), `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` is still accepted in place of `expiryMonths`\n  from older consoles: it counts as the nearest whole number of months, through the same bands.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, with no\n  bound but never below what the program is already funded with. No chain call and no review: it\n  needs a code from the Owner's own sign-in email first (`EMAIL_CODE_REQUIRED`), and applies at once.\n\nChanges after launch are versions of the program's rules (`ProgramRules`), each with an effective\ndate: a change good for members applies at once, one that gives them less is announced first and\napplies exactly the program's notice period (`noticeDays`, 30–90) later; a date once announced never\nmoves. None needs review once `confirmation`\nholds the organization's slug, and a new change of a kind replaces one of that kind still waiting\nfor its date.\n- `UPDATE_EARN_RATE` (above): a lower % back applies after the notice, and earns until then use the\n  old rate.\n- `UPDATE_POINT_VALUE`: `{ pointValueVnd }`, 1–1,000,000. Higher applies at once; lower after the\n  notice. The % back stays the same, so members earn fewer points of a higher value.\n- `UPDATE_POINT_EXPIRY`: `{ expiryMonths, flagReasons? }`, 6–36 or `null` for never. Longer applies\n  at once; shorter after the notice and only to points earned from then on.\n- `UPDATE_NOTICE_PERIOD`: `{ noticeDays }`, 30–90. Longer applies at once; shorter after the\n  current notice.",
+            "description": "The program terms are the merchant's to choose and are proposed by the organization's Owner\nonly; a System Admin approves or rejects them with a reason, and never proposes them:\n- `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, noticeDays?, totalBudget, budgetCap?,\n  expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the\n  % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one\n  point is worth (1–1,000,000, default 1), `expiryMonths` 6–36 or `null` for points that never\n  expire, `noticeDays` the notice period for changes that give members less (30–90 days, default\n  30), `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may\n  ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.\n  `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request\n  only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of\n  `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in\n  `flagReasons`, keyed by its code. `expiryDays` is still accepted in place of `expiryMonths`\n  from older consoles: it counts as the nearest whole number of months, through the same bands.\n- `BUDGET_TOP_UP`: `{ amount }`, a positive whole number of points. The budget only grows. Needs\n  no review: it is created `APPROVED` and applied at once when it fits within `budgetCap`, and\n  refused with 409 otherwise (raise the cap first). One runs at a time: while the last is still\n  being applied, or ended UNKNOWN, another is a 409. A repeat sent after the first has finished\n  is a new top-up, still bounded by `budgetCap`.\n- `UPDATE_EARN_RATE`: `{ earnBps, flagReasons? }`, 1–5000, which replaces the base % back. The\n  same bands as at set-up apply: a warning needs the Owner's reason in `flagReasons`, kept in the\n  request. Needs no review once `confirmation` holds the organization's slug: it is created\n  `APPROVED` and queued at once. One runs at a time: while the last is still being applied, or\n  ended UNKNOWN, another is a 409.\n- `PROGRAM_CAP_CHANGE`: `{ budgetCap }`, a positive whole number of points, up or down, with no\n  bound but never below what the program is already funded with. No chain call and no review: it\n  needs a code from the Owner's own sign-in email first (`EMAIL_CODE_REQUIRED`), and applies at once.\n\nChanges after launch are versions of the program's rules (`ProgramRules`), each with an effective\ndate: a change good for members applies at once, one that gives them less is announced first and\napplies exactly the program's notice period (`noticeDays`, 30–90) later; a date once announced never\nmoves. None needs review once `confirmation`\nholds the organization's slug, and a new change of a kind replaces one of that kind still waiting\nfor its date.\n- `UPDATE_EARN_RATE` (above): a lower % back applies after the notice, and earns until then use the\n  old rate.\n- `UPDATE_POINT_VALUE`: `{ pointValueVnd }`, 1–1,000,000. Higher applies at once; lower after the\n  notice. The % back stays the same, so members earn fewer points of a higher value.\n- `UPDATE_POINT_EXPIRY`: `{ expiryMonths, flagReasons? }`, 6–36 or `null` for never. Longer applies\n  at once; shorter after the notice and only to points earned from then on.\n- `UPDATE_NOTICE_PERIOD`: `{ noticeDays }`, 30–90. Longer applies at once; shorter after the\n  current notice.\n\nClosing the organization (`DEACTIVATE`, #19):\n- Any active Owner of an active organization asks, with `confirmation` set to its slug and the code\n  from their sign-in email (`EMAIL_CODE_REQUIRED`); the payload stays empty. A System Admin approves\n  it, and it closes after `OrganizationClosure.noticeDays`, counted from the approval.\n- A System Admin asks with `{ reasonCode, immediate? }` (`ORGANIZATION_SUSPENSION_REASONS`), for an\n  active or suspended organization. `immediate: true` archives it at approval, after refunding its\n  members' unused vouchers bought with points; only `IMMEDIATE_SUSPENSION_REASONS` may (400\n  otherwise). Without it the organization gets the same notice as an Owner's closing, paused while\n  it is suspended.",
             "allOf": [
               {
                 "type": "object",
@@ -34163,6 +34199,22 @@
                   "flagReasons": {
                     "description": "The Owner's reason for each warning `checkProgramTerms` raises, keyed by its code.",
                     "$ref": "#/components/schemas/ProgramFlagReasons"
+                  },
+                  "reasonCode": {
+                    "description": "A System Admin's `DEACTIVATE` only: why OctaP closes the organization.",
+                    "enum": [
+                      "LEGAL_REQUEST",
+                      "OTHER",
+                      "SECURITY_INCIDENT",
+                      "SUSPECTED_FRAUD",
+                      "TERMS_VIOLATION",
+                      "UNPAID_LICENSE"
+                    ],
+                    "type": "string"
+                  },
+                  "immediate": {
+                    "description": "A System Admin's `DEACTIVATE` only: archive at approval, for `IMMEDIATE_SUSPENSION_REASONS` only.",
+                    "type": "boolean"
                   }
                 }
               },
@@ -34172,7 +34224,7 @@
             ]
           },
           "confirmation": {
-            "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without\nit such a change is a 400. It guards against a slip, not a taken-over session, so a cap change\nneeds a code from the Owner's email instead, and a founder change still waits for a System\nAdmin. Only those request types accept it.",
+            "description": "The organization's slug, typed exactly by the Owner, for a change that applies without review: an\n`UPDATE_EARN_RATE`, `UPDATE_POINT_VALUE`, `UPDATE_POINT_EXPIRY` or `UPDATE_NOTICE_PERIOD`. Without\nit such a change is a 400. It guards against a slip, not a taken-over session, so a cap change\nneeds a code from the Owner's email instead, and a founder change still waits for a System\nAdmin. Only those request types accept it, and an Owner's `DEACTIVATE`, which needs both.",
             "type": "string"
           }
         },
@@ -47217,6 +47269,51 @@
           "voucherTitle"
         ]
       },
+      "ArchivedOrganization": {
+        "description": "An organization that closed (#19, archived) where the user is still an Owner. Its console is closed,\nexcept Audit › Sealed records, read-only: the sealed periods, checking them and exporting them.",
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "closedAt": {
+            "description": "When it closed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "closedAt",
+          "name",
+          "organizationId",
+          "slug"
+        ]
+      },
+      "ScheduledClosure": {
+        "description": "A closing approved for the organization (#19). While OctaP suspends the organization the countdown\nis paused: `paused` is true and `closesAt` null, as the date moves later by however long the\nsuspension lasts and is set again at reinstatement.",
+        "type": "object",
+        "properties": {
+          "closesAt": {
+            "description": "When the organization closes; null while paused.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "closesAt",
+          "paused"
+        ]
+      },
       "ScheduledSuspension": {
         "description": "A suspension OctaP scheduled for an organization that is still active: its team keeps working\nuntil `effectiveAt`, and sees this in the console meanwhile. Why OctaP decided it stays internal.",
         "type": "object",
@@ -47277,6 +47374,10 @@
               "null",
               "string"
             ]
+          },
+          "scheduledClosure": {
+            "description": "Set while a closing was approved before or during the suspension: paused until reinstatement.",
+            "$ref": "#/components/schemas/ScheduledClosure"
           }
         },
         "required": [

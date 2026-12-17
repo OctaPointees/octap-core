@@ -112,7 +112,7 @@ describe('platform organization governance', () => {
       .get(`/v1/credits/members/${memberId}/balance`)
       .set('Authorization', `Bearer ${revoked.rawKey}`)
       .expect(401);
-    const archive = await propose('DEACTIVATE', {}, true).expect(201);
+    const archive = await propose('DEACTIVATE', { reasonCode: 'SECURITY_INCIDENT', immediate: true }, true).expect(201);
     await decide(archive.body.id).expect(201);
     // Archiving revokes the keys (#19): the key is unknown now, not refused.
     await balance().expect(401);

@@ -23,7 +23,7 @@ import {
   OperationPayloadConflictError,
 } from './operations.repository.js';
 import { recordEvent } from './events.repository.js';
-import { requireNotClosing } from './organization-closures.repository.js';
+import { deadlineBeforeClosing, requireNotClosing } from './organization-closures.repository.js';
 import { recordAudit } from './audit.repository.js';
 import { auditLog } from '../schema/audit.schema.js';
 import { hasRequestActor } from '#observability/request-context.js';
@@ -238,7 +238,11 @@ async function settleVoucherClaim(
   });
   if (!claim || claim.status !== 'RESERVED') return null;
   const [voucher] = await tx
-    .select({ expiresAt: vouchers.expiresAt, validForDays: vouchers.validForDays })
+    .select({
+      expiresAt: vouchers.expiresAt,
+      validForDays: vouchers.validForDays,
+      organizationId: vouchers.organizationId,
+    })
     .from(vouchers)
     .where(eq(vouchers.id, claim.voucherId))
     .for('update');
@@ -252,7 +256,16 @@ async function settleVoucherClaim(
     .update(voucherOwnerships)
     .set(
       outcome.confirmed
-        ? { status: 'AVAILABLE', expiresAt: voucherUseDeadline(voucher, outcome.issuedAt!), updatedAt: now }
+        ? {
+            status: 'AVAILABLE',
+            // Never after the organization closes (#19).
+            ...(await deadlineBeforeClosing(
+              tx,
+              voucher.organizationId,
+              voucherUseDeadline(voucher, outcome.issuedAt!),
+            )),
+            updatedAt: now,
+          }
         : { status: 'CANCELLED', updatedAt: now },
     )
     .where(and(eq(voucherOwnerships.id, claim.id), eq(voucherOwnerships.status, 'RESERVED')))
@@ -657,6 +670,8 @@ export class CreditsRepository {
         return { transaction: existing, newBalance: await balanceOf(outer, params.organizationEndUserId) };
       }
       return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
+        // Closing (#19): a purchase too small for a point is refused like any earn.
+        await requireNotClosing(tx, params.organizationId);
         const [transaction] = await tx
           .insert(loyaltyTransactions)
           .values({

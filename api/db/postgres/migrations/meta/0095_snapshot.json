@@ -1,5 +1,5 @@
 {
-  "id": "4c51b3be-417b-4cd9-9c23-7987e3020da6",
+  "id": "16e2fc20-e5de-49be-a349-f085089aa722",
   "prevId": "c34c9787-004e-4599-b2e1-32d2328d49de",
   "version": "7",
   "dialect": "postgresql",
@@ -3874,6 +3874,19 @@
         },
         "expires_at": {
           "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "capped_by_closure": {
+          "name": "capped_by_closure",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "expires_at_before_closure": {
+          "name": "expires_at_before_closure",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
