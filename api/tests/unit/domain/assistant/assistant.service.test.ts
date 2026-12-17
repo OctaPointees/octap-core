@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Logger, NotFoundException } from '@nestjs/common';
 import type { Redis } from 'ioredis';
-import type { AssistantStreamEvent, AssistantUsageRecord, ConsoleIdentity } from '@octap/contracts';
+import type { AssistantStreamEvent, AssistantUsageRecord, ConsoleIdentity, SignInProfileField } from '@octap/contracts';
 import type { AssistantUsageService } from '#domain/assistant/assistant-usage.service.js';
 import {
   AssistantService,
@@ -13,6 +13,7 @@ import {
   MAX_MESSAGE_CHARS,
   MAX_TOOL_CALLS_PER_TURN,
 } from '#domain/assistant/assistant.service.js';
+import { SIGN_IN_PROFILE_FIELDS } from '#domain/identity/sign-in-profile.js';
 import type { McpConfirmationService } from '#domain/mcp-auth/mcp-confirmation.service.js';
 import type { McpOAuthService } from '#domain/mcp-auth/mcp-oauth.service.js';
 import type { AssistantRunEvent, AssistantRunRequest } from '#infra/clients/assistant-model.js';
@@ -320,6 +321,25 @@ describe('AssistantService (OCT-308)', () => {
       );
     expect(runs[1].earlierResults).toContain('42');
     expect(runs[1].earlierResults).not.toContain('denied');
+  });
+
+  it('names every sign-in detail a store can ask for, as kept from the model', async () => {
+    // A `Record` over the contract's union: a new field fails the typecheck until it is named here.
+    const names: Record<SignInProfileField, string> = {
+      DATE_OF_BIRTH: 'date of birth',
+      GENDER: 'gender',
+      ADDRESS: 'address',
+      OCCUPATION: 'occupation',
+      MONTHLY_INCOME: 'monthly income',
+      MARITAL_STATUS: 'marital',
+      MARKETING_EMAIL: 'marketing consent',
+      MARKETING_SMS: 'marketing consent',
+      MARKETING_ZALO: 'marketing consent',
+    };
+    const { service } = setup();
+    const { system } = await service.prepare(identity(), ORG, { message: 'Hi' });
+    for (const field of SIGN_IN_PROFILE_FIELDS) expect(system).toContain(names[field]);
+    expect(system).toContain('Do not say the member has none');
   });
 
   it('tells the model to analyze, and which tools answer in one call (OCT-375)', async () => {
