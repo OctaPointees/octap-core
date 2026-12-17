@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import type { SignInProfileField } from '@octap/contracts';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { consoleCoreClient } from '../src/console-client.js';
-import { CARD_INSTRUCTION, CONSOLE_LINKS_INSTRUCTION, createHttpHandler } from '../src/http.js';
+import {
+  CARD_INSTRUCTION,
+  CONSOLE_LINKS_INSTRUCTION,
+  HIDDEN_CONTACTS_INSTRUCTION,
+  createHttpHandler,
+} from '../src/http.js';
 import { createServer } from '../src/server.js';
 
 const CORE = 'https://core.test';
@@ -219,6 +225,7 @@ function fakeCore() {
         occupation: 'Software engineer',
         monthlyIncome: 'FROM_10M_TO_20M',
         maritalStatus: 'SINGLE',
+        marketingConsent: { email: '2026-10-02T08:30:00.000Z', sms: null, zalo: null },
         joinedAt: '2026-10-01T00:00:00.000Z',
         balance: { organizationEndUserId: MEMBER, confirmedBalance: 42 },
       });
@@ -858,6 +865,26 @@ describe('read tools on existing console routes (OCT-294)', () => {
   });
 });
 
+/**
+ * How the instructions name each detail a store may ask at sign-in. A `Record` over the contract's union: a
+ * new field fails the typecheck here until it is named, and then the test until the instructions name it.
+ */
+const SIGN_IN_DETAIL_NAMES: Record<SignInProfileField, string> = {
+  DATE_OF_BIRTH: 'date of birth',
+  GENDER: 'gender',
+  ADDRESS: 'address',
+  OCCUPATION: 'occupation',
+  MONTHLY_INCOME: 'monthly income',
+  MARITAL_STATUS: 'marital status',
+  MARKETING_EMAIL: 'marketing consent',
+  MARKETING_SMS: 'marketing consent',
+  MARKETING_ZALO: 'marketing consent',
+};
+
+it('names every sign-in detail a store can ask for in the instructions, as kept from the model', () => {
+  for (const name of Object.values(SIGN_IN_DETAIL_NAMES)) expect(HIDDEN_CONTACTS_INSTRUCTION).toContain(name);
+});
+
 describe('contacts for the dashboard assistant', () => {
   const call = async (token: string, name: string, args: Record<string, unknown> = {}) => {
     const client = await connect(await handler(), token);
@@ -895,7 +922,9 @@ describe('contacts for the dashboard assistant', () => {
     const member = await call(GOOD, 'get_member', { memberId: MEMBER });
     expect(member.value.member).toEqual(expect.objectContaining({ email: '[hidden]', phoneNumber: '[hidden]' }));
     expect(member.text).not.toMatch(/lan@example\.test|\+84900000001/);
-    expect(member.text).not.toMatch(/1998-04-12|FEMALE|Nguyen Hue|Software engineer|FROM_10M_TO_20M|SINGLE/);
+    expect(member.text).not.toMatch(
+      /1998-04-12|FEMALE|Nguyen Hue|Software engineer|FROM_10M_TO_20M|SINGLE|marketingConsent|2026-10-02T08:30/,
+    );
     const client = await connect(await handler(), GOOD);
     try {
       const schema = (await client.listTools()).tools.find((t) => t.name === 'get_member')?.outputSchema;
