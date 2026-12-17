@@ -58,8 +58,17 @@ than `DATABASE_URL` are set by hand, never in a file in this repo:
    `ORGANIZATION_IDENTITY_ENCRYPTION_KEY`, `OTP_CODE_KEY`, `RECEIPT_LINK_KEY`, `SEPAY_API_TOKEN`, `SEPAY_WEBHOOK_SECRET`, `WALRUS_CONSOLE_API_KEY`; what each one is: `.env.example`):
 
    ```sh
-   aws secretsmanager put-secret-value --secret-id octap-staging/<NAME> --secret-string '<value>'
+   infra/secret.sh set <NAME>            # type the value (hidden); restarts the services that read it
+   infra/secret.sh set <NAME> --random   # a key you make yourself: 32 random bytes, base64
+   infra/secret.sh list                  # every secret: set or EMPTY, and which services read it
    ```
+
+   It needs `aws login --profile octap-admin` (or `AWS_PROFILE`), and runs from Git Bash on
+   Windows too. It won't overwrite a key that encrypts stored data (the CCCD keys,
+   `OUTBOUND_EMAIL_KEY`, `EVIDENCE_DRIVE_TOKEN_KEY`) without `--force`: rotate those as their
+   sections say. A secret no task reads yet only gets its value: add it to `api_feature_secrets` or
+   `worker_feature_secrets` and apply (see "The API at api.octap.biz"). The commands in the sections
+   below do the same with `aws secretsmanager put-secret-value`, without the restart.
 
    `REDIS_URL` is not a secret (TLS, no password): `terraform output redis_url`, used as a plain
    task setting.
