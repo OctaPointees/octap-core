@@ -10,7 +10,7 @@ import { PROGRAMS_REPO, buildLoyaltyTransaction, buildProgramRow, programsRepoFo
 
 const request = { organizationEndUserId: 'user-1', purchaseAmount: 100000, idempotencyKey: 'idem-1' };
 const budget = stub<IssuanceBudgetService>({ canCover: async () => true });
-const NO_CAMPAIGNS = stub<CampaignsRepository>({ find: async () => undefined });
+const NO_CAMPAIGNS = stub<CampaignsRepository>({ find: async () => undefined, findAutoApplied: async () => undefined });
 const NO_LEVEL = stub<MembershipRepository>({ findLevelBoost: async () => null, levelBoost: async () => null });
 function setup(existing?: ReturnType<typeof buildLoyaltyTransaction>) {
   const recordEarnTransaction = vi.fn(
@@ -188,7 +188,7 @@ describe('EarnService campaigns (OCT-340)', () => {
     multiplierBps: 20_000,
     ...overrides,
   });
-  const withCampaign = (row: unknown, locked: unknown = row) => {
+  const withCampaign = (row: unknown, locked: unknown = row, auto: unknown = undefined) => {
     const recordEarnTransaction = vi.fn(
       async (params: { estimatedPoints: number; idempotencyKey: string; gate?: (tx: never) => Promise<unknown> }) => {
         // As the repository does, inside the earn's transaction.
@@ -208,16 +208,24 @@ describe('EarnService campaigns (OCT-340)', () => {
     );
     const find = vi.fn(async () => row);
     const findLocked = vi.fn(async () => locked);
+    const findAutoApplied = vi.fn(async () => auto);
     const repo = stub<CreditsRepository>({
       findMemberOrganizationId: async () => 'org-1',
       findTransactionByIdempotency: async () => undefined,
       recordEarnTransaction,
     });
     return {
-      service: new EarnService(repo, PROGRAMS_REPO, budget, stub<CampaignsRepository>({ find, findLocked }), NO_LEVEL),
+      service: new EarnService(
+        repo,
+        PROGRAMS_REPO,
+        budget,
+        stub<CampaignsRepository>({ find, findLocked, findAutoApplied }),
+        NO_LEVEL,
+      ),
       recordEarnTransaction,
       find,
       findLocked,
+      findAutoApplied,
     };
   };
 
@@ -241,14 +249,47 @@ describe('EarnService campaigns (OCT-340)', () => {
     expect(findLocked).toHaveBeenCalledWith('tx', 'org-1', CAMPAIGN_ID);
   });
 
-  it('is an ordinary 1x earn without a campaignId, never reading campaigns', async () => {
-    const { service, recordEarnTransaction, find, findLocked } = withCampaign(campaign());
+  it('is an ordinary 1x earn without a campaignId when none applies on its own', async () => {
+    const { service, recordEarnTransaction, find, findLocked, findAutoApplied } = withCampaign(campaign());
     await service.executeEarn('org-1', request);
+    expect(findAutoApplied).toHaveBeenCalledWith('org-1', expect.any(Date));
     expect(find).not.toHaveBeenCalled();
     expect(findLocked).not.toHaveBeenCalled();
     expect(recordEarnTransaction).toHaveBeenCalledWith(
       expect.objectContaining({ campaignId: undefined, multiplierBps: 10_000, estimatedPoints: 1000 }),
     );
+  });
+
+  it('applies the auto-applied campaign to an earn naming none, outside the request it hashes', async () => {
+    const auto = campaign({ autoApply: true, multiplierBps: 30_000 });
+    const { service, recordEarnTransaction } = withCampaign(undefined, auto, auto);
+    const response = await service.executeEarn('org-1', request);
+    expect(response.estimatedPoints).toBe(3000);
+    expect(recordEarnTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ campaignId: undefined, autoCampaignId: CAMPAIGN_ID, multiplierBps: 30_000 }),
+    );
+  });
+
+  // The store named no campaign, so it must never get a 422 about one: a 409 says try again, and the
+  // retry gets whatever applies then.
+  it.each([
+    ['stopped applying on its own', { autoApply: false }],
+    ['was paused', { status: 'PAUSED' }],
+    ['was ended', { status: 'ENDED' }],
+    ['reached its end', { startsAt: new Date(NOW - 120_000), endsAt: new Date(NOW - 60_000) }],
+  ])('asks to retry (409) an auto-applied earn whose campaign %s in between', async (_label, change) => {
+    const auto = campaign({ autoApply: true });
+    const { service } = withCampaign(undefined, { ...auto, ...change }, auto);
+    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/applied on its own changed while earning; try again/),
+    });
+  });
+
+  it('asks to retry (409) an auto-applied earn whose campaign is gone under the lock', async () => {
+    const auto = campaign({ autoApply: true });
+    const { service } = withCampaign(undefined, undefined, auto);
+    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 409 });
   });
 
   it.each([
@@ -319,7 +360,11 @@ describe('EarnService membership level extra points (OCT-411)', () => {
       repo,
       PROGRAMS_REPO,
       stub<IssuanceBudgetService>({ canCover }),
-      stub<CampaignsRepository>({ find: async () => row, findLocked: async () => row }),
+      stub<CampaignsRepository>({
+        find: async () => row,
+        findLocked: async () => row,
+        findAutoApplied: async () => undefined,
+      }),
       stub<MembershipRepository>({ findLevelBoost, levelBoost }),
     );
     return { service, recordEarnTransaction, findLevelBoost, levelBoost, canCover };

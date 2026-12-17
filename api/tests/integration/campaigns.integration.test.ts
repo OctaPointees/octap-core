@@ -1,10 +1,21 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedCredential, seedMember, seedOrganization, seedProgram } from './support/db.js';
+import {
+  resetDb,
+  schema,
+  seedCredential,
+  seedMember,
+  seedOrganization,
+  seedProgram,
+  setOwnership,
+} from './support/db.js';
 import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
+import { ProgramAnalyticsRepository } from '#infra/db/repositories/program-analytics.repository.js';
+import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
 import { CampaignCloseWorker } from '#domain/rewards/campaign-close.worker.js';
+import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 
 const ACTORS = ['owner', 'developer', 'outsider'] as const;
 type Actor = (typeof ACTORS)[number];
@@ -154,6 +165,7 @@ describe('campaigns', () => {
         startsAt: draft.startsAt,
         endsAt: draft.endsAt,
         multiplierBps: 20_000,
+        autoApply: false,
       });
     });
 
@@ -276,6 +288,38 @@ describe('campaigns', () => {
       // New work is still refused, and the same key without the campaign is still a conflict.
       await sandboxEarn({ idempotencyKey: 'sbx-new', campaignId }).expect(422);
       await sandboxEarn({}).expect(409);
+    });
+
+    it('records the campaign on a sandbox earn as live does, named or applied on its own', async () => {
+      const sandbox = {
+        Authorization: `Bearer ${(await seedCredential(ctx.db, orgId, { environment: 'SANDBOX' })).rawKey}`,
+      };
+      const sandboxEarn = (body: Record<string, unknown>) =>
+        ctx
+          .http()
+          .post('/v1/credits/earn')
+          .set(sandbox)
+          .send({ organizationEndUserId: memberId, purchaseAmount: 100_000, ...body });
+      const auto = await live({ name: '3x', multiplierBps: 30_000, autoApply: true });
+      const named = await live();
+      expect((await sandboxEarn({ idempotencyKey: 'sbx-auto' }).expect(201)).body.pointsEarned).toBe(3000);
+      expect(
+        (await sandboxEarn({ idempotencyKey: 'sbx-named', campaignId: named }).expect(201)).body.pointsEarned,
+      ).toBe(2000);
+      // A retry naming none still matches the earn the auto-applied campaign boosted.
+      await sandboxEarn({ idempotencyKey: 'sbx-auto' }).expect(201);
+
+      const history = (await ctx.http().get('/v1/credits/transactions').set(sandbox).expect(200)).body.items;
+      expect(history).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ idempotencyKey: 'sbx-auto', campaignId: auto, campaignAutoApplied: true }),
+          expect.objectContaining({ idempotencyKey: 'sbx-named', campaignId: named, campaignAutoApplied: false }),
+        ]),
+      );
+      const boosted = (
+        await ctx.http().get('/v1/credits/transactions').query({ campaignId: auto }).set(sandbox).expect(200)
+      ).body.items;
+      expect(boosted.map((row: { idempotencyKey: string }) => row.idempotencyKey)).toEqual(['sbx-auto']);
     });
   });
 
@@ -611,6 +655,318 @@ describe('campaigns', () => {
       ]);
       const outside = await ctx.db.select().from(schema.vouchers).where(eq(schema.vouchers.code, 'OUTSIDE'));
       expect(outside[0].status).toBe('DRAFT');
+    });
+  });
+
+  describe('editing', () => {
+    const edit = (id: string, body: Record<string, unknown>, actor: Actor = 'owner') =>
+      ctx.http().patch(`${path()}/${id}`).set(as(actor)).send(body);
+
+    it('lets either edit a DRAFT, checking each field and the result', async () => {
+      const draft = (await create({ name: 'Tết', startsAt: at(1), endsAt: at(24) }, 'developer').expect(201)).body;
+      for (const [body, message] of [
+        [{}, /at least one field/],
+        [{ budget: 5 }, /unsupported fields/],
+        [{ name: '' }, /name must be/],
+        [{ startsAt: at(-2) }, /startsAt cannot be in the past/],
+        [{ endsAt: at(0.5) }, /endsAt must be after startsAt/],
+        [{ multiplierBps: 10_000 }, /above 10000/],
+        [{ autoApply: 'yes' }, /autoApply must be true or false/],
+        [{ autoApply: true }, /Only a campaign with a multiplier/],
+      ] as const) {
+        expect((await edit(draft.id, body, 'developer').expect(400)).body.message).toMatch(message);
+      }
+      const edited = (
+        await edit(
+          draft.id,
+          {
+            name: 'Tết 2027',
+            description: 'Double points',
+            startsAt: at(2),
+            endsAt: at(48),
+            multiplierBps: 30_000,
+            autoApply: true,
+          },
+          'developer',
+        ).expect(200)
+      ).body;
+      expect(edited).toMatchObject({
+        name: 'Tết 2027',
+        description: 'Double points',
+        multiplierBps: 30_000,
+        autoApply: true,
+        status: 'DRAFT',
+      });
+      await edit(draft.id, { name: 'x' }, 'outsider').expect(403);
+      // The same values again change nothing, and write nothing.
+      await edit(draft.id, { name: 'Tết 2027' }, 'developer').expect(200);
+      const audit = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, draft.id));
+      const updates = audit.filter((row) => row.action === 'campaign.updated');
+      expect(updates).toHaveLength(1);
+      expect(updates[0].changes).toMatchObject({
+        name: { from: 'Tết', to: 'Tết 2027' },
+        multiplierBps: { from: null, to: 30_000 },
+        autoApply: { from: false, to: true },
+        endsAt: { from: draft.endsAt, to: edited.endsAt },
+      });
+    });
+
+    it('keeps an approved campaign’s start and multiplier, lets only the Owner change the rest, and none once ended', async () => {
+      const campaignId = await live();
+      await edit(campaignId, { name: 'Weekend 3x' }, 'developer').expect(403);
+      expect((await edit(campaignId, { multiplierBps: 30_000 }).expect(409)).body.message).toMatch(
+        /keeps its multiplierBps/,
+      );
+      await edit(campaignId, { startsAt: at(1) }).expect(409);
+      expect((await edit(campaignId, { endsAt: at(-1) }).expect(400)).body.message).toMatch(
+        /endsAt must be|after startsAt/,
+      );
+      const longer = (await edit(campaignId, { name: 'Long weekend', endsAt: at(96), autoApply: true }).expect(200))
+        .body;
+      expect(longer).toMatchObject({ name: 'Long weekend', status: 'ACTIVE', autoApply: true, earnBoostLive: true });
+      await act(campaignId, 'pause').expect(201);
+      await edit(campaignId, { description: 'Paused for now' }).expect(200);
+      await act(campaignId, 'end').expect(201);
+      expect((await edit(campaignId, { name: 'Again' }).expect(409)).body.message).toMatch(/can no longer be changed/);
+    });
+
+    it('asks for the email code to edit an approved campaign, only once the edit is valid, and never for a DRAFT', async () => {
+      const emailCodes = ctx.app.get(ConsoleEmailCodeService);
+      const isOpen = emailCodes.isOpen;
+      const draft = (await create({ name: 'Tết', startsAt: at(1), endsAt: at(24) }).expect(201)).body;
+      const campaignId = await live();
+      // No window open: as in production for an Owner who hasn't entered a code yet.
+      emailCodes.isOpen = async () => false;
+      try {
+        await edit(draft.id, { name: 'Tết 2027', endsAt: at(48) }).expect(200);
+        for (const body of [{ endsAt: at(0.1) }, { autoApply: true }, { name: 'Weekend 3x' }]) {
+          expect((await edit(campaignId, body).expect(403)).body).toMatchObject({
+            code: 'EMAIL_CODE_REQUIRED',
+            message: expect.stringMatching(/^Editing an approved campaign needs a code from your sign-in email/),
+          });
+        }
+        // Refused for what it is first, and the same values again change nothing: no code asked.
+        await edit(campaignId, { multiplierBps: 30_000 }).expect(409);
+        await edit(campaignId, { name: 'Weekend 2x' }).expect(200);
+        // A Business Developer gets the route's own refusal, not an offer of a code.
+        expect((await edit(campaignId, { name: 'x' }, 'developer').expect(403)).body.message).toMatch(/Only an Owner/);
+        const [stored] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
+        expect(stored).toMatchObject({ name: 'Weekend 2x', autoApply: false });
+      } finally {
+        emailCodes.isOpen = isOpen;
+      }
+      // With the code checked, the same edit goes through.
+      expect((await edit(campaignId, { autoApply: true }).expect(200)).body.autoApply).toBe(true);
+    });
+
+    it('refuses to edit an approved campaign whose window is over, before the sweep ends it', async () => {
+      const campaignId = await live();
+      await ctx.db
+        .update(schema.campaigns)
+        .set({ startsAt: new Date(Date.now() - 7_200_000), endsAt: new Date(Date.now() - 60_000) })
+        .where(eq(schema.campaigns.id, campaignId));
+      expect((await edit(campaignId, { endsAt: at(48) }).expect(409)).body.message).toMatch(/already ended/);
+      const [stored] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
+      expect(stored.endsAt.getTime()).toBeLessThan(Date.now());
+    });
+  });
+
+  describe('auto-apply', () => {
+    const txOf = async (id: string) =>
+      (await ctx.db.select().from(schema.loyaltyTransactions).where(eq(schema.loyaltyTransactions.id, id)))[0];
+
+    it('boosts an earn that names no campaign with the best live auto-applied one, and replays it', async () => {
+      // Not auto-applied, so an earn naming none is not boosted by it.
+      await live();
+      expect((await earn({ idempotencyKey: 'plain' }).expect(201)).body.estimatedPoints).toBe(1000);
+
+      const best = await live({ name: '3x', multiplierBps: 30_000, autoApply: true });
+      await live({ name: '1.5x', multiplierBps: 15_000, autoApply: true });
+      const res = (await earn({ idempotencyKey: 'auto' }).expect(201)).body;
+      expect(res.estimatedPoints).toBe(3000);
+      expect(await txOf(res.transactionId)).toMatchObject({ campaignId: best, campaignAutoApplied: true });
+      const [command] = await ctx.db
+        .select()
+        .from(schema.operations)
+        .where(eq(schema.operations.idempotencyKey, 'auto'));
+      expect(command.payload).toMatchObject({ multiplierBps: 30_000, campaignId: best });
+      const [event] = await ctx.db
+        .select()
+        .from(schema.organizationEvents)
+        .where(eq(schema.organizationEvents.type, 'credits.earned'))
+        .orderBy(desc(schema.organizationEvents.sequence))
+        .limit(1);
+      expect(event.payload).toMatchObject({ campaignId: best, campaignAutoApplied: true });
+
+      // A retry names no campaign either: the same earn, not a conflict.
+      const again = (await earn({ idempotencyKey: 'auto' }).expect(201)).body;
+      expect(again.transactionId).toBe(res.transactionId);
+      // Naming one under the same key is another request.
+      await earn({ idempotencyKey: 'auto', campaignId: best }).expect(409);
+
+      // An earn that names a campaign gets that one, not the best auto-applied one.
+      const named = await live({ name: '2x named' });
+      const chosen = (await earn({ idempotencyKey: 'named', campaignId: named }).expect(201)).body;
+      expect(chosen.estimatedPoints).toBe(2000);
+      expect(await txOf(chosen.transactionId)).toMatchObject({ campaignId: named, campaignAutoApplied: false });
+
+      const history = (
+        await ctx.http().get('/v1/credits/transactions').query({ campaignId: best }).set(key).expect(200)
+      ).body.items;
+      expect(history).toEqual([expect.objectContaining({ id: res.transactionId, campaignAutoApplied: true })]);
+    });
+
+    it('stops once the Owner turns it off, pauses it or it ends', async () => {
+      const campaignId = await live({ autoApply: true });
+      expect((await earn({ idempotencyKey: 'on' }).expect(201)).body.estimatedPoints).toBe(2000);
+      await ctx.http().patch(`${path()}/${campaignId}`).set(as('owner')).send({ autoApply: false }).expect(200);
+      expect((await earn({ idempotencyKey: 'off' }).expect(201)).body.estimatedPoints).toBe(1000);
+      await ctx.http().patch(`${path()}/${campaignId}`).set(as('owner')).send({ autoApply: true }).expect(200);
+      await act(campaignId, 'pause').expect(201);
+      expect((await earn({ idempotencyKey: 'paused' }).expect(201)).body.estimatedPoints).toBe(1000);
+      // A DRAFT set to apply on its own boosts nothing until approved.
+      await create({ name: 'Draft', startsAt: at(0), endsAt: at(48), multiplierBps: 50_000, autoApply: true }).expect(
+        201,
+      );
+      expect((await earn({ idempotencyKey: 'draft' }).expect(201)).body.estimatedPoints).toBe(1000);
+    });
+
+    it('refuses auto-apply without a multiplier', async () => {
+      expect(
+        (await create({ name: 'Vouchers', startsAt: at(1), endsAt: at(24), autoApply: true }).expect(400)).body.message,
+      ).toMatch(/Only a campaign with a multiplier/);
+    });
+  });
+
+  describe('voucher links', () => {
+    const vouchersPath = (id: string, action: 'add' | 'remove') => `${path()}/${id}/vouchers/${action}`;
+    const link = (id: string, action: 'add' | 'remove', voucherIds: string[], actor: Actor = 'developer') =>
+      ctx.http().post(vouchersPath(id, action)).set(as(actor)).send({ voucherIds });
+    const draftVoucher = async (code: string, extra: Record<string, unknown> = {}) =>
+      (
+        await ctx
+          .http()
+          .post('/v1/rewards/vouchers')
+          .set(key)
+          .send({ ...voucher(code), status: 'DRAFT', ...extra })
+          .expect(201)
+      ).body.id as string;
+    const campaignOf = async (id: string) =>
+      (await ctx.db.select().from(schema.vouchers).where(eq(schema.vouchers.id, id)))[0].campaignId;
+
+    it('adds existing vouchers, moves them to another campaign and takes them out, all audited', async () => {
+      const first = (await create({ name: 'Tết', startsAt: at(1), endsAt: at(200) }).expect(201)).body.id;
+      const second = (await create({ name: 'Summer', startsAt: at(1), endsAt: at(200) }).expect(201)).body.id;
+      const a = await draftVoucher('A');
+      const b = await draftVoucher('B');
+
+      const added = (await link(first, 'add', [a, b]).expect(201)).body;
+      expect(added.vouchers.map((v: { code: string }) => v.code)).toEqual(['A', 'B']);
+      // Adding again changes nothing.
+      await link(first, 'add', [a]).expect(201);
+
+      const moved = (await link(second, 'add', [b]).expect(201)).body;
+      expect(moved.vouchers.map((v: { code: string }) => v.code)).toEqual(['B']);
+      expect(await campaignOf(a)).toBe(first);
+      expect(await campaignOf(b)).toBe(second);
+
+      expect((await link(first, 'remove', [a, b]).expect(409)).body.message).toMatch(/Not in this campaign: B/);
+      expect(await campaignOf(a)).toBe(first);
+      const removed = (await link(second, 'remove', [b]).expect(201)).body;
+      expect(removed.vouchers).toEqual([]);
+      expect(await campaignOf(b)).toBeNull();
+
+      const audit = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'voucher.campaign_changed'));
+      expect(audit.map((row) => [row.targetId, row.changes])).toEqual(
+        expect.arrayContaining([
+          [a, { campaignId: { from: null, to: first } }],
+          [b, { campaignId: { from: null, to: first } }],
+          [b, { campaignId: { from: first, to: second } }],
+          [b, { campaignId: { from: second, to: null } }],
+        ]),
+      );
+      expect(audit).toHaveLength(4);
+    });
+
+    it('refuses a closed campaign, an archived voucher, another organization’s, and bad input', async () => {
+      const open = (await create({ name: 'Tết', startsAt: at(1), endsAt: at(200) }).expect(201)).body.id;
+      const voucherId = await draftVoucher('A');
+      for (const body of [{}, { voucherIds: [] }, { voucherIds: ['nope'] }, { voucherIds: [voucherId, voucherId] }]) {
+        await ctx.http().post(vouchersPath(open, 'add')).set(as('developer')).send(body).expect(400);
+      }
+      await link(open, 'add', [voucherId], 'outsider').expect(403);
+      await link(open, 'add', ['7c9e6679-7425-40de-944b-e07fc1f90ae7']).expect(404);
+      await link('7c9e6679-7425-40de-944b-e07fc1f90ae7', 'add', [voucherId]).expect(404);
+
+      const ended = await live();
+      await act(ended, 'end').expect(201);
+      expect((await link(ended, 'add', [voucherId]).expect(409)).body.message).toMatch(/takes no new vouchers/);
+
+      await ctx.db.update(schema.vouchers).set({ status: 'ARCHIVED' }).where(eq(schema.vouchers.id, voucherId));
+      expect((await link(open, 'add', [voucherId]).expect(409)).body.message).toMatch(/expired or archived voucher.*A/);
+      expect(await campaignOf(voucherId)).toBeNull();
+    });
+
+    it('keeps a closed campaign’s vouchers: none taken out or moved away, so none can go live again', async () => {
+      const open = (await create({ name: 'Summer', startsAt: at(1), endsAt: at(200) }).expect(201)).body.id;
+      const ended = await live();
+      const a = await draftVoucher('A', { campaignId: ended });
+      const b = await draftVoucher('B');
+      await act(ended, 'end').expect(201);
+      expect((await link(ended, 'remove', [a]).expect(409)).body.message).toMatch(/closed campaign keeps its vouchers/);
+      expect((await link(open, 'add', [b, a]).expect(409)).body.message).toMatch(/can't move: A/);
+      expect(await campaignOf(a)).toBe(ended);
+      expect(await campaignOf(b)).toBeNull();
+
+      // Over but not yet swept is closed too.
+      const over = await live({ name: 'Over' });
+      const c = await draftVoucher('C', { campaignId: over });
+      await ctx.db
+        .update(schema.campaigns)
+        .set({ startsAt: new Date(Date.now() - 7_200_000), endsAt: new Date(Date.now() - 60_000) })
+        .where(eq(schema.campaigns.id, over));
+      await link(over, 'remove', [c]).expect(409);
+      await link(open, 'add', [c]).expect(409);
+      expect(await campaignOf(c)).toBe(over);
+    });
+
+    it('keeps past campaign figures where the copies were claimed when a voucher moves', async () => {
+      const rewards = ctx.app.get(RewardsRepository);
+      const first = await live({ name: 'Tết' });
+      const second = await live({ name: 'Summer' });
+      await setOwnership(ctx.db, memberId, { suiCreditAccountId: '0xaccount' });
+      const created = await rewards.createVoucher({
+        organizationId: orgId,
+        code: 'GIFT',
+        title: 'Gift',
+        discountType: 'FREE_ITEM',
+        pointsCost: 0,
+        campaignId: first,
+      });
+      await rewards.markVoucherPublished(created.id, `0xterms-${created.id}`);
+      const claimed = await rewards.claimVoucher(orgId, created.id, memberId, 'gift-1', { grant: true });
+      const [copy] = await ctx.db
+        .select()
+        .from(schema.voucherOwnerships)
+        .where(eq(schema.voucherOwnerships.voucherId, created.id));
+      expect(copy).toMatchObject({ id: claimed.voucherOwnershipId, campaignId: first });
+
+      const figures = async () =>
+        Object.fromEntries(
+          (
+            await ctx.app.get(ProgramAnalyticsRepository).campaignFigures(ctx.db, orgId, {
+              from: new Date(Date.now() - 86_400_000),
+              to: new Date(Date.now() + 86_400_000),
+            })
+          ).map((row) => [row.campaignId, row.vouchersClaimed]),
+        );
+      expect(await figures()).toMatchObject({ [first]: 1, [second]: 0 });
+      await link(second, 'add', [created.id], 'owner').expect(201);
+      // The copy stays counted in the campaign it was claimed in.
+      expect(await figures()).toMatchObject({ [first]: 1, [second]: 0 });
     });
   });
 });

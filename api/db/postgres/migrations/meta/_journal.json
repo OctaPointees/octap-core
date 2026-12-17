@@ -652,6 +652,13 @@
       "when": 1797231649684,
       "tag": "0092_evidence_drive_folder",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1797515715707,
+      "tag": "0093_campaign_auto_apply",
+      "breakpoints": true
     }
   ]
 }

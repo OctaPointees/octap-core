@@ -1,3 +1,5 @@
+import { EMAIL_CODE_REQUIRED, type EmailCodeRequiredError } from '@octap/contracts';
+
 /**
  * The console changes that need a code from the user's own sign-in email first: the ones that
  * affect the business's customers, or that open a way to their data (a key, a webhook, an export, a
@@ -7,6 +9,10 @@
  *
  * Changes that reduce exposure stay fast, so someone cleaning up after an incident isn't slowed
  * down: suspending a staff member, revoking a key, pausing a campaign, turning a webhook off.
+ *
+ * One change isn't listed because the request alone can't say whether it needs a code: editing a
+ * campaign needs one only once the campaign is approved. Its route checks under the campaign's lock
+ * (`EDITING_AN_APPROVED_CAMPAIGN`), with the same answers.
  */
 interface EmailCodeChange {
   /** What the change is, for the refusal's message. */
@@ -109,11 +115,25 @@ export function emailCodeEntryOf(
   );
 }
 
+/**
+ * Editing an ACTIVE or PAUSED campaign: moving its end can end it at once, and turning auto-apply on
+ * boosts every earn, so it weighs as much as ending it. A DRAFT boosts nothing and edits freely.
+ */
+export const EDITING_AN_APPROVED_CAMPAIGN = 'editing an approved campaign';
+
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The console's refusal: the user asks for a code, sends it back, then repeats the change. */
 export const emailCodeNeeded = (change: string) =>
   `${capitalize(change)} needs a code from your sign-in email first. Nothing was changed.`;
+
+/** The 403 body that asks the console for a code (`EMAIL_CODE_REQUIRED`). */
+export const emailCodeRequiredBody = (change: string): EmailCodeRequiredError => ({
+  statusCode: 403,
+  error: 'Forbidden',
+  code: EMAIL_CODE_REQUIRED,
+  message: emailCodeNeeded(change),
+});
 
 /**
  * Why an MCP host can't make a change that needs an email code: getting the AI to pass a code along

@@ -143,7 +143,7 @@ export interface CreateVoucherRequest {
   status?: 'DRAFT' | 'ACTIVE' | 'PAUSED';
   /**
    * The campaign it belongs to (OCT-340): one of this organization's that is not ENDED or ARCHIVED.
-   * Set only on create; it never changes afterwards.
+   * Set on create; later the console moves it (`CampaignVouchersRequest`), not a voucher update.
    */
   campaignId?: string;
 }

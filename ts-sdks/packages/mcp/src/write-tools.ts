@@ -292,7 +292,7 @@ const CREATE_INPUT = z
   .object({
     ...ITEM_FIELDS,
     campaignId: CAMPAIGN_ID.optional().describe(
-      'Put it in this campaign (list_campaigns), one that is not over. Set only now; it never changes afterwards',
+      'Put it in this campaign (list_campaigns), one that is not over. Later it can be moved or taken out in the console',
     ),
   })
   .strict();
