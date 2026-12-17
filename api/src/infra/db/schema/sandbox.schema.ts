@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
+  foreignKey,
   index,
   jsonb,
   pgPolicy,
@@ -15,6 +17,7 @@ import { authenticatedRole } from 'drizzle-orm/supabase';
 import { apiCredentials, organizations } from './organizations.schema.js';
 import { organizationCustomers } from './members.schema.js';
 import { loyaltyTxStatusEnum, loyaltyTxTypeEnum } from './credits.schema.js';
+import { campaigns } from './campaigns.schema.js';
 
 const tenantPolicy = (organizationId: unknown) =>
   sql`${organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`;
@@ -77,6 +80,10 @@ export const sandboxLoyaltyTransactions = pgTable(
     payloadHash: text('payload_hash').notNull(),
     receiptReference: text('receipt_reference'),
     metadata: jsonb('metadata').default({}),
+    /** The campaign whose boost applied to this EARN (OCT-340), as on a live one; null for none. */
+    campaignId: uuid('campaign_id'),
+    /** The campaign applied on its own (`autoApply`), the earn having named none. */
+    campaignAutoApplied: boolean('campaign_auto_applied').default(false).notNull(),
     digest: text('digest').notNull().unique(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -86,6 +93,13 @@ export const sandboxLoyaltyTransactions = pgTable(
     index('sandbox_loyalty_tx_member_created_idx').on(t.organizationCustomerId, t.createdAt),
     check('sandbox_tx_type', sql`${t.transactionType} in ('EARN', 'REDEEM')`),
     check('sandbox_tx_digest', sql`${t.digest} like 'sandbox\\_%'`),
+    check('sandbox_tx_campaign_auto_applied', sql`not ${t.campaignAutoApplied} or ${t.campaignId} is not null`),
+    // Composite, so a sandbox earn can only name a campaign of its own organization.
+    foreignKey({
+      name: 'sandbox_tx_campaign_fk',
+      columns: [t.organizationId, t.campaignId],
+      foreignColumns: [campaigns.organizationId, campaigns.id],
+    }),
     pgPolicy('tenant_manage_sandbox_loyalty_transactions', {
       for: 'all',
       to: authenticatedRole,

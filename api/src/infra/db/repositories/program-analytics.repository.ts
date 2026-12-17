@@ -303,7 +303,8 @@ export class ProgramAnalyticsRepository {
         .where(
           and(
             eq(vouchers.organizationId, organizationId),
-            options.campaignId ? eq(vouchers.campaignId, options.campaignId) : undefined,
+            // The copies claimed in that campaign, as `campaignFigures` counts them.
+            options.campaignId ? eq(voucherOwnerships.campaignId, options.campaignId) : undefined,
           ),
         )
         .groupBy(vouchers.id)
@@ -315,7 +316,8 @@ export class ProgramAnalyticsRepository {
 
   /**
    * Campaigns whose dates overlap the window, newest start first: the CONFIRMED earns each boosted in
-   * the window (`loyalty_transactions.campaign_id`), and its vouchers claimed and used in it.
+   * the window (`loyalty_transactions.campaign_id`), and the copies claimed in it and used in the
+   * window (`voucher_ownerships.campaign_id`, kept from the claim).
    */
   async campaignFigures(tx: DrizzleDb, organizationId: string, range: AnalyticsRange): Promise<CampaignFigures[]> {
     return scoped(tx, organizationId, async (db) => {
@@ -356,14 +358,16 @@ export class ProgramAnalyticsRepository {
         .groupBy(loyaltyTransactions.campaignId);
       const claims = await db
         .select({
-          campaignId: vouchers.campaignId,
+          campaignId: voucherOwnerships.campaignId,
           claimed: sql<number>`(count(*) filter (where ${voucherOwnerships.claimedAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.claimedAt} < ${range.to.toISOString()}::timestamptz))::int`,
           redeemed: sql<number>`(count(*) filter (where ${voucherOwnerships.status} = 'REDEEMED' and ${voucherOwnerships.redeemedAt} >= ${range.from.toISOString()}::timestamptz and ${voucherOwnerships.redeemedAt} < ${range.to.toISOString()}::timestamptz))::int`,
         })
         .from(voucherOwnerships)
         .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
-        .where(and(eq(vouchers.organizationId, organizationId), inArray(vouchers.campaignId, ids)))
-        .groupBy(vouchers.campaignId);
+        // The campaign each copy was claimed in, not the voucher's now: moving a voucher later leaves
+        // past figures as they were.
+        .where(and(eq(vouchers.organizationId, organizationId), inArray(voucherOwnerships.campaignId, ids)))
+        .groupBy(voucherOwnerships.campaignId);
       const earnsBy = new Map(earns.map((row) => [row.campaignId, row]));
       const claimsBy = new Map(claims.map((row) => [row.campaignId, row]));
       return rows.map((row) => ({

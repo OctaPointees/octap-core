@@ -208,6 +208,7 @@ function toTransactionDto(
     failureCode: tx.status === 'FAILED' ? tx.failureCode : null,
     metadata: tx.metadata as Record<string, unknown> | null,
     campaignId: tx.campaignId,
+    campaignAutoApplied: tx.campaignAutoApplied,
     multiplierBps: tx.multiplierBps,
     level: tx.levelId === null ? null : { id: tx.levelId, name: tx.levelName!, multiplierBps: tx.levelMultiplierBps! },
     createdAt: tx.createdAt.toISOString(),

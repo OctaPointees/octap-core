@@ -127,7 +127,7 @@ export class CreditsController {
   /**
    * The organization's points history, newest first, with each confirmed row's digest and time. A
    * sandbox key reads the sandbox history instead, as it does a member's: `credentialId` is the sandbox
-   * key a row was made under, and `campaignId` is a 400, since a sandbox row keeps no campaign.
+   * key a row was made under.
    */
   @Get('transactions')
   @Scopes('read')

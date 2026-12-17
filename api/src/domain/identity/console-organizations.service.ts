@@ -20,14 +20,8 @@ import type {
   SignInProfileFieldsDto,
 } from '@octap/contracts';
 import { normalizeSlug, slugProblem, slugProblemMessage } from '@octap/contracts';
-import {
-  EMAIL_CODE_REQUIRED,
-  PHONE_REQUIRED,
-  type EmailCodeRequiredError,
-  type PhoneRequiredError,
-  type RegisteredBusiness,
-} from '@octap/contracts';
-import { emailCodeNeeded } from './email-code-changes.js';
+import { PHONE_REQUIRED, type PhoneRequiredError, type RegisteredBusiness } from '@octap/contracts';
+import { emailCodeRequiredBody } from './email-code-changes.js';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import { WebsiteProbeClient, sameSite } from '#infra/clients/web/website-probe.client.js';
 import { portalOrigins } from './member-portal-sign-in.service.js';
@@ -274,15 +268,8 @@ export class ConsoleOrganizationsService {
     } catch (error) {
       if (error instanceof ConsoleAccessError)
         throw new ForbiddenException('You do not have permission for this organization or operation');
-      if (error instanceof ConsoleEmailCodeRequiredError) {
-        const body: EmailCodeRequiredError = {
-          statusCode: 403,
-          error: 'Forbidden',
-          code: EMAIL_CODE_REQUIRED,
-          message: emailCodeNeeded(error.change),
-        };
-        throw new ForbiddenException(body);
-      }
+      if (error instanceof ConsoleEmailCodeRequiredError)
+        throw new ForbiddenException(emailCodeRequiredBody(error.change));
       if (error instanceof ConsolePhoneRequiredError) {
         const body: PhoneRequiredError = {
           statusCode: 409,

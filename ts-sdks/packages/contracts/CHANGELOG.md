@@ -37,6 +37,17 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
   `/v1/console/me/verification`. A founder change is a `TRANSFER_OWNERSHIP` request again.
 - Accepting an invitation needs a verified phone number: `PHONE_REQUIRED` and `PhoneRequiredError`,
   the 409 body of `POST /v1/console/invitations/{token}/accept` from an account without one.
+- Campaigns go further: `UpdateCampaignRequest` (`PATCH …/campaigns/:id`; an approved campaign keeps
+  its start and multiplier), `CampaignVouchersRequest` and `CAMPAIGN_VOUCHERS_MAX`
+  (`…/campaigns/:id/vouchers/add|remove`, to add existing vouchers, move them from another campaign or
+  take them out), and auto-apply: `CreateCampaignRequest.autoApply`, `CampaignDto.autoApply`, and
+  `campaignAutoApplied` on a loyalty transaction and on `credits.earned`. An earn that names no
+  campaign now gets the live auto-applied one with the highest multiplier. **Breaking for code that
+  builds a `CampaignDto`:** `autoApply` is a new required field.
+  - Editing an ACTIVE or PAUSED campaign answers 403 `EMAIL_CODE_REQUIRED` without the email code,
+    as ending it does; through an AI app it is refused.
+  - A sandbox transaction now carries `campaignId` and `campaignAutoApplied` like a live one, and the
+    sandbox history takes the `campaignId` filter (it was a 400).
 - Choosing where the Google Drive copy is saved, a folder or a company's shared drive (core #261):
   `EvidenceDrivePickerSession` and `EvidenceDriveFolderRequest`.
 - "End now" for a published voucher (core #254): `VoucherEndInput`, `VoucherEndResult`,

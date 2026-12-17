@@ -12,20 +12,15 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import {
-  EMAIL_CODE_REQUIRED,
-  type ConsoleIdentity,
-  type EmailCodeRequiredError,
-  type McpTokenIntrospection,
-} from '@octap/contracts';
+import type { ConsoleIdentity, McpTokenIntrospection } from '@octap/contracts';
 import { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
 import { ConsoleSessionService } from '#domain/identity/console-session.service.js';
 import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 import {
   emailCodeChangeOf,
   emailCodeEntryOf,
-  emailCodeNeeded,
   emailCodeOnlyInConsole,
+  emailCodeRequiredBody,
 } from '#domain/identity/email-code-changes.js';
 import {
   ASSISTANT_CONFIRMATION_HEADER,
@@ -247,13 +242,7 @@ export class ConsoleAccessGuard implements CanActivate {
       request.emailCodeVerified = true;
       return;
     }
-    const body: EmailCodeRequiredError = {
-      statusCode: 403,
-      error: 'Forbidden',
-      code: EMAIL_CODE_REQUIRED,
-      message: emailCodeNeeded(entry.name),
-    };
-    throw new ForbiddenException(body);
+    throw new ForbiddenException(emailCodeRequiredBody(entry.name));
   }
 
   /**

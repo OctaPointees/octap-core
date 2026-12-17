@@ -36,6 +36,8 @@ import type {
   ReviewDecisionInput,
   ActivateVoucherBatchRequest,
   CreateCampaignRequest,
+  UpdateCampaignRequest,
+  CampaignVouchersRequest,
   VoucherApproveInput,
   VoucherGiveInput,
   VoucherEndInput,
@@ -94,6 +96,8 @@ export type VoucherGiveBodyDto = Wire<VoucherGiveInput>;
 export type VoucherEndBodyDto = Wire<VoucherEndInput>;
 export type ActivateVoucherBatchBodyDto = Wire<ActivateVoucherBatchRequest>;
 export type CreateCampaignBodyDto = Wire<CreateCampaignRequest>;
+export type UpdateCampaignBodyDto = Wire<UpdateCampaignRequest>;
+export type CampaignVouchersBodyDto = Wire<CampaignVouchersRequest>;
 export type ConsoleStaffAccessBodyDto = Wire<ConsoleStaffAccessPatch>;
 export type ConsoleInvitationBodyDto = Wire<ConsoleInvitationInput>;
 export type ConsoleCredentialBodyDto = Wire<ConsoleCredentialInput>;

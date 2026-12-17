@@ -56,8 +56,13 @@ export class SandboxRepository {
     idempotencyKey: string;
     receiptReference?: string;
     metadata?: Record<string, unknown>;
-    /** The campaign that boosted it (OCT-340); part of the replay check. */
+    /** The campaign the request named (OCT-340); part of the replay check. */
     campaignId?: string;
+    /**
+     * The campaign applied on its own (`autoApply`) when the request named none: recorded, as live,
+     * but not in the replay check, so a retry that names none still matches.
+     */
+    autoCampaignId?: string;
   }): Promise<{ transaction: SandboxTransaction; balance: SandboxBalance }> {
     const payloadHash = hashPayload({
       type: 'EARN',
@@ -82,6 +87,8 @@ export class SandboxRepository {
           payloadHash,
           receiptReference: params.receiptReference,
           metadata: params.metadata ?? {},
+          campaignId: params.campaignId ?? params.autoCampaignId ?? null,
+          campaignAutoApplied: params.campaignId === undefined && params.autoCampaignId !== undefined,
           digest: sandboxDigest(),
         })
         .onConflictDoNothing()
@@ -281,6 +288,8 @@ export class SandboxRepository {
       type?: SandboxTransaction['transactionType'];
       status?: SandboxTransaction['status'];
       memberId?: string;
+      /** The campaign whose boost applied, named or applied on its own. */
+      campaignId?: string;
       /** The sandbox key the row was made under. */
       credentialId?: string;
       from?: Date;
@@ -308,6 +317,7 @@ export class SandboxRepository {
             filters.type ? eq(sandboxLoyaltyTransactions.transactionType, filters.type) : undefined,
             filters.status ? eq(sandboxLoyaltyTransactions.status, filters.status) : undefined,
             filters.memberId ? eq(sandboxLoyaltyTransactions.organizationCustomerId, filters.memberId) : undefined,
+            filters.campaignId ? eq(sandboxLoyaltyTransactions.campaignId, filters.campaignId) : undefined,
             filters.credentialId ? eq(sandboxLoyaltyTransactions.credentialId, filters.credentialId) : undefined,
             filters.from ? gte(sandboxLoyaltyTransactions.createdAt, filters.from) : undefined,
             filters.to ? lt(sandboxLoyaltyTransactions.createdAt, filters.to) : undefined,

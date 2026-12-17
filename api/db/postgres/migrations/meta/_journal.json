@@ -656,15 +656,22 @@
     {
       "idx": 93,
       "version": "7",
-      "when": 1797240690056,
-      "tag": "0093_founding_owner",
+      "when": 1797515715707,
+      "tag": "0093_campaign_auto_apply",
       "breakpoints": true
     },
     {
       "idx": 94,
       "version": "7",
-      "when": 1797245301664,
-      "tag": "0094_organization_closes_at",
+      "when": 1797517758605,
+      "tag": "0094_founding_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1797517987993,
+      "tag": "0095_organization_closes_at",
       "breakpoints": true
     }
   ]

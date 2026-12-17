@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -126,6 +127,11 @@ export const loyaltyTransactions = pgTable(
     /** The campaign whose multiplier boosted this EARN (OCT-340); null for an ordinary earn. */
     campaignId: uuid('campaign_id'),
     /**
+     * The campaign was applied because it is auto-applied, not because the earn named it. The earn's
+     * idempotency covers only what the request named, so a retry without `campaignId` still matches.
+     */
+    campaignAutoApplied: boolean('campaign_auto_applied').default(false).notNull(),
+    /**
      * The whole boost this EARN was given, as the chain applies it: the campaign's and the level's extras
      * added to 1x, capped at 10x. 10000 (1x) for every other row.
      */
@@ -155,6 +161,7 @@ export const loyaltyTransactions = pgTable(
       foreignColumns: [campaigns.organizationId, campaigns.id],
     }),
     uniqueIndex('loyalty_tx_org_idempotency_idx').on(t.organizationId, t.idempotencyKey),
+    check('loyalty_tx_campaign_auto_applied', sql`not ${t.campaignAutoApplied} or ${t.campaignId} is not null`),
     check('loyalty_tx_multiplier', sql`${t.multiplierBps} between 10000 and 100000`),
     check(
       'loyalty_tx_level_boost',

@@ -1133,6 +1133,8 @@ export class RewardsRepository {
         reissuedFromOwnershipId: params.reissue?.fromOwnershipId,
         reissueReason: params.reissue?.reason,
         giveReason: params.grant ? params.giveReason : undefined,
+        // Counted in this campaign for good, wherever the voucher moves later.
+        campaignId: voucher.campaignId,
         issuedVia: params.reissue
           ? 'REISSUE'
           : params.loyaltyTransactionId
@@ -1941,6 +1943,95 @@ export class RewardsRepository {
       null,
       this.archiveEach(actor, 'Campaign vouchers archived'),
     );
+  }
+
+  /**
+   * Adds existing vouchers to a campaign, moving any from another, or takes them out of it. All or
+   * nothing: a voucher that is not this organization's is a 404, and one that can't change (adding an
+   * EXPIRED or ARCHIVED one, or taking out one not in this campaign) refuses the call, naming it.
+   * Adding locks the campaign FOR SHARE and refuses a closed one, like creating a voucher in it; the
+   * vouchers are locked FOR UPDATE, so a bulk action on either campaign sees them before or after.
+   * A closed campaign (`campaignClosed`) keeps its vouchers: taking one out, or moving one to another
+   * campaign, would let it go live again, which its closed campaign forbids. The campaigns they leave
+   * are locked FOR SHARE too, so none closes unseen.
+   * Each voucher that changes gets a `voucher.campaign_changed` audit row. Nothing else about a voucher
+   * changes: its dates, points and status are its own.
+   */
+  async setCampaignVouchers(
+    organizationId: string,
+    campaignId: string,
+    voucherIds: string[],
+    mode: 'add' | 'remove',
+    db: DrizzleDb = this.db,
+  ): Promise<number> {
+    return withTenant(db, organizationId, async (tx) => {
+      if (mode === 'add') await this.lockCampaignForVouchers(tx, organizationId, campaignId);
+      else {
+        const [campaign] = await tx
+          .select({ status: campaigns.status, endsAt: campaigns.endsAt })
+          .from(campaigns)
+          .where(and(eq(campaigns.organizationId, organizationId), eq(campaigns.id, campaignId)))
+          .for('share');
+        if (!campaign) throw notFound('Campaign not found');
+        if (campaignClosed(campaign)) throw conflict('A closed campaign keeps its vouchers');
+      }
+      const rows = await tx
+        .select({ id: vouchers.id, code: vouchers.code, status: vouchers.status, campaignId: vouchers.campaignId })
+        .from(vouchers)
+        .where(and(eq(vouchers.organizationId, organizationId), inArray(vouchers.id, voucherIds)))
+        .orderBy(asc(vouchers.code))
+        .for('update');
+      if (rows.length !== new Set(voucherIds).size) throw notFound('Voucher not found');
+      const refused =
+        mode === 'add'
+          ? rows.filter((row) => row.status === 'EXPIRED' || row.status === 'ARCHIVED')
+          : rows.filter((row) => row.campaignId !== campaignId);
+      if (refused.length > 0)
+        throw conflict(
+          mode === 'add'
+            ? `An expired or archived voucher can't join a campaign: ${refused.map((row) => row.code).join(', ')}`
+            : `Not in this campaign: ${refused.map((row) => row.code).join(', ')}`,
+        );
+      const to = mode === 'add' ? campaignId : null;
+      const changing = rows.filter((row) => row.campaignId !== to);
+      if (changing.length === 0) return 0;
+      const leaving = [...new Set(changing.flatMap((row) => (row.campaignId ? [row.campaignId] : [])))];
+      if (mode === 'add' && leaving.length > 0) {
+        const closed = (
+          await tx
+            .select({ id: campaigns.id, status: campaigns.status, endsAt: campaigns.endsAt })
+            .from(campaigns)
+            .where(and(eq(campaigns.organizationId, organizationId), inArray(campaigns.id, leaving)))
+            .for('share')
+        ).filter(campaignClosed);
+        const stuck = changing.filter((row) => closed.some((campaign) => campaign.id === row.campaignId));
+        if (stuck.length > 0)
+          throw conflict(
+            `A closed campaign keeps its vouchers, so these can't move: ${stuck.map((row) => row.code).join(', ')}`,
+          );
+      }
+      await tx
+        .update(vouchers)
+        .set({ campaignId: to, updatedAt: new Date() })
+        .where(
+          and(
+            eq(vouchers.organizationId, organizationId),
+            inArray(
+              vouchers.id,
+              changing.map((row) => row.id),
+            ),
+          ),
+        );
+      for (const row of changing)
+        await recordAudit(tx, {
+          organizationId,
+          action: 'voucher.campaign_changed',
+          targetType: 'voucher',
+          targetId: row.id,
+          changes: { campaignId: { from: row.campaignId, to } },
+        });
+      return changing.length;
+    });
   }
 
   /** The campaign's vouchers (OCT-340), in `code` order. */

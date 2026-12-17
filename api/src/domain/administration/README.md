@@ -129,7 +129,7 @@ System Admin approves; customers get notice before the organization is archived.
 - **Taking it back.** `POST …/closure/cancel`, the founder only, also while suspended: a request still
   waiting is withdrawn, an approved one is cancelled before its date (`closes_at` cleared,
   `organization.closure_cancelled`, an email to each Owner). A 409 when there is neither.
-- **Approval** sets `effectiveAt` in the payload and `organizations.closes_at` (migration 0094), sends
+- **Approval** sets `effectiveAt` in the payload and `organizations.closes_at` (migration 0095), sends
   `organization.closure_scheduled` (webhook and console notification) and emails each active Owner,
   with the Google Drive line for sealed records. The team sees `scheduledClosure` in
   `GET /v1/console/me`; the member portal shows the shop's `closesAt`. OctaP doesn't write to the
@@ -253,6 +253,7 @@ from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGE
 | Membership levels and thresholds | `PUT membership` |
 | What the sign-in page asks customers | `PUT sign-in-profile-fields` |
 | Ending or archiving a campaign | `POST campaigns/:id/end`, `POST campaigns/:id/archive` (archiving its vouchers or a batch: no code) |
+| Editing an approved campaign | `PATCH campaigns/:id` on an ACTIVE or PAUSED campaign (a DRAFT: no code). Not in the list: the route asks under the campaign's lock, once the edit is valid, with the same 403 `EMAIL_CODE_REQUIRED`, and an AI app is refused |
 | Creating an API key | `POST api-credentials` (renaming: no code) |
 | Adding a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `POST …/:id/rotate-secret` (its events, turning it on or off, a test or a replay: no code) |
 | Exporting customer data | `POST exports`, `POST export-jobs` |
@@ -260,9 +261,9 @@ from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGE
 | Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code) |
 
 Owner-only (`ownerOnly`, the route itself refuses a Business Developer, who is never asked for a
-code): blocking or unblocking a member, a level by hand, the budget cap, membership levels, ending or
-archiving a campaign, and inviting or restoring staff. Editing a member's metadata is Owner-only too,
-but needs no code.
+code): blocking or unblocking a member, a level by hand, the budget cap, membership levels, ending,
+archiving or editing an approved campaign, and inviting or restoring staff. Editing a member's
+metadata is Owner-only too, but needs no code.
 
 1. `POST …/verification-code` sends a 6-digit `SENSITIVE_CHANGE` code to the user's own sign-in
    email (any active member of the business; the one-time code limits apply). It answers the masked
