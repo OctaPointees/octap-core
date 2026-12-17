@@ -1,11 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { ConsoleIdentity, SuspendedOrganization } from '@octap/contracts';
+import { and, desc, eq, inArray, max, sql } from 'drizzle-orm';
+import type { ArchivedOrganization, ConsoleIdentity, SuspendedOrganization } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
+import { auditLog } from '../schema/audit.schema.js';
 import { withRls } from '../rls.js';
 import { scheduledSuspensions, supportEmail } from './organization-suspensions.repository.js';
+import { scheduledClosures } from './organization-closures.repository.js';
 
 export class GoogleAccountLinkRequiredError extends Error {}
 
@@ -53,6 +55,7 @@ export class ConsoleUsersRepository {
           organizationType: organizations.organizationType,
           representativeName: organizations.representativeName,
           logoUrl: organizations.logoUrl,
+          closesAt: organizations.closesAt,
           role: organizationMemberships.role,
         })
         .from(organizationMemberships)
@@ -74,6 +77,8 @@ export class ConsoleUsersRepository {
         organizationType: row.organizationType,
         representativeName: row.representativeName,
         logoUrl: row.logoUrl,
+        // Closing (#19): the whole team sees the date coming.
+        ...(row.closesAt ? { scheduledClosure: { closesAt: row.closesAt.toISOString(), paused: false } } : {}),
       })) satisfies ConsoleIdentity['organizations'];
     });
     if (organizationsOf.length === 0) return organizationsOf;
@@ -157,8 +162,21 @@ export class ConsoleUsersRepository {
         ),
       )
       .orderBy(organizationChangeRequests.organizationId, desc(organizationChangeRequests.reviewedAt));
+    // A closing approved before or during the suspension waits for the reinstatement (#19).
+    const closings = await this.db
+      .select({ organizationId: organizationChangeRequests.organizationId })
+      .from(organizationChangeRequests)
+      .where(
+        scheduledClosures(
+          inArray(
+            organizationChangeRequests.organizationId,
+            rows.map((row) => row.organizationId),
+          ),
+        ),
+      );
     return rows.map((row) => {
       const latest = requests.find((request) => request.organizationId === row.organizationId);
+      const closing = closings.some((request) => request.organizationId === row.organizationId);
       const payload = (latest?.payload ?? {}) as { appliedAt?: unknown; notice?: unknown };
       const appliedAt = typeof payload.appliedAt === 'string' ? payload.appliedAt : undefined;
       return {
@@ -169,7 +187,56 @@ export class ConsoleUsersRepository {
         suspendedAt: appliedAt ?? (latest?.reviewedAt ?? row.updatedAt).toISOString(),
         notice: typeof payload.notice === 'string' && payload.notice ? payload.notice : null,
         contactEmail: supportEmail(),
+        ...(closing ? { scheduledClosure: { closesAt: null, paused: true } } : {}),
       };
     });
+  }
+
+  /**
+   * The organizations that closed (#19) where the user is still an active Owner: they read its sealed
+   * records, nothing else. When each closed is its `organization.archived` audit row's time, else its
+   * last update. Read on the server's own connection, scoped to the user's memberships.
+   */
+  async archivedMemberships(systemUserId: string): Promise<ArchivedOrganization[]> {
+    const rows = await this.db
+      .select({
+        organizationId: organizations.id,
+        name: organizations.name,
+        slug: organizations.slug,
+        updatedAt: organizations.updatedAt,
+      })
+      .from(organizationMemberships)
+      .innerJoin(organizations, eq(organizations.id, organizationMemberships.organizationId))
+      .where(
+        and(
+          eq(organizationMemberships.systemUserId, systemUserId),
+          eq(organizationMemberships.status, 'ACTIVE'),
+          eq(organizationMemberships.role, 'OWNER'),
+          eq(organizations.status, 'ARCHIVED'),
+        ),
+      )
+      .orderBy(organizations.name, organizations.id);
+    if (rows.length === 0) return [];
+    const archived = await this.db
+      .select({ organizationId: auditLog.organizationId, at: max(auditLog.occurredAt) })
+      .from(auditLog)
+      .where(
+        and(
+          inArray(
+            auditLog.organizationId,
+            rows.map((row) => row.organizationId),
+          ),
+          eq(auditLog.action, 'organization.archived'),
+        ),
+      )
+      .groupBy(auditLog.organizationId);
+    return rows.map((row) => ({
+      organizationId: row.organizationId,
+      name: row.name,
+      slug: row.slug,
+      closedAt: (
+        archived.find((entry) => entry.organizationId === row.organizationId)?.at ?? row.updatedAt
+      ).toISOString(),
+    }));
   }
 }

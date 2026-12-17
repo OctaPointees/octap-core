@@ -15,6 +15,21 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- A business closes itself (#19): `ORGANIZATION_CLOSURE_NOTICE_DAYS`, `ORGANIZATION_CLOSING`,
+  `OrganizationClosure` and `OrganizationClosureImpact` (`GET /v1/console/organizations/:id/closure`);
+  webhook events `organization.closure_scheduled`, `organization.closure_cancelled` and
+  `organization.closed`; `ConsoleIdentity.organizations[].scheduledClosure`; and
+  `MemberPortalShop.closesAt` (required: breaking for code that builds a `MemberPortalShop`).
+  The notice is the longest notice period among the organization's programs, read at approval, never
+  below 30 days. Any Owner asks, withdraws or cancels. While closing, earns, starting a campaign and
+  license orders answer 409 `ORGANIZATION_CLOSING` (`OrganizationClosingError`, with `closesAt`);
+  vouchers still run.
+  - `OrganizationClosure.paused` and `.refundsPending` (required: breaking for code that builds one).
+  - `ScheduledClosure` `{ closesAt, paused }` for `scheduledClosure`, also on a `SuspendedOrganization`.
+  - `ConsoleIdentity.archivedOrganizations` (`ArchivedOrganization`, required: breaking for code that
+    builds a `ConsoleIdentity`): closed organizations whose Owners keep reading their sealed records.
+  - `GovernanceProposal.payload.reasonCode` and `.immediate`, for a System Admin's `DEACTIVATE`.
+
 - An organization may have several Owners. `ConsoleStaffAccessPatch` takes one change: `status`, or
   `persona` (`BUSINESS_OWNER` or `BUSINESS_DEVELOPER`). Any Owner makes a Business Developer an
   Owner; only the founder changes another Owner, marked by the new `ConsoleStaff.founder`.
@@ -84,6 +99,12 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 - Webhook events `organization.suspension_scheduled`, `organization.suspension_cancelled`,
   `organization.suspended` and `organization.reinstated`, with `OrganizationSuspensionScheduledEventData`,
   `OrganizationSuspendedEventData` and `OrganizationSuspensionEventData`, and their notification rules.
+
+### Changed
+
+- An archived organization's API keys are revoked (#19), whether a System Admin archived it or its
+  closing came due: they now get 401, where a System Admin's archive used to leave them active and
+  answering 403.
 
 ### Removed
 

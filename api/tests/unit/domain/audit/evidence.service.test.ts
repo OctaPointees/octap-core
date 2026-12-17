@@ -66,7 +66,7 @@ function setup(period: EvidencePeriodRow | null = row(), denied = false) {
     voucherFacts: vi.fn(async () => []),
   };
   const organizations = {
-    withOwnerAccess: vi.fn(async (_u: string, _o: string, action: (tx: unknown) => Promise<unknown>) => {
+    withSealedRecordsAccess: vi.fn(async (_u: string, _o: string, action: (tx: unknown) => Promise<unknown>) => {
       if (denied) throw new ConsoleAccessError('not owner');
       return action({});
     }),

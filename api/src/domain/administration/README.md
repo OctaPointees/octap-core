@@ -104,7 +104,82 @@ pass on stale figures. An earn never changes the funded sum, so it takes no part
 - SUSPEND: `{}` changes ACTIVE to SUSPENDED.
 - REINSTATE: `{}` is proposed by System Admin and changes SUSPENDED to ACTIVE.
 - DEACTIVATE: `{}` permanently changes ACTIVE to ARCHIVED; reinstatement is not recovery
-  from archive. These are explicit enum values, added by migration 0018 for the two new types.
+  from archive. These are explicit enum values, added by migration 0018 for the two new types. A
+  An Owner's request closes after notice; a System Admin's after the same notice, or at once (below).
+
+## A business closes itself (#19)
+
+Decided by Hiếu, 2026-12-17 (OCT-436 D1–D8 and the review of #264). Any Owner asks; a System Admin
+approves; customers get notice before the organization is archived. OctaP can also close it itself.
+
+- **Asking.** `POST /v1/console/organizations/:id/change-requests` `{requestType: 'DEACTIVATE',
+  reason, confirmation}`: any active Owner (403 for a Business Developer), `confirmation` is the
+  organization's slug typed exactly (400 otherwise), and the console guard asks for the email code
+  first (`EMAIL_CODE_CHANGES`). The payload stays empty. One at a time: a second one while one waits
+  or is scheduled is a 409.
+- **Reading.** `GET /v1/console/organizations/:id/closure`, for any active Owner of an active or
+  suspended organization: `state` (`NONE`, `PENDING`, `SCHEDULED`), the request, `closesAt`, `paused`,
+  `canRequest` (nothing asked and the organization active), `noticeDays`, `refundsPending` and the
+  figures a System Admin weighs for a suspension (`impactFigures`).
+- **Taking it back.** `POST …/closure/cancel`, any Owner, also while suspended: a request still waiting
+  is withdrawn, an approved one is cancelled before its date (`closes_at` cleared, copies given their
+  own deadline back, `organization.closure_cancelled`, an email to each Owner). The vouchers ended and
+  copies refunded at approval stay so; an Owner can duplicate an ended voucher. A 409 when there is
+  neither.
+- **Notice length** (`closureNoticeDays`), read at approval, when the notice starts: the longest
+  `notice_days` among the organization's programs (30–90), never below
+  `ORGANIZATION_CLOSURE_NOTICE_DAYS` (30, P2B 2019/1150 Art. 4.2). A program's notice raised while the
+  request waited is the one members get.
+- **Approval** (`scheduleClosure`) records `approvedAt`, `effectiveAt` and `noticeDays` in the payload
+  and sets `organizations.closes_at` (migration 0095). Every copy members hold is capped at the closing
+  date (`voucher_ownerships.capped_by_closure`, its own deadline kept in `expires_at_before_closure`),
+  and so is every copy issued or confirmed during the notice (`deadlineBeforeClosing`). It sends
+  `organization.closure_scheduled` (webhook and console notification) and emails each active Owner.
+  The team sees `scheduledClosure` in `GET /v1/console/me`; the member portal shows the shop's
+  `closesAt`. OctaP doesn't write to the business's customers: the business does.
+- **Refunds** (`OrganizationClosureService`, from the closure worker): every voucher End now accepts
+  that existed at approval is ended (#254), recorded as ended by the approving System Admin, and every
+  unused copy bought with points claimed by then is refunded through the reversal of its claim,
+  whatever its refund policy (`ReversalService`'s `closing` mode). The refunds are driven from the
+  copies, so a crash between ending a voucher and refunding its copies loses nothing. A pass runs under
+  the request's lock (`FOR UPDATE SKIP LOCKED`), so two workers never run one closing's pass at once.
+  `refundsPending` stays set while anything is left, a copy whose use is still settling included, and
+  each poll tries again until the date. Each pass that did or failed something writes one
+  `organization.closure_refunds` audit row; the first failure emails the Owners and OctaP's support
+  (`OCTAP_SUPPORT_EMAIL`), once. Copies claimed during the notice aren't refunded: they are usable
+  until the closing date, like given and free copies.
+- **During the notice** (`requireNotClosing`, 409 `ORGANIZATION_CLOSING` with `closesAt`; the message
+  carries no date, the console formats `closesAt`): no earn (a purchase below one point too), no new
+  campaign, no campaign started or resumed, no license order and no license granted by a System Admin.
+  Vouchers may still be created and go live, so customers can spend their points; redemptions, voucher
+  use, refunds and reads go on. Sandbox earns aren't refused: they touch no member. Points and copies
+  still unused on the closing date are lost. License time already paid isn't refunded.
+- **Suspended during the notice** (`pauseClosure`, `resumeClosure`): the countdown pauses.
+  `closes_at` is cleared (the date no longer holds), copies get their own deadline back, and `/me`
+  shows the suspended organization's `scheduledClosure` as `{ closesAt: null, paused: true }`. The
+  worker never archives it meanwhile. Reinstated, the date moves later by the time it was suspended,
+  copies are capped at it, and `organization.closure_scheduled` goes out again.
+- **Closing** (`OrganizationClosureWorker`, on the suspension worker's interval,
+  `ORGANIZATION_SUSPENSION_POLL_INTERVAL_MS`): each pass refunds, then archives, each step on its own,
+  and within each one closing failing leaves the others. Under the organization's lock, once,
+  `archiveOrganization` sets `ARCHIVED`, cancels a scheduled suspension, queues `organization.closed`
+  (the last event the endpoints get), then revokes the API keys, turns the webhook endpoints off,
+  revokes pending invitations and cancels the organization's other pending change requests, with an
+  `organization.archived` audit row counting each, and any copies still unrefunded.
+- **After the archive** its active Owners find it in `/me` `archivedOrganizations` and keep reading its
+  sealed records, read-only (`withSealedRecordsAccess`: the evidence list, history, a period, its
+  check and its bundle). Every other console read stays closed. The member portal keeps showing
+  customers their history.
+- **OctaP closes it** (`POST /v1/platform/organizations/:id/change-requests`, `DEACTIVATE` with
+  `{ reasonCode, immediate? }`), an active or suspended organization. `immediate: true` only for
+  `SUSPECTED_FRAUD`, `SECURITY_INCIDENT` or `LEGAL_REQUEST` (400 otherwise): at approval the refunds
+  run, then the archive (`OrganizationClosureService.closeNow`; the worker finishes either if it
+  fails). Any other closing gives the same notice as an Owner's, starting paused when the organization
+  is suspended. The reason code stays internal.
+
+Known gaps: the closing reason is free text (reason lists come in a later PR, Hiếu 2026-12-14). A
+license order placed before the approval and paid during the notice still extends the license. After
+the archive, the daily evidence seal and its Drive copy keep running (`trust`).
 
 ## OctaP suspends an organization (OCT-439)
 

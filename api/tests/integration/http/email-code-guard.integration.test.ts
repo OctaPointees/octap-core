@@ -29,6 +29,7 @@ describe('a code from the sign-in email before changes that affect customers', (
       path: 'change-requests',
       body: { requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap: 9_000_000 }, reason: 'x' },
     },
+    { method: 'post', path: 'change-requests', body: { requestType: 'DEACTIVATE', reason: 'x', confirmation: 'x' } },
     { method: 'put', path: 'membership', body: { enabled: false } },
     { method: 'put', path: 'sign-in-profile-fields', body: { fields: ['GENDER'] } },
     { method: 'post', path: `campaigns/${SOME_ID}/end` },

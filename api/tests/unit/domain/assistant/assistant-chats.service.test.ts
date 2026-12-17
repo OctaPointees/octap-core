@@ -31,6 +31,7 @@ const identity: ConsoleIdentity = {
     },
   ],
   suspendedOrganizations: [],
+  archivedOrganizations: [],
   expiresAt: new Date(NOW + 3_600_000).toISOString(),
 };
 

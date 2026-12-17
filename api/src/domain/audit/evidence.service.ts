@@ -117,12 +117,15 @@ export class EvidenceService {
 
   private async asOwner<T>(userId: string, organizationId: string, action: (tx: DrizzleDb) => Promise<T>): Promise<T> {
     try {
-      return await this.organizations.withOwnerAccess(userId, organizationId, (tx) =>
+      // An organization that closed (#19) keeps its sealed records readable by its Owners.
+      return await this.organizations.withSealedRecordsAccess(userId, organizationId, (tx) =>
         action(tx as unknown as DrizzleDb),
       );
     } catch (error) {
       if (error instanceof ConsoleAccessError)
-        throw new ForbiddenException('Only the active Owner of an active organization can read its audit evidence');
+        throw new ForbiddenException(
+          'Only an active Owner of an active or closed organization can read its audit evidence',
+        );
       throw error;
     }
   }

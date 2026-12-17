@@ -16,6 +16,7 @@ import { licenseOrders } from '../schema/licensing.schema.js';
 import { webhookEndpoints } from '../schema/webhooks.schema.js';
 import { programs } from '../schema/programs.schema.js';
 import { ConsoleConflictError, ConsoleNotFoundError } from './console-organizations.repository.js';
+import { pauseClosure, resumeClosure } from './organization-closures.repository.js';
 import { requireSystemAdmin } from './console-access.js';
 import { recordChangeRequestAudit, recordPlatformRead } from './audit.repository.js';
 import { recordEvent, recordInternalEvent } from './events.repository.js';
@@ -104,6 +105,125 @@ export async function cancelScheduledSuspension(tx: Tx, orgId: string, why: stri
     { audit: 'always' },
   );
   return row.id;
+}
+
+/**
+ * What the organization runs today, for a System Admin weighing a suspension and for Owners weighing a
+ * closing (#19): customers and their activity, points held and their worth, live and held vouchers,
+ * active campaigns, open license orders, live API keys and webhook endpoints. Only ACTIVE customers
+ * count: activity is a transaction they started (an earn or a redemption), and a voucher is live while
+ * ACTIVE and not past its end.
+ */
+export async function impactFigures(
+  tx: Tx,
+  org: Organization,
+  now: Date,
+): Promise<Omit<OrganizationSuspensionImpact, 'scheduledSuspension'>> {
+  const one = async <T>(query: Promise<T[]>): Promise<T> => (await query)[0];
+  const members = and(eq(organizationCustomers.organizationId, org.id), eq(organizationCustomers.status, 'ACTIVE'));
+  const customers = await one(tx.select({ total: count() }).from(organizationCustomers).where(members));
+  const active = await one(
+    tx
+      .select({ active: countDistinct(loyaltyTransactions.organizationCustomerId) })
+      .from(loyaltyTransactions)
+      .innerJoin(organizationCustomers, eq(organizationCustomers.id, loyaltyTransactions.organizationCustomerId))
+      .where(
+        and(
+          members,
+          eq(loyaltyTransactions.organizationId, org.id),
+          inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM']),
+          gte(loyaltyTransactions.createdAt, new Date(now.getTime() - 30 * DAY_MS)),
+        ),
+      ),
+  );
+  const points = await one(
+    tx
+      .select({ held: sum(creditOwnerships.confirmedBalance).mapWith(Number) })
+      .from(creditOwnerships)
+      .innerJoin(organizationCustomers, eq(organizationCustomers.id, creditOwnerships.organizationCustomerId))
+      .where(members),
+  );
+  const program = await one(
+    tx.select({ pointValueVnd: programs.pointValueVnd }).from(programs).where(eq(programs.organizationId, org.id)),
+  );
+  const live = await one(
+    tx
+      .select({ live: count() })
+      .from(vouchers)
+      .where(
+        and(
+          eq(vouchers.organizationId, org.id),
+          eq(vouchers.status, 'ACTIVE'),
+          or(isNull(vouchers.expiresAt), gt(vouchers.expiresAt, now)),
+        ),
+      ),
+  );
+  const held = await one(
+    tx
+      .select({ held: count() })
+      .from(voucherOwnerships)
+      .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+      .where(
+        and(
+          eq(vouchers.organizationId, org.id),
+          inArray(voucherOwnerships.status, ['AVAILABLE', 'RESERVED']),
+          or(isNull(voucherOwnerships.expiresAt), gt(voucherOwnerships.expiresAt, now)),
+        ),
+      ),
+  );
+  const activeCampaigns = await one(
+    tx
+      .select({ active: count() })
+      .from(campaigns)
+      .where(and(eq(campaigns.organizationId, org.id), eq(campaigns.status, 'ACTIVE'))),
+  );
+  const orders = await one(
+    tx
+      .select({ open: count(), amount: sum(licenseOrders.amountVnd).mapWith(Number) })
+      .from(licenseOrders)
+      .where(
+        and(
+          eq(licenseOrders.organizationId, org.id),
+          eq(licenseOrders.status, 'PENDING'),
+          gt(licenseOrders.expiresAt, now),
+        ),
+      ),
+  );
+  const license = await licenseInForce(tx, org.id, now);
+  const keys = await one(
+    tx
+      .select({ active: count() })
+      .from(apiCredentials)
+      .where(
+        and(
+          eq(apiCredentials.organizationId, org.id),
+          eq(apiCredentials.status, 'ACTIVE'),
+          or(isNull(apiCredentials.expiresAt), gt(apiCredentials.expiresAt, now)),
+        ),
+      ),
+  );
+  const endpoints = await one(
+    tx
+      .select({ active: count() })
+      .from(webhookEndpoints)
+      .where(and(eq(webhookEndpoints.organizationId, org.id), eq(webhookEndpoints.status, 'ACTIVE'))),
+  );
+  const heldPoints = points?.held ?? 0;
+  return {
+    organizationId: org.id,
+    name: org.name,
+    status: org.status,
+    customers: { total: customers.total, activeLast30Days: active.active },
+    points: { held: heldPoints, valueVnd: program ? heldPoints * program.pointValueVnd : 0 },
+    vouchers: { live: live.live, heldUnused: held.held },
+    campaigns: { active: activeCampaigns.active },
+    money: {
+      openLicenseOrders: orders.open,
+      openLicenseOrdersVnd: orders.amount ?? 0,
+      licenseEndsAt: license && license.endsAt > now ? license.endsAt.toISOString() : null,
+    },
+    integrations: { activeApiKeys: keys.active, activeWebhookEndpoints: endpoints.active },
+  };
 }
 
 /**
@@ -221,6 +341,8 @@ export class OrganizationSuspensionsRepository {
         })
         .returning();
       await tx.update(organizations).set({ status: 'ACTIVE', updatedAt: now }).where(eq(organizations.id, orgId));
+      // A closing paused by the suspension moves later by the days it lasted (#19).
+      await resumeClosure(tx, orgId, now);
       await this.recordDecision(tx, orgId, row.id, 'REINSTATE', REINSTATED_BY_OCTAP);
       await this.emailOwners(tx, org, compose, { kind: 'REINSTATED', effectiveAt: null, notice: null });
       await recordEvent(tx, {
@@ -299,6 +421,8 @@ export class OrganizationSuspensionsRepository {
   ) {
     const orgId = org.id;
     await tx.update(organizations).set({ status: 'SUSPENDED', updatedAt: now }).where(eq(organizations.id, orgId));
+    // A closing in its notice waits while the customers can only look (#19).
+    await pauseClosure(tx, orgId, now);
     await this.emailOwners(tx, org, compose, { kind: 'SUSPENDED', effectiveAt: now.toISOString(), notice });
     await recordEvent(
       tx,
@@ -389,114 +513,13 @@ export class OrganizationSuspensionsRepository {
       await recordPlatformRead(tx as unknown as DrizzleDb, orgId, 'platform.suspension_impact.read', {
         view: 'suspension_impact',
       });
-      const one = async <T>(query: Promise<T[]>): Promise<T> => (await query)[0];
-      const members = and(eq(organizationCustomers.organizationId, orgId), eq(organizationCustomers.status, 'ACTIVE'));
-      const customers = await one(tx.select({ total: count() }).from(organizationCustomers).where(members));
-      const active = await one(
-        tx
-          .select({ active: countDistinct(loyaltyTransactions.organizationCustomerId) })
-          .from(loyaltyTransactions)
-          .innerJoin(organizationCustomers, eq(organizationCustomers.id, loyaltyTransactions.organizationCustomerId))
-          .where(
-            and(
-              members,
-              eq(loyaltyTransactions.organizationId, orgId),
-              inArray(loyaltyTransactions.transactionType, ['EARN', 'REDEEM']),
-              gte(loyaltyTransactions.createdAt, new Date(now.getTime() - 30 * DAY_MS)),
-            ),
-          ),
-      );
-      const points = await one(
-        tx
-          .select({ held: sum(creditOwnerships.confirmedBalance).mapWith(Number) })
-          .from(creditOwnerships)
-          .innerJoin(organizationCustomers, eq(organizationCustomers.id, creditOwnerships.organizationCustomerId))
-          .where(members),
-      );
-      const program = await one(
-        tx.select({ pointValueVnd: programs.pointValueVnd }).from(programs).where(eq(programs.organizationId, orgId)),
-      );
-      const live = await one(
-        tx
-          .select({ live: count() })
-          .from(vouchers)
-          .where(
-            and(
-              eq(vouchers.organizationId, orgId),
-              eq(vouchers.status, 'ACTIVE'),
-              or(isNull(vouchers.expiresAt), gt(vouchers.expiresAt, now)),
-            ),
-          ),
-      );
-      const held = await one(
-        tx
-          .select({ held: count() })
-          .from(voucherOwnerships)
-          .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
-          .where(
-            and(
-              eq(vouchers.organizationId, orgId),
-              inArray(voucherOwnerships.status, ['AVAILABLE', 'RESERVED']),
-              or(isNull(voucherOwnerships.expiresAt), gt(voucherOwnerships.expiresAt, now)),
-            ),
-          ),
-      );
-      const activeCampaigns = await one(
-        tx
-          .select({ active: count() })
-          .from(campaigns)
-          .where(and(eq(campaigns.organizationId, orgId), eq(campaigns.status, 'ACTIVE'))),
-      );
-      const orders = await one(
-        tx
-          .select({ open: count(), amount: sum(licenseOrders.amountVnd).mapWith(Number) })
-          .from(licenseOrders)
-          .where(
-            and(
-              eq(licenseOrders.organizationId, orgId),
-              eq(licenseOrders.status, 'PENDING'),
-              gt(licenseOrders.expiresAt, now),
-            ),
-          ),
-      );
-      const license = await licenseInForce(tx, orgId, now);
-      const keys = await one(
-        tx
-          .select({ active: count() })
-          .from(apiCredentials)
-          .where(
-            and(
-              eq(apiCredentials.organizationId, orgId),
-              eq(apiCredentials.status, 'ACTIVE'),
-              or(isNull(apiCredentials.expiresAt), gt(apiCredentials.expiresAt, now)),
-            ),
-          ),
-      );
-      const endpoints = await one(
-        tx
-          .select({ active: count() })
-          .from(webhookEndpoints)
-          .where(and(eq(webhookEndpoints.organizationId, orgId), eq(webhookEndpoints.status, 'ACTIVE'))),
-      );
+      const figures = await impactFigures(tx, org, now);
       const [scheduled] = await tx
         .select({ id: organizationChangeRequests.id, payload: organizationChangeRequests.payload })
         .from(organizationChangeRequests)
         .where(scheduledSuspensions(eq(organizationChangeRequests.organizationId, orgId)));
-      const heldPoints = points?.held ?? 0;
       return {
-        organizationId: org.id,
-        name: org.name,
-        status: org.status,
-        customers: { total: customers.total, activeLast30Days: active.active },
-        points: { held: heldPoints, valueVnd: program ? heldPoints * program.pointValueVnd : 0 },
-        vouchers: { live: live.live, heldUnused: held.held },
-        campaigns: { active: activeCampaigns.active },
-        money: {
-          openLicenseOrders: orders.open,
-          openLicenseOrdersVnd: orders.amount ?? 0,
-          licenseEndsAt: license && license.endsAt > now ? license.endsAt.toISOString() : null,
-        },
-        integrations: { activeApiKeys: keys.active, activeWebhookEndpoints: endpoints.active },
+        ...figures,
         scheduledSuspension: scheduled
           ? { changeRequestId: scheduled.id, effectiveAt: (scheduled.payload as SuspensionPayload).effectiveAt! }
           : null,

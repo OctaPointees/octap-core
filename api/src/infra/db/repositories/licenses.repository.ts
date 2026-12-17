@@ -12,6 +12,7 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
+import { requireNotClosing } from './organization-closures.repository.js';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { licensePlans, licenses, licenseUsage } from '../schema/licensing.schema.js';
 import { customers, organizationCustomers } from '../schema/members.schema.js';
@@ -201,6 +202,8 @@ export class LicensesRepository {
     now?: Date;
   }): Promise<LicenseGrant | undefined> {
     return this.db.transaction(async (tx) => {
+      // Closing (#19): a System Admin grants no license time after the closing date.
+      if (params.source === 'ADMIN') await requireNotClosing(tx, params.organizationId);
       const granted = await renewLicenseIn(tx, params);
       if (granted && params.source === 'ADMIN') {
         await recordAudit(tx, {

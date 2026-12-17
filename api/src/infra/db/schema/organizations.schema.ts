@@ -59,6 +59,11 @@ export const organizations = pgTable(
      * A `system_users` id, without a foreign key (that schema imports this one).
      */
     foundingOwnerId: uuid('founding_owner_id'),
+    /**
+     * When an approved closing archives the organization (#19), the founder's own `DEACTIVATE`
+     * request after its notice; null otherwise. Until then nothing new is earned, created or activated.
+     */
+    closesAt: timestamp('closes_at', { withTimezone: true }),
     representativeName: text('representative_name'),
     legalName: text('legal_name'),
     taxId: text('tax_id'),

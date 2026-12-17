@@ -4,6 +4,7 @@ import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type {
   ConsoleChangeRequestPage,
+  OrganizationClosure,
   OrganizationSuspendResult,
   OrganizationSuspensionImpact,
 } from '@octap/contracts';
@@ -38,6 +39,32 @@ export class ConsoleChangeRequestsController {
     @Query() query: ConsoleChangeRequestListQueryDto,
   ): Promise<ConsoleChangeRequestPage> {
     return this.administration.listOwn(req.consoleIdentity.user.id, orgId, query);
+  }
+}
+/**
+ * A business closing itself (#19): what it would end, and any Owner taking the request back. Any
+ * Owner asks with a `DEACTIVATE` change request (above).
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@Controller('v1/console/organizations/:organizationId/closure')
+export class ConsoleClosureController {
+  constructor(private readonly administration: AdministrationService) {}
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  closure(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganizationClosure> {
+    return this.administration.closure(req.consoleIdentity.user.id, orgId);
+  }
+  @Post('cancel')
+  @Header('Cache-Control', 'no-store')
+  cancelClosure(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<OrganizationClosure> {
+    return this.administration.cancelClosure(req.consoleIdentity.user.id, orgId);
   }
 }
 @Public()

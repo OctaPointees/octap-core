@@ -226,7 +226,14 @@ export class ConsoleOrganizationsRepository {
   ) {}
 
   /** Privileged workflows deliberately use the server connection, with actor checks inside each transaction. */
-  private async member(tx: Tx, userId: string, organizationId: string, ownerOnly = false, mutating = true) {
+  private async member(
+    tx: Tx,
+    userId: string,
+    organizationId: string,
+    ownerOnly = false,
+    mutating = true,
+    archivedToo = false,
+  ) {
     const lock = mutating ? 'update' : 'share';
     const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId)).for(lock);
     const [membership] = await tx
@@ -241,7 +248,8 @@ export class ConsoleOrganizationsRepository {
         ),
       )
       .for(lock);
-    if (org?.status !== 'ACTIVE' || !membership) throw new ConsoleAccessError();
+    const open = org?.status === 'ACTIVE' || (archivedToo && org?.status === 'ARCHIVED');
+    if (!open || !membership) throw new ConsoleAccessError();
     return { org, membership };
   }
   private admin = requireSystemAdmin;
@@ -411,6 +419,16 @@ export class ConsoleOrganizationsRepository {
   async withOwnerAccess<T>(userId: string, organizationId: string, action: (tx: Tx) => Promise<T>) {
     return this.db.transaction(async (tx) => {
       await this.member(tx, userId, organizationId, true, false);
+      return action(tx);
+    });
+  }
+  /**
+   * `withOwnerAccess`, also for an organization that closed (#19, `ARCHIVED`): its Owners keep reading
+   * its sealed records (list, check, export) and nothing else, so only those reads use it.
+   */
+  async withSealedRecordsAccess<T>(userId: string, organizationId: string, action: (tx: Tx) => Promise<T>) {
+    return this.db.transaction(async (tx) => {
+      await this.member(tx, userId, organizationId, true, false, true);
       return action(tx);
     });
   }

@@ -666,6 +666,13 @@
       "when": 1797517758605,
       "tag": "0094_founding_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1797519495383,
+      "tag": "0095_organization_closes_at",
+      "breakpoints": true
     }
   ]
 }

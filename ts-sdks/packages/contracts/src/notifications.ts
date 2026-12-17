@@ -174,6 +174,10 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   'organization.suspension_cancelled': { console: { audience: 'MEMBER', severity: always('INFO') } },
   'organization.suspended': { console: { audience: 'MEMBER', severity: always('ACTION') } },
   'organization.reinstated': { console: { audience: 'MEMBER', severity: always('INFO') } },
+  // The business closes itself (#19): the whole team is told when it's scheduled and if it's cancelled.
+  'organization.closure_scheduled': { console: { audience: 'MEMBER', severity: always('ACTION') } },
+  'organization.closure_cancelled': { console: { audience: 'MEMBER', severity: always('INFO') } },
+  'organization.closed': null,
   // Events stop reaching the business's systems until someone turns the endpoint back on (OCT-429).
   'webhook.endpoint.auto_disabled': { console: { audience: 'MEMBER', severity: always('ACTION') } },
   'organization.change_request.decided': {

@@ -47,6 +47,29 @@ export interface ScheduledSuspension {
 }
 
 /**
+ * A closing approved for the organization (#19). While OctaP suspends the organization the countdown
+ * is paused: `paused` is true and `closesAt` null, as the date moves later by however long the
+ * suspension lasts and is set again at reinstatement.
+ */
+export interface ScheduledClosure {
+  /** When the organization closes; null while paused. */
+  closesAt: string | null;
+  paused: boolean;
+}
+
+/**
+ * An organization that closed (#19, archived) where the user is still an Owner. Its console is closed,
+ * except Audit › Sealed records, read-only: the sealed periods, checking them and exporting them.
+ */
+export interface ArchivedOrganization {
+  organizationId: string;
+  name: string;
+  slug: string;
+  /** When it closed. */
+  closedAt: string;
+}
+
+/**
  * An organization OctaP suspended that the user belongs to. Its pages stay closed; this says when,
  * with the notice written for its team. Why OctaP decided it (its reason code and its own reason)
  * stays internal.
@@ -61,6 +84,8 @@ export interface SuspendedOrganization {
   notice: string | null;
   /** Where to write if they think it is a mistake (`OCTAP_SUPPORT_EMAIL`), or null when not set. */
   contactEmail: string | null;
+  /** Set while a closing was approved before or during the suspension: paused until reinstatement. */
+  scheduledClosure?: ScheduledClosure;
 }
 
 export interface ConsoleIdentity {
@@ -78,9 +103,13 @@ export interface ConsoleIdentity {
     logoUrl: string | null;
     /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */
     scheduledSuspension?: ScheduledSuspension;
+    /** Set while the organization is closing (its closing was approved; never paused here); absent otherwise. */
+    scheduledClosure?: ScheduledClosure;
   }>;
   /** Organizations the user belongs to that OctaP suspended, apart from the active ones above. */
   suspendedOrganizations: SuspendedOrganization[];
+  /** Organizations that closed where the user is an Owner: only their sealed records can be read. */
+  archivedOrganizations: ArchivedOrganization[];
   /** Expiration of the Google credential; Core does not issue a separate console token. */
   expiresAt: string;
 }

@@ -74,6 +74,8 @@ export class MemberPortalService {
           websiteUrl: open ? websiteOf(membership.signInOrigins) : null,
           // Suspended: paused, the points kept for when it's back (OCT-439 D6). Archived: closed.
           status: open ? 'ACTIVE' : membership.shopStatus === 'SUSPENDED' ? 'PAUSED' : 'CLOSED',
+          // Closing (#19): the member sees when, to use what they hold first.
+          closesAt: open && membership.closesAt ? membership.closesAt.toISOString() : null,
         },
         points: membership.points,
         pointsOnTheWay: membership.pointsOnTheWay,

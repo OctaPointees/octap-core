@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { LICENSE_ORDER_TTL_HOURS, LICENSE_PAYMENT_CODE_PREFIX } from '@octap/contracts';
+import { requireNotClosing } from './organization-closures.repository.js';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { licenseOrders } from '../schema/licensing.schema.js';
 import { withTenant } from '../rls.js';
@@ -41,6 +42,8 @@ export class LicenseOrdersRepository {
     params: { organizationId: string; plan: LicensePlan; termMonths: number; createdById: string; now?: Date },
   ): Promise<{ order: LicenseOrder; created: boolean }> {
     const now = params.now ?? new Date();
+    // Closing (#19): no license is bought for time after the closing date.
+    await requireNotClosing(tx, params.organizationId);
     return withTenant(tx, params.organizationId, async (inner) => {
       const [open] = await inner
         .select()

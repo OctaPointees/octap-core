@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { VoucherApprovalSnapshot, VoucherRefundPolicySnapshot } from '@octap/contracts';
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -241,6 +242,13 @@ export const voucherOwnerships = pgTable(
      * it becomes AVAILABLE, the point the chain records its `issued_at_ms`.
      */
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    /**
+     * Set while the organization is closing (#19) and this copy's deadline was brought forward to the
+     * closing date: nothing is usable after the organization closes. `expiresAtBeforeClosure` keeps the
+     * deadline it had, null for none, so cancelling the closing (or a suspension pausing it) gives it back.
+     */
+    cappedByClosure: boolean('capped_by_closure').notNull().default(false),
+    expiresAtBeforeClosure: timestamp('expires_at_before_closure', { withTimezone: true }),
     /** When `voucher.member_expiring` was sent for it: once per voucher, while it is unused. */
     expiringNoticeAt: timestamp('expiring_notice_at', { withTimezone: true }),
     /**

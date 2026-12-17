@@ -33,6 +33,7 @@ import {
   recordVoucherSubmitted,
 } from './voucher-events.js';
 import { classifyEndCopies, endRefusal } from './voucher-end.js';
+import { deadlineBeforeClosing } from './organization-closures.repository.js';
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
   VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
@@ -1128,8 +1129,9 @@ export class RewardsRepository {
         pendingOperationId: params.pendingOperationId,
         serialCode: `${voucher.code.toUpperCase()}-${randomBytes(8).toString('hex').toUpperCase()}`,
         loyaltyTransactionId: params.loyaltyTransactionId,
-        // Provisional: fixed again when it becomes AVAILABLE, which is when the chain issues it.
-        expiresAt: voucherUseDeadline(voucher, new Date()),
+        // Provisional: fixed again when it becomes AVAILABLE, which is when the chain issues it. Never
+        // after the organization closes (#19).
+        ...(await deadlineBeforeClosing(tx, voucher.organizationId, voucherUseDeadline(voucher, new Date()))),
         reissuedFromOwnershipId: params.reissue?.fromOwnershipId,
         reissueReason: params.reissue?.reason,
         giveReason: params.grant ? params.giveReason : undefined,
@@ -1243,7 +1245,8 @@ export class RewardsRepository {
       .set({
         status: 'AVAILABLE',
         pendingOperationId: null,
-        expiresAt: voucherUseDeadline(voucher, params.issuedAt),
+        // Never after the organization closes (#19).
+        ...(await deadlineBeforeClosing(tx, voucher.organizationId, voucherUseDeadline(voucher, params.issuedAt))),
         updatedAt: new Date(),
       })
       .where(eq(voucherOwnerships.id, ownership.id))
