@@ -174,8 +174,8 @@ describe('the sandbox from the console: earn, redeem and reset without an API ke
     expect(second).toMatchObject({ nextCursor: null });
     expect(second.items).toHaveLength(1);
 
-    // A sandbox row keeps no campaign, and the live ledger is not read.
-    await read({ campaignId: randomUUID() }).expect(400);
+    // Narrowed to a campaign, it keeps only the earns that campaign boosted; the live ledger is not read.
+    expect((await read({ campaignId: randomUUID() }).expect(200)).body.items).toEqual([]);
     await read({ cursor: randomUUID() }).expect(400);
     expect(await ctx.db.select().from(schema.loyaltyTransactions)).toHaveLength(0);
 

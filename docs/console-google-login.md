@@ -172,7 +172,7 @@ invitation acceptance. No bootstrap email/domain rule grants System Admin automa
 An organization may have several Owners and several Business Developers. Ownership is never
 transferred. Invitations are always for Business Developers, and any Owner makes a Developer another
 Owner. The founder (`organizations.founding_owner_id`: the applicant, or the first Owner a System
-Admin assigned; migration 0093 fills it in for existing organizations) is the only Owner who changes
+Admin assigned; migration 0094 fills it in for existing organizations) is the only Owner who changes
 another Owner's access. Nobody changes the founder's access, and nobody changes their own. Only the
 founder passes eKYC, at applying; everyone who joins later verifies a phone number before accepting.
 

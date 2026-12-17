@@ -66,6 +66,9 @@ export async function lockIdempotencyKey(tx: DrizzleDb, tenantId: string, idempo
  * Same idempotency key + a *different* payload -> throws `OperationPayloadConflictError`.
  * Unseen idempotency key -> inserts a new PENDING operation (`isNew: true`).
  *
+ * Take `lockIdempotencyKey` on the same `tx` first: without it, two requests under one key at once
+ * both see no operation, and the second insert fails the unique index instead of replaying.
+ *
  * `intent` is what gets compared, for a `payload` that also holds generated values such as row ids.
  */
 export async function acceptCommand(

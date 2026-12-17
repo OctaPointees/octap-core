@@ -1,5 +1,5 @@
 {
-  "id": "13563b06-8417-4f6a-887f-4b4fa4ebdd90",
+  "id": "95dea0e0-691b-4ffa-a6d2-ac7694113175",
   "prevId": "fd2dc3ba-2762-4784-a1cd-2d611b2ee209",
   "version": "7",
   "dialect": "postgresql",
@@ -1638,12 +1638,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "founding_owner_id": {
-          "name": "founding_owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "representative_name": {
           "name": "representative_name",
           "type": "text",
@@ -2585,6 +2579,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "campaign_auto_applied": {
+          "name": "campaign_auto_applied",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "multiplier_bps": {
           "name": "multiplier_bps",
           "type": "integer",
@@ -2856,6 +2857,10 @@
         }
       },
       "checkConstraints": {
+        "loyalty_tx_campaign_auto_applied": {
+          "name": "loyalty_tx_campaign_auto_applied",
+          "value": "not \"loyalty_transactions\".\"campaign_auto_applied\" or \"loyalty_transactions\".\"campaign_id\" is not null"
+        },
         "loyalty_tx_multiplier": {
           "name": "loyalty_tx_multiplier",
           "value": "\"loyalty_transactions\".\"multiplier_bps\" between 10000 and 100000"
@@ -3892,6 +3897,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3919,6 +3930,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "voucher_ownership_campaign_idx": {
+          "name": "voucher_ownership_campaign_idx",
+          "columns": [
+            {
+              "expression": "campaign_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"voucher_ownerships\".\"campaign_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4058,6 +4085,19 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "voucher_ownerships_campaign_id_campaigns_id_fk": {
+          "name": "voucher_ownerships_campaign_id_campaigns_id_fk",
+          "tableFrom": "voucher_ownerships",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
         "voucher_ownerships_reissued_from_fk": {
@@ -4555,6 +4595,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "auto_apply": {
+          "name": "auto_apply",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_by_user_id": {
           "name": "created_by_user_id",
           "type": "uuid",
@@ -4630,6 +4677,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "campaigns_org_auto_apply_idx": {
+          "name": "campaigns_org_auto_apply_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"campaigns\".\"auto_apply\" and \"campaigns\".\"status\" = 'ACTIVE'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4694,6 +4757,10 @@
         "campaigns_multiplier_range": {
           "name": "campaigns_multiplier_range",
           "value": "\"campaigns\".\"multiplier_bps\" is null or (\"campaigns\".\"multiplier_bps\" > 10000 and \"campaigns\".\"multiplier_bps\" <= 100000)"
+        },
+        "campaigns_auto_apply_boosts": {
+          "name": "campaigns_auto_apply_boosts",
+          "value": "not \"campaigns\".\"auto_apply\" or \"campaigns\".\"multiplier_bps\" is not null"
         }
       },
       "isRLSEnabled": false
@@ -6828,6 +6895,19 @@
           "notNull": false,
           "default": "'{}'::jsonb"
         },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campaign_auto_applied": {
+          "name": "campaign_auto_applied",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "digest": {
           "name": "digest",
           "type": "text",
@@ -6932,6 +7012,21 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "sandbox_tx_campaign_fk": {
+          "name": "sandbox_tx_campaign_fk",
+          "tableFrom": "sandbox_loyalty_transactions",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "organization_id",
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "organization_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -6963,6 +7058,10 @@
         "sandbox_tx_digest": {
           "name": "sandbox_tx_digest",
           "value": "\"sandbox_loyalty_transactions\".\"digest\" like 'sandbox\\_%'"
+        },
+        "sandbox_tx_campaign_auto_applied": {
+          "name": "sandbox_tx_campaign_auto_applied",
+          "value": "not \"sandbox_loyalty_transactions\".\"campaign_auto_applied\" or \"sandbox_loyalty_transactions\".\"campaign_id\" is not null"
         }
       },
       "isRLSEnabled": false
@@ -10542,250 +10641,6 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.founder_change_documents": {
-      "name": "founder_change_documents",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "change_request_id": {
-          "name": "change_request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uploaded_by_id": {
-          "name": "uploaded_by_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mimetype": {
-          "name": "mimetype",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "size": {
-          "name": "size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "file_encrypted": {
-          "name": "file_encrypted",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "file_key": {
-          "name": "file_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "file_deleted_at": {
-          "name": "file_deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "founder_change_documents_request_idx": {
-          "name": "founder_change_documents_request_idx",
-          "columns": [
-            {
-              "expression": "change_request_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "founder_change_documents_change_request_id_organization_change_requests_id_fk": {
-          "name": "founder_change_documents_change_request_id_organization_change_requests_id_fk",
-          "tableFrom": "founder_change_documents",
-          "tableTo": "organization_change_requests",
-          "columnsFrom": [
-            "change_request_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "founder_change_documents_organization_id_organizations_id_fk": {
-          "name": "founder_change_documents_organization_id_organizations_id_fk",
-          "tableFrom": "founder_change_documents",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.person_verifications": {
-      "name": "person_verifications",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "challenge_id": {
-          "name": "challenge_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "verification_outcome",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reasons": {
-          "name": "reasons",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "national_id_last4": {
-          "name": "national_id_last4",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "card_name": {
-          "name": "card_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "face_match_score": {
-          "name": "face_match_score",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "live_score": {
-          "name": "live_score",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consent_version": {
-          "name": "consent_version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "person_verifications_user_idx": {
-          "name": "person_verifications_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_verifications_user_id_system_users_id_fk": {
-          "name": "person_verifications_user_id_system_users_id_fk",
-          "tableFrom": "person_verifications",
-          "tableTo": "system_users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "person_verifications_challenge_id_unique": {
-          "name": "person_verifications_challenge_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "challenge_id"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": true

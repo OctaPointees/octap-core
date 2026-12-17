@@ -140,8 +140,9 @@ export const vouchers = pgTable(
     /** The batch it was created or last imported in (OCT-303); null when created on its own. */
     importBatchId: uuid('import_batch_id'),
     /**
-     * The campaign it belongs to (OCT-340), set when it is created (alone or in a batch) and never
-     * changed after; independent of `importBatchId`. Null for a voucher outside any campaign.
+     * The campaign it belongs to (OCT-340), set when it is created (alone or in a batch), or when it
+     * is added to or taken out of one later; independent of `importBatchId`. Null for a voucher outside
+     * any campaign. Each copy keeps the campaign it was claimed in (`voucher_ownerships.campaign_id`).
      */
     campaignId: uuid('campaign_id'),
     /**
@@ -260,11 +261,21 @@ export const voucherOwnerships = pgTable(
      * append-only audit log, which holds ids only, so it can be corrected; never sent on chain.
      */
     giveReason: text('give_reason'),
+    /**
+     * The voucher's campaign when this copy was issued (OCT-340), null for none. A voucher can move
+     * between campaigns later; its copies stay counted in the campaign they were claimed in. Set from
+     * the voucher, whose own foreign key keeps it in the organization.
+     */
+    campaignId: uuid('campaign_id').references(() => campaigns.id),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex('voucher_ownership_serial_idx').on(t.serialCode),
+    // A campaign's claims and uses (`ProgramAnalyticsRepository.campaignFigures`).
+    index('voucher_ownership_campaign_idx')
+      .on(t.campaignId)
+      .where(sql`${t.campaignId} is not null`),
     // The copy a points transaction paid for: sealed evidence and the API-key filter look it up.
     index('voucher_ownership_loyalty_tx_idx')
       .on(t.loyaltyTransactionId)

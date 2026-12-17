@@ -512,6 +512,23 @@ describe('POS redemption', () => {
     expect(await reserve(30)).toMatchObject({ isNew: false, submittedDigest: 'D-SENT' });
   });
 
+  it('the same key+payload sent twice at once makes one hold and answers both with it (DEF-003)', async () => {
+    // One pair rarely overlaps closely enough to race, so send several.
+    for (let round = 0; round < 10; round++) {
+      const key = `pos-twice-${round}`;
+      const [a, b] = await Promise.all([reserve(1, key), reserve(1, key)]);
+
+      expect(b.transaction.id).toBe(a.transaction.id);
+      expect([a.isNew, b.isNew].sort()).toEqual([false, true]);
+      const accepted = await db
+        .select()
+        .from(schema.operations)
+        .where(and(eq(schema.operations.tenantId, orgId), eq(schema.operations.idempotencyKey, key)));
+      expect(accepted).toHaveLength(1);
+    }
+    expect((await getOwnership(db, memberId)).pendingRedemption).toBe(10);
+  });
+
   it('available = confirmed - already held; concurrent reserves can’t both spend the same points', async () => {
     const results = await Promise.allSettled([reserve(60, 'pos-a'), reserve(60, 'pos-b')]);
 

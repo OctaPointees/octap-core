@@ -208,10 +208,8 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     ).toBe(true);
     expect((await history(sandbox, { type: 'EARN' }).expect(200)).body.items).toHaveLength(1);
     expect((await history(sandbox, { memberId }).expect(200)).body.items).toHaveLength(2);
-    // A sandbox row keeps no campaign; it does keep the sandbox key it was made under.
-    expect((await history(sandbox, { campaignId: memberId }).expect(400)).body.message).toMatch(
-      /campaignId isn't available in the sandbox/,
-    );
+    // No campaign boosted these; each row keeps the sandbox key it was made under.
+    expect((await history(sandbox, { campaignId: memberId }).expect(200)).body.items).toEqual([]);
     const [sandboxKey] = await ctx.db
       .select({ id: schema.apiCredentials.id })
       .from(schema.apiCredentials)

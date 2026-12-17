@@ -90,6 +90,7 @@ export class SandboxCreditsService {
         receiptReference: request.receiptReference,
         metadata: request.metadata,
         campaignId: typeof request.campaignId === 'string' ? request.campaignId : undefined,
+        ...(boost?.autoApplied ? { autoCampaignId: boost.campaignId! } : {}),
       })
       .catch(mapWriteError);
     return {
@@ -183,16 +184,16 @@ export class SandboxCreditsService {
    * The organization's sandbox history across members, newest first (the console's Sandbox view of
    * Transactions, and `GET /v1/credits/transactions` with a sandbox key). Same paging and filters as
    * the live `listOrganizationTransactions`: `type`, `status`, `memberId`, `credentialId` (the sandbox
-   * key a row was made under), `from`/`to`. A sandbox row keeps no campaign: `campaignId` is a 400.
+   * key a row was made under), `campaignId` (the earns it boosted, named or applied on its own),
+   * `from`/`to`.
    */
   async listOrganizationTransactions(
     organizationId: string,
     query: Record<string, unknown> = {},
   ): Promise<LoyaltyTransactionPage> {
-    if (query.campaignId !== undefined)
-      throw new BadRequestException("campaignId isn't available in the sandbox: a sandbox row keeps no campaign");
     const unknown = Object.keys(query).filter(
-      (key) => !['limit', 'cursor', 'type', 'status', 'memberId', 'credentialId', 'from', 'to'].includes(key),
+      (key) =>
+        !['limit', 'cursor', 'type', 'status', 'memberId', 'campaignId', 'credentialId', 'from', 'to'].includes(key),
     );
     if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
@@ -208,6 +209,11 @@ export class SandboxCreditsService {
     if (query.memberId !== undefined && (typeof query.memberId !== 'string' || !UUID_PATTERN.test(query.memberId)))
       throw new BadRequestException('memberId must be a UUID');
     if (
+      query.campaignId !== undefined &&
+      (typeof query.campaignId !== 'string' || !UUID_PATTERN.test(query.campaignId))
+    )
+      throw new BadRequestException('campaignId must be a UUID');
+    if (
       query.credentialId !== undefined &&
       (typeof query.credentialId !== 'string' || !UUID_PATTERN.test(query.credentialId))
     )
@@ -219,6 +225,7 @@ export class SandboxCreditsService {
         type: query.type as SandboxTransaction['transactionType'] | undefined,
         status: query.status as SandboxTransaction['status'] | undefined,
         memberId: query.memberId as string | undefined,
+        campaignId: query.campaignId as string | undefined,
         credentialId: query.credentialId as string | undefined,
         ...range,
       },
@@ -289,6 +296,8 @@ function toTransactionDto(tx: SandboxTransaction): LoyaltyTransactionDto {
     // A sandbox write never fails on the chain.
     failureCode: null,
     metadata: tx.metadata as Record<string, unknown> | null,
+    campaignId: tx.campaignId,
+    campaignAutoApplied: tx.campaignAutoApplied,
     createdAt: tx.createdAt.toISOString(),
     updatedAt: tx.updatedAt.toISOString(),
     isSandbox: true,

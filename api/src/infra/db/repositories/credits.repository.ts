@@ -501,6 +501,16 @@ export async function releaseAbandonedPosHolds(
  * exceptions. Methods that start from an id alone (the chain worker, the indexer) first read that
  * row's organization (`tenantOf`).
  */
+/**
+ * The campaign an earn records (OCT-340): the one it named, or else the one applied on its own
+ * (`autoApply`), flagged so it is told apart from a named one.
+ */
+function appliedCampaign(params: { campaignId?: string; autoCampaignId?: string }) {
+  if (params.campaignId !== undefined) return { campaignId: params.campaignId, campaignAutoApplied: false };
+  if (params.autoCampaignId !== undefined) return { campaignId: params.autoCampaignId, campaignAutoApplied: true };
+  return { campaignId: null, campaignAutoApplied: false };
+}
+
 @Injectable()
 export class CreditsRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
@@ -617,6 +627,8 @@ export class CreditsRepository {
     receiptReference?: string;
     metadata?: Record<string, unknown>;
     campaignId?: string;
+    /** The campaign applied on its own (`autoApply`) when the request named none. */
+    autoCampaignId?: string;
     multiplierBps?: number;
     level?: { levelId: string; name: string; multiplierBps: number };
   }) {
@@ -637,7 +649,8 @@ export class CreditsRepository {
           // What a normal earn's intent hash also covers, so a changed request conflicts here too.
           (existing.receiptReference ?? null) !== (params.receiptReference ?? null) ||
           canonicalJson(existing.metadata ?? {}) !== canonicalJson(params.metadata ?? {}) ||
-          (existing.campaignId ?? null) !== (params.campaignId ?? null)
+          // The campaign the request named; one applied on its own was not.
+          (existing.campaignAutoApplied ? null : existing.campaignId) !== (params.campaignId ?? null)
         )
           throw new OperationPayloadConflictError(params.idempotencyKey);
         return { transaction: existing, newBalance: await balanceOf(outer, params.organizationEndUserId) };
@@ -655,7 +668,7 @@ export class CreditsRepository {
             receiptReference: params.receiptReference,
             status: 'CONFIRMED',
             metadata: params.metadata ?? {},
-            campaignId: params.campaignId ?? null,
+            ...appliedCampaign(params),
             multiplierBps: params.multiplierBps ?? 10_000,
             levelId: params.level?.levelId ?? null,
             levelName: params.level?.name ?? null,
@@ -701,6 +714,11 @@ export class CreditsRepository {
     metadata?: Record<string, unknown>;
     /** The campaign the request named (OCT-340); validated by the caller for new work. */
     campaignId?: string;
+    /**
+     * The campaign applied on its own (`autoApply`) when the request named none: recorded, sent to the
+     * chain and in the event, but not in the intent, so a retry that names none still matches.
+     */
+    autoCampaignId?: string;
     /** The campaign's own boost, sent to the chain; omitted is none (10000, 1x). */
     campaignMultiplierBps?: number;
     /** The whole boost: the campaign's and the level's extras added, capped at 10x. Omitted is 1x. */
@@ -737,7 +755,7 @@ export class CreditsRepository {
           // level's to it.
           multiplierBps: params.campaignMultiplierBps ?? 10_000,
           // Named on-chain with the boost, so the ledger ties a boosted earn to its campaign.
-          ...(params.campaignId !== undefined ? { campaignId: params.campaignId } : {}),
+          ...(appliedCampaign(params).campaignId ? { campaignId: appliedCampaign(params).campaignId } : {}),
           ...(params.level ? { levelId: params.level.levelId, levelMultiplierBps: params.level.multiplierBps } : {}),
         },
         intent: {
@@ -808,7 +826,7 @@ export class CreditsRepository {
             receiptReference: params.receiptReference,
             status: 'PENDING',
             metadata: params.metadata ?? {},
-            campaignId: params.campaignId ?? null,
+            ...appliedCampaign(params),
             multiplierBps: params.multiplierBps ?? 10_000,
             levelId: params.level?.levelId ?? null,
             levelName: params.level?.name ?? null,
@@ -836,7 +854,9 @@ export class CreditsRepository {
             purchaseAmount: params.purchaseAmount,
             estimatedPoints: params.estimatedPoints,
             newBalance,
-            ...(params.campaignId ? { campaignId: params.campaignId } : {}),
+            ...(transaction.campaignId
+              ? { campaignId: transaction.campaignId, campaignAutoApplied: transaction.campaignAutoApplied }
+              : {}),
             multiplierBps: params.multiplierBps ?? 10_000,
             ...(params.level
               ? {
@@ -1199,6 +1219,10 @@ export class CreditsRepository {
     );
 
     return withActiveMember(this.db, params.organizationId, params.organizationEndUserId, async (tx) => {
+      // As in earn: two reserves under one key at once would both find no command and both insert
+      // it, and the second would fail the unique index (DEF-003). Locked, the second waits, then
+      // finds the first's command and replays its hold.
+      await lockIdempotencyKey(tx, params.organizationId, params.idempotencyKey);
       const { operation, isNew } = await acceptCommand(tx, {
         tenantId: params.organizationId,
         idempotencyKey: params.idempotencyKey,
