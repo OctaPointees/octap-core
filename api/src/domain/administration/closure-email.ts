@@ -74,11 +74,21 @@ export function closureEmail(context: ClosureEmailContext): { subject: string; t
         `${name} was closed on ${at}. Its API keys are revoked and its webhooks have stopped.`,
         'Your customers can still read their history in the member portal.',
         'Owners can still read, check and export the sealed records in Audit.',
+        ...(unrefunded > 0
+          ? [
+              `${unrefunded} unused vouchers customers bought with points could not be refunded before it closed. They are listed in the audit log, and OctaP's support has been told.`,
+            ]
+          : []),
       ],
       [
         `${name} đã đóng vào ${at}. API key đã bị thu hồi và webhook đã ngừng gửi.`,
         'Khách hàng vẫn xem được lịch sử của họ trong cổng khách hàng.',
         'Owner vẫn xem, kiểm tra và xuất các bản ghi đã niêm phong trong Audit.',
+        ...(unrefunded > 0
+          ? [
+              `${unrefunded} voucher chưa dùng mà khách đã mua bằng điểm không hoàn được trước khi đóng. Các voucher này được ghi trong nhật ký audit, và bộ phận hỗ trợ của OctaP đã được báo.`,
+            ]
+          : []),
       ],
     ],
     REFUNDS_INCOMPLETE: [

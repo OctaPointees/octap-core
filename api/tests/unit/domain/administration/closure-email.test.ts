@@ -54,6 +54,14 @@ describe('closureEmail', () => {
     const closed = closureEmail({ ...base, kind: 'CLOSED' });
     expect(closed.subject).toBe('A Coffee is closed on OctaP');
     expect(closed.text).toContain('Its API keys are revoked');
+    expect(closed.text).not.toContain('could not be refunded');
+  });
+
+  it('says how many copies were left unrefunded at the close, without promising another try', () => {
+    const { text } = closureEmail({ ...base, kind: 'CLOSED', unrefunded: 3 });
+    expect(text).toContain('3 unused vouchers customers bought with points could not be refunded before it closed');
+    expect(text).toContain('3 voucher chưa dùng mà khách đã mua bằng điểm không hoàn được trước khi đóng');
+    expect(text).not.toContain('tries again');
   });
 
   it('queues through the outbound email service only when email is set up', () => {

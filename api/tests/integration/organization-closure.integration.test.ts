@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { ORGANIZATION_CLOSURE_NOTICE_DAYS } from '@octap/contracts';
 import { createTestApp } from './support/app.js';
 import {
@@ -226,11 +226,27 @@ describe('an organization closing itself', () => {
     const { memberId } = await seedMember(ctx.db, orgId);
     const { rawKey } = await seedCredential(ctx.db, orgId);
     await seedProgram(ctx.db, orgId);
+    vi.stubEnv('SEPAY_BANK_ACCOUNT', '0123456789');
+    vi.stubEnv('SEPAY_BANK_CODE', 'MBBank');
+    const [plan] = await ctx.db
+      .select()
+      .from(schema.licensePlans)
+      .where(and(eq(schema.licensePlans.purchasable, true), ne(schema.licensePlans.tier, 'ENTERPRISE')));
+    const orderLicense = () =>
+      ctx
+        .http()
+        .post(`/v1/console/organizations/${orgId}/license/orders`)
+        .set('Authorization', auth('founder'))
+        .send({ planId: plan.id, termMonths: plan.termMonthsAllowed[0] });
+    // An order placed before the request: its QR code must not renew the license during the notice.
+    const open = (await orderLicense().expect(201)).body as { id: string };
     const asked = (await ask().expect(201)).body as { id: string };
     const before = Date.now();
     await approve(asked.id).expect(201);
     const org = await organization();
     expect(org.status).toBe('ACTIVE');
+    const [order] = await ctx.db.select().from(schema.licenseOrders).where(eq(schema.licenseOrders.id, open.id));
+    expect(order.status).toBe('CANCELED');
     expect(org.closesAt!.getTime()).toBeGreaterThanOrEqual(before + ORGANIZATION_CLOSURE_NOTICE_DAYS * DAY_MS - 1000);
     const view = (await closure('coowner').expect(200)).body;
     expect(view).toMatchObject({ state: 'SCHEDULED', closesAt: org.closesAt!.toISOString(), paused: false });
@@ -250,19 +266,7 @@ describe('an organization closing itself', () => {
     expect((await earn(50, 'tiny').expect(409)).body.code).toBe('ORGANIZATION_CLOSING');
     expect((await earn(50_000, 'big').expect(409)).body.code).toBe('ORGANIZATION_CLOSING');
     // No license time is bought for after the date.
-    vi.stubEnv('SEPAY_BANK_ACCOUNT', '0123456789');
-    vi.stubEnv('SEPAY_BANK_CODE', 'MBBank');
-    const [plan] = await ctx.db.select().from(schema.licensePlans).where(eq(schema.licensePlans.purchasable, true));
-    expect(
-      (
-        await ctx
-          .http()
-          .post(`/v1/console/organizations/${orgId}/license/orders`)
-          .set('Authorization', auth('founder'))
-          .send({ planId: plan.id, termMonths: plan.termMonthsAllowed[0] })
-          .expect(409)
-      ).body.code,
-    ).toBe('ORGANIZATION_CLOSING');
+    expect((await orderLicense().expect(409)).body.code).toBe('ORGANIZATION_CLOSING');
     // Vouchers still run, so customers can spend their points before the date.
     await newVoucher(rawKey, 'LATE').expect(201);
     const events = await ctx.db
@@ -398,6 +402,9 @@ describe('an organization closing itself', () => {
       .from(schema.organizationChangeRequests)
       .where(eq(schema.organizationChangeRequests.id, asked.id));
     expect(request.payload).toMatchObject({ refundsPending: true, refundsReportedAt: expect.any(String) });
+    // Still settling a pass later: nothing more is recorded, so a stuck copy doesn't fill the audit log.
+    expect(await closings().refundDue()).toBe(0);
+    expect(await auditOf('organization.closure_refunds')).toHaveLength(1);
 
     // Settled: the next pass refunds it, though its policy refuses unused refunds, and is done.
     await ctx.db
