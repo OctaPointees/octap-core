@@ -347,6 +347,8 @@ export class IssuanceBudgetService {
       );
       return true;
     }
+    // Short of it on its own: no need to read what waits.
+    if (remaining < BigInt(points)) return false;
     const ahead = organizationId
       ? (await this.credits.listAwaitingBudget(organizationId))
           .filter((earn) => shardIndexOf(earn.idempotencyKey, count) === index)

@@ -1350,10 +1350,21 @@ export class CreditsRepository {
           points: sql<string>`coalesce(sum(${loyaltyTransactions.pointsAmount}), 0)`,
           oldest: sql<string | null>`min(${loyaltyTransactions.createdAt})`,
         })
-        .from(loyaltyTransactions)
+        // Through the waiting commands (`operations_awaiting_budget_idx`): loyalty_transactions has no
+        // index on status, and scanning a busy organization's whole history on each read is too slow.
+        .from(operations)
+        .innerJoin(
+          loyaltyTransactions,
+          and(
+            eq(loyaltyTransactions.organizationId, operations.tenantId),
+            eq(loyaltyTransactions.idempotencyKey, operations.idempotencyKey),
+          ),
+        )
         .where(
           and(
-            eq(loyaltyTransactions.organizationId, organizationId),
+            eq(operations.tenantId, organizationId),
+            eq(operations.status, 'AWAITING_BUDGET'),
+            eq(operations.commandType, EARN_COMMAND),
             eq(loyaltyTransactions.status, 'AWAITING_BUDGET'),
           ),
         );

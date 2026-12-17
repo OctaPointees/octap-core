@@ -125,12 +125,19 @@ export class BudgetAlertsRepository {
         from org
       )
       select
-        coalesce(sum(t.points_amount) filter (where ${ISSUED} and t.created_at >= ${now.toISOString()}::timestamptz - interval '30 days'), 0) as last30,
+        coalesce(sum(t.points_amount) filter (where ${ISSUED}), 0) as last30,
         coalesce(sum(t.points_amount) filter (where ${ISSUED} and t.created_at >= (select start from day)), 0) as today,
         (select date from day) as date,
-        max(t.created_at) filter (where t.transaction_type = 'EARN') as last_earn_at
+        -- Newest first on loyalty_tx_org_created_idx: stops at the latest earn, however old.
+        (select e.created_at from loyalty_transactions e
+          where e.organization_id = ${organizationId} and e.transaction_type = 'EARN'
+            and e.created_at <= ${now.toISOString()}::timestamptz
+          order by e.created_at desc, e.id desc limit 1) as last_earn_at
       from loyalty_transactions t
-      where t.organization_id = ${organizationId} and t.created_at <= ${now.toISOString()}::timestamptz`);
+      -- The last 30 days only (today is inside them): the worker runs this for every program every 5 minutes.
+      where t.organization_id = ${organizationId}
+        and t.created_at >= ${now.toISOString()}::timestamptz - interval '30 days'
+        and t.created_at <= ${now.toISOString()}::timestamptz`);
     return {
       last30Days: Number(row.last30),
       today: Number(row.today),

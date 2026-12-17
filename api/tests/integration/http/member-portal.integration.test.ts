@@ -154,7 +154,8 @@ describe('member A never sees member B', () => {
         programs.map((p: { shop: { name: string }; pointValueVnd: number }) => [p.shop.name, p.pointValueVnd]),
       ),
     ).toEqual({ 'Sáng Coffee': 1000, 'Bean Shop': 1 });
-    expect(JSON.stringify(programs)).not.toContain('999');
+    // B's balance as a value anywhere: a random id may contain the digits 999.
+    expect(JSON.stringify(programs)).not.toMatch(/[:[,]999[,\]}]/);
   });
 
   it("gives each of A's shops A's own public-record account, and never B's, on any route", async () => {

@@ -1,9 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { PointsExpiryBucket, PointsExpiringEventData, PointsExpirySummary } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { asOwnRole, withTenant } from '../rls.js';
+import { creditBuckets, creditOwnerships } from '../schema/credits.schema.js';
+import { organizationCustomers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
+import { programs } from '../schema/programs.schema.js';
 import { recordEvent } from './events.repository.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -76,7 +79,8 @@ export class PointsExpiryRepository {
         join credit_ownerships o on o.id = b.credit_ownership_id
         join organization_customers c on c.id = o.organization_customer_id
         join loyalty_transactions t on t.id = b.earn_transaction_id
-        where c.organization_id = ${organizationId}`);
+        -- Every figure is about the window or after now (which is after it starts): skip older buckets.
+        where c.organization_id = ${organizationId} and b.expires_at_ms >= ${Math.min(from, nowMs)}`);
       const expired = Number(row.expired);
       const dueTotal = Number(row.due_total);
       return {
@@ -154,52 +158,62 @@ export class PointsExpiryRepository {
     const nowMs = now.getTime();
     let sent = 0;
     for (const days of [7, 30] as const) {
-      const due = sql`b.remaining > 0 and b.expires_at_ms > ${nowMs} and b.expires_at_ms <= ${nowMs + days * DAY_MS} and ${
+      const due = and(
+        gt(creditBuckets.remaining, 0),
+        gt(creditBuckets.expiresAtMs, nowMs),
+        lte(creditBuckets.expiresAtMs, nowMs + days * DAY_MS),
         days === 7
-          ? sql`(b.expiring_notice_days is null or b.expiring_notice_days = 30)`
-          : sql`b.expiring_notice_days is null and b.expires_at_ms > ${nowMs + 7 * DAY_MS}`
-      }`;
+          ? or(isNull(creditBuckets.expiringNoticeDays), eq(creditBuckets.expiringNoticeDays, 30))
+          : and(isNull(creditBuckets.expiringNoticeDays), gt(creditBuckets.expiresAtMs, nowMs + 7 * DAY_MS)),
+      );
       for (;;) {
         const batch = await this.db.transaction(async (tx) => {
-          const customers = await tx.execute<{ id: string; organization_id: string }>(sql`
-            select distinct c.id, c.organization_id
-            from credit_buckets b
-            join credit_ownerships o on o.id = b.credit_ownership_id
-            join organization_customers c on c.id = o.organization_customer_id
-            join organizations org on org.id = c.organization_id
-            join programs p on p.organization_id = c.organization_id
-            where ${due} and p.status = 'ACTIVE' and org.status = 'ACTIVE' and org.closes_at is null
-            limit ${customersPerBatch}`);
+          const customers = await tx
+            .selectDistinct({ id: organizationCustomers.id, organizationId: organizationCustomers.organizationId })
+            .from(creditBuckets)
+            .innerJoin(creditOwnerships, eq(creditOwnerships.id, creditBuckets.creditOwnershipId))
+            .innerJoin(organizationCustomers, eq(organizationCustomers.id, creditOwnerships.organizationCustomerId))
+            .innerJoin(organizations, eq(organizations.id, organizationCustomers.organizationId))
+            .innerJoin(programs, eq(programs.organizationId, organizationCustomers.organizationId))
+            .where(
+              and(
+                due,
+                eq(programs.status, 'ACTIVE'),
+                eq(organizations.status, 'ACTIVE'),
+                isNull(organizations.closesAt),
+              ),
+            )
+            .limit(customersPerBatch);
           if (customers.length === 0) return 0;
-          const organizationOf = new Map(customers.map((row) => [row.id, row.organization_id]));
-          const buckets = await tx.execute<{
-            id: string;
-            remaining: string;
-            expires_at_ms: string;
-            customer_id: string;
-          }>(sql`
-            select b.id, b.remaining, b.expires_at_ms, o.organization_customer_id as customer_id
-            from credit_buckets b
-            join credit_ownerships o on o.id = b.credit_ownership_id
-            where ${due} and o.organization_customer_id in (${sql.join(
-              [...organizationOf.keys()].map((id) => sql`${id}::uuid`),
-              sql`, `,
-            )})
-            for update of b skip locked`);
+          const organizationOf = new Map(customers.map((row) => [row.id, row.organizationId]));
+          const buckets = await tx
+            .select({
+              id: creditBuckets.id,
+              remaining: creditBuckets.remaining,
+              expiresAtMs: creditBuckets.expiresAtMs,
+              customerId: creditOwnerships.organizationCustomerId,
+            })
+            .from(creditBuckets)
+            .innerJoin(creditOwnerships, eq(creditOwnerships.id, creditBuckets.creditOwnershipId))
+            .where(and(due, inArray(creditOwnerships.organizationCustomerId, [...organizationOf.keys()])))
+            .for('update', { of: creditBuckets, skipLocked: true });
           // Another run holds them all: leave them to it, or this loop would pick them again.
           if (buckets.length === 0) return 0;
-          await tx.execute(sql`
-            update credit_buckets set expiring_notice_days = ${days}
-            where id in (${sql.join(
-              buckets.map((row) => sql`${row.id}::uuid`),
-              sql`, `,
-            )})`);
+          await tx
+            .update(creditBuckets)
+            .set({ expiringNoticeDays: days })
+            .where(
+              inArray(
+                creditBuckets.id,
+                buckets.map((row) => row.id),
+              ),
+            );
           const byCustomer = new Map<string, { points: number; firstMs: number }>();
           for (const row of buckets) {
-            const entry = byCustomer.get(row.customer_id) ?? { points: 0, firstMs: Number(row.expires_at_ms) };
-            entry.points += Number(row.remaining);
-            entry.firstMs = Math.min(entry.firstMs, Number(row.expires_at_ms));
-            byCustomer.set(row.customer_id, entry);
+            const entry = byCustomer.get(row.customerId) ?? { points: 0, firstMs: row.expiresAtMs };
+            entry.points += row.remaining;
+            entry.firstMs = Math.min(entry.firstMs, row.expiresAtMs);
+            byCustomer.set(row.customerId, entry);
           }
           for (const [organizationEndUserId, entry] of byCustomer) {
             const payload: PointsExpiringEventData = {
