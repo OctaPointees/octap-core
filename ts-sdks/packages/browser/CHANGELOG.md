@@ -11,13 +11,18 @@
   longer spend a customer's points by calling these without them. The frame is laid over the page
   (`position: fixed`, top `z-index`) only while it asks, then hidden again. Call these only from the
   customer's action, such as a click; you no longer need a confirmation step of your own.
-- A signature waits up to 10 minutes once the customer is asked (it was 30 seconds for the frame to
-  answer).
+- A signature waits up to 5 minutes once the customer is asked (it was 30 seconds for the frame to
+  answer), well inside the 10 minutes OctaP keeps the prepared transaction.
+- Questions come one at a time: two signatures asked at once show the second only after the first is
+  answered, so a double click can't confirm something the customer hasn't read.
+- Close a native `<dialog>` opened with `showModal()` before you call these: it sits in the browser's
+  top layer, above the frame. Library modals (Radix, shadcn) need nothing: the frame stays clickable.
 
 ### Added
 
 - Error code `signing-declined`: the customer cancelled in the confirmation. Nothing was signed and
-  nothing was spent; the hold expires on its own, so let them try again.
+  nothing was spent. The reserved points stay held for up to 30 minutes, then return to the customer's
+  balance (a new reserve or balance read releases them); let them try again.
 
 ### Fixed
 

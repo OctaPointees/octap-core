@@ -29,7 +29,7 @@ try {
 | `token-expired` | The customer token expired, after up to an hour | Ask them to sign in again |
 | `wrong-account` | The transaction belongs to a different customer | Ask them to use that account |
 | `invalid-claim` | The claim has nothing to sign, or its bytes are invalid | Check the claim's status |
-| `signing-declined` | The customer cancelled in OctaP's confirmation. Nothing was signed or spent | Let them try again. The hold expires on its own. |
+| `signing-declined` | The customer cancelled in OctaP's confirmation. Nothing was signed or spent | Let them try again. The reserved points return within 30 minutes. |
 | `outcome-unknown` | Finalize may have reached the chain | Read the claim. Don't re-create it. |
 | `api-error` | OctaP answered with an error, or refused the sign-in (403: your origin isn't a sign-in origin) | See `status` and `message` |
 | `network-error` | OctaP couldn't be reached | Retry later |

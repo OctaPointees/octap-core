@@ -24,7 +24,7 @@ interface Harness {
   setNow(ms: number): void;
   approve: { ok: boolean; failWith?: number | 'network'; summary?: unknown };
   /** The customer's answer in the confirmation, and each summary the frame showed. */
-  customer: { confirms: boolean; asked: unknown[] };
+  customer: { confirms: boolean; asked: unknown[]; answer?: () => Promise<boolean> };
   /** The `show` requests the frame sent its parent, in order. */
   shows: Array<{ message: Record<string, unknown>; targetOrigin: string }>;
 }
@@ -101,7 +101,7 @@ function start(
         : {
             confirm: async (summary: unknown) => {
               customer.asked.push(summary);
-              return customer.confirms;
+              return customer.answer ? customer.answer() : customer.confirms;
             },
           }),
       fetch: (async (path: string, init: RequestInit) => {
@@ -203,6 +203,46 @@ describe('the signing frame', () => {
     expect(reply).toMatchObject({ ok: true, id: 2 });
     const signer = await verifyTransactionSignature(fromBase64(bytes), reply!.signature as string);
     expect(signer.toSuiPublicKey()).toBe(publicKey);
+  });
+
+  it('asks one question at a time, so a double click cannot confirm a second, unread one', async () => {
+    const publicKey = await newKey(h);
+    const answers: Array<(yes: boolean) => void> = [];
+    h.customer.answer = () => new Promise<boolean>((resolve) => answers.push(resolve));
+    const first = await txBytes();
+    const second = await txBytes();
+    // Both in flight at once, as a page calling sign twice would send them.
+    void h.send(request(2, 'sign', { publicKey, transactionBytes: first }));
+    void h.send(request(3, 'sign', { publicKey, transactionBytes: second }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.customer.asked).toHaveLength(1);
+    expect(h.shows.map((s) => s.message.id)).toEqual([2]);
+
+    answers[0]!(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.replies.find((r) => r.message.id === 2)?.message).toMatchObject({ ok: true });
+    // Only now is the second asked, with a dialog of its own.
+    expect(h.customer.asked).toHaveLength(2);
+    expect(h.shows.map((s) => s.message.id)).toEqual([2, 3]);
+    expect(h.replies.find((r) => r.message.id === 3)).toBeUndefined();
+
+    answers[1]!(false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.replies.find((r) => r.message.id === 3)?.message).toMatchObject({ ok: false, error: 'declined' });
+  });
+
+  it('asks the next question even when the previous one failed', async () => {
+    const publicKey = await newKey(h);
+    let calls = 0;
+    h.customer.answer = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('the page went away');
+      return true;
+    };
+    const failed = await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(failed).toMatchObject({ ok: false });
+    const next = await h.send(request(3, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(next).toMatchObject({ ok: true });
   });
 
   it('signs nothing when the customer cancels, and says so', async () => {

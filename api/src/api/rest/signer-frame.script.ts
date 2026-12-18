@@ -192,6 +192,18 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
   };
 
   /**
+   * One question at a time (review of #274): two sign requests at once would stack two dialogs, their
+   * delays running together, so a double click could confirm the second unread. Each waits for the
+   * one before it to be answered, and its dialog (with its own delay) appears only then.
+   */
+  let asking: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(question: () => Promise<T>): Promise<T> {
+    const answer = asking.then(question, question);
+    asking = answer.catch(() => undefined);
+    return answer;
+  }
+
+  /**
    * Shows the customer what they are about to sign, on this frame's own page, and resolves with their
    * answer. Only a real click (or key press) counts: the store's page can't send events into the frame.
    */
@@ -326,8 +338,12 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     const ask =
       env.confirm ?? (env.document ? (summary: SignerFrameSummary) => askOnPage(env.document!, summary) : null);
     if (!ask) return { error: 'unavailable', message: "OctaP's signer cannot ask you to confirm here." };
-    show();
-    if (!(await ask(body.summary))) return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
+    const summary = body.summary;
+    const confirmed = await inTurn(() => {
+      show();
+      return ask(summary);
+    });
+    if (!confirmed) return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
     // A deliberate departure from trust.md T-L3 point 1: the frame signs Core's `signingDigest` as
     // given, without recomputing it from the bytes or checking their sender. WebCrypto has no
     // blake2b, and this frame can't import code (it is serialized with `toString`). It is still

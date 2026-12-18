@@ -923,7 +923,13 @@ describe('signing', () => {
     expect(browser.confirmations).toEqual([
       {
         summary: SUMMARY,
-        frame: expect.objectContaining({ display: 'block', position: 'fixed', zIndex: '2147483647' }),
+        frame: expect.objectContaining({
+          display: 'block',
+          position: 'fixed',
+          zIndex: '2147483647',
+          // Clickable even under a store modal that sets pointer-events: none on body.
+          pointerEvents: 'auto',
+        }),
         label: expect.not.objectContaining({ 'aria-hidden': 'true' }),
       },
     ]);

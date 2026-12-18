@@ -2,8 +2,11 @@ import { OctapAuthError } from './errors.js';
 
 /** A request the frame did not answer in this time is treated as failed. */
 const REQUEST_TIMEOUT_MS = 30_000;
-/** Once the frame asks the customer to confirm, they have this long to answer. */
-const CONFIRM_TIMEOUT_MS = 10 * 60_000;
+/**
+ * Once the frame asks the customer to confirm, they have this long to answer: well inside the 10
+ * minutes Core keeps the prepared bytes, so a late Confirm still finds them to finalize.
+ */
+const CONFIRM_TIMEOUT_MS = 5 * 60_000;
 /** The frame's page, loaded from Core, has this long to say it is ready. */
 const READY_TIMEOUT_MS = 20_000;
 
@@ -111,6 +114,9 @@ export class SignerFrame {
       padding: '0',
       background: 'transparent',
       colorScheme: 'light',
+      // A store's open modal (Radix, shadcn) sets `pointer-events: none` on `body`; the frame would
+      // inherit it, and Confirm and Cancel would do nothing.
+      pointerEvents: 'auto',
       zIndex: '2147483647',
     });
     iframe.removeAttribute('aria-hidden');
