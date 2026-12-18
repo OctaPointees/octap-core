@@ -154,7 +154,9 @@ approves; customers get notice before the organization is archived. OctaP can al
   campaign, no campaign started or resumed, no license order and no license granted by a System Admin.
   Vouchers may still be created and go live, so customers can spend their points; redemptions, voucher
   use, refunds and reads go on. Sandbox earns aren't refused: they touch no member. Points and copies
-  still unused on the closing date are lost. License time already paid isn't refunded.
+  still unused on the closing date are lost. License time already paid isn't refunded. A license that
+  expires, before or during the notice, doesn't stop redemptions or paid voucher claims until the
+  closing date, and no renewal reminder is sent (`domain/licensing`, Closing).
 - **Suspended during the notice** (`pauseClosure`, `resumeClosure`): the countdown pauses.
   `closes_at` is cleared (the date no longer holds), copies get their own deadline back, and `/me`
   shows the suspended organization's `scheduledClosure` as `{ closesAt: null, paused: true }`. The

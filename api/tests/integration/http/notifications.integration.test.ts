@@ -340,6 +340,14 @@ describe('notifications: feed, read mark and open items', () => {
           }),
         ]),
       );
+      // Closing: it can't renew, so renewing isn't waiting for anyone.
+      const setClosesAt = (closesAt: Date | null) =>
+        ctx.db.update(schema.organizations).set({ closesAt }).where(eq(schema.organizations.id, orgId));
+      await setClosesAt(new Date(Date.now() + 20 * DAY));
+      const closing = (await get(consolePath('/open-items'), 'owner').expect(200)).body.items as { kind: string }[];
+      expect(closing.map((item) => item.kind)).not.toContain('licenseRenewal');
+      expect(closing).toHaveLength(owner.length - 1);
+      await setClosesAt(null);
       expect(owner).toHaveLength(4);
       // A Business Developer only fixes vouchers; approvals, licenses and payments are the Owner's.
       const developer = (await get(consolePath('/open-items'), 'developer').expect(200)).body.items;
