@@ -60,6 +60,8 @@ export interface SignerFrameEnv {
   indexedDB?: IDBFactory;
   /** The frame's own page: where the customer confirms. Without it (and without `confirm`) nothing is signed. */
   document?: Document;
+  /** The browser's language (`navigator.language`): the confirmation is in Vietnamese for `vi`, else English. */
+  language?: string;
   /** Tests only: answers for the customer instead of the page. The page asks on `document`. */
   confirm?: (summary: SignerFrameSummary) => Promise<boolean>;
 }
@@ -200,16 +202,45 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
       if (text !== undefined) node.textContent = text;
       return node;
     };
-    const points = (amount: number) => `${amount.toLocaleString('en-US')} ${amount === 1 ? 'point' : 'points'}`;
+    // Vietnamese for a browser that asks for it first, English otherwise.
+    const vi = /^vi\b/i.test(env.language ?? '');
+    doc.documentElement.lang = vi ? 'vi' : 'en';
+    const text = vi
+      ? {
+          claim: 'Đổi điểm lấy voucher này?',
+          useOne: 'Dùng voucher này cho đơn hàng?',
+          useMany: 'Dùng các voucher này cho đơn hàng?',
+          redeem: 'Dùng điểm cho đơn hàng này?',
+          at: (name: string) => `Tại ${name}`,
+          voucher: 'Voucher',
+          spent: 'Điểm bị trừ',
+          points: (amount: number) => `${amount.toLocaleString('vi-VN')} điểm`,
+          note: 'Chưa có gì bị trừ cho tới khi bạn xác nhận.',
+          cancel: 'Huỷ',
+          confirm: 'Xác nhận',
+        }
+      : {
+          claim: 'Get this voucher with your points?',
+          useOne: 'Use this voucher on this order?',
+          useMany: 'Use these vouchers on this order?',
+          redeem: 'Use your points on this order?',
+          at: (name: string) => `At ${name}`,
+          voucher: 'Voucher',
+          spent: 'Points spent',
+          points: (amount: number) => `${amount.toLocaleString('en-US')} ${amount === 1 ? 'point' : 'points'}`,
+          note: 'Nothing is spent until you confirm.',
+          cancel: 'Cancel',
+          confirm: 'Confirm',
+        };
     const several = summary.vouchers.length > 1;
     const title =
       summary.kind === 'VOUCHER_CLAIM'
-        ? 'Get this voucher with your points?'
+        ? text.claim
         : summary.kind === 'VOUCHER_USE'
           ? several
-            ? 'Use these vouchers on this order?'
-            : 'Use this voucher on this order?'
-          : 'Use your points on this order?';
+            ? text.useMany
+            : text.useOne
+          : text.redeem;
 
     const backdrop = element('div', 'backdrop');
     const card = element('div', 'card');
@@ -219,17 +250,17 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     const heading = element('h1', 'title', title);
     heading.id = 'octap-confirm-title';
     card.append(element('p', 'brand', 'OctaP'), heading);
-    if (summary.organizationName) card.append(element('p', 'shop', `At ${summary.organizationName}`));
+    if (summary.organizationName) card.append(element('p', 'shop', text.at(summary.organizationName)));
     const rows = element('dl', 'rows');
     const row = (label: string, value: string) =>
       rows.append(element('dt', 'label', label), element('dd', 'value', value));
     for (const voucher of summary.vouchers)
-      row('Voucher', voucher.code ? `${voucher.title} (${voucher.code})` : voucher.title);
-    if (summary.pointsAmount > 0) row('Points spent', points(summary.pointsAmount));
-    card.append(rows, element('p', 'note', 'Nothing is spent until you confirm.'));
+      row(text.voucher, voucher.code ? `${voucher.title} (${voucher.code})` : voucher.title);
+    if (summary.pointsAmount > 0) row(text.spent, text.points(summary.pointsAmount));
+    card.append(rows, element('p', 'note', text.note));
     const actions = element('div', 'actions');
-    const cancel = element('button', 'cancel', 'Cancel');
-    const accept = element('button', 'confirm', 'Confirm');
+    const cancel = element('button', 'cancel', text.cancel);
+    const accept = element('button', 'confirm', text.confirm);
     cancel.type = 'button';
     accept.type = 'button';
     accept.disabled = true;

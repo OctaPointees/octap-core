@@ -7,7 +7,7 @@
 - **The customer confirms before anything is signed.** `signTransaction`, `signAndFinalize` and
   `signAndFinalizeVoucherUse` now show OctaP's own confirmation over your page: what the transaction
   does, in OctaP's words (the points it spends, the voucher it buys or the vouchers it uses), with
-  **Cancel** and **Confirm**. The frame signs only after the customer's own click, so a page can no
+  **Cancel** and **Confirm** (in Vietnamese when the customer's browser asks for it, else English). The frame signs only after the customer's own click, so a page can no
   longer spend a customer's points by calling these without them. The frame is laid over the page
   (`position: fixed`, top `z-index`) only while it asks, then hidden again. Call these only from the
   customer's action, such as a click; you no longer need a confirmation step of your own.

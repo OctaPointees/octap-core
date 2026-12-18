@@ -10,9 +10,9 @@ const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u0
 export function renderSignerFramePage(nonce: string, config: SignerFrameConfig): string {
   // Some browsers throw on `indexedDB` in a third-party frame; the frame then keeps keys in memory.
   const env = `{ self: window, crypto: window.crypto, fetch: window.fetch.bind(window), now: Date.now,
-    document: window.document,
+    document: window.document, language: window.navigator.language,
     indexedDB: (function () { try { return window.indexedDB; } catch (e) { return undefined; } })() }`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light">
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>OctaP signer</title>
 <style nonce="${nonce}">${CONFIRM_STYLE}</style></head><body>
 <script nonce="${nonce}">(${signerFrame.toString()})(${scriptJson(config)}, ${env});</script>

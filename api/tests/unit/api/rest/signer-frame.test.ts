@@ -495,6 +495,7 @@ describe("the signing frame's page", () => {
     });
     expect(html).toContain('<style nonce="nonce-1">');
     expect(html).toContain('document: window.document');
+    expect(html).toContain('language: window.navigator.language');
     const policy = signerFramePolicy('nonce-1', ['https://shop.example']);
     expect(policy).toContain("style-src 'nonce-nonce-1'");
     expect(policy).toContain("default-src 'none'");
