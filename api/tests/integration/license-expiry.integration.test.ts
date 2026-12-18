@@ -3,6 +3,8 @@ import { eq } from 'drizzle-orm';
 import { LicensesRepository } from '#infra/db/repositories/licenses.repository.js';
 import { addMonths } from '#infra/db/repositories/license-period.js';
 import { licenseInForce } from '#infra/db/repositories/license-enforcement.js';
+import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
+import { POS_BENEFIT } from '../helpers/fixtures.js';
 import { createTestApp } from './support/app.js';
 import {
   eventsOfType,
@@ -14,6 +16,7 @@ import {
   seedMember,
   seedOrganization,
   seedProgram,
+  setOwnership,
 } from './support/db.js';
 
 const DAY = 86_400_000;
@@ -25,6 +28,8 @@ describe('license expiry (OCT-329, part 3)', () => {
   let plans: Awaited<ReturnType<typeof seedLicensePlans>>;
   const bearer = (actor: string) => ({ Authorization: `Bearer ${actor}` });
   const repo = () => ctx.app.get(LicensesRepository, { strict: false });
+  const setClosesAt = (closesAt: Date | null) =>
+    ctx.db.update(schema.organizations).set({ closesAt }).where(eq(schema.organizations.id, orgId));
   const notices = async () =>
     (await eventsOfType(ctx.db, 'license.expiry_notice')).map(
       (event) =>
@@ -162,6 +167,17 @@ describe('license expiry (OCT-329, part 3)', () => {
       await ctx.db.update(schema.organizations).set({ status: 'ARCHIVED' }).where(eq(schema.organizations.id, orgId));
       expect(await repo().recordExpiryNotices(now)).toBe(0);
     });
+
+    it('sends no reminder while the organization is closing, and the current step once that is cancelled', async () => {
+      const now = new Date();
+      await seedLicense(ctx.db, orgId, plans.GROWTH, { startsAt: days(now, -80), endsAt: days(now, 3) });
+      await setClosesAt(days(now, 30));
+      expect(await repo().recordExpiryNotices(now)).toBe(0);
+      expect(await repo().recordExpiryNotices(days(now, 4))).toBe(0);
+      await setClosesAt(null);
+      expect(await repo().recordExpiryNotices(days(now, 4))).toBe(1);
+      expect(await notices()).toEqual([expect.objectContaining({ stage: 'GRACE' })]);
+    });
   });
 
   describe('an expired license', () => {
@@ -198,6 +214,54 @@ describe('license expiry (OCT-329, part 3)', () => {
       await ctx.http().get(`/v1/credits/members/${memberId}/transactions`).set(key).expect(200);
       await ctx.http().get('/v1/rewards/vouchers').set(key).expect(200);
       expect((await ctx.http().get('/v1/license').set(key).expect(200)).body.license.state).toBe('EXPIRED');
+    });
+
+    it('lets customers spend their points while the organization is closing, and refuses again once cancelled', async () => {
+      const now = new Date();
+      const license = await seedLicense(ctx.db, orgId, plans.GROWTH, {
+        startsAt: days(now, -100),
+        endsAt: days(now, -10),
+      });
+      await setOwnership(ctx.db, memberId, { confirmedBalance: 1000, suiCreditAccountId: '0xaccount' });
+      const voucher = (
+        await ctx
+          .http()
+          .post('/v1/rewards/vouchers')
+          .set(key)
+          .send({ code: 'last-coffee', title: 'Last coffee', discountType: 'FREE_ITEM', pointsCost: 100 })
+          .expect(201)
+      ).body as { id: string };
+      await ctx.app.get(RewardsRepository).markVoucherPublished(voucher.id, '0xterms');
+      const reserve = (idempotencyKey: string) =>
+        ctx
+          .http()
+          .post('/v1/credits/redeem/reserve')
+          .set(key)
+          .send({ organizationEndUserId: memberId, pointsAmount: 100, idempotencyKey, ...POS_BENEFIT });
+      const claim = (idempotencyKey: string) =>
+        ctx
+          .http()
+          .post(`/v1/rewards/vouchers/${voucher.id}/claim`)
+          .set(key)
+          .send({ organizationEndUserId: memberId, idempotencyKey });
+
+      expect((await reserve('pos-before').expect(402)).body.code).toBe('LICENSE_EXPIRED');
+      expect((await claim('claim-before').expect(402)).body.code).toBe('LICENSE_EXPIRED');
+
+      await setClosesAt(days(now, 20));
+      await claim('claim-closing').expect(201);
+      await reserve('pos-closing').expect(201);
+      // Earning stays refused, by the closing. Both redeems count on the license's last month.
+      expect((await earn('earn-closing').expect(409)).body.code).toBe('ORGANIZATION_CLOSING');
+      const [usage] = await ctx.db
+        .select()
+        .from(schema.licenseUsage)
+        .where(eq(schema.licenseUsage.licenseId, license.id));
+      expect(usage).toMatchObject({ transactions: 2, periodEnd: license.endsAt });
+
+      await setClosesAt(null);
+      expect((await reserve('pos-after').expect(402)).body.code).toBe('LICENSE_EXPIRED');
+      expect((await claim('claim-after').expect(402)).body.code).toBe('LICENSE_EXPIRED');
     });
   });
 

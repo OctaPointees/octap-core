@@ -250,6 +250,8 @@ export class LicensesRepository {
         .where(
           and(
             ne(organizations.status, 'ARCHIVED'),
+            // Closing: it can't renew, so it isn't asked to. Cancelled, the next pass sends the current step.
+            isNull(organizations.closesAt),
             lte(licenses.endsAt, horizon),
             notReplaced,
             or(isNull(licenses.expiryNoticeStage), ne(licenses.expiryNoticeStage, 'EXPIRED')),
