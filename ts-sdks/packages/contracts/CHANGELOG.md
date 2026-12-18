@@ -15,6 +15,21 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- Budget alerts and earns waiting for budget: `BudgetAlertSettings`, `BudgetAlertsDto`,
+  `UpdateBudgetAlertsRequest`, `BUDGET_ALERT_DEFAULTS` and `BUDGET_ALERT_LIMITS`
+  (`GET/PUT /v1/console/organizations/:id/budget/alerts`); `EARN_AWAITING_BUDGET_HOURS`;
+  `IssuanceBudgetAwaiting`; webhook events `credits.earn.awaiting_budget`
+  (`CreditsEarnAwaitingBudgetEventData`) and `budget.issuance_unusual`
+  (`BudgetIssuanceUnusualEventData`). **Breaking:** `LoyaltyTxStatus` gains `AWAITING_BUDGET` and
+  `EarnFailureCode` gains `CANCELLED` (exhaustive switches need a case); `IssuanceBudgetDto.usedPercent`
+  and `.awaiting` and `BudgetLowEventData.trigger`, `.daysLeft`, `.daysLeftThreshold`, `.awaitingEarns`
+  and `.awaitingPoints` are required (code that builds one must add them); `BudgetWarningThreshold` is
+  now any percentage, not `80 | 95`. `MemberPortalActivity.awaitingBudget` marks a waiting earn in the
+  member portal, whose ledger record reads `PENDING`.
+- Points expiry: `PointsExpirySummary`, `PointsExpiryReport`, `PointsExpiryQuery`, `PointsExpiryBucket`
+  and `PointsExpiryPeriod` (`GET /v1/console/organizations/:id/analytics/points-expiry`); the
+  `POINTS_EXPIRING` signal; webhook event `points.expiring` (`PointsExpiringEventData`,
+  `POINTS_EXPIRING_NOTICE_DAYS`). **Breaking:** `ProgramInsights.pointsExpiry` is required.
 - A business closes itself (#19): `ORGANIZATION_CLOSURE_NOTICE_DAYS`, `ORGANIZATION_CLOSING`,
   `OrganizationClosure` and `OrganizationClosureImpact` (`GET /v1/console/organizations/:id/closure`);
   webhook events `organization.closure_scheduled`, `organization.closure_cancelled` and

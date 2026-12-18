@@ -154,7 +154,8 @@ describe('member A never sees member B', () => {
         programs.map((p: { shop: { name: string }; pointValueVnd: number }) => [p.shop.name, p.pointValueVnd]),
       ),
     ).toEqual({ 'Sáng Coffee': 1000, 'Bean Shop': 1 });
-    expect(JSON.stringify(programs)).not.toContain('999');
+    // B's balance as a value anywhere: a random id may contain the digits 999.
+    expect(JSON.stringify(programs)).not.toMatch(/[:[,]999[,\]}]/);
   });
 
   it("gives each of A's shops A's own public-record account, and never B's, on any route", async () => {
@@ -555,6 +556,25 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     const first = (await me(`/programs/${w.memberships.aOne}/activity?limit=1`).expect(200)).body;
     expect(first.items).toHaveLength(1);
     expect(first.items[0].points).not.toBe(0);
+  });
+
+  it('shows an earn waiting for the shop to top up as pending, never as failed', async () => {
+    await insertLoyaltyTransaction(ctx.db, {
+      organizationId: w.shopOne.id,
+      organizationCustomerId: w.memberships.aOne,
+      transactionType: 'EARN',
+      status: 'AWAITING_BUDGET',
+      // Until confirmed, an earn's points hold its estimate.
+      pointsAmount: 700,
+      purchaseAmount: 70_000,
+      receiptReference: 'ORDER-waits',
+      idempotencyKey: 'waits-for-budget',
+    } as typeof schema.loyaltyTransactions.$inferInsert);
+    const { items } = (await me(`/programs/${w.memberships.aOne}/activity`).expect(200)).body;
+    const line = items.find((item: { orderReference: string | null }) => item.orderReference === 'ORDER-waits');
+    expect(line).toMatchObject({ awaitingBudget: true, ledger: { status: 'PENDING' } });
+    // Every other line leaves the flag out.
+    expect(items.filter((item: { awaitingBudget?: true }) => item.awaitingBudget)).toHaveLength(1);
   });
 
   it('offers no way to earn, spend, claim or enrol through the portal', async () => {

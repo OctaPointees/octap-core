@@ -19,6 +19,7 @@ import {
 import type { operations } from '#infra/db/schema/operations.schema.js';
 import { SuiClientService } from '#infra/clients/sui/sui.client.js';
 import { voucherClaimIssuedAt, voucherIssuedAtIn } from '#domain/rewards/voucher-issued-at.js';
+import { AwaitingBudgetNotifier } from './awaiting-budget-notifier.js';
 import {
   SuiTransactionBuilderClient,
   TRUSTED_CHAIN_HISTORY_MS,
@@ -82,6 +83,7 @@ export class ChainOutcomeReconciler {
     private readonly suiReader: SuiTransactionBuilderClient,
     private readonly suiClient: SuiClientService,
     private readonly rewardsRepo: RewardsRepository,
+    private readonly awaitingBudget?: AwaitingBudgetNotifier,
   ) {}
 
   async reconcileOnce(): Promise<ReconcileOutcome[]> {
@@ -282,10 +284,23 @@ export class ChainOutcomeReconciler {
   private async fail(operation: Operation, reason: string, moveAbort?: ChainMoveAbort): Promise<ReconcileOutcome> {
     if (operation.commandType === EARN_COMMAND_TYPE) {
       const payload = operation.payload as unknown as EarnPayload;
+      const failureCode = earnFailureCode(moveAbort);
+      if (failureCode === 'BUDGET_EXHAUSTED') {
+        // Nothing landed and its shard is dry: it waits for a top-up like any earn the budget can't cover.
+        const { held, firstWaiting } = await this.creditsRepo.holdEarnForBudget({
+          loyaltyTransactionId: payload.loyaltyTransactionId,
+          operationId: operation.id,
+        });
+        if (held) {
+          this.logger.warn(`operation ${operation.id} waits for budget: ${reason}`);
+          if (firstWaiting) await this.awaitingBudget?.startedWaiting(operation.tenantId);
+          return 'waiting';
+        }
+      }
       await this.creditsRepo.failEarnOnChain({
         loyaltyTransactionId: payload.loyaltyTransactionId,
         organizationEndUserId: payload.organizationEndUserId,
-        failureCode: earnFailureCode(moveAbort),
+        failureCode,
       });
     } else if (CUSTOMER_REDEEM_COMMAND_TYPES.includes(operation.commandType)) {
       const payload = operation.payload as unknown as PosRedeemPayload;

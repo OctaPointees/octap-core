@@ -33,6 +33,17 @@ const deliveryRow = async (id: string) =>
 const enqueue = (type = 'credits.earned') =>
   seedDelivery(db, { organizationId: orgId, endpointId, type, payload: { a: 1 } });
 
+const LOW = {
+  trigger: 'USED_PERCENT' as const,
+  threshold: 80,
+  remaining: 20,
+  capacity: 100,
+  daysLeft: null,
+  daysLeftThreshold: 14,
+  awaitingEarns: 0,
+  awaitingPoints: 0,
+};
+
 describe('endpoints', () => {
   it('lists, finds (tenant-scoped), toggles, and rotates', async () => {
     const other = await seedOrganization(db);
@@ -140,7 +151,7 @@ describe('recordEvent (OCT-325 outbox)', () => {
       recordEvent(tx, {
         organizationId,
         type: 'budget.low',
-        payload: { threshold: 80, remaining: 20, capacity: 100 },
+        payload: LOW,
       }),
     );
 
@@ -185,7 +196,7 @@ describe('recordEvent (OCT-325 outbox)', () => {
         await recordEvent(tx, {
           organizationId: orgId,
           type: 'budget.low',
-          payload: { threshold: 95, remaining: 5, capacity: 100 },
+          payload: { ...LOW, threshold: 95, remaining: 5 },
         });
         throw new Error('rolled back');
       }),
@@ -202,7 +213,7 @@ describe('recordEvent (OCT-325 outbox)', () => {
         recordEvent(tx, {
           organizationId: other.id,
           type: 'budget.low',
-          payload: { threshold: 80, remaining: 20, capacity: 100 },
+          payload: LOW,
         }),
       ),
     ).rejects.toThrow();
@@ -214,7 +225,7 @@ describe('delivery controls (OCT-429)', () => {
   const record = (type: 'budget.low' | 'budget.topped_up') =>
     withTenant(db, orgId, (tx) =>
       type === 'budget.low'
-        ? recordEvent(tx, { organizationId: orgId, type, payload: { threshold: 80, remaining: 20, capacity: 100 } })
+        ? recordEvent(tx, { organizationId: orgId, type, payload: LOW })
         : recordEvent(tx, { organizationId: orgId, type, payload: { changeRequestId: null, amount: 10 } }),
     );
   const endpointRow = async (id = endpointId) =>

@@ -125,6 +125,7 @@ export class MemberPortalService {
           orderReference: item.transactionType === 'EARN' ? (item.receiptReference ?? null) : null,
           levelBonus: bonus ? { levelName: detail.levelName!, points: detail.levelBonusPoints } : null,
           ledger: step.ledger,
+          ...(item.status === 'AWAITING_BUDGET' ? { awaitingBudget: true as const } : {}),
           receiptPath: links ? `/r/t/${signReceiptToken(item.id)}` : null,
         };
       }),

@@ -244,7 +244,7 @@ export class SandboxCreditsService {
 }
 
 const TX_TYPES = ['EARN', 'REDEEM', 'REVERSAL', 'TRANSFER', 'EXPIRY', 'ADJUSTMENT'] as const;
-const TX_STATUSES = ['PENDING', 'CONFIRMED', 'FAILED', 'REVERSED'] as const;
+const TX_STATUSES = ['PENDING', 'AWAITING_BUDGET', 'CONFIRMED', 'FAILED', 'REVERSED'] as const;
 
 function mapWriteError(error: unknown): never {
   if (error instanceof OperationPayloadConflictError) throw new ConflictException(error.message);

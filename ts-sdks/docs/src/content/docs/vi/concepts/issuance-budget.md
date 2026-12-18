@@ -74,15 +74,21 @@ API này không có trong SDK, vì đổi trần dùng phiên đăng nhập cons
 
 ## Nhận cảnh báo trước khi cạn
 
-Vài phút một lần, OctaP kiểm tra và gửi webhook [`budget.low`](/vi/reference/webhook-events/#budgetlow) khi ngân sách đã dùng vượt 80% và 95%. Mỗi lần vượt ngưỡng gửi một event. Nếu một lần nạp đưa mức dùng xuống dưới ngưỡng, cảnh báo đó có thể được gửi lại.
+5 phút một lần, OctaP kiểm tra và gửi webhook [`budget.low`](/vi/reference/webhook-events/#budgetlow) khi ngân sách đã dùng vượt một mức phần trăm của Owner (mặc định 80% và 95%), hoặc theo tốc độ 30 ngày qua chỉ còn đủ dùng số ngày của Owner trở xuống (mặc định 14). Mỗi lần vượt ngưỡng gửi một event, số ngày còn lại tối đa một lần mỗi ngày. Nếu một lần nạp đưa mức dùng xuống dưới một mức phần trăm, cảnh báo đó có thể được gửi lại. Không gửi gì trước lượt tích điểm đầu tiên của chương trình.
 
-Mức dùng tính trên `capacity`, tức ngân sách ban đầu cộng mọi lần nạp đã ghi lên chain. Nếu có nhiều shard, mức dùng lấy theo shard đầy nhất, vì shard đã cạn sẽ từ chối tích điểm dù các shard khác còn ngân sách. `warningThreshold` trong `getIssuanceBudget` cho biết mức cảnh báo hiện tại.
+Owner cũng có thể bật [`budget.issuance_unusual`](/vi/reference/webhook-events/#budgetissuance_unusual): phát nhiều điểm hơn một mức trong một ngày, hoặc không có lượt tích điểm nào trong một số giờ. Mọi cảnh báo cũng hiện trong thông báo của console và, trừ khi Owner tắt, được gửi email cho mọi Owner kèm đường dẫn nạp thêm. Owner đổi các cảnh báo này trong console (Settings, Program, Budget alerts); Business Developer được xem. Mọi thay đổi đều vào nhật ký kiểm toán.
+
+Mức dùng tính trên `capacity`, tức ngân sách ban đầu cộng mọi lần nạp đã ghi lên chain. Nếu có nhiều shard, mức dùng lấy theo shard đầy nhất, vì shard đã cạn sẽ từ chối tích điểm dù các shard khác còn ngân sách. `warningThreshold` trong `getIssuanceBudget` cho biết mức phần trăm cao nhất của Owner đã dùng tới, còn `usedPercent` là phần đã dùng.
 
 ## Khi hết ngân sách
 
-- **Trước khi nhận yêu cầu:** yêu cầu tích điểm mà ngân sách không đủ sẽ nhận 422, và không có gì được giữ chỗ.
-- **Sau khi nhận yêu cầu:** những lần tích điểm đang xử lý không được tính trong bước kiểm tra đó, nên một yêu cầu đã nhận vẫn có thể thất bại. Khi đó bạn nhận webhook [`credits.earn.failed`](/vi/reference/webhook-events/#creditsearnfailed) với `failureCode: 'BUDGET_EXHAUSTED'`.
+Ngân sách không bao giờ xuống dưới 0, và lượt tích điểm không bao giờ bị từ chối vì ngân sách. Lượt mà ngân sách không đủ sẽ được nhận ở trạng thái `AWAITING_BUDGET`, và bạn nhận [`credits.earn.awaiting_budget`](/vi/reference/webhook-events/#creditsearnawaiting_budget). Điều đó xảy ra lúc nhận yêu cầu, hoặc sau đó, nếu chain thấy shard của lượt đó đã cạn. Lượt đang chờ chưa dùng ngân sách và chưa cộng điểm; khách thấy số điểm ở trạng thái đang chờ.
 
-Để thử lại một lần tích điểm thất bại sau khi nạp thêm, hãy dùng [idempotency key mới](/vi/guides/earn-and-reverse-points/#khi-tích-điểm-thất-bại).
+- **Sau khi nạp thêm:** các lượt đang chờ được gửi, lượt cũ trước, trong phạm vi số vừa nạp, mỗi lượt với số điểm đã tính lúc nhận. `awaiting` trong `getIssuanceBudget` cho biết số lượt đang chờ, số điểm, lần nạp nhỏ nhất đủ gửi hết (`topUpNeeded`) và mức trần phải nâng thêm trước (`capRaiseNeeded`).
+- **Sau 72 giờ không nạp:** lượt đó thất bại với [`credits.earn.failed`](/vi/reference/webhook-events/#creditsearnfailed) và `failureCode: 'BUDGET_EXHAUSTED'`. Điểm đang chờ và giao dịch license được trả lại. Để thử lại sau khi nạp, hãy dùng [idempotency key mới](/vi/guides/earn-and-reverse-points/#khi-tích-điểm-thất-bại).
+- **Đơn hàng bị hủy:** hoàn tác lượt đang chờ. Không trừ gì, và nó thất bại với `CANCELLED`.
+- **Chương trình, tổ chức hoặc license ngừng nhận tích điểm:** các lượt đang chờ thất bại với `REJECTED`, và không gửi cảnh báo ngân sách.
+
+Mỗi lượt chỉ dùng shard của chính nó, chọn theo idempotency key. Nếu có nhiều shard, một lượt vẫn chờ khi shard của nó cạn dù shard khác còn ngân sách.
 
 Chương trình có nhiều shard sẽ chia đều ngân sách, và các shard không mượn của nhau. Vì vậy một lần tích điểm có thể bị từ chối dù `remaining` vẫn lớn hơn 0. `shards` cho biết số còn lại của từng shard.

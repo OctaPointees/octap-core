@@ -207,11 +207,12 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'MAIL_FROM', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },
   // Encrypts queued emails, whose text can hold a one-time link (an invitation).
   { name: 'OUTBOUND_EMAIL_KEY', kind: { type: 'base64Key32' }, readBy: BOTH, optionalFeature: 'invitation emails' },
-  // The business console's origin, which invitation emails link to (`/?invitation=…`).
+  // The business console's origin, which invitation emails link to (`/?invitation=…`), and budget
+  // alert emails (the worker) to the program's budget.
   {
     name: 'BUSINESS_CONSOLE_URL',
     kind: { type: 'url', protocols: ['https:', 'http:'] },
-    readBy: API,
+    readBy: BOTH,
     optionalFeature: 'invitation emails',
   },
   // Worker tuning
@@ -246,6 +247,7 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   { name: 'ORG_PROVISION_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
   { name: 'PROGRAM_SHARD_COUNT', kind: { type: 'int', min: 1, max: 16 }, readBy: WORKER },
   { name: 'BUDGET_WARNING_POLL_INTERVAL_MS', kind: positive, readBy: WORKER },
+  { name: 'POINTS_EXPIRING_SWEEP_INTERVAL_MS', kind: positive, readBy: WORKER },
   // Audit evidence (OCT-77): sealing on Sui, and the encrypted copy on Walrus Console
   { name: 'EVIDENCE_SEAL_ENABLED', kind: bool, readBy: WORKER },
   { name: 'EVIDENCE_PERIOD_MS', kind: positive, readBy: WORKER },

@@ -46,7 +46,10 @@ describe('ledgerRecordOfTransaction', () => {
     });
     expect(ledgerRecordOfTransaction({ transactionType: 'REDEEM', status: 'FAILED' }, null, null)).toMatchObject({
       status: 'FAILED',
-    });
+    }); // Waiting for budget: queued for the chain, not refused.
+    expect(ledgerRecordOfTransaction({ transactionType: 'EARN', status: 'AWAITING_BUDGET' }, null, null)).toMatchObject(
+      { status: 'PENDING' },
+    );
   });
 
   it("follows a reversal's mirror, not its own CONFIRMED status", () => {

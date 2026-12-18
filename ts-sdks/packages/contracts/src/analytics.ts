@@ -144,14 +144,16 @@ export type ProgramSignalCode =
   | 'EARN_DOWN'
   /** Points earned rose by 20% or more against the previous period. */
   | 'EARN_UP'
-  /** At the current pace, the issuance budget runs out within 14 days. */
+  /** At the window's pace, the issuance budget runs out within the Owner's `daysLeft` alert (14 days by default). */
   | 'BUDGET_LOW'
   /** Claimed vouchers will expire unused in the next 7 days. */
   | 'VOUCHERS_EXPIRING'
   /** More members are lapsing (30–90 days quiet) than are active. */
   | 'MEMBERS_LAPSING'
   /** Reversed points are 10% or more of points earned. */
-  | 'REVERSALS_HIGH';
+  | 'REVERSALS_HIGH'
+  /** Points customers hold expire in the next 30 days unless they spend them; `value` is how many. */
+  | 'POINTS_EXPIRING';
 
 export interface ProgramSignal {
   code: ProgramSignalCode;
@@ -185,7 +187,67 @@ export interface ProgramInsights {
   segments: MemberSegments;
   /** The three most claimed vouchers in the window. */
   topVouchers: VoucherPerformanceRow[];
+  /** Points held, expired and about to expire; `expiredUnused` and `unusedAtExpiryPercent` count the window. */
+  pointsExpiry: PointsExpirySummary;
   signals: ProgramSignal[];
+}
+
+/**
+ * Points expiry, counted from the points each earn created (its bucket), not from EXPIRY transactions:
+ * a customer who never came back still counts.
+ */
+export interface PointsExpirySummary {
+  /** False when the program's points never expire: then only `held` counts. */
+  expires: boolean;
+  /** Points customers hold now and can still spend: the sum of the balances they see. */
+  held: number;
+  /** Points that reached their expiry unspent in the window, those OctaP has not swept yet included. */
+  expiredUnused: number;
+  /** Points held that expire in the next 30 and 7 days unless spent. */
+  expiringIn30Days: number;
+  expiringIn7Days: number;
+  /**
+   * `expiredUnused` as a percentage of every point whose expiry fell in the window (reversed earns
+   * left out), one decimal; null when no point's expiry fell in it.
+   */
+  unusedAtExpiryPercent: number | null;
+}
+
+/** `GET …/analytics/points-expiry`'s query. `to` may be in the future; at most 366 days after `from`. */
+export interface PointsExpiryQuery {
+  /** ISO 8601 date-time with an offset or Z. Defaults to 30 days before now. */
+  from?: string;
+  /** ISO 8601 date-time with an offset or Z. Defaults to 30 days after now. */
+  to?: string;
+  /** Defaults to `DAY`. */
+  bucket?: PointsExpiryBucket;
+}
+
+/** How `GET …/analytics/points-expiry` groups its series, in the organization's time zone. */
+export type PointsExpiryBucket = 'DAY' | 'WEEK' | 'MONTH';
+
+/** One period of the points-expiry chart. */
+export interface PointsExpiryPeriod {
+  /** The period's first instant, in the organization's time zone. */
+  start: string;
+  /** Points whose expiry fell in it, before now, unspent. */
+  expired: number;
+  /** Points held whose expiry falls in it, after now: they expire unless spent. */
+  expiring: number;
+}
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/analytics/points-expiry?from&to&bucket`: the summary
+ * for the window, and the chart: one row per `bucket` from `from` to `to` (default: 30 days before
+ * now to 30 days after). `to` may be in the future: periods after now show what will expire.
+ */
+export interface PointsExpiryReport extends PointsExpirySummary {
+  from: string;
+  to: string;
+  now: string;
+  bucket: PointsExpiryBucket;
+  timeZone: string;
+  series: PointsExpiryPeriod[];
 }
 
 /**

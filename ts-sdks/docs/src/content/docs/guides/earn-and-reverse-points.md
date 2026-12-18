@@ -40,7 +40,7 @@ A campaign's dates only decide which earns it boosts. Vouchers in the campaign k
 
 ### Know when points are spendable
 
-The response is `PENDING`. Act on the [`credits.earn.confirmed`](/reference/webhook-events/#creditsearnconfirmed) webhook, or read history:
+The response is `PENDING`, or `AWAITING_BUDGET` when the [issuance budget](/concepts/issuance-budget/#when-the-budget-runs-out) can't cover it yet: the earn waits up to 72 hours for a top-up, then is sent or fails. Act on the [`credits.earn.confirmed`](/reference/webhook-events/#creditsearnconfirmed) webhook, or read history:
 
 ```ts
 const {
@@ -61,13 +61,13 @@ A member's first earn also opens their on-chain account, so it can take longer t
 | 403 | The organization or member isn't active, or the key lacks `write` |
 | 404 | The member isn't in your organization |
 | 409 | The key was already used for a different request |
-| 422 | Your organization's program isn't provisioned, or the [issuance budget](/concepts/issuance-budget/) can't cover this earn |
+| 422 | Your organization's program isn't provisioned |
 
 ### When an earn fails
 
 An accepted earn can still fail on the chain. The hold is released, nothing is credited, and you get the [`credits.earn.failed`](/reference/webhook-events/#creditsearnfailed) webhook.
 
-The key stays used, so repeating the request returns the same `FAILED` result. A `FAILED` earn definitely credited nothing, so it is safe to try again with a **new** key. Do this only for `FAILED`: after a timeout or a `PENDING` status, keep the same key.
+The key stays used, so repeating the request returns the same `FAILED` result. A `FAILED` earn definitely credited nothing, so it is safe to try again with a **new** key. Do this only for `FAILED`: after a timeout or a `PENDING` or `AWAITING_BUDGET` status, keep the same key.
 
 ## Reverse a transaction
 
@@ -81,6 +81,6 @@ const reversal = await client.reverseTransaction({
 });
 ```
 
-You can reverse confirmed `EARN` and `REDEEM` transactions. An `EARN` can be reversed only while all of its points are still unspent, not held by a redemption in progress, and more than 10 minutes from expiry, the same rule the chain applies. Otherwise the call fails with `409`, and you compensate the customer outside the ledger. A `PENDING` transaction can't be reversed: it either settles or gets released.
+You can reverse confirmed `EARN` and `REDEEM` transactions. An `EARN` can be reversed only while all of its points are still unspent, not held by a redemption in progress, and more than 10 minutes from expiry, the same rule the chain applies. Otherwise the call fails with `409`, and you compensate the customer outside the ledger. A `PENDING` transaction can't be reversed: it either settles or gets released. Reversing an `AWAITING_BUDGET` earn cancels it: nothing is taken back, the response has `pointsAmount: 0`, and the earn fails with `CANCELLED`.
 
 To reverse a paid voucher claim, reverse its `REDEEM` transaction. See [Refunds](/guides/manage-vouchers/#refunds).

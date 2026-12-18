@@ -49,6 +49,8 @@ locals {
         # Google client, with CONSOLE_GOOGLE_CLIENT_SECRET and EVIDENCE_DRIVE_TOKEN_KEY in
         # worker_feature_secrets. Sealing never waits on it.
         { name = "CONSOLE_GOOGLE_CLIENT_ID", value = var.console_google_client_id },
+        # Budget alert emails link the Owner to the program's budget in the business console.
+        { name = "BUSINESS_CONSOLE_URL", value = "https://dash.${var.domain}" },
         ],
         # The encrypted copy of each sealed bundle in a Walrus Console private folder: on once the folder
         # is set here and WALRUS_CONSOLE_API_KEY is in worker_feature_secrets. Sealing never waits on it.

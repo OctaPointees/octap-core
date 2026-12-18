@@ -4,6 +4,7 @@ import type {
   MemberActivitySummary,
   MemberSegmentPage,
   MemberSegments,
+  PointsExpiryReport,
   ProgramAnalyticsSummary,
   ProgramInsights,
   TopMembers,
@@ -11,6 +12,7 @@ import type {
   VoucherPlanPreview,
 } from '@octap/contracts';
 import { MemberInsightsService } from '#domain/analytics/member-insights.service.js';
+import { PointsExpiryService } from '#domain/analytics/points-expiry.service.js';
 import { ProgramAnalyticsService } from '#domain/analytics/program-analytics.service.js';
 import { ProgramInsightsService } from '#domain/analytics/program-insights.service.js';
 import { VoucherPlanService } from '#domain/analytics/voucher-plan.service.js';
@@ -18,6 +20,7 @@ import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpReadAction, type ConsoleRequest } from './console-access.guard.js';
 import type {
   MemberSegmentQueryDto,
+  PointsExpiryQueryDto,
   ProgramAnalyticsQueryDto,
   TopMembersQueryDto,
   VoucherPerformanceQueryDto,
@@ -38,6 +41,7 @@ export class ConsoleAnalyticsController {
     private readonly insights: ProgramInsightsService,
     private readonly memberInsights: MemberInsightsService,
     private readonly voucherPlans: VoucherPlanService,
+    private readonly pointsExpiry: PointsExpiryService,
   ) {}
 
   @Get('summary')
@@ -100,6 +104,20 @@ export class ConsoleAnalyticsController {
     @Query() query: ProgramAnalyticsQueryDto,
   ): Promise<ProgramInsights> {
     return this.insights.insights(req.consoleIdentity.user.id, orgId, { ...query });
+  }
+
+  /**
+   * Points held, expired unused and about to expire, and a chart of them by day, week or month in the
+   * organization's time zone: expired before now, expiring after. Counted from each earn's points.
+   */
+  @Get('points-expiry')
+  @Header('Cache-Control', 'no-store')
+  pointsExpiryReport(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: PointsExpiryQueryDto,
+  ): Promise<PointsExpiryReport> {
+    return this.pointsExpiry.report(req.consoleIdentity.user.id, orgId, { ...query });
   }
 
   /** The members who earned, redeemed or used the program the most, or hold the most points (OCT-376). */

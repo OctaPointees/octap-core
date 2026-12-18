@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   index,
   integer,
   pgPolicy,
@@ -62,8 +63,36 @@ export const programs = pgTable(
      * Admin approves it; a top-up within it applies without review. Core-only: the chain never sees it.
      */
     budgetCap: bigint('budget_cap', { mode: 'number' }).notNull(),
-    /** The last `budget.low` threshold reported: 0, 80 or 95. Stops a crossing being sent twice. */
+    /**
+     * The last `budget.low` `USED_PERCENT` threshold reported, one of `budgetAlertPercents`, or 0. Stops a
+     * crossing being sent twice; it moves down with usage (a top-up), and back to 0 when the Owner
+     * changes the percentages, so the highest one already passed is reported once more.
+     */
     budgetWarningThreshold: integer('budget_warning_threshold').default(0).notNull(),
+    /** The Owner's budget alerts (`BudgetAlertSettings`): percentages of the budget used, lowest first. */
+    budgetAlertPercents: integer('budget_alert_percents')
+      .array()
+      .default(sql`'{80,95}'::integer[]`)
+      .notNull(),
+    /** Alert when the budget lasts fewer days than this; null is off. */
+    budgetAlertDaysLeft: integer('budget_alert_days_left').default(14),
+    /** Alert when the points issued since midnight pass this; null is off. */
+    budgetAlertDailyPoints: bigint('budget_alert_daily_points', { mode: 'number' }),
+    /** Alert when no earn came in for this many hours; null is off. */
+    budgetAlertQuietHours: integer('budget_alert_quiet_hours'),
+    /** Email the Owners each budget alert. */
+    budgetAlertEmail: boolean('budget_alert_email').default(true).notNull(),
+    /** When an Owner last changed the alerts; null while they are the defaults. */
+    budgetAlertsUpdatedAt: timestamp('budget_alerts_updated_at', { withTimezone: true }),
+    /** The organization's day the last `DAYS_LEFT` alert went out: at most one a day. */
+    budgetDaysAlertedOn: date('budget_days_alerted_on', { mode: 'string' }),
+    /** The organization's day the last `DAILY_ABOVE` alert went out: at most one a day. */
+    budgetDailyAlertedOn: date('budget_daily_alerted_on', { mode: 'string' }),
+    /**
+     * The last earn a `NO_EARNS` alert was about: one alert per quiet spell, until an earn after it
+     * starts the next.
+     */
+    budgetQuietAlertedFor: timestamp('budget_quiet_alerted_for', { withTimezone: true }),
     /** `OperationShard` object ids in shard-index order; null until `ACTIVE`, like the ids above. */
     operationShardIds: text('operation_shard_ids').array(),
     /** `BudgetShard` object ids in shard-index order; null until `ACTIVE`. */
@@ -75,6 +104,22 @@ export const programs = pgTable(
     check('programs_budget_cap_covers_initial_budget', sql`${t.budgetCap} >= ${t.totalBudget}`),
     check('programs_point_value_vnd_positive', sql`${t.pointValueVnd} >= 1`),
     check('programs_notice_days_range', sql`${t.noticeDays} between 30 and 90`),
+    check(
+      'programs_budget_alert_percents',
+      sql`cardinality(${t.budgetAlertPercents}) between 1 and 5 and 1 <= all(${t.budgetAlertPercents}) and 99 >= all(${t.budgetAlertPercents})`,
+    ),
+    check(
+      'programs_budget_alert_days_left',
+      sql`${t.budgetAlertDaysLeft} is null or ${t.budgetAlertDaysLeft} between 1 and 365`,
+    ),
+    check(
+      'programs_budget_alert_daily_points',
+      sql`${t.budgetAlertDailyPoints} is null or ${t.budgetAlertDailyPoints} >= 1`,
+    ),
+    check(
+      'programs_budget_alert_quiet_hours',
+      sql`${t.budgetAlertQuietHours} is null or ${t.budgetAlertQuietHours} between 1 and 168`,
+    ),
     pgPolicy('tenant_can_view_own_program', {
       for: 'select',
       to: authenticatedRole,

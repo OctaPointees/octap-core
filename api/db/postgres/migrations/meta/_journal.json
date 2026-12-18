@@ -673,6 +673,13 @@
       "when": 1797519495383,
       "tag": "0095_organization_closes_at",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1797532424750,
+      "tag": "0096_budget_alerts_points_expiry",
+      "breakpoints": true
     }
   ]
 }

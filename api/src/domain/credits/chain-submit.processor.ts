@@ -13,6 +13,7 @@ import {
 import { buildVoucherTermsBytes } from '#domain/rewards/voucher-terms.js';
 import { voucherIssuedAtIn } from '#domain/rewards/voucher-issued-at.js';
 import type { operations } from '#infra/db/schema/operations.schema.js';
+import { AwaitingBudgetNotifier } from './awaiting-budget-notifier.js';
 import { SuiClientService, type ChainCallResult } from '#infra/clients/sui/sui.client.js';
 import {
   moveAbortOf,
@@ -118,6 +119,7 @@ export class ChainSubmitProcessor {
     private readonly suiClient: SuiClientService,
     private readonly programsRepo: ProgramsRepository,
     private readonly rewardsRepo: RewardsRepository,
+    private readonly awaitingBudget?: AwaitingBudgetNotifier,
   ) {}
 
   async process(operation: typeof operations.$inferSelect): Promise<void> {
@@ -511,11 +513,24 @@ export class ChainSubmitProcessor {
         await this.markUnknown(operation.id, message);
         return;
       }
+      const failureCode = earnFailureCode(err instanceof EarnFailedError ? err.moveAbort : moveAbortOf(err));
+      if (failureCode === 'BUDGET_EXHAUSTED') {
+        // Its shard ran dry after it was accepted: it waits for a top-up instead of failing.
+        const { held, firstWaiting } = await this.creditsRepo.holdEarnForBudget({
+          loyaltyTransactionId: payload.loyaltyTransactionId,
+          operationId: operation.id,
+        });
+        if (held) {
+          this.logger.warn(`earn ${operation.id} waits for budget: ${message}`);
+          if (firstWaiting) await this.awaitingBudget?.startedWaiting(operation.tenantId);
+          return;
+        }
+      }
       this.logger.error(`earn chain submit failed for operation ${operation.id}: ${message}`);
       await this.creditsRepo.failEarnOnChain({
         loyaltyTransactionId: payload.loyaltyTransactionId,
         organizationEndUserId: payload.organizationEndUserId,
-        failureCode: earnFailureCode(err instanceof EarnFailedError ? err.moveAbort : moveAbortOf(err)),
+        failureCode,
       });
       await this.operationsRepo.markFailed(operation.id, message);
     }

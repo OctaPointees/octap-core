@@ -286,6 +286,95 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "$ref": "#/components/schemas/MemberSegments",
     "description": "`GET /v1/console/organizations/{organizationId}/analytics/members`: where the organization's members\nare now, by their last CONFIRMED earn or redemption. Every enrolled member is in exactly one segment."
   },
+  "ConsoleAnalyticsController_pointsExpiryReport_Query": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days before now.",
+        "type": "string"
+      },
+      "to": {
+        "description": "ISO 8601 date-time with an offset or Z. Defaults to 30 days after now.",
+        "type": "string"
+      },
+      "bucket": {
+        "description": "Defaults to `DAY`.",
+        "enum": [
+          "DAY",
+          "MONTH",
+          "WEEK"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleAnalyticsController_pointsExpiryReport_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/analytics/points-expiry?from&to&bucket`: the summary\nfor the window, and the chart: one row per `bucket` from `from` to `to` (default: 30 days before\nnow to 30 days after). `to` may be in the future: periods after now show what will expire.",
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "now": {
+        "type": "string"
+      },
+      "bucket": {
+        "$ref": "#/components/schemas/PointsExpiryBucket"
+      },
+      "timeZone": {
+        "type": "string"
+      },
+      "series": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PointsExpiryPeriod"
+        }
+      },
+      "expires": {
+        "description": "False when the program's points never expire: then only `held` counts.",
+        "type": "boolean"
+      },
+      "held": {
+        "description": "Points customers hold now and can still spend: the sum of the balances they see.",
+        "type": "number"
+      },
+      "expiredUnused": {
+        "description": "Points that reached their expiry unspent in the window, those OctaP has not swept yet included.",
+        "type": "number"
+      },
+      "expiringIn30Days": {
+        "description": "Points held that expire in the next 30 and 7 days unless spent.",
+        "type": "number"
+      },
+      "expiringIn7Days": {
+        "type": "number"
+      },
+      "unusedAtExpiryPercent": {
+        "description": "`expiredUnused` as a percentage of every point whose expiry fell in the window (reversed earns\nleft out), one decimal; null when no point's expiry fell in it.",
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "bucket",
+      "expiredUnused",
+      "expires",
+      "expiringIn30Days",
+      "expiringIn7Days",
+      "from",
+      "held",
+      "now",
+      "series",
+      "timeZone",
+      "to",
+      "unusedAtExpiryPercent"
+    ]
+  },
   "ConsoleAnalyticsController_programInsights_Query": {
     "type": "object",
     "properties": {
@@ -431,6 +520,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "$ref": "#/components/schemas/VoucherPerformanceRow"
         }
       },
+      "pointsExpiry": {
+        "$ref": "#/components/schemas/PointsExpirySummary",
+        "description": "Points held, expired and about to expire; `expiredUnused` and `unusedAtExpiryPercent` count the window."
+      },
       "signals": {
         "type": "array",
         "items": {
@@ -444,6 +537,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "circulation",
       "expiringSoon",
       "from",
+      "pointsExpiry",
       "previous",
       "segments",
       "signals",
@@ -3565,6 +3659,63 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "signedOut"
     ]
   },
+  "ConsoleIssuanceBudgetController_readAlerts_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/budget/alerts`: Owners and Business Developers read it.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "description": "When an Owner last changed them; null while they are the defaults set at provisioning.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "usedPercents": {
+        "description": "Percentages of the budget used, lowest first, judged on the fullest shard (a dry shard refuses\nearns while others still have budget). One alert each time usage rises past a higher one; a\ntop-up that brings usage back under one lets it alert again.",
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "daysLeft": {
+        "description": "Alert when the budget would last this many days or fewer at the last 30 days' pace, at most once a\nday; null is off. Insights' `BUDGET_LOW` signal uses the same number (14 when off).",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "dailyPoints": {
+        "description": "Alert when the points issued since midnight pass this, once a day; null is off.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "quietHours": {
+        "description": "Alert when no earn has come in for this many hours, once per quiet spell; null is off.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "email": {
+        "description": "Email the Owners each alert, with a link to top up.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "dailyPoints",
+      "daysLeft",
+      "email",
+      "organizationId",
+      "quietHours",
+      "updatedAt",
+      "usedPercents"
+    ]
+  },
   "ConsoleIssuanceBudgetController_read_Response": {
     "description": "How many more points a program may issue. Points, not money: no payment is involved.",
     "type": "object",
@@ -3593,19 +3744,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "number"
       },
       "warningThreshold": {
-        "description": "80 or 95 once the fullest shard has used that percentage of its share, otherwise null.",
-        "anyOf": [
-          {
-            "enum": [
-              80,
-              95
-            ],
-            "type": "number"
-          },
-          {
-            "type": "null"
-          }
+        "description": "The highest of the Owner's `usedPercents` the fullest shard has reached, otherwise null. With\nthe default settings, 80 or 95.",
+        "type": [
+          "null",
+          "number"
         ]
+      },
+      "usedPercent": {
+        "description": "How much of its share the fullest shard has used, 0–100, rounded down: what `usedPercents` are judged on.",
+        "type": "number"
+      },
+      "awaiting": {
+        "$ref": "#/components/schemas/IssuanceBudgetAwaiting",
+        "description": "Earns waiting for a top-up (`AWAITING_BUDGET`)."
       },
       "shards": {
         "description": "A shard never borrows from another, so an earn can fail while the total is above zero.",
@@ -3626,6 +3777,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "awaiting",
       "budgetCap",
       "capacity",
       "initialBudget",
@@ -3635,7 +3787,110 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "remaining",
       "shards",
       "topUpHeadroom",
+      "usedPercent",
       "warningThreshold"
+    ]
+  },
+  "ConsoleIssuanceBudgetController_updateAlerts_Body": {
+    "description": "When OctaP warns an Owner about the issuance budget. Every alert is a `budget.low` or\n`budget.issuance_unusual` event: in the console's notifications, by email to every Owner while\n`email` is on, and to webhooks subscribed to it. Checked every 5 minutes; \"today\" is the\norganization's own day (`timeZone`).",
+    "type": "object",
+    "properties": {
+      "usedPercents": {
+        "description": "Percentages of the budget used, lowest first, judged on the fullest shard (a dry shard refuses\nearns while others still have budget). One alert each time usage rises past a higher one; a\ntop-up that brings usage back under one lets it alert again.",
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "daysLeft": {
+        "description": "Alert when the budget would last this many days or fewer at the last 30 days' pace, at most once a\nday; null is off. Insights' `BUDGET_LOW` signal uses the same number (14 when off).",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "dailyPoints": {
+        "description": "Alert when the points issued since midnight pass this, once a day; null is off.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "quietHours": {
+        "description": "Alert when no earn has come in for this many hours, once per quiet spell; null is off.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "email": {
+        "description": "Email the Owners each alert, with a link to top up.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "dailyPoints",
+      "daysLeft",
+      "email",
+      "quietHours",
+      "usedPercents"
+    ]
+  },
+  "ConsoleIssuanceBudgetController_updateAlerts_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/budget/alerts`: Owners and Business Developers read it.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "description": "When an Owner last changed them; null while they are the defaults set at provisioning.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "usedPercents": {
+        "description": "Percentages of the budget used, lowest first, judged on the fullest shard (a dry shard refuses\nearns while others still have budget). One alert each time usage rises past a higher one; a\ntop-up that brings usage back under one lets it alert again.",
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "daysLeft": {
+        "description": "Alert when the budget would last this many days or fewer at the last 30 days' pace, at most once a\nday; null is off. Insights' `BUDGET_LOW` signal uses the same number (14 when off).",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "dailyPoints": {
+        "description": "Alert when the points issued since midnight pass this, once a day; null is off.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "quietHours": {
+        "description": "Alert when no earn has come in for this many hours, once per quiet spell; null is off.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "email": {
+        "description": "Email the Owners each alert, with a link to top up.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "dailyPoints",
+      "daysLeft",
+      "email",
+      "organizationId",
+      "quietHours",
+      "updatedAt",
+      "usedPercents"
     ]
   },
   "ConsoleLedgerController_programRulesRead_Response": {
@@ -3824,6 +4079,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "status": {
         "enum": [
+          "AWAITING_BUDGET",
           "CONFIRMED",
           "FAILED",
           "PENDING",
@@ -8670,6 +8926,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "status": {
         "enum": [
+          "AWAITING_BUDGET",
           "CONFIRMED",
           "FAILED",
           "PENDING",
@@ -10061,19 +10318,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "number"
       },
       "warningThreshold": {
-        "description": "80 or 95 once the fullest shard has used that percentage of its share, otherwise null.",
-        "anyOf": [
-          {
-            "enum": [
-              80,
-              95
-            ],
-            "type": "number"
-          },
-          {
-            "type": "null"
-          }
+        "description": "The highest of the Owner's `usedPercents` the fullest shard has reached, otherwise null. With\nthe default settings, 80 or 95.",
+        "type": [
+          "null",
+          "number"
         ]
+      },
+      "usedPercent": {
+        "description": "How much of its share the fullest shard has used, 0–100, rounded down: what `usedPercents` are judged on.",
+        "type": "number"
+      },
+      "awaiting": {
+        "$ref": "#/components/schemas/IssuanceBudgetAwaiting",
+        "description": "Earns waiting for a top-up (`AWAITING_BUDGET`)."
       },
       "shards": {
         "description": "A shard never borrows from another, so an earn can fail while the total is above zero.",
@@ -10094,6 +10351,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "awaiting",
       "budgetCap",
       "capacity",
       "initialBudget",
@@ -10103,6 +10361,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "remaining",
       "shards",
       "topUpHeadroom",
+      "usedPercent",
       "warningThreshold"
     ]
   },
@@ -10129,6 +10388,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "status": {
         "enum": [
+          "AWAITING_BUDGET",
           "CONFIRMED",
           "FAILED",
           "PENDING",
@@ -11125,7 +11385,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "string"
   },
   "LoyaltyTxStatus": {
+    "description": "- `AWAITING_BUDGET`: an earn the program's budget could not cover. It holds no budget and credits\n  nothing; OctaP sends it once a top-up covers it, in the order earns arrived, or fails it\n  (`BUDGET_EXHAUSTED`) `EARN_AWAITING_BUDGET_HOURS` after it was accepted.",
     "enum": [
+      "AWAITING_BUDGET",
       "CONFIRMED",
       "FAILED",
       "PENDING",
@@ -12448,9 +12710,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "description": "Every type recorded in an organization's event log: webhook events and internal ones.",
     "enum": [
       "activity.unrecognised",
+      "budget.issuance_unusual",
       "budget.low",
       "budget.top_up.failed",
       "budget.topped_up",
+      "credits.earn.awaiting_budget",
       "credits.earn.confirmed",
       "credits.earn.failed",
       "credits.earned",
@@ -12476,6 +12740,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organization.suspension_cancelled",
       "organization.suspension_scheduled",
       "platform.announcement",
+      "points.expiring",
       "program.earn_rate.changed",
       "program.earn_rate.failed",
       "program.provision.failed",
@@ -13828,19 +14093,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "number"
       },
       "warningThreshold": {
-        "description": "80 or 95 once the fullest shard has used that percentage of its share, otherwise null.",
-        "anyOf": [
-          {
-            "enum": [
-              80,
-              95
-            ],
-            "type": "number"
-          },
-          {
-            "type": "null"
-          }
+        "description": "The highest of the Owner's `usedPercents` the fullest shard has reached, otherwise null. With\nthe default settings, 80 or 95.",
+        "type": [
+          "null",
+          "number"
         ]
+      },
+      "usedPercent": {
+        "description": "How much of its share the fullest shard has used, 0–100, rounded down: what `usedPercents` are judged on.",
+        "type": "number"
+      },
+      "awaiting": {
+        "$ref": "#/components/schemas/IssuanceBudgetAwaiting",
+        "description": "Earns waiting for a top-up (`AWAITING_BUDGET`)."
       },
       "shards": {
         "description": "A shard never borrows from another, so an earn can fail while the total is above zero.",
@@ -13861,6 +14126,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "awaiting",
       "budgetCap",
       "capacity",
       "initialBudget",
@@ -13870,6 +14136,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "remaining",
       "shards",
       "topUpHeadroom",
+      "usedPercent",
       "warningThreshold"
     ]
   },
@@ -17089,6 +17356,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "verificationStatus"
     ]
   },
+  "PointsExpiryBucket": {
+    "description": "How `GET …/analytics/points-expiry` groups its series, in the organization's time zone.",
+    "enum": [
+      "DAY",
+      "MONTH",
+      "WEEK"
+    ],
+    "type": "string"
+  },
   "ProgramRuleChange": {
     "description": "What a version of a program's rules changed. `SET_UP` is version 1.",
     "enum": [
@@ -17107,6 +17383,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "EARN_DOWN",
       "EARN_UP",
       "MEMBERS_LAPSING",
+      "POINTS_EXPIRING",
       "REVERSALS_HIGH",
       "VOUCHERS_EXPIRING"
     ],
@@ -18927,6 +19204,69 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "enrolled",
       "lapsing",
       "neverTransacted"
+    ]
+  },
+  "PointsExpiryPeriod": {
+    "description": "One period of the points-expiry chart.",
+    "type": "object",
+    "properties": {
+      "start": {
+        "description": "The period's first instant, in the organization's time zone.",
+        "type": "string"
+      },
+      "expired": {
+        "description": "Points whose expiry fell in it, before now, unspent.",
+        "type": "number"
+      },
+      "expiring": {
+        "description": "Points held whose expiry falls in it, after now: they expire unless spent.",
+        "type": "number"
+      }
+    },
+    "required": [
+      "expired",
+      "expiring",
+      "start"
+    ]
+  },
+  "PointsExpirySummary": {
+    "description": "Points expiry, counted from the points each earn created (its bucket), not from EXPIRY transactions:\na customer who never came back still counts.",
+    "type": "object",
+    "properties": {
+      "expires": {
+        "description": "False when the program's points never expire: then only `held` counts.",
+        "type": "boolean"
+      },
+      "held": {
+        "description": "Points customers hold now and can still spend: the sum of the balances they see.",
+        "type": "number"
+      },
+      "expiredUnused": {
+        "description": "Points that reached their expiry unspent in the window, those OctaP has not swept yet included.",
+        "type": "number"
+      },
+      "expiringIn30Days": {
+        "description": "Points held that expire in the next 30 and 7 days unless spent.",
+        "type": "number"
+      },
+      "expiringIn7Days": {
+        "type": "number"
+      },
+      "unusedAtExpiryPercent": {
+        "description": "`expiredUnused` as a percentage of every point whose expiry fell in the window (reversed earns\nleft out), one decimal; null when no point's expiry fell in it.",
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "expiredUnused",
+      "expires",
+      "expiringIn30Days",
+      "expiringIn7Days",
+      "held",
+      "unusedAtExpiryPercent"
     ]
   },
   "ProgramAnalyticsDay": {
@@ -21910,6 +22250,40 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "stale"
     ]
   },
+  "IssuanceBudgetAwaiting": {
+    "description": "The earns waiting for budget, and what it takes to send them all.",
+    "type": "object",
+    "properties": {
+      "earns": {
+        "type": "number"
+      },
+      "points": {
+        "type": "number"
+      },
+      "topUpNeeded": {
+        "description": "The smallest top-up that covers every waiting earn now: `points` less what the shards still hold, at least 0.",
+        "type": "number"
+      },
+      "capRaiseNeeded": {
+        "description": "How far `budgetCap` must rise first for that top-up to fit (`topUpNeeded` less `topUpHeadroom`), at least 0.",
+        "type": "number"
+      },
+      "oldestExpiresAt": {
+        "description": "When the oldest waiting earn fails if no top-up covers it; null when none waits.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "capRaiseNeeded",
+      "earns",
+      "oldestExpiresAt",
+      "points",
+      "topUpNeeded"
+    ]
+  },
   "IssuanceBudgetShard": {
     "type": "object",
     "properties": {
@@ -22037,6 +22411,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           {
             "enum": [
               "BUDGET_EXHAUSTED",
+              "CANCELLED",
               "NOT_SIGNED",
               "REJECTED"
             ],
@@ -22604,6 +22979,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "type": "null"
           }
         ]
+      },
+      "awaitingBudget": {
+        "description": "Present, and true, on points earned that wait for the shop to top up its points budget: they\ncount in `pointsOnTheWay`, and arrive once it does, or the earn fails after 72 hours.",
+        "const": true,
+        "type": "boolean"
       },
       "receiptPath": {
         "description": "This line's public receipt page (`/r/t/<token>`). Null while receipts are off.",

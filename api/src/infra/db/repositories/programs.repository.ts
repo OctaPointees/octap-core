@@ -1,9 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
-import type { BudgetWarningThreshold } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { programs } from '../schema/programs.schema.js';
-import { recordEvent } from './events.repository.js';
 import {
   applyDueRuleChanges,
   foldProgramRules,
@@ -38,34 +36,6 @@ export class ProgramsRepository {
 
   listActive() {
     return this.db.query.programs.findMany({ where: eq(programs.status, 'ACTIVE') });
-  }
-
-  /**
-   * Moves the reported threshold from `previous` to `next`, sending `budget.low` when it rises. The
-   * conditional update makes one crossing send one event, however many workers check it.
-   */
-  async recordBudgetWarning(params: {
-    programId: string;
-    organizationId: string;
-    previous: number;
-    /** `0` is no threshold crossed. */
-    next: BudgetWarningThreshold | 0;
-    remaining: number;
-    capacity: number;
-  }) {
-    await this.db.transaction(async (tx) => {
-      const updated = await tx
-        .update(programs)
-        .set({ budgetWarningThreshold: params.next })
-        .where(and(eq(programs.id, params.programId), eq(programs.budgetWarningThreshold, params.previous)))
-        .returning({ id: programs.id });
-      if (updated.length === 0 || params.next === 0 || params.next <= params.previous) return;
-      await recordEvent(tx, {
-        organizationId: params.organizationId,
-        type: 'budget.low',
-        payload: { threshold: params.next, remaining: params.remaining, capacity: params.capacity },
-      });
-    });
   }
 
   /**

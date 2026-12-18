@@ -25,6 +25,7 @@ Endpoint nhận mọi loại event, trừ khi Owner chỉ chọn một số lo�
 | --- | --- | --- |
 | [`credits.earned`](#creditsearned) | Một lần tích điểm đã được nhận và vẫn đang chờ | Đưa vào hàng đợi cùng lần tích điểm |
 | [`credits.earn.confirmed`](#creditsearnconfirmed) | Chain xác nhận một lần tích điểm | Đúng một lần cho mỗi giao dịch |
+| [`credits.earn.awaiting_budget`](#creditsearnawaiting_budget) | Một lượt tích điểm đã nhận đang chờ nạp thêm ngân sách | Đưa vào hàng đợi khi bắt đầu chờ |
 | [`credits.earn.failed`](#creditsearnfailed) | Một lần tích điểm đã nhận chắc chắn thất bại | Đưa vào hàng đợi cùng lúc ghi nhận thất bại |
 | [`credits.redemption.confirmed`](#creditsredemptionconfirmed) | Chain xác nhận một lần tiêu điểm, khi thanh toán hoặc mua voucher trả phí | Đúng một lần cho mỗi giao dịch |
 | [`credits.reversed`](#creditsreversed) | Một lần tích điểm hoặc đổi điểm đã xác nhận được hoàn | Đưa vào hàng đợi cùng lần hoàn |
@@ -36,7 +37,9 @@ Endpoint nhận mọi loại event, trừ khi Owner chỉ chọn một số lo�
 | [`voucher.granted`](#vouchergranted) | Chain ghi nhận một voucher được tặng, nhận miễn phí hoặc cấp lại | Đúng một lần cho mỗi voucher |
 | [`voucher.redeemed`](#voucherredeemed) | Khách hàng đã ký và chain đánh dấu voucher đã dùng | Đúng một lần cho mỗi voucher |
 | [`activity.unrecognised`](#activityunrecognised) | Tài khoản của khách tiêu điểm, nhận hoặc dùng voucher bằng một giao dịch OctaP không chuẩn bị | Đưa vào hàng đợi khi chain ghi nhận, một lần cho mỗi event của giao dịch |
-| [`budget.low`](#budgetlow) | Ngân sách phát hành vượt mức đã dùng 80% hoặc 95% | Kiểm tra vài phút một lần, mỗi lần vượt gửi một event |
+| [`budget.low`](#budgetlow) | Ngân sách phát hành vượt một mức phần trăm của Owner (mặc định 80% và 95%), hoặc chỉ còn đủ dùng số ngày của Owner trở xuống | Kiểm tra 5 phút một lần, mỗi lần vượt một event, số ngày còn lại tối đa một lần mỗi ngày |
+| [`budget.issuance_unusual`](#budgetissuance_unusual) | Hôm nay phát nhiều điểm hơn mức một ngày của Owner, hoặc không phát điểm nào trong số giờ yên lặng của Owner | Kiểm tra 5 phút một lần, tối đa một lần mỗi ngày, một lần mỗi khoảng yên lặng |
+| [`points.expiring`](#pointsexpiring) | Điểm của khách sẽ hết hạn trong 30 ngày, rồi trong 7 ngày | Kiểm tra 10 phút một lần, mỗi mốc một lần cho cùng số điểm |
 | [`license.usage_threshold`](#licenseusage_threshold) | Số giao dịch trong tháng license chạm 80% hoặc 100% hạn mức của license | Đưa vào hàng đợi cùng giao dịch, mỗi mốc một lần mỗi tháng license |
 | [`license.expiry_notice`](#licenseexpiry_notice) | License còn 30, 7 hoặc 1 ngày là hết hạn, vào thời gian gia hạn thêm, hoặc đã hết hạn | Kiểm tra 15 phút một lần, mỗi mốc gửi một lần |
 | [`program.provisioned` và các thay đổi chương trình, ngân sách khác](#thay-đổi-chương-trình-và-ngân-sách) | Một thay đổi điều khoản chương trình đã được áp dụng, hoặc không | Đưa vào hàng đợi khi worker xử lý xong |
@@ -82,7 +85,21 @@ Số điểm tạm giữ đã được bỏ và không có điểm nào được
 | `organizationEndUserId` | `string` | |
 | `purchaseAmount` | `number \| null` | Chỉ `null` với giao dịch cũ |
 | `estimatedPoints` | `number` | Số ước tính đã giữ |
-| `failureCode` | `'BUDGET_EXHAUSTED' \| 'REJECTED'` | `BUDGET_EXHAUSTED`: [nạp thêm ngân sách](/vi/concepts/issuance-budget/), rồi thử lại. `REJECTED`: mọi thất bại chắc chắn khác. |
+| `failureCode` | `'BUDGET_EXHAUSTED' \| 'REJECTED' \| 'CANCELLED'` | `BUDGET_EXHAUSTED`: đã [chờ ngân sách 72 giờ](#creditsearnawaiting_budget) mà không có lần nạp nào đủ. `REJECTED`: mọi thất bại chắc chắn khác, kể cả lượt đang chờ bị dừng vì chương trình, tổ chức hoặc license ngừng nhận tích điểm. `CANCELLED`: bạn đã hoàn tác nó khi nó đang chờ. |
+
+## credits.earn.awaiting_budget
+
+[Ngân sách phát hành](/vi/concepts/issuance-budget/) không đủ cho lượt tích điểm này, nên thay vì từ chối, OctaP giữ nó lại: chưa dùng ngân sách và chưa cộng điểm. Khách thấy số điểm này ở trạng thái đang chờ. Khi một lần nạp thêm đủ, nó được gửi như bình thường, lượt cũ trước, rồi tới `credits.earn.confirmed`. Nếu sau 72 giờ không có lần nạp nào đủ, sẽ có `credits.earn.failed` với `BUDGET_EXHAUSTED`. Gửi lại cùng key sẽ nhận lại lượt đang chờ; để hủy nó (đơn hàng bị hủy), [hoàn tác nó](/vi/guides/earn-and-reverse-points/): không trừ gì và nó thất bại với `CANCELLED`.
+
+Event được gửi khi một lượt được nhận theo cách đó, và khi chain từ chối một lượt đã nhận vì shard ngân sách của nó cạn. Số điểm là số đã tính lúc nhận.
+
+| Trường | Kiểu | Mô tả |
+| --- | --- | --- |
+| `transactionId` | `string` | |
+| `organizationEndUserId` | `string` | |
+| `purchaseAmount` | `number \| null` | |
+| `estimatedPoints` | `number` | Số điểm sẽ cộng khi được gửi |
+| `awaitingUntil` | `string` | Thời điểm thất bại nếu không nạp thêm: 72 giờ sau khi nhận |
 
 ## credits.redemption.confirmed
 
@@ -228,13 +245,41 @@ Owner lưu cài đặt hạng thành viên. Mỗi khách bị chuyển hạng s�
 
 ## budget.low
 
-[Ngân sách phát hành](/vi/concepts/issuance-budget/) của bạn sắp cạn. Hãy [nạp thêm ngân sách](/vi/concepts/issuance-budget/) trước khi các lần tích điểm bắt đầu bị từ chối.
+[Ngân sách phát hành](/vi/concepts/issuance-budget/) của bạn sắp cạn. Hãy [nạp thêm ngân sách](/vi/concepts/issuance-budget/) trước khi các lượt tích điểm phải chờ ngân sách. Owner chọn khi nào event được gửi (Settings, Program, Budget alerts): tối đa năm mức phần trăm ngân sách đã dùng, mặc định 80 và 95, và một số ngày còn lại, mặc định 14. Mỗi mức phần trăm báo một lần mỗi lần vượt; một lần nạp đưa mức dùng xuống dưới thì nó báo lại được. Số ngày còn lại báo tối đa một lần mỗi ngày, tính theo tốc độ 30 ngày qua. Không gửi gì trước lượt tích điểm đầu tiên của chương trình.
 
 | Trường | Kiểu | Mô tả |
 | --- | --- | --- |
-| `threshold` | `80 \| 95` | Mức phần trăm đã dùng vừa vượt |
+| `trigger` | `'USED_PERCENT' \| 'DAYS_LEFT'` | Loại cảnh báo |
+| `threshold` | `number` | Mức phần trăm cao nhất của Owner đã dùng tới, 0 nếu chưa có (1–99) |
 | `remaining` | `number` | Số điểm còn lại trên mọi shard |
 | `capacity` | `number` | Ngân sách ban đầu cộng mọi lần nạp thêm đã áp dụng |
+| `daysLeft` | `number \| null` | Ngân sách còn đủ bao nhiêu ngày theo tốc độ 30 ngày qua; `null` nếu không có lượt tích điểm nào trong thời gian đó |
+| `daysLeftThreshold` | `number \| null` | Số ngày của Owner; `null` khi cảnh báo này tắt |
+| `awaitingEarns` | `number` | Số lượt tích điểm [đang chờ ngân sách](#creditsearnawaiting_budget) |
+| `awaitingPoints` | `number` | Số điểm của chúng |
+
+## budget.issuance_unusual
+
+Điểm được phát theo cách Owner muốn được báo: nhiều hơn mức một ngày của Owner kể từ nửa đêm theo múi giờ của tổ chức (`DAILY_ABOVE`), hoặc không phát điểm nào trong số giờ yên lặng của Owner (`NO_EARNS`). Cả hai đều tắt cho tới khi Owner đặt. Một ngày phát nhiều bất thường có thể là API key bị lộ hoặc tích hợp bị lỗi; một khoảng yên lặng có thể là cửa hàng đã ngừng gửi lượt tích điểm.
+
+| Trường | Kiểu | Mô tả |
+| --- | --- | --- |
+| `trigger` | `'DAILY_ABOVE' \| 'NO_EARNS'` | |
+| `points` | `number` | Số điểm đã phát hôm nay; `0` với `NO_EARNS` |
+| `threshold` | `number` | Số điểm một ngày, hoặc số giờ yên lặng, của Owner |
+| `date` | `string` | Ngày của tổ chức, `YYYY-MM-DD` |
+| `lastEarnAt` | `string \| null` | Thời điểm nhận lượt tích điểm gần nhất |
+
+## points.expiring
+
+Lời nhắc cho khách của bạn: một phần điểm của họ sắp hết hạn. Event tới khi số điểm lần đầu nằm trong vòng 30 ngày trước hạn (`daysBefore: 30`), rồi trong vòng 7 ngày (`7`). Điểm lần đầu thấy đã trong vòng 7 ngày chỉ nhận lời nhắc 7 ngày, và cùng số điểm không bao giờ nhận cùng một mốc hai lần. Dùng nó để báo cho khách, ví dụ qua email.
+
+| Trường | Kiểu | Mô tả |
+| --- | --- | --- |
+| `organizationEndUserId` | `string` | |
+| `points` | `number` | Số điểm của họ vừa tới mốc này |
+| `expiresAt` | `string` | Thời điểm phần điểm đầu tiên trong đó hết hạn |
+| `daysBefore` | `30 \| 7` | |
 
 ## license.usage_threshold
 

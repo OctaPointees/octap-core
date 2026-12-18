@@ -32,7 +32,17 @@ export const loyaltyTxTypeEnum = pgEnum('loyalty_tx_type', [
   'ADJUSTMENT',
 ]);
 
-export const loyaltyTxStatusEnum = pgEnum('loyalty_tx_status', ['PENDING', 'CONFIRMED', 'FAILED', 'REVERSED']);
+/**
+ * `AWAITING_BUDGET`: an accepted earn the budget can't cover yet (`LoyaltyTxStatus`). Its command is
+ * held (`operations.status = 'AWAITING_BUDGET'`) until a top-up covers it, or it fails.
+ */
+export const loyaltyTxStatusEnum = pgEnum('loyalty_tx_status', [
+  'PENDING',
+  'CONFIRMED',
+  'FAILED',
+  'REVERSED',
+  'AWAITING_BUDGET',
+]);
 
 export const blockchainTxStatusEnum = pgEnum('blockchain_tx_status', ['PENDING', 'SUBMITTED', 'CONFIRMED', 'FAILED']);
 
@@ -194,6 +204,10 @@ export const loyaltyTransactions = pgTable(
  * nearest expiry first, same as `redeem` on-chain) and reversals haven't consumed yet; an expiry
  * sweep forfeits it. Points with no bucket (reversed-redeem add-backs, pre-bucket history) never
  * expire here.
+ *
+ * `expiredAmount` is what that sweep forfeited from this bucket (capped by the balance, like the
+ * sweep): `remaining` goes to 0 then, so without it the points lost to expiry would be unknown per
+ * bucket. A reversal zeroes `remaining` and leaves it 0, so reversed points never count as expired.
  */
 export const creditBuckets = pgTable(
   'credit_buckets',
@@ -209,10 +223,22 @@ export const creditBuckets = pgTable(
     amount: bigint('amount', { mode: 'number' }).notNull(),
     remaining: bigint('remaining', { mode: 'number' }).notNull(),
     expiresAtMs: bigint('expires_at_ms', { mode: 'number' }).notNull(),
+    expiredAmount: bigint('expired_amount', { mode: 'number' }).default(0).notNull(),
+    /** The last `points.expiring` step sent about this bucket: 30, then 7; null before the first. */
+    expiringNoticeDays: integer('expiring_notice_days'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     index('credit_buckets_ownership_expiry_idx').on(t.creditOwnershipId, t.expiresAtMs),
+    // The `points.expiring` sweep: buckets still holding points, by expiry.
+    index('credit_buckets_live_expiry_idx')
+      .on(t.expiresAtMs)
+      .where(sql`${t.remaining} > 0`),
+    check('credit_buckets_expired_amount', sql`${t.expiredAmount} >= 0 and ${t.expiredAmount} <= ${t.amount}`),
+    check(
+      'credit_buckets_expiring_notice_days',
+      sql`${t.expiringNoticeDays} is null or ${t.expiringNoticeDays} in (30, 7)`,
+    ),
     // Through the ownership: visible only when its member belongs to the tenant.
     pgPolicy('tenant_isolation_credit_buckets', {
       for: 'all',
