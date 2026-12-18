@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { LevelCheckSignal } from '#domain/membership/level-check.signal.js';
 import type { CreditAccountEvent, CreditAccountEventPage } from '@octap/chain';
 import {
   CreditsRepository,
@@ -124,6 +125,8 @@ export class CheckpointIndexerProcessor {
     private readonly sui: SuiTransactionBuilderClient,
     private readonly rewardsRepo: RewardsRepository,
     private readonly unrecognised: UnrecognisedActivityRepository,
+    /** Checks levels now rather than at the level worker's next poll, once the page commits. */
+    @Optional() private readonly levelChecks?: LevelCheckSignal,
   ) {}
 
   /** Processes at most one page; returns whether another page is available right away. */
@@ -184,6 +187,8 @@ export class CheckpointIndexerProcessor {
     );
 
     const confirmed = outcomes.filter((o) => o === 'confirmed').length;
+    // The page committed: any earn it confirmed marked its customer for a level check.
+    if (confirmed > 0) this.levelChecks?.request();
     if (confirmed > 0) {
       this.logger.log(
         `confirmed ${confirmed} transaction(s) from ${page.events.length} event(s), checkpoint ${lastCheckpoint}`,

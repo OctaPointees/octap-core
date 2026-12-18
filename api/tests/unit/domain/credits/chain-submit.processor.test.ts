@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LevelCheckSignal } from '#domain/membership/level-check.signal.js';
 import { SimulationError } from '@mysten/sui/client';
 import { ChainSubmitProcessor } from '#domain/credits/chain-submit.processor.js';
 import type { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
@@ -36,6 +37,7 @@ function processor(
   suiClient: SuiDouble,
   programsRepo: ProgramsRepository = PROGRAMS_REPO,
   rewardsRepo: { [K in keyof RewardsRepository]?: unknown } = {},
+  levelChecks?: LevelCheckSignal,
 ) {
   const { earn, ...rest } = suiClient;
   const sui = earn
@@ -56,6 +58,8 @@ function processor(
     stub<SuiClientService>({ issuerAddress: () => '0xissuer', ...sui }),
     programsRepo,
     stub<RewardsRepository>(rewardsRepo),
+    undefined,
+    levelChecks,
   );
 }
 
@@ -117,6 +121,24 @@ describe('ChainSubmitProcessor', () => {
 
     expect(earn).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ accountId: '0xexisting' }));
     expect(markSubmitted).toHaveBeenCalledOnce();
+  });
+
+  it("asks for the customer's level check once its earn is confirmed, and not when the indexer got there first", async () => {
+    const levelChecks = new LevelCheckSignal();
+    const request = vi.spyOn(levelChecks, 'request');
+    const run = (confirmed: unknown) =>
+      processor(
+        { markSubmitted: async () => {} },
+        { getCreditOwnershipByEndUserId: existingAccount, confirmEarnOnChain: async () => confirmed },
+        { earn: async () => earned() },
+        PROGRAMS_REPO,
+        {},
+        levelChecks,
+      ).process(buildOperation());
+    await run({ id: 'btx-1' });
+    expect(request).toHaveBeenCalledOnce();
+    await run(null);
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it('still settles the operation when the indexer already confirmed the row (confirm returns null)', async () => {

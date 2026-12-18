@@ -1,6 +1,7 @@
 import type { ChainMoveAbort } from '@octap/chain';
 import { earnFailureCode } from './earn-failure.js';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { LevelCheckSignal } from '#domain/membership/level-check.signal.js';
 import { eventField, type SubmittedChainTransaction } from '@octap/chain';
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
@@ -84,6 +85,8 @@ export class ChainOutcomeReconciler {
     private readonly suiClient: SuiClientService,
     private readonly rewardsRepo: RewardsRepository,
     private readonly awaitingBudget?: AwaitingBudgetNotifier,
+    /** Checks the customer's level now rather than at the level worker's next poll. */
+    @Optional() private readonly levelChecks?: LevelCheckSignal,
   ) {}
 
   async reconcileOnce(): Promise<ReconcileOutcome[]> {
@@ -191,7 +194,7 @@ export class ChainOutcomeReconciler {
     }
     const bucketExpiresAtMs = eventField<string>(outcome, 'CreditEarned', 'bucket_expires_at_ms');
 
-    await this.creditsRepo.confirmEarnOnChain({
+    const confirmed = await this.creditsRepo.confirmEarnOnChain({
       loyaltyTransactionId: payload.loyaltyTransactionId,
       organizationEndUserId: payload.organizationEndUserId,
       confirmedPointsAmount: Number(amount),
@@ -199,6 +202,7 @@ export class ChainOutcomeReconciler {
       digest: outcome.digest,
       sender: await this.suiClient.issuerAddress(),
     });
+    if (confirmed) this.levelChecks?.request();
     await this.operationsRepo.settleFromChain(operation.id, 'SUBMITTED');
     this.logger.log(`earn ${payload.loyaltyTransactionId} confirmed from digest ${outcome.digest}`);
     return 'confirmed';

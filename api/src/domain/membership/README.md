@@ -42,6 +42,14 @@ A confirmed earn, an enrollment, a refund or a settings change marks the custome
 (`requestLevelCheck`), in the same transaction. A refund also names the reversed earn
 (`reversed_transaction_id`), so the check may lower the level. `MembershipLevelWorker` takes marked customers, and those whose 12 months are over, and
 recounts each under a lock. The total is never added to, so a repeated or concurrent check moves them once.
+
+It polls every `MEMBERSHIP_LEVEL_POLL_INTERVAL_MS` (a minute by default), and also right after an earn is
+confirmed: the chain submit processor, the indexer and the chain outcome reconciler ask through
+`LevelCheckSignal` once the confirm has committed, and the worker polls `LEVEL_CHECK_SOON_MS` (250 ms) later,
+once for a burst. So a customer who crosses a level sees it within seconds of the earn confirming, and the
+store's `membership.level.changed` webhook follows. The signal is in-process: earns are confirmed in the worker
+process, where the level worker runs. A refund (accepted by the API) or a settings change still waits for the
+next poll.
 Lock order: the settings row, then the customer's row.
 
 Every change is a `membership_level_changes` row: who, when, why, and the rule with its numbers. The preview
