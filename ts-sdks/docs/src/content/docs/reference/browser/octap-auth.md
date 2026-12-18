@@ -104,7 +104,7 @@ auth.signAndFinalizeVoucherUse(use: SignableVoucherUse, options?: RequestOptions
 
 ## signTransaction
 
-Returns the zkLogin signature over base64 transaction bytes, and sends nothing. Refuses bytes whose sender isn't the signed-in customer. For a sandbox reservation (made with an `octap_test_` key) it answers `'sandbox'` at once: there is no transaction to sign, and only a sandbox digest accepts it.
+Returns the zkLogin signature over base64 transaction bytes, and sends nothing. Refuses bytes whose sender isn't the signed-in customer. Before it signs, OctaP shows the customer, over your page, what the transaction does (the points it spends, the voucher it buys or uses) and waits for them to confirm; if they cancel it rejects with `signing-declined` and nothing is signed. Call it, and the `signAndFinalize` methods, only from what the customer just did, such as their click on your button. For a sandbox reservation (made with an `octap_test_` key) it answers `'sandbox'` at once: there is no transaction to sign, and only a sandbox digest accepts it.
 
 ```ts
 auth.signTransaction(transactionBytes: string): Promise<string>

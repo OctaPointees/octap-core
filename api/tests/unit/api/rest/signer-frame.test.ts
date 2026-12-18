@@ -6,7 +6,7 @@ import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import { verifyTransactionSignature } from '@mysten/sui/verify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PENDING_KEY_MS, MAX_KEY_LIFE_MS, signerFrame, type SignerFrameEnv } from '#api/rest/signer-frame.script.js';
-import { renderSignerFramePage } from '#api/rest/signer-frame.page.js';
+import { renderSignerFramePage, signerFramePolicy } from '#api/rest/signer-frame.page.js';
 
 /**
  * The script of the Core-hosted signing frame (trust.md §9.3). It runs in the frame on OctaP's
@@ -22,8 +22,19 @@ interface Harness {
   send(data: unknown, origin?: string, source?: unknown): Promise<Record<string, unknown> | undefined>;
   parent: { postMessage: ReturnType<typeof vi.fn> };
   setNow(ms: number): void;
-  approve: { ok: boolean; failWith?: number | 'network' };
+  approve: { ok: boolean; failWith?: number | 'network'; summary?: unknown };
+  /** The customer's answer in the confirmation, and each summary the frame showed. */
+  customer: { confirms: boolean; asked: unknown[] };
+  /** The `show` requests the frame sent its parent, in order. */
+  shows: Array<{ message: Record<string, unknown>; targetOrigin: string }>;
 }
+
+const SUMMARY = {
+  kind: 'POINTS_REDEMPTION',
+  organizationName: 'Thread & Co.',
+  pointsAmount: 1500,
+  vouchers: [],
+};
 
 let txSeed = 0;
 async function txBytes() {
@@ -43,13 +54,17 @@ function start(
     store?: SignerFrameEnv['store'];
     organizationId?: string;
     indexedDB?: IDBFactory;
+    /** Leave out the test's stand-in for the customer: the frame then has no way to ask. */
+    noConfirm?: boolean;
   } = {},
 ): Harness {
   let now = Date.UTC(2026, 11, 9, 8);
   let listener: ((event: { data: unknown; origin: string; source: unknown }) => void) | undefined;
   const replies: Harness['replies'] = [];
   const approvals: unknown[] = [];
-  const approve: Harness['approve'] = { ok: true };
+  const approve: Harness['approve'] = { ok: true, summary: SUMMARY };
+  const customer: Harness['customer'] = { confirms: true, asked: [] };
+  const shows: Harness['shows'] = [];
   const frame: Record<string, unknown> = {
     addEventListener: (type: string, fn: typeof listener) => {
       if (type === 'message') listener = fn;
@@ -60,6 +75,10 @@ function start(
   let resolveReply: ((message: Record<string, unknown>) => void) | undefined;
   const source = {
     postMessage: (message: Record<string, unknown>, targetOrigin: string) => {
+      if (message.type === 'show') {
+        shows.push({ message, targetOrigin });
+        return;
+      }
       replies.push({ message, targetOrigin });
       resolveReply?.(message);
     },
@@ -77,6 +96,14 @@ function start(
       now: () => now,
       store: options.store,
       indexedDB: options.indexedDB,
+      ...(options.noConfirm
+        ? {}
+        : {
+            confirm: async (summary: unknown) => {
+              customer.asked.push(summary);
+              return customer.confirms;
+            },
+          }),
       fetch: (async (path: string, init: RequestInit) => {
         const body = JSON.parse(init.body as string) as { transactionBytes: string };
         approvals.push({ path, ...JSON.parse(init.body as string), credentials: init.credentials });
@@ -87,7 +114,9 @@ function start(
             status: 403,
           });
         const digest = blake2b(messageWithIntent('TransactionData', fromBase64(body.transactionBytes)), { dkLen: 32 });
-        return new Response(JSON.stringify({ signingDigest: toBase64(digest) }), { status: 200 });
+        return new Response(JSON.stringify({ signingDigest: toBase64(digest), summary: approve.summary }), {
+          status: 200,
+        });
       }) as never,
     },
   );
@@ -96,6 +125,8 @@ function start(
     approvals,
     parent,
     approve,
+    customer,
+    shows,
     setNow: (ms) => (now = ms),
     send: (data, origin = SHOP, from = parent) =>
       new Promise((resolve) => {
@@ -161,6 +192,62 @@ describe('the signing frame', () => {
       origin: SHOP,
       credentials: 'omit',
     });
+  });
+
+  it("shows the customer Core's summary, asks its parent to show the frame, and signs only on their yes", async () => {
+    const publicKey = await newKey(h);
+    const bytes = await txBytes();
+    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes: bytes }));
+    expect(h.customer.asked).toEqual([SUMMARY]);
+    expect(h.shows).toEqual([{ message: { octapSigner: 1, id: 2, type: 'show' }, targetOrigin: SHOP }]);
+    expect(reply).toMatchObject({ ok: true, id: 2 });
+    const signer = await verifyTransactionSignature(fromBase64(bytes), reply!.signature as string);
+    expect(signer.toSuiPublicKey()).toBe(publicKey);
+  });
+
+  it('signs nothing when the customer cancels, and says so', async () => {
+    const publicKey = await newKey(h);
+    h.customer.confirms = false;
+    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(reply).toEqual({
+      octapSigner: 1,
+      id: 2,
+      ok: false,
+      error: 'declined',
+      message: 'You cancelled. Nothing was signed.',
+    });
+    expect(h.customer.asked).toHaveLength(1);
+  });
+
+  it('never asks the customer about a transaction Core refuses', async () => {
+    const publicKey = await newKey(h);
+    h.approve.ok = false;
+    await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(h.customer.asked).toEqual([]);
+    expect(h.shows).toEqual([]);
+  });
+
+  it.each([
+    ['no summary', undefined],
+    ['an unknown kind', { ...SUMMARY, kind: 'TRANSFER' }],
+    ['points that are not a number', { ...SUMMARY, pointsAmount: '1500' }],
+  ])('signs nothing when Core gives %s to show', async (_case, summary) => {
+    const publicKey = await newKey(h);
+    h.approve.summary = summary;
+    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(reply).toMatchObject({ ok: false, error: 'unavailable' });
+    expect(reply).not.toHaveProperty('signature');
+    expect(h.customer.asked).toEqual([]);
+    expect(h.shows).toEqual([]);
+  });
+
+  it('signs nothing when it has no page to ask the customer on', async () => {
+    const frame = start({ noConfirm: true });
+    const publicKey = await newKey(frame);
+    const reply = await frame.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(reply).toMatchObject({ ok: false, error: 'unavailable' });
+    expect(reply).not.toHaveProperty('signature');
+    expect(frame.shows).toEqual([]);
   });
 
   it('signs nothing Core refuses, and says why', async () => {
@@ -398,5 +485,18 @@ describe("the signing frame's page", () => {
     });
     expect(html.match(/<\/script>/g)).toHaveLength(1);
     expect(html).toContain('\\u003c/script>');
+  });
+
+  it('styles only through its own nonce, and gives the script the page it asks the customer on', () => {
+    const html = renderSignerFramePage('nonce-1', {
+      organizationId: '11111111-1111-4111-8111-111111111111',
+      allowedOrigins: ['https://shop.example'],
+      approvePath: '/v1/identity/signer/approve',
+    });
+    expect(html).toContain('<style nonce="nonce-1">');
+    expect(html).toContain('document: window.document');
+    const policy = signerFramePolicy('nonce-1', ['https://shop.example']);
+    expect(policy).toContain("style-src 'nonce-nonce-1'");
+    expect(policy).toContain("default-src 'none'");
   });
 });

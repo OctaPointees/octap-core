@@ -194,4 +194,26 @@ export interface SignInOriginsDto {
 export interface SignerApproval {
   /** Base64 BLAKE2b-256 of the transaction's intent message: exactly what the session key signs. */
   signingDigest: string;
+  /**
+   * What the transaction does, in Core's words: the frame shows it to the customer, who confirms
+   * before anything is signed. Built from what Core holds for these bytes, never from the store.
+   */
+  summary: SignerSummary;
+}
+
+/** What a transaction waiting for the customer's signature does, as the signing frame shows it. */
+export interface SignerSummary {
+  /** Points spent at the till, a voucher bought with points, or vouchers used on an order. */
+  kind: 'POINTS_REDEMPTION' | 'VOUCHER_CLAIM' | 'VOUCHER_USE';
+  /** The organization's name, as its members see it. */
+  organizationName: string;
+  /** Points leaving the customer's balance. 0 for a voucher use. */
+  pointsAmount: number;
+  /** The voucher claimed, or each voucher used. Empty for a points redemption. */
+  vouchers: SignerSummaryVoucher[];
+}
+
+export interface SignerSummaryVoucher {
+  title: string;
+  code: string | null;
 }

@@ -309,7 +309,7 @@ describe('RewardsService claims and redemption', () => {
       expect(sponsorReservation).toHaveBeenCalledWith(
         'org-1',
         { organizationEndUserId: memberId, pointsAmount: 25, idempotencyKey: 'claim-key' },
-        { ...hold, voucherTermsId: '0xterms' },
+        { ...hold, voucherTermsId: '0xterms', voucherId: 'v-1' },
       );
     });
 

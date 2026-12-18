@@ -8,6 +8,9 @@
  *   still waiting for the customer's signature. A self-paid or foreign transaction never is.
  * - It answers only its direct parent, and only from one of this organization's websites.
  * - Keys are kept per organization, in IndexedDB, or in memory when the browser keeps nothing.
+ * - Before it signs, it shows the customer what Core says the transaction does (the approval's
+ *   summary) and waits for their own click. The store's page asks the SDK to show the frame, but it
+ *   cannot click inside it or change what it says, so nothing is spent without the customer's yes.
  *
  * `signerFrame` is serialized into the page with `Function.prototype.toString`: it must not use
  * anything from outside its own body.
@@ -39,6 +42,14 @@ interface FrameWindow {
   addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
 }
 
+/** What Core says a transaction does (`SignerSummary` in `@octap/contracts`), as the frame reads it. */
+export interface SignerFrameSummary {
+  kind: 'POINTS_REDEMPTION' | 'VOUCHER_CLAIM' | 'VOUCHER_USE';
+  organizationName: string;
+  pointsAmount: number;
+  vouchers: Array<{ title: string; code: string | null }>;
+}
+
 export interface SignerFrameEnv {
   self: FrameWindow;
   crypto: Crypto;
@@ -47,7 +58,14 @@ export interface SignerFrameEnv {
   /** Tests only. The page uses IndexedDB, or memory when that fails. */
   store?: SignerFrameStore;
   indexedDB?: IDBFactory;
+  /** The frame's own page: where the customer confirms. Without it (and without `confirm`) nothing is signed. */
+  document?: Document;
+  /** Tests only: answers for the customer instead of the page. The page asks on `document`. */
+  confirm?: (summary: SignerFrameSummary) => Promise<boolean>;
 }
+
+/** The Confirm button answers only after this long, so a click meant for the store's page can't land on it. */
+export const CONFIRM_DELAY_MS = 600;
 
 /** A key made for a sign-in that never completed is dropped after a sign-in's time. */
 export const PENDING_KEY_MS = 15 * 60 * 1000;
@@ -58,6 +76,8 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
   // Same values as PENDING_KEY_MS and MAX_KEY_LIFE_MS: this body may not refer outside itself.
   const PENDING_MS = 15 * 60 * 1000;
   const MAX_LIFE_MS = 26 * 60 * 60 * 1000;
+  // Same value as CONFIRM_DELAY_MS.
+  const CONFIRM_DELAY = 600;
   // The P-256 group order: Sui accepts only the low-S form of a signature.
   const N = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
   const PREFIX = `${config.organizationId}:`;
@@ -158,7 +178,89 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     return {};
   }
 
-  async function sign(publicKey: unknown, transactionBytes: unknown, origin: string) {
+  const isSummary = (value: unknown): value is SignerFrameSummary => {
+    const summary = value as SignerFrameSummary | null;
+    return (
+      !!summary &&
+      (summary.kind === 'POINTS_REDEMPTION' || summary.kind === 'VOUCHER_CLAIM' || summary.kind === 'VOUCHER_USE') &&
+      typeof summary.organizationName === 'string' &&
+      typeof summary.pointsAmount === 'number' &&
+      Array.isArray(summary.vouchers)
+    );
+  };
+
+  /**
+   * Shows the customer what they are about to sign, on this frame's own page, and resolves with their
+   * answer. Only a real click (or key press) counts: the store's page can't send events into the frame.
+   */
+  function askOnPage(doc: Document, summary: SignerFrameSummary): Promise<boolean> {
+    const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) => {
+      const node = doc.createElement(tag);
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    const points = (amount: number) => `${amount.toLocaleString('en-US')} ${amount === 1 ? 'point' : 'points'}`;
+    const several = summary.vouchers.length > 1;
+    const title =
+      summary.kind === 'VOUCHER_CLAIM'
+        ? 'Get this voucher with your points?'
+        : summary.kind === 'VOUCHER_USE'
+          ? several
+            ? 'Use these vouchers on this order?'
+            : 'Use this voucher on this order?'
+          : 'Use your points on this order?';
+
+    const backdrop = element('div', 'backdrop');
+    const card = element('div', 'card');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-labelledby', 'octap-confirm-title');
+    const heading = element('h1', 'title', title);
+    heading.id = 'octap-confirm-title';
+    card.append(element('p', 'brand', 'OctaP'), heading);
+    if (summary.organizationName) card.append(element('p', 'shop', `At ${summary.organizationName}`));
+    const rows = element('dl', 'rows');
+    const row = (label: string, value: string) =>
+      rows.append(element('dt', 'label', label), element('dd', 'value', value));
+    for (const voucher of summary.vouchers)
+      row('Voucher', voucher.code ? `${voucher.title} (${voucher.code})` : voucher.title);
+    if (summary.pointsAmount > 0) row('Points spent', points(summary.pointsAmount));
+    card.append(rows, element('p', 'note', 'Nothing is spent until you confirm.'));
+    const actions = element('div', 'actions');
+    const cancel = element('button', 'cancel', 'Cancel');
+    const accept = element('button', 'confirm', 'Confirm');
+    cancel.type = 'button';
+    accept.type = 'button';
+    accept.disabled = true;
+    actions.append(cancel, accept);
+    card.append(actions);
+    backdrop.append(card);
+    doc.body.append(backdrop);
+    cancel.focus();
+
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => (accept.disabled = false), CONFIRM_DELAY);
+      const finish = (answer: boolean) => {
+        clearTimeout(timer);
+        doc.removeEventListener('keydown', onKey);
+        backdrop.remove();
+        resolve(answer);
+      };
+      const onKey = (event: KeyboardEvent) => {
+        if (event.isTrusted && event.key === 'Escape') finish(false);
+      };
+      doc.addEventListener('keydown', onKey);
+      cancel.addEventListener('click', (event) => {
+        if (event.isTrusted) finish(false);
+      });
+      accept.addEventListener('click', (event) => {
+        if (event.isTrusted && !accept.disabled) finish(true);
+      });
+    });
+  }
+
+  async function sign(publicKey: unknown, transactionBytes: unknown, origin: string, show: () => void) {
     if (typeof transactionBytes !== 'string') return { error: 'invalid' };
     const entry = await liveKey(publicKey);
     if (!entry) return { error: 'no-key' };
@@ -174,7 +276,11 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     } catch {
       return { error: 'unavailable', message: 'OctaP could not be reached. Try again.' };
     }
-    const body = (await approval.json().catch(() => ({}))) as { signingDigest?: unknown; message?: unknown };
+    const body = (await approval.json().catch(() => ({}))) as {
+      signingDigest?: unknown;
+      summary?: unknown;
+      message?: unknown;
+    };
     if (!approval.ok || typeof body.signingDigest !== 'string') {
       if (approval.status >= 500) return { error: 'unavailable', message: 'OctaP could not be reached. Try again.' };
       return {
@@ -182,6 +288,15 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         message: typeof body.message === 'string' ? body.message : 'OctaP refused to sign this transaction.',
       };
     }
+    // The customer's yes, on this frame's page, to what Core says the transaction does. Without a
+    // summary to show or a page to show it on, nothing is signed.
+    if (!isSummary(body.summary))
+      return { error: 'unavailable', message: 'OctaP could not describe this transaction.' };
+    const ask =
+      env.confirm ?? (env.document ? (summary: SignerFrameSummary) => askOnPage(env.document!, summary) : null);
+    if (!ask) return { error: 'unavailable', message: "OctaP's signer cannot ask you to confirm here." };
+    show();
+    if (!(await ask(body.summary))) return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
     // A deliberate departure from trust.md T-L3 point 1: the frame signs Core's `signingDigest` as
     // given, without recomputing it from the bytes or checking their sender. WebCrypto has no
     // blake2b, and this frame can't import code (it is serialized with `toString`). It is still
@@ -215,6 +330,7 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     type: unknown,
     data: Record<string, unknown>,
     origin: string,
+    show: () => void,
   ): Promise<Record<string, unknown>> {
     switch (type) {
       case 'createKey':
@@ -222,7 +338,7 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
       case 'activate':
         return activate(data.publicKey, data.expiresAt);
       case 'sign':
-        return sign(data.publicKey, data.transactionBytes, origin);
+        return sign(data.publicKey, data.transactionBytes, origin, show);
       case 'forget':
         return forget(data.publicKey);
       default:
@@ -243,7 +359,10 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         : { octapSigner: 1, id: data.id, ok: true, ...rest };
       (event.source as FrameWindow['parent']).postMessage(message, event.origin);
     };
-    handle(data.type, data, event.origin).then(reply, () => reply({ error: 'failed' }));
+    // Asks the SDK to show this frame: the customer confirms here, on OctaP's origin.
+    const show = () =>
+      (event.source as FrameWindow['parent']).postMessage({ octapSigner: 1, id: data.id, type: 'show' }, event.origin);
+    handle(data.type, data, event.origin, show).then(reply, () => reply({ error: 'failed' }));
   });
 
   for (const origin of config.allowedOrigins) {

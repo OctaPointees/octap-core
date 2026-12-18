@@ -4,13 +4,25 @@ import { TransactionDataBuilder } from '@mysten/sui/transactions';
 import { normalizeSuiAddress } from '@mysten/sui/utils';
 import { blake2b } from '@noble/hashes/blake2.js';
 import type { Redis } from 'ioredis';
-import type { SignerApproval } from '@octap/contracts';
+import type { SignerApproval, SignerSummary } from '@octap/contracts';
 import { reserveKey } from '#domain/credits/pos-redemption.service.js';
 import { useKey } from '#domain/rewards/voucher-use.service.js';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
 import { isLocalOrigin } from './sign-in-origins.js';
 import { waitingKey } from './signer-waiting.js';
+
+/** What Core keeps with bytes that wait for a signature, as far as the frame needs it. */
+interface PendingSignature {
+  organizationId?: string;
+  transactionBytes?: string;
+  /** A POS redemption or a voucher claim. */
+  pointsAmount?: number;
+  /** A voucher claim. */
+  voucherId?: string;
+  /** A voucher use. */
+  voucherOwnershipIds?: string[];
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -36,6 +48,8 @@ export const refusalsKey = (organizationId: string, day: string) => `signer:refu
  * embed an organization's frame, and approves a signature only for a transaction Core built and
  * sponsored for that organization that still waits for the customer: a POS redemption or voucher
  * claim, or a voucher use. Package, functions, objects and gas were all fixed when Core built it.
+ * Each approval carries a summary of what the transaction does, which the frame shows the customer
+ * before it signs.
  */
 @Injectable()
 export class SignerService {
@@ -76,8 +90,9 @@ export class SignerService {
       throw new BadRequestException('transactionBytes must be base64 transaction bytes');
     const bytes = Buffer.from(transactionBytes, 'base64');
     const digest = TransactionDataBuilder.getDigestFromBytes(bytes);
-    const raw = (await this.redis.get(reserveKey(digest))) ?? (await this.redis.get(useKey(digest)));
-    const pending = raw ? (JSON.parse(raw) as { organizationId?: string; transactionBytes?: string }) : null;
+    const reserved = await this.redis.get(reserveKey(digest));
+    const raw = reserved ?? (await this.redis.get(useKey(digest)));
+    const pending = raw ? (JSON.parse(raw) as PendingSignature) : null;
     const approved =
       pending?.organizationId === organizationId &&
       typeof pending.transactionBytes === 'string' &&
@@ -89,7 +104,40 @@ export class SignerService {
       throw new ForbiddenException('OctaP did not prepare this transaction for this store.');
     }
     const signingDigest = blake2b(messageWithIntent('TransactionData', bytes), { dkLen: 32 });
-    return { signingDigest: Buffer.from(signingDigest).toString('base64') };
+    const summary = await this.summarize(organizationId, pending, reserved !== null);
+    return { signingDigest: Buffer.from(signingDigest).toString('base64'), summary };
+  }
+
+  /**
+   * What the customer is about to sign, from what Core keeps with the bytes (a POS redemption or
+   * voucher claim under `reserveKey`, a voucher use under `useKey`): the frame shows it and waits for
+   * the customer's yes. Nothing here comes from the store's page.
+   */
+  private async summarize(
+    organizationId: string,
+    pending: PendingSignature,
+    isReservation: boolean,
+  ): Promise<SignerSummary> {
+    const organizationName = (await this.repo.findSignInOrganization(organizationId))?.name ?? '';
+    if (!isReservation) {
+      const ownershipIds = Array.isArray(pending.voucherOwnershipIds) ? pending.voucherOwnershipIds : [];
+      return {
+        kind: 'VOUCHER_USE',
+        organizationName,
+        pointsAmount: 0,
+        vouchers: await this.repo.findVouchersToSign(organizationId, { ownershipIds }),
+      };
+    }
+    const pointsAmount = typeof pending.pointsAmount === 'number' ? pending.pointsAmount : 0;
+    if (typeof pending.voucherId === 'string') {
+      return {
+        kind: 'VOUCHER_CLAIM',
+        organizationName,
+        pointsAmount,
+        vouchers: await this.repo.findVouchersToSign(organizationId, { voucherId: pending.voucherId }),
+      };
+    }
+    return { kind: 'POINTS_REDEMPTION', organizationName, pointsAmount, vouchers: [] };
   }
 
   /**

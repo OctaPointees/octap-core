@@ -32,6 +32,8 @@ interface CachedReserve {
   idempotencyKey: string;
   pointsAmount: number;
   transactionBytes: string;
+  /** Set for a voucher claim: the voucher it buys, so the signing frame can name it. */
+  voucherId?: string;
 }
 
 /** postgres-js reports `code` directly; drizzle wraps it in an error whose `cause` carries it. */
@@ -154,9 +156,11 @@ export class PosRedemptionService {
       isNew?: boolean;
       /** Set for a voucher claim: the chain debits these terms' price and records the voucher. */
       voucherTermsId?: string;
+      /** Set for a voucher claim: the voucher bought, kept with the bytes for the signing frame. */
+      voucherId?: string;
     },
   ): Promise<ReservePosRedemptionResponse> {
-    const { transaction, accountId, isNew, submittedDigest, voucherTermsId } = hold;
+    const { transaction, accountId, isNew, submittedDigest, voucherTermsId, voucherId } = hold;
 
     if (transaction.status !== 'PENDING') {
       // Settled by an earlier call under this idempotency key (CONFIRMED or FAILED) — nothing
@@ -230,6 +234,7 @@ export class PosRedemptionService {
       idempotencyKey: transaction.idempotencyKey,
       pointsAmount: request.pointsAmount,
       transactionBytes: sponsored.transactionBytes,
+      ...(voucherId ? { voucherId } : {}),
     };
     await this.redis.set(reserveKey(sponsored.digest), JSON.stringify(entry), 'EX', RESERVE_TTL_SECONDS);
     await markWaiting(this.redis, organizationId, beneficiaryAddress, RESERVE_TTL_SECONDS);

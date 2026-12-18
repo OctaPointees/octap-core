@@ -7,7 +7,7 @@ import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { createTestApp } from '../support/app.js';
-import { resetDb, schema, seedOrganization } from '../support/db.js';
+import { resetDb, schema, seedMember, seedOrganization } from '../support/db.js';
 
 /**
  * The Core-hosted signing frame (trust.md §9.3, decided 2026-12-09): only the organization's own
@@ -61,13 +61,35 @@ const refusals = async (organizationId: string) => {
 const alerts = async () =>
   (await ctx.db.select().from(schema.organizationEvents)).filter((event) => event.type === 'signer.refused_repeatedly');
 
-const pending = (kind: 'redeem' | 'use', digest: string, organizationId: string, transactionBytes: string) =>
+const pending = (
+  kind: 'redeem' | 'use',
+  digest: string,
+  organizationId: string,
+  transactionBytes: string,
+  extra: Record<string, unknown> = {},
+) =>
   redis.set(
     kind === 'redeem' ? `pos-redeem:reserve:${digest}` : `voucher-use:reserve:${digest}`,
-    JSON.stringify({ organizationId, transactionBytes }),
+    JSON.stringify({ organizationId, transactionBytes, ...extra }),
     'EX',
     600,
   );
+
+async function voucher(organizationId: string, title: string, code: string) {
+  const [row] = await ctx.db
+    .insert(schema.vouchers)
+    .values({ organizationId, code, title, discountType: 'FIXED_AMOUNT', pointsCost: 3000, status: 'ACTIVE' })
+    .returning();
+  return row;
+}
+
+async function held(voucherId: string, organizationCustomerId: string, serialCode: string) {
+  const [row] = await ctx.db
+    .insert(schema.voucherOwnerships)
+    .values({ voucherId, organizationCustomerId, serialCode })
+    .returning();
+  return row;
+}
 
 const approve = (body: unknown) =>
   ctx
@@ -163,7 +185,61 @@ describe('approving a signature', () => {
     await pending('redeem', tx.digest, orgId, tx.base64);
     const res = await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
     const expected = blake2b(messageWithIntent('TransactionData', fromBase64(tx.base64)), { dkLen: 32 });
-    expect(res.body).toEqual({ signingDigest: toBase64(expected) });
+    expect(res.body).toEqual({
+      signingDigest: toBase64(expected),
+      summary: { kind: 'POINTS_REDEMPTION', organizationName: 'Bean Shop', pointsAmount: 0, vouchers: [] },
+    });
+  });
+
+  it('describes a points redemption by the points it spends, for the frame to show the customer', async () => {
+    const tx = await sponsoredBytes(11);
+    await pending('redeem', tx.digest, orgId, tx.base64, { pointsAmount: 1500 });
+    const res = await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
+    expect(res.body.summary).toEqual({
+      kind: 'POINTS_REDEMPTION',
+      organizationName: 'Bean Shop',
+      pointsAmount: 1500,
+      vouchers: [],
+    });
+  });
+
+  it('describes a voucher claim by the voucher it buys and its price in points', async () => {
+    const bought = await voucher(orgId, '30,000 VND off', 'SGN30K');
+    const tx = await sponsoredBytes(12);
+    await pending('redeem', tx.digest, orgId, tx.base64, { pointsAmount: 3000, voucherId: bought.id });
+    const res = await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
+    expect(res.body.summary).toEqual({
+      kind: 'VOUCHER_CLAIM',
+      organizationName: 'Bean Shop',
+      pointsAmount: 3000,
+      vouchers: [{ title: '30,000 VND off', code: 'SGN30K' }],
+    });
+  });
+
+  it('describes a voucher use by each voucher used, in the order Core keeps them', async () => {
+    const { memberId } = await seedMember(ctx.db, orgId);
+    const coffee = await held((await voucher(orgId, 'Free coffee', 'COFFEE')).id, memberId, 'S-1');
+    const ship = await held((await voucher(orgId, 'Free shipping', 'SHIP')).id, memberId, 'S-2');
+    const tx = await sponsoredBytes(13);
+    await pending('use', tx.digest, orgId, tx.base64, { voucherOwnershipIds: [ship.id, coffee.id] });
+    const res = await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
+    expect(res.body.summary).toEqual({
+      kind: 'VOUCHER_USE',
+      organizationName: 'Bean Shop',
+      pointsAmount: 0,
+      vouchers: [
+        { title: 'Free shipping', code: 'SHIP' },
+        { title: 'Free coffee', code: 'COFFEE' },
+      ],
+    });
+  });
+
+  it("names no voucher of another organization, even when Core's record points at one", async () => {
+    const foreign = await voucher(otherId, 'Tea for two', 'TEA');
+    const tx = await sponsoredBytes(14);
+    await pending('redeem', tx.digest, orgId, tx.base64, { pointsAmount: 500, voucherId: foreign.id });
+    const res = await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
+    expect(res.body.summary).toMatchObject({ kind: 'VOUCHER_CLAIM', vouchers: [] });
   });
 
   it('approves a voucher use Core sponsored for this organization', async () => {

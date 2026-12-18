@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Changed
+
+- **The customer confirms before anything is signed.** `signTransaction`, `signAndFinalize` and
+  `signAndFinalizeVoucherUse` now show OctaP's own confirmation over your page: what the transaction
+  does, in OctaP's words (the points it spends, the voucher it buys or the vouchers it uses), with
+  **Cancel** and **Confirm**. The frame signs only after the customer's own click, so a page can no
+  longer spend a customer's points by calling these without them. The frame is laid over the page
+  (`position: fixed`, top `z-index`) only while it asks, then hidden again. Call these only from the
+  customer's action, such as a click; you no longer need a confirmation step of your own.
+- A signature waits up to 10 minutes once the customer is asked (it was 30 seconds for the frame to
+  answer).
+
+### Added
+
+- Error code `signing-declined`: the customer cancelled in the confirmation. Nothing was signed and
+  nothing was spent; the hold expires on its own, so let them try again.
+
 ### Fixed
 
 - `signTransaction` (and so `signAndFinalize`) completes a sandbox redemption. When your server
