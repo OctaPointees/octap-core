@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { LevelCheckSignal } from '#domain/membership/level-check.signal.js';
 import { purchaseUnits, voucherUseDurationMs } from '@octap/contracts';
 import { CreditsRepository, voucherClaimReference } from '#infra/db/repositories/credits.repository.js';
 // Not `import type`: NestJS DI resolves this constructor param by its runtime type (reflect-metadata),
@@ -120,6 +121,8 @@ export class ChainSubmitProcessor {
     private readonly programsRepo: ProgramsRepository,
     private readonly rewardsRepo: RewardsRepository,
     private readonly awaitingBudget?: AwaitingBudgetNotifier,
+    /** Checks the customer's level now rather than at the level worker's next poll. */
+    @Optional() private readonly levelChecks?: LevelCheckSignal,
   ) {}
 
   async process(operation: typeof operations.$inferSelect): Promise<void> {
@@ -559,6 +562,8 @@ export class ChainSubmitProcessor {
         sender: await this.suiClient.issuerAddress(),
       });
       await this.operationsRepo.markSubmitted(operation.id, digest);
+      // The confirm committed, and marked the customer: their new level shows now, not in a minute.
+      if (confirmed) this.levelChecks?.request();
       this.logger.log(
         confirmed
           ? `earn confirmed: tx=${payload.loyaltyTransactionId} digest=${digest}`

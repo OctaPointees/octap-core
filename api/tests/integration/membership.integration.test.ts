@@ -20,7 +20,8 @@ import {
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { MembershipRepository, requestLevelCheck } from '#infra/db/repositories/membership.repository.js';
 import { ExportsRepository } from '#infra/db/repositories/exports.repository.js';
-import { MembershipLevelWorker } from '#domain/membership/membership-level.worker.js';
+import { LEVEL_CHECK_SOON_MS, MembershipLevelWorker } from '#domain/membership/membership-level.worker.js';
+import { LevelCheckSignal } from '#domain/membership/level-check.signal.js';
 import { withTenant } from '#infra/db/rls.js';
 import { POS_BENEFIT } from '../helpers/fixtures.js';
 
@@ -470,6 +471,24 @@ describe('membership levels', () => {
   });
 
   describe('automatic moves', () => {
+    it("move a customer within moments of a confirmed earn's request, not at the next poll", async () => {
+      await turnOn();
+      const signal = new LevelCheckSignal();
+      const listening = new MembershipLevelWorker(repo, signal);
+      listening.onModuleInit();
+      try {
+        // Let the start-up poll finish, so only the request can move the customer.
+        await new Promise((resolve) => setTimeout(resolve, LEVEL_CHECK_SOON_MS * 2));
+        await earned(600);
+        expect(await levelName()).toBeNull();
+        signal.request();
+        await new Promise((resolve) => setTimeout(resolve, LEVEL_CHECK_SOON_MS * 4));
+        expect(await levelName()).toBe('Gold');
+      } finally {
+        listening.onModuleDestroy();
+      }
+    });
+
     it('follow a real earn once the chain confirms it', async () => {
       await turnOn();
       const accepted = (

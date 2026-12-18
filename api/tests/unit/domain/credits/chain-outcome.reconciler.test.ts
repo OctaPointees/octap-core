@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LevelCheckSignal } from '#domain/membership/level-check.signal.js';
 import type { SubmittedChainTransaction } from '@octap/chain';
 import {
   ChainOutcomeReconciler,
@@ -56,7 +57,9 @@ function fixture({
   epoch = 10n,
   creditsRepo = {},
   rewardsRepo = {},
+  levelChecks,
 }: {
+  levelChecks?: LevelCheckSignal;
   operations: Operation[];
   outcomes?: Record<string, SubmittedChainTransaction>;
   epoch?: bigint;
@@ -91,6 +94,8 @@ function fixture({
     // Only the issuer address: reconciling never signs or sends anything.
     stub<SuiClientService>({ issuerAddress: () => '0xissuer' }),
     stub<RewardsRepository>(rewardsRepo),
+    undefined,
+    levelChecks,
   );
   return { ops, credits, reader, reconciler };
 }
@@ -142,6 +147,20 @@ describe('ChainOutcomeReconciler', () => {
     await expect(reconciler.reconcileOnce()).resolves.toEqual(['waiting']);
     expect(failPosRedemptionOnChain).toHaveBeenCalledWith(expect.objectContaining({ onlyIfUnsubmitted: true }));
     expect(ops.settleFromChain).not.toHaveBeenCalled();
+  });
+
+  it("asks for the customer's level check once a landed earn is confirmed", async () => {
+    const levelChecks = new LevelCheckSignal();
+    const request = vi.spyOn(levelChecks, 'request');
+    const { reconciler } = fixture({
+      levelChecks,
+      operations: [unknownEarn()],
+      outcomes: {
+        'DIGEST-E': landed('DIGEST-E', [{ type: 'pkg::credit_account::CreditEarned', parsedJson: { amount: '100' } }]),
+      },
+    });
+    await expect(reconciler.reconcileOnce()).resolves.toEqual(['confirmed']);
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it('confirms a timed-out earn that landed from its digest, never sending it again', async () => {
