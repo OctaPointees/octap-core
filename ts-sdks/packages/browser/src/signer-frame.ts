@@ -16,6 +16,12 @@ interface FrameWindow {
   postMessage(message: unknown, targetOrigin: string): void;
 }
 
+const timedOut = () =>
+  new OctapAuthError(
+    'signing-timed-out',
+    "The customer didn't answer OctaP's confirmation in time. Nothing was signed; they can try again.",
+  );
+
 const unavailable = () =>
   new OctapAuthError(
     'signer-unavailable',
@@ -164,17 +170,20 @@ export class SignerFrame {
         this.abandon.delete(id);
         if (this.shown.delete(id)) this.hide();
       };
+      let asked = false;
       const giveUp = () => {
         settle();
         // Tell the frame too, or its question stays open where nobody can answer it and every later
         // signature waits behind it (review of #274). Fire and forget: nothing waits for an answer.
         if (type === 'sign')
           frame.postMessage({ octapSigner: 1, id: this.nextId++, type: 'cancel', target: id }, this.url.origin);
-        reject(unavailable());
+        // Asked and left unanswered is the customer's silence, not an outage.
+        reject(asked ? timedOut() : unavailable());
       };
       let timer = window.setTimeout(giveUp, REQUEST_TIMEOUT_MS);
       // The frame waits for the customer (queued or asking): give them time; and on `show`, show it.
       this.asking.set(id, (notice) => {
+        asked = true;
         window.clearTimeout(timer);
         timer = window.setTimeout(giveUp, CONFIRM_TIMEOUT_MS);
         if (notice === 'show') {

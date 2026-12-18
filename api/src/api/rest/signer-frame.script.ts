@@ -199,7 +199,9 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
       (summary.kind === 'POINTS_REDEMPTION' || summary.kind === 'VOUCHER_CLAIM' || summary.kind === 'VOUCHER_USE') &&
       typeof summary.organizationName === 'string' &&
       typeof summary.pointsAmount === 'number' &&
-      Array.isArray(summary.vouchers)
+      Array.isArray(summary.vouchers) &&
+      // A claim or use names its vouchers; one that names none is not something the customer can read.
+      (summary.kind === 'POINTS_REDEMPTION' || summary.vouchers.length > 0)
     );
   };
 

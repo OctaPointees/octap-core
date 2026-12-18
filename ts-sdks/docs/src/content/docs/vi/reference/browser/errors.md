@@ -29,6 +29,7 @@ try {
 | `token-expired` | Token của khách hết hạn, sau tối đa một giờ | Đề nghị khách đăng nhập lại |
 | `wrong-account` | Giao dịch thuộc về khách hàng khác | Đề nghị khách dùng đúng tài khoản đó |
 | `invalid-claim` | Lượt nhận voucher không có gì để ký, hoặc bytes không hợp lệ | Kiểm tra trạng thái lượt nhận |
+| `signing-timed-out` | Khách không trả lời hộp xác nhận của OctaP trong 5 phút. Chưa ký gì | Cho khách thử lại. |
 | `signing-declined` | Khách bấm huỷ ở hộp xác nhận của OctaP. Chưa ký, chưa trừ gì | Cho khách thử lại. Số điểm đã giữ về lại trong vòng 30 phút. |
 | `outcome-unknown` | Bước hoàn tất có thể đã tới chain | Đọc lại lượt nhận. Đừng tạo lại. |
 | `api-error` | OctaP trả về lỗi, hoặc từ chối đăng nhập (403: origin của bạn không có trong danh sách sign-in origins) | Xem `status` và `message` |

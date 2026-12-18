@@ -23,6 +23,11 @@ export type OctapAuthErrorCode =
    */
   | 'signing-declined'
   /**
+   * The customer was asked in OctaP's confirmation and didn't answer in time (5 minutes). Nothing was
+   * signed and nothing was spent; the confirmation is closed. Let them try again.
+   */
+  | 'signing-timed-out'
+  /**
    * OctaP's signer could not load or answer. Check that this page's origin is one of the
    * organization's sign-in origins, and that your CSP allows framing OctaP's API (`frame-src`).
    */

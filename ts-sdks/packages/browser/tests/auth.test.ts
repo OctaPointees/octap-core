@@ -986,7 +986,8 @@ describe('signing', () => {
       const abandoned = errorFrom(auth.signTransaction(await transactionBytes()));
       await until(() => browser.confirmations.length === 1);
       await vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS + 1);
-      await expect(abandoned).resolves.toMatchObject({ code: 'signer-unavailable' });
+      // The customer's silence, not an outage.
+      await expect(abandoned).resolves.toMatchObject({ code: 'signing-timed-out' });
       expect(browser.frames[0]!.element.style.display).toBe('none');
 
       browser.answer = async () => true;

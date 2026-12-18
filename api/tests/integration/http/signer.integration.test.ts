@@ -234,17 +234,38 @@ describe('approving a signature', () => {
     });
   });
 
-  it("names no voucher of another organization, even when Core's record points at one", async () => {
+  it("refuses a claim whose voucher it can't name, even one of another organization's, and counts nothing", async () => {
     const foreign = await voucher(otherId, 'Tea for two', 'TEA');
     const tx = await sponsoredBytes(14);
+    await waiting(orgId);
     await pending('redeem', tx.digest, orgId, tx.base64, { pointsAmount: 500, voucherId: foreign.id });
-    const res = await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
-    expect(res.body.summary).toMatchObject({ kind: 'VOUCHER_CLAIM', vouchers: [] });
+    const res = await approve({ organizationId: orgId, transactionBytes: tx.base64, origin: SHOP }).expect(409);
+    expect(res.body.message).toBe('OctaP could not describe this transaction, so it was not signed. Try again.');
+    expect(res.body).not.toHaveProperty('signingDigest');
+    expect(await refusals(orgId)).toBe(0);
+  });
+
+  it('refuses a use when one of its vouchers is missing: the customer sees every voucher or signs nothing', async () => {
+    const { memberId } = await seedMember(ctx.db, orgId);
+    const coffee = await held((await voucher(orgId, 'Free coffee', 'COFFEE')).id, memberId, 'S-9');
+    const tx = await sponsoredBytes(15);
+    await pending('use', tx.digest, orgId, tx.base64, {
+      voucherOwnershipIds: [coffee.id, '00000000-0000-4000-8000-000000000099'],
+    });
+    await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(409);
+  });
+
+  it('refuses a use that names no voucher at all', async () => {
+    const tx = await sponsoredBytes(16);
+    await pending('use', tx.digest, orgId, tx.base64, { voucherOwnershipIds: [] });
+    await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(409);
   });
 
   it('approves a voucher use Core sponsored for this organization', async () => {
+    const { memberId } = await seedMember(ctx.db, orgId);
+    const used = await held((await voucher(orgId, 'Free coffee', 'COFFEE-2')).id, memberId, 'S-2');
     const tx = await sponsoredBytes(2);
-    await pending('use', tx.digest, orgId, tx.base64);
+    await pending('use', tx.digest, orgId, tx.base64, { voucherOwnershipIds: [used.id] });
     await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
   });
 

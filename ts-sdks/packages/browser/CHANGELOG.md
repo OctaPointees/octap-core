@@ -8,7 +8,8 @@
   `signAndFinalizeVoucherUse` now show OctaP's own confirmation over your page: what the transaction
   does, in OctaP's words (the points it spends, the voucher it buys or the vouchers it uses), with
   **Cancel** and **Confirm** (in Vietnamese when the customer's browser asks for it, else English). The frame signs only after the customer's own click, so a page can no
-  longer spend a customer's points by calling these without them. The frame is laid over the page
+  longer spend a customer's points without the customer's click on OctaP's confirmation. (A page that
+  hides the frame and puts its own button under Confirm is a known gap; see Core's roadmap.) The frame is laid over the page
   (`position: fixed`, top `z-index`) only while it asks, then hidden again. Call these only from the
   customer's action, such as a click; you no longer need a confirmation step of your own.
 - A signature waits up to 5 minutes once the customer is asked (it was 30 seconds for the frame to
@@ -25,6 +26,8 @@
 
 ### Added
 
+- Error code `signing-timed-out`: the customer was asked and didn't answer within 5 minutes. Nothing was
+  signed; the confirmation is closed. It used to be `signer-unavailable`, which read as an outage.
 - Error code `signing-declined`: the customer cancelled in the confirmation. Nothing was signed and
   nothing was spent. The reserved points stay held for up to 30 minutes, then return to the customer's
   balance (a new reserve or balance read releases them); let them try again.

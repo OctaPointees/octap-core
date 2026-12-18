@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { messageWithIntent } from '@mysten/sui/cryptography';
 import { TransactionDataBuilder } from '@mysten/sui/transactions';
 import { normalizeSuiAddress } from '@mysten/sui/utils';
@@ -23,6 +23,13 @@ interface PendingSignature {
   /** A voucher use. */
   voucherOwnershipIds?: string[];
 }
+
+/**
+ * A claim or use whose vouchers Core can't name in full is not signed: the customer confirms only
+ * what Core can describe (review of #274). Not counted against the store: the gap is Core's.
+ */
+const undescribable = () =>
+  new ConflictException('OctaP could not describe this transaction, so it was not signed. Try again.');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -121,21 +128,16 @@ export class SignerService {
     const organizationName = (await this.repo.findSignInOrganization(organizationId))?.name ?? '';
     if (!isReservation) {
       const ownershipIds = Array.isArray(pending.voucherOwnershipIds) ? pending.voucherOwnershipIds : [];
-      return {
-        kind: 'VOUCHER_USE',
-        organizationName,
-        pointsAmount: 0,
-        vouchers: await this.repo.findVouchersToSign(organizationId, { ownershipIds }),
-      };
+      const vouchers = await this.repo.findVouchersToSign(organizationId, { ownershipIds });
+      // Every voucher the use spends, or no signature: the customer sees all of what they confirm.
+      if (!ownershipIds.length || vouchers.length !== ownershipIds.length) throw undescribable();
+      return { kind: 'VOUCHER_USE', organizationName, pointsAmount: 0, vouchers };
     }
     const pointsAmount = typeof pending.pointsAmount === 'number' ? pending.pointsAmount : 0;
     if (typeof pending.voucherId === 'string') {
-      return {
-        kind: 'VOUCHER_CLAIM',
-        organizationName,
-        pointsAmount,
-        vouchers: await this.repo.findVouchersToSign(organizationId, { voucherId: pending.voucherId }),
-      };
+      const vouchers = await this.repo.findVouchersToSign(organizationId, { voucherId: pending.voucherId });
+      if (vouchers.length !== 1) throw undescribable();
+      return { kind: 'VOUCHER_CLAIM', organizationName, pointsAmount, vouchers };
     }
     return { kind: 'POINTS_REDEMPTION', organizationName, pointsAmount, vouchers: [] };
   }

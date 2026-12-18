@@ -354,6 +354,8 @@ describe('the signing frame', () => {
     ['no summary', undefined],
     ['an unknown kind', { ...SUMMARY, kind: 'TRANSFER' }],
     ['points that are not a number', { ...SUMMARY, pointsAmount: '1500' }],
+    ['a claim that names no voucher', { ...SUMMARY, kind: 'VOUCHER_CLAIM', vouchers: [] }],
+    ['a use that names no voucher', { ...SUMMARY, kind: 'VOUCHER_USE', pointsAmount: 0, vouchers: [] }],
   ])('signs nothing when Core gives %s to show', async (_case, summary) => {
     const publicKey = await newKey(h);
     h.approve.summary = summary;
