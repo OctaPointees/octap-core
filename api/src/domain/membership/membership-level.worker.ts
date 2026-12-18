@@ -23,6 +23,8 @@ export class MembershipLevelWorker implements OnModuleInit, OnModuleDestroy {
   private polling = false;
   /** A request came while a poll ran: that poll may have read before the new marks, so poll again. */
   private requestedDuringPoll = false;
+  /** Set once the module stops: nothing is scheduled after that, not even by a poll still running. */
+  private stopped = false;
 
   constructor(
     private readonly membership: MembershipRepository,
@@ -36,6 +38,7 @@ export class MembershipLevelWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleDestroy(): void {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     if (this.soonTimer) clearTimeout(this.soonTimer);
     this.unsubscribe?.();
@@ -43,6 +46,7 @@ export class MembershipLevelWorker implements OnModuleInit, OnModuleDestroy {
 
   /** Runs a poll shortly, once for any number of requests in between. Public for tests. */
   soon(): void {
+    if (this.stopped) return;
     if (this.polling) {
       this.requestedDuringPoll = true;
       return;

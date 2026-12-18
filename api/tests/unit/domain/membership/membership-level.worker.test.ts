@@ -64,6 +64,18 @@ describe('MembershipLevelWorker on request', () => {
     expect(due).not.toHaveBeenCalled();
   });
 
+  it('schedules nothing after it stops, even when a poll that was running had a request', async () => {
+    let release!: () => void;
+    due.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve([]))));
+    const running = worker.pollOnce();
+    worker.soon();
+    worker.onModuleDestroy();
+    release();
+    await running;
+    await vi.advanceTimersByTimeAsync(LEVEL_CHECK_SOON_MS * 4);
+    expect(due).toHaveBeenCalledTimes(1);
+  });
+
   it('works without a signal: the interval alone', async () => {
     const alone = new MembershipLevelWorker({ due, checkCustomer: vi.fn() } as unknown as MembershipRepository);
     alone.onModuleInit();
