@@ -150,7 +150,7 @@ export async function requireLicenseCapacity(
  * Whether the organization is giving its customers notice before closing (`closes_at` is set). Read on
  * the server's own role, so it works inside a tenant's RLS block too.
  */
-async function isClosing(tx: DrizzleDb, organizationId: string): Promise<boolean> {
+export async function isClosing(tx: DrizzleDb, organizationId: string): Promise<boolean> {
   const [org] = await asOwnRole(tx, (own) =>
     own.select({ closesAt: organizations.closesAt }).from(organizations).where(eq(organizations.id, organizationId)),
   );

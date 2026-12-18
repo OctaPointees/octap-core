@@ -22,6 +22,7 @@ import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { IdentityAlertsRepository } from '#infra/db/repositories/identity-alerts.repository.js';
 import { LicensesRepository } from '#infra/db/repositories/licenses.repository.js';
+import { isClosing } from '#infra/db/repositories/license-enforcement.js';
 import { graceEndsAt, licenseState } from '#infra/db/repositories/license-period.js';
 import {
   NotificationsRepository,
@@ -237,7 +238,8 @@ export class NotificationsService {
       );
       const license = await this.licenses.current(organizationId, now, tx);
       const state = license && licenseState(license.endsAt, now);
-      if (license && state && state !== 'ACTIVE')
+      // A closing organization can't renew, so nothing waits for its Owner.
+      if (license && state && state !== 'ACTIVE' && !(await isClosing(tx, organizationId)))
         items.push({
           kind: 'licenseRenewal',
           id: license.id,
