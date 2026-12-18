@@ -30,6 +30,12 @@ interface StoredKey {
   expiresAt: number | null;
 }
 
+/** A sign request as the frame handles it: the SDK's id, and how to tell the SDK where it stands. */
+interface SignRequest {
+  id: number;
+  notify(type: 'waiting' | 'show'): void;
+}
+
 export interface SignerFrameStore {
   get(key: string): Promise<StoredKey | undefined>;
   set(key: string, value: StoredKey): Promise<void>;
@@ -40,6 +46,12 @@ export interface SignerFrameStore {
 interface FrameWindow {
   parent: { postMessage(message: unknown, targetOrigin: string): void };
   addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+}
+
+/** A confirmation on screen: the customer's answer, and a way to close it unanswered. */
+export interface Question {
+  answer: Promise<boolean>;
+  close(): void;
 }
 
 /** What Core says a transaction does (`SignerSummary` in `@octap/contracts`), as the frame reads it. */
@@ -197,6 +209,13 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
    * one before it to be answered, and its dialog (with its own delay) appears only then.
    */
   let asking: Promise<unknown> = Promise.resolve();
+  /**
+   * Sign requests waiting for the customer, by the SDK's request id. When the SDK stops waiting (it
+   * gave up after its timeout), it says `cancel`: an open question closes, a queued one is skipped, and
+   * nothing is signed for it. Without that a question nobody can see any more would hold the queue,
+   * and every later signature would wait behind it until the page reloads (review of #274).
+   */
+  const questions = new Map<number, { cancelled: boolean; close?: () => void }>();
   function inTurn<T>(question: () => Promise<T>): Promise<T> {
     const answer = asking.then(question, question);
     asking = answer.catch(() => undefined);
@@ -207,7 +226,7 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
    * Shows the customer what they are about to sign, on this frame's own page, and resolves with their
    * answer. Only a real click (or key press) counts: the store's page can't send events into the frame.
    */
-  function askOnPage(doc: Document, summary: SignerFrameSummary): Promise<boolean> {
+  function askOnPage(doc: Document, summary: SignerFrameSummary): Question {
     const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) => {
       const node = doc.createElement(tag);
       node.className = className;
@@ -282,14 +301,19 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     doc.body.append(backdrop);
     cancel.focus();
 
-    return new Promise<boolean>((resolve) => {
+    let close: () => void = () => undefined;
+    const answer = new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => (accept.disabled = false), CONFIRM_DELAY);
-      const finish = (answer: boolean) => {
+      let done = false;
+      const finish = (yes: boolean) => {
+        if (done) return;
+        done = true;
         clearTimeout(timer);
         doc.removeEventListener('keydown', onKey);
         backdrop.remove();
-        resolve(answer);
+        resolve(yes);
       };
+      close = () => finish(false);
       const onKey = (event: KeyboardEvent) => {
         if (event.isTrusted && event.key === 'Escape') finish(false);
       };
@@ -301,9 +325,10 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         if (event.isTrusted && !accept.disabled) finish(true);
       });
     });
+    return { answer, close: () => close() };
   }
 
-  async function sign(publicKey: unknown, transactionBytes: unknown, origin: string, show: () => void) {
+  async function sign(publicKey: unknown, transactionBytes: unknown, origin: string, request: SignRequest) {
     if (typeof transactionBytes !== 'string') return { error: 'invalid' };
     const entry = await liveKey(publicKey);
     if (!entry) return { error: 'no-key' };
@@ -335,14 +360,36 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     // summary to show or a page to show it on, nothing is signed.
     if (!isSummary(body.summary))
       return { error: 'unavailable', message: 'OctaP could not describe this transaction.' };
-    const ask =
-      env.confirm ?? (env.document ? (summary: SignerFrameSummary) => askOnPage(env.document!, summary) : null);
+    const confirm = env.confirm;
+    const ask: ((summary: SignerFrameSummary) => Question) | null = confirm
+      ? (summary) => {
+          let close: () => void = () => undefined;
+          const closed = new Promise<boolean>((resolve) => (close = () => resolve(false)));
+          return { answer: Promise.race([confirm(summary), closed]), close: () => close() };
+        }
+      : env.document
+        ? (summary) => askOnPage(env.document!, summary)
+        : null;
     if (!ask) return { error: 'unavailable', message: "OctaP's signer cannot ask you to confirm here." };
     const summary = body.summary;
-    const confirmed = await inTurn(() => {
-      show();
-      return ask(summary);
-    });
+    const question: { cancelled: boolean; close?: () => void } = { cancelled: false };
+    questions.set(request.id, question);
+    // The SDK waits for a person from here, not for the frame: a request queued behind another
+    // confirmation must not run out of time while it waits its turn.
+    request.notify('waiting');
+    let confirmed: boolean;
+    try {
+      confirmed = await inTurn(() => {
+        if (question.cancelled) return Promise.resolve(false);
+        request.notify('show');
+        const open = ask(summary);
+        question.close = open.close;
+        return open.answer;
+      });
+    } finally {
+      questions.delete(request.id);
+    }
+    if (question.cancelled) return { error: 'cancelled', message: 'The page stopped waiting. Nothing was signed.' };
     if (!confirmed) return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
     // A deliberate departure from trust.md T-L3 point 1: the frame signs Core's `signingDigest` as
     // given, without recomputing it from the bytes or checking their sender. WebCrypto has no
@@ -373,11 +420,21 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     return {};
   }
 
+  /** The SDK stopped waiting for this sign request: close or skip its question. */
+  function cancel(target: unknown) {
+    const question = typeof target === 'number' ? questions.get(target) : undefined;
+    if (question) {
+      question.cancelled = true;
+      question.close?.();
+    }
+    return {};
+  }
+
   async function handle(
     type: unknown,
     data: Record<string, unknown>,
     origin: string,
-    show: () => void,
+    request: SignRequest,
   ): Promise<Record<string, unknown>> {
     switch (type) {
       case 'createKey':
@@ -385,7 +442,9 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
       case 'activate':
         return activate(data.publicKey, data.expiresAt);
       case 'sign':
-        return sign(data.publicKey, data.transactionBytes, origin, show);
+        return sign(data.publicKey, data.transactionBytes, origin, request);
+      case 'cancel':
+        return cancel(data.target);
       case 'forget':
         return forget(data.publicKey);
       default:
@@ -406,10 +465,14 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         : { octapSigner: 1, id: data.id, ok: true, ...rest };
       (event.source as FrameWindow['parent']).postMessage(message, event.origin);
     };
-    // Asks the SDK to show this frame: the customer confirms here, on OctaP's origin.
-    const show = () =>
-      (event.source as FrameWindow['parent']).postMessage({ octapSigner: 1, id: data.id, type: 'show' }, event.origin);
-    handle(data.type, data, event.origin, show).then(reply, () => reply({ error: 'failed' }));
+    // Tells the SDK where a sign request stands: `waiting` for the customer (queued or asked), and
+    // `show` when its confirmation is on screen, so the SDK shows this frame.
+    const request: SignRequest = {
+      id: data.id,
+      notify: (type) =>
+        (event.source as FrameWindow['parent']).postMessage({ octapSigner: 1, id: data.id, type }, event.origin),
+    };
+    handle(data.type, data, event.origin, request).then(reply, () => reply({ error: 'failed' }));
   });
 
   for (const origin of config.allowedOrigins) {

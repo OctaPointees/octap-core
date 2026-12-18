@@ -35,8 +35,10 @@ export class SignerFrame {
   private readonly url: URL;
   private frame?: Promise<FrameWindow>;
   private readonly pending = new Map<number, (reply: SignerReply) => void>();
-  /** What to do when the frame says it is asking the customer about a request. */
-  private readonly asking = new Map<number, () => void>();
+  /** What to do when the frame says where a request stands: `waiting` for the customer, or `show`. */
+  private readonly asking = new Map<number, (notice: 'waiting' | 'show') => void>();
+  /** How to fail each request still in flight, should the frame start over. */
+  private readonly abandon = new Map<number, () => void>();
   /** Requests the customer is being asked about right now: the frame stays shown until none is left. */
   private readonly shown = new Set<number>();
   private iframe?: HTMLIFrameElement;
@@ -77,7 +79,9 @@ export class SignerFrame {
         resolve(event.source as FrameWindow);
       };
       window.addEventListener('message', onReady);
-      window.addEventListener('message', (event) => this.onReply(event, iframe, origin));
+      // This frame's first `ready` mounts it; only a later one means it loaded again.
+      const loads = { ready: false };
+      window.addEventListener('message', (event) => this.onReply(event, iframe, origin, loads));
       document.body.appendChild(iframe);
     });
     this.frame = attempt;
@@ -87,12 +91,26 @@ export class SignerFrame {
     return attempt;
   }
 
-  private onReply(event: MessageEvent, iframe: HTMLIFrameElement, origin: string) {
+  private onReply(event: MessageEvent, iframe: HTMLIFrameElement, origin: string, loads: { ready: boolean }) {
     if (event.source !== iframe.contentWindow || event.origin !== origin) return;
     const data = event.data as ({ octapSigner?: unknown; id?: unknown; type?: unknown } & SignerReply) | null;
-    if (data?.octapSigner !== 1 || typeof data.id !== 'number') return;
-    if (data.type === 'show') {
-      this.asking.get(data.id)?.();
+    if (data?.octapSigner !== 1) return;
+    // The frame loaded again (navigation, a crash, a reload): everything it held is gone, so nothing
+    // in flight will ever be answered. Fail it now and hide the frame, rather than leave the page
+    // covered by an empty frame until a timeout.
+    if (data.type === 'ready') {
+      // The first `ready` is the mount itself. A browser runs the request it unblocks before this
+      // listener sees the same message, so failing on it would fail that first request.
+      if (!loads.ready) {
+        loads.ready = true;
+        return;
+      }
+      for (const fail of [...this.abandon.values()]) fail();
+      return;
+    }
+    if (typeof data.id !== 'number') return;
+    if (data.type === 'show' || data.type === 'waiting') {
+      this.asking.get(data.id)?.(data.type);
       return;
     }
     this.pending.get(data.id)?.(data);
@@ -140,24 +158,35 @@ export class SignerFrame {
     const id = this.nextId++;
     return new Promise<SignerReply>((resolve, reject) => {
       const settle = () => {
+        window.clearTimeout(timer);
         this.pending.delete(id);
         this.asking.delete(id);
+        this.abandon.delete(id);
         if (this.shown.delete(id)) this.hide();
       };
       const giveUp = () => {
         settle();
+        // Tell the frame too, or its question stays open where nobody can answer it and every later
+        // signature waits behind it (review of #274). Fire and forget: nothing waits for an answer.
+        if (type === 'sign')
+          frame.postMessage({ octapSigner: 1, id: this.nextId++, type: 'cancel', target: id }, this.url.origin);
         reject(unavailable());
       };
       let timer = window.setTimeout(giveUp, REQUEST_TIMEOUT_MS);
-      // The frame is asking the customer: give them time, and show it.
-      this.asking.set(id, () => {
+      // The frame waits for the customer (queued or asking): give them time; and on `show`, show it.
+      this.asking.set(id, (notice) => {
         window.clearTimeout(timer);
         timer = window.setTimeout(giveUp, CONFIRM_TIMEOUT_MS);
-        this.shown.add(id);
-        this.show();
+        if (notice === 'show') {
+          this.shown.add(id);
+          this.show();
+        }
+      });
+      this.abandon.set(id, () => {
+        settle();
+        reject(unavailable());
       });
       this.pending.set(id, (reply) => {
-        window.clearTimeout(timer);
         settle();
         resolve(reply);
       });

@@ -154,8 +154,20 @@ function installBrowser() {
   const sdkWindow: Record<string, unknown> = {};
   const last = (): FakePopup => popups.at(-1)!;
   /** A message from a window, as `postMessage` would deliver it. */
+  /**
+   * A message from a window, as a browser delivers it: each listener in turn, with the microtasks the
+   * one before it queued run in between (so an `await` it released continues before the next listener).
+   */
   const post = (data: unknown, { source = last() as unknown, origin = CORE } = {}): void => {
-    for (const listener of [...listeners]) listener({ data, source, origin } as MessageEvent);
+    const event = { data, source, origin } as MessageEvent;
+    const queue = [...listeners];
+    const next = () => {
+      const listener = queue.shift();
+      if (!listener) return;
+      listener(event);
+      queueMicrotask(() => queueMicrotask(next));
+    };
+    next();
   };
   const browser = {
     popups,
@@ -165,6 +177,8 @@ function installBrowser() {
     approve: true,
     /** The customer's answer in the frame's confirmation, and what the frame was asked to show. */
     customerConfirms: true,
+    /** When set, the customer answers through it instead (a pending promise = still reading). */
+    answer: undefined as undefined | (() => Promise<boolean>),
     confirmations: [] as unknown[],
     frameLoads: true,
     approvals: [] as Array<Record<string, unknown>>,
@@ -220,7 +234,7 @@ function installBrowser() {
             frame: { ...record.element.style },
             label: { ...record.element.attributes },
           });
-          return browser.customerConfirms;
+          return browser.answer ? browser.answer() : browser.customerConfirms;
         },
         fetch: (async (_path: string, init: RequestInit) => {
           const body = JSON.parse(String(init.body)) as { transactionBytes: string };
@@ -952,6 +966,66 @@ describe('signing', () => {
     expect(core.calls.filter((call) => call.path.endsWith('/finalize'))).toEqual([]);
     expect(browser.frames[0]!.element.style.display).toBe('none');
     expect(auth.currentUser).not.toBeNull();
+  });
+
+  describe('a confirmation that stalls', () => {
+    const CONFIRM_TIMEOUT_MS = 5 * 60_000;
+    /** Real time passes too: the fake frame answers through microtasks and short timers. */
+    const fakeClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(done()).toBe(true);
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it('after a confirmation times out, tells the frame, hides it, and the next signature is asked and signed', async () => {
+      const auth = authWith(fakeCore());
+      await signIn(auth, browser);
+      fakeClock();
+      browser.answer = () => new Promise<boolean>(() => undefined);
+      const abandoned = errorFrom(auth.signTransaction(await transactionBytes()));
+      await until(() => browser.confirmations.length === 1);
+      await vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS + 1);
+      await expect(abandoned).resolves.toMatchObject({ code: 'signer-unavailable' });
+      expect(browser.frames[0]!.element.style.display).toBe('none');
+
+      browser.answer = async () => true;
+      await expect(auth.signTransaction(await transactionBytes())).resolves.toEqual(expect.any(String));
+      expect(browser.confirmations).toHaveLength(2);
+    });
+
+    it('keeps a queued signature alive past 30 seconds while the customer reads the one before it', async () => {
+      const auth = authWith(fakeCore());
+      await signIn(auth, browser);
+      fakeClock();
+      const answers: Array<(yes: boolean) => void> = [];
+      browser.answer = () => new Promise<boolean>((resolve) => answers.push(resolve));
+      const first = auth.signTransaction(await transactionBytes());
+      const second = auth.signTransaction(await transactionBytes());
+      await until(() => answers.length === 1);
+      await vi.advanceTimersByTimeAsync(45_000);
+      answers[0]!(true);
+      await expect(first).resolves.toEqual(expect.any(String));
+      await until(() => answers.length === 2);
+      answers[1]!(true);
+      await expect(second).resolves.toEqual(expect.any(String));
+    });
+
+    it('fails what is in flight and hides the frame at once when the frame loads again', async () => {
+      const auth = authWith(fakeCore());
+      await signIn(auth, browser);
+      browser.answer = () => new Promise<boolean>(() => undefined);
+      const lost = errorFrom(auth.signTransaction(await transactionBytes()));
+      await until(() => browser.confirmations.length === 1);
+      await until(() => browser.frames[0]!.element.style.display === 'block');
+      const frame = browser.frames[0]!;
+      browser.post(
+        { octapSigner: 1, type: 'ready' },
+        { source: frame.element.contentWindow, origin: frame.src.origin },
+      );
+      await expect(lost).resolves.toMatchObject({ code: 'signer-unavailable' });
+      expect(frame.element.style.display).toBe('none');
+    });
   });
 
   it('reports a transaction Core did not prepare for this store, and stays signed in', async () => {

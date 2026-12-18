@@ -14,7 +14,12 @@
 - A signature waits up to 5 minutes once the customer is asked (it was 30 seconds for the frame to
   answer), well inside the 10 minutes OctaP keeps the prepared transaction.
 - Questions come one at a time: two signatures asked at once show the second only after the first is
-  answered, so a double click can't confirm something the customer hasn't read.
+  answered, so a double click can't confirm something the customer hasn't read. A signature waiting its
+  turn has the same 5 minutes, counted from when it was asked.
+- A signature the SDK gives up on (timeout) is cancelled in the frame too: its confirmation closes, or
+  is skipped if it was still queued, nothing is signed for it, and the next signature is asked at once.
+  If the frame itself loads again mid-confirmation, everything in flight fails with
+  `signer-unavailable` and the frame is hidden, so the page is never left covered.
 - Close a native `<dialog>` opened with `showModal()` before you call these: it sits in the browser's
   top layer, above the frame. Library modals (Radix, shadcn) need nothing: the frame stays clickable.
 
