@@ -30,20 +30,43 @@ Mở organization và bấm **Verify organization**.
 2. **Step 2: Both sides of the CCCD**: chụp rõ mặt trước và mặt sau, mỗi ảnh tối đa 8 MB.
 3. **Step 3: Camera check**: bấm **Start camera check** và làm theo các động tác được yêu cầu, như quay đầu hoặc mỉm cười.
 
-**Công ty**: do người đại diện theo pháp luật xác minh, bằng chính tài khoản của họ. Bạn phải là người có tên trên giấy chứng nhận.
+**Công ty**: do một người đại diện theo pháp luật của công ty xác minh, bằng chính tài khoản của họ, qua hai bước.
 
-1. Tải lên **Business registration certificate** (giấy chứng nhận đăng ký doanh nghiệp, PDF hoặc ảnh, tối đa 10 MB), nhập mã số thuế, họ tên và số CCCD của người đại diện đúng như in trên giấy, rồi bấm **Send the certificate**.
-2. Chụp CCCD và kiểm tra bằng camera như trên.
-3. OctaP xác nhận giấy chứng nhận, rồi công ty được xác minh.
+1. **Danh tính của bạn**: nhập số CCCD của chính bạn, tích **The CCCD is mine.**, rồi chụp CCCD và kiểm tra bằng camera như trên.
+2. **Giấy chứng nhận đăng ký doanh nghiệp**: tải lên (PDF hoặc ảnh, tối đa 10 MB) và bấm **Send the certificate**. Không cần nhập gì: OctaP đọc giấy, kiểm tra mã số thuế đúng là của công ty này và giấy ghi bạn là người đại diện theo pháp luật, kèm số CCCD của bạn. Nếu khớp, công ty được xác minh ngay.
 
-Trước khi kiểm tra, OctaP xin sự đồng ý của bạn; bạn có thể rút lại sau trên cùng trang đó. Nếu danh tính của bạn đã được xác minh trước đây, hộ kinh doanh mới của bạn được xác minh ngay, còn công ty có giấy chứng nhận ghi tên bạn thì không cần kiểm tra camera lại.
+Trước khi kiểm tra, OctaP xin sự đồng ý của bạn; bạn có thể rút lại sau trên cùng trang đó. Nếu danh tính của bạn đã được xác minh trước đây, hộ kinh doanh mới của bạn được xác minh ngay, còn công ty thì chuyển thẳng sang bước giấy chứng nhận.
+
+Mỗi organization có 5 lượt thử. Giấy chứng nhận không khớp tính là một lượt, kèm lý do:
+
+| Lý do | Cách khắc phục |
+| --- | --- |
+| Không đọc được giấy chứng nhận | Tải lên bản rõ nét và đầy đủ: file PDF từ cổng đăng ký doanh nghiệp quốc gia, hoặc ảnh chụp thẳng từng trang, đủ sáng. |
+| Mã số thuế không phải của công ty này | Tải lên giấy chứng nhận của đúng công ty đã đăng ký, hoặc sửa mã số thuế của organization. |
+| Giấy không ghi bạn là người đại diện theo pháp luật | Nếu bạn được người đại diện theo pháp luật uỷ quyền, xem phần dưới. |
+
+## Nếu bạn được người đại diện theo pháp luật uỷ quyền
+
+OctaP chỉ tự động xác minh công ty cho người đại diện theo pháp luật có tên trên giấy chứng nhận. Nếu bạn làm thay công ty theo giấy uỷ quyền, quản trị viên OctaP sẽ xác minh thủ công dựa trên giấy tờ bạn gửi qua email:
+
+1. Xác minh danh tính của chính bạn trước (bước 1 ở trên): giấy uỷ quyền phải ghi tên và số CCCD của bạn.
+2. Trên trang xác minh, bấm **Tôi không phải người đại diện theo pháp luật: tôi được uỷ quyền**. Trang sẽ hiện mã tổ chức và địa chỉ email cần gửi.
+3. Gửi email, ghi mã tổ chức ở tiêu đề, kèm:
+   - giấy chứng nhận đăng ký doanh nghiệp;
+   - giấy uỷ quyền có chữ ký của một người đại diện theo pháp luật có tên trên giấy chứng nhận (và dấu công ty nếu công ty dùng con dấu). Giấy uỷ quyền cho bạn “đăng ký và quản trị tài khoản OctaP” của công ty, ghi tên và số CCCD của bạn, ký trong vòng 12 tháng, và ghi rõ người đại diện đồng ý để OctaP xử lý thông tin và CCCD của họ;
+   - hai mặt CCCD của người đại diện theo pháp luật đó.
+
+   Mỗi giấy là một file PDF hoặc ảnh rõ nét. [Mẫu giấy uỷ quyền](/templates/octap-giay-uy-quyen-letter-of-authorization.docx) (Word, tiếng Việt và tiếng Anh) có đủ các nội dung trên; giấy của bạn cũng được nếu có cùng nội dung.
+4. Bạn sẽ được thông báo khi OctaP quyết định. Cho đến lúc đó, organization vẫn ở trạng thái **Not verified**.
+
+Khi đã hết 5 lượt thử, bạn cũng gửi email như vậy: CCCD của bạn, và với công ty là giấy chứng nhận đăng ký doanh nghiệp, kèm mã tổ chức.
 
 ## Kết quả
 
 | Trạng thái | Ý nghĩa |
 | --- | --- |
-| **Not verified** | Chưa xác minh. Lần thử không đạt sẽ hiện lý do, cách khắc phục và số lần thử còn lại. |
-| In review | OctaP xem xét thủ công: kiểm tra tự động không kết luận được, đã hết lượt thử, hoặc đây là công ty. |
+| **Not verified** | Chưa xác minh. Lần thử không đạt sẽ hiện lý do, cách khắc phục và số lần thử còn lại. Khi hết lượt, hoặc với người được uỷ quyền, OctaP quyết định thủ công dựa trên giấy tờ bạn gửi qua email. |
+| In review | Kiểm tra đã đạt, nhưng một tài khoản OctaP khác đã dùng mã số thuế hoặc CCCD này, nên OctaP xem xét thủ công. |
 | **Verified** | Sẵn sàng dùng. Bạn là Owner. |
 | Not accepted | OctaP từ chối. Quyết định này là cuối cùng. |
 
