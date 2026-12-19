@@ -29,6 +29,7 @@ const identity: ConsoleIdentity = {
       representativeName: null,
       logoUrl: null,
       verificationStatus: 'VERIFIED',
+      verificationRequired: false,
     },
   ],
   suspendedOrganizations: [],

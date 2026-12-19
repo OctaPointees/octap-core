@@ -15,6 +15,7 @@ import type {
   ConsoleChangeRequest,
   GovernanceProposal,
   GovernanceRequestType,
+  FounderAuthorization,
 } from '@octap/contracts';
 import { IMMEDIATE_SUSPENSION_REASONS, ORGANIZATION_SUSPENSION_REASONS } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
@@ -885,6 +886,8 @@ export class GovernanceRepository {
     approve: boolean,
     reason: string,
     closureEmail: ComposeClosureEmail = null,
+    /** A founder change of a company: the new founder's letter, or null when they are the representative. */
+    founderAuthorization?: FounderAuthorization | null,
   ) {
     // CREATE_ORGANIZATION shares OCT-39's single atomic implementation, including slug release.
     const candidate = await this.db.query.organizationChangeRequests.findFirst({
@@ -937,7 +940,9 @@ export class GovernanceRepository {
               throw new ConsoleConflictError(
                 'Ownership is no longer transferred: an Owner makes a Business Developer another Owner instead. Reject this request.',
               );
-            filesToDiscard.push(...(await this.founderChanges.decided(tx, request, true, new Date())));
+            filesToDiscard.push(
+              ...(await this.founderChanges.decided(tx, request, true, new Date(), founderAuthorization)),
+            );
             break;
           case 'DEACTIVATE': {
             // Closes after notice, counted from now and read now (a program's notice raised while the

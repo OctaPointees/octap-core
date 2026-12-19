@@ -6,7 +6,7 @@ import { AdministrationService } from '#domain/administration/administration.ser
 /** The notice a suspension gives (OCT-439): 0 for the at-once reasons only, otherwise 5–30 days. */
 describe('AdministrationService.suspend notice days', () => {
   const suspend = vi.fn(async () => ({ status: 'SCHEDULED' }));
-  const service = new AdministrationService({} as never, { suspend } as never, {} as never);
+  const service = new AdministrationService({} as never, { suspend } as never, {} as never, {} as never, {} as never);
   const call = (reasonCode: string, noticeDays?: unknown) =>
     service.suspend('admin', 'org', { reasonCode, reason: 'Checked', noticeDays });
 

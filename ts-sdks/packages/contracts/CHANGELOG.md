@@ -18,7 +18,13 @@ required, and the `OpenItem` union gains `identityDataAlert` and `identityRetent
 exhaustive `switch` over `OpenItem['kind']` needs the new cases. Covered by the same 0.7.0 bump.
 
 **Breaking:** an identity's organization (`ConsoleIdentity['organizations'][number]`) gains the
-required `verificationStatus`, so code that builds a `ConsoleIdentity` must add it. Same 0.7.0 bump.
+required `verificationStatus` and `verificationRequired` (the console can open only the organization's
+verification, closing and founder change; always false where eKYC isn't set up), so code that builds a
+`ConsoleIdentity` must add them. Same 0.7.0 bump.
+
+**Breaking:** approving a company's founder change needs `ReviewDecisionInput.authorization`
+(`FounderAuthorization`: the new founder's letter dates, or null when they are the legal
+representative); without it the approval is a 400.
 
 ### Added
 

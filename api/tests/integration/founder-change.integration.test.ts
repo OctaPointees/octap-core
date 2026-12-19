@@ -72,12 +72,12 @@ describe('changing an organization’s founder', () => {
     });
     return call;
   };
-  const decide = (requestId: string, decision: 'approve' | 'reject') =>
+  const decide = (requestId: string, decision: 'approve' | 'reject', body: object = {}) =>
     ctx
       .http()
       .post(`/v1/platform/change-requests/${requestId}/${decision}`)
       .set('Authorization', auth('admin'))
-      .send({ reason: 'Checked the registration against the register' });
+      .send({ reason: 'Checked the registration against the register', ...body });
   const verifySelf = async (actor: string, status: number, nationalId = CCCD) => {
     const challenge = await ctx
       .http()
@@ -223,6 +223,99 @@ describe('changing an organization’s founder', () => {
     await decide(asked.id, 'approve').expect(201);
     expect(await founder()).toBe(ids.owner);
     expect((await ctx.http().get(route()).set('Authorization', auth('owner'))).body.state).toBe('APPLIED');
+  });
+
+  describe('of a company verified through the old founder’s authorization letter', () => {
+    const day = (offset: number) =>
+      new Date(Date.now() + 7 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
+    const oldUntil = new Date(Date.now() + 20 * 86_400_000);
+    const organization = async () =>
+      (await ctx.db.select().from(schema.organizations).where(eq(schema.organizations.id, orgId)))[0];
+    const certificate = async (status: 'PENDING' | 'ACCEPTED') => {
+      const [row] = await ctx.db
+        .insert(schema.organizationRegistrationCertificates)
+        .values({
+          organizationId: orgId,
+          userId: ids.founder,
+          taxId: '0312345678',
+          representativeName: 'Le Van Dai',
+          representativeNationalIdEncrypted: 'sealed',
+          representativeNationalIdLast4: '0001',
+          representativeNationalIdLookup: 'representative-lookup',
+          mimetype: 'application/pdf',
+          fileEncrypted: Buffer.from('sealed'),
+          authorizationMimetype: 'application/pdf',
+          authorizationFileEncrypted: Buffer.from('sealed'),
+          authorizationSignedOn: day(-10),
+          authorizationExpiresOn: day(20),
+          status,
+        })
+        .returning();
+      return row.id;
+    };
+    const certificates = async () =>
+      (await ctx.db.select().from(schema.organizationRegistrationCertificates)).map((row) => ({
+        status: row.status,
+        files: !!(row.fileEncrypted ?? row.authorizationFileEncrypted),
+      }));
+    const verifiedOwner = () =>
+      ctx.db
+        .update(schema.systemUsers)
+        .set({ identityVerifiedAt: new Date(), identityFullName: 'TRẦN THỊ BÌNH' })
+        .where(eq(schema.systemUsers.id, ids.owner));
+    const company = (verificationStatus: 'VERIFIED' | 'IN_REVIEW', authorizedUntil: Date) =>
+      ctx.db
+        .update(schema.organizations)
+        .set({ organizationType: 'COMPANY', taxId: '0312345678', verificationStatus, authorizedUntil })
+        .where(eq(schema.organizations.id, orgId));
+
+    it('counts the new founder’s letter instead, after the System Admin says its dates', async () => {
+      await company('VERIFIED', oldUntil);
+      await certificate('ACCEPTED');
+      await certificate('PENDING');
+      await verifiedOwner();
+      const asked = (await ask('owner', ids.owner).expect(201)).body as FounderChange;
+      await decide(asked.id, 'approve').expect(400);
+      await decide(asked.id, 'approve', { authorization: { signedOn: day(-1) } }).expect(400);
+      await decide(asked.id, 'approve', { authorization: { signedOn: day(-1), expiresOn: day(500) } }).expect(400);
+      expect(await founder()).toBe(ids.founder);
+
+      await decide(asked.id, 'approve', { authorization: { signedOn: day(-1), expiresOn: day(200) } }).expect(201);
+      expect(await founder()).toBe(ids.owner);
+      const org = await organization();
+      expect(org.verificationStatus).toBe('VERIFIED');
+      expect(org.authorizedUntil!.toISOString()).toBe(new Date(`${day(200)}T23:59:59.999+07:00`).toISOString());
+      expect(await certificates()).toEqual([
+        { status: 'REPLACED', files: false },
+        { status: 'REPLACED', files: false },
+      ]);
+    });
+
+    it('ends the authorization when the new founder is the representative, also when eKYC comes later', async () => {
+      await company('VERIFIED', oldUntil);
+      await certificate('ACCEPTED');
+      const asked = (await ask('founder', ids.owner).expect(201)).body as FounderChange;
+      await decide(asked.id, 'approve', { authorization: null }).expect(201);
+      // Approved and waiting for eKYC: the old founder's letter still counts.
+      expect((await organization()).authorizedUntil!.getTime()).toBe(oldUntil.getTime());
+
+      await verifySelf('owner', 201);
+      expect(await organization()).toMatchObject({
+        foundingOwnerId: ids.owner,
+        verificationStatus: 'VERIFIED',
+        authorizedUntil: null,
+      });
+      expect(await certificates()).toEqual([{ status: 'REPLACED', files: false }]);
+    });
+
+    it('asks the new founder to verify when the old founder’s next letter was still in review', async () => {
+      await company('IN_REVIEW', new Date(Date.now() - 86_400_000));
+      await certificate('PENDING');
+      await verifiedOwner();
+      const asked = (await ask('owner', ids.owner).expect(201)).body as FounderChange;
+      await decide(asked.id, 'approve', { authorization: { signedOn: day(-1), expiresOn: day(200) } }).expect(201);
+      expect(await organization()).toMatchObject({ verificationStatus: 'NOT_VERIFIED', authorizedUntil: null });
+    });
   });
 
   it('refuses what it can’t do, keeps one at a time, and drops the files on rejection or cancelling', async () => {

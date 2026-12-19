@@ -70,6 +70,62 @@ export const renewalOpen = (org: Pick<Organization, 'verificationStatus' | 'auth
   org.authorizedUntil.getTime() - now.getTime() <= AUTHORIZATION_RENEWAL_WINDOW_DAYS * 86_400_000;
 
 /**
+ * A company's founder changed: its authorization follows the new founder's papers, which a System Admin
+ * just checked. The certificates of the old founder (in force, or waiting for review) are `REPLACED` and
+ * their files go; `authorized_until` is the new letter's expiry, or null when the new founder is the
+ * legal representative. A company whose old founder's letter was waiting for review goes back to
+ * `NOT_VERIFIED`, for the new founder to verify. In the caller's transaction, under the organization's
+ * lock; returns the bucket keys to delete once it commits.
+ */
+export async function followFounder(
+  tx: Tx,
+  org: Organization,
+  until: Date | null,
+  now: Date,
+): Promise<(string | null)[]> {
+  const c = organizationRegistrationCertificates;
+  // Read first: the update clears the keys it would return.
+  const held = await tx
+    .select({
+      id: c.id,
+      status: c.status,
+      fileKey: c.fileKey,
+      authorizationFileKey: c.authorizationFileKey,
+      representativePhotosKey: c.representativePhotosKey,
+    })
+    .from(c)
+    .where(and(eq(c.organizationId, org.id), inArray(c.status, ['PENDING', 'ACCEPTED'])));
+  if (held.length)
+    await tx
+      .update(c)
+      .set({ status: 'REPLACED', ...certificateFilesGone(now) })
+      .where(
+        inArray(
+          c.id,
+          held.map((row) => row.id),
+        ),
+      );
+  const keys = held.flatMap(certificateFileKeys);
+  const waited = org.verificationStatus === 'IN_REVIEW' && held.some((row) => row.status === 'PENDING');
+  if (waited) {
+    const photos = await tx
+      .delete(organizationVerificationEvidence)
+      .where(eq(organizationVerificationEvidence.organizationId, org.id))
+      .returning({ key: organizationVerificationEvidence.objectKey });
+    keys.push(...photos.map((row) => row.key));
+  }
+  await tx
+    .update(organizations)
+    .set({
+      ...(waited ? { verificationStatus: 'NOT_VERIFIED' as const, verifiedAt: null } : {}),
+      authorizedUntil: until,
+      updatedAt: now,
+    })
+    .where(eq(organizations.id, org.id));
+  return keys;
+}
+
+/**
  * Core's reason for a company whose card is not the legal representative's its certificate names: the
  * attempt fails (and counts toward `VERIFICATION_ATTEMPTS`), and the Owner sends the certificate again
  * with an authorization letter.
@@ -99,6 +155,20 @@ export interface CertificateUpload {
     signedOn: string;
     expiresOn: string;
   };
+}
+
+/**
+ * Whether `userId` may put the company under their own name: its founder, once it is active (the
+ * applicant, before that: `subject`). Another Owner becomes the founder first, through a System Admin.
+ */
+const mayAuthorize = (org: Organization, userId: string) =>
+  org.status !== 'ACTIVE' || !org.foundingOwnerId || org.foundingOwnerId === userId;
+
+function requireFounder(org: Organization, userId: string) {
+  if (!mayAuthorize(org, userId))
+    throw new ConsoleConflictError(
+      'Only the founder sends this company’s certificate and authorization letter. If someone else acts for it now, change the founder first',
+    );
 }
 
 /** A certificate sent with an authorization letter: its Owner is not the legal representative. */
@@ -570,7 +640,7 @@ export class OrganizationVerificationsRepository {
       verificationStatus: org.verificationStatus,
       verifiedAt: org.verifiedAt?.toISOString() ?? null,
       authorizedUntil: org.authorizedUntil?.toISOString() ?? null,
-      canRenew: !renewal && renewalOpen(org, new Date()),
+      canRenew: !renewal && renewalOpen(org, new Date()) && (!userId || mayAuthorize(org, userId)),
       renewal: renewal ? toCertificate(renewal) : null,
       attemptsLeft: Math.max(0, VERIFICATION_ATTEMPTS - (await this.failures(tx, org.id))),
       latest: latest ? toAttempt(latest) : null,
@@ -620,6 +690,7 @@ export class OrganizationVerificationsRepository {
         // An Owner the representative authorized proves who they are: their own card, their own CCCD.
         // Starting the liveness check needs no CCCD; the submit (which carries it) does.
         if (isAuthorized(certificate)) {
+          requireFounder(org, userId);
           if (phase === 'submit') {
             if (!typedNationalId) throw new ConsoleValidationError('Type your own CCCD: 12 digits');
             await this.requireNationalIdFree(tx, userId, typedNationalId);
@@ -843,6 +914,7 @@ export class OrganizationVerificationsRepository {
       const { org } = await this.subject(tx, userId, organizationId, 'update');
       if (org.organizationType !== 'COMPANY')
         throw new ConsoleConflictError('Only a company is verified with a business registration certificate');
+      requireFounder(org, userId);
       const renewing = renewalOpen(org, now);
       if (!renewing) await this.requireOpen(tx, org);
       await this.requireConsent(tx, userId, organizationId, 'CERTIFICATE');
@@ -1477,12 +1549,15 @@ export class OrganizationVerificationsRepository {
                 ne(organizationRegistrationCertificates.id, certificate.id),
               ),
             )
-            .returning({
-              fileKey: organizationRegistrationCertificates.fileKey,
-              authorizationFileKey: organizationRegistrationCertificates.authorizationFileKey,
-              representativePhotosKey: organizationRegistrationCertificates.representativePhotosKey,
-            });
-          removed.push(...replaced.flatMap(certificateFileKeys));
+            .returning({ id: organizationRegistrationCertificates.id });
+          // Keys from the ids: the update cleared the columns, and `returning` gives the new row.
+          removed.push(
+            ...replaced.flatMap((row) => [
+              certificateKey(row.id),
+              authorizationKey(row.id),
+              representativePhotosKey(row.id),
+            ]),
+          );
         }
       }
       // Approval can't make a second account's verified claim on a tax ID or CCCD (B1).

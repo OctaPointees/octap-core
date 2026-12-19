@@ -420,7 +420,7 @@ export class NotificationsRepository {
    * `AUTHORIZATION_REMINDER_DAYS`, with no next letter sent (`authorizationRenewal`). It appears that
    * many days ahead, and is `urgent` within `AUTHORIZATION_URGENT_DAYS`.
    */
-  async authorizationRenewals(tx: DrizzleDb, organizationId: string, now: Date): Promise<OpenItem[]> {
+  async authorizationRenewals(tx: DrizzleDb, organizationId: string, userId: string, now: Date): Promise<OpenItem[]> {
     const dayMs = 86_400_000;
     const [row] = await tx
       .select({ authorizedUntil: organizations.authorizedUntil })
@@ -428,6 +428,7 @@ export class NotificationsRepository {
       .where(
         and(
           eq(organizations.id, organizationId),
+          or(isNull(organizations.foundingOwnerId), eq(organizations.foundingOwnerId, userId)),
           eq(organizations.verificationStatus, 'VERIFIED'),
           gt(organizations.authorizedUntil, now),
           lte(organizations.authorizedUntil, new Date(now.getTime() + AUTHORIZATION_REMINDER_DAYS * dayMs)),

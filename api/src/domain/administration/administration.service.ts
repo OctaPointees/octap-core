@@ -13,6 +13,7 @@ import {
   ORGANIZATION_SUSPENSION_REASONS,
   type GovernanceProposal,
   type OrganizationSuspensionReason,
+  type FounderAuthorization,
 } from '@octap/contracts';
 import { OrganizationSuspensionsRepository } from '#infra/db/repositories/organization-suspensions.repository.js';
 import { OrganizationClosuresRepository } from '#infra/db/repositories/organization-closures.repository.js';
@@ -81,6 +82,14 @@ export class AdministrationService {
     private readonly closures: OrganizationClosuresRepository,
     private readonly closings: OrganizationClosureService,
   ) {}
+  /** The new founder's letter as a System Admin read it: two dates, null (the representative), or not said. */
+  private founderAuthorization(value: unknown): FounderAuthorization | null | undefined {
+    if (value === undefined || value === null) return value;
+    const { signedOn, expiresOn } = value as Record<string, unknown>;
+    if (typeof signedOn !== 'string' || typeof expiresOn !== 'string')
+      throw new BadRequestException('authorization must be null, or the letter’s signedOn and expiresOn (YYYY-MM-DD)');
+    return { signedOn, expiresOn };
+  }
   private reason(value: unknown) {
     if (typeof value !== 'string' || !value.trim() || value.length > 1000)
       throw new BadRequestException('A reason of 1–1000 characters is required');
@@ -337,10 +346,19 @@ export class AdministrationService {
       throw error;
     }
   }
-  async decide(actor: string, id: string, approve: boolean, reason: unknown) {
+  async decide(actor: string, id: string, approve: boolean, reason: unknown, authorization?: unknown) {
     const reviewReason = this.reason(reason);
+    const founderAuthorization = this.founderAuthorization(authorization);
     const result = await this.withHttpErrors(
-      () => this.governance.decide(actor, id, approve, reviewReason, closureEmailComposer(this.outbound)),
+      () =>
+        this.governance.decide(
+          actor,
+          id,
+          approve,
+          reviewReason,
+          closureEmailComposer(this.outbound),
+          founderAuthorization,
+        ),
       undefined,
       'Request not found',
     );

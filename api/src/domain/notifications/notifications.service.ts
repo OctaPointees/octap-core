@@ -117,7 +117,7 @@ export class NotificationsService {
         mark.lastReadSequence,
         NOTIFICATION_UNREAD_CAP,
       );
-      const items = await this.consoleOpenItemsIn(tx, organizationId, role);
+      const items = await this.consoleOpenItemsIn(tx, organizationId, userId, role);
       return { unread: unread.length, openItems: counts(items), lastReadSequence: mark.lastReadSequence };
     });
   }
@@ -132,7 +132,7 @@ export class NotificationsService {
 
   async consoleOpenItems(userId: string, organizationId: string): Promise<OpenItemList> {
     return this.asMember(userId, organizationId, async (tx, role) => ({
-      items: await this.consoleOpenItemsIn(tx, organizationId, role),
+      items: await this.consoleOpenItemsIn(tx, organizationId, userId, role),
     }));
   }
 
@@ -226,8 +226,13 @@ export class NotificationsService {
     return { ...result, hasEarlier };
   }
 
-  /** What is waiting in the organization for `role`, oldest first. */
-  private async consoleOpenItemsIn(tx: DrizzleDb, organizationId: string, role: Role): Promise<OpenItem[]> {
+  /** What is waiting in the organization for `userId` in `role`, oldest first. */
+  private async consoleOpenItemsIn(
+    tx: DrizzleDb,
+    organizationId: string,
+    userId: string,
+    role: Role,
+  ): Promise<OpenItem[]> {
     const items = await this.notifications.failedVoucherPublishes(tx, organizationId);
     if (role === 'OWNER') {
       const now = new Date();
@@ -235,7 +240,7 @@ export class NotificationsService {
         ...(await this.notifications.pendingVoucherApprovals(tx, organizationId)),
         ...(await this.notifications.pendingCampaignApprovals(tx, organizationId, now)),
         ...(await this.notifications.underpaidOrders(tx, organizationId, now)),
-        ...(await this.notifications.authorizationRenewals(tx, organizationId, now)),
+        ...(await this.notifications.authorizationRenewals(tx, organizationId, userId, now)),
       );
       const license = await this.licenses.current(organizationId, now, tx);
       const state = license && licenseState(license.endsAt, now);

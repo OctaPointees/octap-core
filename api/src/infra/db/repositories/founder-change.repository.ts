@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import {
   VERIFICATION_ATTEMPTS,
+  type FounderAuthorization,
   type FounderChange,
   type FounderChangePerson,
   type FounderChangeState,
@@ -24,7 +25,8 @@ import {
   requireSystemAdmin,
 } from './console-access.js';
 import { organizationsOfAccount, requireNationalIdFree } from './onboarding-rules.js';
-import { accountName } from './organization-verifications.repository.js';
+import { authorizationDatesProblem, authorizedUntil } from './authorization-letter.js';
+import { accountName, followFounder } from './organization-verifications.repository.js';
 
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 type ChangeRequest = typeof organizationChangeRequests.$inferSelect;
@@ -51,6 +53,8 @@ export interface FounderChangePayload {
   objection?: { reason: string; at: string };
   approvedAt?: string;
   appliedAt?: string;
+  /** A company's, set at approval: the new founder's letter, or null when they are the legal representative. */
+  authorization?: FounderAuthorization | null;
 }
 
 export const isFounderChange = (payload: unknown): payload is FounderChangePayload =>
@@ -413,7 +417,13 @@ export class FounderChangeRepository {
    * applies at once when they are a verified person; otherwise it waits for their eKYC. Returns the
    * bucket keys to delete once committed.
    */
-  async decided(tx: Tx, request: ChangeRequest, approve: boolean, now: Date): Promise<(string | null)[]> {
+  async decided(
+    tx: Tx,
+    request: ChangeRequest,
+    approve: boolean,
+    now: Date,
+    authorization?: FounderAuthorization | null,
+  ): Promise<(string | null)[]> {
     const payload = request.payload as FounderChangePayload;
     if (!approve) return this.dropFiles(tx, request.id, now);
     const organizationId = request.organizationId!;
@@ -422,12 +432,30 @@ export class FounderChangeRepository {
         'The new founder is no longer an active Owner of this organization: reject this request',
       );
     const [org] = await tx
-      .select({ foundingOwnerId: organizations.foundingOwnerId })
+      .select({ foundingOwnerId: organizations.foundingOwnerId, organizationType: organizations.organizationType })
       .from(organizations)
       .where(eq(organizations.id, organizationId));
     if (org?.foundingOwnerId === payload.targetUserId)
       throw new ConsoleConflictError('This person is the founder already: reject this request');
-    const approved = { ...payload, approvedAt: now.toISOString() };
+    const company = org?.organizationType === 'COMPANY';
+    if (company && authorization === undefined)
+      throw new ConsoleValidationError(
+        'Say what the documents show: the dates of the new founder’s authorization letter, or null when they are the legal representative',
+      );
+    if (!company && authorization)
+      throw new ConsoleValidationError('Only a company’s founder acts under an authorization letter');
+    if (authorization) {
+      // Its age counts from when it was sent, so a request that waited for review isn't refused for it.
+      const problem = authorizationDatesProblem(authorization.signedOn, authorization.expiresOn, request.createdAt);
+      if (problem) throw new ConsoleValidationError(problem);
+      if (authorizedUntil(authorization.expiresOn).getTime() <= now.getTime())
+        throw new ConsoleConflictError('The authorization letter has expired: reject this request');
+    }
+    const approved: FounderChangePayload = {
+      ...payload,
+      approvedAt: now.toISOString(),
+      ...(company ? { authorization: authorization ?? null } : {}),
+    };
     await tx
       .update(organizationChangeRequests)
       .set({ payload: approved })
@@ -438,16 +466,13 @@ export class FounderChangeRepository {
 
   /**
    * Makes the new founder the founder: the request is approved and they are a verified person. The
-   * old founder stays an Owner. The documents' files go: the decision rests on the audit log now.
+   * old founder stays an Owner. The documents' files go: the decision rests on the audit log now. A
+   * company's authorization follows: the old founder's letter ends, and the new one's counts instead.
    */
   private async apply(tx: Tx, request: ChangeRequest, now: Date): Promise<(string | null)[]> {
     const payload = request.payload as FounderChangePayload;
     const organizationId = request.organizationId!;
-    const [org] = await tx
-      .select({ foundingOwnerId: organizations.foundingOwnerId })
-      .from(organizations)
-      .where(eq(organizations.id, organizationId))
-      .for('update');
+    const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId)).for('update');
     if (!(await this.isActiveOwner(tx, payload.targetUserId, organizationId))) return [];
     await tx
       .update(organizations)
@@ -457,6 +482,12 @@ export class FounderChangeRepository {
       .update(organizationChangeRequests)
       .set({ payload: { ...payload, appliedAt: now.toISOString() }, updatedAt: now })
       .where(eq(organizationChangeRequests.id, request.id));
+    // An unverified company has no authorization to move: the new founder verifies it.
+    const until =
+      payload.authorization && org?.verificationStatus === 'VERIFIED'
+        ? authorizedUntil(payload.authorization.expiresOn)
+        : null;
+    const letters = org?.organizationType === 'COMPANY' ? await followFounder(tx, org, until, now) : [];
     await recordAudit(tx, {
       organizationId,
       action: 'organization.founder_changed',
@@ -465,9 +496,12 @@ export class FounderChangeRepository {
       changes: {
         founder: { from: org?.foundingOwnerId ?? null, to: payload.targetUserId },
         changeRequestId: request.id,
+        ...(org?.organizationType === 'COMPANY'
+          ? { authorizedUntil: { from: org.authorizedUntil?.toISOString() ?? null, to: until?.toISOString() ?? null } }
+          : {}),
       },
     });
-    return this.dropFiles(tx, request.id, now);
+    return [...letters, ...(await this.dropFiles(tx, request.id, now))];
   }
 
   // The person's own eKYC check.

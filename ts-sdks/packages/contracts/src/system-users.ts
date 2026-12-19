@@ -112,6 +112,12 @@ export interface ConsoleIdentity {
      * open its verification (`VERIFICATION_REQUIRED`) until its Owner verifies it.
      */
     verificationStatus: OrganizationVerificationStatus;
+    /**
+     * Whether the console can open only its verification, closing and founder change now
+     * (`VERIFICATION_REQUIRED`): not `VERIFIED`, where eKYC is set up. Read this, not
+     * `verificationStatus`, to decide what to open: without eKYC nothing is blocked.
+     */
+    verificationRequired: boolean;
     /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */
     scheduledSuspension?: ScheduledSuspension;
     /** Set while the organization is closing (its closing was approved; never paused here); absent otherwise. */

@@ -18,6 +18,15 @@ describe('verificationAllows', () => {
     ['POST', `${base}/verification/certificate`, true],
     ['POST', `${base}/verification/challenge`, true],
     ['POST', `${base}/Verification/Attempts/`, true],
+    ['GET', `${base}/closure`, true],
+    ['POST', `${base}/closure/cancel`, true],
+    ['GET', `${base}/founder-change`, true],
+    ['POST', `${base}/founder-change`, true],
+    ['POST', `${base}/founder-change/objection`, true],
+    ['POST', `${base}/founder-change/cancel`, true],
+    ['GET', `${base}/staff`, true],
+    ['PATCH', `${base}/staff/${ORG}`, false],
+    ['GET', `${base}/change-requests`, false],
     ['GET', `${base}/members`, false],
     ['POST', `${base}/api-credentials`, false],
     ['GET', `${base}/verification-code`, false],
@@ -31,6 +40,14 @@ describe('verificationAllows', () => {
     it.each(cases)(`${status}: %s %s → %s`, (method, path, allowed) => {
       expect(verificationAllows(status, method, path, ORG)).toBe(allowed);
     });
+
+  it('lets a change request through only to close the organization', () => {
+    const path = `${base}/change-requests`;
+    const allows = (body?: unknown) => verificationAllows('NOT_VERIFIED', 'POST', path, ORG, body);
+    expect(allows({ requestType: 'DEACTIVATE' })).toBe(true);
+    for (const body of [undefined, null, {}, { requestType: 'PROVISION_PROGRAM' }, { requestType: ['DEACTIVATE'] }])
+      expect(allows(body)).toBe(false);
+  });
 
   it('lets every request through once the organization is verified', () => {
     for (const [method, path] of cases) expect(verificationAllows('VERIFIED', method, path, ORG)).toBe(true);
@@ -83,6 +100,14 @@ describe('requireVerified', () => {
     expect(() =>
       requireVerified(request('POST', `${base}/verification/challenge`), identity('NOT_VERIFIED'), on),
     ).not.toThrow();
+  });
+
+  it('reads the request body, so closing goes through and a program request does not', () => {
+    const post = (requestType: string) => ({ ...request('POST', `${base}/change-requests`), body: { requestType } });
+    expect(() => requireVerified(post('DEACTIVATE') as never, identity('NOT_VERIFIED'), on)).not.toThrow();
+    expect(() => requireVerified(post('BUDGET_TOP_UP') as never, identity('NOT_VERIFIED'), on)).toThrow(
+      ForbiddenException,
+    );
   });
 
   it("leaves someone outside the organization to the route's own refusal", () => {

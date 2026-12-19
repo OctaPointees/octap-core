@@ -259,6 +259,21 @@ again with `authorized=true` and an authorization letter (giấy uỷ quyền) t
      account);
   4. it is dated within the last 12 months and has an expiry;
   5. it carries the company seal, if the company uses one.
+  6. the certificate's legal representative is the one dangkykinhdoanh.gov.vn lists for the tax ID
+     (free; looked up by hand, also for a company that sent no letter): the tax ID lookup Core uses names
+     no representative, so this is what catches an edited certificate;
+  7. the representative agrees in the letter that OctaP processes their details and CCCD photos: the
+     Owner's `CERTIFICATE` consent can't be given for them.
+- **A template** (Vietnamese, with English under it; the Vietnamese prevails) is downloadable in the
+  console, and a letter in the company's own words counts as long as it says the same. No official form
+  was found for this letter. What it says rests on the Civil Code 2015 (91/2015/QH13): a legal entity may
+  authorize an individual (Art. 138(1)); within the scope it states (Art. 141(1)); for the term it states,
+  01 year when none (Arts. 140 and 563: the cap of 12 months is OctaP's policy, after that default, not a
+  legal limit); passing it on, such as inviting other Owners, needs the principal's agreement (Art. 564);
+  ending it early is the company's to report in writing (Art. 569(1)). The layout follows Stripe's
+  Singapore letter of authorization.
+- **Ended early or a new representative:** the company tells OctaP. Someone else takes over through a
+  founder change, which ends the old letter; a System Admin can suspend the organization meanwhile.
 - Approving sets `organizations.authorized_until` to the end of the expiry day (Vietnam time) and
   verifies the company; a letter already expired is refused (409). Once it passes, the identity
   retention sweep (`expireAuthorizations`, hourly) sets the company back to `NOT_VERIFIED`, audited
@@ -278,6 +293,11 @@ again with `authorized=true` and an authorization letter (giấy uỷ quyền) t
   before the expiry the Owner has an `authorizationRenewal` open item (`urgent` from 3 days), until the
   next letter is sent. A change of legal
   representative (`UPDATE_IDENTITY`) resets the status and clears `authorized_until`, as before.
+- **Only the founder** (`founding_owner_id`) sends the certificate and letter of an active company, or
+  passes eKYC under a letter: another Owner gets a 409, and neither `canRenew` nor the open item.
+  Someone else acting for the company becomes the founder first, where a System Admin checks their papers
+  and the founder may object. A founder change ends the old founder's letter (`followFounder`; see
+  `docs/console-google-login.md`).
 - No notarised letter and no eKYC of the representative: OctaP holds no money for the business, and
   the eKYC rules for opening accounts (Circular 17/2024/TT-NHNN) cover payment accounts only. A
   signed letter checked against the representative's CCCD, by a System Admin, is the bar.
@@ -378,11 +398,15 @@ Owner and Business Developers, except:
 
 - `GET /v1/console/organizations/:id`, and
 - its own verification: `…/verification` and everything under it (consents, identity, certificate,
-  challenge, attempts).
+  challenge, attempts);
+- closing it: `…/closure`, `…/closure/cancel`, and `POST …/change-requests` for `DEACTIVATE` only, so a
+  business can always stop, and a letter that lapses during the notice doesn't hide the countdown;
+- changing the founder: `…/founder-change` and what is under it, and `GET …/staff` to choose who, since
+  a founder who left can't verify.
 
 Only an active Owner can verify; a Business Developer waits for them. `IN_REVIEW` is blocked too: it
-waits for OctaP. `GET /v1/console/me` gives each organization's `verificationStatus`, so the console
-opens the verification page instead. Nothing else changes: the business's API keys, its customers
+waits for OctaP. `GET /v1/console/me` gives each organization's `verificationStatus` and
+`verificationRequired` (whether this block applies), so the console opens the verification page instead. Nothing else changes: the business's API keys, its customers
 (earning, redeeming, the member portal), webhook deliveries and the workers keep running, so no
 customer is cut off while the Owner verifies. Where eKYC isn't set up (`EKYC_URL`,
 `EKYC_SERVICE_KEY`), there is nothing to verify with and nothing is blocked.

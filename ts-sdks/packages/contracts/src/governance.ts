@@ -334,4 +334,16 @@ export interface OrganizationClosure {
 export interface ReviewDecisionInput {
   /** 1–1000 characters. */
   reason: string;
+  /**
+   * Approving a founder change of a company only, and required there: what the documents show about the
+   * new founder. The dates of the legal representative's authorization letter, or null when the new
+   * founder is the legal representative.
+   */
+  authorization?: FounderAuthorization | null;
+}
+
+/** The authorization letter a new founder acts under, as a System Admin reads it (`YYYY-MM-DD`). */
+export interface FounderAuthorization {
+  signedOn: string;
+  expiresOn: string;
 }

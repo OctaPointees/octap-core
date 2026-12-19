@@ -1264,6 +1264,22 @@ describe('organization onboarding: phone, limits and eKYC', () => {
           .expect(200);
       // Within 30 days of the expiry: the next letter may be sent now, and the company stays verified.
       expect((await state()).body).toMatchObject({ verificationStatus: 'VERIFIED', canRenew: true, renewal: null });
+      // Only the founder may send it: another Owner would put the company's authorization in their own name.
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId, systemUserId: ids.other, role: 'OWNER' });
+      const asOther = await ctx
+        .http()
+        .get(`/v1/console/organizations/${organizationId}/verification`)
+        .set('Authorization', bearer('other'))
+        .expect(200);
+      expect(asOther.body).toMatchObject({ verificationStatus: 'VERIFIED', canRenew: false });
+      const refused = await uploadCertificate(
+        organizationId,
+        { taxId: '0312345678', representativeName: 'Le Van Dai', nationalId: '079200001234' },
+        'other',
+      ).expect(409);
+      expect(refused.body.message).toMatch(/Only the founder/);
       const renewed = (await authorized({ signedOn: day(-1), expiresOn: day(200) }).expect(201)).body;
       expect(renewed).toMatchObject({
         verificationStatus: 'VERIFIED',
@@ -2031,12 +2047,38 @@ describe('organization onboarding: phone, limits and eKYC', () => {
           .set('Authorization', bearer('applicant'));
         expect(state.body.code).not.toBe('VERIFICATION_REQUIRED');
       }
-      const me = await ctx.http().get('/v1/console/me').set('Authorization', bearer('applicant')).expect(200);
-      expect(
-        (me.body.organizations as { verificationStatus: string }[]).every(
-          (org) => org.verificationStatus === 'NOT_VERIFIED',
-        ),
-      ).toBe(true);
+      const required = async () =>
+        (
+          (await ctx.http().get('/v1/console/me').set('Authorization', bearer('applicant')).expect(200)).body
+            .organizations as { verificationStatus: string; verificationRequired: boolean }[]
+        ).map((org) => [org.verificationStatus, org.verificationRequired]);
+      expect(await required()).toEqual([
+        ['NOT_VERIFIED', true],
+        ['NOT_VERIFIED', true],
+      ]);
+      // Without eKYC nothing is blocked, and /me says so.
+      vi.unstubAllEnvs();
+      expect(await required()).toEqual([
+        ['NOT_VERIFIED', false],
+        ['NOT_VERIFIED', false],
+      ]);
+    });
+
+    it('still reaches closing the organization and changing its founder', async () => {
+      eKycOn();
+      const orgId = await activeUnverified();
+      const get = (path: string) =>
+        ctx.http().get(`/v1/console/organizations/${orgId}${path}`).set('Authorization', bearer('applicant'));
+      for (const path of ['/closure', '/founder-change', '/staff'])
+        expect((await get(path)).body?.code, path).not.toBe('VERIFICATION_REQUIRED');
+      const propose = (requestType: string) =>
+        ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/change-requests`)
+          .set('Authorization', bearer('applicant'))
+          .send({ requestType });
+      expect((await propose('DEACTIVATE')).body.code).not.toBe('VERIFICATION_REQUIRED');
+      expect((await propose('PROVISION_PROGRAM')).body.code).toBe('VERIFICATION_REQUIRED');
     });
 
     it("keeps the business's API keys working, so its customers aren't affected", async () => {

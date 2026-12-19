@@ -75,6 +75,7 @@ const org = (organizationId: string, persona: Organization['persona'] = 'BUSINES
   representativeName: null,
   logoUrl: null,
   verificationStatus: 'VERIFIED',
+  verificationRequired: false,
 });
 
 const REDIRECT = 'http://localhost:6274/oauth/callback';

@@ -340,14 +340,15 @@ export class ConsoleAccessGuard implements CanActivate {
 }
 
 /**
- * An active organization that isn't verified yet opens only its own verification from the console
+ * An active organization that isn't verified yet opens only its own verification, closing and founder
+ * change from the console
  * (`verification-required.ts`), for its Owner and its Business Developers alike, and over MCP too.
  * Someone outside the organization gets the route's own refusal instead. Where eKYC isn't set up
  * (`EKYC_URL`), there is nothing to verify with: a System Admin's approval is the only check, and
  * nothing is blocked.
  */
 export function requireVerified(
-  request: Pick<ConsoleRequest, 'method' | 'path' | 'params'>,
+  request: Pick<ConsoleRequest, 'method' | 'path' | 'params' | 'body'>,
   identity: ConsoleIdentity,
   eKycSetUp: () => boolean = ekycConfigured,
 ) {
@@ -355,7 +356,10 @@ export function requireVerified(
   if (organizationId === undefined || !eKycSetUp()) return;
   const id = organizationId.toLowerCase();
   const membership = identity.organizations.find((org) => org.organizationId.toLowerCase() === id);
-  if (!membership || verificationAllows(membership.verificationStatus, request.method, request.path, organizationId))
+  if (
+    !membership ||
+    verificationAllows(membership.verificationStatus, request.method, request.path, organizationId, request.body)
+  )
     return;
   const body: VerificationRequiredError = {
     statusCode: 403,

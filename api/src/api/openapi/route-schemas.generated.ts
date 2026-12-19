@@ -3478,6 +3478,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               "$ref": "#/components/schemas/OrganizationVerificationStatus",
               "description": "Whether OctaP checked who is behind it. Anything but `VERIFIED` means the console can only\nopen its verification (`VERIFICATION_REQUIRED`) until its Owner verifies it."
             },
+            "verificationRequired": {
+              "description": "Whether the console can open only its verification, closing and founder change now\n(`VERIFICATION_REQUIRED`): not `VERIFIED`, where eKYC is set up. Read this, not\n`verificationStatus`, to decide what to open: without eKYC nothing is blocked.",
+              "type": "boolean"
+            },
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
@@ -3495,6 +3499,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "persona",
             "representativeName",
             "slug",
+            "verificationRequired",
             "verificationStatus"
           ]
         }
@@ -3609,6 +3614,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               "$ref": "#/components/schemas/OrganizationVerificationStatus",
               "description": "Whether OctaP checked who is behind it. Anything but `VERIFIED` means the console can only\nopen its verification (`VERIFICATION_REQUIRED`) until its Owner verifies it."
             },
+            "verificationRequired": {
+              "description": "Whether the console can open only its verification, closing and founder change now\n(`VERIFICATION_REQUIRED`): not `VERIFIED`, where eKYC is set up. Read this, not\n`verificationStatus`, to decide what to open: without eKYC nothing is blocked.",
+              "type": "boolean"
+            },
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
@@ -3626,6 +3635,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "persona",
             "representativeName",
             "slug",
+            "verificationRequired",
             "verificationStatus"
           ]
         }
@@ -13355,6 +13365,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reason": {
         "description": "1–1000 characters.",
         "type": "string"
+      },
+      "authorization": {
+        "description": "Approving a founder change of a company only, and required there: what the documents show about the\nnew founder. The dates of the legal representative's authorization letter, or null when the new\nfounder is the legal representative.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/FounderAuthorization"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -13806,6 +13827,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reason": {
         "description": "1–1000 characters.",
         "type": "string"
+      },
+      "authorization": {
+        "description": "Approving a founder change of a company only, and required there: what the documents show about the\nnew founder. The dates of the legal representative's authorization letter, or null when the new\nfounder is the legal representative.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/FounderAuthorization"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -15915,6 +15947,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reason": {
         "description": "1–1000 characters.",
         "type": "string"
+      },
+      "authorization": {
+        "description": "Approving a founder change of a company only, and required there: what the documents show about the\nnew founder. The dates of the legal representative's authorization letter, or null when the new\nfounder is the legal representative.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/FounderAuthorization"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -16089,6 +16132,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reason": {
         "description": "1–1000 characters.",
         "type": "string"
+      },
+      "authorization": {
+        "description": "Approving a founder change of a company only, and required there: what the documents show about the\nnew founder. The dates of the legal representative's authorization letter, or null when the new\nfounder is the legal representative.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/FounderAuthorization"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -21245,6 +21299,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reviewReason",
       "reviewedAt",
       "status"
+    ]
+  },
+  "FounderAuthorization": {
+    "description": "The authorization letter a new founder acts under, as a System Admin reads it (`YYYY-MM-DD`).",
+    "type": "object",
+    "properties": {
+      "signedOn": {
+        "type": "string"
+      },
+      "expiresOn": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiresOn",
+      "signedOn"
     ]
   },
   "IdentityChangePayload": {
