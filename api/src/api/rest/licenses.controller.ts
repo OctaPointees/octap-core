@@ -22,6 +22,7 @@ import {
   type OrganizationLicenseHistoryDto,
   type PlatformLicensePage,
   type PlatformLicenseState,
+  type PublicLicensePlanDto,
 } from '@octap/contracts';
 import { LicenseService } from '#domain/licensing/license.service.js';
 import { LicenseOrderService } from '#domain/licensing/license-order.service.js';
@@ -65,6 +66,21 @@ export class ConsoleLicensePlansController {
   @Header('Cache-Control', 'no-store')
   list(): Promise<LicensePlanDto[]> {
     return this.licenses.listOffered();
+  }
+}
+
+/**
+ * The plans, for anyone (the octap.biz/plans page): every active plan with what it includes and the
+ * price the console shows. No sign-in; a browser or CDN may keep it for 5 minutes.
+ */
+@Public()
+@Controller('v1/license-plans')
+export class PublicLicensePlansController {
+  constructor(private readonly licenses: LicenseService) {}
+  @Get()
+  @Header('Cache-Control', 'public, max-age=300')
+  list(): Promise<PublicLicensePlanDto[]> {
+    return this.licenses.listPublic();
   }
 }
 

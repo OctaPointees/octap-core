@@ -206,6 +206,34 @@ describe('licenses (OCT-329, part 1)', () => {
       await platform('owner').list().expect(403);
     });
 
+    it('shows anyone, with no sign-in, every active plan with the price the console shows (octap.biz/plans)', async () => {
+      await platform().update(plans.STARTER.id, { monthlyPriceVnd: 9000, listPriceVnd: 990_000 }).expect(200);
+      const open = await ctx.http().get('/v1/license-plans').expect(200);
+      expect(open.headers['cache-control']).toBe('public, max-age=300');
+      // The trial and the contract plan too, by tier; the price charged and the ids stay private.
+      expect(open.body.map((plan: { tier: string }) => plan.tier)).toEqual([
+        'TRIAL',
+        'STARTER',
+        'GROWTH',
+        'ENTERPRISE',
+      ]);
+      expect(open.body[1]).toEqual({
+        tier: 'STARTER',
+        name: 'Starter',
+        monthlyPriceVnd: 990_000,
+        termMonthsAllowed: [3, 6, 12],
+        durationDays: null,
+        entitlements: plans.STARTER.entitlements,
+        purchasable: true,
+      });
+      expect(open.body[2].monthlyPriceVnd).toBe(plans.GROWTH.monthlyPriceVnd);
+
+      // A retired plan is no longer shown.
+      await platform().update(plans.GROWTH.id, { active: false }).expect(200);
+      const after = await ctx.http().get('/v1/license-plans').expect(200);
+      expect(after.body.map((plan: { tier: string }) => plan.tier)).toEqual(['TRIAL', 'STARTER', 'ENTERPRISE']);
+    });
+
     it('lets only the System Admin create and edit plans, and editing never changes a license already granted', async () => {
       const body = {
         tier: 'STARTER',

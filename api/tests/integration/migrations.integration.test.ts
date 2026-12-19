@@ -22,8 +22,15 @@ async function removeFixture(folder: string) {
   await rm(folder, { recursive: true, force: true });
 }
 
-/** Runs `check` against a disposable database migrated up to and including migration `upTo`. */
-async function withDatabaseAt(upTo: number, check: (client: postgres.Sql) => Promise<void>) {
+/**
+ * Runs `check` against a disposable database migrated up to and including migration `upTo`.
+ * `migrateTo(n)` applies the migrations after it up to and including `n`, so a test can stop at its
+ * own migration and later ones don't change what it checks.
+ */
+async function withDatabaseAt(
+  upTo: number,
+  check: (client: postgres.Sql, migrateTo: (upTo: number) => Promise<void>) => Promise<void>,
+) {
   const url = new URL(process.env.DATABASE_URL!);
   const name = `octap_migration_${randomUUID().replaceAll('-', '')}_test`;
   const admin = postgres(url.toString(), { max: 1, onnotice: () => {} });
@@ -35,14 +42,17 @@ async function withDatabaseAt(upTo: number, check: (client: postgres.Sql) => Pro
     client = postgres(url.toString(), { max: 1, onnotice: () => {} });
     await client.unsafe(await readFile(compat, 'utf8'));
     await mkdir(join(folder, 'meta'));
-    const journal = JSON.parse(await readFile(join(migrations, 'meta/_journal.json'), 'utf8'));
-    journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx <= upTo);
-    for (const entry of journal.entries) {
-      await copyFile(join(migrations, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`));
-    }
-    await writeFile(join(folder, 'meta/_journal.json'), JSON.stringify(journal));
-    await migrate(drizzle(client), { migrationsFolder: folder });
-    await check(client);
+    const migrateTo = async (last: number) => {
+      const journal = JSON.parse(await readFile(join(migrations, 'meta/_journal.json'), 'utf8'));
+      journal.entries = journal.entries.filter((entry: { idx: number }) => entry.idx <= last);
+      for (const entry of journal.entries) {
+        await copyFile(join(migrations, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`));
+      }
+      await writeFile(join(folder, 'meta/_journal.json'), JSON.stringify(journal));
+      await migrate(drizzle(client!), { migrationsFolder: folder });
+    };
+    await migrateTo(upTo);
+    await check(client, migrateTo);
   } finally {
     await client?.end();
     // The name is generated here and this connection is the disposable integration database.
@@ -347,8 +357,8 @@ describe('0061_membership_levels', () => {
   });
 
   it('adds membership levels to the Trial, Growth and Enterprise plans, not Starter', async () => {
-    await withDatabaseAt(60, async (client) => {
-      await migrate(drizzle(client), { migrationsFolder: migrations });
+    await withDatabaseAt(60, async (client, migrateTo) => {
+      await migrateTo(61);
       const plans = await client`select tier, entitlements->'features' as features from license_plans`;
       const has = Object.fromEntries(
         plans.map((p) => [p.tier, (p.features as string[]).filter((f) => f === 'membership.levels').length]),
@@ -360,14 +370,14 @@ describe('0061_membership_levels', () => {
 
 describe('0098_trial_without_assistant', () => {
   it('takes the AI assistant off the Trial plan only, and leaves licenses already granted alone', async () => {
-    await withDatabaseAt(97, async (client) => {
+    await withDatabaseAt(97, async (client, migrateTo) => {
       const [org] = await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`;
       const [trial] = await client`select id, tier, name, entitlements from license_plans where tier = 'TRIAL'`;
       expect(trial.entitlements.features).toContain('assistant');
       await client`insert into licenses (organization_id, plan_id, tier, plan_name, entitlements, monthly_price_vnd, source, starts_at, ends_at)
         values (${org.id}, ${trial.id}, 'TRIAL', ${trial.name}, ${JSON.stringify(trial.entitlements)}::jsonb, 0, 'TRIAL', now(), now() + interval '14 days')`;
 
-      await migrate(drizzle(client), { migrationsFolder: migrations });
+      await migrateTo(98);
 
       const plans = await client`select tier, entitlements->'features' as features from license_plans`;
       const has = Object.fromEntries(
@@ -399,13 +409,13 @@ describe('0099_plan_list_price', () => {
 
 describe('0100_assistant_token_allowance', () => {
   it('gives Growth and Enterprise a monthly AI token allowance, licenses included, and the others none', async () => {
-    await withDatabaseAt(99, async (client) => {
+    await withDatabaseAt(99, async (client, migrateTo) => {
       const [org] = await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`;
       const [growth] = await client`select id, name, entitlements from license_plans where tier = 'GROWTH'`;
       await client`insert into licenses (organization_id, plan_id, tier, plan_name, entitlements, monthly_price_vnd, source, starts_at, ends_at)
         values (${org.id}, ${growth.id}, 'GROWTH', ${growth.name}, ${JSON.stringify(growth.entitlements)}::jsonb, 0, 'MIGRATION', now(), now() + interval '12 months')`;
 
-      await migrate(drizzle(client), { migrationsFolder: migrations });
+      await migrateTo(100);
 
       const plans =
         await client`select tier, entitlements->'limits'->'assistantTokensMonthly' as tokens from license_plans order by tier`;
@@ -599,6 +609,74 @@ describe('0085_drop_external_member_id', () => {
       expect(left).toHaveLength(0);
       const index = await client`select indexname from pg_indexes where indexname = 'org_external_member_id_idx'`;
       expect(index).toHaveLength(0);
+    });
+  });
+});
+
+describe('0102_retier_plans', () => {
+  it("moves each plan down a tier: the trial gets Starter's, Starter gets Growth's, Growth gets more room", async () => {
+    await withDatabaseAt(101, async (client) => {
+      const before = Object.fromEntries(
+        (await client`select id, tier, name, entitlements, monthly_price_vnd, list_price_vnd from license_plans`).map(
+          (p) => [p.tier, p],
+        ),
+      );
+      // A System Admin's edit to Starter moves down to the trial with it.
+      await client`update license_plans set entitlements = jsonb_set(entitlements, '{limits,members}', '6000') where tier = 'STARTER'`;
+      before.STARTER.entitlements.limits.members = 6000;
+      const [org] = await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`;
+      // Dates from now, in days: started that long ago, ends that far ahead.
+      const grant = (tier: string, source: string, startedDaysAgo: number, endsInDays: number) =>
+        client`insert into licenses (organization_id, plan_id, tier, plan_name, entitlements, monthly_price_vnd, source, starts_at, ends_at)
+          values (${org.id}, ${before[tier].id}, ${tier}, ${before[tier].name}, ${JSON.stringify(before[tier].entitlements)}::jsonb,
+            0, ${source}, now() - make_interval(days => ${startedDaysAgo}), now() + make_interval(days => ${endsInDays})) returning id`;
+      const [trial] = await grant('TRIAL', 'TRIAL', 2, 12);
+      const [oldStarter] = await grant('STARTER', 'PURCHASE', 120, -30);
+      const [starter] = await grant('STARTER', 'PURCHASE', 10, 80);
+      const [growth] = await grant('GROWTH', 'MIGRATION', 30, 335);
+      await client`insert into license_orders (organization_id, plan_id, tier, plan_name, term_months, amount_vnd, monthly_price_vnd, entitlements, payment_code, expires_at)
+        values (${org.id}, ${before.STARTER.id}, 'STARTER', 'Starter', 3, 27000, 9000, ${JSON.stringify(before.STARTER.entitlements)}::jsonb,
+          'OCTAP12345678', now() + interval '1 day')`;
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const after = Object.fromEntries(
+        (await client`select tier, entitlements, monthly_price_vnd, list_price_vnd from license_plans`).map((p) => [
+          p.tier,
+          p,
+        ]),
+      );
+      expect(after.TRIAL.entitlements).toEqual(before.STARTER.entitlements);
+      expect(after.STARTER.entitlements).toEqual(before.GROWTH.entitlements);
+      expect(after.STARTER.entitlements.features).toContain('assistant');
+      expect(after.GROWTH.entitlements).toEqual({
+        features: before.GROWTH.entitlements.features,
+        limits: {
+          transactionsMonthly: 200000,
+          members: 200000,
+          apiKeys: 20,
+          teamMembers: 20,
+          assistantTokensMonthly: 5000000,
+        },
+      });
+      expect(after.ENTERPRISE.entitlements).toEqual(before.ENTERPRISE.entitlements);
+      for (const tier of ['TRIAL', 'STARTER', 'GROWTH', 'ENTERPRISE'])
+        expect([after[tier].monthly_price_vnd, after[tier].list_price_vnd]).toEqual([
+          before[tier].monthly_price_vnd,
+          before[tier].list_price_vnd,
+        ]);
+
+      const licenses = Object.fromEntries(
+        (await client`select id, entitlements from licenses`).map((l) => [l.id, l.entitlements]),
+      );
+      // Starter and Growth only gain, so the licenses in force move with their plan; the trial and
+      // a license long expired keep what they were given.
+      expect(licenses[starter.id]).toEqual(after.STARTER.entitlements);
+      expect(licenses[growth.id]).toEqual(after.GROWTH.entitlements);
+      expect(licenses[trial.id]).toEqual(before.TRIAL.entitlements);
+      expect(licenses[oldStarter.id]).toEqual(before.STARTER.entitlements);
+      const [order] = await client`select entitlements from license_orders`;
+      expect(order.entitlements).toEqual(after.STARTER.entitlements);
     });
   });
 });

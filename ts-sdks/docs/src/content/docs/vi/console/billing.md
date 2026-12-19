@@ -7,7 +7,7 @@ description: Các gói, những gì license giới hạn, thông báo mức sử
 
 ## Các gói
 
-Có các gói **Trial**, **Starter**, **Growth** và **Enterprise**. Organization mới nhận gói dùng thử miễn phí khi đã xác minh: 14 ngày, có mọi tính năng trừ **Assistant**. Gói Enterprise chỉ bán cho công ty đã xác minh. **Plan & Billing** và trang thanh toán hiện giá, giới hạn và tính năng của từng gói.
+Có các gói **Trial**, **Starter**, **Growth** và **Enterprise**. Organization mới nhận gói dùng thử miễn phí khi đã xác minh: 14 ngày, có lô voucher, webhook và key sandbox. **Starter** có thêm mọi tính năng còn lại, kể cả **Assistant**; **Growth** có cùng tính năng với hạn mức cao hơn. Gói Enterprise chỉ bán cho công ty đã xác minh. [octap.biz/plans](https://octap.biz/plans), **Plan & Billing** và trang thanh toán hiện giá, giới hạn và tính năng của từng gói.
 
 License giới hạn:
 

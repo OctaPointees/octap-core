@@ -10,8 +10,8 @@ Each organization makes its own levels (Silver, Gold, …) in one of three modes
 | API key | `GET /v1/membership`, `GET /v1/membership/members/:memberId` (`read`), `PUT …/level` (`write`) |
 | Customer | `POST /v1/membership/me` with their customer token: their own level only |
 
-Membership levels are the `membership.levels` license feature: Trial, Growth and Enterprise, not
-Starter. Without it, every change above is a 402 `LICENSE_FEATURE_NOT_INCLUDED`. Reads, the preview and
+Membership levels are the `membership.levels` license feature: Starter, Growth and Enterprise, not
+the trial (since migration 0102). Without it, every change above is a 402 `LICENSE_FEATURE_NOT_INCLUDED`. Reads, the preview and
 automatic moves go on, so a downgraded organization keeps its levels. Earns get no extra points from a
 level, and are never refused for it: a merchant's app keeps working. The customer-facing reads
 (`GET …/members/:memberId`, `/me`) then report each level's `multiplierBps` as 10000, what an earn gets;

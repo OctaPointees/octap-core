@@ -10,6 +10,7 @@ import {
   LICENSE_LIMIT_KEYS,
   LICENSE_TIERS,
   type CreateLicensePlanRequest,
+  type PublicLicensePlanDto,
   type LicenseEntitlements,
   type LicenseErrorBody,
   type LicenseRefusalCounts,
@@ -170,6 +171,11 @@ export class LicenseService {
   /** What an Owner can buy, cheapest first. */
   async listOffered(): Promise<LicensePlanDto[]> {
     return (await this.licenses.listPlans(true)).map(toPlanDto);
+  }
+
+  /** The active catalogue for anyone, signed in or not (octap.biz/plans): the shown price only. */
+  async listPublic(): Promise<PublicLicensePlanDto[]> {
+    return (await this.licenses.listActivePlans()).map(toPublicPlanDto);
   }
 
   /** The whole catalogue, inactive and granted-only plans included. */
@@ -359,6 +365,19 @@ export function toPlanDto(plan: LicensePlan): LicensePlanDto {
     active: plan.active,
     createdAt: plan.createdAt.toISOString(),
     updatedAt: plan.updatedAt.toISOString(),
+  };
+}
+
+/** The price charged stays private: a visitor sees the price the console shows. */
+export function toPublicPlanDto(plan: LicensePlan): PublicLicensePlanDto {
+  return {
+    tier: plan.tier,
+    name: plan.name,
+    monthlyPriceVnd: plan.listPriceVnd ?? plan.monthlyPriceVnd,
+    termMonthsAllowed: plan.termMonthsAllowed,
+    durationDays: plan.durationDays,
+    entitlements: plan.entitlements,
+    purchasable: plan.purchasable,
   };
 }
 
