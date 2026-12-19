@@ -13,21 +13,25 @@ Menu bên trái giống nhau với mọi người. Business Developer không th�
 | --- | --- | --- |
 | | **Dashboard** | Xem việc cần xử lý. Owner thấy chương trình; Business Developer thấy phần tích hợp. |
 | | **Assistant** | Hỏi về chương trình qua khung chat. Xem [Dùng Assistant trong console](/vi/business/use-the-console-assistant/). |
-| **Run program** | **Insights** | Chương trình có hiệu quả không: điểm đã tích và đã dùng, thành viên hoạt động, voucher được dùng. |
+| **Run program** | **Loyalty program** | Quy tắc tích điểm và ngân sách. Mở được trước khi chương trình chạy: Owner thiết lập ở đây. |
+| | **Insights** | Chương trình có hiệu quả không: điểm đã tích và đã dùng, thành viên hoạt động, voucher được dùng. |
 | | **Members** | Mọi thành viên, điểm, voucher và hạng của họ. |
+| | **Membership levels** | Các hạng như Bạc, Vàng, và cách thành viên lên, xuống hạng. |
 | | **Transactions** | Mọi thay đổi điểm, thật hoặc sandbox. Bấm một dòng để mở trace. |
-| | **Vouchers** | Ưu đãi thành viên đổi bằng điểm, nhận miễn phí, hoặc được bạn tặng. Các lần nhập file cũng ở đây. |
+| | **Vouchers** | Ưu đãi thành viên đổi bằng điểm, nhận miễn phí, hoặc được bạn tặng. Các lần nhập file và **Voucher settings** (duyệt voucher, chính sách hoàn điểm) cũng ở đây. |
 | | **Campaigns** | Khuyến mãi có thời hạn: thưởng thêm điểm, gom nhóm voucher, hoặc cả hai. |
 | **Build** | **API keys** | Key mà server của bạn dùng để gọi OctaP. |
 | | **Webhooks** | Nơi OctaP gửi sự kiện tới, và kết quả gửi. |
+| | **Customer sign-in** | Các website khách đăng nhập, và những gì hỏi khách mới. |
 | | **Request log** | Mọi lệnh gọi bằng API key của bạn, lưu 30 ngày. |
 | | **MCP apps** | Ứng dụng AI như Claude thay bạn thao tác trong OctaP. |
 | **Organization** | **Team** | Những người được mở organization, và lời mời. |
+| | **Notifications** | Việc cần bạn xử lý và những gì đã xảy ra. Biểu tượng chuông trên thanh trên cùng cũng mở trang này. |
 | | **Audit** | **Action history** và **Sealed records**. |
-| | **Settings** | **General**, **Legal identity**, **Loyalty program**, **Membership**, **Vouchers**, **Customer sign-in**. |
 | | **Plan & Billing** | License, mức sử dụng tháng này, và các lần thanh toán. |
+| | **Settings** | Tên và địa chỉ organization, thông tin pháp lý (lấy từ bước xác minh, chỉ xem), và đóng organization. |
 
-Biểu tượng chuông trên thanh trên cùng mở **Notifications**. **Exports** chứa các file lớn bạn đã yêu cầu. Ô tìm kiếm trên thanh trên cùng tìm trang và thành viên, hoặc tra một mã.
+Trước khi chương trình chạy, chỉ mở được Dashboard, Loyalty program, Notifications, Team, Plan & Billing và Settings. **Exports** chứa các file lớn bạn đã yêu cầu. Ô tìm kiếm trên thanh trên cùng tìm trang và thành viên, hoặc tra một mã.
 
 ## Ai được làm gì
 
