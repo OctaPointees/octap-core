@@ -701,6 +701,20 @@
       "when": 1797703059928,
       "tag": "0099_plan_list_price",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1797704830498,
+      "tag": "0100_assistant_token_allowance",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1797706517295,
+      "tag": "0101_test_messages_emailed",
+      "breakpoints": true
     }
   ]
 }

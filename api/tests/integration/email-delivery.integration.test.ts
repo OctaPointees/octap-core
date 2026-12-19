@@ -86,13 +86,20 @@ describe('email delivery: codes in the request, invitations through the queue', 
         .send({ channel: 'EMAIL', destination: 'person@example.com', code })
         .expect(200);
 
-    it('emails the code within the request and keeps no plain copy', async () => {
+    it('emails the code within the request, and lists a copy on the test-message page off mainnet', async () => {
       await sendCode().expect(201);
       expect(smtp.sent).toHaveLength(1);
       expect(smtp.sent[0]).toMatchObject({ to: 'person@example.com', subject: 'Your OctaP verification code' });
       const code = /\b(\d{6})\b/.exec(smtp.sent[0].text)?.[1];
       expect(code).toBeDefined();
-      expect(await ctx.db.select().from(schema.testMessages)).toEqual([]);
+      const listed = await ctx
+        .http()
+        .get('/v1/platform/test-messages')
+        .set('Authorization', bearer('admin'))
+        .expect(200);
+      expect(listed.body.items).toEqual([
+        expect.objectContaining({ channel: 'EMAIL', destination: 'person@example.com', code, emailed: true }),
+      ]);
       expect((await verify(code!)).body).toEqual({ valid: true });
     });
 

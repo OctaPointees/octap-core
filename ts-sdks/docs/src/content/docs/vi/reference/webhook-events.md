@@ -40,7 +40,7 @@ Endpoint nhận mọi loại event, trừ khi Owner chỉ chọn một số lo�
 | [`budget.low`](#budgetlow) | Ngân sách phát hành vượt một mức phần trăm của Owner (mặc định 80% và 95%), hoặc chỉ còn đủ dùng số ngày của Owner trở xuống | Kiểm tra 5 phút một lần, mỗi lần vượt một event, số ngày còn lại tối đa một lần mỗi ngày |
 | [`budget.issuance_unusual`](#budgetissuance_unusual) | Hôm nay phát nhiều điểm hơn mức một ngày của Owner, hoặc không phát điểm nào trong số giờ yên lặng của Owner | Kiểm tra 5 phút một lần, tối đa một lần mỗi ngày, một lần mỗi khoảng yên lặng |
 | [`points.expiring`](#pointsexpiring) | Điểm của khách sẽ hết hạn trong 30 ngày, rồi trong 7 ngày | Kiểm tra 10 phút một lần, mỗi mốc một lần cho cùng số điểm |
-| [`license.usage_threshold`](#licenseusage_threshold) | Số giao dịch trong tháng license chạm 80% hoặc 100% hạn mức của license | Đưa vào hàng đợi cùng giao dịch, mỗi mốc một lần mỗi tháng license |
+| [`license.usage_threshold`](#licenseusage_threshold) | Số giao dịch, hoặc token AI của Assistant, trong tháng license chạm 80% hoặc 100% hạn mức của license | Đưa vào hàng đợi cùng giao dịch, mỗi mốc một lần mỗi tháng license |
 | [`license.expiry_notice`](#licenseexpiry_notice) | License còn 30, 7 hoặc 1 ngày là hết hạn, vào thời gian gia hạn thêm, hoặc đã hết hạn | Kiểm tra 15 phút một lần, mỗi mốc gửi một lần |
 | [`program.provisioned` và các thay đổi chương trình, ngân sách khác](#thay-đổi-chương-trình-và-ngân-sách) | Một thay đổi điều khoản chương trình đã được áp dụng, hoặc không | Đưa vào hàng đợi khi worker xử lý xong |
 | [`license.activated`, `license.renewed`, `license.upgraded`](#licenseactivated-licenserenewed-và-licenseupgraded) | Chuyển khoản của bạn đã trả cho một đơn license | Đưa vào hàng đợi cùng lần thanh toán, mỗi đơn một lần |
@@ -285,11 +285,13 @@ Lời nhắc cho khách của bạn: một phần điểm của họ sắp hết
 
 Số giao dịch của tổ chức bạn trong tháng license này (tích điểm, đổi điểm khi thanh toán và nhận voucher trả phí) đã chạm 80% hoặc 100% mức license cho phép. Quá 100%, OctaP vẫn nhận tiếp tới 110%, sau đó mỗi giao dịch bị từ chối với 402 `LICENSE_LIMIT_REACHED` cho tới khi tháng license mới bắt đầu ở `periodEnd`. Nâng gói license để tăng hạn mức.
 
+Với `limit: 'assistantTokensMonthly'`, đây là token AI của Assistant trên console: tới 100%, câu hỏi mới bị từ chối với 402 cho tới `periodEnd`.
+
 | Trường | Kiểu | Mô tả |
 | --- | --- | --- |
-| `limit` | `'transactionsMonthly'` | Hạn mức được nói tới |
+| `limit` | `'transactionsMonthly' \| 'assistantTokensMonthly'` | Hạn mức được nói tới |
 | `threshold` | `80 \| 100` | Mốc phần trăm đã chạm |
-| `used` | `number` | Số giao dịch đã đếm trong tháng license, tính cả giao dịch này |
+| `used` | `number` | Số giao dịch (hoặc token AI) đã đếm trong tháng license, tính cả lần này |
 | `allowed` | `number` | Hạn mức mỗi tháng của license |
 | `periodStart` | `string` | Lúc tháng license này bắt đầu |
 | `periodEnd` | `string` | Lúc tháng kết thúc và bộ đếm bắt đầu lại |

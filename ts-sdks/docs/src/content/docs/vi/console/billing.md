@@ -17,6 +17,7 @@ License giới hạn:
 | **Members** | Thành viên đang hoạt động, không bị chặn | Từ chối thành viên mới |
 | **API keys** | Key đang hoạt động, tính cả key sandbox | Từ chối key mới |
 | **Team members** | Owner và các Business Developer | Từ chối người mới |
+| **AI tokens** | Token **Assistant** đã dùng trong tháng license, cả câu hỏi và câu trả lời | Câu hỏi mới chờ tới tháng license sau; câu đang trả lời vẫn xong |
 
 License còn quy định các tính năng: **Voucher batches**, **Voucher approval**, **Webhooks**, **MCP apps**, **Assistant**, **Sandbox keys** và **Membership levels**. Nếu thiếu một tính năng, những gì đã có vẫn chạy, chỉ việc dùng mới bị từ chối. Riêng **Sandbox keys** thì khác: thiếu nó, mọi lệnh gọi bằng key sandbox đều bị từ chối, và nút tích, đổi điểm sandbox trong console cũng ngừng. Số dư và lịch sử sandbox vẫn xem và reset được. Key sandbox vẫn tính vào giới hạn **API keys**, nên hãy thu hồi những key không còn dùng. Tháng license tính từ ngày license bắt đầu, không theo tháng dương lịch.
 
@@ -24,7 +25,7 @@ License còn quy định các tính năng: **Voucher batches**, **Voucher approv
 
 **Usage** hiện số liệu tháng license này so với từng giới hạn, và **Time left** (thời gian còn lại). Owner nhận thông báo khi dùng tới 80% và 100% một giới hạn, và trước khi license hết hạn 30, 7 và 1 ngày.
 
-Owner cũng xem được **Assistant usage** trong 30 ngày gần nhất.
+Owner cũng xem được **Assistant usage** trong 30 ngày gần nhất. Giới hạn AI tokens đếm cùng số token đó theo tháng license.
 
 ## Mua hoặc gia hạn
 

@@ -120,6 +120,8 @@ describe('platform license list and history (OCT-346)', () => {
         members: { used: 1, allowed: 500, percent: 0 },
         apiKeys: { used: 1, allowed: 2, percent: 50 },
         teamMembers: { used: 2, allowed: 3, percent: 66 },
+        // The trial has no assistant, so no token allowance.
+        assistantTokensMonthly: { used: 0, allowed: null, percent: null },
       },
       usagePercent: 80,
       refusedThisMonth: { transactions: 0, resources: 0 },
@@ -137,6 +139,7 @@ describe('platform license list and history (OCT-346)', () => {
         members: { used: 0, allowed: null, percent: null },
         apiKeys: { used: 0, allowed: null, percent: null },
         teamMembers: { used: 0, allowed: null, percent: null },
+        assistantTokensMonthly: { used: 0, allowed: null, percent: null },
       },
       usagePercent: null,
       refusedThisMonth: { transactions: 0, resources: 0 },

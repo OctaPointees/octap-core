@@ -422,7 +422,7 @@ Set `smtp_user` in `terraform.tfvars` to the Gmail address, add `SMTP_PASSWORD` 
 `OUTBOUND_EMAIL_KEY` to both `api_feature_secrets` and `worker_feature_secrets`, and apply.
 Terraform sets `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `MAIL_FROM`, and on the API
 `BUSINESS_CONSOLE_URL` (the links) and `OTP_DELIVERY=smtp`: email codes are emailed, SMS codes are
-still test messages. A personal Gmail account sends about 500 emails a day, and its mail can land in
+still test messages, and the internal-otp site lists both (emailed ones marked as sent). A personal Gmail account sends about 500 emails a day, and its mail can land in
 Spam.
 
 ## The eKYC service (ekyc/)

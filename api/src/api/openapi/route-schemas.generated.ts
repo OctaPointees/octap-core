@@ -22059,10 +22059,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
+      },
+      "assistantTokensMonthly": {
+        "description": "AI assistant tokens (input and output) per license month (2026-12-20): a ceiling on what each\norganization's assistant costs OctaP. At the limit new questions wait for the next license month.\nA license granted before it existed has none (no limit).",
+        "type": [
+          "null",
+          "number"
+        ]
       }
     },
     "required": [
       "apiKeys",
+      "assistantTokensMonthly",
       "members",
       "teamMembers",
       "transactionsMonthly"
@@ -22253,10 +22261,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "teamMembers": {
         "description": "ACTIVE Owners and Business Developers.",
         "type": "number"
+      },
+      "assistantTokensMonthly": {
+        "description": "AI assistant tokens used this license month.",
+        "type": "number"
       }
     },
     "required": [
       "apiKeys",
+      "assistantTokensMonthly",
       "members",
       "periodEnd",
       "periodStart",
@@ -22569,10 +22582,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "teamMembers": {
         "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "assistantTokensMonthly": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
       }
     },
     "required": [
       "apiKeys",
+      "assistantTokensMonthly",
       "members",
       "teamMembers",
       "transactionsMonthly"
@@ -25166,6 +25183,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "code": {
         "type": "string"
       },
+      "emailed": {
+        "description": "The code was really emailed too (`OTP_DELIVERY=smtp`); false: only kept here, never sent.",
+        "type": "boolean"
+      },
       "status": {
         "$ref": "#/components/schemas/TestMessageStatus"
       },
@@ -25193,6 +25214,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "code",
       "createdAt",
       "destination",
+      "emailed",
       "expiresAt",
       "id",
       "purpose",

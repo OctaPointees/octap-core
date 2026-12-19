@@ -99,7 +99,10 @@ export async function activeMemberCount(tx: DrizzleDb, organizationId: string): 
   return row.n;
 }
 
-const RESOURCE_NAMES: Record<Exclude<keyof LicenseLimits, 'transactionsMonthly'>, string> = {
+/** The limits counted by what is in use, not by a monthly counter. */
+type ResourceLimit = Exclude<keyof LicenseLimits, 'transactionsMonthly' | 'assistantTokensMonthly'>;
+
+const RESOURCE_NAMES: Record<ResourceLimit, string> = {
   members: 'members',
   apiKeys: 'active API keys',
   teamMembers: 'Owners and Business Developers',
@@ -113,7 +116,7 @@ const RESOURCE_NAMES: Record<Exclude<keyof LicenseLimits, 'transactionsMonthly'>
 export async function requireLicenseCapacity(
   tx: DrizzleDb,
   organizationId: string,
-  limit: Exclude<keyof LicenseLimits, 'transactionsMonthly'>,
+  limit: ResourceLimit,
   countInUse: () => Promise<number>,
   now = new Date(),
 ): Promise<void> {
@@ -262,6 +265,97 @@ export async function releaseLicenseTransaction(
         ),
       ),
   );
+}
+
+/** AI assistant tokens counted in one license month. Run inside the organization's tenant. */
+export async function licenseAssistantTokensUsed(
+  tx: DrizzleDb,
+  license: Pick<License, 'id'>,
+  periodStart: Date,
+): Promise<number> {
+  const [row] = await tx
+    .select({ tokens: licenseUsage.assistantTokens })
+    .from(licenseUsage)
+    .where(and(eq(licenseUsage.licenseId, license.id), eq(licenseUsage.periodStart, periodStart)));
+  return Number(row?.tokens ?? 0);
+}
+
+/**
+ * Refuses a new assistant question with 402 once the license month's AI tokens have reached
+ * `assistantTokensMonthly` (2026-12-20). The turn under way when it is reached finishes, so the count
+ * can end past the limit by one turn, which the tool-call cap and `max_tokens` keep small. No
+ * license, or no limit: allowed. Not counted as a refusal: the console says so before anyone asks.
+ */
+export async function requireAssistantTokens(tx: DrizzleDb, organizationId: string, now = new Date()): Promise<void> {
+  const license = await licenseInForce(tx, organizationId, now);
+  const limit = license?.entitlements.limits.assistantTokensMonthly ?? null;
+  if (!license || limit === null) return;
+  const period = licensePeriod(license.startsAt, license.endsAt, now);
+  const used = await withTenant(tx, organizationId, (inner) =>
+    licenseAssistantTokensUsed(inner, license, period.start),
+  );
+  if (used < limit) return;
+  throw new LicenseLimitError({
+    code: 'LICENSE_LIMIT_REACHED',
+    limit: 'assistantTokensMonthly',
+    used,
+    allowed: limit,
+    message: `This organization has used the ${limit} AI assistant tokens its ${license.planName} license allows this month. The assistant works again from ${period.end.toISOString().slice(0, 10)}, or upgrade the license.`,
+  });
+}
+
+/**
+ * Adds a finished turn's AI tokens to the license month it ran in, and sends
+ * `license.usage_threshold` the first time the month reaches 80% and 100% of the limit. No license:
+ * nothing is counted.
+ */
+export async function addAssistantTokens(
+  tx: DrizzleDb,
+  organizationId: string,
+  tokens: number,
+  at: Date,
+): Promise<void> {
+  if (tokens <= 0) return;
+  const license = await licenseInForce(tx, organizationId, at);
+  if (!license) return;
+  const limit = license.entitlements.limits.assistantTokensMonthly ?? null;
+  const period = licensePeriod(license.startsAt, license.endsAt, at);
+  await withTenant(tx, organizationId, async (inner) => {
+    await inner
+      .insert(licenseUsage)
+      .values({ organizationId, licenseId: license.id, periodStart: period.start, periodEnd: period.end })
+      .onConflictDoNothing({ target: [licenseUsage.licenseId, licenseUsage.periodStart] });
+    const where = and(eq(licenseUsage.licenseId, license.id), eq(licenseUsage.periodStart, period.start));
+    const [added] = await inner
+      .update(licenseUsage)
+      .set({ assistantTokens: sql`${licenseUsage.assistantTokens} + ${tokens}`, updatedAt: at })
+      .where(where)
+      .returning({ tokens: licenseUsage.assistantTokens });
+    if (limit === null) return;
+    const used = Number(added.tokens);
+    for (const threshold of LICENSE_USAGE_THRESHOLDS) {
+      if (used < Math.ceil((limit * threshold) / 100)) continue;
+      const column = threshold === 80 ? licenseUsage.assistantWarned80At : licenseUsage.assistantWarned100At;
+      const [first] = await inner
+        .update(licenseUsage)
+        .set(threshold === 80 ? { assistantWarned80At: at } : { assistantWarned100At: at })
+        .where(and(where, isNull(column)))
+        .returning({ id: licenseUsage.id });
+      if (!first) continue;
+      await recordEvent(inner, {
+        organizationId,
+        type: 'license.usage_threshold',
+        payload: {
+          limit: 'assistantTokensMonthly',
+          threshold,
+          used,
+          allowed: limit,
+          periodStart: period.start.toISOString(),
+          periodEnd: period.end.toISOString(),
+        },
+      });
+    }
+  });
 }
 
 /** This license month's counted transactions (0 before the first one). */

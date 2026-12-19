@@ -16,7 +16,8 @@ import { OneTimeCodesRepository } from '#infra/db/repositories/one-time-codes.re
 
 /**
  * How codes reach people. `mock`: kept as test messages, never sent. `smtp`: email codes are
- * emailed; SMS codes are still kept as test messages, except on mainnet, where they are refused.
+ * emailed, and off mainnet a copy is kept as a test message too; SMS codes are still kept as test
+ * messages, except on mainnet, where they are refused.
  */
 export type OneTimeCodeDelivery = 'mock' | 'smtp' | 'off';
 
@@ -68,7 +69,8 @@ export function oneTimeCodeDelivery(): OneTimeCodeDelivery {
  * tries; a newer code for the same destination and purpose replaces it. One destination gets a code
  * at most every 60 seconds and 5 an hour; one IP 20 an hour and one requester 10. When Redis can't
  * count, no code is sent. Delivery is `OTP_DELIVERY`: `mock` keeps the message as a test message;
- * `smtp` emails an email code within the request, and when that fails or takes over 10 seconds,
+ * `smtp` emails an email code within the request (off mainnet, keeping a copy as a test message, so
+ * the internal OTP site shows every code; decided by Khánh, 2026-12-20), and when that fails or takes over 10 seconds,
  * the code is dropped and the limits it took are given back, so the person can ask again at once.
  * Unset, issuing answers 503.
  */
@@ -87,7 +89,8 @@ export class OneTimeCodesService {
     if (delivery === 'off')
       throw new ServiceUnavailableException('One-time codes are not set up here (OTP_DELIVERY, OTP_CODE_KEY)');
     const emailed = delivery === 'smtp' && target.channel === 'EMAIL';
-    if (delivery === 'smtp' && target.channel === 'SMS' && process.env.SUI_NETWORK === 'mainnet')
+    const mainnet = process.env.SUI_NETWORK === 'mainnet';
+    if (delivery === 'smtp' && target.channel === 'SMS' && mainnet)
       throw new ServiceUnavailableException('Codes by SMS are not set up here');
     const key = codeKey();
     const taken = await this.limit(target, requester);
@@ -97,7 +100,8 @@ export class OneTimeCodesService {
     const row = await this.codes.issue(
       { ...stored, codeHash: hashCode(key, target, code), expiresAt: new Date(now.getTime() + ONE_TIME_CODE_TTL_MS) },
       now,
-      emailed ? null : { body, code },
+      // A real email's code is kept in plain only off mainnet, for the internal OTP site.
+      emailed ? (mainnet ? null : { body, code, emailed: true }) : { body, code },
     );
     if (emailed) {
       try {

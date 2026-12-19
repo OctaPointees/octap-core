@@ -29,7 +29,9 @@ them (OCT-280's phone step) doesn't care which.
   code, for System Admins to read on dev and staging (the internal-otp site in `octap-web`). Boot
   refuses `mock` on mainnet.
 - `OTP_DELIVERY=smtp` (needs `SMTP_*`, `domain/mail`): an email code is emailed **within the
-  request**, with a 10-second deadline, and never kept in plain. A code lives 5 minutes, so there is
+  request**, with a 10-second deadline. Off mainnet a copy is kept as a test message too
+  (`emailed: true`), so the internal-otp site shows every code, sent or not (decided 2026-12-20); on
+  mainnet nothing is kept in plain. A code lives 5 minutes, so there is
   no queue or retry: when the send fails or runs out of time, the code is deleted, the resend wait
   and the counts it took are given back, and the answer is 503, so the person can ask again at once.
   SMS codes are still test messages (the test-message routes stay on off mainnet); on mainnet they

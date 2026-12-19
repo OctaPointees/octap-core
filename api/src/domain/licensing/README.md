@@ -10,7 +10,10 @@ customers' balances, vouchers or reversals.
   (`termMonthsAllowed`), a fixed `durationDays` for the trial, and `entitlements`:
   `features` (`voucher.batches`, `voucher.approval`, `webhooks`, `mcp`, `assistant`, `sandbox`,
   `membership.levels`) and
-  `limits` (`transactionsMonthly`, `members`, `apiKeys`, `teamMembers`; `null` is no limit). A plan
+  `limits` (`transactionsMonthly`, `members`, `apiKeys`, `teamMembers`, `assistantTokensMonthly`;
+  `null` is no limit). `assistantTokensMonthly` (migration `0100`, 2026-12-20) caps the console
+  assistant's AI tokens per license month: Growth 2,000,000, Enterprise 10,000,000 to start; a
+  license granted before it has none. See the assistant README. A plan
   is never deleted, only made inactive. `purchasable` plans need at least one term.
 - **Shown price** (`list_price_vnd`, nullable): what the console shows as the monthly price when it
   isn't the one charged. Since migration `0099_plan_list_price` (Khánh, 2026-12-20) Starter charges

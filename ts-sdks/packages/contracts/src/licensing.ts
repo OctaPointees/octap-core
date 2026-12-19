@@ -33,12 +33,19 @@ export interface LicenseLimits {
   apiKeys: number | null;
   /** ACTIVE Owners and Business Developers. */
   teamMembers: number | null;
+  /**
+   * AI assistant tokens (input and output) per license month (2026-12-20): a ceiling on what each
+   * organization's assistant costs OctaP. At the limit new questions wait for the next license month.
+   * A license granted before it existed has none (no limit).
+   */
+  assistantTokensMonthly: number | null;
 }
 export const LICENSE_LIMIT_KEYS: readonly (keyof LicenseLimits)[] = [
   'transactionsMonthly',
   'members',
   'apiKeys',
   'teamMembers',
+  'assistantTokensMonthly',
 ];
 
 /** What a plan grants, copied onto each license when it is created. */
@@ -115,6 +122,8 @@ export interface LicenseUsage {
   apiKeys: number;
   /** ACTIVE Owners and Business Developers. */
   teamMembers: number;
+  /** AI assistant tokens used this license month. */
+  assistantTokensMonthly: number;
 }
 
 /** `GET …/license`: the organization's current license and usage; `null` when it has none. */
@@ -212,6 +221,7 @@ export interface PlatformLicenseUsage {
   members: LicenseLimitUsage;
   apiKeys: LicenseLimitUsage;
   teamMembers: LicenseLimitUsage;
+  assistantTokensMonthly: LicenseLimitUsage;
 }
 
 /** One organization in `GET /v1/platform/licenses` (OCT-346). */
@@ -318,16 +328,25 @@ export interface LicenseErrorBody {
  */
 export const LICENSE_TRANSACTION_HARD_LIMIT_PERCENT = 110;
 
-/** The shares of `transactionsMonthly` that send a warning, once each per license month. */
+/**
+ * The shares of `transactionsMonthly` and `assistantTokensMonthly` that send a warning, once each
+ * per license month.
+ */
 export type LicenseUsageThreshold = 80 | 100;
 export const LICENSE_USAGE_THRESHOLDS: readonly LicenseUsageThreshold[] = [80, 100];
 
-/** `license.usage_threshold`: this license month's transactions reached 80% or 100% of the limit. */
+/**
+ * `license.usage_threshold`: this license month's transactions, or AI assistant tokens, reached 80%
+ * or 100% of the limit.
+ */
 export interface LicenseUsageThresholdEventData {
-  limit: 'transactionsMonthly';
+  limit: 'transactionsMonthly' | 'assistantTokensMonthly';
   threshold: LicenseUsageThreshold;
   used: number;
-  /** The plan's `transactionsMonthly`. New transactions stop at 110% of it. */
+  /**
+   * The plan's limit. New transactions stop at 110% of it; new assistant questions at 100%, until
+   * the next license month.
+   */
   allowed: number;
   periodStart: string;
   periodEnd: string;

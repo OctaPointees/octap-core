@@ -78,6 +78,7 @@ export class LicenseService {
         members: counts.members,
         apiKeys: counts.apiKeys,
         teamMembers: counts.teamMembers,
+        assistantTokensMonthly: counts.assistantTokens,
       },
     };
   }
@@ -329,7 +330,8 @@ export function checkEntitlements(value: unknown): LicenseEntitlements {
   if (extra.length) throw new BadRequestException(`Unknown limit: ${extra.join(', ')}`);
   const checked = {} as LicenseLimits;
   for (const key of LICENSE_LIMIT_KEYS) {
-    const limit = given[key];
+    // Added after the others (2026-12-20): a client that leaves it out means no limit.
+    const limit = key === 'assistantTokensMonthly' && given[key] === undefined ? null : given[key];
     if (limit !== null && !isWhole(limit, 1, MAX_LIMIT))
       throw new BadRequestException(`entitlements.limits.${key} must be a positive whole number, or null for no limit`);
     checked[key] = limit as number | null;
@@ -385,10 +387,15 @@ function toPlatformListItem(row: PlatformLicenseRow, now: Date): PlatformLicense
     members: row.members,
     apiKeys: row.apiKeys,
     teamMembers: row.teamMembers,
+    assistantTokensMonthly: row.assistantTokens,
   };
   const usage = {} as PlatformLicenseListItem['usage'];
   for (const key of LICENSE_LIMIT_KEYS)
-    usage[key] = { used: used[key], allowed: license?.entitlements.limits[key] ?? null, percent: row.percents[key] };
+    usage[key] = {
+      used: used[key],
+      allowed: license?.entitlements.limits[key] ?? null,
+      percent: row.percents[key] ?? null,
+    };
   return {
     organizationId: row.organizationId,
     organizationName: row.organizationName,

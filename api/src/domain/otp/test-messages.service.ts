@@ -25,8 +25,8 @@ const MAX_LIMIT = 100;
 /**
  * The test-message page (OCT-423), for System Admins on dev and staging: the messages mock delivery
  * kept instead of sending, with their codes, and a `TEST` code to send and check, to try the flow
- * end to end. Everything but `status` is a 404 unless delivery is mock (or `smtp` off mainnet, for
- * SMS codes; an emailed code is never kept), so production shows nothing.
+ * end to end. Everything but `status` is a 404 unless delivery is mock (or `smtp` off mainnet: SMS
+ * codes, and a copy of each emailed code), so production shows nothing.
  * The controller lets only System Admins in.
  */
 @Injectable()
@@ -120,6 +120,7 @@ function toTestMessage(row: TestMessageRow, now: Date): TestMessage {
     purpose: code.purpose as OneTimeCodePurpose,
     body: row.body,
     code: row.code,
+    emailed: row.emailed,
     status: statusOf(code, now),
     attempts: code.attempts,
     createdAt: row.createdAt.toISOString(),

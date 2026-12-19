@@ -5,7 +5,7 @@ import type { AssistantUsageRecord, AssistantUsageSummary } from '@octap/contrac
 import { AssistantUsageRepository } from '#infra/db/repositories/assistant-usage.repository.js';
 import { withTenant } from '#infra/db/rls.js';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedOrganization } from './support/db.js';
+import { resetDb, schema, seedLicense, seedLicensePlans, seedOrganization } from './support/db.js';
 
 describe('Assistant token usage', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
@@ -73,6 +73,67 @@ describe('Assistant token usage', () => {
       .get(`/v1/console/organizations/${organizationId}/assistant-usage`)
       .query(query)
       .set('Authorization', `Bearer ${credential}`);
+
+  it('counts input and output tokens against the plan’s monthly allowance, warns at 80% and 100%, then refuses', async () => {
+    const plans = await seedLicensePlans(ctx.db);
+    const growth = plans.GROWTH;
+    await seedLicense(ctx.db, orgA, {
+      ...growth,
+      entitlements: { ...growth.entitlements, limits: { ...growth.entitlements.limits, assistantTokensMonthly: 1000 } },
+    });
+    const repository = ctx.app.get(AssistantUsageRepository);
+    // The Owner's license read reports the month's tokens.
+    const used = async () =>
+      (
+        await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgA}/license`)
+          .set('Authorization', 'Bearer owner')
+          .expect(200)
+      ).body.usage.assistantTokensMonthly as number;
+    const warnings = async () =>
+      (await ctx.db.select().from(schema.organizationEvents))
+        .filter((event) => event.type === 'license.usage_threshold')
+        .map((event) => event.payload as { limit: string; threshold: number; used: number; allowed: number });
+
+    const first = turn({ inputTokens: 600, outputTokens: 100, cacheReadTokens: 500 });
+    await repository.record(first);
+    await repository.record(first); // the same turn again counts once
+    expect(await used()).toBe(700);
+    expect(await warnings()).toEqual([]);
+
+    await repository.record(turn({ inputTokens: 100, outputTokens: 50 }));
+    expect(await used()).toBe(850);
+    expect(await warnings()).toEqual([
+      {
+        limit: 'assistantTokensMonthly',
+        threshold: 80,
+        used: 850,
+        allowed: 1000,
+        periodStart: expect.any(String),
+        periodEnd: expect.any(String),
+      },
+    ]);
+    await expect(repository.requireTokensLeft(orgA)).resolves.toBeUndefined();
+
+    // The turn under way finishes and can take the month past the limit; the next one is refused.
+    await repository.record(turn({ inputTokens: 150, outputTokens: 50 }));
+    expect(await used()).toBe(1050);
+    expect((await warnings()).map((warning) => warning.threshold)).toEqual([80, 100]);
+    const refused = await repository.requireTokensLeft(orgA).catch((error: unknown) => error);
+    expect((refused as { getStatus(): number }).getStatus()).toBe(402);
+    expect((refused as { getResponse(): unknown }).getResponse()).toMatchObject({
+      code: 'LICENSE_LIMIT_REACHED',
+      limit: 'assistantTokensMonthly',
+      used: 1050,
+      allowed: 1000,
+    });
+
+    // An organization without a license is never limited, and nothing is counted for it.
+    await repository.record(turn({ organizationId: orgB, inputTokens: 5000 }));
+    await expect(repository.requireTokensLeft(orgB)).resolves.toBeUndefined();
+    expect(await ctx.db.select().from(schema.licenseUsage)).toHaveLength(1);
+  });
 
   it('sums turns by day in the given time zone, by user and by model, for the Owner', async () => {
     await recordAt(turn(), '2026-12-01T16:30:00Z'); // Dec 1 in UTC, Dec 1 23:30 in Ho Chi Minh

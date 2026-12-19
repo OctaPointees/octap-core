@@ -53,7 +53,10 @@ The console still shows them: asked for a contact, the assistant shows the membe
 block, and opening it loads the member from Core with the user's own sign-in.
 
 Each turn costs tokens; the rate limit, the tool-call cap and `max_tokens` keep one user from
-running up the bill.
+running up the bill, and the plan's `assistantTokensMonthly` caps each organization: a turn's input
+and output tokens are added to its license month (`license_usage.assistant_tokens`, with
+`license.usage_threshold` at 80% and 100%), and once the month reaches the limit a new question is
+refused with 402 `LICENSE_LIMIT_REACHED` until the next license month. The turn under way finishes.
 
 ## Planning a voucher
 

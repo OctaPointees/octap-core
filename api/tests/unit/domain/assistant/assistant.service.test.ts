@@ -84,7 +84,10 @@ function setup(
     /** Whether a card from an earlier message is still waiting: none unless a test says so. */
     hasPending: vi.fn(async () => false),
   };
-  const usageRecords = { record: vi.fn<(entry: AssistantUsageRecord) => Promise<void>>(async () => undefined) };
+  const usageRecords = {
+    record: vi.fn<(entry: AssistantUsageRecord) => Promise<void>>(async () => undefined),
+    requireTokensLeft: vi.fn<(organizationId: string) => Promise<void>>(async () => undefined),
+  };
   const service = new AssistantService(
     redis as unknown as Redis,
     oauth as unknown as McpOAuthService,
@@ -174,6 +177,14 @@ describe('AssistantService (OCT-308)', () => {
     const { service } = setup();
     for (let i = 0; i < 10; i++) await service.prepare(identity(), ORG, { message: 'Hi' });
     await expect(service.prepare(identity(), ORG, { message: 'Hi' })).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('refuses a question once the month’s AI token allowance is used up, before issuing a token', async () => {
+    const { service, oauth, usageRecords } = setup();
+    usageRecords.requireTokensLeft.mockRejectedValueOnce(Object.assign(new Error('used up'), { status: 402 }));
+    await expect(service.prepare(identity(), ORG, { message: 'Hi' })).rejects.toMatchObject({ status: 402 });
+    expect(usageRecords.requireTokensLeft).toHaveBeenCalledWith(ORG);
+    expect(oauth.issueAssistantToken).not.toHaveBeenCalled();
   });
 
   it("issues the turn's token for the user's persona there, bound to the MCP server", async () => {

@@ -397,6 +397,48 @@ describe('0099_plan_list_price', () => {
   });
 });
 
+describe('0100_assistant_token_allowance', () => {
+  it('gives Growth and Enterprise a monthly AI token allowance, licenses included, and the others none', async () => {
+    await withDatabaseAt(99, async (client) => {
+      const [org] = await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`;
+      const [growth] = await client`select id, name, entitlements from license_plans where tier = 'GROWTH'`;
+      await client`insert into licenses (organization_id, plan_id, tier, plan_name, entitlements, monthly_price_vnd, source, starts_at, ends_at)
+        values (${org.id}, ${growth.id}, 'GROWTH', ${growth.name}, ${JSON.stringify(growth.entitlements)}::jsonb, 0, 'MIGRATION', now(), now() + interval '12 months')`;
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const plans =
+        await client`select tier, entitlements->'limits'->'assistantTokensMonthly' as tokens from license_plans order by tier`;
+      expect(plans.map((p) => ({ ...p }))).toEqual([
+        { tier: 'TRIAL', tokens: null },
+        { tier: 'STARTER', tokens: null },
+        { tier: 'GROWTH', tokens: 2000000 },
+        { tier: 'ENTERPRISE', tokens: 10000000 },
+      ]);
+      const [license] = await client`select entitlements->'limits'->'assistantTokensMonthly' as tokens from licenses`;
+      expect(license.tokens).toBe(2000000);
+      const [usage] = await client`select column_default from information_schema.columns
+        where table_name = 'license_usage' and column_name = 'assistant_tokens'`;
+      expect(usage.column_default).toBe('0');
+    });
+  });
+});
+
+describe('0101_test_messages_emailed', () => {
+  it('marks the test messages kept before as kept instead of sending, not emailed', async () => {
+    await withDatabaseAt(100, async (client) => {
+      const [code] = await client`insert into one_time_codes (channel, destination, purpose, code_hash, expires_at)
+        values ('SMS', '+84912345678', 'TEST', 'hash', now() + interval '5 minutes') returning id`;
+      await client`insert into test_messages (one_time_code_id, body, code) values (${code.id}, 'Your code is 123456', '123456')`;
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const [message] = await client`select emailed from test_messages`;
+      expect(message.emailed).toBe(false);
+    });
+  });
+});
+
 describe('0066_organization_phone_consent', () => {
   it('backfills the consent a customer gave at sign-up onto the first business they joined', async () => {
     await withDatabaseAt(65, async (client) => {

@@ -143,11 +143,20 @@ export const licenseUsage = pgTable(
     refusedTransactions: integer('refused_transactions').default(0).notNull(),
     refusedResources: integer('refused_resources').default(0).notNull(),
     lastRefusedAt: timestamp('last_refused_at', { withTimezone: true }),
+    /**
+     * AI assistant tokens (input and output) used this month, added after each turn
+     * (`assistantTokensMonthly`, 2026-12-20). A turn starts only while it is under the limit, so the
+     * last turn can take it past; `assistant_warned_*` send each warning once a month.
+     */
+    assistantTokens: bigint('assistant_tokens', { mode: 'number' }).default(0).notNull(),
+    assistantWarned80At: timestamp('assistant_warned_80_at', { withTimezone: true }),
+    assistantWarned100At: timestamp('assistant_warned_100_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex('license_usage_license_period_idx').on(t.licenseId, t.periodStart),
     check('license_usage_transactions_not_negative', sql`${t.transactions} >= 0`),
+    check('license_usage_assistant_tokens_not_negative', sql`${t.assistantTokens} >= 0`),
     pgPolicy('tenant_isolation_license_usage', {
       for: 'all',
       to: authenticatedRole,

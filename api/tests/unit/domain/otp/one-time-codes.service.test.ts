@@ -59,12 +59,17 @@ describe('OneTimeCodesService', () => {
     expect(codes.issue).not.toHaveBeenCalled();
   });
 
-  it('emails the code without keeping it as a test message', async () => {
+  it('emails the code and keeps a copy as a test message, except on mainnet', async () => {
     smtpEnv();
     mailer.send.mockResolvedValue(undefined);
     await service().issue(EMAIL, {}, new Date('2026-01-01T00:00:00Z'));
-    expect(codes.issue.mock.calls[0]![2]).toBeNull();
-    expect(mailer.send.mock.calls[0]![0]).toMatchObject({ to: EMAIL.destination });
+    const copy = codes.issue.mock.calls[0]![2] as { body: string; code: string; emailed: boolean };
+    expect(copy).toMatchObject({ emailed: true, code: expect.stringMatching(/^\d{6}$/) });
+    expect(mailer.send.mock.calls[0]![0]).toMatchObject({ to: EMAIL.destination, text: copy.body });
+
+    vi.stubEnv('SUI_NETWORK', 'mainnet');
+    await service().issue(EMAIL, {}, new Date('2026-01-01T00:00:00Z'));
+    expect(codes.issue.mock.calls[1]![2]).toBeNull();
   });
 
   it('drops the code and gives back only the resend wait when the email fails, even if dropping fails', async () => {

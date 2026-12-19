@@ -1,0 +1,1 @@
+ALTER TABLE "test_messages" ADD COLUMN "emailed" boolean DEFAULT false NOT NULL;

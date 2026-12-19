@@ -37,7 +37,14 @@ describe('license refusals for the platform (OCT-346, part 3)', () => {
         ...plans.GROWTH,
         entitlements: {
           features: options.features ?? plans.GROWTH.entitlements.features,
-          limits: { transactionsMonthly: null, members: null, apiKeys: null, teamMembers: null, ...limits },
+          limits: {
+            transactionsMonthly: null,
+            members: null,
+            apiKeys: null,
+            teamMembers: null,
+            assistantTokensMonthly: null,
+            ...limits,
+          },
         },
       },
       { startsAt: options.startsAt ?? new Date(Date.now() - DAY), endsAt: options.endsAt },
