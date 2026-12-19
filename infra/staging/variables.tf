@@ -130,6 +130,17 @@ variable "support_email" {
   default     = ""
 }
 
+variable "verification_review_email" {
+  description = <<-EOT
+    Where a business emails its papers, with the organization's ID, for a System Admin to verify it
+    by hand: Core's VERIFICATION_REVIEW_EMAIL, shown on the console once eKYC's tries are used up and
+    to someone a company's legal representative authorized. Not secret. Empty: the console says the
+    address isn't set up.
+  EOT
+  type        = string
+  default     = ""
+}
+
 variable "worker_feature_secrets" {
   description = <<-EOT
     The main worker's optional secrets (secrets.tf) to pass to it, like api_feature_secrets for the
