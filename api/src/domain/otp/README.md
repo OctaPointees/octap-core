@@ -1,7 +1,6 @@
 # One-time codes (OCT-423)
 
-A 6-digit code sent to a phone number by SMS or to an email address, for a purpose (`TEST`,
-`PHONE_VERIFY`). One set of calls issues and checks codes for both channels; the purpose that uses
+A 6-digit code sent to a phone number by SMS or to an email address, for a purpose (below). One set of calls issues and checks codes for both channels; the purpose that uses
 them (OCT-280's phone step) doesn't care which.
 
 - `one-time-codes.service.ts`: `issue()` and `verify()`.
@@ -16,8 +15,10 @@ them (OCT-280's phone step) doesn't care which.
   Vietnamese `0912 345 678` read as `+84912345678`.
 - `test-messages.service.ts`, behind `GET`/`POST /v1/platform/test-messages` (System Admins only):
   the messages mock delivery kept, with their codes and state, and a `TEST` code to send and check.
-- Purposes: `TEST` (the test-message page), `PHONE_VERIFY` (a customer's number), and
-  `SENSITIVE_CHANGE`: the code a console user gets at their own sign-in email before a change that
+  With `smtp` off mainnet they hold SMS codes only, and a `TEST` email code is really emailed.
+- Purposes: `TEST` (the test-message page), `PHONE_VERIFY` (a customer's number),
+  `CONSOLE_PHONE_VERIFY` (a console user's number before applying for an organization; its own
+  purpose, so a customer's code never verifies a console account), and `SENSITIVE_CHANGE`: the code a console user gets at their own sign-in email before a change that
   affects the business's customers (`domain/identity/console-email-code.service.ts`).
 - `one-time-code-retention.worker.ts` (worker): deletes codes, and their test messages, a day after
   they were sent.

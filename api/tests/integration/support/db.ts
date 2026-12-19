@@ -248,7 +248,8 @@ export async function seedLicensePlans(db: DrizzleDb) {
         durationDays: 14,
         purchasable: false,
         entitlements: {
-          features: [...all],
+          // Every feature but the AI assistant (migration 0098).
+          features: all.filter((feature) => feature !== 'assistant'),
           limits: { transactionsMonthly: 1000, members: 500, apiKeys: 2, teamMembers: 3 },
         },
       },

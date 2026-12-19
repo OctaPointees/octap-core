@@ -14521,6 +14521,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "monthlyPriceVnd": {
         "type": "number"
       },
+      "listPriceVnd": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
       "termMonthsAllowed": {
         "type": "array",
         "items": {
@@ -14568,6 +14574,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "monthlyPriceVnd": {
         "type": "number"
+      },
+      "listPriceVnd": {
+        "type": [
+          "null",
+          "number"
+        ]
       },
       "termMonthsAllowed": {
         "type": "array",
@@ -22145,6 +22157,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Price of one month, an integer in VND. An order costs this times the months bought.",
         "type": "number"
       },
+      "listPriceVnd": {
+        "description": "The monthly price to show when it isn't the one charged (a list price while the plans charge a\ntoken amount); null: show `monthlyPriceVnd`. Orders and payments always use `monthlyPriceVnd`.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
       "termMonthsAllowed": {
         "description": "The terms, in months, it can be bought for; empty when it isn't bought by the month.",
         "type": "array",
@@ -22183,6 +22202,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "durationDays",
       "entitlements",
       "id",
+      "listPriceVnd",
       "monthlyPriceVnd",
       "name",
       "purchasable",

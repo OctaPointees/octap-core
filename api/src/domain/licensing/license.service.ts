@@ -252,6 +252,7 @@ function objectOf(input: unknown): Record<string, unknown> {
 const PLAN_FIELDS = [
   'name',
   'monthlyPriceVnd',
+  'listPriceVnd',
   'termMonthsAllowed',
   'durationDays',
   'entitlements',
@@ -276,6 +277,11 @@ function checkPlanFields(body: Record<string, unknown>, allowed: string[]): Lice
     if (!isWhole(body.monthlyPriceVnd, 0, MAX_PRICE_VND))
       throw new BadRequestException('monthlyPriceVnd must be a whole number of VND, 0 or more');
     patch.monthlyPriceVnd = body.monthlyPriceVnd;
+  }
+  if (body.listPriceVnd !== undefined) {
+    if (body.listPriceVnd !== null && !isWhole(body.listPriceVnd, 0, MAX_PRICE_VND))
+      throw new BadRequestException('listPriceVnd must be null or a whole number of VND, 0 or more');
+    patch.listPriceVnd = body.listPriceVnd;
   }
   if (body.termMonthsAllowed !== undefined) {
     const terms = body.termMonthsAllowed;
@@ -343,6 +349,7 @@ export function toPlanDto(plan: LicensePlan): LicensePlanDto {
     tier: plan.tier,
     name: plan.name,
     monthlyPriceVnd: plan.monthlyPriceVnd,
+    listPriceVnd: plan.listPriceVnd,
     termMonthsAllowed: plan.termMonthsAllowed,
     durationDays: plan.durationDays,
     entitlements: plan.entitlements,

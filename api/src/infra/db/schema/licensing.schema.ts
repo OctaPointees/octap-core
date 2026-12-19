@@ -45,6 +45,11 @@ export const licensePlans = pgTable(
     name: text('name').notNull(),
     /** One month, an integer in VND: an order costs this times the months bought. */
     monthlyPriceVnd: integer('monthly_price_vnd').notNull(),
+    /**
+     * The monthly price the console shows, when it isn't the one charged (2026-12-20, Khánh: the
+     * plans charge a token amount while the console shows the list price). Null: show the real one.
+     */
+    listPriceVnd: integer('list_price_vnd'),
     /** The terms it is sold for, in months; empty for a plan that runs `durationDays` instead. */
     termMonthsAllowed: integer('term_months_allowed')
       .array()
@@ -61,6 +66,7 @@ export const licensePlans = pgTable(
   },
   (t) => [
     check('license_plans_price_not_negative', sql`${t.monthlyPriceVnd} >= 0`),
+    check('license_plans_list_price_not_negative', sql`${t.listPriceVnd} is null or ${t.listPriceVnd} >= 0`),
     check('license_plans_duration_positive', sql`${t.durationDays} is null or ${t.durationDays} > 0`),
   ],
 ).enableRLS();

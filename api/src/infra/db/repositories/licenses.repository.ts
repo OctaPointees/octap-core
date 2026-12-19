@@ -60,7 +60,14 @@ export type NewLicensePlan = typeof licensePlans.$inferInsert;
 export type LicensePlanPatch = Partial<
   Pick<
     NewLicensePlan,
-    'name' | 'monthlyPriceVnd' | 'termMonthsAllowed' | 'durationDays' | 'entitlements' | 'purchasable' | 'active'
+    | 'name'
+    | 'monthlyPriceVnd'
+    | 'listPriceVnd'
+    | 'termMonthsAllowed'
+    | 'durationDays'
+    | 'entitlements'
+    | 'purchasable'
+    | 'active'
   >
 >;
 

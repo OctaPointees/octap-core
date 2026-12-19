@@ -7,7 +7,7 @@ description: Plans, what a license limits, usage notices, buying or renewing by 
 
 ## Plans
 
-The plans are **Trial**, **Starter**, **Growth** and **Enterprise**. A new organization gets a free trial once it is verified. Enterprise is sold only to a verified company. **Plan & Billing** and the checkout show each plan's price, limits and features.
+The plans are **Trial**, **Starter**, **Growth** and **Enterprise**. A new organization gets a free trial once it is verified: 14 days with every feature but the **Assistant**. Enterprise is sold only to a verified company. **Plan & Billing** and the checkout show each plan's price, limits and features.
 
 A license limits:
 
@@ -30,7 +30,7 @@ The Owner also sees **Assistant usage** for the last 30 days.
 
 1. Click **Choose a plan**, **Renew** or **Change plan**.
 2. Pick the plan and how long you want it for, then click **Create payment**.
-3. Scan the VietQR code with any Vietnamese banking app, or type the amount and the transfer **Content** exactly, with nothing else. Pay within 24 hours.
+3. Scan the VietQR code with any Vietnamese banking app, or type the amount and the transfer **Content** exactly, with nothing else. Pay within 24 hours. The amount to transfer is the one on the payment, which can be less than the plan's listed price.
 
 The page updates once the transfer arrives. Sent too little? Send the rest with the same content within 24 hours. Sent too much? The license still starts, and OctaP refunds the difference.
 

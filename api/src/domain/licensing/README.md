@@ -12,6 +12,10 @@ customers' balances, vouchers or reversals.
   `membership.levels`) and
   `limits` (`transactionsMonthly`, `members`, `apiKeys`, `teamMembers`; `null` is no limit). A plan
   is never deleted, only made inactive. `purchasable` plans need at least one term.
+- **Shown price** (`list_price_vnd`, nullable): what the console shows as the monthly price when it
+  isn't the one charged. Since migration `0099_plan_list_price` (Khánh, 2026-12-20) Starter charges
+  9,000 VND a month and Growth 19,000 for real payments, shown at their earlier prices. Orders,
+  payments and upgrade credit only ever use `monthly_price_vnd`.
 - **`licenses`**: one organization's copy of a plan's entitlements from `starts_at` to `ends_at`,
   with how it came about (`TRIAL`, `MIGRATION`, `PURCHASE`, `ADMIN`). Editing a plan never changes a
   license already granted. The current license is the latest that has started.
@@ -24,7 +28,9 @@ customers' balances, vouchers or reversals.
 
 - Migration `0046_licensing` (all of OCT-329: plans, licenses, the usage counter and the expiry notice column) seeds the four plans (sample prices and limits) and gives every
   `ACTIVE` or `SUSPENDED` organization a free Growth license for 12 months. One waiting for approval
-  gets the trial when it is approved.
+  gets the trial when it is approved. Migration `0098_trial_without_assistant` takes the AI assistant
+  off the trial plan (Khánh, 2026-12-20): it costs OctaP OpenAI tokens. Trials already granted keep it
+  until they end.
 - Approving a `CREATE_ORGANIZATION` request grants the trial in the same transaction
   (`grantTrialLicense`), from the newest active trial plan. An organization that already has a license
   keeps it and gets no trial. Without an active trial plan the approval is refused with 409 and

@@ -224,16 +224,25 @@ describe('licenses (OCT-329, part 1)', () => {
         termMonthsAllowed: [6, 12],
         purchasable: true,
         active: true,
+        listPriceVnd: null,
       });
 
       await seedLicense(ctx.db, orgId, plans.STARTER);
       const edited = await platform()
         .update(plans.STARTER.id, {
           monthlyPriceVnd: 1_190_000,
+          listPriceVnd: 1_990_000,
           entitlements: { ...plans.STARTER.entitlements, features: ['webhooks', 'mcp'] },
         })
         .expect(200);
-      expect(edited.body).toMatchObject({ monthlyPriceVnd: 1_190_000 });
+      expect(edited.body).toMatchObject({ monthlyPriceVnd: 1_190_000, listPriceVnd: 1_990_000 });
+      // Owners see the shown price too; an order still costs the real one.
+      const onSale = await ctx.http().get('/v1/console/license-plans').set('Authorization', bearer('owner'));
+      expect(onSale.body.find((plan: { id: string }) => plan.id === plans.STARTER.id)).toMatchObject({
+        monthlyPriceVnd: 1_190_000,
+        listPriceVnd: 1_990_000,
+      });
+      await platform().update(plans.STARTER.id, { listPriceVnd: -1 }).expect(400);
       const license = (await ctx.http().get(consoleRoute()).set('Authorization', bearer('owner')).expect(200)).body
         .license;
       expect(license.entitlements).toEqual(plans.STARTER.entitlements);

@@ -687,6 +687,20 @@
       "when": 1797694178427,
       "tag": "0097_authorization_papers",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1797702015991,
+      "tag": "0098_trial_without_assistant",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1797703059928,
+      "tag": "0099_plan_list_price",
+      "breakpoints": true
     }
   ]
 }

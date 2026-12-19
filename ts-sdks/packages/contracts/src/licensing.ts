@@ -65,6 +65,11 @@ export interface LicensePlanDto {
   name: string;
   /** Price of one month, an integer in VND. An order costs this times the months bought. */
   monthlyPriceVnd: number;
+  /**
+   * The monthly price to show when it isn't the one charged (a list price while the plans charge a
+   * token amount); null: show `monthlyPriceVnd`. Orders and payments always use `monthlyPriceVnd`.
+   */
+  listPriceVnd: number | null;
   /** The terms, in months, it can be bought for; empty when it isn't bought by the month. */
   termMonthsAllowed: number[];
   /** A fixed length in days instead of months (the trial). */
@@ -261,6 +266,7 @@ export interface CreateLicensePlanRequest {
   tier: LicenseTier;
   name: string;
   monthlyPriceVnd: number;
+  listPriceVnd?: number | null;
   termMonthsAllowed?: number[];
   durationDays?: number | null;
   entitlements: LicenseEntitlements;
@@ -276,6 +282,7 @@ export interface CreateLicensePlanRequest {
 export interface UpdateLicensePlanRequest {
   name?: string;
   monthlyPriceVnd?: number;
+  listPriceVnd?: number | null;
   termMonthsAllowed?: number[];
   durationDays?: number | null;
   entitlements?: LicenseEntitlements;

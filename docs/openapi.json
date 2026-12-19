@@ -28614,8 +28614,11 @@
             "type": "string"
           },
           "persona": {
-            "description": "Invitations are always for Business Developers. Every invitee verifies a phone number; only the first Owner passes eKYC.",
-            "const": "BUSINESS_DEVELOPER",
+            "description": "The role the invitee joins with; Business Developer when left out. Inviting an Owner needs a\ncode from the inviting Owner's sign-in email, as making someone an Owner does, and is never\ndone through an AI app. Every invitee verifies a phone number; only the first Owner passes eKYC.",
+            "enum": [
+              "BUSINESS_DEVELOPER",
+              "BUSINESS_OWNER"
+            ],
             "type": "string"
           }
         },
@@ -28637,8 +28640,11 @@
             "type": "string"
           },
           "persona": {
-            "type": "string",
-            "const": "BUSINESS_DEVELOPER"
+            "enum": [
+              "BUSINESS_DEVELOPER",
+              "BUSINESS_OWNER"
+            ],
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -28875,8 +28881,11 @@
             "type": "string"
           },
           "persona": {
-            "type": "string",
-            "const": "BUSINESS_DEVELOPER"
+            "enum": [
+              "BUSINESS_DEVELOPER",
+              "BUSINESS_OWNER"
+            ],
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -35838,6 +35847,12 @@
           "monthlyPriceVnd": {
             "type": "number"
           },
+          "listPriceVnd": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
           "termMonthsAllowed": {
             "type": "array",
             "items": {
@@ -35885,6 +35900,12 @@
           },
           "monthlyPriceVnd": {
             "type": "number"
+          },
+          "listPriceVnd": {
+            "type": [
+              "null",
+              "number"
+            ]
           },
           "termMonthsAllowed": {
             "type": "array",
@@ -41624,7 +41645,7 @@
         ]
       },
       "ConsoleInvitation": {
-        "description": "An invitation is always to join as a Business Developer; an Owner then promotes them if needed.",
+        "description": "An invitation to join as a Business Developer, or as an Owner (Khánh, 2026-12-20).",
         "type": "object",
         "properties": {
           "id": {
@@ -41634,8 +41655,11 @@
             "type": "string"
           },
           "persona": {
-            "type": "string",
-            "const": "BUSINESS_DEVELOPER"
+            "enum": [
+              "BUSINESS_DEVELOPER",
+              "BUSINESS_OWNER"
+            ],
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -43459,6 +43483,13 @@
             "description": "Price of one month, an integer in VND. An order costs this times the months bought.",
             "type": "number"
           },
+          "listPriceVnd": {
+            "description": "The monthly price to show when it isn't the one charged (a list price while the plans charge a\ntoken amount); null: show `monthlyPriceVnd`. Orders and payments always use `monthlyPriceVnd`.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
           "termMonthsAllowed": {
             "description": "The terms, in months, it can be bought for; empty when it isn't bought by the month.",
             "type": "array",
@@ -43497,6 +43528,7 @@
           "durationDays",
           "entitlements",
           "id",
+          "listPriceVnd",
           "monthlyPriceVnd",
           "name",
           "purchasable",
