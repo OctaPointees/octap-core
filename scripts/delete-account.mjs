@@ -1,0 +1,320 @@
+// Deletes one console account by its email, and every organization it alone owns, with their data
+// and stored files. For test accounts on local and staging; staging runs it from Discord
+// (`/infra delete-account`, infra/staging/discord) as a one-off ECS task.
+//
+//   node --env-file=.env scripts/delete-account.mjs --email you@example.com            # preview only
+//   node --env-file=.env scripts/delete-account.mjs --email you@example.com --yes      # delete
+//   node --env-file=.env scripts/delete-account.mjs --email you@example.com --json     # one JSON line
+//
+// What goes:
+// - the `system_users` row; what it owns goes with it (memberships, invitations it sent, onboarding,
+//   person verifications, notification marks), and its name is taken off what it did elsewhere;
+// - every organization where it is an Owner and no other ACTIVE Owner is left, with all of its rows:
+//   the six tables that don't cascade from `organizations` are emptied first, and `audit_log`'s
+//   append-only trigger is switched off for this transaction only (the switch rolls back with it);
+// - in an organization shared with another Owner, only its membership, and a Google Drive
+//   connection it made there (which would otherwise block deleting the account);
+// - invitations sent to its email, sign-in codes sent to its email or phone, emails addressed to it;
+// - after the commit, the organizations' files in IDENTITY_FILES_BUCKET. Their CSV exports in
+//   EXPORTS_BUCKET are only counted: that bucket removes every export within a day by itself.
+//
+// What stays: records on Sui and Walrus (points, vouchers, sealed days' anchors), copies in an
+// Owner's own Google Drive, emails already sent, logs, and a shared organization's own records of
+// what the account did there. A System Admin account is refused.
+import { parseArgs } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { createInterface } from 'node:readline/promises';
+import postgres from 'postgres';
+import { DeleteObjectsCommand, S3Client } from '@aws-sdk/client-s3';
+
+export const USAGE = [
+  'Usage: node --env-file=.env scripts/delete-account.mjs --email <email> [--yes] [--json]',
+  '',
+  'Without --yes it only shows what would be deleted.',
+  '',
+  'Options:',
+  '  --email <email>  Google email of the console account to delete (required)',
+  '  --yes            Delete, without asking (required when stdin is not a terminal)',
+  '  --json           Print one JSON line instead of text (for the Discord command)',
+  '  -h, --help       Show this help',
+].join('\n');
+
+const EMAIL = /^[^\s@]+@[^\s@]+$/;
+
+export function parseDeleteAccountArgs(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      email: { type: 'string' },
+      yes: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+    strict: true,
+    allowPositionals: false,
+  });
+  if (values.help) return { help: true };
+  const email = values.email?.trim();
+  if (!email) throw new Error('--email is required');
+  if (!EMAIL.test(email)) throw new Error(`Not an email: ${email}`);
+  return { help: false, email, yes: values.yes, json: values.json };
+}
+
+/** The tables that reference `organizations` without ON DELETE CASCADE: emptied before it. */
+export const NON_CASCADING = [
+  'assistant_turn_usage',
+  'assistant_chats',
+  'mcp_tool_calls',
+  'evidence_drive_connections',
+  'evidence_periods',
+  'audit_log',
+];
+
+/** Files kept outside Postgres, per bucket: the table and the column naming the object. */
+const FILES = {
+  identity: [
+    ['organization_verification_evidence', 'object_key'],
+    ['organization_registration_certificates', 'file_key'],
+    ['organization_authorization_papers', 'file_key'],
+    ['founder_change_documents', 'file_key'],
+  ],
+  exports: [['export_jobs', 'object_key']],
+};
+
+/** Every table with an `organization_id`, so the preview names each one an organization has rows in. */
+async function organizationTables(sql) {
+  const rows = await sql`
+    SELECT c.table_name AS name
+    FROM information_schema.columns c
+    JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+    WHERE c.table_schema = 'public' AND c.column_name = 'organization_id' AND t.table_type = 'BASE TABLE'
+    ORDER BY c.table_name
+  `;
+  return rows.map((row) => row.name);
+}
+
+/**
+ * What deleting the account would do, read inside `sql` (a transaction when deleting). Throws when
+ * there is no such account, or it is a System Admin.
+ */
+export async function planAccountDeletion(sql, email) {
+  const [user] = await sql`
+    SELECT id, email, full_name AS "fullName", phone_number AS "phoneNumber", system_role AS "systemRole"
+    FROM system_users
+    WHERE lower(email) = lower(${email})
+  `;
+  if (!user) throw new Error(`No console account has the email ${email}`);
+  if (user.systemRole !== 'SYSTEM_USER')
+    throw new Error(`${user.email} is a ${user.systemRole}: this script never deletes one`);
+
+  const memberships = await sql`
+    SELECT
+      o.id, o.slug, o.name, o.status, m.role,
+      (SELECT count(*)::int FROM organization_memberships other
+        WHERE other.organization_id = o.id AND other.system_user_id <> ${user.id}
+          AND other.role = 'OWNER' AND other.status = 'ACTIVE') AS "otherOwners",
+      (SELECT count(*)::int FROM organization_memberships other
+        WHERE other.organization_id = o.id AND other.system_user_id <> ${user.id}) AS "otherMembers"
+    FROM organization_memberships m
+    JOIN organizations o ON o.id = m.organization_id
+    WHERE m.system_user_id = ${user.id}
+    ORDER BY o.created_at
+  `;
+  const doomed = memberships.filter((m) => m.role === 'OWNER' && m.otherOwners === 0);
+  const kept = memberships.filter((m) => !doomed.includes(m));
+  const ids = doomed.map((org) => org.id);
+
+  // Every row each doomed organization has, table by table (those with any).
+  const tables = await organizationTables(sql);
+  for (const org of doomed) {
+    org.rows = {};
+    for (const table of tables) {
+      const [{ count }] = await sql`SELECT count(*)::int AS count FROM ${sql(table)} WHERE organization_id = ${org.id}`;
+      if (count > 0) org.rows[table] = count;
+    }
+  }
+
+  const files = { identity: [], exports: [] };
+  if (ids.length > 0)
+    for (const [bucket, sources] of Object.entries(FILES))
+      for (const [table, column] of sources) {
+        const rows = await sql`
+          SELECT ${sql(column)} AS key FROM ${sql(table)}
+          WHERE organization_id = ANY(${ids}::uuid[]) AND ${sql(column)} IS NOT NULL
+        `;
+        files[bucket].push(...rows.map((row) => row.key));
+      }
+
+  const destinations = [user.email, user.phoneNumber].filter(Boolean);
+  const [personal] = await sql`
+    SELECT
+      (SELECT count(*)::int FROM invitations WHERE lower(email) = lower(${user.email})) AS "invitationsToIt",
+      (SELECT count(*)::int FROM one_time_codes WHERE destination = ANY(${destinations}::text[])) AS "signInCodes",
+      (SELECT count(*)::int FROM outbound_emails WHERE lower(to_address) = lower(${user.email})) AS "emailsToIt",
+      (SELECT count(*)::int FROM evidence_drive_connections
+        WHERE connected_by_user_id = ${user.id} AND NOT (organization_id = ANY(${ids}::uuid[]))) AS "driveConnectionsElsewhere"
+  `;
+
+  return {
+    user: { id: user.id, email: user.email, fullName: user.fullName },
+    deleteOrganizations: doomed.map(({ id, slug, name, status, otherMembers, rows }) => ({
+      id,
+      slug,
+      name,
+      status,
+      otherMembers,
+      rows,
+    })),
+    keepOrganizations: kept.map(({ id, slug, name, role, otherOwners }) => ({ id, slug, name, role, otherOwners })),
+    personal,
+    files: { identity: files.identity.length, exports: files.exports.length },
+    fileKeys: files,
+  };
+}
+
+/** Deletes the S3 objects, 1000 a request. No bucket set: nothing to delete there (local). */
+async function deleteObjects(bucketEnv, endpointEnv, keys, env) {
+  const bucket = env[bucketEnv]?.trim();
+  const present = [...new Set(keys.filter(Boolean))];
+  if (!bucket || present.length === 0) return { deleted: 0, skipped: present.length };
+  const endpoint = env[endpointEnv]?.trim() || undefined;
+  const client = new S3Client({
+    region: env.AWS_REGION?.trim() || 'ap-southeast-1',
+    ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
+  });
+  for (let start = 0; start < present.length; start += 1000)
+    await client.send(
+      new DeleteObjectsCommand({
+        Bucket: bucket,
+        Delete: { Objects: present.slice(start, start + 1000).map((Key) => ({ Key })), Quiet: true },
+      }),
+    );
+  return { deleted: present.length, skipped: 0 };
+}
+
+/** The identity files; exports are left to the exports bucket's one-day lifecycle rule. */
+export async function deleteStoredFiles(fileKeys, env = process.env) {
+  return {
+    identity: await deleteObjects('IDENTITY_FILES_BUCKET', 'IDENTITY_FILES_S3_ENDPOINT', fileKeys.identity, env),
+  };
+}
+
+/**
+ * Deletes the account as `planAccountDeletion` describes it, in one transaction: either all of it
+ * goes or none of it. The files go after the commit; a failure there is reported, not thrown.
+ */
+export async function deleteAccount(sql, email, deps = {}) {
+  const plan = await sql.begin(async (tx) => {
+    // Lock the account first, so a second run waits instead of deleting the same rows.
+    await tx`SELECT id FROM system_users WHERE lower(email) = lower(${email}) FOR UPDATE`;
+    const plan = await planAccountDeletion(tx, email);
+    const { id: userId } = plan.user;
+    const ids = plan.deleteOrganizations.map((org) => org.id);
+    const [{ phone }] = await tx`SELECT phone_number AS phone FROM system_users WHERE id = ${userId}`;
+
+    await tx`DELETE FROM invitations WHERE lower(email) = lower(${plan.user.email})`;
+    await tx`DELETE FROM one_time_codes WHERE destination = ANY(${[plan.user.email, phone].filter(Boolean)}::text[])`;
+    await tx`DELETE FROM outbound_emails WHERE lower(to_address) = lower(${plan.user.email})`;
+    // Its own Drive connection in a shared organization would block deleting the account.
+    await tx`DELETE FROM evidence_drive_connections WHERE connected_by_user_id = ${userId}`;
+
+    if (ids.length > 0) {
+      for (const table of NON_CASCADING.filter((t) => t !== 'audit_log'))
+        await tx`DELETE FROM ${tx(table)} WHERE organization_id = ANY(${ids}::uuid[])`;
+      // Append-only for everyone else: off for this transaction only, and back on before it ends.
+      // Needs the database user that owns audit_log (the one migrations run as).
+      await tx`ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only`;
+      await tx`DELETE FROM audit_log WHERE organization_id = ANY(${ids}::uuid[])`;
+      await tx`ALTER TABLE audit_log ENABLE TRIGGER audit_log_append_only`;
+      await tx`DELETE FROM organizations WHERE id = ANY(${ids}::uuid[])`;
+    }
+    await tx`DELETE FROM system_users WHERE id = ${userId}`;
+    return plan;
+  });
+
+  let files;
+  try {
+    files = { ...(await (deps.deleteFiles ?? deleteStoredFiles)(plan.fileKeys)), error: null };
+  } catch (error) {
+    files = { error: error instanceof Error ? error.message : String(error) };
+  }
+  return { ...plan, deleted: true, storedFiles: files };
+}
+
+/** The preview (or the outcome) as text: everything that goes, side by side, then what stays. */
+export function formatPlan(plan) {
+  const lines = [`Account: ${plan.user.email} (${plan.user.fullName})`];
+  if (plan.deleteOrganizations.length === 0) lines.push('Organizations deleted: none');
+  for (const org of plan.deleteOrganizations) {
+    lines.push(`Organization deleted: ${org.name} (${org.slug}, ${org.status})`);
+    if (org.otherMembers > 0) lines.push(`  ${org.otherMembers} other team member(s) lose access`);
+    const rows = Object.entries(org.rows);
+    lines.push(rows.length ? `  ${rows.map(([table, count]) => `${table} ${count}`).join(', ')}` : '  no rows');
+  }
+  for (const org of plan.keepOrganizations)
+    lines.push(`Organization kept: ${org.name} (${org.slug}): only its ${org.role.toLowerCase()} membership goes`);
+  const p = plan.personal;
+  lines.push(
+    `Also: ${p.invitationsToIt} invitation(s) to it, ${p.signInCodes} sign-in code(s), ${p.emailsToIt} email(s) to it` +
+      (p.driveConnectionsElsewhere
+        ? `, ${p.driveConnectionsElsewhere} Google Drive connection(s) in kept organizations`
+        : ''),
+    `Stored files: ${plan.files.identity} identity file(s) deleted; ${plan.files.exports} export file(s), which the bucket removes within a day`,
+    "Stays: records on Sui and Walrus, copies in an Owner's Google Drive, emails already sent, logs.",
+  );
+  return lines.join('\n');
+}
+
+/** The JSON line for the Discord command: the plan without the file keys. */
+export function toJson(result) {
+  return JSON.stringify({ ok: true, ...result, fileKeys: undefined });
+}
+
+async function confirm(email) {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = await rl.question(`Type "${email}" to delete this account and everything above: `);
+    if (answer.trim().toLowerCase() !== email.toLowerCase()) throw new Error('Not confirmed; nothing was deleted');
+  } finally {
+    rl.close();
+  }
+}
+
+async function main() {
+  let options;
+  try {
+    options = parseDeleteAccountArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`${error.message}\n\n${USAGE}`);
+    process.exit(1);
+  }
+  if (options.help) return console.log(USAGE);
+  if (!process.env.DATABASE_URL) {
+    console.error('DATABASE_URL is required');
+    process.exit(1);
+  }
+
+  const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false, onnotice: () => {} });
+  try {
+    if (!options.yes) {
+      const plan = await planAccountDeletion(sql, options.email);
+      if (options.json) return console.log(toJson({ ...plan, deleted: false }));
+      console.log(formatPlan(plan));
+      if (!process.stdin.isTTY) return console.log('\nPreview only. Run again with --yes to delete.');
+      await confirm(plan.user.email);
+    }
+    const result = await deleteAccount(sql, options.email);
+    if (options.json) return console.log(toJson(result));
+    console.log(`${formatPlan(result)}\n\nDeleted.`);
+    if (result.storedFiles.error)
+      console.warn(`The rows are gone, but deleting the stored files failed: ${result.storedFiles.error}`);
+  } catch (error) {
+    if (options.json) console.log(JSON.stringify({ ok: false, error: error.message }));
+    else console.error(error.message);
+    process.exitCode = 1;
+  } finally {
+    await sql.end();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

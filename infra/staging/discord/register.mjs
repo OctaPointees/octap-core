@@ -10,16 +10,19 @@ const env = (name) => {
   return value;
 };
 
-const subcommand = (name, description) => ({ type: 1, name, description });
+const subcommand = (name, description, options) => ({ type: 1, name, description, ...(options ? { options } : {}) });
 const command = {
   name: 'infra',
-  description: 'Staging: status, start and stop',
+  description: 'Staging: status, start, stop, and deleting a test account',
   // Server only, never in DMs.
   contexts: [0],
   options: [
     subcommand('status', 'What is running on staging now'),
     subcommand('start', 'Start staging (about 6 minutes)'),
     subcommand('stop', 'Stop staging so it stops billing'),
+    subcommand('delete-account', 'Delete a console account and what it alone owns: preview first, then Delete', [
+      { type: 3, name: 'email', description: "The account's Google email", required: true, max_length: 254 },
+    ]),
   ],
 };
 
@@ -35,4 +38,4 @@ if (!response.ok) {
   console.error(`Discord answered ${response.status}: ${await response.text()}`);
   process.exit(1);
 }
-console.log('Registered /infra status, start and stop.');
+console.log('Registered /infra status, start, stop and delete-account.');

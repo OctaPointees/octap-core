@@ -620,7 +620,8 @@ Stopped, staging still bills Redis, the load balancer, storage and the tunnel ho
 
 ## Starting and stopping staging from Discord (OCT-356)
 
-`/infra status`, `/infra start` and `/infra stop` in the OctaP server call the power Lambda above.
+`/infra status`, `/infra start` and `/infra stop` in the OctaP server call the power Lambda above;
+`/infra delete-account` deletes a test account (below).
 Anyone in the server may run `status`; `start` and `stop` need a listed user or role, and anyone else
 gets a refusal only they see. The reply first shows "thinking…" under the name of whoever ran it, then
 the outcome: `start` takes about 6 minutes, `stop` answers at once and the database stops a few
@@ -670,6 +671,24 @@ Discord calls, through a public function URL:
    ```sh
    DISCORD_APPLICATION_ID=… DISCORD_GUILD_ID=… DISCORD_BOT_TOKEN=… node infra/staging/discord/register.mjs
    ```
+
+### Deleting a test account: `/infra delete-account email:<email>`
+
+Runs `scripts/delete-account.mjs` (its header says exactly what goes and what stays) as a one-off task
+of the api's task definition, the only place that reaches the database and the identity files bucket.
+Anyone in the server may run it (Khánh, 2026-12-20); staging must be running.
+
+1. The command answers with a **preview only its asker sees**: the account, each organization it alone
+   owns with its rows table by table, the shared organizations it only leaves, sign-in codes and
+   invitations, files, and what stays (Sui, Walrus, Google Drive copies, sent emails, logs). Nothing is
+   deleted yet.
+2. **Delete** deletes it, in one transaction: either everything in the preview goes or nothing does.
+   Only the asker can press it, within 15 minutes, and the preview is replaced by the outcome.
+   **Cancel** deletes nothing.
+
+A System Admin account is refused. The Lambda logs who deleted which account and which organizations
+(`discord_done`, `step: delete`). The same script runs locally:
+`node --env-file=.env scripts/delete-account.mjs --email you@example.com` (preview), then `--yes`.
 
 To let someone else start and stop staging, add their user id to `discord_allowed_user_ids` (or give
 them the role) and apply. Run the command's tests with

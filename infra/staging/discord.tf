@@ -1,5 +1,7 @@
 # The Discord slash command (OCT-356): `/infra status`, `start` and `stop` from the team's server, through the
-# power Lambda (power.tf). Discord calls this Lambda's public function URL; every request must carry
+# power Lambda (power.tf), and `/infra delete-account`, which runs scripts/delete-account.mjs as a
+# one-off task of the api's task definition (the database and the identity files bucket are only
+# reachable from there). Discord calls this Lambda's public function URL; every request must carry
 # Discord's signature, checked against the application's public key. It holds no secret: the reply is
 # edited through each interaction's own token, and the bot token stays in the terminal that runs
 # discord/register.mjs. Created only once `discord_application_id` is set.
@@ -47,6 +49,43 @@ data "aws_iam_policy_document" "discord" {
     resources = [local.discord_function_arn]
   }
 
+  # `/infra delete-account`: a one-off task of the api's task definition, in this cluster only.
+  statement {
+    sid       = "RunDeleteAccountTask"
+    actions   = ["ecs:RunTask"]
+    resources = ["arn:aws:ecs:${var.region}:${data.aws_caller_identity.current.account_id}:task-definition/${aws_ecs_task_definition.api.family}:*"]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.core.arn]
+    }
+  }
+
+  statement {
+    sid       = "WatchDeleteAccountTask"
+    actions   = ["ecs:DescribeTasks"]
+    resources = ["arn:aws:ecs:${var.region}:${data.aws_caller_identity.current.account_id}:task/${aws_ecs_cluster.core.name}/*"]
+  }
+
+  # Running the task hands it the api's two roles; nothing else.
+  statement {
+    sid       = "PassApiTaskRoles"
+    actions   = ["iam:PassRole"]
+    resources = [aws_iam_role.task_execution.arn, aws_iam_role.api.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+
+  # The script's one JSON line, from the task's own log stream.
+  statement {
+    sid       = "ReadDeleteAccountOutput"
+    actions   = ["logs:GetLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.process["api"].arn}:log-stream:api/api/*"]
+  }
+
   # The AWS credits left, shown in every reply. The Free Tier API has no resource-level permissions.
   statement {
     sid       = "Credits"
@@ -71,7 +110,7 @@ resource "aws_iam_role_policy" "discord" {
 resource "aws_lambda_function" "discord" {
   count            = local.discord_enabled ? 1 : 0
   function_name    = local.discord_function
-  description      = "Discord /infra status, start and stop for staging (OCT-356)"
+  description      = "Discord /infra status, start, stop and delete-account for staging (OCT-356)"
   role             = aws_iam_role.discord[0].arn
   runtime          = "nodejs22.x"
   architectures    = ["arm64"]
@@ -91,6 +130,12 @@ resource "aws_lambda_function" "discord" {
       DISCORD_GUILD_ID         = var.discord_guild_id
       DISCORD_ALLOWED_USER_IDS = join(",", var.discord_allowed_user_ids)
       DISCORD_ALLOWED_ROLE_ID  = var.discord_allowed_role_id
+      # /infra delete-account's task: the api's task definition (its latest revision), network and logs.
+      ECS_CLUSTER         = aws_ecs_cluster.core.name
+      API_TASK_FAMILY     = aws_ecs_task_definition.api.family
+      TASK_SUBNETS        = join(",", aws_subnet.public[*].id)
+      TASK_SECURITY_GROUP = aws_security_group.tasks.id
+      TASK_LOG_GROUP      = aws_cloudwatch_log_group.process["api"].name
     }
   }
 
