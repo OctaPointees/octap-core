@@ -193,11 +193,31 @@ the archive, the daily evidence seal and its Drive copy keep running (`trust`).
 
 ## OctaP suspends an organization (OCT-439)
 
-Decided by Khánh, 2026-12-13: 7 days' notice by default, 0–30 days; at once (0 days) only for
-`SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and `LEGAL_REQUEST`; one System Admin decides, with no second
-approval, since at-once is limited to those reasons and every step is audited with the reason. This
-replaces OCT-436's "immediate" suspension with notice by default; it stays reversible. Members
-(OCT-436 D4, D6): OctaP tells no member, the shop does; while suspended, members keep and see their
+Decided by Hiếu, 2026-12-13: at once (0 days) only for `SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and
+`LEGAL_REQUEST`; one System Admin decides, with no second approval, since at-once is limited to those
+reasons and every step is audited with the reason; an Owner may still ask to suspend their own
+organization. This settles platform suspension on its own; closing a program stays with OCT-436.
+Notice by default replaces OCT-436's "immediate" suspension; it stays reversible.
+
+The notice length, decided by Hiếu, 2026-12-14: 0 days (at once, the three reasons above only) or
+5–30 days, 7 by default (`MIN_`, `DEFAULT_` and `MAX_SUSPENSION_NOTICE_DAYS`).
+
+- **5 at least:** Vietnam's Law on E-commerce 122/2025/QH15, Art. 17.2.g: "Thông báo cho người bán ít
+  nhất 05 ngày trước khi tạm ngừng, chấm dứt hoặc áp đặt bất kỳ hạn chế nào đối với tài khoản người
+  bán khi có lý do chính đáng".
+- **7 by default:** the Amazon Business Solutions Agreement suspends a seller that fails to cure
+  within 7 days of a cure notice.
+- **30 at most:** the EU Platform-to-Business Regulation 2019/1150, Art. 4(2), asks 30 days' notice to
+  end the whole service; AWS and Google Cloud give 30 days too. A suspension, which is reversible,
+  needs no longer notice than ending the service.
+- **At once:** Art. 17.2.e covers a request from a competent state agency (`LEGAL_REQUEST`). Fraud and
+  security incidents stay at once: OctaP is not a "nền tảng thương mại điện tử trung gian" (Art. 3.4:
+  a platform where others register accounts to sell goods or services; businesses run their loyalty
+  program here, members buy at the business's own shop), and P2B Art. 4(4), the Stripe Services
+  Agreement and the AWS Customer Agreement allow suspending at once for these.
+
+Members (OCT-436 D4, D6):
+OctaP tells no member, the shop does; while suspended, members keep and see their
 points, vouchers and history, and the member portal shows the shop as `PAUSED`, but nothing can be
 earned or redeemed (the shop's keys answer 403) until it is back. Points expire on their usual
 dates, no sooner.
@@ -214,8 +234,8 @@ A System Admin can also suspend or reinstate in one step, without a separate pro
   is one of `UNPAID_LICENSE`, `TERMS_VIOLATION`, `SUSPECTED_FRAUD`, `SECURITY_INCIDENT`,
   `LEGAL_REQUEST`, `OTHER`. `reason` (1–1000 characters) is OctaP's own record. `notice` (up to 1000)
   is what the organization's team reads; without one they read "Suspended by OctaP". `noticeDays`,
-  0–30 and 7 when omitted, is how long before it takes effect. 0 suspends at once, and only
-  `SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and `LEGAL_REQUEST` may (400 otherwise). ACTIVE only (409
+  0 or 5–30 and 7 when omitted, is how long before it takes effect. 0 suspends at once, and only
+  `SUSPECTED_FRAUD`, `SECURITY_INCIDENT` and `LEGAL_REQUEST` may; 1–4 is refused (400 either way). ACTIVE only (409
   otherwise). A new suspension replaces one still scheduled, which becomes CANCELLED.
 - POST `/v1/platform/organizations/:id/suspension/cancel` `{reason}` cancels the one scheduled (409
   when there is none).
@@ -271,6 +291,11 @@ authorization: an admin may review their own platform proposal under this scoped
 terms cannot be a System Admin's own proposal, since only the Owner proposes them.
 
 ## Email code before sensitive changes
+
+The list below was narrowed on 2026-12-13 (archiving a campaign's vouchers or a voucher batch,
+turning a webhook endpoint on and choosing its events need no code, so their MCP tools work again);
+decided by Hiếu, 2026-12-14. Changing an endpoint's events can't change where it sends: its URL is
+fixed when it is added, and adding one needs a code.
 
 A console change that affects the business's customers, or opens a way to their data, needs a code
 from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGES`

@@ -1,4 +1,5 @@
 import type { OrganizationType } from './console.js';
+import type { OrganizationVerificationStatus } from './onboarding.js';
 
 /** Platform identity roles. Organization membership is a separate authorization dimension. */
 export const SYSTEM_ROLES = ['SYSTEM_USER', 'SYSTEM_ADMIN'] as const;
@@ -29,6 +30,11 @@ export const IMMEDIATE_SUSPENSION_REASONS = [
   'LEGAL_REQUEST',
 ] as const satisfies readonly OrganizationSuspensionReason[];
 
+/**
+ * The fewest days of notice a suspension gives when it isn't at once (0 days, for
+ * `IMMEDIATE_SUSPENSION_REASONS` only): Vietnam's Law on E-commerce 122/2025/QH15, Art. 17.2.g.
+ */
+export const MIN_SUSPENSION_NOTICE_DAYS = 5;
 /** Days of notice a suspension gives when the System Admin names none. */
 export const DEFAULT_SUSPENSION_NOTICE_DAYS = 7;
 /** The most days of notice a suspension may give. */
@@ -101,6 +107,14 @@ export interface ConsoleIdentity {
     representativeName: string | null;
     /** The display logo, an https URL the Owner hosts, or null when none is set. */
     logoUrl: string | null;
+    /** Whether OctaP checked who is behind it. */
+    verificationStatus: OrganizationVerificationStatus;
+    /**
+     * Whether the console can only open its verification now (`VERIFICATION_REQUIRED`), plus closing it
+     * and a founder change: not `VERIFIED`, where eKYC is set up. Elsewhere nothing is blocked,
+     * whatever `verificationStatus` says. Read this, not the status, to send the user to verify.
+     */
+    verificationRequired: boolean;
     /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */
     scheduledSuspension?: ScheduledSuspension;
     /** Set while the organization is closing (its closing was approved; never paused here); absent otherwise. */

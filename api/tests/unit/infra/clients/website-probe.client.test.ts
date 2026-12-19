@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Reply = { status: number; headers?: Record<string, string>; body?: string; error?: string };
+type Reply = { status: number; headers?: Record<string, string>; body?: string; error?: string; hang?: boolean };
 const replies = new Map<string, Reply>();
 const opened: string[] = [];
 
@@ -16,6 +16,8 @@ vi.mock('node:https', () => ({
           return queueMicrotask(() => req.emit('error', Object.assign(new Error('fail'), { code: reply?.error })));
         const res = Object.assign(new PassThrough(), { statusCode: reply.status, headers: reply.headers ?? {} });
         onResponse(res);
+        // A server that keeps the answer open, sending a little now and then.
+        if (reply.hang) return void res.write('<html>');
         res.end(reply.body ?? '');
       },
       destroy: (error?: Error) => req.emit('error', error),
@@ -112,6 +114,18 @@ describe('WebsiteProbeClient', () => {
       publicOnlyLookup('8.8.8.8', { all: true }, (err, addresses) => resolve([err, addresses])),
     );
     expect(all).toEqual([null, [{ address: '8.8.8.8', family: 4 }]]);
+  });
+
+  it('gives up on a page that never finishes, at the overall deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      replies.set('https://slow.vn/', { ...html(''), hang: true });
+      const answer = new WebsiteProbeClient().problem('https://slow.vn/', 'The website');
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(answer).resolves.toBe('The website did not answer in time');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reads a plain-text page, and stops reading a very large one', async () => {

@@ -125,3 +125,62 @@ def test_verification_with_no_face_fails(client):
     assert body["status"] == "failed"
     assert "no_face" in body["reasons"] and "portrait_not_found" in body["reasons"]
     assert body["idCard"]["nationalId"] == NATIONAL_ID
+
+
+def text_pdf(lines: list[str]) -> bytes:
+    """A one-page PDF whose text layer holds `lines` (ASCII, Helvetica), as a portal-issued PDF has one."""
+    stream = "BT /F1 11 Tf 50 800 Td 14 TL " + " ".join(f"({line}) '" for line in lines) + " ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R"
+        " /Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode()
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{offset:010d} 00000 n \n" for offset in offsets).encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return out
+
+
+def test_certificate_read_from_a_pdf_text_layer(client):
+    lines = [
+        "GIAY CHUNG NHAN DANG KY DOANH NGHIEP",
+        "CONG TY TRACH NHIEM HUU HAN MOT THANH VIEN",
+        "Ma so doanh nghiep: 0100109106",
+        "Ten cong ty viet bang tieng Viet: CONG TY TNHH AN",
+        "Dia chi tru so chinh: 1 Le Loi, Phuong Hoan Kiem, Thanh pho Ha Noi, Viet Nam",
+        "Nguoi dai dien theo phap luat cua cong ty",
+        "Ho va ten: NGUYEN VAN AN Gioi tinh: Nam",
+        "Chuc danh: Giam doc. Dan toc: Kinh. Quoc tich: Viet Nam",
+        "Loai giay to phap ly cua ca nhan: Can cuoc cong dan",
+        "So giay to phap ly cua ca nhan: 079200001234",
+    ]
+    response = client.post(
+        "/v1/certificates/read", headers=KEY, files={"file": ("c.pdf", text_pdf(lines), "application/pdf")}
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "isCertificate": True,
+        "taxId": "0100109106",
+        "companyName": "CONG TY TNHH AN",
+        "representatives": [{"fullName": "NGUYEN VAN AN", "nationalId": "079200001234"}],
+        "source": "pdf-text",
+    }
+
+
+def test_certificate_that_is_not_one(client):
+    response = client.post(
+        "/v1/certificates/read", headers=KEY, files={"file": ("c.pdf", b"%PDF-1.7 broken", "application/pdf")}
+    )
+    assert response.status_code == 400 and response.json()["error"] == "document_unreadable"
+    response = client.post("/v1/certificates/read", headers=KEY, files={"file": ("c.png", png(blank()), "image/png")})
+    assert response.status_code == 200
+    assert response.json()["isCertificate"] is False and response.json()["representatives"] == []
+    assert client.post("/v1/certificates/read", files={"file": ("c.png", b"x", "image/png")}).status_code == 401

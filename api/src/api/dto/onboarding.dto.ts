@@ -3,7 +3,6 @@ import type {
   ConsolePhoneVerifyRequest,
   ConsoleProfileInput,
   ApplicationCheckInput,
-  CertificateSubmission,
   VerificationReviewRequest,
   OnboardingStepInput,
   PlatformOnboardingMetricsQuery,
@@ -29,15 +28,13 @@ export type IdentityConsentBodyDto = Wire<IdentityConsentInput>;
 export type IdentityAccessQueryDto = Wire<IdentityAccessQuery>;
 export type IdentityDataAlertResolutionBodyDto = Wire<IdentityDataAlertResolution>;
 export type PlatformAccountLimitBodyDto = Wire<PlatformAccountLimitInput>;
-/** The text fields of the certificate's multipart body; the file comes as `file`. */
-export type VerificationCertificateBodyDto = Wire<CertificateSubmission>;
 /** The text fields of the multipart body; the photos come as files. */
 export interface VerificationSubmitBodyDto {
   /** The challenge token. */
   token: string;
   /** `true` if the photos were flipped like a mirror. */
   mirrored?: string;
-  /** The legal representative's CCCD, 12 digits, for a company. */
+  /** The person's own CCCD, 12 digits, when none is on file (a company, or a household without one). */
   nationalId?: string;
 }
 /** The text fields of a founder change request's multipart body; the files come as `documents`. */

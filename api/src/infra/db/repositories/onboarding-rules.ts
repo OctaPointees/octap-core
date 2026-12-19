@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, ne, or, sql } from 'drizzle-orm';
 import { MAX_ORGANIZATIONS_PER_ACCOUNT, ORGANIZATIONS_PER_ACCOUNT } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
@@ -48,26 +48,28 @@ export async function organizationsOfAccount(tx: DrizzleDb, userId: string): Pro
 }
 
 /**
- * Locks the account (FOR UPDATE, so two applications at once queue up) and checks it may apply for
- * one more organization: a verified phone number and the person's own name (`requirePhone`, false
- * when a System Admin applies for them), fewer than its organization limit (`organizationLimitOf`), and a CCCD and tax ID that are no
- * other account's. Throws `ConsoleConflictError` with a message the person can act on.
+ * Checks the account may apply for one more organization at all: a verified phone number and the
+ * person's own name (`requirePhone`, false when a System Admin applies for them), and fewer than its
+ * organization limit (`organizationLimitOf`). With `lock`, locks the account (FOR UPDATE, so two
+ * applications at once queue up). Returns the account's organizations. Runs before anything that
+ * fetches a page or compares a CCCD or tax ID; the form's early checks (the details step, the
+ * register lookup) pass `requirePhone` false, since the form asks the phone and name after them.
  */
-export async function requireApplicantAllowed(
+export async function requireApplicantReady(
   tx: DrizzleDb,
   userId: string,
-  input: { taxId?: string | null; nationalIdLookup?: string | null },
   requirePhone: boolean,
-): Promise<void> {
-  const [user] = await tx
+  lock: boolean,
+): Promise<string[]> {
+  const query = tx
     .select({
       phoneVerifiedAt: systemUsers.phoneVerifiedAt,
       firstName: systemUsers.firstName,
       organizationLimit: systemUsers.organizationLimit,
     })
     .from(systemUsers)
-    .where(eq(systemUsers.id, userId))
-    .for('update');
+    .where(eq(systemUsers.id, userId));
+  const [user] = lock ? await query.for('update') : await query;
   if (!user) throw new ConsoleNotFoundError('User not found');
   if (requirePhone && !user.phoneVerifiedAt)
     throw new ConsoleConflictError('Verify your phone number before applying for an organization');
@@ -79,6 +81,21 @@ export async function requireApplicantAllowed(
     throw new ConsoleConflictError(
       `This account can hold at most ${limit} organizations, counting those waiting for approval`,
     );
+  return own;
+}
+
+/**
+ * Locks the account and checks it may apply for one more organization (`requireApplicantReady`), with
+ * a CCCD and tax ID no other account's approved or verified organization holds. Throws `ConsoleConflictError` with
+ * a message the person can act on.
+ */
+export async function requireApplicantAllowed(
+  tx: DrizzleDb,
+  userId: string,
+  input: { taxId?: string | null; nationalIdLookup?: string | null },
+  requirePhone: boolean,
+): Promise<void> {
+  const own = await requireApplicantReady(tx, userId, requirePhone, true);
   if (input.taxId) await requireTaxIdFree(tx, own, input.taxId);
   if (input.nationalIdLookup) await requireNationalIdFree(tx, own, [userId], input.nationalIdLookup);
 }
@@ -120,23 +137,60 @@ export async function organizationsOfOwners(
 }
 
 /**
- * A tax ID may be shared by one account's organizations, never by two accounts': refuses one on an
- * organization outside `own` that isn't archived. Case is ignored.
+ * An organization whose tax ID and CCCD are its own, against other accounts: one OctaP accepted,
+ * approved (active or suspended) or verified. An application still waiting and not verified holds
+ * nothing, so nobody can squat a company's tax ID or a person's CCCD by applying with it and stopping
+ * there; the clash is settled when one of them is approved or verified (`requireClaimsFreeToVerify`).
  */
-export async function requireTaxIdFree(tx: DrizzleDb, own: string[], taxId: string): Promise<void> {
-  await lockClaim(tx, 'tax-id', taxId);
+const holdsClaims = () =>
+  and(
+    ne(organizations.status, 'ARCHIVED'),
+    or(ne(organizations.status, 'PENDING_APPROVAL'), eq(organizations.verificationStatus, 'VERIFIED')),
+  );
+
+/** Whether an organization outside `own` holds this tax ID (`holdsClaims`). Case is ignored. No lock. */
+async function taxIdHeldElsewhere(tx: DrizzleDb, own: string[], taxId: string): Promise<boolean> {
   const same = await tx
     .select({ id: organizations.id })
     .from(organizations)
-    .where(and(sql`upper(${organizations.taxId}) = upper(${taxId})`, ne(organizations.status, 'ARCHIVED')));
-  if (same.some((org) => !own.includes(org.id)))
+    .where(and(sql`upper(${organizations.taxId}) = upper(${taxId})`, holdsClaims()));
+  return same.some((org) => !own.includes(org.id));
+}
+
+/**
+ * A tax ID may be shared by one account's organizations, never by two accounts': refuses one that an
+ * organization outside `own` holds (`holdsClaims`). Case is ignored.
+ */
+export async function requireTaxIdFree(tx: DrizzleDb, own: string[], taxId: string): Promise<void> {
+  await lockClaim(tx, 'tax-id', taxId);
+  if (await taxIdHeldElsewhere(tx, own, taxId))
     throw new ConsoleConflictError('This tax ID is registered to another account');
 }
 
 /**
- * The same for a CCCD, by its lookup: on an organization outside `own`, or as the verified identity of
- * a person other than `people`.
+ * Whether this CCCD (by its lookup) is another account's: on an organization outside `own` that holds
+ * claims (`holdsClaims`), or the verified identity of a person other than `people`. No lock.
  */
+async function nationalIdHeldElsewhere(
+  tx: DrizzleDb,
+  own: string[],
+  people: string[],
+  nationalIdLookup: string,
+): Promise<boolean> {
+  const same = await tx
+    .select({ id: organizationIdentityDetails.organizationId })
+    .from(organizationIdentityDetails)
+    .innerJoin(organizations, eq(organizations.id, organizationIdentityDetails.organizationId))
+    .where(and(eq(organizationIdentityDetails.nationalIdLookup, nationalIdLookup), holdsClaims()));
+  if (same.some((org) => !own.includes(org.id))) return true;
+  const persons = await tx
+    .select({ id: systemUsers.id })
+    .from(systemUsers)
+    .where(eq(systemUsers.identityNationalIdLookup, nationalIdLookup));
+  return persons.some((person) => !people.includes(person.id));
+}
+
+/** The same for a CCCD: refuses one another account holds (`nationalIdHeldElsewhere`). */
 export async function requireNationalIdFree(
   tx: DrizzleDb,
   own: string[],
@@ -144,19 +198,67 @@ export async function requireNationalIdFree(
   nationalIdLookup: string,
 ): Promise<void> {
   await lockClaim(tx, 'cccd', nationalIdLookup);
-  const same = await tx
-    .select({ id: organizationIdentityDetails.organizationId })
-    .from(organizationIdentityDetails)
-    .innerJoin(organizations, eq(organizations.id, organizationIdentityDetails.organizationId))
+  if (await nationalIdHeldElsewhere(tx, own, people, nationalIdLookup))
+    throw new ConsoleConflictError('This CCCD is registered to another account');
+}
+
+/**
+ * What of an organization's tax ID and CCCD on file another account's approved or verified organization
+ * holds (or another verified person's CCCD), or null. The account is the organization's active Owners,
+ * and the initial Owner of its pending application (not yet a member). With `lock`, holds the claims
+ * to the end of the transaction (`lockClaim`) before looking; without it, only reads (the review queue).
+ */
+export async function claimClash(
+  tx: DrizzleDb,
+  orgId: string,
+  lock: boolean,
+): Promise<'TAX_ID' | 'NATIONAL_ID' | null> {
+  const [org] = await tx
+    .select({
+      taxId: organizations.taxId,
+      lookup: organizationIdentityDetails.nationalIdLookup,
+    })
+    .from(organizations)
+    .leftJoin(organizationIdentityDetails, eq(organizationIdentityDetails.organizationId, organizations.id))
+    .where(eq(organizations.id, orgId));
+  if (!org || (!org.taxId && !org.lookup)) return null;
+  const { owners, own } = await organizationsOfOwners(tx, orgId);
+  const [application] = await tx
+    .select({
+      applicant: sql<string>`coalesce(${organizationChangeRequests.payload} ->> 'initialOwnerId', ${organizationChangeRequests.requestedById}::text)`,
+    })
+    .from(organizationChangeRequests)
     .where(
-      and(eq(organizationIdentityDetails.nationalIdLookup, nationalIdLookup), ne(organizations.status, 'ARCHIVED')),
+      and(
+        eq(organizationChangeRequests.organizationId, orgId),
+        eq(organizationChangeRequests.requestType, 'CREATE_ORGANIZATION'),
+        eq(organizationChangeRequests.status, 'PENDING'),
+      ),
     );
-  if (same.some((org) => !own.includes(org.id)))
-    throw new ConsoleConflictError('This CCCD is registered to another account');
-  const persons = await tx
-    .select({ id: systemUsers.id })
-    .from(systemUsers)
-    .where(eq(systemUsers.identityNationalIdLookup, nationalIdLookup));
-  if (persons.some((person) => !people.includes(person.id)))
-    throw new ConsoleConflictError('This CCCD is registered to another account');
+  const people = new Set(owners);
+  const all = new Set(own);
+  if (application?.applicant) {
+    people.add(application.applicant);
+    for (const id of await organizationsOfAccount(tx, application.applicant)) all.add(id);
+  }
+  if (org.taxId) {
+    if (lock) await lockClaim(tx, 'tax-id', org.taxId);
+    if (await taxIdHeldElsewhere(tx, [...all], org.taxId)) return 'TAX_ID';
+  }
+  if (org.lookup) {
+    if (lock) await lockClaim(tx, 'cccd', org.lookup);
+    if (await nationalIdHeldElsewhere(tx, [...all], [...people], org.lookup)) return 'NATIONAL_ID';
+  }
+  return null;
+}
+
+/**
+ * Before an organization becomes VERIFIED, or its application is approved: its tax ID and CCCD on file
+ * must be no other account's (`claimClash`). An application that squatted a company's tax ID can't be
+ * verified or approved once the real one is; a System Admin rejects it.
+ */
+export async function requireClaimsFreeToVerify(tx: DrizzleDb, orgId: string): Promise<void> {
+  const clash = await claimClash(tx, orgId, true);
+  if (clash === 'TAX_ID') throw new ConsoleConflictError('This tax ID is registered to another account');
+  if (clash === 'NATIONAL_ID') throw new ConsoleConflictError('This CCCD is registered to another account');
 }

@@ -3474,6 +3474,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "string"
               ]
             },
+            "verificationStatus": {
+              "$ref": "#/components/schemas/OrganizationVerificationStatus",
+              "description": "Whether OctaP checked who is behind it."
+            },
+            "verificationRequired": {
+              "description": "Whether the console can only open its verification now (`VERIFICATION_REQUIRED`), plus closing it\nand a founder change: not `VERIFIED`, where eKYC is set up. Elsewhere nothing is blocked,\nwhatever `verificationStatus` says. Read this, not the status, to send the user to verify.",
+              "type": "boolean"
+            },
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
@@ -3490,7 +3498,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "organizationType",
             "persona",
             "representativeName",
-            "slug"
+            "slug",
+            "verificationRequired",
+            "verificationStatus"
           ]
         }
       },
@@ -3600,6 +3610,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "string"
               ]
             },
+            "verificationStatus": {
+              "$ref": "#/components/schemas/OrganizationVerificationStatus",
+              "description": "Whether OctaP checked who is behind it."
+            },
+            "verificationRequired": {
+              "description": "Whether the console can only open its verification now (`VERIFICATION_REQUIRED`), plus closing it\nand a founder change: not `VERIFIED`, where eKYC is set up. Elsewhere nothing is blocked,\nwhatever `verificationStatus` says. Read this, not the status, to send the user to verify.",
+              "type": "boolean"
+            },
             "scheduledSuspension": {
               "description": "Set while OctaP has scheduled a suspension of this organization; absent otherwise.",
               "$ref": "#/components/schemas/ScheduledSuspension"
@@ -3616,7 +3634,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "organizationType",
             "persona",
             "representativeName",
-            "slug"
+            "slug",
+            "verificationRequired",
+            "verificationStatus"
           ]
         }
       },
@@ -5764,7 +5784,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "verifiedIdentity": {
-        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "description": "The person's identity, proven by eKYC, while the organization is `NOT_VERIFIED`. For a household\nwhose CCCD on file is theirs (or none is), it verifies it without a new check\n(`POST …/verification/identity`). For a company it means the next step is the certificate\n(`POST …/verification/certificate`); without it, the person does eKYC with their own CCCD first.\nNull otherwise.",
         "anyOf": [
           {
             "type": "object",
@@ -5803,7 +5823,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "attemptsLeft": {
-        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
         "type": "number"
       },
       "latest": {
@@ -5818,7 +5838,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "certificate": {
-        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "description": "A company's business registration certificate in force: what was read from it. The person verifies\ntheir identity with eKYC first, then uploads it; it verifies the company when it names them as the\nlegal representative. Null for a household, and before one verified it.",
         "anyOf": [
           {
             "$ref": "#/components/schemas/RegistrationCertificate"
@@ -5836,7 +5856,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "reviewEmail": {
-        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
         "type": [
           "null",
           "string"
@@ -5948,7 +5968,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "nationalId": {
-        "description": "The legal representative's CCCD, 12 digits, for a company.",
+        "description": "The person's own CCCD, 12 digits, when none is on file (a company, or a household without one).",
         "type": "string"
       }
     },
@@ -5983,7 +6003,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "verifiedIdentity": {
-        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "description": "The person's identity, proven by eKYC, while the organization is `NOT_VERIFIED`. For a household\nwhose CCCD on file is theirs (or none is), it verifies it without a new check\n(`POST …/verification/identity`). For a company it means the next step is the certificate\n(`POST …/verification/certificate`); without it, the person does eKYC with their own CCCD first.\nNull otherwise.",
         "anyOf": [
           {
             "type": "object",
@@ -6022,7 +6042,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "attemptsLeft": {
-        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
         "type": "number"
       },
       "latest": {
@@ -6037,7 +6057,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "certificate": {
-        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "description": "A company's business registration certificate in force: what was read from it. The person verifies\ntheir identity with eKYC first, then uploads it; it verifies the company when it names them as the\nlegal representative. Null for a household, and before one verified it.",
         "anyOf": [
           {
             "$ref": "#/components/schemas/RegistrationCertificate"
@@ -6055,7 +6075,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "reviewEmail": {
-        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
         "type": [
           "null",
           "string"
@@ -6119,27 +6139,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "verifiedIdentity"
     ]
   },
-  "ConsoleOnboardingController_uploadCertificate_Body": {
-    "type": "object",
-    "properties": {
-      "taxId": {
-        "type": "string"
-      },
-      "representativeName": {
-        "description": "The legal representative's full name, as on the certificate.",
-        "type": "string"
-      },
-      "nationalId": {
-        "description": "The legal representative's CCCD, 12 digits, as on the certificate.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "nationalId",
-      "representativeName",
-      "taxId"
-    ]
-  },
   "ConsoleOnboardingController_uploadCertificate_Response": {
     "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
     "type": "object",
@@ -6167,7 +6166,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "verifiedIdentity": {
-        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "description": "The person's identity, proven by eKYC, while the organization is `NOT_VERIFIED`. For a household\nwhose CCCD on file is theirs (or none is), it verifies it without a new check\n(`POST …/verification/identity`). For a company it means the next step is the certificate\n(`POST …/verification/certificate`); without it, the person does eKYC with their own CCCD first.\nNull otherwise.",
         "anyOf": [
           {
             "type": "object",
@@ -6206,7 +6205,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "attemptsLeft": {
-        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
         "type": "number"
       },
       "latest": {
@@ -6221,7 +6220,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "certificate": {
-        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "description": "A company's business registration certificate in force: what was read from it. The person verifies\ntheir identity with eKYC first, then uploads it; it verifies the company when it names them as the\nlegal representative. Null for a household, and before one verified it.",
         "anyOf": [
           {
             "$ref": "#/components/schemas/RegistrationCertificate"
@@ -6239,7 +6238,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "reviewEmail": {
-        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
         "type": [
           "null",
           "string"
@@ -6357,7 +6356,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "verifiedIdentity": {
-        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "description": "The person's identity, proven by eKYC, while the organization is `NOT_VERIFIED`. For a household\nwhose CCCD on file is theirs (or none is), it verifies it without a new check\n(`POST …/verification/identity`). For a company it means the next step is the certificate\n(`POST …/verification/certificate`); without it, the person does eKYC with their own CCCD first.\nNull otherwise.",
         "anyOf": [
           {
             "type": "object",
@@ -6396,7 +6395,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "attemptsLeft": {
-        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
         "type": "number"
       },
       "latest": {
@@ -6411,7 +6410,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "certificate": {
-        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "description": "A company's business registration certificate in force: what was read from it. The person verifies\ntheir identity with eKYC first, then uploads it; it verifies the company when it names them as the\nlegal representative. Null for a household, and before one verified it.",
         "anyOf": [
           {
             "$ref": "#/components/schemas/RegistrationCertificate"
@@ -6429,7 +6428,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "reviewEmail": {
-        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
         "type": [
           "null",
           "string"
@@ -6550,7 +6549,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "boolean"
       },
       "verifiedIdentity": {
-        "description": "The person's verified identity, when it can verify this organization without a new check\n(`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose\ncertificate waiting for review names them. Null otherwise, and once verified.",
+        "description": "The person's identity, proven by eKYC, while the organization is `NOT_VERIFIED`. For a household\nwhose CCCD on file is theirs (or none is), it verifies it without a new check\n(`POST …/verification/identity`). For a company it means the next step is the certificate\n(`POST …/verification/certificate`); without it, the person does eKYC with their own CCCD first.\nNull otherwise.",
         "anyOf": [
           {
             "type": "object",
@@ -6589,7 +6588,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "attemptsLeft": {
-        "description": "Failed attempts left before the organization goes to a System Admin.",
+        "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
         "type": "number"
       },
       "latest": {
@@ -6604,7 +6603,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "certificate": {
-        "description": "A company's business registration certificate, once uploaded: what was typed from it. A company\nuploads it first; eKYC then checks the card against its legal representative, and a System\nAdmin confirms it. Null for a household, and before the upload.",
+        "description": "A company's business registration certificate in force: what was read from it. The person verifies\ntheir identity with eKYC first, then uploads it; it verifies the company when it names them as the\nlegal representative. Null for a household, and before one verified it.",
         "anyOf": [
           {
             "$ref": "#/components/schemas/RegistrationCertificate"
@@ -6622,7 +6621,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "reviewEmail": {
-        "description": "Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),\nor null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
         "type": [
           "null",
           "string"
@@ -12698,8 +12697,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "string"
   },
   "OneTimeCodePurpose": {
-    "description": "What a code is for. `TEST` is a code a System Admin sends from the test-message page;\n`PHONE_VERIFY` a customer's code to prove their number; `SENSITIVE_CHANGE` the code a console\nuser gets at their own sign-in email before a change that affects the business's customers.",
+    "description": "What a code is for. `TEST` is a code a System Admin sends from the test-message page;\n`PHONE_VERIFY` a customer's code to prove their number; `CONSOLE_PHONE_VERIFY` a console user's\ncode to prove theirs before applying for an organization (its own purpose, so a code a customer\ntypes elsewhere never verifies a console account); `SENSITIVE_CHANGE` the code a console user gets\nat their own sign-in email before a change that affects the business's customers.",
     "enum": [
+      "CONSOLE_PHONE_VERIFY",
       "PHONE_VERIFY",
       "SENSITIVE_CHANGE",
       "TEST"
@@ -17261,6 +17261,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "attemptsUsedUp": {
+        "description": "`NOT_VERIFIED` with every try used up (`VERIFICATION_ATTEMPTS`): the person was told to email their\ndocuments with the organization's ID. A System Admin may approve or reject any `NOT_VERIFIED`\norganization by hand, with a reason, once its documents came by email (tries used up, or someone the\nlegal representative authorized).",
+        "type": "boolean"
+      },
       "check": {
         "description": "The latest check as Identity checks shows it; null before any attempt or certificate.",
         "anyOf": [
@@ -17311,6 +17315,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       }
     },
     "required": [
+      "attemptsUsedUp",
       "check",
       "history",
       "organizationId",
@@ -24378,6 +24383,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "verificationStatus": {
         "$ref": "#/components/schemas/OrganizationVerificationStatus"
       },
+      "claimConflict": {
+        "description": "What another account's approved or verified organization holds of this one's: its tax ID or its\nCCCD on file. Approving it is refused while it does; null when nothing clashes.",
+        "anyOf": [
+          {
+            "enum": [
+              "NATIONAL_ID",
+              "TAX_ID"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "applicantName": {
         "type": "string"
       },
@@ -24468,6 +24488,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "attempt",
       "attempts",
       "certificate",
+      "claimConflict",
       "legalName",
       "nationalIdLast4",
       "organizationId",
@@ -24483,7 +24504,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "RegistrationCertificate": {
-    "description": "A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as typed from\nit: `PENDING` until a System Admin decides.",
+    "description": "A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as read from it.\n`ACCEPTED` once it verified the company; `PENDING` and `REJECTED` only on ones sent for a System\nAdmin's review before 2026-12-19.",
     "type": "object",
     "properties": {
       "status": {

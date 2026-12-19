@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   OrganizationVerificationService,
+  CHALLENGES_PER_HOUR,
   MAX_CERTIFICATE_BYTES,
   MAX_PHOTO_BYTES,
 } from '#domain/identity/organization-verification.service.js';
@@ -33,21 +34,24 @@ const uploads = (frames = 2) => ({
   frames: Array.from({ length: frames }, () => photo()),
 });
 
-const certificate = { representativeName: 'Trần Thị Bình', nationalId: '079200009999' };
+const reading = {
+  isCertificate: true,
+  taxId: '0312345678',
+  companyName: 'CÔNG TY TNHH AN',
+  representatives: [{ fullName: 'TRẦN THỊ BÌNH', nationalId: '079200009999' }],
+};
 
-function setup(
-  org: Record<string, unknown> = {},
-  nationalId: string | null = '079200001234',
-  onCertificate: typeof certificate | null = null,
-) {
+function setup(org: Record<string, unknown> = {}, nationalId: string | null = '079200001234') {
   const repo = {
     begin: vi.fn(async () => ({
       org: { id: 'org', representativeName: 'An', organizationType: 'INDIVIDUAL_HOUSEHOLD', ...org },
       application: null,
       nationalId,
-      certificate: onCertificate,
+      ownCard: org.organizationType === 'COMPANY',
     })),
-    uploadCertificate: vi.fn(async () => ({ verificationStatus: 'NOT_VERIFIED' })),
+    beginCertificate: vi.fn(async () => undefined),
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- typed so tests can read the arguments
+    recordCertificate: vi.fn(async (..._args: unknown[]) => ({ verificationStatus: 'VERIFIED' })),
     certificateFile: vi.fn(async () => ({ mimetype: 'application/pdf', data: Buffer.from('%PDF-') })),
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- typed so tests can read the arguments
     record: vi.fn(async (..._args: unknown[]) => ({ verificationStatus: 'VERIFIED' })),
@@ -66,10 +70,20 @@ function setup(
       faceMatch: null,
       idCard: null,
     })),
+    readCertificate: vi.fn(async () => reading),
   };
   const store = new Map<string, string>();
+  const counts = new Map<string, number>();
   const redis = {
-    set: vi.fn(async (key: string, value: string) => void store.set(key, value)),
+    incr: vi.fn(async (key: string) => {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      return counts.get(key)!;
+    }),
+    expire: vi.fn(async () => 1),
+    // A challenge binding is kept in `store`; a counter's window (SET NX EX) is not.
+    set: vi.fn(async (key: string, value: string, ...options: unknown[]) =>
+      options.includes('NX') ? 'OK' : void store.set(key, value),
+    ),
     getdel: vi.fn(async (key: string) => {
       const value = store.get(key) ?? null;
       store.delete(key);
@@ -85,25 +99,19 @@ function setup(
 }
 
 describe('OrganizationVerificationService', () => {
-  it('takes a certificate only as a real PDF or photo, with what it says typed', async () => {
-    const { service, repo } = setup();
+  it('takes a certificate only as a real PDF or photo, and has the eKYC service read it', async () => {
+    const { service, repo, ekyc } = setup();
     const file = (mimetype: string, buffer: Buffer) => ({ file: [{ mimetype, buffer }] });
     const pdf = Buffer.from('%PDF-1.7');
-    const fields = { taxId: ' 0312345678 ', representativeName: '  Trần   Thị Bình ', nationalId: '079200009999' };
-    const upload = (files: unknown, body: Record<string, unknown> = fields) =>
-      service.uploadCertificate('user', 'org', files as never, body);
+    const now = new Date('2026-12-19T02:00:00Z');
+    const upload = (files: unknown) => service.uploadCertificate('user', 'org', files as never, now);
     await expect(upload(undefined)).rejects.toThrow('one file');
     await expect(upload({ file: [] })).rejects.toThrow('one file');
     await expect(upload(file('application/pdf', Buffer.from('<html>')))).rejects.toThrow('PDF, JPEG, PNG or WebP');
     await expect(upload(file('text/plain', pdf))).rejects.toThrow('PDF, JPEG, PNG or WebP');
     const big = Buffer.concat([pdf, Buffer.alloc(MAX_CERTIFICATE_BYTES)]);
     await expect(upload(file('application/pdf', big))).rejects.toThrow('10 MB');
-    await expect(upload(file('application/pdf', pdf), { ...fields, taxId: '' })).rejects.toThrow('tax ID');
-    await expect(upload(file('application/pdf', pdf), { ...fields, representativeName: 'A' })).rejects.toThrow(
-      'full name',
-    );
-    await expect(upload(file('application/pdf', pdf), { ...fields, nationalId: '0792' })).rejects.toThrow('12 digits');
-    expect(repo.uploadCertificate).not.toHaveBeenCalled();
+    expect(ekyc.readCertificate).not.toHaveBeenCalled();
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
     const webp = Buffer.from('RIFF0000WEBPVP8 ');
     for (const [mimetype, buffer] of [
@@ -113,14 +121,37 @@ describe('OrganizationVerificationService', () => {
       ['image/webp', webp],
     ] as const)
       await upload(file(mimetype, buffer));
-    expect(repo.uploadCertificate).toHaveBeenCalledTimes(4);
-    expect(repo.uploadCertificate).toHaveBeenLastCalledWith('user', 'org', {
-      taxId: '0312345678',
-      representativeName: 'Trần Thị Bình',
-      nationalId: '079200009999',
-      file: { mimetype: 'image/webp', data: webp },
-    });
+    expect(ekyc.readCertificate).toHaveBeenCalledTimes(4);
+    expect(repo.recordCertificate).toHaveBeenLastCalledWith(
+      'user',
+      'org',
+      { mimetype: 'image/webp', data: webp },
+      reading,
+      now,
+    );
     await expect(service.certificateFile('admin', 'org')).resolves.toMatchObject({ mimetype: 'application/pdf' });
+  });
+
+  it('reads nothing before access, consent and identity are checked, and counts nothing it couldn’t read', async () => {
+    const pdf = { file: [{ mimetype: 'application/pdf', buffer: Buffer.from('%PDF-1.7') }] };
+    const refused = setup();
+    refused.repo.beginCertificate.mockRejectedValueOnce(
+      new ConsoleConflictError('Verify your identity with eKYC first'),
+    );
+    await expect(refused.service.uploadCertificate('user', 'org', pdf)).rejects.toBeInstanceOf(ConflictException);
+    expect(refused.ekyc.readCertificate).not.toHaveBeenCalled();
+
+    const bad = setup();
+    bad.ekyc.readCertificate.mockRejectedValueOnce(new EkycRequestError(400, 'document_unreadable', 'Not a PDF'));
+    await expect(bad.service.uploadCertificate('user', 'org', pdf)).rejects.toBeInstanceOf(BadRequestException);
+
+    const down = setup();
+    down.ekyc.readCertificate.mockRejectedValueOnce(new ServiceUnavailableException('down'));
+    await expect(down.service.uploadCertificate('user', 'org', pdf)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(bad.repo.recordCertificate).not.toHaveBeenCalled();
+    expect(down.repo.recordCertificate).not.toHaveBeenCalled();
   });
 
   it('keeps a challenge for at least a second, even one the service says has expired', async () => {
@@ -128,6 +159,15 @@ describe('OrganizationVerificationService', () => {
     const issued = await service.challenge('user', 'org');
     expect(issued.expiresAt).toBe(new Date(10_000).toISOString());
     expect(redis.set).toHaveBeenCalledWith(expect.stringMatching(/^ekyc:challenge:/), expect.any(String), 'EX', 1);
+  });
+
+  it('starts at most CHALLENGES_PER_HOUR liveness checks an hour for one person or organization', async () => {
+    const { service, ekyc } = setup();
+    for (let i = 0; i < CHALLENGES_PER_HOUR; i++) await service.challenge('user', 'org');
+    await expect(service.challenge('user', 'org')).rejects.toThrow('Too many identity checks');
+    // Another organization of the same person is limited too: the person's count is spent.
+    await expect(service.challenge('user', 'other')).rejects.toThrow('Too many identity checks');
+    expect(ekyc.challenge).toHaveBeenCalledTimes(CHALLENGES_PER_HOUR);
   });
 
   it('refuses a submission that is missing pieces before using the challenge', async () => {
@@ -167,54 +207,43 @@ describe('OrganizationVerificationService', () => {
     // The same challenge still works once the CCCD is there.
     expect(household.store.size).toBe(1);
     await household.service.submit('user', 'org', uploads(), { token: 't', nationalId: '079200001111' });
-    expect(household.repo.begin).toHaveBeenLastCalledWith('user', 'org', '079200001111');
-    expect(household.repo.record.mock.calls[0][4]).toBe('079200001111');
+    expect(household.repo.begin).toHaveBeenLastCalledWith('user', 'org', '079200001111', 'submit');
+    expect(household.repo.record.mock.calls[0][3]).toBe('079200001111');
 
-    // A company's card is checked against its certificate's legal representative: nothing typed.
-    const company = setup({ organizationType: 'COMPANY' }, null, certificate);
+    // A company's check is of the person verifying it: their own card, against the CCCD they type, and
+    // no name to match (their certificate, next, must name them).
+    const company = setup({ organizationType: 'COMPANY' }, null);
     await company.service.challenge('user', 'org');
-    await company.service.submit('user', 'org', uploads(), { token: 't', mirrored: 'true' });
-    expect(company.ekyc.verify).toHaveBeenCalledWith(
-      expect.objectContaining({
-        expectedNationalId: '079200009999',
-        expectedFullName: 'Trần Thị Bình',
-        mirrored: true,
-      }),
+    await expect(company.service.submit('user', 'org', uploads(), { token: 't' })).rejects.toThrow(
+      'nationalId is required',
     );
-    // Saved with a pass, as the representative's.
-    expect(company.repo.record.mock.calls[0]).toHaveLength(5);
-    expect(company.repo.record.mock.calls[0][4]).toBe('079200009999');
+    await company.service.submit('user', 'org', uploads(), {
+      token: 't',
+      mirrored: 'true',
+      nationalId: '079200005555',
+    });
+    const sent = company.ekyc.verify.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(sent[0]).toMatchObject({ expectedNationalId: '079200005555', mirrored: true });
+    expect(sent[0]).not.toHaveProperty('expectedFullName');
+    expect(company.repo.record.mock.calls[0]).toHaveLength(4);
+    expect(company.repo.record.mock.calls[0][3]).toBe('079200005555');
   });
 
-  it('sends a company card that is not its legal representative’s to a System Admin', async () => {
-    for (const reason of ['name_mismatch', 'national_id_mismatch']) {
-      const company = setup({ organizationType: 'COMPANY' }, null, certificate);
-      company.ekyc.verify.mockResolvedValueOnce({
+  it('passes the eKYC service’s reasons on as they are, a company’s too', async () => {
+    for (const org of [{}, { organizationType: 'COMPANY' }]) {
+      const { service, ekyc, repo } = setup(org);
+      ekyc.verify.mockResolvedValueOnce({
         status: 'review',
-        reasons: [reason],
+        reasons: ['name_mismatch'],
         challengeId: 'c1',
         liveness: null,
         faceMatch: null,
         idCard: null,
       });
-      await company.service.challenge('user', 'org');
-      await company.service.submit('user', 'org', uploads(), { token: 't' });
-      expect(company.repo.record.mock.calls[0][2]).toMatchObject({ reasons: [reason, 'not_legal_representative'] });
+      await service.challenge('user', 'org');
+      await service.submit('user', 'org', uploads(), { token: 't', nationalId: '079200001111' });
+      expect(repo.record.mock.calls[0][2]).toMatchObject({ outcome: 'REVIEW', reasons: ['name_mismatch'] });
     }
-
-    // A household's name mismatch is the eKYC service's own review, with no such reason.
-    const household = setup();
-    household.ekyc.verify.mockResolvedValueOnce({
-      status: 'review',
-      reasons: ['name_mismatch'],
-      challengeId: 'c1',
-      liveness: null,
-      faceMatch: null,
-      idCard: null,
-    });
-    await household.service.challenge('user', 'org');
-    await household.service.submit('user', 'org', uploads(), { token: 't' });
-    expect(household.repo.record.mock.calls[0][2]).toMatchObject({ reasons: ['name_mismatch'] });
   });
 
   it('says where to email documents when VERIFICATION_REVIEW_EMAIL is set', async () => {
@@ -260,9 +289,10 @@ describe('OrganizationVerificationService', () => {
         faceMatchScore: null,
         liveScore: null,
       }),
-      expect.arrayContaining([expect.objectContaining({ name: 'frame-1' })]),
       undefined,
     );
+    // No photo is passed on: a failed try keeps none (2026-12-19).
+    expect(repo.record.mock.calls[0]).toHaveLength(4);
   });
 
   it('turns a photo the service refused into a 400, and passes other failures on', async () => {
@@ -375,9 +405,10 @@ describe('ConsolePhoneService', () => {
       expiresAt: new Date(1000).toISOString(),
       resendAfter: new Date(2000).toISOString(),
     });
-    expect(codes.issue).toHaveBeenCalledWith(expect.objectContaining({ destination: '+84912345678' }), {
-      id: 'u',
-      ip: '1.2.3.4',
-    });
+    // Its own purpose, bound to the account: a customer's code, or another account's, never verifies it.
+    const target = { destination: '+84912345678', purpose: 'CONSOLE_PHONE_VERIFY', scope: 'u' };
+    expect(codes.issue).toHaveBeenCalledWith(expect.objectContaining(target), { id: 'u', ip: '1.2.3.4' });
+    await service.confirm('u', { phoneNumber: '0912345678', code: '123456' });
+    expect(codes.verify).toHaveBeenCalledWith(expect.objectContaining(target), '123456');
   });
 });

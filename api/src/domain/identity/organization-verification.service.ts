@@ -2,10 +2,13 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { createHash } from 'node:crypto';
@@ -18,15 +21,16 @@ import type {
   VerificationChallenge,
   VerificationOutcome,
 } from '@octap/contracts';
+import { VERIFICATION_ATTEMPTS } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import {
   EkycClient,
   EkycRequestError,
+  type CertificateReading,
   type EkycImage,
   type EkycVerification,
 } from '#infra/clients/ekyc/ekyc.client.js';
 import {
-  NOT_LEGAL_REPRESENTATIVE,
   OrganizationVerificationsRepository,
   type EvidencePhoto,
   type VerificationRecord,
@@ -38,7 +42,7 @@ import {
   ConsoleNotFoundError,
   ConsoleValidationError,
 } from '#infra/db/repositories/console-access.js';
-import { NATIONAL_ID_PATTERN, TAX_ID_PATTERN } from '#infra/db/organization-identity.rules.js';
+import { NATIONAL_ID_PATTERN } from '#infra/db/organization-identity.rules.js';
 
 /** The photos of one attempt, as uploaded (multipart). */
 export interface VerificationUploads {
@@ -50,7 +54,7 @@ export interface VerificationUploads {
 export interface VerificationSubmission {
   token?: unknown;
   mirrored?: unknown;
-  /** The person's CCCD, for a company (a household's is on file). */
+  /** The person's own CCCD, when none is on file: a company's (the person verifying), or a household's. */
   nationalId?: unknown;
 }
 
@@ -102,6 +106,17 @@ export const challengeKey = (token: string) => `ekyc:challenge:${createHash('sha
  * challenge, takes the photos, asks the eKYC service, and decides what its answer means. A challenge
  * is bound to the organization and person it was issued to and works once.
  */
+
+/**
+ * Liveness checks one person, and one organization, may start in an hour: twice the failed attempts
+ * an organization gets (`VERIFICATION_ATTEMPTS`), room for every attempt plus a restart each (a closed
+ * tab, a denied camera). Each start asks the eKYC service for a challenge, and a refused submission
+ * spends a challenge without counting as an attempt, so without this one account could keep the
+ * face models busy at will.
+ */
+export const CHALLENGES_PER_HOUR = 2 * VERIFICATION_ATTEMPTS;
+const HOUR_SECONDS = 3600;
+
 @Injectable()
 export class OrganizationVerificationService {
   constructor(
@@ -182,39 +197,33 @@ export class OrganizationVerificationService {
   }
 
   /**
-   * A company's business registration certificate and what it says (tax ID, legal representative's
-   * name and CCCD). Checked against the company and, once verified, the person's identity.
+   * A company's business registration certificate, once the person's identity is verified by eKYC. The
+   * eKYC service reads it (its PDF text, or OCR), and Core compares what it read with the company (its
+   * tax ID) and the person (their CCCD and the name on their card): a match verifies the company and
+   * approves a waiting application; anything else is a failed try, with its reasons. A file the service
+   * refuses is a 400, and the service being down a 503: nothing is counted then.
    */
   async uploadCertificate(
     userId: string,
     organizationId: string,
     files: { file?: CertificateFile[] } | undefined,
-    body: Record<string, unknown>,
+    now = new Date(),
   ): Promise<OrganizationVerification> {
     const file = files?.file?.length === 1 ? files.file[0] : undefined;
     if (!file) throw new BadRequestException('Send the certificate as one file: PDF, JPEG, PNG or WebP');
-    if (!CERTIFICATE_SIGNATURES[file.mimetype]?.(file.buffer))
-      throw new BadRequestException('The certificate must be a PDF, JPEG, PNG or WebP file');
-    if (file.buffer.length > MAX_CERTIFICATE_BYTES)
-      throw new BadRequestException('The certificate must be 10 MB or smaller');
-    const text = (value: unknown) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
-    const taxId = text(body?.taxId);
-    if (!TAX_ID_PATTERN.test(taxId)) throw new BadRequestException('Type the tax ID as on the certificate');
-    const representativeName = text(body?.representativeName);
-    if (representativeName.length < 2 || representativeName.length > 160)
-      throw new BadRequestException('Type the legal representative’s full name as on the certificate');
-    const nationalId = text(body?.nationalId);
-    if (!NATIONAL_ID_PATTERN.test(nationalId))
-      throw new BadRequestException('Type the legal representative’s CCCD as on the certificate: 12 digits');
+    document(file, 'The certificate');
+    // Access, consent and identity first: nothing is read for a certificate that can't count.
+    await this.run(() => this.verifications.beginCertificate(userId, organizationId));
+    const upload = { mimetype: file.mimetype, data: file.buffer };
+    let reading: CertificateReading;
+    try {
+      reading = await this.timed(userId, organizationId, 'certificate', () => this.ekyc.readCertificate(upload));
+    } catch (error) {
+      if (error instanceof EkycRequestError) throw new BadRequestException(error.message);
+      throw error;
+    }
     return withEmail(
-      await this.run(() =>
-        this.verifications.uploadCertificate(userId, organizationId, {
-          taxId,
-          representativeName,
-          nationalId,
-          file: { mimetype: file.mimetype, data: file.buffer },
-        }),
-      ),
+      await this.run(() => this.verifications.recordCertificate(userId, organizationId, upload, reading, now)),
     );
   }
 
@@ -224,7 +233,8 @@ export class OrganizationVerificationService {
   }
 
   async challenge(userId: string, organizationId: string): Promise<VerificationChallenge> {
-    await this.run(() => this.verifications.begin(userId, organizationId));
+    await this.run(() => this.verifications.begin(userId, organizationId, undefined, 'challenge'));
+    await this.limitChallenges(userId, organizationId);
     const issued = await this.timed(userId, organizationId, 'challenge', () => this.ekyc.challenge());
     const binding: ChallengeBinding = {
       challengeId: issued.challengeId,
@@ -241,6 +251,27 @@ export class OrganizationVerificationService {
       expiresAt: new Date(issued.expiresAt * 1000).toISOString(),
       token: issued.token,
     };
+  }
+
+  /** One more challenge against the person's and the organization's hourly allowance (M5). */
+  private async limitChallenges(userId: string, organizationId: string): Promise<void> {
+    let over = false;
+    try {
+      for (const key of [`ekyc:challenges:user:${userId}`, `ekyc:challenges:org:${organizationId}`]) {
+        // The window is set when the key is made (SET NX EX), so a crash can't leave a counter with no
+        // expiry; INCR keeps it.
+        await this.redis.set(key, 0, 'EX', HOUR_SECONDS, 'NX');
+        const count = await this.redis.incr(key);
+        if (count > CHALLENGES_PER_HOUR) over = true;
+      }
+    } catch {
+      throw new ServiceUnavailableException('Rate limiting is temporarily unavailable; refusing to fail open');
+    }
+    if (over)
+      throw new HttpException(
+        'Too many identity checks started in the last hour. Try again later.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
   }
 
   async submit(
@@ -263,17 +294,16 @@ export class OrganizationVerificationService {
     const candidate = NATIONAL_ID_PATTERN.test(typedInput) ? typedInput : undefined;
     // Access and every check of the input first, so neither someone else's refused attempt nor a
     // missing detail uses up the person's challenge. A typed CCCD must be no other account's.
-    const subject = await this.run(() => this.verifications.begin(userId, organizationId, candidate));
-    // A company's card must be the legal representative's its certificate names; a household's, the
-    // owner's on file (or typed now).
-    const company = subject.certificate !== null;
-    const fullName = subject.certificate?.representativeName ?? subject.org.representativeName?.trim();
-    if (!fullName)
+    const subject = await this.run(() => this.verifications.begin(userId, organizationId, candidate, 'submit'));
+    // A company's check is of the person verifying it, against the CCCD they type: the certificate,
+    // next, must name them. A household's is of its owner, on file (or typed now).
+    const fullName = subject.ownCard ? undefined : subject.org.representativeName?.trim();
+    if (!fullName && !subject.ownCard)
       throw new ConflictException(
         'Add the legal representative to the organization first: eKYC checks that person’s CCCD',
       );
-    let nationalId = subject.certificate?.nationalId ?? subject.nationalId;
-    let typedNationalId: string | undefined = subject.certificate?.nationalId;
+    let nationalId = subject.nationalId;
+    let typedNationalId: string | undefined;
     if (!nationalId) {
       if (!candidate) throw new BadRequestException('nationalId is required: your CCCD, 12 digits');
       nationalId = typedNationalId = candidate;
@@ -297,7 +327,7 @@ export class OrganizationVerificationService {
           back,
           mirrored,
           expectedNationalId: nationalId,
-          expectedFullName: fullName,
+          ...(fullName ? { expectedFullName: fullName } : {}),
         }),
       );
     } catch (error) {
@@ -306,10 +336,6 @@ export class OrganizationVerificationService {
     }
 
     const reasons = [...(result.reasons ?? [])];
-    // A company is verified only by the legal representative its certificate names: another person's
-    // card goes to a System Admin.
-    if (company && (reasons.includes('name_mismatch') || reasons.includes('national_id_mismatch')))
-      reasons.push(NOT_LEGAL_REPRESENTATIVE);
     const record: VerificationRecord = {
       challengeId: binding.challengeId,
       outcome: OUTCOMES[result.status] ?? 'FAILED',
@@ -329,14 +355,9 @@ export class OrganizationVerificationService {
       actions: binding.actions,
       frameCount: frames.length,
     };
-    const photos: EvidencePhoto[] = [
-      { name: 'front', mimetype: front.mimetype, data: front.buffer },
-      { name: 'back', mimetype: back.mimetype, data: back.buffer },
-      ...frames.map((frame, index) => ({ name: `frame-${index}`, mimetype: frame.mimetype, data: frame.buffer })),
-    ];
-    return withEmail(
-      await this.run(() => this.verifications.record(userId, organizationId, record, photos, typedNationalId)),
-    );
+    // The photos are not kept: a failed or unsure try stays the person's to retry (decided by Khánh,
+    // 2026-12-19), and after the last one they email their documents to OctaP (`reviewEmail`).
+    return withEmail(await this.run(() => this.verifications.record(userId, organizationId, record, typedNationalId)));
   }
 
   queue(adminId: string): Promise<PlatformVerification[]> {
@@ -363,6 +384,12 @@ export class OrganizationVerificationService {
 export function single(files: EkycImage[] | undefined, field: string): EkycImage {
   if (!files || files.length !== 1) throw new BadRequestException(`Send one photo as ${field}`);
   return files[0];
+}
+
+function document(file: CertificateFile, what: string): void {
+  if (!CERTIFICATE_SIGNATURES[file.mimetype]?.(file.buffer))
+    throw new BadRequestException(`${what} must be a PDF, JPEG, PNG or WebP file`);
+  if (file.buffer.length > MAX_CERTIFICATE_BYTES) throw new BadRequestException(`${what} must be 10 MB or smaller`);
 }
 
 export function image(photo: EkycImage): void {

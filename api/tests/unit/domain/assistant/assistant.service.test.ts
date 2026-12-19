@@ -35,6 +35,8 @@ const identity = (persona: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER' = 'BUSINESS_O
       organizationType: null,
       representativeName: null,
       logoUrl: null,
+      verificationStatus: 'VERIFIED',
+      verificationRequired: false,
     },
   ],
   suspendedOrganizations: [],

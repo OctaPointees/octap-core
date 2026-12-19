@@ -11,13 +11,23 @@
 export const ORGANIZATIONS_PER_ACCOUNT = 5;
 /** The highest limit an account can be given, by the setting or by a System Admin. */
 export const MAX_ORGANIZATIONS_PER_ACCOUNT = 50;
-/** Failed eKYC attempts an organization gets before it goes to a System Admin. */
+/**
+ * Failed tries an organization gets, over its whole life: eKYC tries and a company's certificate checks
+ * together, and only a System Admin's decision starts the count again. After the last, the person emails
+ * their documents with the organization's ID (`OrganizationVerification.reviewEmail`) and a System Admin
+ * verifies or rejects it by hand.
+ */
 export const VERIFICATION_ATTEMPTS = 5;
+/**
+ * The reason Core adds to a passing attempt whose tax ID or CCCD another account's approved or
+ * verified organization holds: the attempt is kept and goes to a System Admin instead of verifying.
+ */
+export const CLAIM_CONFLICT_REASON = 'claim_conflict';
 /** Days the photos of a verification waiting for review are kept, at most. */
 export const VERIFICATION_EVIDENCE_RETENTION_DAYS = 30;
 /**
- * Days a business registration certificate's file is kept after a System Admin decided on it (a
- * replaced one goes at once). What was typed from it stays: the decision rests on it.
+ * Days a business registration certificate's file is kept after it was decided (a replaced one goes at
+ * once). What was read from it stays: the decision rests on it.
  */
 export const CERTIFICATE_FILE_RETENTION_DAYS = 30;
 /** Days an eKYC attempt keeps the date of birth read from the card: enough for any review. */
@@ -30,8 +40,9 @@ export const VERIFICATION_DETAILS_RETENTION_DAYS = 30;
  * - `REVIEW_PHOTOS`: keeping the photos, encrypted, for at most
  *   `VERIFICATION_EVIDENCE_RETENTION_DAYS` days, for a System Admin to look at when the check is
  *   unsure (optional: without it, an unsure check is decided without them);
- * - `CERTIFICATE`: keeping a company's business registration certificate and the CCCD it names, for
- *   a System Admin to confirm the legal representative (required for a company).
+ * - `CERTIFICATE`: reading a company's business registration certificate (by OCR, on OctaP's own
+ *   eKYC service) and keeping it and the CCCD it names, to check the legal representative is the person
+ *   verifying (required for a company).
  * Withdrawing one deletes what it covered.
  */
 export type IdentityConsentPurpose = 'BIOMETRIC_CHECK' | 'REVIEW_PHOTOS' | 'CERTIFICATE';
@@ -60,6 +71,23 @@ export interface IdentityConsentInput {
  */
 export type OrganizationVerificationStatus = 'NOT_VERIFIED' | 'IN_REVIEW' | 'VERIFIED' | 'REJECTED';
 
+/**
+ * The 403 `code` of a console request to an active organization that isn't `VERIFIED` yet: it
+ * existed before eKYC, or its identity changed. Only its own verification (`…/verification…`) and
+ * reading the organization still work, so its Owner can verify it; nothing was changed. The
+ * business's API keys, its customers and the member portal are not affected.
+ */
+export const VERIFICATION_REQUIRED = 'VERIFICATION_REQUIRED';
+
+/** The 403 body of a console request refused until the organization is verified. */
+export interface VerificationRequiredError {
+  statusCode: 403;
+  error: 'Forbidden';
+  code: typeof VERIFICATION_REQUIRED;
+  message: string;
+  verificationStatus: OrganizationVerificationStatus;
+}
+
 /** One eKYC attempt's outcome, as the eKYC service decided it. */
 export type VerificationOutcome = 'PASSED' | 'REVIEW' | 'FAILED';
 
@@ -69,10 +97,25 @@ export type VerificationOutcome = 'PASSED' | 'REVIEW' | 'FAILED';
  * `different_person_in_frames`, `spoof_suspected`, `face_mismatch`, `national_id_mismatch`
  * (failed), and `face_match_uncertain`, `portrait_not_found`, `id_unreadable`,
  * `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired`, `name_mismatch`, `name_unreadable`
- * (review). Core adds `not_legal_representative`: for a company, the card's name is not the legal
- * representative's, which sends it to a System Admin at once.
+ * (review). A company's certificate check (`CERTIFICATE_CHECK_REASONS`) is a failed try too, with
+ * Core's reasons.
  */
 export type VerificationReason = string;
+
+/**
+ * Why a company's business registration certificate did not verify it. Each is a failed try, shown as an
+ * attempt with outcome `FAILED`:
+ * - `certificate_unreadable`: not a business registration certificate, or its details can't be read;
+ * - `tax_id_mismatch`: it is another company's (the tax ID differs);
+ * - `not_legal_representative`: the legal representative it names is not the person verifying (CCCD or
+ *   name differs from their eKYC). Someone the representative authorized emails the letter instead.
+ */
+export const CERTIFICATE_CHECK_REASONS = [
+  'certificate_unreadable',
+  'tax_id_mismatch',
+  'not_legal_representative',
+] as const;
+export type CertificateCheckReason = (typeof CERTIFICATE_CHECK_REASONS)[number];
 
 /** `GET /v1/console/me/onboarding`: what the signed-in user still has to do before applying. */
 export interface ConsoleOnboarding {
@@ -184,30 +227,34 @@ export interface OrganizationVerification {
   /** Whether a CCCD is on file: without one, the person types it for the check. */
   nationalIdOnFile: boolean;
   /**
-   * The person's verified identity, when it can verify this organization without a new check
-   * (`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose
-   * certificate waiting for review names them. Null otherwise, and once verified.
+   * The person's identity, proven by eKYC, while the organization is `NOT_VERIFIED`. For a household
+   * whose CCCD on file is theirs (or none is), it verifies it without a new check
+   * (`POST …/verification/identity`). For a company it means the next step is the certificate
+   * (`POST …/verification/certificate`); without it, the person does eKYC with their own CCCD first.
+   * Null otherwise.
    */
   verifiedIdentity: { fullName: string | null; nationalIdLast4: string } | null;
   /** The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`. */
   organizationStatus: string;
   verificationStatus: OrganizationVerificationStatus;
   verifiedAt: string | null;
-  /** Failed attempts left before the organization goes to a System Admin. */
+  /** Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`). */
   attemptsLeft: number;
   /** The newest attempt, or null before the first. */
   latest: VerificationAttempt | null;
   /**
-   * A company's business registration certificate, once uploaded: what was typed from it. A company
-   * uploads it first; eKYC then checks the card against its legal representative, and a System
-   * Admin confirms it. Null for a household, and before the upload.
+   * A company's business registration certificate in force: what was read from it. The person verifies
+   * their identity with eKYC first, then uploads it; it verifies the company when it names them as the
+   * legal representative. Null for a household, and before one verified it.
    */
   certificate: RegistrationCertificate | null;
   /** The System Admin's reason, once they decided. */
   reviewReason: string | null;
   /**
-   * Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),
-   * or null when not set.
+   * Where to email documents, with the organization's ID, for a System Admin to verify it by hand
+   * (`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal
+   * representative but authorized by them (the signed authorization letter, the representative's CCCD
+   * and the certificate). Null when not set.
    */
   reviewEmail: string | null;
   /** The consents in force for this organization, by purpose; null when not given (or withdrawn). */
@@ -219,8 +266,9 @@ export interface OrganizationVerification {
 }
 
 /**
- * A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as typed from
- * it: `PENDING` until a System Admin decides.
+ * A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as read from it.
+ * `ACCEPTED` once it verified the company; `PENDING` and `REJECTED` only on ones sent for a System
+ * Admin's review before 2026-12-19.
  */
 export interface RegistrationCertificate {
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
@@ -232,18 +280,6 @@ export interface RegistrationCertificate {
   uploadedAt: string;
   /** The System Admin's reason, once they decided. */
   reason: string | null;
-}
-
-/**
- * `POST /v1/console/organizations/:id/verification/certificate` (multipart, with the `file`): what the
- * certificate says, typed. The tax ID must be the company's.
- */
-export interface CertificateSubmission {
-  taxId: string;
-  /** The legal representative's full name, as on the certificate. */
-  representativeName: string;
-  /** The legal representative's CCCD, 12 digits, as on the certificate. */
-  nationalId: string;
 }
 
 /** One organization waiting for a System Admin's eKYC review (`GET /v1/platform/verifications`). */
@@ -258,6 +294,11 @@ export interface PlatformVerification {
   representativeName: string | null;
   nationalIdLast4: string | null;
   verificationStatus: OrganizationVerificationStatus;
+  /**
+   * What another account's approved or verified organization holds of this one's: its tax ID or its
+   * CCCD on file. Approving it is refused while it does; null when nothing clashes.
+   */
+  claimConflict: 'TAX_ID' | 'NATIONAL_ID' | null;
   applicantName: string;
   applicantEmail: string;
   /**
@@ -294,6 +335,13 @@ export interface PlatformVerificationDetail {
   organizationId: string;
   verificationStatus: OrganizationVerificationStatus;
   verifiedAt: string | null;
+  /**
+   * `NOT_VERIFIED` with every try used up (`VERIFICATION_ATTEMPTS`): the person was told to email their
+   * documents with the organization's ID. A System Admin may approve or reject any `NOT_VERIFIED`
+   * organization by hand, with a reason, once its documents came by email (tries used up, or someone the
+   * legal representative authorized).
+   */
+  attemptsUsedUp: boolean;
   /** The latest check as Identity checks shows it; null before any attempt or certificate. */
   check: PlatformVerification | null;
   /** Every eKYC attempt, newest first (up to 20). */

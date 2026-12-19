@@ -140,9 +140,12 @@ describe('platform organization governance', () => {
     await suspend({ ...valid, reason: '' }).expect(400);
     await suspend({ ...valid, notice: 'x'.repeat(1001) }).expect(400);
     for (const noticeDays of [-1, 31, 1.5, '7']) await suspend({ ...valid, noticeDays }).expect(400);
-    // An unpaid license, a broken rule or "other" always gives notice first.
+    // An unpaid license, a broken rule or "other" always gives notice first, of 5 days at least
+    // (Law on E-commerce 122/2025/QH15, Art. 17.2.g), whatever the reason.
     for (const reasonCode of ['UNPAID_LICENSE', 'TERMS_VIOLATION', 'OTHER'])
-      expect((await suspend({ ...valid, reasonCode }).expect(400)).body.message).toContain('at least a day of notice');
+      expect((await suspend({ ...valid, reasonCode }).expect(400)).body.message).toContain('at least 5 days of notice');
+    for (const noticeDays of [1, 4])
+      expect((await suspend({ ...valid, noticeDays }).expect(400)).body.message).toContain('0 (at once) or 5–30');
     await reinstate({ reason: 'Not suspended yet' }).expect(409);
 
     const done = await suspend(valid).expect(201);
@@ -337,7 +340,7 @@ describe('platform organization governance', () => {
 
     it('replaces a scheduled suspension with a new one, and cancels it on request', async () => {
       const first = await suspend(unpaid).expect(201);
-      const second = await suspend({ ...unpaid, noticeDays: 3 }).expect(201);
+      const second = await suspend({ ...unpaid, noticeDays: 10 }).expect(201);
       const rows = await ctx.db
         .select({ id: schema.organizationChangeRequests.id, status: schema.organizationChangeRequests.status })
         .from(schema.organizationChangeRequests)
@@ -381,12 +384,12 @@ describe('platform organization governance', () => {
 
     it('suspends once the notice runs out, once, and drops one the organization outgrew', async () => {
       const { rawKey } = await seedCredential(ctx.db, orgId);
-      const scheduled = await suspend({ ...unpaid, noticeDays: 1 }).expect(201);
+      const scheduled = await suspend({ ...unpaid, noticeDays: 5 }).expect(201);
       const worker = new OrganizationSuspensionWorker(ctx.app.get(OrganizationSuspensionsRepository));
       expect(await worker.pollOnce(new Date(Date.now() + 3_600_000))).toBe(0);
       expect(await status()).toBe('ACTIVE');
 
-      const later = new Date(Date.now() + 2 * 86_400_000);
+      const later = new Date(Date.now() + 6 * 86_400_000);
       expect(await worker.pollOnce(later)).toBe(1);
       expect(await worker.pollOnce(later)).toBe(0);
       expect(await status()).toBe('SUSPENDED');
@@ -419,7 +422,7 @@ describe('platform organization governance', () => {
         .set('Authorization', auth())
         .send({ reason: 'Paid' })
         .expect(201);
-      const stale = await suspend({ ...unpaid, noticeDays: 1 }).expect(201);
+      const stale = await suspend({ ...unpaid, noticeDays: 5 }).expect(201);
       await ctx.db.update(schema.organizations).set({ status: 'ARCHIVED' }).where(eq(schema.organizations.id, orgId));
       expect(await ctx.app.get(OrganizationSuspensionsRepository).applyDue(later)).toBe(0);
       const [row] = await ctx.db
@@ -458,7 +461,7 @@ describe('platform organization governance', () => {
       expect((await propose('SUSPEND', {}, true).expect(400)).body.message).toContain('/suspend');
 
       // A schedule, then an Owner's own SUSPEND request approved the old way: the schedule goes too.
-      await suspend({ ...unpaid, noticeDays: 2 }).expect(201);
+      await suspend({ ...unpaid, noticeDays: 5 }).expect(201);
       const own = await propose('SUSPEND').expect(201);
       await decide(own.body.id).expect(201);
       expect(await status()).toBe('SUSPENDED');

@@ -13,6 +13,25 @@ switches over it need a case; `EvidenceDriveStatus` has new required fields `fol
 that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0.7.0**, widening the
 `^0.6.x` ranges in node, verify and api.
 
+**Breaking (#241):** `OrganizationApplicationInput.website`, `termsUrl` and `description` are now
+required, and the `OpenItem` union gains `identityDataAlert` and `identityRetentionOverdue`, so an
+exhaustive `switch` over `OpenItem['kind']` needs the new cases. Covered by the same 0.7.0 bump.
+
+**Breaking:** an identity's organization (`ConsoleIdentity['organizations'][number]`) gains the
+required `verificationStatus` and `verificationRequired` (the console can open only the organization's
+verification, closing and founder change; always false where eKYC isn't set up), so code that builds a
+`ConsoleIdentity` must add them. Same 0.7.0 bump.
+
+**Breaking (#256):** `PlatformVerificationDetail` gains the required `attemptsUsedUp`, so code that
+builds one must add it. Same 0.7.0 bump. Read `verificationRequired`, not `verificationStatus`, to send
+the user to verify.
+
+**Breaking (#256, decided by Khánh, 2026-12-19):** a company's certificate is read by OCR on the eKYC
+service and checked against the person's eKYC, so nothing is typed from it: `CertificateSubmission` is
+gone (the upload is the file alone), and a company's eKYC checks the person's own card against the
+CCCD they type, before the certificate. `CERTIFICATE_CHECK_REASONS` (`certificate_unreadable`,
+`tax_id_mismatch`, `not_legal_representative`) and `CertificateCheckReason` are new. Same 0.7.0 bump.
+
 ### Added
 
 - `SignerApproval.summary` (required) and `SignerSummary` / `SignerSummaryVoucher`: what a transaction
@@ -82,6 +101,37 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
   `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is
   a new required field (`null` unless the Owner ended it early). `voucher.expired` now carries
   `VoucherExpiredEventData`, which adds `endedEarly`.
+- `PlatformVerification.claimConflict` (`TAX_ID`, `NATIONAL_ID` or null) and `CLAIM_CONFLICT_REASON`
+  (`claim_conflict`, on a passing try whose tax ID or CCCD another account took meanwhile: it goes to
+  review). `VERIFICATION_ATTEMPTS` now counts over the organization's life, failed certificates
+  included (#256). **Breaking for code that builds `PlatformVerification`**: same 0.7.0 bump.
+- Business onboarding with a verified phone and eKYC (#241), in `onboarding.ts`:
+  - limits and retention: `ORGANIZATIONS_PER_ACCOUNT`, `MAX_ORGANIZATIONS_PER_ACCOUNT`,
+    `VERIFICATION_ATTEMPTS`, `VERIFICATION_EVIDENCE_RETENTION_DAYS`, `CERTIFICATE_FILE_RETENTION_DAYS`,
+    `VERIFICATION_DETAILS_RETENTION_DAYS`;
+  - consent: `IdentityConsentPurpose`, `IDENTITY_CONSENT_VERSION`, `IdentityConsent`, `IdentityConsentInput`;
+  - the check: `OrganizationVerificationStatus`, `VerificationOutcome`, `VerificationReason`,
+    `VerificationChallenge`, `VerificationIdCard`, `VerificationAttempt`, `OrganizationVerification`,
+    `RegistrationCertificate`, `CertificateSubmission`;
+  - the applicant: `ConsoleOnboarding`, `ConsoleProfileInput`, `ConsoleProfile`, `RegisteredBusiness`,
+    `ConsolePhoneCodeRequest`, `ConsolePhoneVerifyRequest`, `ConsolePhone`, `OnboardingWizardStep`,
+    `OnboardingStepInput`;
+  - System Admins: `PlatformVerification`, `PlatformVerificationDetail`, `VerificationReviewRequest`,
+    `OnboardingFunnelStep`, `ONBOARDING_FUNNEL_STEPS`, `OnboardingCount`, `PlatformOnboardingMetrics`,
+    `PlatformOnboardingMetricsQuery`, `PlatformAccountQuery`, `PlatformAccountLimit`,
+    `PlatformAccountLimitInput`, `IdentityDataAlert`, `IdentityDataAlertResolution`,
+    `IdentityAccessQuery`, `IdentityAccessReport`.
+- In `console.ts` (#241): `OrganizationApplicationCreated`, `ApplicationCheckInput`, `ApplicationCheck`;
+  the organization and its application gain `termsUrl`, `description`, `address`, `website` and
+  `verificationStatus`. `system-users.ts`: an identity's organization gains `logoUrl`.
+- Organizations made before eKYC are verified before the console uses them: `VERIFICATION_REQUIRED`
+  and `VerificationRequiredError` (403 `{ code, message, verificationStatus }` for any console request
+  to an active organization that isn't `VERIFIED`, except its own verification), and an identity's
+  organization's `verificationStatus`.
+- `MIN_SUSPENSION_NOTICE_DAYS` (5): a suspension is at once (0 days, the at-once reasons only) or gives
+  5–30 days' notice; 1–4 days is a 400 (Law on E-commerce 122/2025/QH15, Art. 17.2.g).
+- `OneTimeCodePurpose` `CONSOLE_PHONE_VERIFY`: a console user's own phone code, apart from a
+  customer's `PHONE_VERIFY`.
 - A code from the console user's own sign-in email before changes that affect customers (#229):
   `EmailCodeSent`, `EmailCodeCheck`, `EmailCodeVerified`, `EmailCodeRequiredError`,
   `EMAIL_CODE_REQUIRED` and `EMAIL_CODE_WINDOW_MS`, for `POST …/verification-code` and

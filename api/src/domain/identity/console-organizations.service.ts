@@ -3,12 +3,18 @@ import {
   ConflictException,
   ForbiddenException,
   GoneException,
+  HttpException,
+  HttpStatus,
+  Inject,
   Injectable,
   NotFoundException,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
+import { checkRateLimit } from '#infra/auth/rate-limit.util.js';
 import type {
   ConsoleIdentity,
   ConsoleInvitation,
@@ -53,6 +59,19 @@ import {
 } from '#infra/db/organization-identity.rules.js';
 
 const LOGO_URL_MAX_LENGTH = 2048;
+/**
+ * Onboarding lookups one person may make a minute: the details check, the register lookup and an
+ * application (each fetches pages or asks the register). Enough to fix a typo several times, too few
+ * to sweep CCCDs or tax IDs, or to use Core to fetch pages or VietQR's register (which could block
+ * Core) at will. The same figure as the eKYC attempts a minute would never need.
+ */
+export const ONBOARDING_CHECKS_PER_MINUTE = 10;
+/**
+ * Register lookups one person may make a minute, kept apart from the checks above: the form looks a tax
+ * ID up as soon as a whole one is typed, so fixing a typo shouldn't use up the details check. Twice the
+ * checks, still far too few to sweep the register.
+ */
+export const TAX_ID_LOOKUPS_PER_MINUTE = 20;
 /** How long an invitation waits for its email before answering; the worker sends it otherwise. */
 const INVITATION_EMAIL_WAIT_MS = 3000;
 
@@ -166,7 +185,24 @@ export class ConsoleOrganizationsService {
     private readonly registry: BusinessRegistryClient,
     private readonly probe: WebsiteProbeClient,
     @Optional() private readonly monitor?: OnboardingMonitorService,
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
+
+  /**
+   * One onboarding lookup against the person's per-minute allowance; fails closed when Redis is
+   * unreachable. Skipped only when no client is injected, which happens in unit tests alone.
+   */
+  private async throttle(userId: string, bucket: 'check' | 'tax-id' = 'check'): Promise<void> {
+    if (!this.redis) return;
+    const limit =
+      bucket === 'tax-id'
+        ? await checkRateLimit(this.redis, `onboarding-tax-id:${userId}`, TAX_ID_LOOKUPS_PER_MINUTE)
+        : await checkRateLimit(this.redis, `onboarding-check:${userId}`, ONBOARDING_CHECKS_PER_MINUTE);
+    if (limit === 'exceeded')
+      throw new HttpException('Too many checks; wait a minute and try again', HttpStatus.TOO_MANY_REQUESTS);
+    if (limit === 'unavailable')
+      throw new ServiceUnavailableException('Rate limiting is temporarily unavailable; refusing to fail open');
+  }
 
   /**
    * The website and the terms of use page must be real pages with content, and the terms on the
@@ -190,6 +226,7 @@ export class ConsoleOrganizationsService {
    * all of it again.
    */
   async applicationCheck(userId: string, input: Record<string, unknown>): Promise<{ ok: true }> {
+    await this.throttle(userId);
     // Each result is kept for the onboarding monitor: where the details step stops people, and why.
     try {
       await this.checkApplication(userId, input);
@@ -253,9 +290,13 @@ export class ConsoleOrganizationsService {
    * A company as the national tax register lists it, for the application form to fill in its name
    * and address. 404 when the register has no such tax ID, 503 when it can't be reached.
    */
-  async registeredBusiness(taxId: string): Promise<RegisteredBusiness> {
+  async registeredBusiness(userId: string, taxId: string): Promise<RegisteredBusiness> {
     const id = taxId.trim();
     if (!TAX_ID_PATTERN.test(id)) throw new BadRequestException('Invalid tax ID');
+    // Only an account with room under its limit asks the register. Not its phone or name yet: the
+    // application form asks those after this step, and applying requires them.
+    await this.run(() => this.organizations.requireApplicantReady(userId, false));
+    await this.throttle(userId, 'tax-id');
     const result = await this.registry.lookup(id);
     if (!result)
       throw new ServiceUnavailableException('The national business register could not be reached; try again');
@@ -300,6 +341,10 @@ export class ConsoleOrganizationsService {
     }
     const organizationType = identity.organizationType;
     if (!organizationType) throw new BadRequestException('Choose Individual / Household business or Company');
+    // The account may apply at all before the register is asked or a page fetched; then the
+    // per-minute allowance (B2).
+    await this.run(() => this.organizations.requireApplicantReady(userId, !adminActorId));
+    if (!adminActorId) await this.throttle(userId);
     // A company's name and address are the register's, never typed. With the register down they stay
     // empty, and the application waits for a System Admin to fill them in from it.
     const company = organizationType === 'COMPANY';

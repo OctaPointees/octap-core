@@ -52,7 +52,6 @@ import type {
   ConsolePhoneCodeBodyDto,
   ConsolePhoneVerifyBodyDto,
   ConsoleProfileBodyDto,
-  VerificationCertificateBodyDto,
   ApplicationCheckBodyDto,
   VerificationReviewBodyDto,
   VerificationSubmitBodyDto,
@@ -122,8 +121,8 @@ export class ConsoleOnboardingController {
   /** A company as the national tax register lists it, to fill in its name and address. */
   @Get('tax-ids/:taxId')
   @Header('Cache-Control', 'no-store')
-  registeredBusiness(@Param('taxId') taxId: string): Promise<RegisteredBusiness> {
-    return this.organizations.registeredBusiness(taxId);
+  registeredBusiness(@Req() request: ConsoleRequest, @Param('taxId') taxId: string): Promise<RegisteredBusiness> {
+    return this.organizations.registeredBusiness(request.consoleIdentity.user.id, taxId);
   }
 
   /** What the user still has to do before applying: a verified phone, room under the organization limit. */
@@ -191,46 +190,25 @@ export class ConsoleOnboardingController {
   }
 
   /**
-   * A company's business registration certificate (PDF or a photo, up to 10 MB) and what it says. Its
-   * tax ID must be the company's. eKYC then checks the card against its legal representative, or,
-   * when the person's identity is verified already and the certificate names them, it goes straight
-   * to a System Admin.
+   * A company's business registration certificate (PDF or a photo, up to 10 MB), once the person's
+   * identity is verified by eKYC. An AI model reads it; when its tax ID is the company's and it names
+   * the person as a legal representative (their CCCD and name), the company is verified at once. Any
+   * other answer is a failed try, with its reasons.
    */
   @Post('organizations/:organizationId/verification/certificate')
   @Header('Cache-Control', 'no-store')
   @UseInterceptors(
     FileFieldsInterceptor([{ name: 'file', maxCount: 1 }], {
-      limits: { fileSize: MAX_CERTIFICATE_BYTES, files: 1, fields: 5 },
+      limits: { fileSize: MAX_CERTIFICATE_BYTES, files: 1, fields: 10 },
     }),
   )
-  @Multipart([
-    { name: 'file', kind: 'file', required: true, description: 'The certificate: PDF, JPEG, PNG or WebP' },
-    { name: 'taxId', kind: 'text', required: true, description: 'The tax ID, as on the certificate' },
-    {
-      name: 'representativeName',
-      kind: 'text',
-      required: true,
-      description: 'The legal representative’s full name, as on the certificate',
-    },
-    {
-      name: 'nationalId',
-      kind: 'text',
-      required: true,
-      description: 'The legal representative’s CCCD, 12 digits, as on the certificate',
-    },
-  ])
+  @Multipart([{ name: 'file', kind: 'file', required: true, description: 'The certificate: PDF, JPEG, PNG or WebP' }])
   uploadCertificate(
     @Req() request: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @UploadedFiles() files: { file?: CertificateFile[] } | undefined,
-    @Body() body: VerificationCertificateBodyDto,
   ): Promise<OrganizationVerification> {
-    return this.verification.uploadCertificate(
-      request.consoleIdentity.user.id,
-      orgId,
-      files,
-      (body ?? {}) as unknown as Record<string, unknown>,
-    );
+    return this.verification.uploadCertificate(request.consoleIdentity.user.id, orgId, files);
   }
 
   /** A liveness challenge: the actions to photograph, in order, valid 5 minutes, once. */
@@ -338,6 +316,8 @@ export class PlatformVerificationsController {
     res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Shown inline from the API's origin: a PDF that carries script runs in a sandbox, with no origin.
+    res.setHeader('Content-Security-Policy', 'sandbox');
     res.end(file.data);
   }
 

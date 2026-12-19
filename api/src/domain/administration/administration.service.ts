@@ -9,6 +9,7 @@ import {
   DEFAULT_SUSPENSION_NOTICE_DAYS,
   IMMEDIATE_SUSPENSION_REASONS,
   MAX_SUSPENSION_NOTICE_DAYS,
+  MIN_SUSPENSION_NOTICE_DAYS,
   ORGANIZATION_SUSPENSION_REASONS,
   type GovernanceProposal,
   type OrganizationSuspensionReason,
@@ -249,7 +250,7 @@ export class AdministrationService {
     }
   }
   /**
-   * OctaP suspends an organization (OCT-439): after `noticeDays` (0–30, 7 by default), or at once
+   * OctaP suspends an organization (OCT-439): after `noticeDays` (5–30, 7 by default), or at once
    * (0) for fraud, a security incident or a legal request.
    */
   async suspend(actor: string, orgId: string, body: Record<string, unknown>) {
@@ -269,7 +270,11 @@ export class AdministrationService {
       throw new BadRequestException(`noticeDays must be a whole number of days, 0–${MAX_SUSPENSION_NOTICE_DAYS}`);
     if (noticeDays === 0 && !(IMMEDIATE_SUSPENSION_REASONS as readonly string[]).includes(reasonCode))
       throw new BadRequestException(
-        `Only ${IMMEDIATE_SUSPENSION_REASONS.join(', ')} suspend at once; give the organization at least a day of notice`,
+        `Only ${IMMEDIATE_SUSPENSION_REASONS.join(', ')} suspend at once; give the organization at least ${MIN_SUSPENSION_NOTICE_DAYS} days of notice`,
+      );
+    if ((noticeDays as number) > 0 && (noticeDays as number) < MIN_SUSPENSION_NOTICE_DAYS)
+      throw new BadRequestException(
+        `noticeDays is 0 (at once) or ${MIN_SUSPENSION_NOTICE_DAYS}–${MAX_SUSPENSION_NOTICE_DAYS}: a suspension with notice gives at least ${MIN_SUSPENSION_NOTICE_DAYS} days`,
       );
     return this.withHttpErrors(() =>
       this.suspensions.suspend(

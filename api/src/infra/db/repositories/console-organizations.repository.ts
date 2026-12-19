@@ -53,13 +53,17 @@ import { grantTrialLicense } from './licenses.repository.js';
 import { requireLicenseCapacity, requireLicenseFeature } from './license-enforcement.js';
 import { pendingPointValueText } from './program-rule-changes.js';
 import {
-  organizationsOfAccount,
   requireApplicantAllowed,
+  requireApplicantReady,
+  requireClaimsFreeToVerify,
   requireNationalIdFree,
   requireTaxIdFree,
 } from './onboarding-rules.js';
 import { SYSTEM_ACTOR } from '#observability/request-context.js';
-import { organizationVerificationEvidence } from '../schema/organizations.schema.js';
+import {
+  organizationRegistrationCertificates,
+  organizationVerificationEvidence,
+} from '../schema/organizations.schema.js';
 export {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -166,6 +170,9 @@ export async function settleApplication(
   reviewerId: string | null,
   reason: string | null,
 ) {
+  // An application whose tax ID or CCCD another account's verified organization holds is not
+  // approved: the System Admin rejects it (B1, no squatting).
+  if (approve) await requireClaimsFreeToVerify(tx, org.id);
   await tx
     .update(organizations)
     .set({
@@ -189,10 +196,26 @@ export async function settleApplication(
     await grantTrialLicense(tx, org.id);
   }
   // A rejected organization's eKYC review has nothing left to decide. An approved one's stays open.
-  if (!approve)
+  if (!approve) {
     await tx
       .delete(organizationVerificationEvidence)
       .where(eq(organizationVerificationEvidence.organizationId, org.id));
+    // Its certificate is decided with it, so the retention sweep deletes the file in time.
+    await tx
+      .update(organizationRegistrationCertificates)
+      .set({
+        status: 'REJECTED',
+        reviewerId: reviewerId,
+        reason: reason ?? 'The application was rejected',
+        decidedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(organizationRegistrationCertificates.organizationId, org.id),
+          eq(organizationRegistrationCertificates.status, 'PENDING'),
+        ),
+      );
+  }
   await tx
     .update(organizationChangeRequests)
     .set({
@@ -266,12 +289,23 @@ export class ConsoleOrganizationsRepository {
       throw new ConsoleConflictError('The Enterprise plan is for verified companies: verify the organization first');
   }
   /**
+   * Before `apply` fetches the website and terms pages: the account may apply at all (a verified
+   * phone unless a System Admin applies for them, room under its limit). `apply` checks it again.
+   */
+  async requireApplicantReady(userId: string, requirePhone: boolean): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      await requireApplicantReady(tx, userId, requirePhone, false);
+    });
+  }
+  /**
    * The application form's early check: a tax ID or CCCD no other account has, and a household CCCD
    * that is the person's own once their identity is verified. Applying checks the same again.
    */
   async requireIdentifiersFree(userId: string, input: { taxId?: string; nationalId?: string }): Promise<void> {
     await this.db.transaction(async (tx) => {
-      const own = await organizationsOfAccount(tx, userId);
+      // Only an account with room under its limit compares identifiers. Not its phone or name yet:
+      // the application form asks those after this step, and applying requires them.
+      const own = await requireApplicantReady(tx, userId, false, false);
       if (input.taxId) await requireTaxIdFree(tx, own, input.taxId);
       if (!input.nationalId) return;
       const [person] = await tx

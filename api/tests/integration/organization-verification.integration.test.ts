@@ -1,14 +1,22 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { desc, eq } from 'drizzle-orm';
-import { IDENTITY_CONSENT_VERSION, ORGANIZATIONS_PER_ACCOUNT, VERIFICATION_ATTEMPTS } from '@octap/contracts';
+import { and, desc, eq } from 'drizzle-orm';
+import {
+  IDENTITY_CONSENT_VERSION,
+  ORGANIZATIONS_PER_ACCOUNT,
+  VERIFICATION_ATTEMPTS,
+  VERIFICATION_EVIDENCE_RETENTION_DAYS,
+} from '@octap/contracts';
 import type { Test } from 'supertest';
 import { createTestApp } from './support/app.js';
-import { resetDb, schema, seedLicensePlans, seedOrganization } from './support/db.js';
-import { EkycClient, type EkycVerification } from '#infra/clients/ekyc/ekyc.client.js';
+import { resetDb, schema, seedCredential, seedLicensePlans, seedOrganization } from './support/db.js';
+import { EkycClient, type CertificateReading, type EkycVerification } from '#infra/clients/ekyc/ekyc.client.js';
 import { VerificationEvidenceRetentionWorker } from '#domain/identity/verification-evidence-retention.worker.js';
-import { OrganizationVerificationsRepository } from '#infra/db/repositories/organization-verifications.repository.js';
+import {
+  OrganizationVerificationsRepository,
+  packPhotos,
+} from '#infra/db/repositories/organization-verifications.repository.js';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
-import { IdentityFileStore } from '#infra/clients/identity-files/identity-file-store.js';
+import { IdentityFileStore, evidenceKey } from '#infra/clients/identity-files/identity-file-store.js';
 import { OrganizationIdentityCipher } from '#infra/db/organization-identity.cipher.js';
 import { rotateIdentityKey } from '#infra/db/identity-key-rotation.js';
 import { IdentityAlertEmailWorker } from '#domain/identity/identity-alert-email.worker.js';
@@ -49,8 +57,18 @@ describe('organization onboarding: phone, limits and eKYC', () => {
   let ids: Record<string, string>;
   let issued = 0;
   const answers: EkycVerification[] = [];
+  /** Runs once while the eKYC service is checking the next submission (between Core's checks and its answer). */
+  let duringVerify: (() => Promise<unknown>) | null = null;
   const sent: { expectedNationalId?: string; expectedFullName?: string; frames: number }[] = [];
+  /** What the eKYC service reads from the next certificate (`uploadCertificate` sets it); null: nothing. */
+  let nextReading: CertificateReading | null = null;
+  let certificateReads = 0;
+  const unreadable: CertificateReading = { isCertificate: false, taxId: null, companyName: null, representatives: [] };
   const ekyc = {
+    readCertificate: async () => {
+      certificateReads += 1;
+      return nextReading ?? unreadable;
+    },
     challenge: async () => {
       issued += 1;
       return {
@@ -66,6 +84,9 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         expectedFullName: input.expectedFullName,
         frames: input.frames.length,
       });
+      const hook = duringVerify;
+      duringVerify = null;
+      if (hook) await hook();
       return answers.shift() ?? answer('passed');
     },
   };
@@ -132,7 +153,10 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     await resetDb(ctx.db);
     await seedLicensePlans(ctx.db);
     answers.length = 0;
+    duringVerify = null;
     sent.length = 0;
+    nextReading = null;
+    certificateReads = 0;
     objects.clear();
     bucket.configured = false;
     ids = {};
@@ -169,6 +193,13 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     )[0].id!;
   const organization = async (id: string) =>
     (await ctx.db.select().from(schema.organizations).where(eq(schema.organizations.id, id)))[0];
+  /** A System Admin approves an application through the request routes (no eKYC). */
+  const approveRequestFor = (requestId: string) =>
+    ctx
+      .http()
+      .post(`/v1/platform/organization-requests/${requestId}/approve`)
+      .set('Authorization', bearer('admin'))
+      .send({ reason: 'ok' });
   const consents = (orgId: string, actor = 'applicant', given: Record<string, boolean> = ALL_CONSENTS) =>
     ctx
       .http()
@@ -201,25 +232,87 @@ describe('organization onboarding: phone, limits and eKYC', () => {
   };
   /** A certificate: a tiny "PDF", since only the type and the first bytes matter here. */
   const pdf = Buffer.from('%PDF-1.7 certificate');
+  /**
+   * Uploads a certificate the eKYC service reads as `fields` say (its tax ID, and one legal
+   * representative with their CCCD), or as nothing readable when `fields` is null.
+   */
   const uploadCertificate = (
     orgId: string,
-    fields: { taxId: string; representativeName: string; nationalId: string },
+    fields: { taxId: string; representativeName: string; nationalId: string } | null,
     actor = 'applicant',
     file = pdf,
     contentType = 'application/pdf',
   ) =>
     consenting(orgId, actor, () => {
-      let req = ctx
+      nextReading = fields
+        ? {
+            isCertificate: true,
+            taxId: fields.taxId,
+            companyName: 'CÔNG TY TNHH AN',
+            representatives: [{ fullName: fields.representativeName, nationalId: fields.nationalId }],
+          }
+        : null;
+      return ctx
         .http()
         .post(`/v1/console/organizations/${orgId}/verification/certificate`)
         .set('Authorization', bearer(actor))
         .attach('file', file, { filename: 'certificate.pdf', contentType });
-      for (const [key, value] of Object.entries(fields)) req = req.field(key, value);
-      return req;
     });
+  /** `actor`'s identity, as a passing eKYC leaves it on their account (the CCCD and the card's name). */
+  const provenIdentity = async (actor: string, nationalId: string, fullName = 'NGUYỄN VĂN AN') => {
+    const cipher = ctx.app.get(OrganizationIdentityCipher);
+    await ctx.db
+      .update(schema.systemUsers)
+      .set({
+        identityVerifiedAt: new Date(),
+        identityFullName: fullName,
+        identityNationalIdEncrypted: cipher.encrypt(nationalId, ids[actor]),
+        identityNationalIdLast4: nationalId.slice(-4),
+        identityNationalIdLookup: cipher.lookup(nationalId),
+      })
+      .where(eq(schema.systemUsers.id, ids[actor]));
+  };
   const attempt = async (orgId: string, status = 201, extra: Record<string, string> = {}) => {
     const { token } = (await challenge(orgId).expect(201)).body as { token: string };
     return submit(orgId, token, 'applicant', extra).expect(status);
+  };
+  /**
+   * A check sent to a System Admin before 2026-12-19, when an unsure eKYC answer still went to review:
+   * an unsure try, then the organization `IN_REVIEW` with that try's photos kept, sealed, as Core kept
+   * them then (inline, or in the identity-files bucket when one is set up). Nothing makes one now, but
+   * such checks stay in the queue, with their photos, until decided or past their retention.
+   */
+  const leftInReview = async (
+    orgId: string,
+    reasons = ['face_match_uncertain'],
+    extra: Record<string, string> = {},
+  ) => {
+    answers.push(answer('review', reasons));
+    await attempt(orgId, 201, extra);
+    const [row] = await ctx.db
+      .select({ id: schema.organizationVerifications.id })
+      .from(schema.organizationVerifications)
+      .where(eq(schema.organizationVerifications.organizationId, orgId))
+      .orderBy(desc(schema.organizationVerifications.createdAt))
+      .limit(1);
+    const photos = [
+      { name: 'front', mimetype: 'image/png', data: png('front') },
+      { name: 'back', mimetype: 'image/png', data: png('back') },
+      ...ACTIONS.map((_, index) => ({ name: `frame-${index}`, mimetype: 'image/png', data: png(`frame-${index}`) })),
+    ];
+    const sealed = ctx.app.get(OrganizationIdentityCipher).sealEvidence(packPhotos(photos), row.id);
+    if (bucket.configured) await bucket.put(evidenceKey(row.id), sealed);
+    await ctx.db.insert(schema.organizationVerificationEvidence).values({
+      verificationId: row.id,
+      organizationId: orgId,
+      encrypted: bucket.configured ? null : sealed,
+      objectKey: bucket.configured ? evidenceKey(row.id) : null,
+      expiresAt: new Date(Date.now() + VERIFICATION_EVIDENCE_RETENTION_DAYS * 86_400_000),
+    });
+    await ctx.db
+      .update(schema.organizations)
+      .set({ verificationStatus: 'IN_REVIEW', verifiedAt: null })
+      .where(eq(schema.organizations.id, orgId));
   };
   const lastCode = async (phoneNumber: string) => {
     const [row] = await ctx.db
@@ -530,23 +623,33 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       ).body as { organizationId: string; verificationStatus: string };
       expect(company.verificationStatus).toBe('NOT_VERIFIED');
       const fields = { taxId: '0100109106', representativeName: 'Nguyen Van An', nationalId: '079200001234' };
+      // No eKYC again: the certificate is next, and must name them, by their CCCD and their card's name.
+      expect((await challenge(company.organizationId).expect(409)).body.message).toMatch(/identity is verified/);
       expect(
-        (await uploadCertificate(company.organizationId, { ...fields, nationalId: '079200005555' }).expect(409)).body
-          .message,
-      ).toMatch(/another legal representative/);
+        (await uploadCertificate(company.organizationId, { ...fields, nationalId: '079200005555' }).expect(201)).body,
+      ).toMatchObject({
+        verificationStatus: 'NOT_VERIFIED',
+        latest: { outcome: 'FAILED', reasons: ['not_legal_representative'] },
+        attemptsLeft: VERIFICATION_ATTEMPTS - 1,
+      });
       expect(
         (
           await uploadCertificate(company.organizationId, { ...fields, representativeName: 'Tran Thi Binh' }).expect(
-            409,
+            201,
           )
-        ).body.message,
-      ).toMatch(/as on your CCCD: NGUYỄN VĂN AN/);
+        ).body.latest,
+      ).toMatchObject({ outcome: 'FAILED', reasons: ['not_legal_representative'] });
       const checks = sent.length;
       expect((await uploadCertificate(company.organizationId, fields).expect(201)).body).toMatchObject({
-        verificationStatus: 'IN_REVIEW',
-        certificate: { status: 'PENDING', representativeName: 'Nguyen Van An', nationalIdLast4: '1234' },
+        verificationStatus: 'VERIFIED',
+        organizationStatus: 'ACTIVE',
+        certificate: { status: 'ACCEPTED', representativeName: 'Nguyen Van An', nationalIdLast4: '1234' },
       });
       expect(sent).toHaveLength(checks);
+      expect(await organization(company.organizationId)).toMatchObject({
+        status: 'ACTIVE',
+        representativeName: 'Nguyen Van An',
+      });
       const owners = await ctx.db
         .select({ organizationId: schema.organizationMemberships.organizationId })
         .from(schema.organizationMemberships)
@@ -669,32 +772,53 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       }
     });
 
-    it('keeps a CCCD and a tax ID to one account', async () => {
-      await apply(household('mine')).expect(201);
-      await apply(household('mine-too')).expect(201); // The same account may reuse its own.
-      expect((await apply(household('theirs'), 'other').expect(409)).body.message).toMatch(/CCCD/);
-      const company = {
-        name: 'Company',
-        slug: 'company',
-        organizationType: 'COMPANY',
-        representativeName: 'Legal Representative',
-        legalName: 'An Co',
-        taxId: '0100109106',
-        website: 'https://co.example/',
-        termsUrl: 'https://co.example/terms',
-        description: 'Imports',
-      };
-      await apply(company).expect(201);
-      const copy = { ...company, slug: 'copy', taxId: '0100109106'.toLowerCase() };
-      expect((await apply(copy, 'other').expect(409)).body.message).toMatch(/tax ID/);
-      await apply({ ...company, slug: 'company-two' }).expect(201); // The same account may reuse its own.
+    /** A System Admin approves an application (no eKYC). */
+    const approveRequest = (requestId: string) =>
+      ctx
+        .http()
+        .post(`/v1/platform/organization-requests/${requestId}/approve`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'ok' });
+    const companyApplication = (slug: string, taxId = '0100109106') => ({
+      name: `Company ${slug}`,
+      slug,
+      organizationType: 'COMPANY',
+      representativeName: 'Legal Representative',
+      legalName: 'An Co',
+      taxId,
+      website: 'https://co.example/',
+      termsUrl: 'https://co.example/terms',
+      description: 'Imports',
     });
 
-    it('checks the details step before the last one: another account’s CCCD or tax ID is refused', async () => {
+    it('keeps a CCCD and a tax ID to one account once approved, while a waiting application holds neither', async () => {
+      const mine = (await apply(household('mine')).expect(201)).body.id as string;
+      await apply(household('mine-too')).expect(201); // The same account may reuse its own.
+      // Waiting and not verified, the applicant's holds nothing: no one squats a CCCD by applying.
+      const squat = (await apply(household('theirs'), 'other').expect(201)).body.id as string;
+      await approveRequest(mine).expect(201);
+      expect((await apply(household('theirs-again'), 'other').expect(409)).body.message).toMatch(/CCCD/);
+      // The waiting one can't be approved now: a System Admin rejects it.
+      expect((await approveRequest(squat).expect(409)).body.message).toBe('This CCCD is registered to another account');
+
+      const company = (await apply(companyApplication('company')).expect(201)).body.id as string;
+      const copy = (await apply(companyApplication('copy', '0100109106'.toLowerCase()), 'other').expect(201)).body
+        .id as string;
+      await approveRequest(company).expect(201);
+      expect((await apply(companyApplication('copy-two'), 'other').expect(409)).body.message).toMatch(/tax ID/);
+      expect((await approveRequest(copy).expect(409)).body.message).toBe(
+        'This tax ID is registered to another account',
+      );
+      await apply(companyApplication('company-two')).expect(201); // The same account may reuse its own.
+    });
+
+    it('checks the details step before the last one: an approved organization’s CCCD or tax ID is refused', async () => {
       const check = (body: object, actor = 'other') =>
         ctx.http().post('/v1/console/organization-requests/check').set('Authorization', bearer(actor)).send(body);
       const links = { website: 'https://shop.example/', termsUrl: 'https://shop.example/terms' };
-      await apply(household('mine')).expect(201);
+      const mine = (await apply(household('mine')).expect(201)).body.id as string;
+      await check({ ...links, nationalId: '079200001234' }).expect(200); // Waiting: it holds nothing yet.
+      await approveRequest(mine).expect(201);
       expect((await check({ ...links, nationalId: '079200001234' }).expect(409)).body.message).toMatch(
         /another account/,
       );
@@ -704,18 +828,33 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await ctx.http().post('/v1/console/organization-requests/check').send(links).expect(401);
     });
 
-    it('lets only one of two accounts claim a tax ID at the same time', async () => {
-      const company = (slug: string) => ({
-        name: `Company ${slug}`,
-        slug,
-        organizationType: 'COMPANY',
-        legalName: 'An Co',
-        taxId: '0100109106',
-        website: 'https://co.example/',
-        termsUrl: 'https://co.example/terms',
-        description: 'Imports',
-      });
-      const answers = await Promise.all([apply(company('first'), 'applicant'), apply(company('second'), 'other')]);
+    it('checks the account has room before any lookup, asks the phone only to apply, and limits lookups', async () => {
+      const check = (body: object) =>
+        ctx.http().post('/v1/console/organization-requests/check').set('Authorization', bearer('other')).send(body);
+      const links = { website: 'https://shop.example/', termsUrl: 'https://shop.example/terms' };
+      const account = (values: Partial<typeof schema.systemUsers.$inferInsert>) =>
+        ctx.db.update(schema.systemUsers).set(values).where(eq(schema.systemUsers.id, ids.other));
+      // The form asks the phone and the name after the details step: the check doesn't need them yet.
+      await account({ phoneVerifiedAt: null, firstName: null });
+      await check({ ...links, nationalId: '079200005678' }).expect(200);
+      // Applying does.
+      expect((await apply(household('no-phone', '079200005678'), 'other').expect(409)).body.message).toMatch(
+        /Verify your phone number/,
+      );
+      // An account with no room left can't check at all.
+      await account({ organizationLimit: 0 });
+      expect((await check({ ...links, nationalId: '079200005678' }).expect(409)).body.message).toMatch(/at most/);
+      await account({ phoneVerifiedAt: new Date(), firstName: 'Other', organizationLimit: null });
+      const lookup = () => ctx.http().get('/v1/console/tax-ids/0100109106').set('Authorization', bearer('other'));
+      const answers = [];
+      for (let i = 0; i < 21; i++) answers.push((await lookup()).status);
+      expect(answers.filter((status) => status === 429).length).toBeGreaterThan(0);
+    });
+
+    it('lets only one of two accounts be approved for a tax ID, even at the same time', async () => {
+      const first = (await apply(companyApplication('first'), 'applicant').expect(201)).body.id as string;
+      const second = (await apply(companyApplication('second'), 'other').expect(201)).body.id as string;
+      const answers = await Promise.all([approveRequest(first), approveRequest(second)]);
       expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409]);
     });
 
@@ -757,6 +896,54 @@ describe('organization onboarding: phone, limits and eKYC', () => {
   });
 
   describe('eKYC', () => {
+    it('files a typed CCCD another account took during eKYC, so the queue flags it and approving is refused', async () => {
+      // An active household of 'other' with no CCCD on file: it types one for the check.
+      const org = await seedOrganization(ctx.db, { representativeName: 'Nguyen Van An' });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.other, role: 'OWNER' });
+      const mine = (await apply(household('mine')).expect(201)).body.id as string;
+      const { token } = (await challenge(org.id, 'other').expect(201)).body as { token: string };
+      duringVerify = () => approveRequestFor(mine).expect(201);
+      answers.push(answer('passed', []));
+      const result = (await submit(org.id, token, 'other', { nationalId: '079200001234' }).expect(201)).body;
+      expect(result).toMatchObject({
+        verificationStatus: 'IN_REVIEW',
+        latest: { outcome: 'PASSED', reasons: ['claim_conflict'] },
+      });
+      const queue = (
+        await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin')).expect(200)
+      ).body as { organizationId: string; claimConflict: string | null }[];
+      expect(queue.find((item) => item.organizationId === org.id)).toMatchObject({ claimConflict: 'NATIONAL_ID' });
+      await ctx
+        .http()
+        .post(`/v1/platform/verifications/${org.id}/approve`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'ok' })
+        .expect(409);
+    });
+
+    it('keeps a passing try whose CCCD another account took meanwhile, and sends it to review with the reason', async () => {
+      const theirs = await organizationOf((await apply(household('theirs'), 'other').expect(201)).body.id as string);
+      const mine = (await apply(household('mine')).expect(201)).body.id as string;
+      // Core's checks pass while nobody holds the CCCD; the other application is approved while eKYC runs.
+      const { token } = (await challenge(theirs, 'other').expect(201)).body as { token: string };
+      duringVerify = () => approveRequestFor(mine).expect(201);
+      answers.push(answer('passed', []));
+      const result = (await submit(theirs, token, 'other').expect(201)).body;
+      expect(result).toMatchObject({
+        verificationStatus: 'IN_REVIEW',
+        latest: { outcome: 'PASSED', reasons: ['claim_conflict'] },
+      });
+      expect(await organization(theirs)).toMatchObject({ status: 'PENDING_APPROVAL', verificationStatus: 'IN_REVIEW' });
+      const queue = (
+        await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin')).expect(200)
+      ).body as { organizationId: string; claimConflict: string | null }[];
+      expect(queue.find((item) => item.organizationId === theirs)).toMatchObject({
+        claimConflict: 'NATIONAL_ID',
+      });
+    });
+
     it('approves the application when the check passes, with no System Admin', async () => {
       const request = (await apply(household('passes')).expect(201)).body.id as string;
       const orgId = await organizationOf(request);
@@ -827,16 +1014,32 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await submit(orgId, mine).expect(201);
     });
 
-    it('sends an unsure check to a System Admin with its photos, encrypted, and approves on their word', async () => {
+    it('counts an unsure check as a failed try: no photo kept, nothing for a System Admin', async () => {
       const request = (await apply(household('unsure')).expect(201)).body.id as string;
       const orgId = await organizationOf(request);
       answers.push(answer('review', ['face_match_uncertain']));
       const result = await attempt(orgId);
       expect(result.body).toMatchObject({
         organizationStatus: 'PENDING_APPROVAL',
-        verificationStatus: 'IN_REVIEW',
+        verificationStatus: 'NOT_VERIFIED',
         latest: { outcome: 'REVIEW', reasons: ['face_match_uncertain'] },
+        attemptsLeft: VERIFICATION_ATTEMPTS - 1,
       });
+      expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toEqual([]);
+      const queue = await ctx
+        .http()
+        .get('/v1/platform/verifications')
+        .set('Authorization', bearer('admin'))
+        .expect(200);
+      expect(queue.body).toEqual([]);
+      // The person tries again.
+      expect((await attempt(orgId)).body).toMatchObject({ verificationStatus: 'VERIFIED' });
+    });
+
+    it('shows a check left in review with its photos, encrypted, and approves on a System Admin’s word', async () => {
+      const request = (await apply(household('unsure')).expect(201)).body.id as string;
+      const orgId = await organizationOf(request);
+      await leftInReview(orgId);
       await challenge(orgId).expect(409);
 
       const [evidence] = await ctx.db.select().from(schema.organizationVerificationEvidence);
@@ -903,7 +1106,27 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await review('approve', { reason: 'again' }).expect(409);
     });
 
-    it(`gives ${VERIFICATION_ATTEMPTS} tries, then sends the last to review; a rejection closes the application`, async () => {
+    it(`gives ${VERIFICATION_ATTEMPTS} tries, then the person emails their documents; a System Admin decides by hand`, async () => {
+      vi.stubEnv('VERIFICATION_REVIEW_EMAIL', 'review@octap.test');
+      const decide = (orgId: string, decision: 'approve' | 'reject', reason: string) =>
+        ctx
+          .http()
+          .post(`/v1/platform/verifications/${orgId}/${decision}`)
+          .set('Authorization', bearer('admin'))
+          .send({ reason });
+      const detail = async (orgId: string) =>
+        (await ctx.http().get(`/v1/platform/verifications/${orgId}`).set('Authorization', bearer('admin')).expect(200))
+          .body;
+      const useUp = async (orgId: string) => {
+        for (let index = 1; index <= VERIFICATION_ATTEMPTS; index += 1) {
+          answers.push(answer(index % 2 ? 'failed' : 'review', ['spoof_suspected']));
+          expect((await attempt(orgId)).body).toMatchObject({
+            verificationStatus: 'NOT_VERIFIED',
+            attemptsLeft: VERIFICATION_ATTEMPTS - index,
+            reviewEmail: 'review@octap.test',
+          });
+        }
+      };
       const request = (await apply(household('fails')).expect(201)).body.id as string;
       const orgId = await organizationOf(request);
       // A challenge works once.
@@ -911,38 +1134,59 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       const once = (await challenge(orgId).expect(201)).body.token as string;
       await submit(orgId, once).expect(201);
       await submit(orgId, once).expect(400);
-      for (let index = 2; index < VERIFICATION_ATTEMPTS; index += 1) {
+      // Tries left: nothing waits for a System Admin.
+      expect(await detail(orgId)).toMatchObject({ verificationStatus: 'NOT_VERIFIED', attemptsUsedUp: false });
+      for (let index = 2; index <= VERIFICATION_ATTEMPTS; index += 1) {
         answers.push(answer('failed', ['spoof_suspected']));
-        const result = await attempt(orgId);
-        expect(result.body).toMatchObject({
-          verificationStatus: 'NOT_VERIFIED',
-          attemptsLeft: VERIFICATION_ATTEMPTS - index,
-        });
+        await attempt(orgId);
       }
-      expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toEqual([]);
-      answers.push(answer('failed', ['spoof_suspected']));
-      expect((await attempt(orgId)).body).toMatchObject({
-        verificationStatus: 'IN_REVIEW',
-        attemptsLeft: 0,
+      // The last fail is a fail too: nothing in the queue, no photo kept, and no more tries.
+      expect(await organization(orgId)).toMatchObject({
+        status: 'PENDING_APPROVAL',
+        verificationStatus: 'NOT_VERIFIED',
       });
-      expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toHaveLength(1);
+      expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toEqual([]);
+      expect(
+        (await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin')).expect(200)).body,
+      ).toEqual([]);
+      expect((await challenge(orgId).expect(409)).body.message).toMatch(
+        /email your documents to OctaP with this organization’s ID/,
+      );
+      expect(await detail(orgId)).toMatchObject({ verificationStatus: 'NOT_VERIFIED', attemptsUsedUp: true });
 
-      await ctx
-        .http()
-        .post(`/v1/platform/verifications/${orgId}/reject`)
-        .set('Authorization', bearer('admin'))
-        .send({ reason: 'A photo of a screen' })
-        .expect(201);
+      // The documents came by email: rejected by hand, the application closes.
+      await decide(orgId, 'reject', 'A photo of a screen').expect(201);
       expect(await organization(orgId)).toMatchObject({ status: 'ARCHIVED', verificationStatus: 'REJECTED' });
       const [application] = await ctx.db
         .select()
         .from(schema.organizationChangeRequests)
         .where(eq(schema.organizationChangeRequests.id, request));
       expect(application).toMatchObject({ status: 'REJECTED', reviewedById: ids.admin, reason: 'A photo of a screen' });
-      expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toEqual([]);
+
+      // Or approved by hand: verified, and the application approved, with the decision audited.
+      const second = (await apply(household('emailed', '079200005678')).expect(201)).body.id as string;
+      const emailed = await organizationOf(second);
+      await useUp(emailed);
+      await decide(emailed, 'approve', 'Checked the documents sent by email').expect(201);
+      expect(await organization(emailed)).toMatchObject({ status: 'ACTIVE', verificationStatus: 'VERIFIED' });
+      expect(await detail(emailed)).toMatchObject({
+        attemptsUsedUp: false,
+        reviews: [{ approved: true, reason: 'Checked the documents sent by email' }],
+      });
+      const [audit] = await ctx.db
+        .select({ changes: schema.auditLog.changes })
+        .from(schema.auditLog)
+        .where(
+          and(
+            eq(schema.auditLog.organizationId, emailed),
+            eq(schema.auditLog.action, 'organization.verification_reviewed'),
+          ),
+        );
+      expect(audit.changes).toMatchObject({ verificationStatus: 'VERIFIED', byHand: true });
+      await decide(emailed, 'approve', 'again').expect(409);
     });
 
-    it('verifies a company by its certificate, eKYC of the representative it names, then a System Admin', async () => {
+    it('verifies a company once eKYC proved the person and its certificate names them, with no System Admin', async () => {
       const org = await seedOrganization(ctx.db, {
         organizationType: 'COMPANY',
         legalName: 'An Co',
@@ -966,54 +1210,82 @@ describe('organization onboarding: phone, limits and eKYC', () => {
           .set('Authorization', bearer('applicant'))
           .send({ planId: enterprise.id, termMonths: 12 });
       expect((await order().expect(409)).body.message).toMatch(/verified companies/);
-
-      // The certificate comes first: eKYC checks the representative it names.
-      expect((await challenge(org.id).expect(409)).body.message).toMatch(/certificate first/);
       const fields = { taxId: '0312345678', representativeName: 'Nguyễn Văn An', nationalId: '079200009999' };
-      expect((await uploadCertificate(org.id, { ...fields, taxId: '0100109106' }).expect(400)).body.message).toMatch(
-        /this company’s: 0312345678/,
-      );
-      await uploadCertificate(org.id, { ...fields, nationalId: '123' }).expect(400);
+
+      // The person first: nothing is read before their identity is proven.
+      expect((await uploadCertificate(org.id, fields).expect(409)).body.message).toMatch(/eKYC first/);
+      expect(certificateReads).toBe(0);
+      // Their own card, against the CCCD they type, with no name to match: it proves them, not the company.
+      answers.push(answer('passed', [], '079200009999'));
+      expect((await attempt(org.id, 201, { nationalId: '079200009999' })).body).toMatchObject({
+        verificationStatus: 'NOT_VERIFIED',
+        latest: { outcome: 'PASSED' },
+        verifiedIdentity: { fullName: 'NGUYỄN VĂN AN', nationalIdLast4: '9999' },
+      });
+      expect(sent.at(-1)).toMatchObject({ expectedNationalId: '079200009999', expectedFullName: undefined });
+      expect(await organization(org.id)).toMatchObject({
+        verificationStatus: 'NOT_VERIFIED',
+        representativeName: 'Someone Typed',
+      });
+      expect(await ctx.db.select().from(schema.organizationIdentityDetails)).toEqual([]);
+      expect((await challenge(org.id).expect(409)).body.message).toMatch(/identity is verified already/);
+
       await uploadCertificate(org.id, fields, 'applicant', Buffer.from('not a pdf')).expect(400);
       await uploadCertificate(org.id, fields, 'stranger').expect(403);
-      // Another account's CCCD: refused.
-      await apply(household('theirs', '079200008888'), 'other').expect(201);
-      await uploadCertificate(org.id, { ...fields, nationalId: '079200008888' }).expect(409);
-      expect((await uploadCertificate(org.id, fields).expect(201)).body).toMatchObject({
-        verificationStatus: 'NOT_VERIFIED',
-        certificate: { status: 'PENDING', taxId: '0312345678', nationalIdLast4: '9999' },
-      });
+      // What doesn't verify it is a failed try, with Core's reason, and nothing kept.
+      const failed = async (read: typeof fields | null, reason: string, left: number) =>
+        expect((await uploadCertificate(org.id, read).expect(201)).body).toMatchObject({
+          verificationStatus: 'NOT_VERIFIED',
+          latest: { outcome: 'FAILED', reasons: [reason] },
+          attemptsLeft: left,
+          certificate: null,
+        });
+      await failed(null, 'certificate_unreadable', VERIFICATION_ATTEMPTS - 1);
+      await failed({ ...fields, taxId: '0100109106' }, 'tax_id_mismatch', VERIFICATION_ATTEMPTS - 2);
+      await failed({ ...fields, nationalId: '079200008888' }, 'not_legal_representative', VERIFICATION_ATTEMPTS - 3);
+      expect(await ctx.db.select().from(schema.organizationRegistrationCertificates)).toEqual([]);
 
-      // eKYC: the card must be the certificate's representative; a pass sends it to a System Admin.
-      const passed = (await attempt(org.id)).body;
-      expect(sent.at(-1)).toMatchObject({ expectedNationalId: '079200009999', expectedFullName: 'Nguyễn Văn An' });
-      expect(passed).toMatchObject({ verificationStatus: 'IN_REVIEW', latest: { outcome: 'PASSED' } });
+      // It names them: verified at once, the certificate kept, the representative on file.
+      expect((await uploadCertificate(org.id, fields).expect(201)).body).toMatchObject({
+        verificationStatus: 'VERIFIED',
+        certificate: {
+          status: 'ACCEPTED',
+          taxId: '0312345678',
+          representativeName: 'Nguyễn Văn An',
+          nationalIdLast4: '9999',
+        },
+      });
       expect(await organization(org.id)).toMatchObject({
-        verificationStatus: 'IN_REVIEW',
+        verificationStatus: 'VERIFIED',
         representativeName: 'Nguyễn Văn An',
       });
-      await order().expect(409);
       const [details] = await ctx.db
         .select()
         .from(schema.organizationIdentityDetails)
         .where(eq(schema.organizationIdentityDetails.organizationId, org.id));
       expect(details).toMatchObject({ nationalIdLast4: '9999' });
       expect((await apply(household('copied', '079200009999'), 'other').expect(409)).body.message).toMatch(/CCCD/);
+      const [audit] = await ctx.db
+        .select({ changes: schema.auditLog.changes })
+        .from(schema.auditLog)
+        .where(
+          and(
+            eq(schema.auditLog.organizationId, org.id),
+            eq(schema.auditLog.action, 'organization.certificate_checked'),
+          ),
+        )
+        .orderBy(desc(schema.auditLog.occurredAt))
+        .limit(1);
+      expect(audit.changes).toMatchObject({
+        outcome: 'PASSED',
+        verificationStatus: 'VERIFIED',
+        nationalIdLast4: '9999',
+      });
 
-      // The System Admin sees the certificate, and its file, and decides.
-      const queue = await ctx
-        .http()
-        .get('/v1/platform/verifications')
-        .set('Authorization', bearer('admin'))
-        .expect(200);
-      expect(queue.body).toEqual([
-        expect.objectContaining({
-          organizationId: org.id,
-          attempt: expect.objectContaining({ outcome: 'PASSED' }),
-          certificate: expect.objectContaining({ representativeName: 'Nguyễn Văn An', mimetype: 'application/pdf' }),
-          photos: [],
-        }),
-      ]);
+      // Nothing for a System Admin to decide, but the file is there for them, audited.
+      expect(
+        (await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin')).expect(200)).body,
+      ).toEqual([]);
       const file = await ctx
         .http()
         .get(`/v1/platform/verifications/${org.id}/certificate`)
@@ -1032,77 +1304,15 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .get(`/v1/platform/verifications/${org.id}/certificate`)
         .set('Authorization', bearer('applicant'))
         .expect(403);
-      await ctx
-        .http()
-        .post(`/v1/platform/verifications/${org.id}/approve`)
-        .set('Authorization', bearer('admin'))
-        .send({ reason: 'The certificate names them' })
-        .expect(201);
-      expect(
-        (
-          await ctx
-            .http()
-            .get(`/v1/console/organizations/${org.id}/verification`)
-            .set('Authorization', bearer('applicant'))
-        ).body,
-      ).toMatchObject({
-        verificationStatus: 'VERIFIED',
-        certificate: { status: 'ACCEPTED', reason: 'The certificate names them' },
-      });
       await order().expect(201);
       await uploadCertificate(org.id, fields).expect(409); // Verified: nothing to upload.
     });
 
-    it('sends a company card that isn’t its certificate’s representative to a System Admin at once', async () => {
-      vi.stubEnv('VERIFICATION_REVIEW_EMAIL', 'review@octap.test');
-      const company = {
-        name: 'An Co',
-        slug: 'an-co',
-        organizationType: 'COMPANY',
-        legalName: 'An Co',
-        taxId: '0100109106',
-        website: 'https://co.example/',
-        termsUrl: 'https://co.example/terms',
-        description: 'Imports',
-      };
-      const { organizationId } = (await apply(company).expect(201)).body as { organizationId: string };
-      await uploadCertificate(organizationId, {
-        taxId: '0100109106',
-        representativeName: 'Tran Thi Binh',
-        nationalId: '079200001234',
-      }).expect(201);
-      answers.push(answer('review', ['name_mismatch']));
-      const result = (await attempt(organizationId)).body;
-      expect(result).toMatchObject({
-        organizationType: 'COMPANY',
-        verificationStatus: 'IN_REVIEW',
-        reviewEmail: 'review@octap.test',
-        latest: { reasons: ['name_mismatch', 'not_legal_representative'] },
-      });
-      // Not saved: the card was not the representative's.
-      expect(await ctx.db.select().from(schema.organizationIdentityDetails)).toEqual([]);
-      const queue = await ctx
-        .http()
-        .get('/v1/platform/verifications')
-        .set('Authorization', bearer('admin'))
-        .expect(200);
-      expect(queue.body).toHaveLength(1);
-      await ctx
-        .http()
-        .post(`/v1/platform/verifications/${organizationId}/reject`)
-        .set('Authorization', bearer('admin'))
-        .send({ reason: 'The card is not the representative’s' })
-        .expect(201);
-      const [certificate] = await ctx.db.select().from(schema.organizationRegistrationCertificates);
-      expect(certificate).toMatchObject({ status: 'REJECTED', reason: 'The card is not the representative’s' });
-      expect(certificate.fileEncrypted!.includes(pdf)).toBe(false); // Encrypted.
-    });
-
-    it('takes a household with no certificate, and a new certificate in place of one waiting', async () => {
+    it('verifies a waiting company application from a photo of its certificate, and takes none for a household', async () => {
       const { organizationId } = (await apply(household('home')).expect(201)).body as { organizationId: string };
-      const fields = { taxId: '0100109106', representativeName: 'Nguyen Van An', nationalId: '079200001234' };
+      const fields = { taxId: '0100109106', representativeName: 'NGUYỄN VĂN AN', nationalId: '079200001234' };
       expect((await uploadCertificate(organizationId, fields).expect(409)).body.message).toMatch(/Only a company/);
-      const company = (
+      const application = (
         await apply({
           name: 'An Co',
           slug: 'an-co',
@@ -1113,22 +1323,87 @@ describe('organization onboarding: phone, limits and eKYC', () => {
           termsUrl: 'https://co.example/terms',
           description: 'Imports',
         }).expect(201)
-      ).body.organizationId as string;
-      await uploadCertificate(company, { ...fields, nationalId: '079200007777' }).expect(201);
+      ).body as { id: string; organizationId: string };
+      await attempt(application.organizationId, 201, { nationalId: '079200001234' });
+      expect(await organization(application.organizationId)).toMatchObject({ status: 'PENDING_APPROVAL' });
       await uploadCertificate(
-        company,
+        application.organizationId,
         fields,
         'applicant',
         Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]),
         'image/png',
       ).expect(201);
-      const rows = await ctx.db
-        .select({ status: schema.organizationRegistrationCertificates.status })
-        .from(schema.organizationRegistrationCertificates)
-        .orderBy(schema.organizationRegistrationCertificates.createdAt);
-      expect(rows.map((row) => row.status)).toEqual(['REPLACED', 'PENDING']);
-      await attempt(company);
-      expect(sent.at(-1)).toMatchObject({ expectedNationalId: '079200001234' });
+      expect(await organization(application.organizationId)).toMatchObject({
+        status: 'ACTIVE',
+        verificationStatus: 'VERIFIED',
+      });
+      const [request] = await ctx.db
+        .select()
+        .from(schema.organizationChangeRequests)
+        .where(eq(schema.organizationChangeRequests.id, application.id));
+      expect(request).toMatchObject({ status: 'APPROVED', reviewedById: null });
+    });
+
+    it('verifies by hand, from emailed papers, a company whose Owner the legal representative authorized', async () => {
+      vi.stubEnv('VERIFICATION_REVIEW_EMAIL', 'review@octap.test');
+      const application = (
+        await apply({
+          name: 'An Co',
+          slug: 'an-co',
+          organizationType: 'COMPANY',
+          legalName: 'An Co',
+          taxId: '0100109106',
+          website: 'https://co.example/',
+          termsUrl: 'https://co.example/terms',
+          description: 'Imports',
+        }).expect(201)
+      ).body as { id: string; organizationId: string };
+      const orgId = application.organizationId;
+      // The certificate names someone else: the app can't verify them, and says where to email.
+      await provenIdentity('applicant', '079200001234');
+      expect(
+        (
+          await uploadCertificate(orgId, {
+            taxId: '0100109106',
+            representativeName: 'TRẦN THỊ BÌNH',
+            nationalId: '079200005678',
+          }).expect(201)
+        ).body,
+      ).toMatchObject({
+        verificationStatus: 'NOT_VERIFIED',
+        latest: { reasons: ['not_legal_representative'] },
+        reviewEmail: 'review@octap.test',
+      });
+      // Nothing waits in the queue: the System Admin opens it by the ID in the email, and decides.
+      expect(
+        (await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin')).expect(200)).body,
+      ).toEqual([]);
+      const decide = (decision: 'approve' | 'reject', actor = 'admin') =>
+        ctx
+          .http()
+          .post(`/v1/platform/verifications/${orgId}/${decision}`)
+          .set('Authorization', bearer(actor))
+          .send({ reason: 'Authorization letter signed and sealed by the legal representative' });
+      await decide('approve', 'applicant').expect(403);
+      await decide('approve').expect(201);
+      expect(await organization(orgId)).toMatchObject({ status: 'ACTIVE', verificationStatus: 'VERIFIED' });
+      const [request] = await ctx.db
+        .select()
+        .from(schema.organizationChangeRequests)
+        .where(eq(schema.organizationChangeRequests.id, application.id));
+      expect(request).toMatchObject({ status: 'APPROVED', reviewedById: ids.admin });
+      const [audit] = await ctx.db
+        .select({ changes: schema.auditLog.changes })
+        .from(schema.auditLog)
+        .where(
+          and(
+            eq(schema.auditLog.organizationId, orgId),
+            eq(schema.auditLog.action, 'organization.verification_reviewed'),
+          ),
+        );
+      expect(audit.changes).toMatchObject({ verificationStatus: 'VERIFIED', byHand: true });
+      // Decided: not again.
+      await decide('reject').expect(409);
     });
 
     it('treats a System Admin’s rejection as final, and drops a review whose application was rejected', async () => {
@@ -1136,8 +1411,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await ctx.db
         .insert(schema.organizationMemberships)
         .values({ organizationId: org.id, systemUserId: ids.applicant, role: 'OWNER' });
-      answers.push(answer('review', ['face_match_uncertain']));
-      await attempt(org.id, 201, { nationalId: '079200001234' });
+      await leftInReview(org.id, ['face_match_uncertain'], { nationalId: '079200001234' });
       await ctx
         .http()
         .post(`/v1/platform/verifications/${org.id}/reject`)
@@ -1149,8 +1423,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       // An application rejected through the request routes while its check waits leaves the queue.
       const request = (await apply(household('waiting')).expect(201)).body.id as string;
       const waiting = await organizationOf(request);
-      answers.push(answer('review', ['face_match_uncertain']));
-      await attempt(waiting);
+      await leftInReview(waiting);
       await ctx
         .http()
         .post(`/v1/platform/organization-requests/${request}/reject`)
@@ -1193,8 +1466,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
 
     it('deletes photos past their retention, even with no decision', async () => {
       const orgId = await organizationOf((await apply(household('old')).expect(201)).body.id);
-      answers.push(answer('review', ['id_unreadable']));
-      await attempt(orgId);
+      await leftInReview(orgId, ['id_unreadable']);
       const worker = new VerificationEvidenceRetentionWorker(ctx.app.get(OrganizationVerificationsRepository));
       expect(await worker.sweepOnce(new Date())).toBe(0);
       expect(await worker.sweepOnce(new Date(Date.now() + 31 * 86_400_000))).toBe(1);
@@ -1343,9 +1615,9 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       history: [],
       reviews: [],
     });
-    answers.push(answer('failed', ['face_mismatch']), answer('review', ['id_unreadable']));
+    answers.push(answer('failed', ['face_mismatch']));
     await attempt(orgId);
-    await attempt(orgId);
+    await leftInReview(orgId, ['id_unreadable']);
     await ctx
       .http()
       .post(`/v1/platform/verifications/${orgId}/approve`)
@@ -1365,6 +1637,12 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     });
     expect(after.verifiedAt).toEqual(expect.any(String));
     expect(after.history.map((item: { outcome: string }) => item.outcome)).toEqual(['REVIEW', 'FAILED']);
+    // Each look is in the organization's audit log: OctaP looked (OCT-352).
+    const looks = await ctx.db
+      .select({ actorId: schema.auditLog.actorId })
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.organizationId, orgId), eq(schema.auditLog.action, 'platform.verification.read')));
+    expect(looks).toEqual([{ actorId: ids.admin }, { actorId: ids.admin }]);
     await ctx.http().get(`/v1/platform/verifications/${orgId}`).set('Authorization', bearer('applicant')).expect(403);
     await ctx
       .http()
@@ -1395,6 +1673,8 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await ctx.db
         .insert(schema.organizationMemberships)
         .values({ organizationId: org.id, systemUserId: ids.applicant, role: 'OWNER' });
+      // eKYC proved who they are: their certificate is next.
+      await provenIdentity('applicant', '079200009999');
       return org.id;
     };
     const fields = { taxId: '0312345678', representativeName: 'Nguyễn Văn An', nationalId: '079200009999' };
@@ -1450,48 +1730,67 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .post(`/v1/console/organizations/${companyId}/verification/certificate`)
         .set('Authorization', bearer('applicant'))
         .attach('file', pdf, { filename: 'certificate.pdf', contentType: 'application/pdf' });
-      for (const [key, value] of Object.entries(fields)) upload.field(key, value);
       expect((await upload.expect(409)).body.message).toMatch(/keeping the certificate/);
+      expect(certificateReads).toBe(0);
     });
 
-    it('keeps no photos for review without that consent, and deletes them when it is withdrawn', async () => {
+    it('keeps no photos of a try, consent or not, and deletes photos kept for a review when it is withdrawn', async () => {
       const orgId = await organizationOf((await apply(household('nophotos')).expect(201)).body.id);
-      await consents(orgId, 'applicant', { BIOMETRIC_CHECK: true, REVIEW_PHOTOS: false }).expect(200);
-      answers.push(answer('review', ['face_match_uncertain']));
-      const token = (
-        await ctx
-          .http()
-          .post(`/v1/console/organizations/${orgId}/verification/challenge`)
-          .set('Authorization', bearer('applicant'))
-          .expect(201)
-      ).body.token as string;
-      expect((await submit(orgId, token).expect(201)).body).toMatchObject({ verificationStatus: 'IN_REVIEW' });
+      for (const given of [false, true]) {
+        await consents(orgId, 'applicant', { BIOMETRIC_CHECK: true, REVIEW_PHOTOS: given }).expect(200);
+        answers.push(answer('review', ['face_match_uncertain']));
+        const token = (
+          await ctx
+            .http()
+            .post(`/v1/console/organizations/${orgId}/verification/challenge`)
+            .set('Authorization', bearer('applicant'))
+            .expect(201)
+        ).body.token as string;
+        expect((await submit(orgId, token).expect(201)).body).toMatchObject({ verificationStatus: 'NOT_VERIFIED' });
+      }
       expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toEqual([]);
       await photo(orgId).expect(404);
 
       const kept = await organizationOf((await apply(household('withdraw', '079200005678')).expect(201)).body.id);
-      answers.push(answer('review', ['face_match_uncertain']));
-      await attempt(kept);
+      await leftInReview(kept);
       expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toHaveLength(1);
       await consents(kept, 'applicant', { REVIEW_PHOTOS: false }).expect(200);
       expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toEqual([]);
       expect(await organization(kept)).toMatchObject({ verificationStatus: 'IN_REVIEW' });
     });
 
+    /** A certificate sent for a System Admin's review before 2026-12-19, still waiting. */
+    const legacyCertificate = (organizationId: string, userId: string, createdAt = new Date()) =>
+      ctx.db
+        .insert(schema.organizationRegistrationCertificates)
+        .values({
+          organizationId,
+          userId,
+          taxId: '0312345678',
+          representativeName: 'Nguyễn Văn An',
+          representativeNationalIdEncrypted: 'sealed',
+          representativeNationalIdLast4: '9999',
+          representativeNationalIdLookup: `lookup-${organizationId}`,
+          mimetype: 'application/pdf',
+          fileEncrypted: pdf,
+          createdAt,
+        })
+        .returning();
+
     it('deletes a replaced certificate’s file at once, a decided one’s after its retention, and on withdrawal', async () => {
       const orgId = await company();
-      await uploadCertificate(orgId, fields).expect(201);
+      const [waiting] = await legacyCertificate(orgId, ids.applicant);
       await uploadCertificate(orgId, fields).expect(201);
       const [first, second] = (await certificates()).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-      expect(first).toMatchObject({ status: 'REPLACED', fileEncrypted: null, fileDeletedAt: expect.any(Date) });
+      expect(first).toMatchObject({
+        id: waiting.id,
+        status: 'REPLACED',
+        fileEncrypted: null,
+        fileDeletedAt: expect.any(Date),
+      });
+      expect(second).toMatchObject({ status: 'ACCEPTED', decidedAt: expect.any(Date) });
       expect(second.fileEncrypted).not.toBeNull();
-
-      await attempt(orgId);
-      await decide(orgId, 'approve').expect(201);
       await certificateFile(orgId).expect(200);
-      // The date of birth read from the card goes with the decision.
-      const [checked] = await ctx.db.select().from(schema.organizationVerifications);
-      expect(checked.idCard).not.toHaveProperty('dateOfBirth');
       const detail = await ctx
         .http()
         .get(`/v1/platform/verifications/${orgId}`)
@@ -1506,28 +1805,53 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       const [kept] = (await certificates()).filter((row) => row.status === 'ACCEPTED');
       expect(kept).toMatchObject({ fileEncrypted: null, representativeNationalIdLast4: '9999' });
 
-      // Withdrawing the consent: the file goes. The person's identity is verified, so this certificate
-      // went straight to review: a System Admin decides from what was typed.
+      // Withdrawing the consent: the file goes; the company stays verified on what was read.
       const other = await company();
-      await uploadCertificate(other, fields, 'applicant').expect(201);
-      expect(await organization(other)).toMatchObject({ verificationStatus: 'IN_REVIEW' });
+      await uploadCertificate(other, fields).expect(201);
       await consents(other, 'applicant', { CERTIFICATE: false }).expect(200);
       const withdrawn = (await certificates()).find((row) => row.organizationId === other)!;
-      expect(withdrawn).toMatchObject({ status: 'PENDING', fileEncrypted: null, fileDeletedAt: expect.any(Date) });
+      expect(withdrawn).toMatchObject({ status: 'ACCEPTED', fileEncrypted: null, fileDeletedAt: expect.any(Date) });
+      expect(await organization(other)).toMatchObject({ verificationStatus: 'VERIFIED' });
       await certificateFile(other).expect(404);
+    });
 
-      // Before any check, withdrawing takes the certificate back too: it is uploaded again to go on.
-      const fresh = await seedOrganization(ctx.db, { organizationType: 'COMPANY', taxId: '0312345679' });
-      await ctx.db
-        .insert(schema.organizationMemberships)
-        .values({ organizationId: fresh.id, systemUserId: ids.other, role: 'OWNER' });
-      await uploadCertificate(fresh.id, { ...fields, taxId: '0312345679', nationalId: '079200007777' }, 'other').expect(
-        201,
-      );
-      await consents(fresh.id, 'other', { CERTIFICATE: false }).expect(200);
-      expect((await certificates()).find((row) => row.organizationId === fresh.id)).toMatchObject({
-        status: 'REPLACED',
+    it('decides a waiting certificate with its rejected application, and deletes an abandoned one’s file in time', async () => {
+      const application = (
+        await apply({
+          name: 'Company rejected',
+          slug: 'rejected',
+          organizationType: 'COMPANY',
+          legalName: 'An Co',
+          taxId: '0100109106',
+          website: 'https://co.example/',
+          termsUrl: 'https://co.example/terms',
+          description: 'Imports',
+        }).expect(201)
+      ).body as { id: string; organizationId: string };
+      await legacyCertificate(application.organizationId, ids.applicant);
+      const abandoned = await seedOrganization(ctx.db, { organizationType: 'COMPANY', taxId: '0312345679' });
+      await legacyCertificate(abandoned.id, ids.other, new Date(Date.now() - 31 * 86_400_000));
+      await ctx
+        .http()
+        .post(`/v1/platform/organization-requests/${application.id}/reject`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason: 'Not a real business' })
+        .expect(201);
+      const of = async (orgId: string) => (await certificates()).find((row) => row.organizationId === orgId)!;
+      expect(await of(application.organizationId)).toMatchObject({ status: 'REJECTED', decidedAt: expect.any(Date) });
+      expect(await of(abandoned.id)).toMatchObject({ status: 'PENDING' });
+
+      const worker = new VerificationEvidenceRetentionWorker(ctx.app.get(OrganizationVerificationsRepository));
+      await worker.sweepOnce(new Date());
+      expect(await of(abandoned.id)).toMatchObject({
+        status: 'REJECTED',
         fileEncrypted: null,
+        fileDeletedAt: expect.any(Date),
+      });
+      await worker.sweepOnce(new Date(Date.now() + 31 * 86_400_000));
+      expect(await of(application.organizationId)).toMatchObject({
+        fileEncrypted: null,
+        fileDeletedAt: expect.any(Date),
       });
     });
 
@@ -1558,8 +1882,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     it('keeps files in the identity-files bucket when one is set up, sealed, and deletes them there', async () => {
       bucket.configured = true;
       const orgId = await organizationOf((await apply(household('bucket')).expect(201)).body.id);
-      answers.push(answer('review', ['face_match_uncertain']));
-      await attempt(orgId);
+      await leftInReview(orgId);
       const [evidence] = await ctx.db.select().from(schema.organizationVerificationEvidence);
       expect(evidence).toMatchObject({ encrypted: null, objectKey: `evidence/${evidence.verificationId}` });
       expect(objects.get(evidence.objectKey!)!.body.includes(Buffer.from('front'))).toBe(false);
@@ -1581,15 +1904,14 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect(certificate).toMatchObject({ fileEncrypted: null, fileKey: `certificates/${certificate.id}` });
       expect(objects.has(certificate.fileKey!)).toBe(true);
       await certificateFile(companyId).expect(200);
-      await uploadCertificate(companyId, fields).expect(201);
+      await consents(companyId, 'applicant', { CERTIFICATE: false }).expect(200);
       expect(objects.has(certificate.fileKey!)).toBe(false);
     });
 
     it('raises alerts for looks outside a review and for many looks, for another System Admin to resolve', async () => {
       vi.stubEnv('IDENTITY_READS_ALERT_PER_HOUR', '3');
       const orgId = await organizationOf((await apply(household('looks')).expect(201)).body.id);
-      answers.push(answer('review', ['face_match_uncertain']));
-      await attempt(orgId);
+      await leftInReview(orgId);
       // In review: looking is the job, until there are many looks.
       await photo(orgId).expect(200);
       await photo(orgId).expect(200);
@@ -1674,8 +1996,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       vi.stubEnv('ORGANIZATION_IDENTITY_LOOKUP_KEY', oldKey);
       bucket.configured = true;
       const orgId = await organizationOf((await apply(household('rotate')).expect(201)).body.id);
-      answers.push(answer('review', ['face_match_uncertain']));
-      await attempt(orgId);
+      await leftInReview(orgId);
       const companyId = await company();
       await uploadCertificate(companyId, fields).expect(201);
       const lookupsBefore = (await ctx.db.select().from(schema.organizationIdentityDetails)).map(
@@ -1705,8 +2026,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
 
     it('shows System Admins identity files the sweep left past their retention', async () => {
       const orgId = await organizationOf((await apply(household('overdue')).expect(201)).body.id);
-      answers.push(answer('review', ['face_match_uncertain']));
-      await attempt(orgId);
+      await leftInReview(orgId);
       expect((await platformItems()).flatMap((group) => group.items).map((item) => item.kind)).not.toContain(
         'identityRetentionOverdue',
       );
@@ -1717,6 +2037,125 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .flatMap((group) => group.items)
         .find((item) => item.kind === 'identityRetentionOverdue');
       expect(overdue).toMatchObject({ photos: 1, certificates: 0 });
+    });
+  });
+
+  describe('an active organization that is not verified yet', () => {
+    const activeUnverified = async (role: 'OWNER' | 'BUSINESS_DEVELOPER' = 'OWNER') => {
+      const org = await seedOrganization(ctx.db, { status: 'ACTIVE', verificationStatus: 'NOT_VERIFIED' });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.applicant, role });
+      return org.id;
+    };
+    const eKycOn = () => {
+      vi.stubEnv('EKYC_URL', 'http://ekyc.internal:8080');
+      vi.stubEnv('EKYC_SERVICE_KEY', 'test-key');
+    };
+
+    it('opens only its verification from the console, for an Owner and a Business Developer alike', async () => {
+      eKycOn();
+      for (const role of ['OWNER', 'BUSINESS_DEVELOPER'] as const) {
+        const orgId = await activeUnverified(role);
+        const refused = await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}/members`)
+          .set('Authorization', bearer('applicant'))
+          .expect(403);
+        expect(refused.body).toMatchObject({ code: 'VERIFICATION_REQUIRED', verificationStatus: 'NOT_VERIFIED' });
+        await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}`)
+          .set('Authorization', bearer('applicant'))
+          .expect(200);
+        const state = await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}/verification`)
+          .set('Authorization', bearer('applicant'));
+        expect(state.body.code).not.toBe('VERIFICATION_REQUIRED');
+      }
+      const required = async () =>
+        (
+          (await ctx.http().get('/v1/console/me').set('Authorization', bearer('applicant')).expect(200)).body
+            .organizations as { verificationStatus: string; verificationRequired: boolean }[]
+        ).map((org) => [org.verificationStatus, org.verificationRequired]);
+      expect(await required()).toEqual([
+        ['NOT_VERIFIED', true],
+        ['NOT_VERIFIED', true],
+      ]);
+      // Without eKYC nothing is blocked, and /me says so.
+      vi.unstubAllEnvs();
+      expect(await required()).toEqual([
+        ['NOT_VERIFIED', false],
+        ['NOT_VERIFIED', false],
+      ]);
+    });
+
+    it('still reaches closing the organization and changing its founder', async () => {
+      eKycOn();
+      const orgId = await activeUnverified();
+      const get = (path: string) =>
+        ctx.http().get(`/v1/console/organizations/${orgId}${path}`).set('Authorization', bearer('applicant'));
+      for (const path of ['/closure', '/founder-change', '/staff'])
+        expect((await get(path)).body?.code, path).not.toBe('VERIFICATION_REQUIRED');
+      const propose = (requestType: string) =>
+        ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/change-requests`)
+          .set('Authorization', bearer('applicant'))
+          .send({ requestType });
+      expect((await propose('DEACTIVATE')).body.code).not.toBe('VERIFICATION_REQUIRED');
+      expect((await propose('PROVISION_PROGRAM')).body.code).toBe('VERIFICATION_REQUIRED');
+    });
+
+    it('still lets an Owner close it, or change its founder, without verifying', async () => {
+      eKycOn();
+      const orgId = await activeUnverified();
+      const console = (method: 'get' | 'post', path: string, body?: object) => {
+        const url = `/v1/console/organizations/${orgId}${path}`;
+        const req = method === 'get' ? ctx.http().get(url) : ctx.http().post(url).send(body);
+        return req.set('Authorization', bearer('applicant'));
+      };
+      for (const [method, path, body] of [
+        ['get', '/closure'],
+        ['post', '/change-requests', { requestType: 'DEACTIVATE', confirmation: 'x' }],
+        ['get', '/founder-change'],
+      ] as const)
+        expect((await console(method, path, body)).body.code, `${method} ${path}`).not.toBe('VERIFICATION_REQUIRED');
+      // Any other change still waits for verification.
+      const other = await console('post', '/change-requests', { requestType: 'UPDATE_IDENTITY', payload: {} });
+      expect(other.body.code).toBe('VERIFICATION_REQUIRED');
+    });
+
+    it("keeps the business's API keys working, so its customers aren't affected", async () => {
+      eKycOn();
+      const orgId = await activeUnverified();
+      const { rawKey } = await seedCredential(ctx.db, orgId);
+      const answer = await ctx.http().get('/v1/credits/budget').set('Authorization', `Bearer ${rawKey}`);
+      expect(answer.status).not.toBe(401);
+      expect(answer.body.code).not.toBe('VERIFICATION_REQUIRED');
+    });
+
+    it('opens as usual once verified, and blocks nothing where eKYC is not set up', async () => {
+      const orgId = await activeUnverified();
+      const members = () =>
+        ctx.http().get(`/v1/console/organizations/${orgId}/members`).set('Authorization', bearer('applicant'));
+      expect((await members()).body.code).not.toBe('VERIFICATION_REQUIRED');
+      const required = async () =>
+        (
+          (await ctx.http().get('/v1/console/me').set('Authorization', bearer('applicant')).expect(200)).body
+            .organizations as { organizationId: string; verificationRequired: boolean }[]
+        ).find((org) => org.organizationId === orgId)!.verificationRequired;
+      // `/me` says the same: not blocked where eKYC isn't set up, whatever the status.
+      expect(await required()).toBe(false);
+      eKycOn();
+      expect((await members()).body.code).toBe('VERIFICATION_REQUIRED');
+      expect(await required()).toBe(true);
+      await ctx.db
+        .update(schema.organizations)
+        .set({ verificationStatus: 'VERIFIED' })
+        .where(eq(schema.organizations.id, orgId));
+      expect((await members()).body.code).not.toBe('VERIFICATION_REQUIRED');
     });
   });
 });

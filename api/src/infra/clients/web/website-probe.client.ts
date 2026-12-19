@@ -168,8 +168,19 @@ export class WebsiteProbeClient {
   }
 
   private get(url: URL, timeoutMs: number): Promise<PageAnswer> {
-    return new Promise((resolve, reject) => {
-      if (timeoutMs <= 0) return reject(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }));
+    return new Promise((outerResolve, outerReject) => {
+      const timedOut = () => Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+      if (timeoutMs <= 0) return outerReject(timedOut());
+      // `timeout` below is the socket's idle time only: a server sending a byte now and then would
+      // keep it open. This ends the request at the deadline, whatever arrives (M6).
+      const resolve = (answer: PageAnswer) => {
+        clearTimeout(timer);
+        outerResolve(answer);
+      };
+      const reject = (error: unknown) => {
+        clearTimeout(timer);
+        outerReject(error);
+      };
       const req = request(
         url,
         {
@@ -200,7 +211,8 @@ export class WebsiteProbeClient {
           res.on('error', (error) => (size > 0 ? done() : reject(error)));
         },
       );
-      req.on('timeout', () => req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
+      const timer = setTimeout(() => req.destroy(timedOut()), timeoutMs);
+      req.on('timeout', () => req.destroy(timedOut()));
       req.on('error', reject);
       req.end();
     });

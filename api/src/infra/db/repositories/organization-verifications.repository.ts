@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import {
   CERTIFICATE_FILE_RETENTION_DAYS,
+  type CertificateCheckReason,
+  CLAIM_CONFLICT_REASON,
   IDENTITY_CONSENT_VERSION,
   VERIFICATION_ATTEMPTS,
   VERIFICATION_DETAILS_RETENTION_DAYS,
-  VERIFICATION_EVIDENCE_RETENTION_DAYS,
   type IdentityConsent,
   type IdentityConsentInput,
   type IdentityConsentPurpose,
@@ -30,9 +31,10 @@ import {
   organizations,
 } from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
-import { IdentityFileStore, certificateKey, evidenceKey } from '#infra/clients/identity-files/identity-file-store.js';
+import { IdentityFileStore, certificateKey } from '#infra/clients/identity-files/identity-file-store.js';
+import type { CertificateReading } from '#infra/clients/ekyc/ekyc.client.js';
 import { IdentityAlertsRepository } from './identity-alerts.repository.js';
-import { recordAudit } from './audit.repository.js';
+import { recordAudit, recordPlatformRead } from './audit.repository.js';
 import {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -42,16 +44,21 @@ import {
   requireSystemAdmin,
 } from './console-access.js';
 import { settleApplication } from './console-organizations.repository.js';
-import { organizationsOfAccount, requireNationalIdFree } from './onboarding-rules.js';
+import {
+  claimClash,
+  organizationsOfAccount,
+  requireClaimsFreeToVerify,
+  requireNationalIdFree,
+} from './onboarding-rules.js';
 
 const DAY_MS = 86_400_000;
 
-/** Whether a System Admin has reason to look at an organization's identity files now. */
-const needsReview = (org: Organization | undefined) =>
-  !!org && (org.verificationStatus === 'IN_REVIEW' || org.status === 'PENDING_APPROVAL');
-
-/** Core's reason for a company whose CCCD is not its legal representative's: straight to a System Admin. */
-export const NOT_LEGAL_REPRESENTATIVE = 'not_legal_representative';
+/**
+ * Core's reason for a company's certificate that names someone else as its legal representative (not
+ * the person verifying, by CCCD and name): a failed try. Someone the representative authorized emails
+ * the letter instead (`reviewEmail`).
+ */
+export const NOT_LEGAL_REPRESENTATIVE: CertificateCheckReason = 'not_legal_representative';
 
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 type Organization = typeof organizations.$inferSelect;
@@ -59,23 +66,39 @@ type ChangeRequest = typeof organizationChangeRequests.$inferSelect;
 type VerificationRow = typeof organizationVerifications.$inferSelect;
 type CertificateRow = typeof organizationRegistrationCertificates.$inferSelect;
 
-/** What the person typed from a company's business registration certificate, and the file. */
+/** A certificate file, as uploaded. */
 export interface CertificateUpload {
-  taxId: string;
-  representativeName: string;
-  nationalId: string;
-  file: { mimetype: string; data: Buffer };
+  mimetype: string;
+  data: Buffer;
 }
 
-/** A name as a CCCD prints it, for comparing: no diacritics, one space, upper case. */
-export const comparableName = (name: string) =>
-  name
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .replace(/đ/gi, 'D')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toUpperCase();
+import { comparableName, isListedRepresentative } from './representative-names.js';
+
+export { comparableName };
+
+/**
+ * Why a certificate, as read, does not verify the company for `identity`: empty when it does. It must
+ * be a business registration certificate with its details readable, carry the company's tax ID, and
+ * name the person as one of its legal representatives, by their CCCD and, when their card gave one,
+ * their name. Returns the matching representative's name as printed, when there is one.
+ */
+export function certificateCheck(
+  reading: CertificateReading,
+  taxId: string | null,
+  identity: { fullName: string | null; nationalId: string },
+): { reasons: CertificateCheckReason[]; representativeName: string | null } {
+  if (!reading.isCertificate || !reading.taxId || reading.representatives.length === 0)
+    return { reasons: ['certificate_unreadable'], representativeName: null };
+  const reasons: CertificateCheckReason[] = [];
+  if (!taxId || reading.taxId.toUpperCase() !== taxId.toUpperCase()) reasons.push('tax_id_mismatch');
+  const representative = reading.representatives.find(
+    (candidate) =>
+      candidate.nationalId === identity.nationalId &&
+      (!identity.fullName || isListedRepresentative(identity.fullName, [candidate.fullName])),
+  );
+  if (!representative) reasons.push(NOT_LEGAL_REPRESENTATIVE);
+  return { reasons, representativeName: representative?.fullName ?? null };
+}
 
 /**
  * The account's name from a CCCD's (which prints it in capitals): each word capitalised, the first
@@ -99,6 +122,9 @@ const toCertificate = (row: CertificateRow): RegistrationCertificate => ({
   uploadedAt: row.createdAt.toISOString(),
   reason: row.reason,
 });
+
+/** What deleting a certificate's file sets. */
+const certificateFilesGone = (now: Date) => ({ fileEncrypted: null, fileKey: null, fileDeletedAt: now });
 
 /** One photo of an attempt: `front`, `back` or `frame-N`. */
 export interface EvidencePhoto {
@@ -127,10 +153,10 @@ export interface VerificationSubject {
   /** The CCCD on file (households), decrypted, to compare with the card. */
   nationalId: string | null;
   /**
-   * A company's certificate waiting for review: eKYC checks the card against its legal
-   * representative, the name and the CCCD (decrypted). Null for a household.
+   * A company: eKYC checks the person's own card, against the CCCD they type. Their certificate,
+   * uploaded next, must name them as its legal representative.
    */
-  certificate: { representativeName: string; nationalId: string } | null;
+  ownCard: boolean;
 }
 
 /** The organization's verification, before Core adds where to email documents. */
@@ -172,10 +198,11 @@ export function unpackPhotos(packed: Buffer): EvidencePhoto[] {
 }
 
 /**
- * The eKYC check of the person behind an organization. The person who applied may verify while
- * the organization waits for approval; its Owner afterwards. A passed check makes it `VERIFIED` and
- * approves a waiting application; an unsure one, or the last failed one, goes to a System Admin with
- * its photos, encrypted, until they decide or `VERIFICATION_EVIDENCE_RETENTION_DAYS` pass.
+ * The eKYC check of the person behind an organization. The person who applied may verify while the
+ * organization waits for approval; its Owner afterwards. A household is `VERIFIED` by a passing check
+ * of its owner; a company by the person's passing check and then its certificate naming them as legal
+ * representative. Either approves a waiting application. Every other outcome is a failed try; after
+ * `VERIFICATION_ATTEMPTS` the person emails their documents and a System Admin decides by hand.
  */
 @Injectable()
 export class OrganizationVerificationsRepository {
@@ -282,9 +309,9 @@ export class OrganizationVerificationsRepository {
       if (withdrawn.includes('CERTIFICATE')) {
         const c = organizationRegistrationCertificates;
         const held = and(eq(c.organizationId, organizationId), isNull(c.fileDeletedAt));
-        const gone = await tx.select({ key: c.fileKey }).from(c).where(held);
-        await tx.update(c).set({ fileEncrypted: null, fileKey: null, fileDeletedAt: now }).where(held);
-        removed.push(...gone.map((row) => row.key));
+        const gone = await tx.select({ fileKey: c.fileKey }).from(c).where(held);
+        await tx.update(c).set(certificateFilesGone(now)).where(held);
+        removed.push(...gone.map((row) => row.fileKey));
         if (org.verificationStatus === 'NOT_VERIFIED')
           await tx
             .update(c)
@@ -350,6 +377,16 @@ export class OrganizationVerificationsRepository {
     return { org, application: null };
   }
 
+  /** Whether no try is left until a System Admin decides (`VERIFICATION_ATTEMPTS`). */
+  private async attemptsUsedUp(tx: Tx, organizationId: string): Promise<boolean> {
+    return (await this.failures(tx, organizationId)) >= VERIFICATION_ATTEMPTS;
+  }
+
+  /**
+   * The failed tries that count toward `VERIFICATION_ATTEMPTS`: every `FAILED` or `REVIEW` eKYC try and
+   * every certificate that didn't verify (kept as `FAILED` attempts), over the organization's life since
+   * the last System Admin decision.
+   */
   private async failures(tx: Tx, organizationId: string): Promise<number> {
     const [{ failed }] = await tx
       .select({ failed: count() })
@@ -357,7 +394,10 @@ export class OrganizationVerificationsRepository {
       .where(
         and(
           eq(organizationVerifications.organizationId, organizationId),
-          eq(organizationVerifications.outcome, 'FAILED'),
+          inArray(organizationVerifications.outcome, ['FAILED', 'REVIEW']),
+          sql`${organizationVerifications.createdAt} > coalesce(
+            (select max(r.created_at) from organization_verification_reviews r where r.organization_id = ${organizationId}),
+            '-infinity'::timestamptz)`,
         ),
       );
     return failed;
@@ -401,20 +441,27 @@ export class OrganizationVerificationsRepository {
     return row ?? null;
   }
 
+  /** Whether a System Admin has reason to look at an organization's identity files now. */
+  private needsReview(org: Organization | undefined): boolean {
+    if (!org) return false;
+    return org.verificationStatus === 'IN_REVIEW' || org.status === 'PENDING_APPROVAL';
+  }
+
   /**
-   * Whether `identity` verifies `org` without a new check: a company's when its certificate waiting
-   * for review names the person (by CCCD); a household's when the CCCD on file is theirs, or none is.
+   * Whether `identity` counts for `org` without a new check: always for a company (its certificate is
+   * checked against it next); for a household when the CCCD on file is theirs (by its lookup), or none is.
    */
   private async identityFits(tx: Tx, org: Organization, identity: { lookup: string }) {
-    if (org.organizationType === 'COMPANY') {
-      const certificate = await this.certificate(tx, org.id);
-      return certificate?.status === 'PENDING' && certificate.representativeNationalIdLookup === identity.lookup;
-    }
+    if (org.organizationType === 'COMPANY') return true;
     const [details] = await tx
       .select({ lookup: organizationIdentityDetails.nationalIdLookup })
       .from(organizationIdentityDetails)
       .where(eq(organizationIdentityDetails.organizationId, org.id));
-    return !details?.lookup || details.lookup === identity.lookup;
+    // None on file: theirs to set. One on file without its lookup (stored before lookups existed, not
+    // yet backfilled by `npm run identity:rotate-key`) can't be compared: verify it with eKYC instead
+    // of overwriting what may be someone else's CCCD.
+    if (!details) return true;
+    return details.lookup !== null && details.lookup === identity.lookup;
   }
 
   private async view(tx: Tx, org: Organization, userId?: string): Promise<VerificationView> {
@@ -473,27 +520,30 @@ export class OrganizationVerificationsRepository {
    * representative's name, and the CCCD on file for a household. Throws `ConsoleConflictError` when
    * the organization is verified, in review or out of attempts.
    */
-  async begin(userId: string, organizationId: string, typedNationalId?: string): Promise<VerificationSubject> {
+  async begin(
+    userId: string,
+    organizationId: string,
+    typedNationalId?: string,
+    phase: 'challenge' | 'submit' = typedNationalId === undefined ? 'challenge' : 'submit',
+  ): Promise<VerificationSubject> {
     return this.db.transaction(async (tx) => {
       const { org, application } = await this.subject(tx, userId, organizationId, 'share');
       await this.requireOpen(tx, org);
       await this.requireConsent(tx, userId, organizationId, 'BIOMETRIC_CHECK');
-      // A company's legal representative is who its certificate names: eKYC checks the card against it.
+      // A tax ID or CCCD another account's verified organization holds won't verify: say so before eKYC.
+      await requireClaimsFreeToVerify(tx, org.id);
+      // A company: the person's own card, against the CCCD they type (the submit carries it). Their
+      // identity once proven, there is nothing to check by eKYC: the certificate is next.
       if (org.organizationType === 'COMPANY') {
-        const certificate = await this.certificate(tx, org.id);
-        if (certificate?.status !== 'PENDING')
+        if (await this.personIdentity(tx, userId))
           throw new ConsoleConflictError(
-            'Upload the business registration certificate first: eKYC checks the legal representative it names',
+            'Your identity is verified already: upload the business registration certificate that names you',
           );
-        return {
-          org,
-          application,
-          nationalId: null,
-          certificate: {
-            representativeName: certificate.representativeName,
-            nationalId: this.cipher.decrypt(certificate.representativeNationalIdEncrypted, org.id),
-          },
-        };
+        if (phase === 'submit') {
+          if (!typedNationalId) throw new ConsoleValidationError('Type your own CCCD: 12 digits');
+          await this.requireNationalIdFree(tx, userId, typedNationalId);
+        }
+        return { org, application, nationalId: null, ownCard: true };
       }
       const [details] = await tx
         .select({ encrypted: organizationIdentityDetails.nationalIdEncrypted })
@@ -505,7 +555,7 @@ export class OrganizationVerificationsRepository {
         org,
         application,
         nationalId: details ? this.cipher.decrypt(details.encrypted, org.id) : null,
-        certificate: null,
+        ownCard: false,
       };
     });
   }
@@ -563,30 +613,22 @@ export class OrganizationVerificationsRepository {
   }
 
   /**
-   * Verifies an organization with the account holder's identity, proven by eKYC for another of
-   * their organizations: no new check. A company's legal representative becomes the account holder,
-   * as on their card; a household's CCCD must be theirs. Approves a waiting application.
+   * Verifies a household with the account holder's identity, proven by eKYC for another of their
+   * organizations: no new check. Its CCCD must be theirs. Approves a waiting application. A company is
+   * verified by its certificate instead (`recordCertificate`).
    */
   async verifyWithIdentity(userId: string, organizationId: string, now = new Date()): Promise<VerificationView> {
     return this.db.transaction(async (tx) => {
       const { org, application } = await this.subject(tx, userId, organizationId, 'update');
       await this.requireOpen(tx, org);
+      if (org.organizationType === 'COMPANY')
+        throw new ConsoleConflictError(
+          'A company is verified by its business registration certificate: upload the one that names you',
+        );
       const identity = await this.personIdentity(tx, userId);
       if (!identity) throw new ConsoleConflictError('Your identity is not verified yet: verify with your CCCD first');
-      const company = org.organizationType === 'COMPANY';
       if (!(await this.identityFits(tx, org, identity)))
-        throw new ConsoleConflictError(
-          company
-            ? 'Upload the business registration certificate first: it must name you as the legal representative'
-            : 'This household business has another CCCD on file: verify it with eKYC',
-        );
-      // A company's certificate still needs a System Admin to confirm it.
-      if (company) {
-        const certificate = (await this.certificate(tx, org.id))!;
-        await this.toCertificateReview(tx, org, certificate, identity.nationalId, now);
-        const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
-        return this.view(tx, current, userId);
-      }
+        throw new ConsoleConflictError('This household business has another CCCD on file: verify it with eKYC');
       const details = {
         nationalIdEncrypted: this.cipher.encrypt(identity.nationalId, organizationId),
         nationalIdLast4: identity.nationalId.slice(-4),
@@ -597,6 +639,7 @@ export class OrganizationVerificationsRepository {
         .insert(organizationIdentityDetails)
         .values({ organizationId, ...details })
         .onConflictDoUpdate({ target: organizationIdentityDetails.organizationId, set: details });
+      await requireClaimsFreeToVerify(tx, organizationId);
       await tx
         .update(organizations)
         .set({
@@ -652,101 +695,137 @@ export class OrganizationVerificationsRepository {
   }
 
   /**
-   * A company's certificate checked as far as Core can: its legal representative goes on file, and
-   * it waits for a System Admin (`IN_REVIEW`).
+   * What a certificate needs before it is read: a company, open to verification, the person's consent
+   * to the certificate, their identity proven by eKYC, and its tax ID and their CCCD no other account's
+   * verified claim. Returns the person's identity.
    */
-  private async toCertificateReview(
-    tx: Tx,
-    org: Organization,
-    certificate: CertificateRow,
-    nationalId: string,
-    now: Date,
-  ) {
-    await this.fileRepresentative(tx, org, certificate, nationalId, now);
-    await tx
-      .update(organizations)
-      .set({ verificationStatus: 'IN_REVIEW', verifiedAt: null, updatedAt: now })
-      .where(eq(organizations.id, org.id));
-    await recordAudit(tx, {
-      organizationId: org.id,
-      action: 'organization.certificate_to_review',
-      targetType: 'organization_registration_certificate',
-      targetId: certificate.id,
-      changes: { verificationStatus: 'IN_REVIEW' },
+  private async certificateChecks(tx: Tx, userId: string, org: Organization) {
+    if (org.organizationType !== 'COMPANY')
+      throw new ConsoleConflictError('Only a company is verified with a business registration certificate');
+    await this.requireOpen(tx, org);
+    await this.requireConsent(tx, userId, org.id, 'CERTIFICATE');
+    const identity = await this.personIdentity(tx, userId);
+    if (!identity)
+      throw new ConsoleConflictError(
+        'Verify your identity with eKYC first: the certificate must name you as its legal representative',
+      );
+    await requireClaimsFreeToVerify(tx, org.id);
+    return identity;
+  }
+
+  /** Checks a certificate may be sent now, before it is read (`certificateChecks`). */
+  async beginCertificate(userId: string, organizationId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const { org } = await this.subject(tx, userId, organizationId, 'share');
+      await this.certificateChecks(tx, userId, org);
     });
   }
 
   /**
-   * A company's business registration certificate: its tax ID must be the company's, and its legal
-   * representative's CCCD no other account's. It replaces one waiting for review. When the person's
-   * identity is verified already it must be them (CCCD and name), and the company goes straight to a
-   * System Admin; otherwise eKYC checks the card against it next.
+   * A company's certificate, as read: checked again (`certificateChecks`), then compared with the
+   * company and the person (`certificateCheck`). A match keeps it, sealed, as `ACCEPTED` (replacing any
+   * earlier one), files the person as the legal representative (their CCCD, and the name as printed),
+   * verifies the company and approves a waiting application, with no reviewer. Anything else is kept as
+   * a `FAILED` attempt with its reasons (the file is not kept), and counts as a try.
    */
-  async uploadCertificate(
+  async recordCertificate(
     userId: string,
     organizationId: string,
     upload: CertificateUpload,
+    reading: CertificateReading,
     now = new Date(),
   ): Promise<VerificationView> {
     const removed: (string | null)[] = [];
     const result = await this.db.transaction(async (tx) => {
-      const { org } = await this.subject(tx, userId, organizationId, 'update');
-      if (org.organizationType !== 'COMPANY')
-        throw new ConsoleConflictError('Only a company is verified with a business registration certificate');
-      await this.requireOpen(tx, org);
-      await this.requireConsent(tx, userId, organizationId, 'CERTIFICATE');
-      if (!org.taxId || org.taxId.toUpperCase() !== upload.taxId.toUpperCase())
-        throw new ConsoleValidationError(
-          `The tax ID on the certificate must be this company’s: ${org.taxId ?? 'none on file'}`,
-        );
-      await this.requireNationalIdFree(tx, userId, upload.nationalId);
-      const lookup = this.cipher.lookup(upload.nationalId);
-      const identity = await this.personIdentity(tx, userId);
-      if (identity && identity.lookup !== lookup)
-        throw new ConsoleConflictError(
-          'The certificate names another legal representative: only they can verify this company, with their own account',
-        );
-      if (identity?.fullName && comparableName(identity.fullName) !== comparableName(upload.representativeName))
-        throw new ConsoleConflictError(`The legal representative’s name must be as on your CCCD: ${identity.fullName}`);
-      // A replaced certificate's file is not needed any more: it goes at once.
+      const { org, application } = await this.subject(tx, userId, organizationId, 'update');
+      const identity = await this.certificateChecks(tx, userId, org);
+      const { reasons, representativeName } = certificateCheck(reading, org.taxId, identity);
+      if (reasons.length > 0 || !representativeName || !reading.taxId) {
+        const [attempt] = await tx
+          .insert(organizationVerifications)
+          .values({
+            organizationId,
+            userId,
+            challengeId: `certificate:${randomUUID()}`,
+            outcome: 'FAILED',
+            reasons,
+            idCard: null,
+            faceMatchScore: null,
+            liveScore: null,
+            actions: [],
+            frameCount: 0,
+            createdAt: now,
+          })
+          .returning({ id: organizationVerifications.id });
+        await recordAudit(tx, {
+          organizationId,
+          action: 'organization.certificate_checked',
+          targetType: 'organization_verification',
+          targetId: attempt.id,
+          changes: { outcome: 'FAILED', reasons, taxIdRead: reading.taxId },
+        });
+        return this.view(tx, org, userId);
+      }
+      // The certificate in force before (an earlier one, or one left waiting for review) is replaced.
       const replaced = await tx
         .update(organizationRegistrationCertificates)
-        .set({ status: 'REPLACED', fileEncrypted: null, fileKey: null, fileDeletedAt: now })
+        .set({ status: 'REPLACED', ...certificateFilesGone(now) })
         .where(
           and(
             eq(organizationRegistrationCertificates.organizationId, organizationId),
-            eq(organizationRegistrationCertificates.status, 'PENDING'),
+            ne(organizationRegistrationCertificates.status, 'REPLACED'),
           ),
         )
-        .returning({ id: organizationRegistrationCertificates.id });
-      removed.push(...replaced.map((row) => certificateKey(row.id)));
+        .returning({ fileKey: organizationRegistrationCertificates.fileKey });
+      removed.push(...replaced.map((row) => row.fileKey));
       const id = randomUUID();
-      const file = await this.store(certificateKey(id), this.cipher.sealEvidence(upload.file.data, id));
+      const file = await this.store(certificateKey(id), this.cipher.sealEvidence(upload.data, id));
       const [certificate] = await tx
         .insert(organizationRegistrationCertificates)
         .values({
           id,
           organizationId,
           userId,
-          taxId: upload.taxId,
-          representativeName: upload.representativeName,
-          representativeNationalIdEncrypted: this.cipher.encrypt(upload.nationalId, organizationId),
-          representativeNationalIdLast4: upload.nationalId.slice(-4),
-          representativeNationalIdLookup: lookup,
-          mimetype: upload.file.mimetype,
+          taxId: reading.taxId,
+          representativeName,
+          representativeNationalIdEncrypted: this.cipher.encrypt(identity.nationalId, organizationId),
+          representativeNationalIdLast4: identity.nationalId.slice(-4),
+          representativeNationalIdLookup: identity.lookup,
+          mimetype: upload.mimetype,
           fileEncrypted: file.inline,
           fileKey: file.key,
+          status: 'ACCEPTED',
+          reason: 'Read automatically: it names the verified person as legal representative',
+          decidedAt: now,
           createdAt: now,
         })
         .returning();
+      await this.fileRepresentative(tx, org, certificate, identity.nationalId, now);
+      await tx
+        .update(organizations)
+        .set({ verificationStatus: 'VERIFIED', verifiedAt: now, updatedAt: now })
+        .where(eq(organizations.id, organizationId));
       await recordAudit(tx, {
         organizationId,
-        action: 'organization.certificate_uploaded',
+        action: 'organization.certificate_checked',
         targetType: 'organization_registration_certificate',
         targetId: id,
-        changes: { taxId: upload.taxId, nationalIdLast4: upload.nationalId.slice(-4) },
+        changes: {
+          outcome: 'PASSED',
+          verificationStatus: 'VERIFIED',
+          taxId: reading.taxId,
+          nationalIdLast4: identity.nationalId.slice(-4),
+        },
       });
-      if (identity) await this.toCertificateReview(tx, org, certificate, upload.nationalId, now);
+      if (application)
+        await settleApplication(
+          tx,
+          application,
+          { ...org, verificationStatus: 'VERIFIED' },
+          true,
+          null,
+          'Approved: the certificate names the person eKYC verified as legal representative',
+        );
       const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
       return this.view(tx, current, userId);
     });
@@ -761,19 +840,23 @@ export class OrganizationVerificationsRepository {
     if (org.verificationStatus === 'IN_REVIEW')
       throw new ConsoleConflictError('A System Admin is reviewing this organization’s verification');
     if ((await this.failures(tx, org.id)) >= VERIFICATION_ATTEMPTS)
-      throw new ConsoleConflictError('No verification attempts are left; a System Admin will review it');
+      throw new ConsoleConflictError(
+        'No verification attempts are left: email your documents to OctaP with this organization’s ID, and a System Admin verifies it by hand',
+      );
   }
 
   /**
    * Stores one attempt and applies it, in one transaction with the organization locked: `PASSED`
-   * verifies it and approves a waiting application (no reviewer); `REVIEW`, or the
-   * `VERIFICATION_ATTEMPTS`th `FAILED`, sends it to a System Admin with `photos`, encrypted.
+   * verifies a household and approves a waiting application (no reviewer); for a company it proves the
+   * person, whose certificate comes next. `FAILED` and `REVIEW` (the service
+   * couldn't decide) are failed tries: nothing goes to a System Admin and no photo is kept. After the
+   * `VERIFICATION_ATTEMPTS`th, the person emails their documents (`reviewEmail`) and a System Admin
+   * verifies or rejects it by hand (`review`).
    */
   async record(
     userId: string,
     organizationId: string,
     attempt: VerificationRecord,
-    photos: EvidencePhoto[],
     typedNationalId?: string,
     now = new Date(),
   ): Promise<VerificationView> {
@@ -786,30 +869,28 @@ export class OrganizationVerificationsRepository {
         .onConflictDoNothing({ target: organizationVerifications.challengeId })
         .returning();
       if (!row) throw new ConsoleConflictError('This liveness check was already used; start a new one');
-      const failures = await this.failures(tx, organizationId);
-      // A company's card that is not its legal representative's won't pass by trying again.
-      const toReview =
-        attempt.outcome === 'REVIEW' ||
-        attempt.reasons.includes(NOT_LEGAL_REPRESENTATIVE) ||
-        (attempt.outcome === 'FAILED' && failures >= VERIFICATION_ATTEMPTS);
-      // A company's pass proves its legal representative; a System Admin still confirms the certificate.
+      // A company's pass proves the person; its certificate, next, verifies it.
       const company = org.organizationType === 'COMPANY';
-      const status =
-        attempt.outcome === 'PASSED'
-          ? company
-            ? 'IN_REVIEW'
-            : 'VERIFIED'
-          : toReview
-            ? 'IN_REVIEW'
-            : org.verificationStatus;
+      let status = attempt.outcome === 'PASSED' && !company ? 'VERIFIED' : org.verificationStatus;
       if (status !== org.verificationStatus)
         await tx
           .update(organizations)
           .set({ verificationStatus: status, verifiedAt: status === 'VERIFIED' ? now : null, updatedAt: now })
           .where(eq(organizations.id, organizationId));
       // The CCCD the person typed is the one the card proved: kept, as a household's is at applying.
+      // Another account took that CCCD meanwhile: it is still filed (the card proved it), so the queue
+      // shows the clash and approving is refused, but not kept as the person's, and the try goes to review.
+      let typedTaken = false;
       if (typedNationalId && attempt.outcome === 'PASSED') {
-        await this.requireNationalIdFree(tx, userId, typedNationalId);
+        try {
+          await this.requireNationalIdFree(tx, userId, typedNationalId);
+        } catch (error) {
+          if (!(error instanceof ConsoleConflictError)) throw error;
+          typedTaken = true;
+        }
+      }
+      // A company's CCCD on file is its legal representative's: filed with the certificate, not now.
+      if (typedNationalId && attempt.outcome === 'PASSED' && !company) {
         const details = {
           nationalIdEncrypted: this.cipher.encrypt(typedNationalId, organizationId),
           nationalIdLast4: typedNationalId.slice(-4),
@@ -821,30 +902,46 @@ export class OrganizationVerificationsRepository {
           .values({ organizationId, ...details })
           .onConflictDoUpdate({ target: organizationIdentityDetails.organizationId, set: details });
       }
-      // Kept only with the person's consent; without it a System Admin decides from the results alone.
-      if (toReview && (await this.consents(tx, userId, organizationId)).REVIEW_PHOTOS) {
-        const sealed = await this.store(evidenceKey(row.id), this.cipher.sealEvidence(packPhotos(photos), row.id));
-        await tx.insert(organizationVerificationEvidence).values({
-          verificationId: row.id,
+      if (attempt.outcome === 'PASSED' && !typedTaken)
+        await this.rememberIdentity(
+          tx,
+          userId,
           organizationId,
-          encrypted: sealed.inline,
-          objectKey: sealed.key,
-          expiresAt: new Date(now.getTime() + VERIFICATION_EVIDENCE_RETENTION_DAYS * 86_400_000),
-        });
+          attempt,
+          typedNationalId,
+          // A company's representative is not known yet: the card's name is the person's.
+          company ? null : org.representativeName,
+          now,
+        );
+      // A tax ID or CCCD another account took meanwhile (begin() checked it before eKYC): the passing try
+      // is kept and goes to a System Admin, with the reason, instead of verifying.
+      const clash = typedTaken
+        ? ('NATIONAL_ID' as const)
+        : status === 'VERIFIED'
+          ? await claimClash(tx, organizationId, true)
+          : null;
+      let reasons = attempt.reasons;
+      if (clash) {
+        status = 'IN_REVIEW';
+        reasons = [...attempt.reasons, CLAIM_CONFLICT_REASON];
+        await tx
+          .update(organizations)
+          .set({ verificationStatus: 'IN_REVIEW', verifiedAt: null, updatedAt: now })
+          .where(eq(organizations.id, organizationId));
+        await tx.update(organizationVerifications).set({ reasons }).where(eq(organizationVerifications.id, row.id));
       }
       await recordAudit(tx, {
         organizationId,
         action: 'organization.verification_attempted',
         targetType: 'organization_verification',
         targetId: row.id,
-        changes: { outcome: attempt.outcome, reasons: attempt.reasons, verificationStatus: status },
+        changes: {
+          outcome: attempt.outcome,
+          reasons,
+          verificationStatus: status,
+          ...(clash ? { claimConflict: clash } : {}),
+        },
       });
-      if (company && attempt.outcome === 'PASSED') {
-        const certificate = await this.certificate(tx, organizationId);
-        if (certificate && typedNationalId) await this.fileRepresentative(tx, org, certificate, typedNationalId, now);
-      }
-      if (attempt.outcome === 'PASSED')
-        await this.rememberIdentity(tx, userId, organizationId, attempt, typedNationalId, org.representativeName, now);
       if (status === 'VERIFIED' && application)
         await settleApplication(tx, application, org, true, null, 'Approved: identity verified by eKYC');
       const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
@@ -859,7 +956,7 @@ export class OrganizationVerificationsRepository {
       const orgs = await tx
         .select()
         .from(organizations)
-        .where(and(eq(organizations.verificationStatus, 'IN_REVIEW'), ne(organizations.status, 'ARCHIVED')))
+        .where(and(ne(organizations.status, 'ARCHIVED'), eq(organizations.verificationStatus, 'IN_REVIEW')))
         .orderBy(organizations.updatedAt)
         .limit(100);
       const items: PlatformVerification[] = [];
@@ -877,6 +974,11 @@ export class OrganizationVerificationsRepository {
       await requireSystemAdmin(tx, adminId);
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
       if (!org) throw new ConsoleNotFoundError('Organization not found');
+      // The attempts carry the card's name (and date of birth until decided): the organization sees
+      // in its audit log that OctaP looked (OCT-352).
+      await recordPlatformRead(tx as unknown as DrizzleDb, org.id, 'platform.verification.read', {
+        view: 'verification_detail',
+      });
       const history = await tx
         .select()
         .from(organizationVerifications)
@@ -898,6 +1000,7 @@ export class OrganizationVerificationsRepository {
         organizationId: org.id,
         verificationStatus: org.verificationStatus,
         verifiedAt: org.verifiedAt?.toISOString() ?? null,
+        attemptsUsedUp: org.verificationStatus === 'NOT_VERIFIED' && (await this.attemptsUsedUp(tx, org.id)),
         check: await this.reviewItem(tx, org),
         history: history.map(toAttempt),
         reviews: reviews.map((review) => ({
@@ -948,6 +1051,7 @@ export class OrganizationVerificationsRepository {
       representativeName: org.representativeName,
       nationalIdLast4: details?.last4 ?? null,
       verificationStatus: org.verificationStatus,
+      claimConflict: await claimClash(tx, org.id, false),
       applicantName: person?.fullName ?? '',
       applicantEmail: person?.email ?? '',
       attempt: attempt ? toAttempt(attempt) : null,
@@ -998,7 +1102,12 @@ export class OrganizationVerificationsRepository {
         targetId: evidence.verificationId,
         changes: { photo: name },
       });
-      await this.alerts.noteRead(tx, { actorId: adminId, organizationId, file: 'photo', inReview: needsReview(org) });
+      await this.alerts.noteRead(tx, {
+        actorId: adminId,
+        organizationId,
+        file: 'photo',
+        inReview: this.needsReview(org),
+      });
       return photo;
     });
   }
@@ -1029,16 +1138,18 @@ export class OrganizationVerificationsRepository {
         actorId: adminId,
         organizationId,
         file: 'certificate',
-        inReview: needsReview(org),
+        inReview: this.needsReview(org),
       });
       return { mimetype: certificate.mimetype, data: this.cipher.openEvidence(sealed, certificate.id) };
     });
   }
 
   /**
-   * A System Admin's decision on an organization in review, with a reason: approval verifies it
-   * (and approves a waiting application), rejection marks it `REJECTED` (and rejects a waiting
-   * application). The photos are deleted either way.
+   * A System Admin's decision, with a reason: on an organization in review (sent there before
+   * 2026-12-19), or by hand on any `NOT_VERIFIED` one whose documents came by email (its tries used up,
+   * or someone the legal representative authorized). Approval verifies it (and approves a waiting
+   * application); rejection marks it `REJECTED` (and rejects a waiting application). Photos kept for a
+   * review are deleted either way.
    */
   async review(adminId: string, organizationId: string, approve: boolean, reason: string, now = new Date()) {
     const removed: (string | null)[] = [];
@@ -1046,8 +1157,9 @@ export class OrganizationVerificationsRepository {
       await requireSystemAdmin(tx, adminId);
       const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId)).for('update');
       if (!org) throw new ConsoleNotFoundError('Organization not found');
-      if (org.verificationStatus !== 'IN_REVIEW')
-        throw new ConsoleConflictError('This organization’s verification is not waiting for review');
+      const byHand = org.verificationStatus === 'NOT_VERIFIED';
+      if (org.verificationStatus !== 'IN_REVIEW' && !byHand)
+        throw new ConsoleConflictError('This organization’s verification was decided already');
       const [attempt] = await tx
         .select({ id: organizationVerifications.id })
         .from(organizationVerifications)
@@ -1081,7 +1193,8 @@ export class OrganizationVerificationsRepository {
             sql`${organizationVerifications.idCard} ? 'dateOfBirth'`,
           ),
         );
-      // A company's certificate is decided with it: accepted, its legal representative is on file.
+      // A company's certificate left waiting for review is decided with it: accepted, its legal
+      // representative is on file.
       const certificate = org.organizationType === 'COMPANY' ? await this.certificate(tx, organizationId) : null;
       if (certificate?.status === 'PENDING') {
         await tx
@@ -1093,12 +1206,18 @@ export class OrganizationVerificationsRepository {
           await this.fileRepresentative(tx, org, certificate, nationalId, now);
         }
       }
+      // Approval can't make a second account's verified claim on a tax ID or CCCD (B1).
+      if (approve) await requireClaimsFreeToVerify(tx, organizationId);
       await recordAudit(tx, {
         organizationId,
         action: 'organization.verification_reviewed',
         targetType: 'organization_verification',
         targetId: attempt?.id ?? null,
-        changes: { verificationStatus: status, reason },
+        changes: {
+          verificationStatus: status,
+          reason,
+          ...(byHand ? { byHand: true } : {}),
+        },
       });
       if (org.status === 'PENDING_APPROVAL') {
         const [application] = await tx
@@ -1151,16 +1270,25 @@ export class OrganizationVerificationsRepository {
   async deleteExpiredCertificateFiles(now: Date, limit: number): Promise<number> {
     const c = organizationRegistrationCertificates;
     const expired = await this.db
-      .select({ id: c.id, key: c.fileKey })
+      .select({ id: c.id, status: c.status, fileKey: c.fileKey })
       .from(c)
       .where(
         and(
           isNull(c.fileDeletedAt),
           or(isNotNull(c.fileEncrypted), isNotNull(c.fileKey)),
-          inArray(c.status, ['ACCEPTED', 'REJECTED', 'REPLACED']),
           or(
             eq(c.status, 'REPLACED'),
-            lt(c.decidedAt, new Date(now.getTime() - CERTIFICATE_FILE_RETENTION_DAYS * DAY_MS)),
+            and(
+              inArray(c.status, ['ACCEPTED', 'REJECTED']),
+              lt(c.decidedAt, new Date(now.getTime() - CERTIFICATE_FILE_RETENTION_DAYS * DAY_MS)),
+            ),
+            // One left waiting, never sent to review (an abandoned application), goes after the
+            // same time from its upload; one a System Admin is reviewing stays.
+            and(
+              eq(c.status, 'PENDING'),
+              lt(c.createdAt, new Date(now.getTime() - CERTIFICATE_FILE_RETENTION_DAYS * DAY_MS)),
+              sql`not exists (select 1 from ${organizations} where ${organizations.id} = ${c.organizationId} and ${organizations.verificationStatus} = 'IN_REVIEW')`,
+            ),
           ),
         ),
       )
@@ -1168,14 +1296,21 @@ export class OrganizationVerificationsRepository {
     if (expired.length === 0) return 0;
     await this.db
       .update(c)
-      .set({ fileEncrypted: null, fileKey: null, fileDeletedAt: now })
+      .set(certificateFilesGone(now))
       .where(
         inArray(
           c.id,
           expired.map((row) => row.id),
         ),
       );
-    await this.discard(expired.map((row) => row.key));
+    // An abandoned one is decided as expired: it can't be reviewed without its file.
+    const abandoned = expired.filter((row) => row.status === 'PENDING').map((row) => row.id);
+    if (abandoned.length)
+      await this.db
+        .update(c)
+        .set({ status: 'REJECTED', reason: 'Not sent for review within the retention period', decidedAt: now })
+        .where(inArray(c.id, abandoned));
+    await this.discard(expired.map((row) => row.fileKey));
     return expired.length;
   }
 

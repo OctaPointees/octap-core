@@ -4,6 +4,7 @@
     POST /v1/liveness/challenges    a signed list of actions for the person to do
     POST /v1/selfie/check           quality and passive liveness of one selfie (multipart `image`)
     POST /v1/id-cards/read          read a CCCD (multipart `front`, `back`)
+    POST /v1/certificates/read      read a business registration certificate (multipart `file`, PDF or photo)
     POST /v1/verifications          the whole check (multipart `token`, `frames`..., `front`, `back`)
 
 Images are processed in memory and dropped with the response. Logs carry no image, number or name.
@@ -24,6 +25,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from app import certificate as certificates
 from app import challenge as challenges
 from app import pipeline
 from app.antispoof import AntiSpoof
@@ -35,6 +37,8 @@ from app.images import decode_image, read_upload
 from app.landmarks import LandmarkEngine
 
 MAX_FRAMES = 6
+# A business registration certificate, PDF or photo: Core's own limit.
+MAX_CERTIFICATE_BYTES = 10 * 1024 * 1024
 
 
 class JsonFormatter(logging.Formatter):
@@ -146,6 +150,25 @@ async def id_card_read(front: UploadFile = File(...), back: UploadFile = File(..
     front_image = await read_image(front, "front")
     back_image = await read_image(back, "back")
     return await run_in_threadpool(pipeline.read_card, engines(), front_image, back_image)
+
+
+@app.post("/v1/certificates/read", dependencies=[Depends(require_key)])
+async def certificate_read(file: UploadFile = File(...)) -> dict:
+    data = await read_upload(file, "file", MAX_CERTIFICATE_BYTES)
+    if not data:
+        raise ApiError(400, "document_missing", "`file` is empty.")
+    reading = await run_in_threadpool(certificates.read_certificate, data, MAX_CERTIFICATE_BYTES)
+    log.info(
+        "certificate",
+        extra={
+            "fields": {
+                "isCertificate": reading.is_certificate,
+                "source": reading.source,
+                "representatives": len(reading.representatives),
+            }
+        },
+    )
+    return reading.as_json()
 
 
 @app.post("/v1/verifications", dependencies=[Depends(require_key)])

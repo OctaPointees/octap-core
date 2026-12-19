@@ -5,6 +5,7 @@ import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { auditLog } from '../schema/audit.schema.js';
+import { ekycConfigured } from '#infra/clients/ekyc/ekyc.client.js';
 import { withRls } from '../rls.js';
 import { scheduledSuspensions, supportEmail } from './organization-suspensions.repository.js';
 import { scheduledClosures } from './organization-closures.repository.js';
@@ -56,6 +57,7 @@ export class ConsoleUsersRepository {
           representativeName: organizations.representativeName,
           logoUrl: organizations.logoUrl,
           closesAt: organizations.closesAt,
+          verificationStatus: organizations.verificationStatus,
           role: organizationMemberships.role,
         })
         .from(organizationMemberships)
@@ -79,6 +81,8 @@ export class ConsoleUsersRepository {
         logoUrl: row.logoUrl,
         // Closing (#19): the whole team sees the date coming.
         ...(row.closesAt ? { scheduledClosure: { closesAt: row.closesAt.toISOString(), paused: false } } : {}),
+        verificationStatus: row.verificationStatus,
+        verificationRequired: row.verificationStatus !== 'VERIFIED' && ekycConfigured(),
       })) satisfies ConsoleIdentity['organizations'];
     });
     if (organizationsOf.length === 0) return organizationsOf;
