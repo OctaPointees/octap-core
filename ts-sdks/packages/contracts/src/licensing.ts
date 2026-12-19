@@ -90,6 +90,27 @@ export interface LicensePlanDto {
   updatedAt: string;
 }
 
+/**
+ * A plan as anyone may read it, with no sign-in (`GET /v1/license-plans`, the octap.biz/plans
+ * page): the active catalogue, the trial and plans granted by contract included.
+ */
+export interface PublicLicensePlanDto {
+  tier: LicenseTier;
+  name: string;
+  /**
+   * The monthly price the console shows, an integer in VND: the list price when the plan has one,
+   * else the price charged. 0 for the trial and for a plan that isn't bought by the month.
+   */
+  monthlyPriceVnd: number;
+  /** The terms, in months, it can be bought for; empty when it isn't bought by the month. */
+  termMonthsAllowed: number[];
+  /** A fixed length in days instead of months (the trial). */
+  durationDays: number | null;
+  entitlements: LicenseEntitlements;
+  /** Bought from the console. The trial is granted on approval; a plan that isn't otherwise is by contract. */
+  purchasable: boolean;
+}
+
 export interface LicenseDto {
   id: string;
   organizationId: string;

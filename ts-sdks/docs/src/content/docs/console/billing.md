@@ -7,7 +7,7 @@ description: Plans, what a license limits, usage notices, buying or renewing by 
 
 ## Plans
 
-The plans are **Trial**, **Starter**, **Growth** and **Enterprise**. A new organization gets a free trial once it is verified: 14 days with every feature but the **Assistant**. Enterprise is sold only to a verified company. **Plan & Billing** and the checkout show each plan's price, limits and features.
+The plans are **Trial**, **Starter**, **Growth** and **Enterprise**. A new organization gets a free trial once it is verified: 14 days with voucher batches, webhooks and sandbox keys. **Starter** adds every other feature, the **Assistant** included, and **Growth** has the same features with higher limits. Enterprise is sold only to a verified company. [octap.biz/plans](https://octap.biz/plans), **Plan & Billing** and the checkout show each plan's price, limits and features.
 
 A license limits:
 

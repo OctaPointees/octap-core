@@ -31,7 +31,7 @@ import type { ConsoleExportJobsController } from '../rest/export-jobs.controller
 import type { HealthController, PlatformHealthController } from '../rest/health.controller.js';
 import type { CustomerPhoneController, CustomerVerificationController, IdentityController } from '../rest/identity.controller.js';
 import type { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from '../rest/issuance-budget.controller.js';
-import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicenseOrdersController, PlatformLicensePlansController, PlatformLicensesController, PlatformOrganizationLicenseController } from '../rest/licenses.controller.js';
+import type { ConsoleLicenseController, ConsoleLicenseOrdersController, ConsoleLicensePlansController, LicenseController, PlatformLicenseOrdersController, PlatformLicensePlansController, PlatformLicensesController, PlatformOrganizationLicenseController, PublicLicensePlansController } from '../rest/licenses.controller.js';
 import type { ConsoleMcpConfirmationsController, ConsoleMcpConnectionsController, ConsoleMcpTokenController, McpOAuthController } from '../rest/mcp-oauth.controller.js';
 import type { MemberPortalController, MemberPortalSignInController } from '../rest/member-portal.controller.js';
 import type { MembersApiController, MembersController } from '../rest/members.controller.js';
@@ -377,6 +377,7 @@ export type ConsoleIssuanceBudgetController_updateAlerts_Body = Parameters<Conso
 export type PlatformIssuanceBudgetController_read_Response = Awaited<ReturnType<PlatformIssuanceBudgetController['read']>>;
 export type ConsoleLicenseController_read_Response = Awaited<ReturnType<ConsoleLicenseController['read']>>;
 export type ConsoleLicensePlansController_list_Response = Awaited<ReturnType<ConsoleLicensePlansController['list']>>;
+export type PublicLicensePlansController_list_Response = Awaited<ReturnType<PublicLicensePlansController['list']>>;
 export type LicenseController_read_Response = Awaited<ReturnType<LicenseController['read']>>;
 export type PlatformLicensePlansController_list_Response = Awaited<ReturnType<PlatformLicensePlansController['list']>>;
 export type PlatformLicensePlansController_create_Response = Awaited<ReturnType<PlatformLicensePlansController['create']>>;

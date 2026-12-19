@@ -139,6 +139,15 @@ export class LicensesRepository {
       .orderBy(asc(licensePlans.monthlyPriceVnd), asc(licensePlans.createdAt));
   }
 
+  /** Every active plan, the trial and granted-only plans included: by tier (the enum's order), then price. */
+  listActivePlans(): Promise<LicensePlan[]> {
+    return this.db
+      .select()
+      .from(licensePlans)
+      .where(eq(licensePlans.active, true))
+      .orderBy(asc(licensePlans.tier), asc(licensePlans.monthlyPriceVnd), asc(licensePlans.createdAt));
+  }
+
   async findPlan(id: string): Promise<LicensePlan | undefined> {
     const [plan] = await this.db.select().from(licensePlans).where(eq(licensePlans.id, id));
     return plan;

@@ -12,8 +12,8 @@ customers' balances, vouchers or reversals.
   `membership.levels`) and
   `limits` (`transactionsMonthly`, `members`, `apiKeys`, `teamMembers`, `assistantTokensMonthly`;
   `null` is no limit). `assistantTokensMonthly` (migration `0100`, 2026-12-20) caps the console
-  assistant's AI tokens per license month: Growth 2,000,000, Enterprise 10,000,000 to start; a
-  license granted before it has none. See the assistant README. A plan
+  assistant's AI tokens per license month: Starter 2,000,000, Growth 5,000,000, Enterprise 10,000,000
+  since migration `0102`; a license granted before `0100` has none. See the assistant README. A plan
   is never deleted, only made inactive. `purchasable` plans need at least one term.
 - **Shown price** (`list_price_vnd`, nullable): what the console shows as the monthly price when it
   isn't the one charged. Since migration `0099_plan_list_price` (Khánh, 2026-12-20) Starter charges
@@ -34,6 +34,14 @@ customers' balances, vouchers or reversals.
   gets the trial when it is approved. Migration `0098_trial_without_assistant` takes the AI assistant
   off the trial plan (Khánh, 2026-12-20): it costs OctaP OpenAI tokens. Trials already granted keep it
   until they end.
+- Migration `0102_retier_plans` moves each plan down a tier (Khánh, 2026-12-20): the trial gets what
+  Starter had (voucher batches, webhooks, sandbox; 10,000 transactions, 5,000 members), Starter what
+  Growth had (every feature, the AI assistant included; 50,000 / 50,000, 10 API keys, 10 team
+  members, 2,000,000 assistant tokens), and Growth keeps every feature with more room (200,000 /
+  200,000, 20, 20, 5,000,000). Prices don't change. It copies from the plans as they stand, so a
+  System Admin's edits move down with them. Starter and Growth only gain, so the licenses on them in
+  force, in grace or queued, and the orders waiting to be paid, get the new entitlements; a trial
+  already granted keeps what it was given until it ends.
 - Approving a `CREATE_ORGANIZATION` request grants the trial in the same transaction
   (`grantTrialLicense`), from the newest active trial plan. An organization that already has a license
   keeps it and gets no trial. Without an active trial plan the approval is refused with 409 and
@@ -49,6 +57,7 @@ customers' balances, vouchers or reversals.
 | --- | --- |
 | `GET /v1/console/organizations/:organizationId/license` | Owner, Business Developer (403 otherwise) |
 | `GET /v1/console/license-plans` | Any signed-in console user: the active, purchasable plans |
+| `GET /v1/license-plans` | Anyone, no sign-in (octap.biz/plans): every active plan, the trial and Enterprise included, by tier, with only the price the console shows (`list_price_vnd`, else `monthly_price_vnd`) and no ids; `Cache-Control: public, max-age=300` |
 | `GET /v1/license` | API key with `read` |
 | `GET`, `POST /v1/platform/license-plans`; `PATCH …/:id` | System Admin |
 | `GET`, `POST /v1/platform/organizations/:organizationId/license` | System Admin (404 for an unknown organization; `POST`: renew, below) |

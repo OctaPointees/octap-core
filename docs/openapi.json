@@ -1809,6 +1809,43 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/license-plans": {
+      "get": {
+        "operationId": "PublicLicensePlansController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLicensePlansController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public License Plans"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": false
+        },
+        "description": "**Auth:** none (public)."
+      }
+    },
     "/v1/license": {
       "get": {
         "operationId": "LicenseController_read",
@@ -21291,6 +21328,9 @@
       "name": "Public Exports"
     },
     {
+      "name": "Public License Plans"
+    },
+    {
       "name": "Public Receipts"
     },
     {
@@ -39035,6 +39075,12 @@
         ],
         "type": "string"
       },
+      "PublicLicensePlansController_list_Response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PublicLicensePlanDto"
+        }
+      },
       "PublicReceiptsController_transaction_Response": {
         "type": "object",
         "properties": {
@@ -43919,6 +43965,52 @@
           "members",
           "teamMembers",
           "transactionsMonthly"
+        ]
+      },
+      "PublicLicensePlanDto": {
+        "description": "A plan as anyone may read it, with no sign-in (`GET /v1/license-plans`, the octap.biz/plans\npage): the active catalogue, the trial and plans granted by contract included.",
+        "type": "object",
+        "properties": {
+          "tier": {
+            "$ref": "#/components/schemas/LicenseTier"
+          },
+          "name": {
+            "type": "string"
+          },
+          "monthlyPriceVnd": {
+            "description": "The monthly price the console shows, an integer in VND: the list price when the plan has one,\nelse the price charged. 0 for the trial and for a plan that isn't bought by the month.",
+            "type": "number"
+          },
+          "termMonthsAllowed": {
+            "description": "The terms, in months, it can be bought for; empty when it isn't bought by the month.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "durationDays": {
+            "description": "A fixed length in days instead of months (the trial).",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "entitlements": {
+            "$ref": "#/components/schemas/LicenseEntitlements"
+          },
+          "purchasable": {
+            "description": "Bought from the console. The trial is granted on approval; a plan that isn't otherwise is by contract.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "durationDays",
+          "entitlements",
+          "monthlyPriceVnd",
+          "name",
+          "purchasable",
+          "termMonthsAllowed",
+          "tier"
         ]
       },
       "CreditBalanceSnapshot": {

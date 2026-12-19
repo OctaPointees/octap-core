@@ -17709,6 +17709,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "PublicLicensePlansController_list_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/PublicLicensePlanDto"
+    }
+  },
   "PublicReceiptsController_transaction_Response": {
     "type": "object",
     "properties": {
@@ -22593,6 +22599,52 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "members",
       "teamMembers",
       "transactionsMonthly"
+    ]
+  },
+  "PublicLicensePlanDto": {
+    "description": "A plan as anyone may read it, with no sign-in (`GET /v1/license-plans`, the octap.biz/plans\npage): the active catalogue, the trial and plans granted by contract included.",
+    "type": "object",
+    "properties": {
+      "tier": {
+        "$ref": "#/components/schemas/LicenseTier"
+      },
+      "name": {
+        "type": "string"
+      },
+      "monthlyPriceVnd": {
+        "description": "The monthly price the console shows, an integer in VND: the list price when the plan has one,\nelse the price charged. 0 for the trial and for a plan that isn't bought by the month.",
+        "type": "number"
+      },
+      "termMonthsAllowed": {
+        "description": "The terms, in months, it can be bought for; empty when it isn't bought by the month.",
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "durationDays": {
+        "description": "A fixed length in days instead of months (the trial).",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "entitlements": {
+        "$ref": "#/components/schemas/LicenseEntitlements"
+      },
+      "purchasable": {
+        "description": "Bought from the console. The trial is granted on approval; a plan that isn't otherwise is by contract.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "durationDays",
+      "entitlements",
+      "monthlyPriceVnd",
+      "name",
+      "purchasable",
+      "termMonthsAllowed",
+      "tier"
     ]
   },
   "CreditBalanceSnapshot": {
