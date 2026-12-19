@@ -107,15 +107,12 @@ export interface ConsoleIdentity {
     representativeName: string | null;
     /** The display logo, an https URL the Owner hosts, or null when none is set. */
     logoUrl: string | null;
-    /**
-     * Whether OctaP checked who is behind it. Anything but `VERIFIED` means the console can only
-     * open its verification (`VERIFICATION_REQUIRED`) until its Owner verifies it.
-     */
+    /** Whether OctaP checked who is behind it. */
     verificationStatus: OrganizationVerificationStatus;
     /**
-     * Whether the console can open only its verification, closing and founder change now
-     * (`VERIFICATION_REQUIRED`): not `VERIFIED`, where eKYC is set up. Read this, not
-     * `verificationStatus`, to decide what to open: without eKYC nothing is blocked.
+     * Whether the console can only open its verification now (`VERIFICATION_REQUIRED`), plus closing it
+     * and a founder change: not `VERIFIED`, where eKYC is set up. Elsewhere nothing is blocked,
+     * whatever `verificationStatus` says. Read this, not the status, to send the user to verify.
      */
     verificationRequired: boolean;
     /** Set while OctaP has scheduled a suspension of this organization; absent otherwise. */

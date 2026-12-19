@@ -65,10 +65,20 @@ are `{ "error": code, "message": text }`. Images: JPEG, PNG or WebP, up to 8 MB 
 | `POST /v1/liveness/challenges` | | `{ challengeId, actions, expiresAt, token }` |
 | `POST /v1/selfie/check` | multipart `image`, `mirrored?` | `{ ok, faceFound, issues, liveScore, pose }`: feedback before the real capture |
 | `POST /v1/id-cards/read` | multipart `front`, `back` | `{ idCard, portraitFound }` |
+| `POST /v1/certificates/read` | multipart `file`: a business registration certificate, PDF or a JPEG, PNG or WebP photo, up to 10 MB | `{ isCertificate, taxId, companyName, representatives, source }` |
 | `POST /v1/verifications` | multipart `token`, `frames` (repeated, in order), `front`, `back`, `mirrored?`, `expectedNationalId?`, `expectedFullName?` | `{ status, reasons, challengeId, liveness, faceMatch, idCard }` |
 
 `idCard` is `{ nationalId, fullName, dateOfBirth, sex, expiryDate, issueDate, address, sources,
 conflicts }` (dates ISO 8601, `sex` `M`/`F`, `sources` among `qr`, `mrz`, `ocr`).
+
+A certificate is read from a PDF's text layer where a page has one (the PDF the national business
+registration portal issues), else by Tesseract (Vietnamese) on the page rendered at 300 dpi (pypdfium2,
+in memory), or on the photo (scaled to at most 3000 px). At most the first 4 pages. `taxId` is the
+mã số doanh nghiệp (10 digits, or with a `-NNN` branch suffix); `representatives` are
+`{ fullName, nationalId }` for each người đại diện theo pháp luật after that heading (an owner listed
+before it is not one), `nationalId` the first 12-digit number in their entry, or null. `source` is
+`pdf-text` or `ocr`. Anything it can't read is null or left out, never guessed: Core compares it with
+the company and the person eKYC verified, and anything missing is a failed check.
 
 A challenge token can be sent again until it expires. **Core must make it single use**: record each
 `challengeId` it accepted and refuse one it has seen.
@@ -126,7 +136,11 @@ Deploying to staging: `infra/README.md`, "The eKYC service".
   what stand against it. A video stream with timing checks would be stronger.
 - **Plain OCR is weak.** Cards read by OCR alone go to review. Cards without QR or MRZ (the old
   12-digit cards without a chip) usually end up there.
-- **No document authenticity check**: it doesn't detect a forged card or check the chip (NFC).
+- **No document authenticity check**: it doesn't detect a forged card or check the chip (NFC), and it
+  doesn't check a certificate's digital signature or that the registry issued it: it only reads it.
+- **Certificates are read by layout labels** (`Mã số doanh nghiệp`, `Người đại diện theo pháp luật`,
+  `Họ và tên`). A certificate in another layout, or a poor photo, reads as nothing, which Core counts as a
+  failed try.
 - One request at a time per task (the models aren't thread safe); ECS adds tasks for more.
 
 ## Reference

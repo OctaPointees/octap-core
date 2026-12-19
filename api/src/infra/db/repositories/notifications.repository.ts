@@ -18,13 +18,7 @@ import {
   sum,
   type SQL,
 } from 'drizzle-orm';
-import {
-  AUTHORIZATION_REMINDER_DAYS,
-  AUTHORIZATION_URGENT_DAYS,
-  NOTIFICATION_GROUP_WINDOW_MINUTES,
-  type GovernanceRequestType,
-  type OpenItem,
-} from '@octap/contracts';
+import { NOTIFICATION_GROUP_WINDOW_MINUTES, type GovernanceRequestType, type OpenItem } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationEvents } from '../schema/events.schema.js';
 import { notificationReadMarks } from '../schema/notifications.schema.js';
@@ -413,41 +407,6 @@ export class NotificationsRepository {
       receivedVnd: Number(row.receivedVnd ?? 0),
       orderExpiresAt: row.orderExpiresAt.toISOString(),
     }));
-  }
-
-  /**
-   * A company verified through an authorization letter that expires within
-   * `AUTHORIZATION_REMINDER_DAYS`, with no next letter sent (`authorizationRenewal`). It appears that
-   * many days ahead, and is `urgent` within `AUTHORIZATION_URGENT_DAYS`.
-   */
-  async authorizationRenewals(tx: DrizzleDb, organizationId: string, userId: string, now: Date): Promise<OpenItem[]> {
-    const dayMs = 86_400_000;
-    const [row] = await tx
-      .select({ authorizedUntil: organizations.authorizedUntil })
-      .from(organizations)
-      .where(
-        and(
-          eq(organizations.id, organizationId),
-          or(isNull(organizations.foundingOwnerId), eq(organizations.foundingOwnerId, userId)),
-          eq(organizations.verificationStatus, 'VERIFIED'),
-          gt(organizations.authorizedUntil, now),
-          lte(organizations.authorizedUntil, new Date(now.getTime() + AUTHORIZATION_REMINDER_DAYS * dayMs)),
-          sql`not exists (select 1 from organization_registration_certificates c
-            where c.organization_id = ${organizations.id} and c.status = 'PENDING')`,
-        ),
-      );
-    if (!row?.authorizedUntil) return [];
-    const until = row.authorizedUntil;
-    return [
-      {
-        kind: 'authorizationRenewal' as const,
-        id: organizationId,
-        organizationId,
-        createdAt: new Date(until.getTime() - AUTHORIZATION_REMINDER_DAYS * dayMs).toISOString(),
-        authorizedUntil: until.toISOString(),
-        urgent: until.getTime() - now.getTime() <= AUTHORIZATION_URGENT_DAYS * dayMs,
-      },
-    ];
   }
 
   // Platform open items. `organizationId` narrows to one organization; null reads them all.

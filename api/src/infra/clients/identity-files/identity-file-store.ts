@@ -93,6 +93,3 @@ export class S3IdentityFileStore extends IdentityFileStore {
 
 export const evidenceKey = (verificationId: string) => `evidence/${verificationId}`;
 export const certificateKey = (certificateId: string) => `certificates/${certificateId}`;
-/** A certificate's authorization letter and its representative's CCCD photos, under the same prefix. */
-export const authorizationKey = (certificateId: string) => `certificates/${certificateId}-authorization`;
-export const representativePhotosKey = (certificateId: string) => `certificates/${certificateId}-representative`;

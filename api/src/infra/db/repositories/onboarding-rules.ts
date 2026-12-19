@@ -147,17 +147,6 @@ const holdsClaims = () =>
     or(ne(organizations.status, 'PENDING_APPROVAL'), eq(organizations.verificationStatus, 'VERIFIED')),
   );
 
-/**
- * The CCCD on file is the legal representative's, filed from a certificate sent with an authorization
- * letter: it isn't the account's claim. One person can be the legal representative of several companies
- * (Luật Doanh nghiệp 2020) and authorize someone else at each; what is exclusive is the Owner's own
- * identity and the tax ID.
- */
-const representedByLetter = (organizationId: unknown) =>
-  sql`exists (select 1 from organization_registration_certificates c
-    where c.organization_id = ${organizationId} and c.status in ('PENDING', 'ACCEPTED')
-    and c.authorization_expires_on is not null)`;
-
 /** Whether an organization outside `own` holds this tax ID (`holdsClaims`). Case is ignored. No lock. */
 async function taxIdHeldElsewhere(tx: DrizzleDb, own: string[], taxId: string): Promise<boolean> {
   const same = await tx
@@ -191,13 +180,7 @@ async function nationalIdHeldElsewhere(
     .select({ id: organizationIdentityDetails.organizationId })
     .from(organizationIdentityDetails)
     .innerJoin(organizations, eq(organizations.id, organizationIdentityDetails.organizationId))
-    .where(
-      and(
-        eq(organizationIdentityDetails.nationalIdLookup, nationalIdLookup),
-        holdsClaims(),
-        sql`not ${representedByLetter(organizations.id)}`,
-      ),
-    );
+    .where(and(eq(organizationIdentityDetails.nationalIdLookup, nationalIdLookup), holdsClaims()));
   if (same.some((org) => !own.includes(org.id))) return true;
   const persons = await tx
     .select({ id: systemUsers.id })
@@ -233,13 +216,10 @@ export async function claimClash(
     .select({
       taxId: organizations.taxId,
       lookup: organizationIdentityDetails.nationalIdLookup,
-      byLetter: sql<boolean>`${representedByLetter(organizations.id)}`,
     })
     .from(organizations)
     .leftJoin(organizationIdentityDetails, eq(organizationIdentityDetails.organizationId, organizations.id))
     .where(eq(organizations.id, orgId));
-  // A representative's CCCD filed from an authorized certificate is not the account's claim.
-  if (org?.byLetter) org.lookup = null;
   if (!org || (!org.taxId && !org.lookup)) return null;
   const { owners, own } = await organizationsOfOwners(tx, orgId);
   const [application] = await tx

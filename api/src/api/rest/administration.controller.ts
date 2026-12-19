@@ -132,7 +132,7 @@ export class PlatformChangeRequestsController {
   @Post('change-requests/:id/approve')
   @Header('Cache-Control', 'no-store')
   approve(@Req() req: ConsoleRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReviewDecisionBodyDto) {
-    return this.administration.decide(req.consoleIdentity.user.id, id, true, body?.reason, body?.authorization);
+    return this.administration.decide(req.consoleIdentity.user.id, id, true, body?.reason);
   }
   @Post('change-requests/:id/reject')
   @Header('Cache-Control', 'no-store')

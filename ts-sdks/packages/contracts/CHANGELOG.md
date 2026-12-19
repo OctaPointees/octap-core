@@ -22,9 +22,15 @@ required `verificationStatus` and `verificationRequired` (the console can open o
 verification, closing and founder change; always false where eKYC isn't set up), so code that builds a
 `ConsoleIdentity` must add them. Same 0.7.0 bump.
 
-**Breaking:** approving a company's founder change needs `ReviewDecisionInput.authorization`
-(`FounderAuthorization`: the new founder's letter dates, or null when they are the legal
-representative); without it the approval is a 400.
+**Breaking (#256):** `PlatformVerificationDetail` gains the required `attemptsUsedUp`, so code that
+builds one must add it. Same 0.7.0 bump. Read `verificationRequired`, not `verificationStatus`, to send
+the user to verify.
+
+**Breaking (#256, decided by Khánh, 2026-12-19):** a company's certificate is read by OCR on the eKYC
+service and checked against the person's eKYC, so nothing is typed from it: `CertificateSubmission` is
+gone (the upload is the file alone), and a company's eKYC checks the person's own card against the
+CCCD they type, before the certificate. `CERTIFICATE_CHECK_REASONS` (`certificate_unreadable`,
+`tax_id_mismatch`, `not_legal_representative`) and `CertificateCheckReason` are new. Same 0.7.0 bump.
 
 ### Added
 
@@ -95,21 +101,10 @@ representative); without it the approval is a 400.
   `VoucherEndedEarly`. **Breaking for code that builds a `VoucherDto`:** `VoucherDto.endedEarly` is
   a new required field (`null` unless the Owner ended it early). `voucher.expired` now carries
   `VoucherExpiredEventData`, which adds `endedEarly`.
-- The next authorization letter before the current one expires (#256, after Khánh's review):
-  `OrganizationVerification.canRenew` and `renewal`, `PlatformVerification.renewal`, the
-  `authorizationRenewal` open item (`AUTHORIZATION_REMINDER_DAYS` 14, `AUTHORIZATION_URGENT_DAYS` 3),
-  `AUTHORIZATION_RENEWAL_WINDOW_DAYS` (30) and `AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS` (12: a
-  letter counts at most 12 months from signing). `PlatformVerification.claimConflict` (`TAX_ID`,
-  `NATIONAL_ID` or null) and `CLAIM_CONFLICT_REASON` (`claim_conflict`, on a passing try whose tax ID
-  or CCCD another account took meanwhile: it goes to review). `VERIFICATION_ATTEMPTS` now counts over
-  the organization's life, `not_legal_representative` tries included. **Breaking for code that builds
-  these types**, and an exhaustive `switch` over `OpenItem['kind']` needs `authorizationRenewal`:
-  covered by the same 0.7.0 bump.
-- An Owner who is not the company's legal representative verifies it with an authorization letter
-  (`onboarding.ts`): `CertificateSubmission.authorized`, `authorizationSignedOn`,
-  `authorizationExpiresOn`; `RegistrationCertificate.authorization` (`CertificateAuthorization`);
-  `OrganizationVerification.authorizedUntil`; `AUTHORIZATION_LETTER_MAX_AGE_DAYS` (365). The
-  `not_legal_representative` reason now fails the attempt instead of sending it to review.
+- `PlatformVerification.claimConflict` (`TAX_ID`, `NATIONAL_ID` or null) and `CLAIM_CONFLICT_REASON`
+  (`claim_conflict`, on a passing try whose tax ID or CCCD another account took meanwhile: it goes to
+  review). `VERIFICATION_ATTEMPTS` now counts over the organization's life, failed certificates
+  included (#256). **Breaking for code that builds `PlatformVerification`**: same 0.7.0 bump.
 - Business onboarding with a verified phone and eKYC (#241), in `onboarding.ts`:
   - limits and retention: `ORGANIZATIONS_PER_ACCOUNT`, `MAX_ORGANIZATIONS_PER_ACCOUNT`,
     `VERIFICATION_ATTEMPTS`, `VERIFICATION_EVIDENCE_RETENTION_DAYS`, `CERTIFICATE_FILE_RETENTION_DAYS`,

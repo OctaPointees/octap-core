@@ -43,7 +43,7 @@ import {
   MAX_FRAMES,
   MAX_PHOTO_BYTES,
   OrganizationVerificationService,
-  type CertificateFiles,
+  type CertificateFile,
   type VerificationUploads,
 } from '#domain/identity/organization-verification.service.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
@@ -52,7 +52,6 @@ import type {
   ConsolePhoneCodeBodyDto,
   ConsolePhoneVerifyBodyDto,
   ConsoleProfileBodyDto,
-  VerificationCertificateBodyDto,
   ApplicationCheckBodyDto,
   VerificationReviewBodyDto,
   VerificationSubmitBodyDto,
@@ -191,89 +190,25 @@ export class ConsoleOnboardingController {
   }
 
   /**
-   * A company's business registration certificate (PDF or a photo, up to 10 MB) and what it says. Its
-   * tax ID must be the company's. eKYC then checks the card against its legal representative, or,
-   * when the person's identity is verified already and the certificate names them, it goes straight
-   * to a System Admin. An Owner who is not the legal representative sends `authorized`, the
-   * representative's signed authorization letter, photos of their CCCD and the letter's dates.
+   * A company's business registration certificate (PDF or a photo, up to 10 MB), once the person's
+   * identity is verified by eKYC. An AI model reads it; when its tax ID is the company's and it names
+   * the person as a legal representative (their CCCD and name), the company is verified at once. Any
+   * other answer is a failed try, with its reasons.
    */
   @Post('organizations/:organizationId/verification/certificate')
   @Header('Cache-Control', 'no-store')
   @UseInterceptors(
-    FileFieldsInterceptor(
-      [
-        { name: 'file', maxCount: 1 },
-        { name: 'authorizationLetter', maxCount: 1 },
-        { name: 'representativeFront', maxCount: 1 },
-        { name: 'representativeBack', maxCount: 1 },
-      ],
-      { limits: { fileSize: MAX_CERTIFICATE_BYTES, files: 4, fields: 8 } },
-    ),
+    FileFieldsInterceptor([{ name: 'file', maxCount: 1 }], {
+      limits: { fileSize: MAX_CERTIFICATE_BYTES, files: 1, fields: 10 },
+    }),
   )
-  @Multipart([
-    { name: 'file', kind: 'file', required: true, description: 'The certificate: PDF, JPEG, PNG or WebP' },
-    { name: 'taxId', kind: 'text', required: true, description: 'The tax ID, as on the certificate' },
-    {
-      name: 'representativeName',
-      kind: 'text',
-      required: true,
-      description: 'The legal representative’s full name, as on the certificate',
-    },
-    {
-      name: 'nationalId',
-      kind: 'text',
-      required: true,
-      description: 'The legal representative’s CCCD, 12 digits, as on the certificate',
-    },
-    {
-      name: 'authorized',
-      kind: 'text',
-      required: false,
-      description: '`true` when you are not the legal representative: send the authorization below',
-    },
-    {
-      name: 'authorizationLetter',
-      kind: 'file',
-      required: false,
-      description: 'The authorization letter the legal representative signed: PDF, JPEG, PNG or WebP, up to 10 MB',
-    },
-    {
-      name: 'representativeFront',
-      kind: 'file',
-      required: false,
-      description: 'The legal representative’s CCCD, front: JPEG, PNG or WebP, up to 8 MB',
-    },
-    {
-      name: 'representativeBack',
-      kind: 'file',
-      required: false,
-      description: 'The legal representative’s CCCD, back: JPEG, PNG or WebP, up to 8 MB',
-    },
-    {
-      name: 'authorizationSignedOn',
-      kind: 'text',
-      required: false,
-      description: 'The letter’s signing date, YYYY-MM-DD: within the last 365 days',
-    },
-    {
-      name: 'authorizationExpiresOn',
-      kind: 'text',
-      required: false,
-      description: 'The letter’s expiry, YYYY-MM-DD: after today',
-    },
-  ])
+  @Multipart([{ name: 'file', kind: 'file', required: true, description: 'The certificate: PDF, JPEG, PNG or WebP' }])
   uploadCertificate(
     @Req() request: ConsoleRequest,
     @Param('organizationId', ParseUUIDPipe) orgId: string,
-    @UploadedFiles() files: CertificateFiles | undefined,
-    @Body() body: VerificationCertificateBodyDto,
+    @UploadedFiles() files: { file?: CertificateFile[] } | undefined,
   ): Promise<OrganizationVerification> {
-    return this.verification.uploadCertificate(
-      request.consoleIdentity.user.id,
-      orgId,
-      files,
-      (body ?? {}) as unknown as Record<string, unknown>,
-    );
+    return this.verification.uploadCertificate(request.consoleIdentity.user.id, orgId, files);
   }
 
   /** A liveness challenge: the actions to photograph, in order, valid 5 minutes, once. */
@@ -384,43 +319,6 @@ export class PlatformVerificationsController {
     // Shown inline from the API's origin: a PDF that carries script runs in a sandbox, with no origin.
     res.setHeader('Content-Security-Policy', 'sandbox');
     res.end(file.data);
-  }
-
-  /**
-   * The authorization letter sent with a company's certificate (its Owner is not the legal
-   * representative), as uploaded. Each look is in the organization's audit log.
-   */
-  @Get(':organizationId/authorization')
-  @DocumentFile('The authorization letter, as it was uploaded: PDF or a photo.')
-  async authorization(
-    @Req() request: ConsoleRequest,
-    @Param('organizationId', ParseUUIDPipe) orgId: string,
-    @Res() res: ImageResponse,
-  ): Promise<void> {
-    const file = await this.verification.authorizationFile(request.consoleIdentity.user.id, orgId);
-    res.setHeader('Content-Type', file.mimetype);
-    res.setHeader('Content-Disposition', 'inline');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', 'sandbox');
-    res.end(file.data);
-  }
-
-  /** The legal representative's CCCD (`front` or `back`) sent with the authorization letter. Audited. */
-  @Get(':organizationId/authorization/representative/:side')
-  @ImageFile('The photo, as it was uploaded.')
-  async representativePhoto(
-    @Req() request: ConsoleRequest,
-    @Param('organizationId', ParseUUIDPipe) orgId: string,
-    @Param('side') side: string,
-    @Res() res: ImageResponse,
-  ): Promise<void> {
-    const photo = await this.verification.representativePhoto(request.consoleIdentity.user.id, orgId, side);
-    res.setHeader('Content-Type', photo.mimetype);
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', 'sandbox');
-    res.end(photo.data);
   }
 
   @Post(':organizationId/approve')

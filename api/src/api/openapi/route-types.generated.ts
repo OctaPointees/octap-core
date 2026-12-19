@@ -206,7 +206,6 @@ export type ConsoleOnboardingController_setConsents_Response = Awaited<ReturnTyp
 export type ConsoleOnboardingController_setConsents_Body = Parameters<ConsoleOnboardingController['setConsents']>[2];
 export type ConsoleOnboardingController_verifyWithIdentity_Response = Awaited<ReturnType<ConsoleOnboardingController['verifyWithIdentity']>>;
 export type ConsoleOnboardingController_uploadCertificate_Response = Awaited<ReturnType<ConsoleOnboardingController['uploadCertificate']>>;
-export type ConsoleOnboardingController_uploadCertificate_Body = Parameters<ConsoleOnboardingController['uploadCertificate']>[3];
 export type ConsoleOnboardingController_verificationChallenge_Response = Awaited<ReturnType<ConsoleOnboardingController['verificationChallenge']>>;
 export type ConsoleOnboardingController_submitVerification_Response = Awaited<ReturnType<ConsoleOnboardingController['submitVerification']>>;
 export type ConsoleOnboardingController_submitVerification_Body = Parameters<ConsoleOnboardingController['submitVerification']>[3];

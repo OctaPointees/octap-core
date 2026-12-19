@@ -185,122 +185,63 @@ user holds against the limit.
 The answer is `{ id, organizationId, verificationStatus }`: the organization exists from now on.
 It is `NOT_VERIFIED`, and can't be used until step 3 passes or a System Admin approves it, unless
 it is a household of a person verified already: then it is `VERIFIED` and approved at once. A
-company always waits for its certificate and a System Admin (step 3).
+company waits for its certificate (step 3).
 
 **A verified person.** A pass remembers the person on `system_users` (`identity_verified_at`, the
 name read from the card, their CCCD encrypted, its last 4 and its lookup), the first time and only
 if no other account has that CCCD. From then on, their new organizations are verified with it:
-a household uses their own CCCD (a different one typed is a 409); a company needs no new eKYC when
-its certificate names them (by CCCD, and by name as their card reads), and goes to a System Admin.
+a household uses their own CCCD (a different one typed is a 409); a company needs no new eKYC, only
+its certificate naming them (step 3).
 An organization made before the pass is verified with
 `POST /v1/console/organizations/:id/verification/identity`; its verification state shows
-`verifiedIdentity` when that fits (a household whose CCCD is theirs, or a company whose certificate
-waiting for review names them). `GET
+`verifiedIdentity` when that fits (a household whose CCCD is theirs; a company is verified by its
+certificate instead, 409). `GET
 /v1/console/me/onboarding` shows `verifiedIdentity`, and a person's CCCD counts as theirs in the
 one-account check.
 
 **3. eKYC** (`organization-verification.service.ts`, `organization-verifications.repository.ts`). The
 person who applied, while the organization waits for approval, or its Owner afterwards. A household
-is verified by its owner. A company is verified by its legal representative, as its business
-registration certificate names them, or by an Owner that representative authorized in writing, and
-only once a System Admin confirms the certificate (and the letter):
+is verified by its owner's eKYC. A company is verified, with no System Admin, once eKYC proved who
+the person is and its business registration certificate names them as a legal representative
+(decided by Khánh, 2026-12-19):
 
-- `POST /v1/console/organizations/:id/verification/certificate` (multipart: `file`, a PDF, JPEG, PNG
-  or WebP up to 10 MB, checked by its first bytes; and, typed from it, `taxId`,
-  `representativeName` and `nationalId`): the tax ID must be the company's, the CCCD no other
-  account's. It is kept in `organization_registration_certificates`, the file encrypted like the
-  eKYC photos and the CCCD like the organization's; a new one replaces one waiting (`REPLACED`).
-  When the person's identity is verified already, the certificate must name them (409 otherwise,
-  pointing to the representative's own account) and the company goes to a System Admin at once.
-  Otherwise eKYC is next, and refused (409) until there is a certificate.
-- eKYC checks the card against the certificate's representative, the name and the CCCD: a card that
-  isn't theirs fails (`not_legal_representative`, whatever the eKYC service's confidence), so the
-  Owner can send an authorization letter instead (below). A pass puts the representative on file and
-  sends the company to a System Admin (`IN_REVIEW`), not `VERIFIED`.
-- A company may have several legal representatives (Law on Enterprises 2020, Art. 12). The business
-  register lookup (`RegisteredBusiness`) returns none of them, so the Owner types the one the
-  certificate lists who is them, and the name match takes any representative given
-  (`isListedRepresentative`); the System Admin checks it against the certificate.
-- The System Admin sees the certificate in the queue and opens the file at
-  `GET /v1/platform/verifications/:id/certificate` (audited). Approving accepts it (`ACCEPTED`,
-  with the reason) and verifies the company; rejecting rejects both.
+- **The person first.** eKYC checks their own card against the CCCD they type (no name to match: it
+  proves the person, not the company). A pass remembers them on their account (below); the company
+  stays `NOT_VERIFIED`. A person verified before skips this.
+- **Then the certificate.** `POST /v1/console/organizations/:id/verification/certificate` (multipart
+  `file`: a PDF, JPEG, PNG or WebP up to 10 MB, checked by its first bytes; nothing typed). Refused
+  (409) before anything is read unless the organization is a company open to verification, the
+  `CERTIFICATE` consent is given, the person's identity is on file, and their CCCD and the company's
+  tax ID are no other account's. Core sends the file to the eKYC service
+  (`POST /v1/certificates/read`, `EkycClient.readCertificate`), which reads it (the PDF's text where
+  it has one, else OCR) and keeps nothing, and compares what it read (`certificateCheck`):
+  - nothing readable as a certificate, no tax ID or no representative: `certificate_unreadable`;
+  - another tax ID than the company's: `tax_id_mismatch`;
+  - no legal representative with the person's CCCD, or with it but under another name than their
+    card's (`isListedRepresentative`): `not_legal_representative`.
 
-**An Owner who is not the legal representative** (decided by Hiếu, 2026-12-14) sends the certificate
-again with `authorized=true` and an authorization letter (giấy uỷ quyền) the representative signed:
-
-- multipart `authorizationLetter` (PDF, JPEG, PNG or WebP up to 10 MB, checked by its first bytes,
-  as the certificate), `representativeFront` and `representativeBack` (the representative's CCCD,
-  JPEG, PNG or WebP up to 8 MB, as eKYC photos), and the letter's `authorizationSignedOn` (within
-  the last `AUTHORIZATION_LETTER_MAX_AGE_DAYS`, 365, not after today) and `authorizationExpiresOn`
-  (after today, and at most `AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS`, 12, after signing: a letter
-  valid "until replaced" is typed with that date), `YYYY-MM-DD` in Vietnam time. The representative's name and CCCD are typed from the
-  certificate as before.
-- The files are sealed and stored like the certificate's, on the same row, under the same
-  `CERTIFICATE` consent (the letter and the representative's CCCD are part of the certificate review;
-  no new consent version), and deleted with it: when replaced, `CERTIFICATE_FILE_RETENTION_DAYS`
-  after the decision, or on withdrawn consent.
-- eKYC then checks the Owner's own card against the CCCD they type (no name match against the
-  representative); it stays on their account, not as the company's. Starting the liveness check needs
-  no CCCD; the attempt that carries the photos does. A pass sends the company to a System Admin
-  (`IN_REVIEW`). An Owner verified before goes there at once.
-- The representative's CCCD is not the account's claim: one person can be the legal representative of
-  several companies (Luật Doanh nghiệp 2020) and authorize someone at each, or verify their own. It is
-  filed on the company for the review, but the one-account-per-CCCD rule skips a company whose
-  certificate came with a letter; the Owner's own identity and the tax ID stay exclusive.
-- The System Admin opens the letter at `GET /v1/platform/verifications/:id/authorization` and the
-  representative's CCCD at `…/authorization/representative/front|back`. Each look is audited
-  (`platform.registration_certificate.read` with `file: authorization`, and
-  `platform.verification_photo.read` with `photo: representative-front|back`) and counts towards
-  identity data alerts, as certificate and photo reads do. What to check:
-  1. the letter is signed by a legal representative the certificate lists, and the signature matches
-     their CCCD photos;
-  2. it names the Owner and their CCCD, matching the Owner's eKYC;
-  3. its scope is "đăng ký và quản trị tài khoản OctaP" (registering and administering the OctaP
-     account);
-  4. it is dated within the last 12 months and has an expiry;
-  5. it carries the company seal, if the company uses one.
-  6. the certificate's legal representative is the one dangkykinhdoanh.gov.vn lists for the tax ID
-     (free; looked up by hand, also for a company that sent no letter): the tax ID lookup Core uses names
-     no representative, so this is what catches an edited certificate;
-  7. the representative agrees in the letter that OctaP processes their details and CCCD photos: the
-     Owner's `CERTIFICATE` consent can't be given for them.
-- **A template** (Vietnamese, with English under it; the Vietnamese prevails) is downloadable in the
-  console, and a letter in the company's own words counts as long as it says the same. No official form
-  was found for this letter. What it says rests on the Civil Code 2015 (91/2015/QH13): a legal entity may
-  authorize an individual (Art. 138(1)); within the scope it states (Art. 141(1)); for the term it states,
-  01 year when none (Arts. 140 and 563: the cap of 12 months is OctaP's policy, after that default, not a
-  legal limit); passing it on, such as inviting other Owners, needs the principal's agreement (Art. 564);
-  ending it early is the company's to report in writing (Art. 569(1)). The layout follows Stripe's
-  Singapore letter of authorization.
-- **Ended early or a new representative:** the company tells OctaP. Someone else takes over through a
-  founder change, which ends the old letter; a System Admin can suspend the organization meanwhile.
-- Approving sets `organizations.authorized_until` to the end of the expiry day (Vietnam time) and
-  verifies the company; a letter already expired is refused (409). Once it passes, the identity
-  retention sweep (`expireAuthorizations`, hourly) sets the company back to `NOT_VERIFIED`, audited
-  `organization.authorization_expired`, so the existing `VERIFICATION_REQUIRED` guard asks the Owner
-  for a new letter. A sweep, not a check on each read: one place changes the status, with an audit
-  row, and every reader (console, guard, analytics) sees the same thing.
-- **The next letter, before this one expires** (decided by Hiếu, 2026-12-14, after Khánh's review of
-  #256): in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS` (30) the Owner sends the certificate with the
-  next letter (`OrganizationVerification.canRenew`), without eKYC again (their identity is on file
-  from the first one; refused, 409, if it isn't). The company stays `VERIFIED` meanwhile, and the
-  letter waits in the System Admin's queue as a `renewal`. Approving it moves `authorized_until` and
-  replaces the old certificate; rejecting it leaves the current letter in force, and the Owner may send
-  another. If the old one expires first, the sweep sets the company to `IN_REVIEW` (not
-  `NOT_VERIFIED`), since the next letter is already waiting, and keeps `authorized_until` (in the
-  past) to say so: rejecting that letter then sets the company to `NOT_VERIFIED`, not `REJECTED`, so an
-  Owner who renewed on time can send another, as one who sent none can. From `AUTHORIZATION_REMINDER_DAYS` (14)
-  before the expiry the Owner has an `authorizationRenewal` open item (`urgent` from 3 days), until the
-  next letter is sent. A change of legal
-  representative (`UPDATE_IDENTITY`) resets the status and clears `authorized_until`, as before.
-- **Only the founder** (`founding_owner_id`) sends the certificate and letter of an active company, or
-  passes eKYC under a letter: another Owner gets a 409, and neither `canRenew` nor the open item.
-  Someone else acting for the company becomes the founder first, where a System Admin checks their papers
-  and the founder may object. A founder change ends the old founder's letter (`followFounder`; see
-  `docs/console-google-login.md`).
-- No notarised letter and no eKYC of the representative: OctaP holds no money for the business, and
-  the eKYC rules for opening accounts (Circular 17/2024/TT-NHNN) cover payment accounts only. A
-  signed letter checked against the representative's CCCD, by a System Admin, is the bar.
+  A match keeps the certificate (`ACCEPTED`, in `organization_registration_certificates`, the file
+  sealed like the eKYC photos, the CCCD like the organization's; one before it is `REPLACED`), files
+  the representative on the organization, verifies it, and approves a waiting application, audited
+  `organization.certificate_checked`. Anything else is a failed try (`organization_verifications`,
+  `challenge_id` `certificate:<uuid>`, with the reasons), counted towards `VERIFICATION_ATTEMPTS` like
+  a failed eKYC, and nothing is kept. A file the service can't open is a 400 and the service being down
+  a 503, neither counted.
+- A company may have several legal representatives (Law on Enterprises 2020, Art. 12): any one of
+  them verifies it.
+- **An Owner who is not the legal representative** (an authorized person). The app can't verify them:
+  their certificate fails with `not_legal_representative`, and the console shows `reviewEmail`. They
+  email the certificate, the authorization letter (giấy uỷ quyền) the representative signed and the
+  representative's CCCD, with the organization's ID. A System Admin checks the signature and the seal
+  against the certificate and the CCCD, and approves or rejects the organization by hand
+  (`POST /v1/platform/verifications/:id/approve | reject { reason }`, open for any `NOT_VERIFIED`
+  organization, audited `byHand`). Nothing is uploaded in the app for this; the queue doesn't list
+  them.
+- The System Admin opens a kept certificate at `GET /v1/platform/verifications/:id/certificate`
+  (audited, counted towards identity data alerts).
+- Not checked: the certificate's digital signature, or that the registry issued it. A forged
+  certificate that names the person passes; the person who uploads it carries that (the terms of use),
+  and the file is kept for it.
 
 The steps of the check:
 
@@ -314,8 +255,8 @@ The steps of the check:
 - `POST /v1/console/organizations/:id/verification/attempts` (multipart: `token`, `front`, `back`, `frames` in
   the challenge's order, `mirrored`, and `nationalId` for a household with no CCCD on file): Core
   checks access and that the typed CCCD is not another account's, then takes the challenge, and
-  sends the photos with what the card must match: the representative's name, and the household's
-  CCCD on file or typed, or the company certificate's. A pass with a typed CCCD stores it as the
+  sends the photos with what the card must match: for a household, the owner's name and its CCCD on
+  file or typed; for a company, the person's own typed CCCD. A pass with a typed CCCD stores it as the
   organization's, encrypted.
 - The answer is stored in `organization_verifications` (outcome, reasons, what was read from the card
   without the full CCCD or the address, the scores), and decides `organizations.verification_status`:
@@ -326,21 +267,29 @@ The steps of the check:
     (`IN_REVIEW`) instead of verifying. A CCCD typed for the check is filed even then (the card proved
     it), so the queue's `claimConflict` shows the clash and approving is refused; it is not kept as the
     person's identity.
-  - `REVIEW`, or the `VERIFICATION_ATTEMPTS`th (5th) `FAILED`: `IN_REVIEW`, and the photos are kept for a
-    System Admin in `organization_verification_evidence`, encrypted (AES-256-GCM, a derived key, the
-    attempt's id as associated data), for at most 30 days (`VerificationEvidenceRetentionWorker`).
-  - An earlier `FAILED`: the person tries again with a new challenge.
-  - What counts towards `VERIFICATION_ATTEMPTS`: every `FAILED` try over the organization's life since
-    the last System Admin decision, a `not_legal_representative` one included. A new certificate gives
-    no more tries: otherwise failing, re-uploading and failing again would never reach a System Admin,
+  - `FAILED`, or `REVIEW` (the service couldn't decide): a failed try, with its reasons. The person
+    tries again with a new challenge. Nothing goes to a System Admin and no photo is kept (decided by
+    Khánh, 2026-12-19: a failed try is the person's, never quietly OctaP's work).
+  - After the `VERIFICATION_ATTEMPTS`th (5th) failed try, a new challenge is refused (409): the person
+    emails their documents with the organization's ID to `reviewEmail`, and a System Admin verifies or
+    rejects it by hand (`PlatformVerificationDetail.attemptsUsedUp`, then the queue's approve and
+    reject routes, with a reason, audited `byHand`). Approving also approves a waiting application;
+    rejecting is final, as from the queue.
+  - What counts towards `VERIFICATION_ATTEMPTS`: every `FAILED` or `REVIEW` try over the organization's
+    life since the last System Admin decision, a failed certificate included. A new
+    certificate gives no more tries: otherwise failing, re-uploading and failing again would never end,
     and a slightly wrong name would give unlimited face checks against someone else's CCCD.
+  - Checks that went to review before this (an unsure answer, or a 5th fail) stay in the queue with their
+    photos in `organization_verification_evidence` (AES-256-GCM, a derived key, the attempt's id as
+    associated data) until decided or past 30 days (`VerificationEvidenceRetentionWorker`). Nothing
+    adds to that table now.
 - `GET /v1/console/organizations/:id/verification`: the status, attempts left, the newest attempt,
   the organization's type, whether a CCCD is on file, the System Admin's reason once they decided,
-  and `reviewEmail` (`VERIFICATION_REVIEW_EMAIL`, null when unset): where the person can send
-  documents for a review by hand when the automatic check can't verify them.
+  and `reviewEmail` (`VERIFICATION_REVIEW_EMAIL`, null when unset): where the person sends their
+  documents, with the organization's ID, once the tries are used up.
 
-A System Admin works the queue at `GET /v1/platform/verifications` (each item says if it is a
-`renewal`, and `claimConflict`: `TAX_ID` or `NATIONAL_ID` when another account's approved or verified
+A System Admin works the queue at `GET /v1/platform/verifications` (checks left `IN_REVIEW` before
+2026-12-19; each item gives `claimConflict`: `TAX_ID` or `NATIONAL_ID` when another account's approved or verified
 organization holds it, so approving would be refused), looks at a photo with
 `GET /v1/platform/verifications/:organizationId/photos/:name` (each look is in the organization's
 audit log), and decides with `POST .../approve | reject { reason }`: `VERIFIED` or `REJECTED`, and a
@@ -355,37 +304,25 @@ that is `VERIFIED` (409 otherwise).
 
 Not open to MCP: these are the person's own steps.
 
-### Verifying a company without a System Admin (not done)
+### Verifying a company by its certificate
 
-Decided by Khánh, 2026-12-14 (#256): a company stays manual. A System Admin confirms every company
-after the representative's eKYC. Verifying it automatically, as a household is, would need a trusted
-source that names its legal representative, and no source Core can use does today. What was found
-(2026-12-14), as background:
+Decided by Khánh, 2026-12-19, in place of the 2026-12-14 decision that a System Admin confirms every
+company: the certificate is read by OCR on OctaP's own eKYC service (not a third-party model: the
+certificate and the CCCD on it stay inside OctaP), and a match with the person's eKYC verifies the
+company. What weighed (found 2026-12-14):
 
 - **The law makes the name public.** Nghị định 168/2025/NĐ-CP, Art. 74(1): the legal representative's
-  full name is published free on dangkykinhdoanh.gov.vn, and Art. 3(6) gives that data legal value.
-  The certificate itself prints their ID number (Luật Doanh nghiệp 2020, Art. 28(3)).
+  full name is published free on dangkykinhdoanh.gov.vn. The certificate prints their ID number
+  (Luật Doanh nghiệp 2020, Art. 28(3)).
 - **No API for a private company.** Art. 74(3) and Art. 80 open the database to state agencies only;
-  the portal's terms forbid trading its data without approval and any unauthorised access, so
-  scraping it is not an option. The tax authority's lookup has a CAPTCHA. Paid extracts (20,000 VND
-  each, Thông tư 47/2019/TT-BTC) are a manual request. Aggregators (masothue and the like) are not
-  official, can lag, and reusing their personal data runs into Luật 91/2025/QH15. The VietQR lookup
-  Core uses has no representative.
-- **Reading the uploaded file (OCR) proves nothing**: an edited image reads as well as a genuine one.
-  No QR code on the certificate is confirmed by any official text.
-- **Usable later:**
-  1. *The digitally signed certificate.* Registration offices now issue the certificate as a PDF
-     signed by the office (Hà Nội from 15/4/2025, Công văn 3824/UBND-KT; TP.HCM from 25/10/2025,
-     Thông báo 10441/TB-STC), "có giá trị pháp lý tương đương bản giấy". Core would check the PDF's
-     signature against the issuing CA, read the representative's name and ID number from it, and
-     compare them with eKYC. Free and automatic, for certificates issued that way; older ones, photos,
-     a bad signature or a mismatch go to a System Admin as today. Needs a real signed PDF first, to
-     pin the CA and the fields.
-  2. *A company-data provider* that reads the national register (Know Your Customer Ltd, QCC): the
-     representative by tax ID, for any company, at a price per lookup that is not public.
-
-  Either would add an automatic branch before the System Admin's review, which would stay the
-  fallback; an authorization letter would always go to it. Neither is planned.
+  scraping the portal is forbidden by its terms. The VietQR lookup Core uses has no representative.
+- **OCR proves what the file says, not that it is genuine**: an edited image reads as well. The bar
+  is the person's own eKYC plus a certificate that names them, with the file kept as evidence; a
+  forgery is the uploader's liability.
+- **Stronger later:** the digitally signed PDF certificate registration offices now issue (Hà Nội from
+  15/4/2025, TP.HCM from 25/10/2025) could have its signature checked against the issuing CA; or a
+  company-data provider could give the representative by tax ID. A small bank transfer matching the
+  company's account name is being discussed. None is planned.
 
 ### Organizations made before eKYC
 
@@ -396,17 +333,19 @@ before the console uses it again. The console guard (`verification-required.ts`,
 request to it with 403 `VERIFICATION_REQUIRED` (`{ code, message, verificationStatus }`), for the
 Owner and Business Developers, except:
 
-- `GET /v1/console/organizations/:id`, and
+- `GET /v1/console/organizations/:id`;
 - its own verification: `…/verification` and everything under it (consents, identity, certificate,
-  challenge, attempts);
-- closing it: `…/closure`, `…/closure/cancel`, and `POST …/change-requests` for `DEACTIVATE` only, so a
-  business can always stop, and a letter that lapses during the notice doesn't hide the countdown;
-- changing the founder: `…/founder-change` and what is under it, and `GET …/staff` to choose who, since
-  a founder who left can't verify.
+  challenge, attempts), and the email code (`POST …/verification-code`);
+- closing it (#19): `POST …/change-requests` with `requestType: DEACTIVATE` (no other type),
+  `…/closure` and `…/closure/cancel`, so a business made before eKYC
+  can close without verifying;
+- a founder change (`…/founder-change`, `…/objection`, `…/cancel`, and `GET …/staff` to choose who),
+  so a company isn't stuck when the founder it rested on leaves.
 
 Only an active Owner can verify; a Business Developer waits for them. `IN_REVIEW` is blocked too: it
 waits for OctaP. `GET /v1/console/me` gives each organization's `verificationStatus` and
-`verificationRequired` (whether this block applies), so the console opens the verification page instead. Nothing else changes: the business's API keys, its customers
+`verificationRequired` (the guard's own rule: not `VERIFIED`, where eKYC is set up), so the console
+opens the verification page instead, and only where the guard would refuse. Nothing else changes: the business's API keys, its customers
 (earning, redeeming, the member portal), webhook deliveries and the workers keep running, so no
 customer is cut off while the Owner verifies. Where eKYC isn't set up (`EKYC_URL`,
 `EKYC_SERVICE_KEY`), there is nothing to verify with and nothing is blocked.
@@ -421,8 +360,8 @@ reason. Never for a real business.
 
 - **Consent, per purpose** (`PUT /v1/console/organizations/:id/verification/consents`, version
   `IDENTITY_CONSENT_VERSION`). `BIOMETRIC_CHECK` (face match and liveness) is required to start a
-  check. `REVIEW_PHOTOS` is optional: without it an unsure check still goes to a System Admin, but
-  no photos are kept. `CERTIFICATE` is required to upload one. Each give or withdraw is a row in
+  check. `REVIEW_PHOTOS` is optional and keeps nothing now (no try's photos are kept since
+  2026-12-19); withdrawing it still deletes photos kept for a check left in review before then. `CERTIFICATE` is required to upload one. Each give or withdraw is a row in
   `identity_consents` (append-only) and an `organization.identity_consent` audit entry. Withdrawing
   deletes what the purpose covered: the kept photos, or the certificates' files (and a certificate
   not decided yet, before any check). A new wording version asks again.

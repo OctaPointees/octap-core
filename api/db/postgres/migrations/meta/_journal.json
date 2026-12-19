@@ -680,13 +680,6 @@
       "when": 1797532424750,
       "tag": "0096_budget_alerts_points_expiry",
       "breakpoints": true
-    },
-    {
-      "idx": 97,
-      "version": "7",
-      "when": 1797663755975,
-      "tag": "0097_authorization_letters",
-      "breakpoints": true
     }
   ]
 }

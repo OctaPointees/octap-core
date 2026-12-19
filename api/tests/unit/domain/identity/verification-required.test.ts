@@ -30,7 +30,16 @@ describe('verificationAllows', () => {
     ['GET', `${base}/members`, false],
     ['POST', `${base}/api-credentials`, false],
     ['GET', `${base}/verification-code`, false],
-    ['POST', `${base}/verification-code`, false],
+    ['POST', `${base}/verification-code`, true],
+    ['POST', `${base}/change-requests`, false],
+    ['GET', `${base}/closure`, true],
+    ['POST', `${base}/closure/cancel`, true],
+    ['POST', `${base}/closure/other`, false],
+    ['GET', `${base}/founder-change`, true],
+    ['POST', `${base}/founder-change`, true],
+    ['POST', `${base}/founder-change/objection`, true],
+    ['POST', `${base}/founder-change/cancel`, true],
+    ['POST', `${base}/founder-change/approve`, false],
     ['GET', `${base}x/members`, true],
     ['GET', '/v1/console/me', true],
     ['GET', '/v1/platform/verifications', true],
@@ -40,6 +49,17 @@ describe('verificationAllows', () => {
     it.each(cases)(`${status}: %s %s → %s`, (method, path, allowed) => {
       expect(verificationAllows(status, method, path, ORG)).toBe(allowed);
     });
+
+  it('lets a closing request through, and no other change request', () => {
+    for (const status of ['NOT_VERIFIED', 'IN_REVIEW', 'REJECTED'] as OrganizationVerificationStatus[]) {
+      const ask = (body: unknown) => verificationAllows(status, 'POST', `${base}/change-requests`, ORG, body);
+      expect(ask({ requestType: 'DEACTIVATE', confirmation: 'shop' })).toBe(true);
+      for (const requestType of ['UPDATE_IDENTITY', 'PROVISION_PROGRAM', 'BUDGET_TOP_UP', undefined])
+        expect(ask({ requestType })).toBe(false);
+      expect(ask(null)).toBe(false);
+      expect(ask('DEACTIVATE')).toBe(false);
+    }
+  });
 
   it('lets a change request through only to close the organization', () => {
     const path = `${base}/change-requests`;

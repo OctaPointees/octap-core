@@ -198,11 +198,6 @@ becomes the founder through a System Admin, never by the team alone:
   their eKYC. There is no waiting period. Applying sets `founding_owner_id`, audits
   `organization.founder_changed`, and deletes the files (as do rejecting and cancelling). The old
   founder stays an Owner, and the new founder may then change their access.
-- For a company, approving also says what the documents show: `authorization: { signedOn, expiresOn }`
-  for the new founder's authorization letter, or `null` when they are the legal representative (400
-  without it). When the change applies, `organizations.authorized_until` follows it: the old founder's
-  certificate and letter, in force or waiting for review, become `REPLACED` and their files are deleted.
-  If the old founder's letter was in review, the company is `NOT_VERIFIED` and the new founder verifies it.
 - **The person's own eKYC** (`/v1/console/me/verification`, `…/challenge { consentVersion }`,
   `…/attempts`): for someone who never passed eKYC, it checks their CCCD and full name, as typed,
   against the card, with liveness and a face match. A pass makes them a verified person

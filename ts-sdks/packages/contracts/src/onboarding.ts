@@ -12,8 +12,10 @@ export const ORGANIZATIONS_PER_ACCOUNT = 5;
 /** The highest limit an account can be given, by the setting or by a System Admin. */
 export const MAX_ORGANIZATIONS_PER_ACCOUNT = 50;
 /**
- * Failed eKYC attempts an organization gets before it goes to a System Admin, over its whole life:
- * a new certificate does not give more, and only a System Admin's decision starts the count again.
+ * Failed tries an organization gets, over its whole life: eKYC tries and a company's certificate checks
+ * together, and only a System Admin's decision starts the count again. After the last, the person emails
+ * their documents with the organization's ID (`OrganizationVerification.reviewEmail`) and a System Admin
+ * verifies or rejects it by hand.
  */
 export const VERIFICATION_ATTEMPTS = 5;
 /**
@@ -24,8 +26,8 @@ export const CLAIM_CONFLICT_REASON = 'claim_conflict';
 /** Days the photos of a verification waiting for review are kept, at most. */
 export const VERIFICATION_EVIDENCE_RETENTION_DAYS = 30;
 /**
- * Days a business registration certificate's file is kept after a System Admin decided on it (a
- * replaced one goes at once). What was typed from it stays: the decision rests on it.
+ * Days a business registration certificate's file is kept after it was decided (a replaced one goes at
+ * once). What was read from it stays: the decision rests on it.
  */
 export const CERTIFICATE_FILE_RETENTION_DAYS = 30;
 /** Days an eKYC attempt keeps the date of birth read from the card: enough for any review. */
@@ -38,8 +40,9 @@ export const VERIFICATION_DETAILS_RETENTION_DAYS = 30;
  * - `REVIEW_PHOTOS`: keeping the photos, encrypted, for at most
  *   `VERIFICATION_EVIDENCE_RETENTION_DAYS` days, for a System Admin to look at when the check is
  *   unsure (optional: without it, an unsure check is decided without them);
- * - `CERTIFICATE`: keeping a company's business registration certificate and the CCCD it names, for
- *   a System Admin to confirm the legal representative (required for a company).
+ * - `CERTIFICATE`: reading a company's business registration certificate (by OCR, on OctaP's own
+ *   eKYC service) and keeping it and the CCCD it names, to check the legal representative is the person
+ *   verifying (required for a company).
  * Withdrawing one deletes what it covered.
  */
 export type IdentityConsentPurpose = 'BIOMETRIC_CHECK' | 'REVIEW_PHOTOS' | 'CERTIFICATE';
@@ -94,12 +97,25 @@ export type VerificationOutcome = 'PASSED' | 'REVIEW' | 'FAILED';
  * `different_person_in_frames`, `spoof_suspected`, `face_mismatch`, `national_id_mismatch`
  * (failed), and `face_match_uncertain`, `portrait_not_found`, `id_unreadable`,
  * `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired`, `name_mismatch`, `name_unreadable`
- * (review). Core adds `not_legal_representative`: for a company, the card is not the legal
- * representative's the certificate names. The attempt fails; an Owner who is not a legal
- * representative uploads the certificate again with an authorization letter
- * (`CertificateSubmission.authorized`).
+ * (review). A company's certificate check (`CERTIFICATE_CHECK_REASONS`) is a failed try too, with
+ * Core's reasons.
  */
 export type VerificationReason = string;
+
+/**
+ * Why a company's business registration certificate did not verify it. Each is a failed try, shown as an
+ * attempt with outcome `FAILED`:
+ * - `certificate_unreadable`: not a business registration certificate, or its details can't be read;
+ * - `tax_id_mismatch`: it is another company's (the tax ID differs);
+ * - `not_legal_representative`: the legal representative it names is not the person verifying (CCCD or
+ *   name differs from their eKYC). Someone the representative authorized emails the letter instead.
+ */
+export const CERTIFICATE_CHECK_REASONS = [
+  'certificate_unreadable',
+  'tax_id_mismatch',
+  'not_legal_representative',
+] as const;
+export type CertificateCheckReason = (typeof CERTIFICATE_CHECK_REASONS)[number];
 
 /** `GET /v1/console/me/onboarding`: what the signed-in user still has to do before applying. */
 export interface ConsoleOnboarding {
@@ -211,46 +227,34 @@ export interface OrganizationVerification {
   /** Whether a CCCD is on file: without one, the person types it for the check. */
   nationalIdOnFile: boolean;
   /**
-   * The person's verified identity, when it can verify this organization without a new check
-   * (`POST …/verification/identity`): a household's whose CCCD on file is theirs, or a company's whose
-   * certificate waiting for review names them. Null otherwise, and once verified.
+   * The person's identity, proven by eKYC, while the organization is `NOT_VERIFIED`. For a household
+   * whose CCCD on file is theirs (or none is), it verifies it without a new check
+   * (`POST …/verification/identity`). For a company it means the next step is the certificate
+   * (`POST …/verification/certificate`); without it, the person does eKYC with their own CCCD first.
+   * Null otherwise.
    */
   verifiedIdentity: { fullName: string | null; nationalIdLast4: string } | null;
   /** The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`. */
   organizationStatus: string;
   verificationStatus: OrganizationVerificationStatus;
   verifiedAt: string | null;
-  /**
-   * A company verified through an authorization letter: the letter's expiry. Past it the
-   * organization is `NOT_VERIFIED` again until a new letter is accepted. Null otherwise.
-   */
-  authorizedUntil: string | null;
-  /**
-   * A company verified through an authorization letter, in the last `AUTHORIZATION_RENEWAL_WINDOW_DAYS`
-   * before `authorizedUntil`, with no newer letter waiting: the Owner may upload the certificate with
-   * the next letter now. It stays verified while a System Admin reviews it.
-   */
-  canRenew: boolean;
-  /**
-   * That next letter, waiting for a System Admin (the organization stays `VERIFIED` meanwhile). Null
-   * otherwise.
-   */
-  renewal: RegistrationCertificate | null;
-  /** Failed attempts left before the organization goes to a System Admin. */
+  /** Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`). */
   attemptsLeft: number;
   /** The newest attempt, or null before the first. */
   latest: VerificationAttempt | null;
   /**
-   * A company's business registration certificate, once uploaded: what was typed from it. A company
-   * uploads it first; eKYC then checks the card against its legal representative, and a System
-   * Admin confirms it. Null for a household, and before the upload.
+   * A company's business registration certificate in force: what was read from it. The person verifies
+   * their identity with eKYC first, then uploads it; it verifies the company when it names them as the
+   * legal representative. Null for a household, and before one verified it.
    */
   certificate: RegistrationCertificate | null;
   /** The System Admin's reason, once they decided. */
   reviewReason: string | null;
   /**
-   * Where to email documents for a System Admin to review by hand (`VERIFICATION_REVIEW_EMAIL`),
-   * or null when not set.
+   * Where to email documents, with the organization's ID, for a System Admin to verify it by hand
+   * (`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal
+   * representative but authorized by them (the signed authorization letter, the representative's CCCD
+   * and the certificate). Null when not set.
    */
   reviewEmail: string | null;
   /** The consents in force for this organization, by purpose; null when not given (or withdrawn). */
@@ -262,8 +266,9 @@ export interface OrganizationVerification {
 }
 
 /**
- * A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as typed from
- * it: `PENDING` until a System Admin decides.
+ * A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as read from it.
+ * `ACCEPTED` once it verified the company; `PENDING` and `REJECTED` only on ones sent for a System
+ * Admin's review before 2026-12-19.
  */
 export interface RegistrationCertificate {
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
@@ -275,55 +280,6 @@ export interface RegistrationCertificate {
   uploadedAt: string;
   /** The System Admin's reason, once they decided. */
   reason: string | null;
-  /**
-   * When the Owner is not the legal representative: the authorization letter's signing date and
-   * expiry (`YYYY-MM-DD`). Null when the Owner is the representative.
-   */
-  authorization: CertificateAuthorization | null;
-}
-
-/** An authorization letter (giấy uỷ quyền) sent with a certificate: its dates, as typed from it. */
-export interface CertificateAuthorization {
-  signedOn: string;
-  expiresOn: string;
-}
-
-/** How long before today an authorization letter may have been signed. */
-export const AUTHORIZATION_LETTER_MAX_AGE_DAYS = 365;
-/**
- * How long an authorization letter counts, at most, from its signing date. A letter valid "until
- * replaced", with no end date, is typed with this one (Stripe asks for a letter from the last 12 months).
- */
-export const AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS = 12;
-/** Days before an authorization expires when its Owner may send the next letter, staying verified. */
-export const AUTHORIZATION_RENEWAL_WINDOW_DAYS = 30;
-/** Days before an authorization expires when its Owner sees an `authorizationRenewal` open item. */
-export const AUTHORIZATION_REMINDER_DAYS = 14;
-/** Days before it expires when that open item is urgent. */
-export const AUTHORIZATION_URGENT_DAYS = 3;
-
-/**
- * `POST /v1/console/organizations/:id/verification/certificate` (multipart, with the `file`): what the
- * certificate says, typed. The tax ID must be the company's.
- */
-export interface CertificateSubmission {
-  taxId: string;
-  /** The legal representative's full name, as on the certificate. */
-  representativeName: string;
-  /** The legal representative's CCCD, 12 digits, as on the certificate. */
-  nationalId: string;
-  /**
-   * `true` when the Owner is not the legal representative: the multipart then also carries
-   * `authorizationLetter` (PDF, JPEG, PNG or WebP, up to 10 MB), `representativeFront` and
-   * `representativeBack` (the representative's CCCD photos, JPEG, PNG or WebP, up to 8 MB each), and
-   * these dates. The letter is signed within `AUTHORIZATION_LETTER_MAX_AGE_DAYS`, not expired, and
-   * expires at most `AUTHORIZATION_LETTER_MAX_VALIDITY_MONTHS` after it was signed.
-   */
-  authorized?: boolean;
-  /** `YYYY-MM-DD`, with `authorized`. */
-  authorizationSignedOn?: string;
-  /** `YYYY-MM-DD`, after today, with `authorized`. */
-  authorizationExpiresOn?: string;
 }
 
 /** One organization waiting for a System Admin's eKYC review (`GET /v1/platform/verifications`). */
@@ -338,11 +294,6 @@ export interface PlatformVerification {
   representativeName: string | null;
   nationalIdLast4: string | null;
   verificationStatus: OrganizationVerificationStatus;
-  /**
-   * The next authorization letter of a company that stays `VERIFIED` until its current one expires:
-   * approving it moves `authorizedUntil`, rejecting it leaves the current letter in force.
-   */
-  renewal: boolean;
   /**
    * What another account's approved or verified organization holds of this one's: its tax ID or its
    * CCCD on file. Approving it is refused while it does; null when nothing clashes.
@@ -366,11 +317,6 @@ export interface PlatformVerification {
         fileExpiresAt: string | null;
         /** When its file was deleted (retention, or consent withdrawn); what was typed stays. */
         fileDeletedAt: string | null;
-        /**
-         * With an authorization: the letter at `GET …/:organizationId/authorization`, and the
-         * representative's CCCD photos at `GET …/:organizationId/authorization/representative/front`
-         * and `…/back`, while the files are kept (the same retention as the certificate's).
-         */
       })
     | null;
   /** Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, … */
@@ -389,6 +335,13 @@ export interface PlatformVerificationDetail {
   organizationId: string;
   verificationStatus: OrganizationVerificationStatus;
   verifiedAt: string | null;
+  /**
+   * `NOT_VERIFIED` with every try used up (`VERIFICATION_ATTEMPTS`): the person was told to email their
+   * documents with the organization's ID. A System Admin may approve or reject any `NOT_VERIFIED`
+   * organization by hand, with a reason, once its documents came by email (tries used up, or someone the
+   * legal representative authorized).
+   */
+  attemptsUsedUp: boolean;
   /** The latest check as Identity checks shows it; null before any attempt or certificate. */
   check: PlatformVerification | null;
   /** Every eKYC attempt, newest first (up to 20). */

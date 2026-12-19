@@ -146,15 +146,11 @@ describe('OpenAPI request and response schemas', () => {
     'PublicExportsController_downloadLinkedExport',
   ]);
   /** Handlers that answer with an image (`@ImageFile`). */
-  const IMAGE_FILES = new Set([
-    'PlatformVerificationsController_photo',
-    'PlatformVerificationsController_representativePhoto',
-  ]);
+  const IMAGE_FILES = new Set(['PlatformVerificationsController_photo']);
   /** Handlers that answer with a document (`@DocumentFile`): a PDF or a photo. */
   const DOCUMENT_FILES = new Set([
     'PlatformVerificationsController_certificate',
     'PlatformFounderChangeDocumentsController_founderChangeDocument',
-    'PlatformVerificationsController_authorization',
   ]);
   /** Handlers that redirect to a short-lived file URL (`@FileRedirect`): a 302, no body. */
   const REDIRECTS = new Set([
