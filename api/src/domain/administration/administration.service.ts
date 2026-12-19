@@ -341,6 +341,7 @@ export class AdministrationService {
       return await work();
     } catch (error) {
       if (error instanceof ConsoleAccessError) throw new ForbiddenException(forbidden ?? error.message);
+      if (error instanceof ConsoleValidationError) throw new BadRequestException(error.message);
       if (error instanceof ConsoleConflictError) throw new ConflictException(error.message);
       if (error instanceof ConsoleNotFoundError) throw new NotFoundException(notFound);
       throw error;
