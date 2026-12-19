@@ -5,6 +5,7 @@ import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { assistantTurnUsage as usage } from '../schema/assistant-usage.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
+import { addAssistantTokens, requireAssistantTokens } from './license-enforcement.js';
 
 /** Already validated by `AssistantUsageService`. `timeZone` is an IANA name `Intl` resolved. */
 export interface AssistantUsageRange {
@@ -34,10 +35,27 @@ const totalsColumns = {
 export class AssistantUsageRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDb) {}
 
-  async record(entry: AssistantUsageRecord): Promise<void> {
-    await withTenant(this.db, entry.organizationId, (tx) =>
-      tx.insert(usage).values(entry).onConflictDoNothing({ target: usage.requestId }),
-    );
+  /**
+   * Keeps a turn's counts and adds its input and output tokens to the license month's allowance
+   * (`assistantTokensMonthly`), in one transaction. A turn recorded twice counts once.
+   */
+  async record(entry: AssistantUsageRecord, at = new Date()): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const inserted = await withTenant(tx, entry.organizationId, (inner) =>
+        inner
+          .insert(usage)
+          .values({ ...entry, occurredAt: at })
+          .onConflictDoNothing({ target: usage.requestId })
+          .returning({ id: usage.id }),
+      );
+      if (inserted.length)
+        await addAssistantTokens(tx, entry.organizationId, entry.inputTokens + entry.outputTokens, at);
+    });
+  }
+
+  /** 402 once the license month's AI tokens are used up; see `requireAssistantTokens`. */
+  requireTokensLeft(organizationId: string, now = new Date()): Promise<void> {
+    return requireAssistantTokens(this.db, organizationId, now);
   }
 
   async summary(tx: DrizzleDb, organizationId: string, range: AssistantUsageRange) {

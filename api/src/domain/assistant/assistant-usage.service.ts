@@ -32,6 +32,11 @@ export class AssistantUsageService {
     return this.usage.record(entry);
   }
 
+  /** Refuses a new question with 402 once the license month's AI token allowance is used up. */
+  requireTokensLeft(organizationId: string): Promise<void> {
+    return this.usage.requireTokensLeft(organizationId);
+  }
+
   async summary(
     userId: string,
     organizationId: string,

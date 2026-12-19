@@ -248,8 +248,9 @@ export async function seedLicensePlans(db: DrizzleDb) {
         durationDays: 14,
         purchasable: false,
         entitlements: {
-          features: [...all],
-          limits: { transactionsMonthly: 1000, members: 500, apiKeys: 2, teamMembers: 3 },
+          // Every feature but the AI assistant (migration 0098).
+          features: all.filter((feature) => feature !== 'assistant'),
+          limits: { transactionsMonthly: 1000, members: 500, apiKeys: 2, teamMembers: 3, assistantTokensMonthly: null },
         },
       },
       {
@@ -259,7 +260,13 @@ export async function seedLicensePlans(db: DrizzleDb) {
         termMonthsAllowed: [3, 6, 12],
         entitlements: {
           features: ['voucher.batches', 'webhooks', 'sandbox'],
-          limits: { transactionsMonthly: 10_000, members: 5000, apiKeys: 2, teamMembers: 3 },
+          limits: {
+            transactionsMonthly: 10_000,
+            members: 5000,
+            apiKeys: 2,
+            teamMembers: 3,
+            assistantTokensMonthly: null,
+          },
         },
       },
       {
@@ -269,7 +276,13 @@ export async function seedLicensePlans(db: DrizzleDb) {
         termMonthsAllowed: [3, 6, 12],
         entitlements: {
           features: [...all],
-          limits: { transactionsMonthly: 50_000, members: 50_000, apiKeys: 10, teamMembers: 10 },
+          limits: {
+            transactionsMonthly: 50_000,
+            members: 50_000,
+            apiKeys: 10,
+            teamMembers: 10,
+            assistantTokensMonthly: 2_000_000,
+          },
         },
       },
       {
@@ -280,7 +293,13 @@ export async function seedLicensePlans(db: DrizzleDb) {
         purchasable: false,
         entitlements: {
           features: [...all],
-          limits: { transactionsMonthly: null, members: null, apiKeys: 25, teamMembers: null },
+          limits: {
+            transactionsMonthly: null,
+            members: null,
+            apiKeys: 25,
+            teamMembers: null,
+            assistantTokensMonthly: 10_000_000,
+          },
         },
       },
     ])

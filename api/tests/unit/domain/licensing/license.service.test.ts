@@ -75,7 +75,13 @@ describe('LicenseService plan catalogue', () => {
 
 describe('checkEntitlements', () => {
   it('takes known features once and every limit as a positive whole number or null', () => {
-    expect(checkEntitlements(entitlements)).toEqual(entitlements);
+    // Left out, the AI token allowance (added later) means no limit; given, it is checked like the rest.
+    expect(checkEntitlements(entitlements)).toEqual({
+      ...entitlements,
+      limits: { ...entitlements.limits, assistantTokensMonthly: null },
+    });
+    const withTokens = { ...entitlements, limits: { ...entitlements.limits, assistantTokensMonthly: 2_000_000 } };
+    expect(checkEntitlements(withTokens)).toEqual(withTokens);
     const wrong: [unknown, RegExp][] = [
       [null, /features must list/],
       [{ ...entitlements, features: ['teleport'] }, /features must list/],
@@ -83,6 +89,10 @@ describe('checkEntitlements', () => {
       [{ ...entitlements, limits: [] }, /limits must be an object/],
       [{ ...entitlements, limits: { ...entitlements.limits, storage: 1 } }, /Unknown limit: storage/],
       [{ ...entitlements, limits: { ...entitlements.limits, apiKeys: 0 } }, /limits.apiKeys/],
+      [
+        { ...entitlements, limits: { ...entitlements.limits, assistantTokensMonthly: 0 } },
+        /limits.assistantTokensMonthly/,
+      ],
       [{ features: [], limits: { transactionsMonthly: 1, members: 1, apiKeys: 1 } }, /limits.teamMembers/],
     ];
     for (const [value, message] of wrong) expect(() => checkEntitlements(value)).toThrow(message);

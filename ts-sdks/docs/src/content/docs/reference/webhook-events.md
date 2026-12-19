@@ -40,7 +40,7 @@ An endpoint receives every type unless the Owner chose some. To read events your
 | [`budget.low`](#budgetlow) | The issuance budget crossed one of the Owner's percentages (80% and 95% by default), or lasts the Owner's days or fewer | Checked every 5 minutes, one per crossing, at most one a day for days left |
 | [`budget.issuance_unusual`](#budgetissuance_unusual) | More points went out today than the Owner's daily limit, or none for the Owner's quiet hours | Checked every 5 minutes, at most one a day, one per quiet spell |
 | [`points.expiring`](#pointsexpiring) | A customer's points expire within 30 days, then within 7 | Checked every 10 minutes, once per step for the same points |
-| [`license.usage_threshold`](#licenseusage_threshold) | This license month's transactions reached 80% or 100% of the license's limit | Queued with the transaction, once per threshold and license month |
+| [`license.usage_threshold`](#licenseusage_threshold) | This license month's transactions, or AI assistant tokens, reached 80% or 100% of the license's limit | Queued with the transaction, once per threshold and license month |
 | [`license.expiry_notice`](#licenseexpiry_notice) | Your license is 30, 7 or 1 days from its end, entered its grace period, or expired | Checked every 15 minutes, one per step |
 | [`program.provisioned` and the other program and budget changes](#program-and-budget-changes) | A change to your program's terms was applied, or was not | Queued when the worker finishes |
 | [`license.activated`, `license.renewed`, `license.upgraded`](#licenseactivated-licenserenewed-and-licenseupgraded) | Your transfer paid a license order | Queued with the payment, once per order |
@@ -285,11 +285,13 @@ A reminder for your customer: points of theirs expire soon. It arrives when poin
 
 Your organization's transactions this license month (earns, POS redemptions and paid voucher claims) reached 80% or 100% of what its license allows. Past 100% they keep going until 110%, then each is refused with 402 `LICENSE_LIMIT_REACHED` until the next license month starts at `periodEnd`. Upgrade the license to raise the limit.
 
+With `limit: 'assistantTokensMonthly'`, it is the console Assistant's AI tokens instead: at 100% new questions are refused with 402 until `periodEnd`.
+
 | Field | Type | Description |
 | --- | --- | --- |
-| `limit` | `'transactionsMonthly'` | The limit it is about |
+| `limit` | `'transactionsMonthly' \| 'assistantTokensMonthly'` | The limit it is about |
 | `threshold` | `80 \| 100` | The percentage reached |
-| `used` | `number` | Transactions counted this license month, this one included |
+| `used` | `number` | Transactions (or AI tokens) counted this license month, this one included |
 | `allowed` | `number` | The license's monthly limit |
 | `periodStart` | `string` | When this license month started |
 | `periodEnd` | `string` | When it ends and the count starts again |

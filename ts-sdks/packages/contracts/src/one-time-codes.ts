@@ -83,6 +83,8 @@ export interface TestMessage {
   /** The text a real SMS or email would carry. */
   body: string;
   code: string;
+  /** The code was really emailed too (`OTP_DELIVERY=smtp`); false: only kept here, never sent. */
+  emailed: boolean;
   status: TestMessageStatus;
   /** Wrong tries so far. */
   attempts: number;

@@ -7,7 +7,7 @@ description: Đặt quy tắc tích điểm, nạp thêm ngân sách, đổi m�
 
 ## Thiết lập chương trình
 
-1. Vào **Settings › Loyalty program** và bấm **Set your points rules**.
+1. Vào **Loyalty program** và bấm **Set your points rules**.
 2. Điền bốn bước:
    - **Point value**: 1 điểm được trừ bao nhiêu tiền ở lần mua sau.
    - **% back**: phần trăm giá trị mỗi đơn hàng được hoàn lại thành điểm, lớn hơn 0% và tối đa 50%.

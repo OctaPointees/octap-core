@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { type SQL, and, count, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql, notInArray } from 'drizzle-orm';
 import {
   CERTIFICATE_FILE_RETENTION_DAYS,
   type CertificateCheckReason,
@@ -8,6 +8,8 @@ import {
   IDENTITY_CONSENT_VERSION,
   VERIFICATION_ATTEMPTS,
   VERIFICATION_DETAILS_RETENTION_DAYS,
+  type AuthorizationPaperName,
+  type AuthorizationPapers,
   type IdentityConsent,
   type IdentityConsentInput,
   type IdentityConsentPurpose,
@@ -23,6 +25,7 @@ import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import {
   identityConsents,
+  organizationAuthorizationPapers,
   organizationIdentityDetails,
   organizationRegistrationCertificates,
   organizationVerificationEvidence,
@@ -31,7 +34,7 @@ import {
   organizations,
 } from '../schema/organizations.schema.js';
 import { OrganizationIdentityCipher } from '../organization-identity.cipher.js';
-import { IdentityFileStore, certificateKey } from '#infra/clients/identity-files/identity-file-store.js';
+import { IdentityFileStore, certificateKey, papersKey } from '#infra/clients/identity-files/identity-file-store.js';
 import type { CertificateReading } from '#infra/clients/ekyc/ekyc.client.js';
 import { IdentityAlertsRepository } from './identity-alerts.repository.js';
 import { recordAudit, recordPlatformRead } from './audit.repository.js';
@@ -55,8 +58,8 @@ const DAY_MS = 86_400_000;
 
 /**
  * Core's reason for a company's certificate that names someone else as its legal representative (not
- * the person verifying, by CCCD and name): a failed try. Someone the representative authorized emails
- * the letter instead (`reviewEmail`).
+ * the person verifying, by CCCD and name): a failed try. Someone the representative authorized sends
+ * the papers instead (`recordAuthorization`), for a System Admin to check.
  */
 export const NOT_LEGAL_REPRESENTATIVE: CertificateCheckReason = 'not_legal_representative';
 
@@ -65,12 +68,50 @@ type Organization = typeof organizations.$inferSelect;
 type ChangeRequest = typeof organizationChangeRequests.$inferSelect;
 type VerificationRow = typeof organizationVerifications.$inferSelect;
 type CertificateRow = typeof organizationRegistrationCertificates.$inferSelect;
+type PapersRow = typeof organizationAuthorizationPapers.$inferSelect;
 
 /** A certificate file, as uploaded. */
 export interface CertificateUpload {
   mimetype: string;
   data: Buffer;
 }
+
+/** The order an authorization's files are packed in, and the only names served. */
+export const AUTHORIZATION_PAPERS: readonly AuthorizationPaperName[] = [
+  'letter',
+  'representative-front',
+  'representative-back',
+];
+
+/** What someone a legal representative authorized sends: the files, and that representative as typed. */
+export interface AuthorizationUpload {
+  certificate: CertificateUpload;
+  /** In `AUTHORIZATION_PAPERS` order. */
+  papers: { name: AuthorizationPaperName; mimetype: string; data: Buffer }[];
+  representativeName: string;
+  representativeNationalId: string;
+}
+
+/** What OCR read from the certificate, as kept for the System Admin: no full CCCD. */
+const certificateRead = (reading: CertificateReading | null) =>
+  reading?.isCertificate
+    ? {
+        taxId: reading.taxId,
+        companyName: reading.companyName,
+        representatives: reading.representatives.map((representative) => ({
+          fullName: representative.fullName,
+          nationalIdLast4: representative.nationalId?.slice(-4) ?? null,
+        })),
+      }
+    : null;
+
+const toAuthorization = (certificate: CertificateRow): AuthorizationPapers => ({
+  status: certificate.status === 'REPLACED' ? 'REJECTED' : certificate.status,
+  representativeName: certificate.representativeName,
+  representativeNationalIdLast4: certificate.representativeNationalIdLast4,
+  sentAt: certificate.createdAt.toISOString(),
+  reason: certificate.reason,
+});
 
 import { comparableName, isListedRepresentative } from './representative-names.js';
 
@@ -312,7 +353,21 @@ export class OrganizationVerificationsRepository {
         const gone = await tx.select({ fileKey: c.fileKey }).from(c).where(held);
         await tx.update(c).set(certificateFilesGone(now)).where(held);
         removed.push(...gone.map((row) => row.fileKey));
-        if (org.verificationStatus === 'NOT_VERIFIED')
+        removed.push(
+          ...(await this.dropPapers(tx, eq(organizationAuthorizationPapers.organizationId, organizationId), now)),
+        );
+        // Papers waiting for a System Admin can't be checked without their files: they are withdrawn too.
+        const waiting = await this.certificate(tx, organizationId);
+        const papersWaiting =
+          org.verificationStatus === 'IN_REVIEW' &&
+          waiting?.status === 'PENDING' &&
+          !!(await this.papers(tx, waiting.id));
+        if (papersWaiting)
+          await tx
+            .update(organizations)
+            .set({ verificationStatus: 'NOT_VERIFIED', updatedAt: now })
+            .where(eq(organizations.id, organizationId));
+        if (org.verificationStatus === 'NOT_VERIFIED' || papersWaiting)
           await tx
             .update(c)
             .set({ status: 'REPLACED' })
@@ -329,7 +384,8 @@ export class OrganizationVerificationsRepository {
             ...Object.fromEntries(changed.map((purpose) => [purpose, input[purpose]])),
           },
         });
-      return this.view(tx, org, userId);
+      const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+      return this.view(tx, current, userId);
     });
     await this.discard(removed);
     return view;
@@ -441,6 +497,24 @@ export class OrganizationVerificationsRepository {
     return row ?? null;
   }
 
+  /** The papers sent with a certificate, when someone a legal representative authorized sent it. */
+  private async papers(tx: Tx, certificateId: string): Promise<PapersRow | null> {
+    const [row] = await tx
+      .select()
+      .from(organizationAuthorizationPapers)
+      .where(eq(organizationAuthorizationPapers.certificateId, certificateId));
+    return row ?? null;
+  }
+
+  /** Deletes the files of the papers `where` picks; returns their bucket keys, to discard after the commit. */
+  private async dropPapers(tx: Tx, where: SQL, now: Date): Promise<(string | null)[]> {
+    const p = organizationAuthorizationPapers;
+    const held = and(where, isNull(p.fileDeletedAt));
+    const gone = await tx.select({ fileKey: p.fileKey }).from(p).where(held);
+    if (gone.length > 0) await tx.update(p).set({ fileEncrypted: null, fileKey: null, fileDeletedAt: now }).where(held);
+    return gone.map((row) => row.fileKey);
+  }
+
   /** Whether a System Admin has reason to look at an organization's identity files now. */
   private needsReview(org: Organization | undefined): boolean {
     if (!org) return false;
@@ -482,7 +556,10 @@ export class OrganizationVerificationsRepository {
       .from(organizationIdentityDetails)
       .where(eq(organizationIdentityDetails.organizationId, org.id));
     const identity = userId && org.verificationStatus === 'NOT_VERIFIED' ? await this.personIdentity(tx, userId) : null;
-    const certificate = org.organizationType === 'COMPANY' ? await this.certificate(tx, org.id) : null;
+    const inForce = org.organizationType === 'COMPANY' ? await this.certificate(tx, org.id) : null;
+    // A certificate an authorized person sent is theirs to follow as `authorization`, not the person's own.
+    const sentWithPapers = inForce ? !!(await this.papers(tx, inForce.id)) : false;
+    const certificate = sentWithPapers ? null : inForce;
     return {
       organizationId: org.id,
       organizationType: org.organizationType,
@@ -501,6 +578,7 @@ export class OrganizationVerificationsRepository {
         org.verificationStatus === 'VERIFIED' || org.verificationStatus === 'REJECTED'
           ? (review?.reason ?? null)
           : null,
+      authorization: inForce && sentWithPapers ? toAuthorization(inForce) : null,
       consents: userId
         ? await this.consents(tx, userId, org.id)
         : { BIOMETRIC_CHECK: null, REVIEW_PHOTOS: null, CERTIFICATE: null },
@@ -778,6 +856,9 @@ export class OrganizationVerificationsRepository {
         )
         .returning({ fileKey: organizationRegistrationCertificates.fileKey });
       removed.push(...replaced.map((row) => row.fileKey));
+      removed.push(
+        ...(await this.dropPapers(tx, eq(organizationAuthorizationPapers.organizationId, organizationId), now)),
+      );
       const id = randomUUID();
       const file = await this.store(certificateKey(id), this.cipher.sealEvidence(upload.data, id));
       const [certificate] = await tx
@@ -833,13 +914,145 @@ export class OrganizationVerificationsRepository {
     return result;
   }
 
-  private async requireOpen(tx: Tx, org: Organization) {
+  /**
+   * What an authorized person's papers need before they are read: a company open to verification (its
+   * tries don't matter: a System Admin checks the papers), consent to keeping them, the person's own
+   * identity proven by eKYC (the letter must name them), a representative who is not the person
+   * (they would upload the certificate themselves), and no other account's verified claim on the tax ID.
+   */
+  private async authorizationChecks(tx: Tx, userId: string, org: Organization, representativeNationalId: string) {
+    if (org.organizationType !== 'COMPANY')
+      throw new ConsoleConflictError('Only a company is verified with an authorization letter');
+    await this.requireOpen(tx, org, false);
+    await this.requireConsent(tx, userId, org.id, 'CERTIFICATE');
+    const identity = await this.personIdentity(tx, userId);
+    if (!identity)
+      throw new ConsoleConflictError(
+        'Verify your own identity with eKYC first: the authorization letter must name you',
+      );
+    if (this.cipher.lookup(representativeNationalId) === identity.lookup)
+      throw new ConsoleConflictError(
+        'That is your own CCCD: as the legal representative, upload the business registration certificate instead',
+      );
+    await requireClaimsFreeToVerify(tx, org.id);
+    return identity;
+  }
+
+  /** Checks an authorized person may send the papers now, before the certificate is read. */
+  async beginAuthorization(userId: string, organizationId: string, representativeNationalId: string): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const { org } = await this.subject(tx, userId, organizationId, 'share');
+      await this.authorizationChecks(tx, userId, org, representativeNationalId);
+    });
+  }
+
+  /**
+   * An authorized person's papers, checked again (`authorizationChecks`): the certificate is kept,
+   * sealed, as `PENDING` with the representative as typed (replacing any earlier one), the letter and
+   * the representative's CCCD photos with it, and the organization goes `IN_REVIEW` for a System Admin
+   * (`review`). No try is used. `reading` is what OCR made of the certificate, for the System Admin.
+   */
+  async recordAuthorization(
+    userId: string,
+    organizationId: string,
+    upload: AuthorizationUpload,
+    reading: CertificateReading | null,
+    now = new Date(),
+  ): Promise<VerificationView> {
+    const removed: (string | null)[] = [];
+    const stored: string[] = [];
+    try {
+      const result = await this.db.transaction(async (tx) => {
+        const { org } = await this.subject(tx, userId, organizationId, 'update');
+        await this.authorizationChecks(tx, userId, org, upload.representativeNationalId);
+        const replaced = await tx
+          .update(organizationRegistrationCertificates)
+          .set({ status: 'REPLACED', ...certificateFilesGone(now) })
+          .where(
+            and(
+              eq(organizationRegistrationCertificates.organizationId, organizationId),
+              ne(organizationRegistrationCertificates.status, 'REPLACED'),
+            ),
+          )
+          .returning({ fileKey: organizationRegistrationCertificates.fileKey });
+        removed.push(...replaced.map((row) => row.fileKey));
+        removed.push(
+          ...(await this.dropPapers(tx, eq(organizationAuthorizationPapers.organizationId, organizationId), now)),
+        );
+        const id = randomUUID();
+        const papersId = randomUUID();
+        const certificateFile = await this.store(
+          certificateKey(id),
+          this.cipher.sealEvidence(upload.certificate.data, id),
+        );
+        if (certificateFile.key) stored.push(certificateFile.key);
+        const packed = packPhotos(upload.papers);
+        const papersFile = await this.store(papersKey(papersId), this.cipher.sealEvidence(packed, papersId));
+        if (papersFile.key) stored.push(papersFile.key);
+        const nationalId = upload.representativeNationalId;
+        await tx.insert(organizationRegistrationCertificates).values({
+          id,
+          organizationId,
+          userId,
+          taxId: reading?.taxId ?? org.taxId ?? '',
+          representativeName: upload.representativeName,
+          representativeNationalIdEncrypted: this.cipher.encrypt(nationalId, organizationId),
+          representativeNationalIdLast4: nationalId.slice(-4),
+          representativeNationalIdLookup: this.cipher.lookup(nationalId),
+          mimetype: upload.certificate.mimetype,
+          fileEncrypted: certificateFile.inline,
+          fileKey: certificateFile.key,
+          status: 'PENDING',
+          createdAt: now,
+        });
+        await tx.insert(organizationAuthorizationPapers).values({
+          id: papersId,
+          organizationId,
+          certificateId: id,
+          userId,
+          files: upload.papers.map((paper) => ({ name: paper.name, mimetype: paper.mimetype })),
+          fileEncrypted: papersFile.inline,
+          fileKey: papersFile.key,
+          certificateRead: certificateRead(reading),
+          createdAt: now,
+        });
+        await tx
+          .update(organizations)
+          .set({ verificationStatus: 'IN_REVIEW', verifiedAt: null, updatedAt: now })
+          .where(eq(organizations.id, organizationId));
+        await recordAudit(tx, {
+          organizationId,
+          action: 'organization.authorization_sent',
+          targetType: 'organization_registration_certificate',
+          targetId: id,
+          changes: {
+            verificationStatus: 'IN_REVIEW',
+            representativeNationalIdLast4: nationalId.slice(-4),
+            taxIdRead: reading?.taxId ?? null,
+          },
+        });
+        const [current] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+        return this.view(tx, current, userId);
+      });
+      await this.discard(removed);
+      return result;
+    } catch (error) {
+      // Nothing was kept: the objects put for it go too.
+      await this.discard(stored);
+      throw error;
+    }
+  }
+
+  /**
+   * Refuses a check on an organization that is verified, rejected, in review, or (`tries`) out of tries.
+   */
+  private async requireOpen(tx: Tx, org: Organization, tries = true) {
     if (org.verificationStatus === 'VERIFIED') throw new ConsoleConflictError('This organization is already verified');
     if (org.verificationStatus === 'REJECTED')
       throw new ConsoleConflictError('OctaP did not accept this organization’s verification; see the reason given');
     if (org.verificationStatus === 'IN_REVIEW')
       throw new ConsoleConflictError('A System Admin is reviewing this organization’s verification');
-    if ((await this.failures(tx, org.id)) >= VERIFICATION_ATTEMPTS)
+    if (tries && (await this.failures(tx, org.id)) >= VERIFICATION_ATTEMPTS)
       throw new ConsoleConflictError(
         'No verification attempts are left: email your documents to OctaP with this organization’s ID, and a System Admin verifies it by hand',
       );
@@ -949,14 +1162,23 @@ export class OrganizationVerificationsRepository {
     });
   }
 
-  /** Organizations waiting for a System Admin's eKYC review, oldest first. */
+  /**
+   * Active organizations waiting for a System Admin's identity review, oldest first. A new
+   * organization's check is not listed: it is reviewed with its application in Requests, where
+   * approving decides both (`approveApplicationInReview`) and rejecting rejects both.
+   */
   async queue(adminId: string): Promise<PlatformVerification[]> {
     return this.db.transaction(async (tx) => {
       await requireSystemAdmin(tx, adminId);
       const orgs = await tx
         .select()
         .from(organizations)
-        .where(and(ne(organizations.status, 'ARCHIVED'), eq(organizations.verificationStatus, 'IN_REVIEW')))
+        .where(
+          and(
+            notInArray(organizations.status, ['ARCHIVED', 'PENDING_APPROVAL']),
+            eq(organizations.verificationStatus, 'IN_REVIEW'),
+          ),
+        )
         .orderBy(organizations.updatedAt)
         .limit(100);
       const items: PlatformVerification[] = [];
@@ -1040,6 +1262,13 @@ export class OrganizationVerificationsRepository {
       .select({ attempts: count() })
       .from(organizationVerifications)
       .where(eq(organizationVerifications.organizationId, org.id));
+    const papers = certificate ? await this.papers(tx, certificate.id) : null;
+    const [sender] = papers
+      ? await tx
+          .select({ fullName: systemUsers.identityFullName, last4: systemUsers.identityNationalIdLast4 })
+          .from(systemUsers)
+          .where(eq(systemUsers.id, papers.userId))
+      : [];
     return {
       organizationId: org.id,
       organizationName: org.name,
@@ -1065,6 +1294,16 @@ export class OrganizationVerificationsRepository {
             fileDeletedAt: certificate.fileDeletedAt?.toISOString() ?? null,
           }
         : null,
+      authorization:
+        certificate && papers
+          ? {
+              ...toAuthorization(certificate),
+              files: papers.files as { name: AuthorizationPaperName; mimetype: string }[],
+              filesDeletedAt: papers.fileDeletedAt?.toISOString() ?? null,
+              authorizedPerson: { fullName: sender?.fullName ?? null, nationalIdLast4: sender?.last4 ?? null },
+              certificateRead: (papers.certificateRead as ReturnType<typeof certificateRead>) ?? null,
+            }
+          : null,
       photos:
         attempt && evidence
           ? ['front', 'back', ...Array.from({ length: attempt.frameCount }, (_, index) => `frame-${index}`)]
@@ -1145,11 +1384,47 @@ export class OrganizationVerificationsRepository {
   }
 
   /**
-   * A System Admin's decision, with a reason: on an organization in review (sent there before
-   * 2026-12-19), or by hand on any `NOT_VERIFIED` one whose documents came by email (its tries used up,
-   * or someone the legal representative authorized). Approval verifies it (and approves a waiting
-   * application); rejection marks it `REJECTED` (and rejects a waiting application). Photos kept for a
-   * review are deleted either way.
+   * One file of an authorized person's papers (`AUTHORIZATION_PAPERS`), decrypted, for a System Admin.
+   * Each look is in the organization's audit log. Throws `ConsoleNotFoundError` when there is none.
+   */
+  async paperFile(adminId: string, organizationId: string, name: AuthorizationPaperName): Promise<EvidencePhoto> {
+    return this.db.transaction(async (tx) => {
+      await requireSystemAdmin(tx, adminId);
+      const [org] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+      const certificate = await this.certificate(tx, organizationId);
+      const papers = certificate ? await this.papers(tx, certificate.id) : null;
+      if (!papers) throw new ConsoleNotFoundError('No authorization papers were sent for this organization');
+      const sealed = await this.load(papers.fileEncrypted, papers.fileKey);
+      if (!sealed)
+        throw new ConsoleNotFoundError(
+          'The papers’ files were deleted: they are kept only for a while after the decision',
+        );
+      const file = unpackPhotos(this.cipher.openEvidence(sealed, papers.id)).find((paper) => paper.name === name);
+      if (!file) throw new ConsoleNotFoundError('No such paper');
+      await recordAudit(tx, {
+        organizationId,
+        action: 'platform.authorization_paper.read',
+        targetType: 'organization_registration_certificate',
+        targetId: papers.certificateId,
+        changes: { paper: name },
+      });
+      await this.alerts.noteRead(tx, {
+        actorId: adminId,
+        organizationId,
+        file: 'certificate',
+        inReview: this.needsReview(org),
+      });
+      return file;
+    });
+  }
+
+  /**
+   * A System Admin's decision, with a reason: on an organization in review (an authorized person's
+   * papers, or a claim clash), or by hand on any `NOT_VERIFIED` one whose documents came by email (its
+   * tries used up). Approval verifies it (and approves a waiting application), with the certificate's
+   * legal representative on file. Rejection marks it `REJECTED` (and rejects a waiting application),
+   * except for papers: they are rejected and the organization goes back to `NOT_VERIFIED`, to send
+   * corrected ones. Photos kept for a review are deleted either way.
    */
   async review(adminId: string, organizationId: string, approve: boolean, reason: string, now = new Date()) {
     const removed: (string | null)[] = [];
@@ -1166,7 +1441,13 @@ export class OrganizationVerificationsRepository {
         .where(eq(organizationVerifications.organizationId, organizationId))
         .orderBy(desc(organizationVerifications.createdAt))
         .limit(1);
-      const status = approve ? ('VERIFIED' as const) : ('REJECTED' as const);
+      const certificate = org.organizationType === 'COMPANY' ? await this.certificate(tx, organizationId) : null;
+      // An authorized person's papers, rejected, go back to them to send corrected ones: not final.
+      const papers =
+        org.verificationStatus === 'IN_REVIEW' && certificate?.status === 'PENDING'
+          ? await this.papers(tx, certificate.id)
+          : null;
+      const status = approve ? ('VERIFIED' as const) : papers ? ('NOT_VERIFIED' as const) : ('REJECTED' as const);
       await tx
         .update(organizations)
         .set({ verificationStatus: status, verifiedAt: approve ? now : null, updatedAt: now })
@@ -1193,9 +1474,8 @@ export class OrganizationVerificationsRepository {
             sql`${organizationVerifications.idCard} ? 'dateOfBirth'`,
           ),
         );
-      // A company's certificate left waiting for review is decided with it: accepted, its legal
-      // representative is on file.
-      const certificate = org.organizationType === 'COMPANY' ? await this.certificate(tx, organizationId) : null;
+      // A company's certificate left waiting for review (an authorized person's, with their papers) is
+      // decided with it: accepted, its legal representative is on file.
       if (certificate?.status === 'PENDING') {
         await tx
           .update(organizationRegistrationCertificates)
@@ -1217,9 +1497,11 @@ export class OrganizationVerificationsRepository {
           verificationStatus: status,
           reason,
           ...(byHand ? { byHand: true } : {}),
+          ...(papers ? { authorizationPapers: approve ? 'ACCEPTED' : 'REJECTED' } : {}),
         },
       });
-      if (org.status === 'PENDING_APPROVAL') {
+      // A waiting application stays open while rejected papers can be sent again.
+      if (org.status === 'PENDING_APPROVAL' && status !== 'NOT_VERIFIED') {
         const [application] = await tx
           .select()
           .from(organizationChangeRequests)
@@ -1237,6 +1519,31 @@ export class OrganizationVerificationsRepository {
     });
     await this.discard(removed);
     return result;
+  }
+
+  /**
+   * Approving an application whose identity check waits for a System Admin (an authorized person's
+   * papers, a claim clash) approves the check with it, as Identity checks would: one decision verifies
+   * the organization, files its representative and approves the application. Null when the check isn't
+   * waiting, for the caller to approve the application alone (its verification stays to be done).
+   */
+  async approveApplicationInReview(adminId: string, requestId: string, reason: string, now = new Date()) {
+    const [waiting] = await this.db
+      .select({ organizationId: organizations.id })
+      .from(organizationChangeRequests)
+      .innerJoin(organizations, eq(organizations.id, organizationChangeRequests.organizationId))
+      .where(
+        and(
+          eq(organizationChangeRequests.id, requestId),
+          eq(organizationChangeRequests.requestType, 'CREATE_ORGANIZATION'),
+          eq(organizationChangeRequests.status, 'PENDING'),
+          eq(organizations.status, 'PENDING_APPROVAL'),
+          eq(organizations.verificationStatus, 'IN_REVIEW'),
+        ),
+      );
+    if (!waiting) return null;
+    await this.review(adminId, waiting.organizationId, true, reason, now);
+    return { organizationId: waiting.organizationId };
   }
 
   /** Deletes photos past their retention, up to `limit` rows; returns how many. */
@@ -1310,7 +1617,18 @@ export class OrganizationVerificationsRepository {
         .update(c)
         .set({ status: 'REJECTED', reason: 'Not sent for review within the retention period', decidedAt: now })
         .where(inArray(c.id, abandoned));
-    await this.discard(expired.map((row) => row.fileKey));
+    // An authorized person's papers go with their certificate's file.
+    const papers = await this.db.transaction((tx) =>
+      this.dropPapers(
+        tx,
+        inArray(
+          organizationAuthorizationPapers.certificateId,
+          expired.map((row) => row.id),
+        ),
+        now,
+      ),
+    );
+    await this.discard([...expired.map((row) => row.fileKey), ...papers]);
     return expired.length;
   }
 

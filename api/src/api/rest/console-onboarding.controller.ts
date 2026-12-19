@@ -43,6 +43,7 @@ import {
   MAX_FRAMES,
   MAX_PHOTO_BYTES,
   OrganizationVerificationService,
+  type AuthorizationFiles,
   type CertificateFile,
   type VerificationUploads,
 } from '#domain/identity/organization-verification.service.js';
@@ -53,6 +54,7 @@ import type {
   ConsolePhoneVerifyBodyDto,
   ConsoleProfileBodyDto,
   ApplicationCheckBodyDto,
+  AuthorizationPapersBodyDto,
   VerificationReviewBodyDto,
   VerificationSubmitBodyDto,
   OnboardingStepBodyDto,
@@ -211,6 +213,68 @@ export class ConsoleOnboardingController {
     return this.verification.uploadCertificate(request.consoleIdentity.user.id, orgId, files);
   }
 
+  /**
+   * The papers of someone a company's legal representative authorized, once their own identity is
+   * verified by eKYC: the business registration certificate, the authorization letter that
+   * representative signed, and both sides of their CCCD (each a PDF or a photo, up to 10 MB), with the
+   * representative's name and CCCD. A System Admin checks them by hand: the organization is `IN_REVIEW`
+   * until they decide. Uses no try.
+   */
+  @Post('organizations/:organizationId/verification/authorization')
+  @Header('Cache-Control', 'no-store')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'certificate', maxCount: 1 },
+        { name: 'letter', maxCount: 1 },
+        { name: 'representativeFront', maxCount: 1 },
+        { name: 'representativeBack', maxCount: 1 },
+      ],
+      { limits: { fileSize: MAX_CERTIFICATE_BYTES, files: 4, fields: 10 } },
+    ),
+  )
+  @Multipart([
+    { name: 'certificate', kind: 'file', required: true, description: 'The business registration certificate' },
+    {
+      name: 'letter',
+      kind: 'file',
+      required: true,
+      description: 'The authorization letter, signed by the legal representative',
+    },
+    {
+      name: 'representativeFront',
+      kind: 'file',
+      required: true,
+      description: 'The front of the legal representative’s CCCD',
+    },
+    {
+      name: 'representativeBack',
+      kind: 'file',
+      required: true,
+      description: 'The back of the legal representative’s CCCD',
+    },
+    {
+      name: 'representativeName',
+      kind: 'text',
+      required: true,
+      description: 'The legal representative’s name, as on their CCCD',
+    },
+    {
+      name: 'representativeNationalId',
+      kind: 'text',
+      required: true,
+      description: 'The legal representative’s CCCD, 12 digits',
+    },
+  ])
+  sendAuthorization(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @UploadedFiles() files: AuthorizationFiles | undefined,
+    @Body() body: AuthorizationPapersBodyDto,
+  ): Promise<OrganizationVerification> {
+    return this.verification.sendAuthorization(request.consoleIdentity.user.id, orgId, files, body ?? {});
+  }
+
   /** A liveness challenge: the actions to photograph, in order, valid 5 minutes, once. */
   @Post('organizations/:organizationId/verification/challenge')
   @Header('Cache-Control', 'no-store')
@@ -312,6 +376,28 @@ export class PlatformVerificationsController {
     @Res() res: ImageResponse,
   ): Promise<void> {
     const file = await this.verification.certificateFile(request.consoleIdentity.user.id, orgId);
+    res.setHeader('Content-Type', file.mimetype);
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Shown inline from the API's origin: a PDF that carries script runs in a sandbox, with no origin.
+    res.setHeader('Content-Security-Policy', 'sandbox');
+    res.end(file.data);
+  }
+
+  /**
+   * One of an authorized person's papers: `letter`, `representative-front` or `representative-back`
+   * (the certificate is `.../certificate`). Each look is in the organization's audit log.
+   */
+  @Get(':organizationId/papers/:name')
+  @DocumentFile('The paper, as it was uploaded: PDF or a photo.')
+  async paper(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('name') name: string,
+    @Res() res: ImageResponse,
+  ): Promise<void> {
+    const file = await this.verification.paperFile(request.consoleIdentity.user.id, orgId, name);
     res.setHeader('Content-Type', file.mimetype);
     res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Cache-Control', 'no-store');

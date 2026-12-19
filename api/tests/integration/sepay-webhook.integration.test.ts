@@ -467,7 +467,7 @@ describe('SePay webhook and transfer matching (OCT-330, part 2)', () => {
           monthlyPriceVnd: 1_500_000,
           entitlements: {
             features: ['voucher.batches'],
-            limits: { transactionsMonthly: 1, members: 1, apiKeys: 1, teamMembers: 1 },
+            limits: { transactionsMonthly: 1, members: 1, apiKeys: 1, teamMembers: 1, assistantTokensMonthly: 1 },
           },
         })
         .where(eq(schema.licensePlans.id, plans.STARTER.id));

@@ -69,12 +69,12 @@ describe('console onboarding and protected portal operations', () => {
       .expect(201);
     return { id: approval.body.organizationId as string, requestId: request.body.id as string };
   }
-  const invite = (id: string, email = 'developer@example.com') =>
+  const invite = (id: string, email = 'developer@example.com', persona?: string) =>
     ctx
       .http()
       .post(`/v1/console/organizations/${id}/invitations`)
       .set('Authorization', bearer('owner'))
-      .send({ email });
+      .send(persona ? { email, persona } : { email });
   const accept = (token: string, actor = 'developer') =>
     ctx.http().post(`/v1/console/invitations/${token}/accept`).set('Authorization', bearer(actor)).send({});
 
@@ -127,13 +127,13 @@ describe('console onboarding and protected portal operations', () => {
       (await ctx.http().get('/v1/console/me').set('Authorization', bearer(actor))).body.organizations.find(
         (o: { organizationId: string }) => o.organizationId === org.id,
       )?.persona;
-    // Invitations are for Business Developers only.
+    // A Business Developer can't invite anyone, an Owner least of all.
     await ctx
       .http()
       .post(`/v1/console/organizations/${org.id}/invitations`)
-      .set('Authorization', bearer('owner'))
+      .set('Authorization', bearer('developer'))
       .send({ email: 'stranger@example.com', persona: 'BUSINESS_OWNER' })
-      .expect(400);
+      .expect(403);
     await accept((await invite(org.id, 'stranger@example.com').expect(201)).body.token, 'stranger').expect(201);
     await accept((await invite(org.id).expect(201)).body.token).expect(201);
     await access('developer', ids.stranger, { persona: 'BUSINESS_OWNER' }).expect(403);
@@ -492,10 +492,36 @@ describe('console onboarding and protected portal operations', () => {
       expect(await tx.select().from(schema.organizationChangeRequests)).toEqual([]);
     });
   });
+  it('invites an Owner directly: the invitation names the role, and accepting it makes them an Owner', async () => {
+    const { id } = await approved();
+    const created = await invite(id, 'developer@example.com', 'BUSINESS_OWNER').expect(201);
+    expect(created.body.persona).toBe('BUSINESS_OWNER');
+    const listed = await ctx
+      .http()
+      .get(`/v1/console/organizations/${id}/invitations`)
+      .set('Authorization', bearer('owner'))
+      .expect(200);
+    expect(listed.body.map((row: { persona: string }) => row.persona)).toEqual(['BUSINESS_OWNER']);
+    await accept(created.body.token).expect(201);
+    const [membership] = await ctx.db
+      .select()
+      .from(schema.organizationMemberships)
+      .where(eq(schema.organizationMemberships.systemUserId, ids.developer));
+    expect(membership).toMatchObject({ organizationId: id, role: 'OWNER', status: 'ACTIVE' });
+    const [accepted] = await ctx.db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'invitation.accepted'));
+    expect(accepted.changes).toEqual({ role: 'OWNER' });
+  });
   it('supports revoke and re-invite, expired invitations and rejects role escalation', async () => {
     const { id } = await approved();
     const path = `/v1/console/organizations/${id}/invitations`;
-    for (const body of [{ email: 'bad' }, { email: 'developer@example.com', persona: 'BUSINESS_OWNER' }])
+    for (const body of [
+      { email: 'bad' },
+      { email: 'developer@example.com', persona: 'OWNER' },
+      { email: 'developer@example.com', persona: 'STAFF' },
+    ])
       await ctx.http().post(path).set('Authorization', bearer('owner')).send(body).expect(400);
     const first = await invite(id).expect(201);
     await ctx.http().post(`${path}/${first.body.id}/revoke`).set('Authorization', bearer('owner')).send({}).expect(201);

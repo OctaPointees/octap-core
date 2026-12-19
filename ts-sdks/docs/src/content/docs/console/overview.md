@@ -13,21 +13,25 @@ The sidebar is the same for everyone. **Team** is hidden for a Business Develope
 | --- | --- | --- |
 | | **Dashboard** | What needs attention. The Owner sees the program; a Business Developer sees the integration. |
 | | **Assistant** | Ask about your program in a chat. See [Use the console Assistant](/business/use-the-console-assistant/). |
-| **Run program** | **Insights** | Is the program working: points earned and redeemed, active members, voucher use. |
+| **Run program** | **Loyalty program** | Your points rules and budget. Open before the program is live: an Owner sets it up here. |
+| | **Insights** | Is the program working: points earned and redeemed, active members, voucher use. |
 | | **Members** | Everyone enrolled, their points, vouchers and level. |
+| | **Membership levels** | Levels such as Silver and Gold, and how members move between them. |
 | | **Transactions** | Every points change, live or sandbox. A row opens its trace. |
-| | **Vouchers** | Offers members exchange points for, take free, or get from you. Imports live here too. |
+| | **Vouchers** | Offers members exchange points for, take free, or get from you. Imports and **Voucher settings** (approval, refund policy) live here too. |
 | | **Campaigns** | Time-boxed promotions: extra points, a group of vouchers, or both. |
 | **Build** | **API keys** | Keys your server uses to call OctaP. |
 | | **Webhooks** | Where OctaP sends events, and how sending went. |
+| | **Customer sign-in** | The sites customers sign in from, and what a new customer is asked. |
 | | **Request log** | Every call made with your API keys, kept 30 days. |
 | | **MCP apps** | AI apps such as Claude that act as you in OctaP. |
 | **Organization** | **Team** | People who can open the organization, and invitations. |
+| | **Notifications** | What needs you, and what happened. The bell in the top bar opens it too. |
 | | **Audit** | **Action history** and **Sealed records**. |
-| | **Settings** | **General**, **Legal identity**, **Loyalty program**, **Membership**, **Vouchers**, **Customer sign-in**. |
 | | **Plan & Billing** | Your license, this month's usage, and payments. |
+| | **Settings** | The organization's name and address, its legal information (from verification, read-only), and closing it. |
 
-The bell in the top bar opens **Notifications**. **Exports** holds large files you asked for. The search box in the top bar finds pages and members, or traces a key.
+Before the program is live, only the Dashboard, Loyalty program, Notifications, Team, Plan & Billing and Settings open. **Exports** holds large files you asked for. The search box in the top bar finds pages and members, or traces a key.
 
 ## Who can do what
 

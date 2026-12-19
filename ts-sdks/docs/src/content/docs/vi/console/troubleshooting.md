@@ -20,9 +20,9 @@ Mỗi dòng gồm thông báo bạn thấy, nguyên nhân, và cách xử lý. T
 
 | Bạn thấy | Nguyên nhân | Cách xử lý |
 | --- | --- | --- |
-| "No loyalty program yet. The Owner sets it up in Settings." | Quy tắc tích điểm chưa chạy. | Owner thiết lập trong **Settings › Loyalty program**. Xem [Chương trình và ngân sách](/vi/console/program-and-budget/). |
+| "No loyalty program yet. The Owner sets it up in Settings." | Quy tắc tích điểm chưa chạy. | Owner thiết lập trong **Loyalty program**. Xem [Chương trình và ngân sách](/vi/console/program-and-budget/). |
 | "At most N points fit under the cap. Raise the cap first." | Lần nạp không được vượt mức trần. | Bấm **Raise cap**, rồi nạp lại. |
-| "No sites yet, so customers can't sign in." | **Sign-in origins** đang trống. | Thêm website cửa hàng trong **Settings › Customer sign-in**. |
+| "No sites yet, so customers can't sign in." | **Sign-in origins** đang trống. | Thêm website cửa hàng trong **Customer sign-in**. |
 | "… hasn't signed in yet, so they can't receive vouchers." | Thành viên chưa từng đăng nhập từ website của bạn. | Nhờ khách đăng nhập một lần, rồi tặng lại voucher. |
 
 ## Voucher và campaign

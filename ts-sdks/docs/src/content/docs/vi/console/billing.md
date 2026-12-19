@@ -7,7 +7,7 @@ description: Các gói, những gì license giới hạn, thông báo mức sử
 
 ## Các gói
 
-Có các gói **Trial**, **Starter**, **Growth** và **Enterprise**. Organization mới nhận gói dùng thử miễn phí khi đã xác minh. Gói Enterprise chỉ bán cho công ty đã xác minh. **Plan & Billing** và trang thanh toán hiện giá, giới hạn và tính năng của từng gói.
+Có các gói **Trial**, **Starter**, **Growth** và **Enterprise**. Organization mới nhận gói dùng thử miễn phí khi đã xác minh: 14 ngày, có mọi tính năng trừ **Assistant**. Gói Enterprise chỉ bán cho công ty đã xác minh. **Plan & Billing** và trang thanh toán hiện giá, giới hạn và tính năng của từng gói.
 
 License giới hạn:
 
@@ -17,6 +17,7 @@ License giới hạn:
 | **Members** | Thành viên đang hoạt động, không bị chặn | Từ chối thành viên mới |
 | **API keys** | Key đang hoạt động, tính cả key sandbox | Từ chối key mới |
 | **Team members** | Owner và các Business Developer | Từ chối người mới |
+| **AI tokens** | Token **Assistant** đã dùng trong tháng license, cả câu hỏi và câu trả lời | Câu hỏi mới chờ tới tháng license sau; câu đang trả lời vẫn xong |
 
 License còn quy định các tính năng: **Voucher batches**, **Voucher approval**, **Webhooks**, **MCP apps**, **Assistant**, **Sandbox keys** và **Membership levels**. Nếu thiếu một tính năng, những gì đã có vẫn chạy, chỉ việc dùng mới bị từ chối. Riêng **Sandbox keys** thì khác: thiếu nó, mọi lệnh gọi bằng key sandbox đều bị từ chối, và nút tích, đổi điểm sandbox trong console cũng ngừng. Số dư và lịch sử sandbox vẫn xem và reset được. Key sandbox vẫn tính vào giới hạn **API keys**, nên hãy thu hồi những key không còn dùng. Tháng license tính từ ngày license bắt đầu, không theo tháng dương lịch.
 
@@ -24,13 +25,13 @@ License còn quy định các tính năng: **Voucher batches**, **Voucher approv
 
 **Usage** hiện số liệu tháng license này so với từng giới hạn, và **Time left** (thời gian còn lại). Owner nhận thông báo khi dùng tới 80% và 100% một giới hạn, và trước khi license hết hạn 30, 7 và 1 ngày.
 
-Owner cũng xem được **Assistant usage** trong 30 ngày gần nhất.
+Owner cũng xem được **Assistant usage** trong 30 ngày gần nhất. Giới hạn AI tokens đếm cùng số token đó theo tháng license.
 
 ## Mua hoặc gia hạn
 
 1. Bấm **Choose a plan**, **Renew** hoặc **Change plan**.
 2. Chọn gói và thời hạn, rồi bấm **Create payment**.
-3. Quét mã VietQR bằng ứng dụng ngân hàng Việt Nam bất kỳ, hoặc tự nhập số tiền và **Content** (nội dung chuyển khoản) chính xác, không thêm gì khác. Thanh toán trong vòng 24 giờ.
+3. Quét mã VietQR bằng ứng dụng ngân hàng Việt Nam bất kỳ, hoặc tự nhập số tiền và **Content** (nội dung chuyển khoản) chính xác, không thêm gì khác. Thanh toán trong vòng 24 giờ. Số tiền cần chuyển là số trên lần thanh toán, có thể thấp hơn giá niêm yết của gói.
 
 Trang tự cập nhật khi tiền về. Chuyển thiếu? Chuyển phần còn lại với cùng nội dung trong vòng 24 giờ. Chuyển thừa? License vẫn bắt đầu, và OctaP hoàn lại phần chênh lệch.
 

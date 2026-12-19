@@ -1,19 +1,19 @@
 ---
 title: Nhóm và bảo mật
-description: Mời và tạm khóa Business Developer, chuyển quyền Owner, mã xác nhận qua email, thông báo, và điều gì xảy ra nếu OctaP tạm ngưng organization.
+description: Mời Business Developer và Owner, tạm khóa họ, chuyển quyền Owner, mã xác nhận qua email, thông báo, và điều gì xảy ra nếu OctaP tạm ngưng organization.
 ---
 
-## Mời Business Developer
+## Mời Business Developer hoặc Owner
 
 **Ai làm được:** Owner.
 
-1. Mở **Team** và bấm **Invite Business Developer**.
-2. Nhập **Email** của tài khoản Google mà người đó dùng để đăng nhập, rồi bấm **Send invitation**.
-3. Nhập mã xác nhận qua email.
+1. Mở **Team** và bấm **Mời**.
+2. Nhập **Email** của tài khoản Google mà người đó dùng để đăng nhập, chọn **Business Developer** hoặc **Owner**, rồi bấm **Gửi lời mời**.
+3. Nếu mời Owner, nhập mã xác nhận qua email. Mời Business Developer thì không cần.
 
 OctaP gửi cho họ một đường dẫn qua email. Đường dẫn chỉ dùng được một lần, cho đúng tài khoản Google đó, cho tới khi hết hạn; bạn cũng có thể sao chép và tự gửi. Trong **Pending invitations**, **Resend** gửi lại một đường dẫn mới (đường dẫn cũ hết hiệu lực) và **Revoke** hủy lời mời.
 
-Business Developer lo phần tích hợp: API key, gửi thử webhook, soạn voucher nháp, và xem thành viên. Xem [ai được làm gì](/vi/console/overview/#ai-được-làm-gì). Gói của bạn giới hạn số thành viên trong nhóm.
+Business Developer lo phần tích hợp: API key, gửi thử webhook, soạn voucher nháp, và xem thành viên. Owner được mời vào có đủ quyền Owner, giống như bạn mời Business Developer rồi bấm **Make Owner**. Xem [ai được làm gì](/vi/console/overview/#ai-được-làm-gì). Gói của bạn giới hạn số thành viên trong nhóm.
 
 ## Tạm khóa hoặc khôi phục quyền truy cập
 
@@ -29,17 +29,18 @@ Những thay đổi ảnh hưởng tới khách hàng, hoặc mở đường t�
 
 - chặn hoặc bỏ chặn thành viên;
 - đặt hạng thủ công cho thành viên, hoặc bỏ hạng đã đặt thủ công;
+- thiết lập chương trình loyalty (Owner nào cũng làm được, mỗi người với mã của mình);
 - đổi mức trần ngân sách;
 - đổi các hạng thành viên;
 - đổi các thông tin trang đăng nhập hỏi khách;
 - kết thúc hoặc lưu trữ campaign;
-- tạo API key;
 - thêm webhook endpoint, hoặc đổi secret của nó;
 - xuất file CSV hoặc file xuất lớn;
 - đổi các website được phép mở cửa sổ đăng nhập;
-- mời nhân viên, hoặc khôi phục quyền cho người đã bị tạm khóa.
+- mời Owner, hoặc đổi vai trò của đồng nghiệp;
+- khôi phục quyền cho nhân viên đã bị tạm khóa.
 
-Những thao tác giảm rủi ro thì không cần mã: tạm khóa đồng nghiệp, thu hồi key, tạm dừng campaign, tắt webhook. Ứng dụng AI không thực hiện được thay đổi nào trong danh sách trên; hãy làm trong console.
+Những thao tác giảm rủi ro thì không cần mã: tạm khóa đồng nghiệp, thu hồi key, tạm dừng campaign, tắt webhook. Ứng dụng AI không thực hiện được thay đổi nào trong danh sách trên, cũng không tạo được API key hay mời người khác; hãy làm trong console.
 
 ## Thông báo
 

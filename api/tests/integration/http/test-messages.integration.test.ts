@@ -102,6 +102,7 @@ describe('one-time codes and test messages', () => {
       channel: 'SMS',
       destination: '+84912345678',
       purpose: 'TEST',
+      emailed: false,
       status: 'WAITING',
       attempts: 0,
       usedAt: null,

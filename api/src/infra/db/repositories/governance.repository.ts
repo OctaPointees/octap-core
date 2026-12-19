@@ -27,6 +27,7 @@ import {
   type IdentityChange,
   type IdentityState,
 } from '../organization-identity.rules.js';
+import { OrganizationVerificationsRepository } from './organization-verifications.repository.js';
 import {
   ConsoleOrganizationsRepository,
   ConsoleAccessError,
@@ -143,6 +144,7 @@ export class GovernanceRepository {
     private readonly access: ConsoleOrganizationsRepository,
     private readonly identityCipher: OrganizationIdentityCipher,
     private readonly founderChanges: FounderChangeRepository,
+    private readonly verifications: OrganizationVerificationsRepository,
   ) {}
   private admin = requireSystemAdmin;
   private async identitySnapshot(tx: Tx, org: Organization): Promise<IdentitySnapshot> {
@@ -888,7 +890,12 @@ export class GovernanceRepository {
     const candidate = await this.db.query.organizationChangeRequests.findFirst({
       where: eq(organizationChangeRequests.id, requestId),
     });
-    if (candidate?.requestType === 'CREATE_ORGANIZATION') return this.access.decide(actor, requestId, approve, reason);
+    // Approving one whose identity check waits for a System Admin decides the check too.
+    if (candidate?.requestType === 'CREATE_ORGANIZATION')
+      return (
+        (approve && (await this.verifications.approveApplicationInReview(actor, requestId, reason))) ||
+        this.access.decide(actor, requestId, approve, reason)
+      );
     // A founder change's files, deleted from the bucket once the decision is committed.
     const filesToDiscard: (string | null)[] = [];
     // A System Admin's immediate closing (#19): refunded and archived once this commits.

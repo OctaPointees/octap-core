@@ -277,8 +277,10 @@ describe('0046_licensing', () => {
 
       await migrate(drizzle(client), { migrationsFolder: migrations });
 
-      const plans = await client`select tier, monthly_price_vnd, term_months_allowed, duration_days, purchasable
-        from license_plans order by monthly_price_vnd, tier`;
+      // 0099 later charges token amounts and keeps the seeded prices as the shown ones.
+      const plans = await client`select tier, coalesce(list_price_vnd, monthly_price_vnd) as monthly_price_vnd,
+        term_months_allowed, duration_days, purchasable
+        from license_plans order by 2, tier`;
       expect(plans.map((p) => ({ ...p }))).toEqual([
         { tier: 'TRIAL', monthly_price_vnd: 0, term_months_allowed: [], duration_days: 14, purchasable: false },
         { tier: 'ENTERPRISE', monthly_price_vnd: 0, term_months_allowed: [], duration_days: null, purchasable: false },
@@ -352,6 +354,87 @@ describe('0061_membership_levels', () => {
         plans.map((p) => [p.tier, (p.features as string[]).filter((f) => f === 'membership.levels').length]),
       );
       expect(has).toEqual({ TRIAL: 1, STARTER: 0, GROWTH: 1, ENTERPRISE: 1 });
+    });
+  });
+});
+
+describe('0098_trial_without_assistant', () => {
+  it('takes the AI assistant off the Trial plan only, and leaves licenses already granted alone', async () => {
+    await withDatabaseAt(97, async (client) => {
+      const [org] = await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`;
+      const [trial] = await client`select id, tier, name, entitlements from license_plans where tier = 'TRIAL'`;
+      expect(trial.entitlements.features).toContain('assistant');
+      await client`insert into licenses (organization_id, plan_id, tier, plan_name, entitlements, monthly_price_vnd, source, starts_at, ends_at)
+        values (${org.id}, ${trial.id}, 'TRIAL', ${trial.name}, ${JSON.stringify(trial.entitlements)}::jsonb, 0, 'TRIAL', now(), now() + interval '14 days')`;
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const plans = await client`select tier, entitlements->'features' as features from license_plans`;
+      const has = Object.fromEntries(
+        plans.map((p) => [p.tier, (p.features as string[]).filter((f) => f === 'assistant').length]),
+      );
+      expect(has).toEqual({ TRIAL: 0, STARTER: 0, GROWTH: 1, ENTERPRISE: 1 });
+      const [granted] =
+        await client`select entitlements->'features' as features from licenses where organization_id = ${org.id}`;
+      expect(granted.features).toContain('assistant');
+    });
+  });
+});
+
+describe('0099_plan_list_price', () => {
+  it('charges 9,000 for Starter and 19,000 for Growth, and shows the price each had', async () => {
+    await withDatabaseAt(98, async (client) => {
+      await client`update license_plans set monthly_price_vnd = 1200000 where tier = 'GROWTH'`;
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+      const plans = await client`select tier, monthly_price_vnd, list_price_vnd from license_plans order by tier`;
+      expect(plans.map((p) => ({ ...p }))).toEqual([
+        { tier: 'TRIAL', monthly_price_vnd: 0, list_price_vnd: null },
+        { tier: 'STARTER', monthly_price_vnd: 9000, list_price_vnd: 990000 },
+        { tier: 'GROWTH', monthly_price_vnd: 19000, list_price_vnd: 1200000 },
+        { tier: 'ENTERPRISE', monthly_price_vnd: 0, list_price_vnd: null },
+      ]);
+    });
+  });
+});
+
+describe('0100_assistant_token_allowance', () => {
+  it('gives Growth and Enterprise a monthly AI token allowance, licenses included, and the others none', async () => {
+    await withDatabaseAt(99, async (client) => {
+      const [org] = await client`insert into organizations (slug, name) values (${randomUUID()}, 'Shop') returning id`;
+      const [growth] = await client`select id, name, entitlements from license_plans where tier = 'GROWTH'`;
+      await client`insert into licenses (organization_id, plan_id, tier, plan_name, entitlements, monthly_price_vnd, source, starts_at, ends_at)
+        values (${org.id}, ${growth.id}, 'GROWTH', ${growth.name}, ${JSON.stringify(growth.entitlements)}::jsonb, 0, 'MIGRATION', now(), now() + interval '12 months')`;
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const plans =
+        await client`select tier, entitlements->'limits'->'assistantTokensMonthly' as tokens from license_plans order by tier`;
+      expect(plans.map((p) => ({ ...p }))).toEqual([
+        { tier: 'TRIAL', tokens: null },
+        { tier: 'STARTER', tokens: null },
+        { tier: 'GROWTH', tokens: 2000000 },
+        { tier: 'ENTERPRISE', tokens: 10000000 },
+      ]);
+      const [license] = await client`select entitlements->'limits'->'assistantTokensMonthly' as tokens from licenses`;
+      expect(license.tokens).toBe(2000000);
+      const [usage] = await client`select column_default from information_schema.columns
+        where table_name = 'license_usage' and column_name = 'assistant_tokens'`;
+      expect(usage.column_default).toBe('0');
+    });
+  });
+});
+
+describe('0101_test_messages_emailed', () => {
+  it('marks the test messages kept before as kept instead of sending, not emailed', async () => {
+    await withDatabaseAt(100, async (client) => {
+      const [code] = await client`insert into one_time_codes (channel, destination, purpose, code_hash, expires_at)
+        values ('SMS', '+84912345678', 'TEST', 'hash', now() + interval '5 minutes') returning id`;
+      await client`insert into test_messages (one_time_code_id, body, code) values (${code.id}, 'Your code is 123456', '123456')`;
+
+      await migrate(drizzle(client), { migrationsFolder: migrations });
+
+      const [message] = await client`select emailed from test_messages`;
+      expect(message.emailed).toBe(false);
     });
   });
 });

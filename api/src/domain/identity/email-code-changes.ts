@@ -30,6 +30,12 @@ interface EmailCodeChange {
    * the code.
    */
   ownerOnly?: true;
+  /**
+   * Made in the console with no code, but still never through an AI app (MCP): creating an API key,
+   * whose secret an AI must not receive, and inviting a Business Developer or another Owner. Decided
+   * by Khánh, 2026-12-19: connecting a system or bringing in the team shouldn't wait for an email.
+   */
+  noCodeInConsole?: true;
 }
 
 const ID = '[^/]+';
@@ -55,6 +61,14 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     ownerOnly: true,
   },
   {
+    // Any Owner may set the program up; each confirms it with a code from their own email.
+    name: 'setting up the loyalty program',
+    method: 'POST',
+    path: /^change-requests$/,
+    when: (body) => body.requestType === 'PROVISION_PROGRAM',
+    ownerOnly: true,
+  },
+  {
     name: 'changing the budget cap',
     method: 'POST',
     path: /^change-requests$/,
@@ -72,7 +86,7 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
   { name: 'changing what the sign-in page asks customers', method: 'PUT', path: /^sign-in-profile-fields$/ },
   { name: 'ending a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/end$`), ownerOnly: true },
   { name: 'archiving a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/archive$`), ownerOnly: true },
-  { name: 'creating an API key', method: 'POST', path: /^api-credentials$/ },
+  { name: 'creating an API key', method: 'POST', path: /^api-credentials$/, noCodeInConsole: true },
   { name: 'adding a webhook endpoint', method: 'POST', path: /^webhooks\/endpoints$/ },
   {
     name: "changing a webhook endpoint's secret",
@@ -96,7 +110,15 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     when: (body) => body.persona !== undefined,
     ownerOnly: true,
   },
-  { name: 'inviting a staff member', method: 'POST', path: /^invitations$/, ownerOnly: true },
+  // Before the next entry: inviting an Owner asks for a code, as making someone an Owner does.
+  {
+    name: 'inviting an Owner',
+    method: 'POST',
+    path: /^invitations$/,
+    when: (body) => body.persona === 'BUSINESS_OWNER',
+    ownerOnly: true,
+  },
+  { name: 'inviting a staff member', method: 'POST', path: /^invitations$/, ownerOnly: true, noCodeInConsole: true },
   { name: 'asking to change the founder', method: 'POST', path: /^founder-change$/, ownerOnly: true },
 ];
 

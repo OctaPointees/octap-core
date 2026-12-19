@@ -14,6 +14,7 @@ import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { createHash } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type {
+  AuthorizationPaperName,
   IdentityConsentInput,
   OrganizationVerification,
   PlatformVerification,
@@ -31,6 +32,7 @@ import {
   type EkycVerification,
 } from '#infra/clients/ekyc/ekyc.client.js';
 import {
+  AUTHORIZATION_PAPERS,
   OrganizationVerificationsRepository,
   type EvidencePhoto,
   type VerificationRecord,
@@ -63,6 +65,26 @@ export interface CertificateFile {
   mimetype: string;
   buffer: Buffer;
 }
+
+/** An authorized person's papers, as uploaded (multipart): one file each. */
+export interface AuthorizationFiles {
+  certificate?: CertificateFile[];
+  letter?: CertificateFile[];
+  representativeFront?: CertificateFile[];
+  representativeBack?: CertificateFile[];
+}
+
+export interface AuthorizationSubmission {
+  representativeName?: unknown;
+  representativeNationalId?: unknown;
+}
+
+/** Each paper's multipart field, by its name (`AUTHORIZATION_PAPERS`), and what it is called in an error. */
+const PAPER_FIELDS: Record<AuthorizationPaperName, { field: keyof AuthorizationFiles; what: string }> = {
+  letter: { field: 'letter', what: 'The authorization letter' },
+  'representative-front': { field: 'representativeFront', what: 'The front of the representative’s CCCD' },
+  'representative-back': { field: 'representativeBack', what: 'The back of the representative’s CCCD' },
+};
 
 /** The largest certificate file. */
 export const MAX_CERTIFICATE_BYTES = 10 * 1024 * 1024;
@@ -225,6 +247,69 @@ export class OrganizationVerificationService {
     return withEmail(
       await this.run(() => this.verifications.recordCertificate(userId, organizationId, upload, reading, now)),
     );
+  }
+
+  /**
+   * The papers of someone a company's legal representative authorized, once their own identity is
+   * verified by eKYC: the certificate, the letter that representative signed, and both sides of their
+   * CCCD (each a PDF or a photo, up to 10 MB), with the representative's name and CCCD as typed. They
+   * go to a System Admin, who checks them by hand: the organization is `IN_REVIEW` until then. OCR
+   * reads the certificate for the System Admin when it can; a certificate it can't read is still sent.
+   */
+  async sendAuthorization(
+    userId: string,
+    organizationId: string,
+    files: AuthorizationFiles | undefined,
+    body: AuthorizationSubmission,
+    now = new Date(),
+  ): Promise<OrganizationVerification> {
+    const representativeName =
+      typeof body?.representativeName === 'string' ? body.representativeName.trim().replace(/\s+/g, ' ') : '';
+    if (representativeName.length < 2 || representativeName.length > 120)
+      throw new BadRequestException(
+        'representativeName is required: the legal representative’s name, as on their CCCD',
+      );
+    const representativeNationalId =
+      typeof body?.representativeNationalId === 'string' ? body.representativeNationalId.trim() : '';
+    if (!NATIONAL_ID_PATTERN.test(representativeNationalId))
+      throw new BadRequestException('representativeNationalId is required: the legal representative’s CCCD, 12 digits');
+    const certificate = files?.certificate?.length === 1 ? files.certificate[0] : undefined;
+    if (!certificate) throw new BadRequestException('Send the business registration certificate as one file');
+    document(certificate, 'The certificate');
+    const papers = AUTHORIZATION_PAPERS.map((name) => {
+      const { field, what } = PAPER_FIELDS[name];
+      const sent = files?.[field];
+      if (sent?.length !== 1)
+        throw new BadRequestException(`Send ${what.charAt(0).toLowerCase()}${what.slice(1)} as one file (${field})`);
+      document(sent[0], what);
+      return { name, mimetype: sent[0].mimetype, data: sent[0].buffer };
+    });
+    // Access, consent and identity first: nothing is read or kept for papers that can't be sent.
+    await this.run(() => this.verifications.beginAuthorization(userId, organizationId, representativeNationalId));
+    const upload = { mimetype: certificate.mimetype, data: certificate.buffer };
+    let reading: CertificateReading | null = null;
+    try {
+      reading = await this.timed(userId, organizationId, 'certificate', () => this.ekyc.readCertificate(upload));
+    } catch {
+      // The System Admin reads it themselves.
+    }
+    return withEmail(
+      await this.run(() =>
+        this.verifications.recordAuthorization(
+          userId,
+          organizationId,
+          { certificate: upload, papers, representativeName, representativeNationalId },
+          reading,
+          now,
+        ),
+      ),
+    );
+  }
+
+  /** One file of an authorized person's papers, for a System Admin. */
+  async paperFile(adminId: string, organizationId: string, name: string): Promise<EvidencePhoto> {
+    if (!(AUTHORIZATION_PAPERS as readonly string[]).includes(name)) throw new NotFoundException('No such paper');
+    return this.run(() => this.verifications.paperFile(adminId, organizationId, name as AuthorizationPaperName));
   }
 
   /** A company's certificate file, for a System Admin. */

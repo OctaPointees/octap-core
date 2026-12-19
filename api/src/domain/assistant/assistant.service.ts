@@ -104,6 +104,8 @@ export class AssistantService {
       throw new HttpException('Too many assistant messages; wait a minute and try again', HttpStatus.TOO_MANY_REQUESTS);
     if (limit === 'unavailable')
       throw new ServiceUnavailableException('Rate limiting is temporarily unavailable; refusing to fail open');
+    // The plan's monthly AI token allowance (2026-12-20): 402 once it is used up.
+    await this.usageRecords.requireTokensLeft(organizationId);
 
     const scope: ResultsScope | null = chatId
       ? {

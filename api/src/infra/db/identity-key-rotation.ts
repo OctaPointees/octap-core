@@ -2,6 +2,7 @@ import { eq, isNotNull } from 'drizzle-orm';
 import type { DrizzleDb } from './postgres.provider.js';
 import { systemUsers } from './schema/auth.schema.js';
 import {
+  organizationAuthorizationPapers,
   organizationIdentityDetails,
   organizationRegistrationCertificates,
   organizationVerificationEvidence,
@@ -99,6 +100,15 @@ export async function rotateIdentityKey(
         .update(organizationVerificationEvidence)
         .set({ encrypted: file })
         .where(eq(organizationVerificationEvidence.verificationId, row.verificationId));
+  }
+
+  for (const row of await db.select().from(organizationAuthorizationPapers)) {
+    const file = await reseal(row.fileEncrypted, row.fileKey, row.id);
+    if (file)
+      await db
+        .update(organizationAuthorizationPapers)
+        .set({ fileEncrypted: file })
+        .where(eq(organizationAuthorizationPapers.id, row.id));
   }
   return count;
 }

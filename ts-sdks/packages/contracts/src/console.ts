@@ -148,11 +148,11 @@ export interface ConsoleStaff {
  */
 export type InvitationEmailDelivery = 'SENDING' | 'SENT' | 'FAILED';
 
-/** An invitation is always to join as a Business Developer; an Owner then promotes them if needed. */
+/** An invitation to join as a Business Developer, or as an Owner (Khánh, 2026-12-20). */
 export interface ConsoleInvitation {
   id: string;
   email: string;
-  persona: 'BUSINESS_DEVELOPER';
+  persona: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
   status: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
   expiresAt: string;
   emailDelivery: InvitationEmailDelivery | null;
@@ -223,8 +223,12 @@ export interface ConsoleStaffAccessPatch {
 export interface ConsoleInvitationInput {
   /** @format email */
   email: string;
-  /** Invitations are always for Business Developers. Every invitee verifies a phone number; only the first Owner passes eKYC. */
-  persona?: 'BUSINESS_DEVELOPER';
+  /**
+   * The role the invitee joins with; Business Developer when left out. Inviting an Owner needs a
+   * code from the inviting Owner's sign-in email, as making someone an Owner does, and is never
+   * done through an AI app. Every invitee verifies a phone number; only the first Owner passes eKYC.
+   */
+  persona?: 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
 }
 
 /** `PATCH /v1/console/organizations/:id/settings`, Owner only. Send one field or more. */

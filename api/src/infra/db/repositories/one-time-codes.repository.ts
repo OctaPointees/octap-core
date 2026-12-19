@@ -12,10 +12,14 @@ export interface NewOneTimeCode {
   expiresAt: Date;
 }
 
-/** What mock delivery keeps instead of sending: the text and the plain code. */
+/**
+ * The test message kept with a code: the text and the plain code. `emailed`: the code was really
+ * emailed and this is a copy (off mainnet only).
+ */
 export interface TestDelivery {
   body: string;
   code: string;
+  emailed?: boolean;
 }
 
 export type OneTimeCodeRow = typeof oneTimeCodes.$inferSelect;
@@ -24,6 +28,7 @@ export interface TestMessageRow {
   id: string;
   body: string;
   code: string;
+  emailed: boolean;
   createdAt: Date;
   oneTimeCode: OneTimeCodeRow;
 }
@@ -118,6 +123,7 @@ export class OneTimeCodesRepository {
         id: testMessages.id,
         body: testMessages.body,
         code: testMessages.code,
+        emailed: testMessages.emailed,
         createdAt: testMessages.createdAt,
         oneTimeCode: oneTimeCodes,
       })

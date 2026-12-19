@@ -230,13 +230,14 @@ resource "aws_ecs_task_definition" "api" {
       ]) : [],
       # Whom a suspended business writes to (OCT-439): the console banner and suspension webhooks.
       local.support_environment,
-      # Where a business emails its papers for a System Admin to verify it by hand (eKYC's tries used
-      # up, or an authorized person). Left out until it is set: the console says it isn't set up.
+      # Where a business emails its papers for a System Admin to verify it by hand once eKYC's tries
+      # are used up. Left out until it is set: the console says it isn't set up.
       var.verification_review_email == "" ? [] : [
         { name = "VERIFICATION_REVIEW_EMAIL", value = var.verification_review_email },
       ],
       # One-time codes (OCT-423): with email on, email codes are emailed (smtp) and SMS codes are still
-      # kept as test messages, read on the internal-otp site; without it, every code is (mock). On once
+      # kept as test messages; without it, every code is (mock). The internal-otp site lists every code
+      # either way, emailed ones marked as sent. On once
       # OTP_CODE_KEY is in api_feature_secrets; until then, codes answer 503. Mock is refused on mainnet.
       contains(var.api_feature_secrets, "OTP_CODE_KEY") ? [
         { name = "OTP_DELIVERY", value = local.email_enabled ? "smtp" : "mock" },

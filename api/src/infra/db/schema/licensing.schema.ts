@@ -45,6 +45,11 @@ export const licensePlans = pgTable(
     name: text('name').notNull(),
     /** One month, an integer in VND: an order costs this times the months bought. */
     monthlyPriceVnd: integer('monthly_price_vnd').notNull(),
+    /**
+     * The monthly price the console shows, when it isn't the one charged (2026-12-20, Khánh: the
+     * plans charge a token amount while the console shows the list price). Null: show the real one.
+     */
+    listPriceVnd: integer('list_price_vnd'),
     /** The terms it is sold for, in months; empty for a plan that runs `durationDays` instead. */
     termMonthsAllowed: integer('term_months_allowed')
       .array()
@@ -61,6 +66,7 @@ export const licensePlans = pgTable(
   },
   (t) => [
     check('license_plans_price_not_negative', sql`${t.monthlyPriceVnd} >= 0`),
+    check('license_plans_list_price_not_negative', sql`${t.listPriceVnd} is null or ${t.listPriceVnd} >= 0`),
     check('license_plans_duration_positive', sql`${t.durationDays} is null or ${t.durationDays} > 0`),
   ],
 ).enableRLS();
@@ -137,11 +143,20 @@ export const licenseUsage = pgTable(
     refusedTransactions: integer('refused_transactions').default(0).notNull(),
     refusedResources: integer('refused_resources').default(0).notNull(),
     lastRefusedAt: timestamp('last_refused_at', { withTimezone: true }),
+    /**
+     * AI assistant tokens (input and output) used this month, added after each turn
+     * (`assistantTokensMonthly`, 2026-12-20). A turn starts only while it is under the limit, so the
+     * last turn can take it past; `assistant_warned_*` send each warning once a month.
+     */
+    assistantTokens: bigint('assistant_tokens', { mode: 'number' }).default(0).notNull(),
+    assistantWarned80At: timestamp('assistant_warned_80_at', { withTimezone: true }),
+    assistantWarned100At: timestamp('assistant_warned_100_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex('license_usage_license_period_idx').on(t.licenseId, t.periodStart),
     check('license_usage_transactions_not_negative', sql`${t.transactions} >= 0`),
+    check('license_usage_assistant_tokens_not_negative', sql`${t.assistantTokens} >= 0`),
     pgPolicy('tenant_isolation_license_usage', {
       for: 'all',
       to: authenticatedRole,

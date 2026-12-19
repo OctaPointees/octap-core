@@ -43,6 +43,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "AuthorizationPaperName": {
+    "description": "A file of an authorization: `GET /v1/platform/verifications/:organizationId/papers/:name`.",
+    "enum": [
+      "letter",
+      "representative-back",
+      "representative-front"
+    ],
+    "type": "string"
+  },
   "BalanceReconciliationStatus": {
     "description": "How a member's recorded balance compares with their `CreditAccount` on Sui, read live from the\nchain's own `credit_account::spendable`:\n- `MATCH`: the two are equal.\n- `PENDING`: something for this member is still on its way to the chain (a pending earn or\n  redemption, or a reversal not yet mirrored), so they cannot be compared yet. Ask again shortly.\n- `MISMATCH`: nothing is in flight and they differ.\n- `UNAVAILABLE`: the chain could not be read just now.",
     "enum": [
@@ -5703,6 +5712,199 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "taxId"
     ]
   },
+  "ConsoleOnboardingController_sendAuthorization_Body": {
+    "description": "The text fields of an authorized person's papers; the files come as `certificate`, `letter`, `representativeFront`, `representativeBack`.",
+    "type": "object",
+    "properties": {
+      "representativeName": {
+        "description": "The legal representative who signed the letter, as on their CCCD.",
+        "type": "string"
+      },
+      "representativeNationalId": {
+        "description": "Their CCCD number, 12 digits.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "representativeName",
+      "representativeNationalId"
+    ]
+  },
+  "ConsoleOnboardingController_sendAuthorization_Response": {
+    "description": "`GET /v1/console/organizations/:id/verification`, and the answer to submitting photos. For the\nperson who applied for the organization while it waits for approval, then for its Owner.",
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationType": {
+        "description": "A company's check is of its legal representative; a household's, of its owner.",
+        "anyOf": [
+          {
+            "enum": [
+              "COMPANY",
+              "INDIVIDUAL_HOUSEHOLD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "nationalIdOnFile": {
+        "description": "Whether a CCCD is on file: without one, the person types it for the check.",
+        "type": "boolean"
+      },
+      "verifiedIdentity": {
+        "description": "The person's identity, proven by eKYC, while the organization is `NOT_VERIFIED`. For a household\nwhose CCCD on file is theirs (or none is), it verifies it without a new check\n(`POST …/verification/identity`). For a company it means the next step is the certificate\n(`POST …/verification/certificate`); without it, the person does eKYC with their own CCCD first.\nNull otherwise.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "fullName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "nationalIdLast4": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fullName",
+              "nationalIdLast4"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "organizationStatus": {
+        "description": "The organization's own status: `PENDING_APPROVAL` until approved, then `ACTIVE`.",
+        "type": "string"
+      },
+      "verificationStatus": {
+        "$ref": "#/components/schemas/OrganizationVerificationStatus"
+      },
+      "verifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "attemptsLeft": {
+        "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
+        "type": "number"
+      },
+      "latest": {
+        "description": "The newest attempt, or null before the first.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/VerificationAttempt"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "certificate": {
+        "description": "A company's business registration certificate in force: what was read from it. The person verifies\ntheir identity with eKYC first, then uploads it; it verifies the company when it names them as the\nlegal representative. Null for a household, and before one verified it.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RegistrationCertificate"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewReason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "authorization": {
+        "description": "A company's papers sent by someone a legal representative authorized\n(`POST …/verification/authorization`): the newest set, while waiting for a System Admin, once\naccepted, or rejected (with the reason: send corrected papers). Null when none were sent.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AuthorizationPapers"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reviewEmail": {
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "consents": {
+        "description": "The consents in force for this organization, by purpose; null when not given (or withdrawn).",
+        "type": "object",
+        "properties": {
+          "BIOMETRIC_CHECK": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "REVIEW_PHOTOS": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "CERTIFICATE": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdentityConsent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "BIOMETRIC_CHECK",
+          "CERTIFICATE",
+          "REVIEW_PHOTOS"
+        ]
+      }
+    },
+    "required": [
+      "attemptsLeft",
+      "authorization",
+      "certificate",
+      "consents",
+      "latest",
+      "nationalIdOnFile",
+      "organizationId",
+      "organizationStatus",
+      "organizationType",
+      "reviewEmail",
+      "reviewReason",
+      "verificationStatus",
+      "verifiedAt",
+      "verifiedIdentity"
+    ]
+  },
   "ConsoleOnboardingController_sendPhoneCode_Body": {
     "type": "object",
     "properties": {
@@ -5855,8 +6057,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorization": {
+        "description": "A company's papers sent by someone a legal representative authorized\n(`POST …/verification/authorization`): the newest set, while waiting for a System Admin, once\naccepted, or rejected (with the reason: send corrected papers). Null when none were sent.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AuthorizationPapers"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "reviewEmail": {
-        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
         "type": [
           "null",
           "string"
@@ -5906,6 +6119,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorization",
       "certificate",
       "consents",
       "latest",
@@ -6074,8 +6288,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorization": {
+        "description": "A company's papers sent by someone a legal representative authorized\n(`POST …/verification/authorization`): the newest set, while waiting for a System Admin, once\naccepted, or rejected (with the reason: send corrected papers). Null when none were sent.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AuthorizationPapers"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "reviewEmail": {
-        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
         "type": [
           "null",
           "string"
@@ -6125,6 +6350,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorization",
       "certificate",
       "consents",
       "latest",
@@ -6237,8 +6463,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorization": {
+        "description": "A company's papers sent by someone a legal representative authorized\n(`POST …/verification/authorization`): the newest set, while waiting for a System Admin, once\naccepted, or rejected (with the reason: send corrected papers). Null when none were sent.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AuthorizationPapers"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "reviewEmail": {
-        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
         "type": [
           "null",
           "string"
@@ -6288,6 +6525,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorization",
       "certificate",
       "consents",
       "latest",
@@ -6427,8 +6665,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorization": {
+        "description": "A company's papers sent by someone a legal representative authorized\n(`POST …/verification/authorization`): the newest set, while waiting for a System Admin, once\naccepted, or rejected (with the reason: send corrected papers). Null when none were sent.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AuthorizationPapers"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "reviewEmail": {
-        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
         "type": [
           "null",
           "string"
@@ -6478,6 +6727,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorization",
       "certificate",
       "consents",
       "latest",
@@ -6620,8 +6870,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "authorization": {
+        "description": "A company's papers sent by someone a legal representative authorized\n(`POST …/verification/authorization`): the newest set, while waiting for a System Admin, once\naccepted, or rejected (with the reason: send corrected papers). Null when none were sent.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AuthorizationPapers"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "reviewEmail": {
-        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal\nrepresentative but authorized by them (the signed authorization letter, the representative's CCCD\nand the certificate). Null when not set.",
+        "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
         "type": [
           "null",
           "string"
@@ -6671,6 +6932,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "attemptsLeft",
+      "authorization",
       "certificate",
       "consents",
       "latest",
@@ -7026,8 +7288,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "description": "Invitations are always for Business Developers. Every invitee verifies a phone number; only the first Owner passes eKYC.",
-        "const": "BUSINESS_DEVELOPER",
+        "description": "The role the invitee joins with; Business Developer when left out. Inviting an Owner needs a\ncode from the inviting Owner's sign-in email, as making someone an Owner does, and is never\ndone through an AI app. Every invitee verifies a phone number; only the first Owner passes eKYC.",
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
         "type": "string"
       }
     },
@@ -7049,8 +7314,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
+        "type": "string"
       },
       "status": {
         "enum": [
@@ -7287,8 +7555,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
+        "type": "string"
       },
       "status": {
         "enum": [
@@ -14250,6 +14521,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "monthlyPriceVnd": {
         "type": "number"
       },
+      "listPriceVnd": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
       "termMonthsAllowed": {
         "type": "array",
         "items": {
@@ -14297,6 +14574,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "monthlyPriceVnd": {
         "type": "number"
+      },
+      "listPriceVnd": {
+        "type": [
+          "null",
+          "number"
+        ]
       },
       "termMonthsAllowed": {
         "type": "array",
@@ -15774,14 +16057,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "PlatformOrganizationRequestsController_approve_Response": {
-    "type": "object",
-    "properties": {
-      "organizationId": {
-        "type": "string"
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizationId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizationId"
+        ]
       }
-    },
-    "required": [
-      "organizationId"
     ]
   },
   "PlatformOrganizationRequestsController_list_Response": {
@@ -15948,14 +16246,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "PlatformOrganizationRequestsController_reject_Response": {
-    "type": "object",
-    "properties": {
-      "organizationId": {
-        "type": "string"
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizationId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizationId"
+        ]
       }
-    },
-    "required": [
-      "organizationId"
     ]
   },
   "PlatformOrganizationsController_create_Body": {
@@ -17234,6 +17547,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "verificationStatus": {
         "enum": [
+          "NOT_VERIFIED",
           "REJECTED",
           "VERIFIED"
         ],
@@ -17350,6 +17664,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "verificationStatus": {
         "enum": [
+          "NOT_VERIFIED",
           "REJECTED",
           "VERIFIED"
         ],
@@ -20004,7 +20319,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleInvitation": {
-    "description": "An invitation is always to join as a Business Developer; an Owner then promotes them if needed.",
+    "description": "An invitation to join as a Business Developer, or as an Owner (Khánh, 2026-12-20).",
     "type": "object",
     "properties": {
       "id": {
@@ -20014,8 +20329,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
+        "type": "string"
       },
       "status": {
         "enum": [
@@ -21741,10 +22059,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
+      },
+      "assistantTokensMonthly": {
+        "description": "AI assistant tokens (input and output) per license month (2026-12-20): a ceiling on what each\norganization's assistant costs OctaP. At the limit new questions wait for the next license month.\nA license granted before it existed has none (no limit).",
+        "type": [
+          "null",
+          "number"
+        ]
       }
     },
     "required": [
       "apiKeys",
+      "assistantTokensMonthly",
       "members",
       "teamMembers",
       "transactionsMonthly"
@@ -21839,6 +22165,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Price of one month, an integer in VND. An order costs this times the months bought.",
         "type": "number"
       },
+      "listPriceVnd": {
+        "description": "The monthly price to show when it isn't the one charged (a list price while the plans charge a\ntoken amount); null: show `monthlyPriceVnd`. Orders and payments always use `monthlyPriceVnd`.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
       "termMonthsAllowed": {
         "description": "The terms, in months, it can be bought for; empty when it isn't bought by the month.",
         "type": "array",
@@ -21877,6 +22210,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "durationDays",
       "entitlements",
       "id",
+      "listPriceVnd",
       "monthlyPriceVnd",
       "name",
       "purchasable",
@@ -21927,10 +22261,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "teamMembers": {
         "description": "ACTIVE Owners and Business Developers.",
         "type": "number"
+      },
+      "assistantTokensMonthly": {
+        "description": "AI assistant tokens used this license month.",
+        "type": "number"
       }
     },
     "required": [
       "apiKeys",
+      "assistantTokensMonthly",
       "members",
       "periodEnd",
       "periodStart",
@@ -22243,10 +22582,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "teamMembers": {
         "$ref": "#/components/schemas/LicenseLimitUsage"
+      },
+      "assistantTokensMonthly": {
+        "$ref": "#/components/schemas/LicenseLimitUsage"
       }
     },
     "required": [
       "apiKeys",
+      "assistantTokensMonthly",
       "members",
       "teamMembers",
       "transactionsMonthly"
@@ -24223,6 +24566,45 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationName"
     ]
   },
+  "AuthorizationPapers": {
+    "description": "A company's papers from someone its legal representative authorized, for a System Admin to check by\nhand: the business registration certificate, the authorization letter the representative signed\n(naming the person sending them), and both sides of that representative's CCCD. The person sending\nthem has verified their own identity by eKYC first. Accepting verifies the company with the\nrepresentative on file; rejecting returns it to `NOT_VERIFIED` with the reason, to send again.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "enum": [
+          "ACCEPTED",
+          "PENDING",
+          "REJECTED"
+        ],
+        "type": "string"
+      },
+      "representativeName": {
+        "description": "The legal representative who signed the letter, as typed.",
+        "type": "string"
+      },
+      "representativeNationalIdLast4": {
+        "description": "The last 4 digits of that representative's CCCD, as typed.",
+        "type": "string"
+      },
+      "sentAt": {
+        "type": "string"
+      },
+      "reason": {
+        "description": "The System Admin's reason, once they decided.",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "reason",
+      "representativeName",
+      "representativeNationalIdLast4",
+      "sentAt",
+      "status"
+    ]
+  },
   "IdentityConsent": {
     "description": "One purpose's consent in force: given, to which wording, when.",
     "type": "object",
@@ -24457,6 +24839,131 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           }
         ]
       },
+      "authorization": {
+        "description": "The papers of someone a legal representative authorized, when the newest certificate came with them:\nthe certificate is `certificate` above; the letter and the representative's CCCD are at\n`.../papers/:name`. Null otherwise.",
+        "anyOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AuthorizationPapers"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "description": "The papers kept, in order: `letter`, `representative-front`, `representative-back`.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "$ref": "#/components/schemas/AuthorizationPaperName"
+                        },
+                        "mimetype": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "mimetype",
+                        "name"
+                      ]
+                    }
+                  },
+                  "filesDeletedAt": {
+                    "description": "When the files were deleted (with the certificate's); what was typed stays.",
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "authorizedPerson": {
+                    "description": "The person who sent them, as eKYC proved: the letter must name them.",
+                    "type": "object",
+                    "properties": {
+                      "fullName": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      },
+                      "nationalIdLast4": {
+                        "type": [
+                          "null",
+                          "string"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "fullName",
+                      "nationalIdLast4"
+                    ]
+                  },
+                  "certificateRead": {
+                    "description": "What OctaP's OCR read from the certificate, to compare; null when it couldn't read it.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "taxId": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "companyName": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "representatives": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "fullName": {
+                                  "type": "string"
+                                },
+                                "nationalIdLast4": {
+                                  "type": [
+                                    "null",
+                                    "string"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "fullName",
+                                "nationalIdLast4"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "companyName",
+                          "representatives",
+                          "taxId"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "authorizedPerson",
+                  "certificateRead",
+                  "files",
+                  "filesDeletedAt"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "photos": {
         "description": "Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, …",
         "type": "array",
@@ -24487,6 +24994,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "applicantName",
       "attempt",
       "attempts",
+      "authorization",
       "certificate",
       "claimConflict",
       "legalName",
@@ -24675,6 +25183,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "code": {
         "type": "string"
       },
+      "emailed": {
+        "description": "The code was really emailed too (`OTP_DELIVERY=smtp`); false: only kept here, never sent.",
+        "type": "boolean"
+      },
       "status": {
         "$ref": "#/components/schemas/TestMessageStatus"
       },
@@ -24702,6 +25214,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "code",
       "createdAt",
       "destination",
+      "emailed",
       "expiresAt",
       "id",
       "purpose",

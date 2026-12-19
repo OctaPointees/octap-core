@@ -48,6 +48,7 @@ describe('license enforcement (OCT-329, part 2)', () => {
           transactionsMonthly: null,
           members: null,
           apiKeys: null,
+          assistantTokensMonthly: null,
           teamMembers: null,
           ...entitlements.limits,
         },

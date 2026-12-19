@@ -22,6 +22,7 @@ import { asOwnRole, withTenant } from '../rls.js';
 import {
   activeMemberCount,
   licenseInForce,
+  licenseAssistantTokensUsed,
   licenseTransactionsUsed,
   notReplaced,
   requireLicenseFeature,
@@ -60,7 +61,14 @@ export type NewLicensePlan = typeof licensePlans.$inferInsert;
 export type LicensePlanPatch = Partial<
   Pick<
     NewLicensePlan,
-    'name' | 'monthlyPriceVnd' | 'termMonthsAllowed' | 'durationDays' | 'entitlements' | 'purchasable' | 'active'
+    | 'name'
+    | 'monthlyPriceVnd'
+    | 'listPriceVnd'
+    | 'termMonthsAllowed'
+    | 'durationDays'
+    | 'entitlements'
+    | 'purchasable'
+    | 'active'
   >
 >;
 
@@ -70,6 +78,7 @@ export interface LicenseUsageCounts {
   members: number;
   apiKeys: number;
   teamMembers: number;
+  assistantTokens: number;
 }
 
 /** The System Admin's filters on the license list (OCT-346). */
@@ -96,11 +105,13 @@ export interface PlatformLicenseRow {
   members: number;
   apiKeys: number;
   teamMembers: number;
+  assistantTokens: number;
   percents: {
     transactionsMonthly: number | null;
     members: number | null;
     apiKeys: number | null;
     teamMembers: number | null;
+    assistantTokensMonthly: number | null;
   };
   usagePercent: number | null;
   refusedThisMonth: LicenseRefusalCounts;
@@ -456,6 +467,7 @@ export class LicensesRepository {
       members: sql`coalesce(${members.n}, 0)`,
       apiKeys: sql`coalesce(${keys.n}, 0)`,
       teamMembers: sql`coalesce(${team.n}, 0)`,
+      assistantTokensMonthly: sql`coalesce(${licenseUsage.assistantTokens}, 0)`,
     };
     // floor(used × 100 / allowed): whole numbers divide down. A limit of null (none) gives null.
     const percent = (key: keyof typeof used): SQL<number | null> =>
@@ -483,16 +495,20 @@ export class LicensesRepository {
         members: sql<number>`(${used.members})::int`.as('members_used'),
         apiKeys: sql<number>`(${used.apiKeys})::int`.as('api_keys_used'),
         teamMembers: sql<number>`(${used.teamMembers})::int`.as('team_used'),
+        assistantTokens: sql<number>`(${used.assistantTokensMonthly})::bigint`
+          .mapWith(Number)
+          .as('assistant_tokens_used'),
         refusedTransactions: sql<number>`coalesce(${licenseUsage.refusedTransactions}, 0)`.as('refused_transactions'),
         refusedResources: sql<number>`coalesce(${licenseUsage.refusedResources}, 0)`.as('refused_resources'),
         transactionsPercent: percent('transactionsMonthly').as('transactions_percent'),
         membersPercent: percent('members').as('members_percent'),
         apiKeysPercent: percent('apiKeys').as('api_keys_percent'),
         teamMembersPercent: percent('teamMembers').as('team_percent'),
+        assistantTokensPercent: percent('assistantTokensMonthly').as('assistant_tokens_percent'),
         // greatest() skips nulls, and is null only when every one is.
         usagePercent: sql<
           number | null
-        >`greatest(${percent('transactionsMonthly')}, ${percent('members')}, ${percent('apiKeys')}, ${percent('teamMembers')})`.as(
+        >`greatest(${percent('transactionsMonthly')}, ${percent('members')}, ${percent('apiKeys')}, ${percent('teamMembers')}, ${percent('assistantTokensMonthly')})`.as(
           'usage_percent',
         ),
       })
@@ -555,11 +571,13 @@ export class LicensesRepository {
         members: row.members,
         apiKeys: row.apiKeys,
         teamMembers: row.teamMembers,
+        assistantTokens: Number(row.assistantTokens),
         percents: {
           transactionsMonthly: row.transactionsPercent,
           members: row.membersPercent,
           apiKeys: row.apiKeysPercent,
           teamMembers: row.teamMembersPercent,
+          assistantTokensMonthly: row.assistantTokensPercent,
         },
         usagePercent: row.usagePercent,
         refusedThisMonth: { transactions: row.refusedTransactions, resources: row.refusedResources },
@@ -598,6 +616,7 @@ export class LicensesRepository {
         members: await activeMemberCount(tx, organizationId),
         apiKeys: apiKeys.n,
         teamMembers: team.n,
+        assistantTokens: await licenseAssistantTokensUsed(tx, license, periodStart),
       };
     });
   }

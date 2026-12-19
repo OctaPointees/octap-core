@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 export const oneTimeCodeChannelEnum = pgEnum('one_time_code_channel', ['SMS', 'EMAIL']);
 
@@ -33,9 +33,10 @@ export const oneTimeCodes = pgTable(
 ).enableRLS();
 
 /**
- * TEST MESSAGES (OCT-423): what mock delivery keeps instead of sending, with the plain code, for a
- * System Admin to read on dev and staging. Never written on mainnet: Core refuses mock delivery
- * there. Deleted with their code.
+ * TEST MESSAGES (OCT-423): each code's message with its plain code, for a System Admin to read on dev
+ * and staging: what mock delivery keeps instead of sending, and, since 2026-12-20, a copy of each code
+ * really emailed (`emailed`). Never written on mainnet: Core refuses mock delivery there and keeps
+ * no copy of an email. Deleted with their code.
  */
 export const testMessages = pgTable(
   'test_messages',
@@ -46,6 +47,8 @@ export const testMessages = pgTable(
       .references(() => oneTimeCodes.id, { onDelete: 'cascade' }),
     body: text('body').notNull(),
     code: text('code').notNull(),
+    /** The code was really emailed too; this is a copy. False: kept instead of sending. */
+    emailed: boolean('emailed').default(false).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [

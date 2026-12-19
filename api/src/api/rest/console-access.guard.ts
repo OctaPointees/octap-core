@@ -239,7 +239,7 @@ export class ConsoleAccessGuard implements CanActivate {
     const organizationId = request.params?.organizationId;
     if (organizationId === undefined) return;
     const entry = emailCodeEntryOf(request.method, request.path, organizationId, request.body);
-    if (entry === undefined) return;
+    if (entry === undefined || entry.noCodeInConsole) return;
     // Someone outside the business, or a Business Developer making an Owner-only change, gets the
     // route's own refusal, not an offer of a code.
     const id = organizationId.toLowerCase();

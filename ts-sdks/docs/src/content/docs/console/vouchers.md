@@ -29,7 +29,7 @@ Drafts stay hidden from members until they go live.
 
 **Who can do this:** the Owner. Your plan must include **Voucher approval**.
 
-In **Settings › Vouchers**, turn on **Vouchers need the Owner's approval to go live**. Then a Business Developer's or an API key's voucher waits as **Awaiting approval**. The Owner clicks **Approve**, or **Reject** with a reason that the submitter sees. The Owner's own vouchers never wait.
+In **Vouchers › Voucher settings**, turn on **Vouchers need the Owner's approval to go live**. Then a Business Developer's or an API key's voucher waits as **Awaiting approval**. The Owner clicks **Approve**, or **Reject** with a reason that the submitter sees. The Owner's own vouchers never wait.
 
 ## Publish and pause
 
@@ -56,7 +56,7 @@ The voucher must be live, with stock left. The member must have signed in, not b
 
 ## Refunds and reissue
 
-**Who can do this:** the Owner sets the policy in **Settings › Vouchers › Refund policy**: which copies can be refunded (**Unused**, **Expired**, **Already used**), **Return to stock**, and the **Refund window**. Click **Review and publish** and give a reason. Each version applies to vouchers activated after it; the default refunds unused copies only, with no time limit.
+**Who can do this:** the Owner sets the policy in **Vouchers › Voucher settings › Refund policy**: which copies can be refunded (**Unused**, **Expired**, **Already used**), **Return to stock**, and the **Refund window**. Click **Review and publish** and give a reason. Each version applies to vouchers activated after it; the default refunds unused copies only, with no time limit.
 
 Refunds aren't made in the console. Your server refunds a paid claim, or reissues a used copy as a new one, with a read-and-write API key. A copy is refunded or reissued, never both. Free claims and gifts are never reversed. See [Manage vouchers](/guides/manage-vouchers/).
 

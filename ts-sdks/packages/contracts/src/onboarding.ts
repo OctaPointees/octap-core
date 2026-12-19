@@ -15,7 +15,8 @@ export const MAX_ORGANIZATIONS_PER_ACCOUNT = 50;
  * Failed tries an organization gets, over its whole life: eKYC tries and a company's certificate checks
  * together, and only a System Admin's decision starts the count again. After the last, the person emails
  * their documents with the organization's ID (`OrganizationVerification.reviewEmail`) and a System Admin
- * verifies or rejects it by hand.
+ * verifies or rejects it by hand. Sending a company's papers as an authorized person
+ * (`AuthorizationPapers`) uses no try.
  */
 export const VERIFICATION_ATTEMPTS = 5;
 /**
@@ -42,12 +43,14 @@ export const VERIFICATION_DETAILS_RETENTION_DAYS = 30;
  *   unsure (optional: without it, an unsure check is decided without them);
  * - `CERTIFICATE`: reading a company's business registration certificate (by OCR, on OctaP's own
  *   eKYC service) and keeping it and the CCCD it names, to check the legal representative is the person
- *   verifying (required for a company).
+ *   verifying; for someone a legal representative authorized, also keeping the authorization letter and
+ *   that representative's CCCD photos for a System Admin to check (required for a company). The files
+ *   go `CERTIFICATE_FILE_RETENTION_DAYS` after the decision.
  * Withdrawing one deletes what it covered.
  */
 export type IdentityConsentPurpose = 'BIOMETRIC_CHECK' | 'REVIEW_PHOTOS' | 'CERTIFICATE';
 /** The version of the consent wording; a consent to an older one must be given again. */
-export const IDENTITY_CONSENT_VERSION = '2026-12-13';
+export const IDENTITY_CONSENT_VERSION = '2026-12-19';
 
 /** One purpose's consent in force: given, to which wording, when. */
 export interface IdentityConsent {
@@ -251,10 +254,14 @@ export interface OrganizationVerification {
   /** The System Admin's reason, once they decided. */
   reviewReason: string | null;
   /**
+   * A company's papers sent by someone a legal representative authorized
+   * (`POST …/verification/authorization`): the newest set, while waiting for a System Admin, once
+   * accepted, or rejected (with the reason: send corrected papers). Null when none were sent.
+   */
+  authorization: AuthorizationPapers | null;
+  /**
    * Where to email documents, with the organization's ID, for a System Admin to verify it by hand
-   * (`VERIFICATION_REVIEW_EMAIL`): once the tries are used up, or when the person is not the legal
-   * representative but authorized by them (the signed authorization letter, the representative's CCCD
-   * and the certificate). Null when not set.
+   * (`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.
    */
   reviewEmail: string | null;
   /** The consents in force for this organization, by purpose; null when not given (or withdrawn). */
@@ -280,6 +287,35 @@ export interface RegistrationCertificate {
   uploadedAt: string;
   /** The System Admin's reason, once they decided. */
   reason: string | null;
+}
+
+/**
+ * A company's papers from someone its legal representative authorized, for a System Admin to check by
+ * hand: the business registration certificate, the authorization letter the representative signed
+ * (naming the person sending them), and both sides of that representative's CCCD. The person sending
+ * them has verified their own identity by eKYC first. Accepting verifies the company with the
+ * representative on file; rejecting returns it to `NOT_VERIFIED` with the reason, to send again.
+ */
+export interface AuthorizationPapers {
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+  /** The legal representative who signed the letter, as typed. */
+  representativeName: string;
+  /** The last 4 digits of that representative's CCCD, as typed. */
+  representativeNationalIdLast4: string;
+  sentAt: string;
+  /** The System Admin's reason, once they decided. */
+  reason: string | null;
+}
+
+/** A file of an authorization: `GET /v1/platform/verifications/:organizationId/papers/:name`. */
+export type AuthorizationPaperName = 'letter' | 'representative-front' | 'representative-back';
+
+/** `POST /v1/console/organizations/:id/verification/authorization`: the typed fields; the files are multipart. */
+export interface AuthorizationPapersRequest {
+  /** The legal representative who signed the letter, as on their CCCD. */
+  representativeName: string;
+  /** Their CCCD number, 12 digits. */
+  representativeNationalId: string;
 }
 
 /** One organization waiting for a System Admin's eKYC review (`GET /v1/platform/verifications`). */
@@ -317,6 +353,27 @@ export interface PlatformVerification {
         fileExpiresAt: string | null;
         /** When its file was deleted (retention, or consent withdrawn); what was typed stays. */
         fileDeletedAt: string | null;
+      })
+    | null;
+  /**
+   * The papers of someone a legal representative authorized, when the newest certificate came with them:
+   * the certificate is `certificate` above; the letter and the representative's CCCD are at
+   * `.../papers/:name`. Null otherwise.
+   */
+  authorization:
+    | (AuthorizationPapers & {
+        /** The papers kept, in order: `letter`, `representative-front`, `representative-back`. */
+        files: { name: AuthorizationPaperName; mimetype: string }[];
+        /** When the files were deleted (with the certificate's); what was typed stays. */
+        filesDeletedAt: string | null;
+        /** The person who sent them, as eKYC proved: the letter must name them. */
+        authorizedPerson: { fullName: string | null; nationalIdLast4: string | null };
+        /** What OctaP's OCR read from the certificate, to compare; null when it couldn't read it. */
+        certificateRead: {
+          taxId: string | null;
+          companyName: string | null;
+          representatives: { fullName: string; nationalIdLast4: string | null }[];
+        } | null;
       })
     | null;
   /** Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, … */

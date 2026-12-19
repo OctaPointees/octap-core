@@ -34,7 +34,6 @@ describe('a code from the sign-in email before changes that affect customers', (
     { method: 'put', path: 'sign-in-profile-fields', body: { fields: ['GENDER'] } },
     { method: 'post', path: `campaigns/${SOME_ID}/end` },
     { method: 'post', path: `campaigns/${SOME_ID}/archive` },
-    { method: 'post', path: 'api-credentials', body: { name: 'POS', scope: 'read' } },
     { method: 'post', path: 'webhooks/endpoints', body: { url: 'https://merchant.example/hooks' } },
     { method: 'post', path: `webhooks/endpoints/${SOME_ID}/rotate-secret` },
     { method: 'post', path: 'exports', body: { kind: 'members' } },
@@ -42,7 +41,7 @@ describe('a code from the sign-in email before changes that affect customers', (
     { method: 'put', path: 'sign-in-origins', body: { origins: ['https://shop.example'] } },
     { method: 'patch', path: `staff/${developerId}`, body: { status: 'ACTIVE' } },
     { method: 'patch', path: `staff/${developerId}`, body: { persona: 'BUSINESS_OWNER' } },
-    { method: 'post', path: 'invitations', body: { email: 'new@example.com' } },
+    { method: 'post', path: 'invitations', body: { email: 'second-owner@example.com', persona: 'BUSINESS_OWNER' } },
     { method: 'post', path: 'founder-change', body: { targetUserId: SOME_ID, reason: 'Sold' } },
   ];
   const send = (
@@ -178,6 +177,9 @@ describe('a code from the sign-in email before changes that affect customers', (
     for (const change of [
       { method: 'patch' as const, path: `staff/${developerId}`, body: { status: 'SUSPENDED' } },
       { method: 'patch' as const, path: `api-credentials/${SOME_ID}`, body: { name: 'x' } },
+      // Creating a key or inviting someone needs no code in the console (an AI app still can't).
+      { method: 'post' as const, path: 'api-credentials', body: { name: 'POS', scope: 'read' } },
+      { method: 'post' as const, path: 'invitations', body: { email: 'new@example.com' } },
       { method: 'post' as const, path: `campaigns/${SOME_ID}/pause` },
       { method: 'post' as const, path: `webhooks/endpoints/${SOME_ID}/disable` },
       { method: 'post' as const, path: `webhooks/endpoints/${SOME_ID}/enable` },

@@ -936,12 +936,17 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         latest: { outcome: 'PASSED', reasons: ['claim_conflict'] },
       });
       expect(await organization(theirs)).toMatchObject({ status: 'PENDING_APPROVAL', verificationStatus: 'IN_REVIEW' });
+      // Reviewed with its application in Requests, not as a second item in Identity checks.
       const queue = (
         await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin')).expect(200)
-      ).body as { organizationId: string; claimConflict: string | null }[];
-      expect(queue.find((item) => item.organizationId === theirs)).toMatchObject({
-        claimConflict: 'NATIONAL_ID',
-      });
+      ).body as { organizationId: string }[];
+      expect(queue.map((item) => item.organizationId)).not.toContain(theirs);
+      const check = await ctx
+        .http()
+        .get(`/v1/platform/verifications/${theirs}`)
+        .set('Authorization', bearer('admin'))
+        .expect(200);
+      expect(check.body.check).toMatchObject({ claimConflict: 'NATIONAL_ID' });
     });
 
     it('approves the application when the check passes, with no System Admin', async () => {
@@ -1046,12 +1051,19 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect(evidence.organizationId).toBe(orgId);
       expect(evidence.encrypted!.includes(Buffer.from('frame-0'))).toBe(false);
 
+      // A new organization's check is reviewed with its application (Requests), not queued apart.
       const queue = await ctx
         .http()
         .get('/v1/platform/verifications')
         .set('Authorization', bearer('admin'))
         .expect(200);
-      expect(queue.body).toEqual([
+      expect(queue.body).toEqual([]);
+      const check = await ctx
+        .http()
+        .get(`/v1/platform/verifications/${orgId}`)
+        .set('Authorization', bearer('admin'))
+        .expect(200);
+      expect(check.body.check).toEqual(
         expect.objectContaining({
           organizationId: orgId,
           applicantEmail: 'applicant@example.com',
@@ -1060,7 +1072,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
           actions: ACTIONS,
           attempts: 1,
         }),
-      ]);
+      );
       await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('applicant')).expect(403);
       const photo = await ctx
         .http()
@@ -2156,6 +2168,274 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .set({ verificationStatus: 'VERIFIED' })
         .where(eq(schema.organizations.id, orgId));
       expect((await members()).body.code).not.toBe('VERIFICATION_REQUIRED');
+    });
+  });
+
+  describe('papers from someone a legal representative authorized', () => {
+    const REPRESENTATIVE = { name: 'Trần Thị Bình', nationalId: '079200007777' };
+    /** A company the applicant owns, with the applicant's own identity proven by eKYC. */
+    const company = async (proven = true) => {
+      const org = await seedOrganization(ctx.db, {
+        organizationType: 'COMPANY',
+        legalName: 'Binh Co',
+        taxId: '0312345678',
+        representativeName: 'Someone Typed',
+      });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.applicant, role: 'OWNER' });
+      if (proven) await provenIdentity('applicant', '079200001234');
+      return org.id;
+    };
+    const paper = (label: string) => Buffer.from(`%PDF-1.7 ${label}`);
+    /** Sends the four papers and the representative as typed; `skip` leaves one file out. */
+    const sendPapers = (
+      orgId: string,
+      fields: Partial<{ representativeName: string; representativeNationalId: string }> = {},
+      { actor = 'applicant', skip = '' }: { actor?: string; skip?: string } = {},
+    ) =>
+      consenting(orgId, actor, () => {
+        nextReading = {
+          isCertificate: true,
+          taxId: '0312345678',
+          companyName: 'CÔNG TY TNHH BÌNH',
+          representatives: [{ fullName: 'TRẦN THỊ BÌNH', nationalId: REPRESENTATIVE.nationalId }],
+        };
+        let req = ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/verification/authorization`)
+          .set('Authorization', bearer(actor))
+          .field('representativeName', fields.representativeName ?? REPRESENTATIVE.name)
+          .field('representativeNationalId', fields.representativeNationalId ?? REPRESENTATIVE.nationalId);
+        for (const [field, label] of [
+          ['certificate', 'certificate'],
+          ['letter', 'letter'],
+          ['representativeFront', 'front'],
+          ['representativeBack', 'back'],
+        ])
+          if (field !== skip)
+            req = req.attach(field, paper(label), { filename: `${label}.pdf`, contentType: 'application/pdf' });
+        return req;
+      });
+    const state = async (orgId: string) =>
+      (
+        await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}/verification`)
+          .set('Authorization', bearer('applicant'))
+          .expect(200)
+      ).body;
+    const detail = async (orgId: string) =>
+      (await ctx.http().get(`/v1/platform/verifications/${orgId}`).set('Authorization', bearer('admin')).expect(200))
+        .body;
+    const file = (orgId: string, name: string, actor = 'admin') =>
+      ctx.http().get(`/v1/platform/verifications/${orgId}/papers/${name}`).set('Authorization', bearer(actor));
+    const decide = (orgId: string, decision: 'approve' | 'reject', reason: string) =>
+      ctx
+        .http()
+        .post(`/v1/platform/verifications/${orgId}/${decision}`)
+        .set('Authorization', bearer('admin'))
+        .send({ reason });
+
+    it('takes the papers once the person is verified, for a System Admin, with no try used', async () => {
+      const orgId = await company(false);
+      expect((await sendPapers(orgId).expect(409)).body.message).toMatch(/own identity with eKYC first/);
+      await provenIdentity('applicant', '079200001234');
+      await sendPapers(orgId, {}, { actor: 'stranger' }).expect(403);
+      await sendPapers(orgId, { representativeNationalId: '123' }).expect(400);
+      await sendPapers(orgId, { representativeName: '' }).expect(400);
+      expect((await sendPapers(orgId, {}, { skip: 'letter' }).expect(400)).body.message).toMatch(
+        /authorization letter/,
+      );
+      // The person's own CCCD: they are the representative, and upload the certificate themselves.
+      expect((await sendPapers(orgId, { representativeNationalId: '079200001234' }).expect(409)).body.message).toMatch(
+        /your own CCCD/,
+      );
+      // Without consent to keeping them, nothing is read.
+      await consents(orgId, 'applicant', { CERTIFICATE: false });
+      await ctx
+        .http()
+        .post(`/v1/console/organizations/${orgId}/verification/authorization`)
+        .set('Authorization', bearer('applicant'))
+        .field('representativeName', REPRESENTATIVE.name)
+        .field('representativeNationalId', REPRESENTATIVE.nationalId)
+        .attach('certificate', paper('c'), { filename: 'c.pdf', contentType: 'application/pdf' })
+        .attach('letter', paper('l'), { filename: 'l.pdf', contentType: 'application/pdf' })
+        .attach('representativeFront', paper('f'), { filename: 'f.pdf', contentType: 'application/pdf' })
+        .attach('representativeBack', paper('b'), { filename: 'b.pdf', contentType: 'application/pdf' })
+        .expect(409);
+      expect(certificateReads).toBe(0);
+
+      const sent = (await sendPapers(orgId).expect(201)).body;
+      expect(sent).toMatchObject({
+        verificationStatus: 'IN_REVIEW',
+        certificate: null,
+        attemptsLeft: VERIFICATION_ATTEMPTS,
+        authorization: {
+          status: 'PENDING',
+          representativeName: REPRESENTATIVE.name,
+          representativeNationalIdLast4: '7777',
+          reason: null,
+        },
+      });
+      expect(certificateReads).toBe(1);
+      // Waiting: nothing else can be sent.
+      expect((await sendPapers(orgId).expect(409)).body.message).toMatch(/reviewing/);
+
+      const queue = await ctx
+        .http()
+        .get('/v1/platform/verifications')
+        .set('Authorization', bearer('admin'))
+        .expect(200);
+      expect(queue.body.map((item: { organizationId: string }) => item.organizationId)).toEqual([orgId]);
+      expect((await detail(orgId)).check).toMatchObject({
+        certificate: { status: 'PENDING', representativeName: REPRESENTATIVE.name, nationalIdLast4: '7777' },
+        authorization: {
+          status: 'PENDING',
+          files: [
+            { name: 'letter', mimetype: 'application/pdf' },
+            { name: 'representative-front', mimetype: 'application/pdf' },
+            { name: 'representative-back', mimetype: 'application/pdf' },
+          ],
+          filesDeletedAt: null,
+          authorizedPerson: { fullName: 'NGUYỄN VĂN AN', nationalIdLast4: '1234' },
+          certificateRead: {
+            taxId: '0312345678',
+            companyName: 'CÔNG TY TNHH BÌNH',
+            representatives: [{ fullName: 'TRẦN THỊ BÌNH', nationalIdLast4: '7777' }],
+          },
+        },
+      });
+      // Every file, sealed at rest, as it was sent; each look is audited.
+      expect((await file(orgId, 'letter').expect(200)).body.toString()).toBe('%PDF-1.7 letter');
+      expect((await file(orgId, 'representative-back').expect(200)).body.toString()).toBe('%PDF-1.7 back');
+      await file(orgId, 'nope').expect(404);
+      await file(orgId, 'letter', 'applicant').expect(403);
+      const certificate = await ctx
+        .http()
+        .get(`/v1/platform/verifications/${orgId}/certificate`)
+        .set('Authorization', bearer('admin'))
+        .expect(200);
+      expect(certificate.body.toString()).toBe('%PDF-1.7 certificate');
+      const [stored] = await ctx.db.select().from(schema.organizationAuthorizationPapers);
+      expect(stored.fileEncrypted!.includes(Buffer.from('letter'))).toBe(false);
+      const reads = await ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.action, 'platform.authorization_paper.read'));
+      expect(reads.map((row) => (row.changes as { paper: string }).paper)).toEqual(['letter', 'representative-back']);
+    });
+
+    it('sends rejected papers back to be corrected, and an approval verifies the company with its representative', async () => {
+      const orgId = await company();
+      await sendPapers(orgId).expect(201);
+      await decide(orgId, 'reject', '').expect(400);
+      await decide(orgId, 'reject', 'The letter is not signed').expect(201);
+      expect(await state(orgId)).toMatchObject({
+        verificationStatus: 'NOT_VERIFIED',
+        authorization: { status: 'REJECTED', reason: 'The letter is not signed' },
+      });
+      expect((await organization(orgId)).verificationStatus).toBe('NOT_VERIFIED');
+
+      // Corrected papers replace the rejected ones, whose files go at once.
+      await sendPapers(orgId, { representativeName: 'Trần Thị Bình B' }).expect(201);
+      const rows = await ctx.db
+        .select()
+        .from(schema.organizationAuthorizationPapers)
+        .orderBy(schema.organizationAuthorizationPapers.createdAt);
+      expect(rows.map((row) => row.fileDeletedAt === null)).toEqual([false, true]);
+
+      await decide(orgId, 'approve', 'Letter, seal and CCCD match the certificate').expect(201);
+      expect(await state(orgId)).toMatchObject({
+        verificationStatus: 'VERIFIED',
+        authorization: { status: 'ACCEPTED', representativeName: 'Trần Thị Bình B' },
+      });
+      expect(await organization(orgId)).toMatchObject({
+        verificationStatus: 'VERIFIED',
+        representativeName: 'Trần Thị Bình B',
+      });
+      const [details] = await ctx.db.select().from(schema.organizationIdentityDetails);
+      expect(details).toMatchObject({ organizationId: orgId, nationalIdLast4: '7777' });
+      await decide(orgId, 'reject', 'again').expect(409);
+    });
+
+    it('reviews a new organization’s papers with its application, in Requests: one item, one decision', async () => {
+      await provenIdentity('applicant', '079200001234');
+      // The register's one known company; the same account may apply with it twice.
+      const application = (slug: string, taxId = '0100109106') => ({
+        name: `Company ${slug}`,
+        slug,
+        organizationType: 'COMPANY',
+        representativeName: 'Legal Representative',
+        legalName: 'An Co',
+        taxId,
+        website: 'https://co.example/',
+        termsUrl: 'https://co.example/terms',
+        description: 'Imports',
+      });
+      for (const [slug, route] of [
+        ['by-change-request', 'change-requests'],
+        ['by-application', 'organization-requests'],
+      ]) {
+        const requestId = (await apply(application(slug)).expect(201)).body.id as string;
+        const orgId = await organizationOf(requestId);
+        await sendPapers(orgId).expect(201);
+        expect((await organization(orgId)).verificationStatus).toBe('IN_REVIEW');
+        // Not a second item in Identity checks: the application carries it.
+        const waiting = await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin'));
+        expect(waiting.body.map((item: { organizationId: string }) => item.organizationId)).not.toContain(orgId);
+        expect((await detail(orgId)).check).toMatchObject({ authorization: { status: 'PENDING' } });
+
+        await ctx
+          .http()
+          .post(`/v1/platform/${route}/${requestId}/approve`)
+          .set('Authorization', bearer('admin'))
+          .send({ reason: 'Letter and seal checked' })
+          .expect(201);
+        expect(await organization(orgId)).toMatchObject({
+          status: 'ACTIVE',
+          verificationStatus: 'VERIFIED',
+          representativeName: REPRESENTATIVE.name,
+        });
+        expect(await state(orgId)).toMatchObject({ authorization: { status: 'ACCEPTED' } });
+      }
+    });
+
+    it('drops the papers when consent is withdrawn, and with the certificate’s file after the retention', async () => {
+      const orgId = await company();
+      await sendPapers(orgId).expect(201);
+      await consents(orgId, 'applicant', { CERTIFICATE: false }).expect(200);
+      expect(await state(orgId)).toMatchObject({ verificationStatus: 'NOT_VERIFIED', authorization: null });
+      const [withdrawn] = await ctx.db.select().from(schema.organizationAuthorizationPapers);
+      expect(withdrawn).toMatchObject({ fileEncrypted: null, fileKey: null });
+      expect(withdrawn.fileDeletedAt).not.toBeNull();
+
+      // In the bucket, when one is set up; gone with the certificate's file once decided and past retention.
+      bucket.configured = true;
+      await sendPapers(orgId).expect(201);
+      expect([...objects.keys()].filter((key) => key.startsWith('certificates/papers-'))).toHaveLength(1);
+      await decide(orgId, 'approve', 'ok').expect(201);
+      const repository = ctx.app.get(OrganizationVerificationsRepository);
+      const later = new Date(Date.now() + 31 * 86_400_000);
+      expect(await repository.deleteExpiredCertificateFiles(later, 50)).toBeGreaterThan(0);
+      expect([...objects.keys()].filter((key) => key.startsWith('certificates/'))).toEqual([]);
+      const papers = await ctx.db.select().from(schema.organizationAuthorizationPapers);
+      expect(papers.every((row) => row.fileDeletedAt !== null)).toBe(true);
+      await file(orgId, 'letter').expect(404);
+    });
+
+    it('re-seals the papers when the identity key rotates', async () => {
+      const oldKey = Buffer.alloc(32, 7).toString('base64');
+      vi.stubEnv('ORGANIZATION_IDENTITY_LOOKUP_KEY', oldKey);
+      const orgId = await company();
+      await sendPapers(orgId).expect(201);
+      vi.stubEnv('ORGANIZATION_IDENTITY_ENCRYPTION_KEY', Buffer.alloc(32, 8).toString('base64'));
+      vi.stubEnv('ORGANIZATION_IDENTITY_PREVIOUS_KEYS', oldKey);
+      const cipher = new OrganizationIdentityCipher();
+      const count = await rotateIdentityKey(ctx.db, cipher, bucket as unknown as IdentityFileStore);
+      expect(count.files).toBeGreaterThanOrEqual(2);
+      vi.stubEnv('ORGANIZATION_IDENTITY_PREVIOUS_KEYS', '');
+      expect((await file(orgId, 'letter').expect(200)).body.toString()).toBe('%PDF-1.7 letter');
     });
   });
 });

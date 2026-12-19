@@ -93,3 +93,5 @@ export class S3IdentityFileStore extends IdentityFileStore {
 
 export const evidenceKey = (verificationId: string) => `evidence/${verificationId}`;
 export const certificateKey = (certificateId: string) => `certificates/${certificateId}`;
+/** An authorization's letter and CCCD photos: under `certificates/`, so the bucket's lifecycle rule covers them. */
+export const papersKey = (papersId: string) => `certificates/papers-${papersId}`;
