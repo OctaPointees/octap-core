@@ -136,6 +136,8 @@ Every failure is an `OctapAuthError` with a `code`. API errors also have `status
 | `aborted`              | Your `AbortSignal` fired                                | Nothing                          |
 | `invalid-response`     | OctaP's response could not be read                      | Report it                        |
 | `signing-refused`      | OctaP did not prepare this transaction for your store   | Sign only what your backend got  |
+| `signing-declined`     | The customer cancelled in OctaP's confirmation          | Let them try again               |
+| `signing-timed-out`    | The customer didn't answer OctaP's confirmation in time | Let them try again               |
 | `signer-unavailable`   | OctaP's signing frame did not load or answer            | Check sign-in origins and CSP    |
 
 A sign-in that OctaP refuses, such as from an origin that is not in your sign-in origins, is an

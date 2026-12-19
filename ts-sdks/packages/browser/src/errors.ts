@@ -18,6 +18,16 @@ export type OctapAuthErrorCode =
   /** OctaP's signer refused: this transaction is not one OctaP prepared for this store. */
   | 'signing-refused'
   /**
+   * The customer cancelled in OctaP's confirmation: nothing was signed, and nothing was spent. The
+   * hold expires on its own; show the customer where they were, and let them try again.
+   */
+  | 'signing-declined'
+  /**
+   * The customer was asked in OctaP's confirmation and didn't answer in time (5 minutes). Nothing was
+   * signed and nothing was spent; the confirmation is closed. Let them try again.
+   */
+  | 'signing-timed-out'
+  /**
    * OctaP's signer could not load or answer. Check that this page's origin is one of the
    * organization's sign-in origins, and that your CSP allows framing OctaP's API (`frame-src`).
    */

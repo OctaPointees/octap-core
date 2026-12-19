@@ -478,6 +478,9 @@ function signerError(reply: SignerReply): OctapAuthError {
   if (!reply.ok && reply.error === 'refused') {
     return new OctapAuthError('signing-refused', reply.message ?? 'OctaP refused to sign this transaction.');
   }
+  if (!reply.ok && reply.error === 'declined') {
+    return new OctapAuthError('signing-declined', reply.message ?? 'The customer cancelled. Nothing was signed.');
+  }
   return new OctapAuthError(
     'signer-unavailable',
     !reply.ok && reply.message ? reply.message : "OctaP's signer could not complete this request.",

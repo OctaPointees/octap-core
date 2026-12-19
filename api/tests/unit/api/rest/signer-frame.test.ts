@@ -5,8 +5,14 @@ import { Secp256r1PublicKey } from '@mysten/sui/keypairs/secp256r1';
 import { fromBase64, toBase64 } from '@mysten/sui/utils';
 import { verifyTransactionSignature } from '@mysten/sui/verify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PENDING_KEY_MS, MAX_KEY_LIFE_MS, signerFrame, type SignerFrameEnv } from '#api/rest/signer-frame.script.js';
-import { renderSignerFramePage } from '#api/rest/signer-frame.page.js';
+import {
+  CONFIRM_DELAY_MS,
+  PENDING_KEY_MS,
+  MAX_KEY_LIFE_MS,
+  signerFrame,
+  type SignerFrameEnv,
+} from '#api/rest/signer-frame.script.js';
+import { renderSignerFramePage, signerFramePolicy } from '#api/rest/signer-frame.page.js';
 
 /**
  * The script of the Core-hosted signing frame (trust.md §9.3). It runs in the frame on OctaP's
@@ -22,8 +28,21 @@ interface Harness {
   send(data: unknown, origin?: string, source?: unknown): Promise<Record<string, unknown> | undefined>;
   parent: { postMessage: ReturnType<typeof vi.fn> };
   setNow(ms: number): void;
-  approve: { ok: boolean; failWith?: number | 'network' };
+  approve: { ok: boolean; failWith?: number | 'network'; summary?: unknown };
+  /** The customer's answer in the confirmation, and each summary the frame showed. */
+  customer: { confirms: boolean; asked: unknown[]; answer?: () => Promise<boolean> };
+  /** The `show` requests the frame sent its parent, in order. */
+  shows: Array<{ message: Record<string, unknown>; targetOrigin: string }>;
+  /** The ids of the sign requests the frame said wait for the customer, in order. */
+  waits: number[];
 }
+
+const SUMMARY = {
+  kind: 'POINTS_REDEMPTION',
+  organizationName: 'Thread & Co.',
+  pointsAmount: 1500,
+  vouchers: [],
+};
 
 let txSeed = 0;
 async function txBytes() {
@@ -43,13 +62,21 @@ function start(
     store?: SignerFrameEnv['store'];
     organizationId?: string;
     indexedDB?: IDBFactory;
+    /** Leave out the test's stand-in for the customer: the frame then has no way to ask. */
+    noConfirm?: boolean;
+    /** The frame's own page (a fake DOM), and the browser's language: the frame asks there. */
+    document?: Document;
+    language?: string;
   } = {},
 ): Harness {
   let now = Date.UTC(2026, 11, 9, 8);
   let listener: ((event: { data: unknown; origin: string; source: unknown }) => void) | undefined;
   const replies: Harness['replies'] = [];
   const approvals: unknown[] = [];
-  const approve: Harness['approve'] = { ok: true };
+  const approve: Harness['approve'] = { ok: true, summary: SUMMARY };
+  const customer: Harness['customer'] = { confirms: true, asked: [] };
+  const shows: Harness['shows'] = [];
+  const waits: Harness['waits'] = [];
   const frame: Record<string, unknown> = {
     addEventListener: (type: string, fn: typeof listener) => {
       if (type === 'message') listener = fn;
@@ -60,6 +87,14 @@ function start(
   let resolveReply: ((message: Record<string, unknown>) => void) | undefined;
   const source = {
     postMessage: (message: Record<string, unknown>, targetOrigin: string) => {
+      if (message.type === 'show') {
+        shows.push({ message, targetOrigin });
+        return;
+      }
+      if (message.type === 'waiting') {
+        waits.push(message.id as number);
+        return;
+      }
       replies.push({ message, targetOrigin });
       resolveReply?.(message);
     },
@@ -77,6 +112,16 @@ function start(
       now: () => now,
       store: options.store,
       indexedDB: options.indexedDB,
+      document: options.document,
+      language: options.language,
+      ...(options.noConfirm || options.document
+        ? {}
+        : {
+            confirm: async (summary: unknown) => {
+              customer.asked.push(summary);
+              return customer.answer ? customer.answer() : customer.confirms;
+            },
+          }),
       fetch: (async (path: string, init: RequestInit) => {
         const body = JSON.parse(init.body as string) as { transactionBytes: string };
         approvals.push({ path, ...JSON.parse(init.body as string), credentials: init.credentials });
@@ -87,7 +132,9 @@ function start(
             status: 403,
           });
         const digest = blake2b(messageWithIntent('TransactionData', fromBase64(body.transactionBytes)), { dkLen: 32 });
-        return new Response(JSON.stringify({ signingDigest: toBase64(digest) }), { status: 200 });
+        return new Response(JSON.stringify({ signingDigest: toBase64(digest), summary: approve.summary }), {
+          status: 200,
+        });
       }) as never,
     },
   );
@@ -96,6 +143,9 @@ function start(
     approvals,
     parent,
     approve,
+    customer,
+    shows,
+    waits,
     setNow: (ms) => (now = ms),
     send: (data, origin = SHOP, from = parent) =>
       new Promise((resolve) => {
@@ -161,6 +211,168 @@ describe('the signing frame', () => {
       origin: SHOP,
       credentials: 'omit',
     });
+  });
+
+  it("shows the customer Core's summary, asks its parent to show the frame, and signs only on their yes", async () => {
+    const publicKey = await newKey(h);
+    const bytes = await txBytes();
+    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes: bytes }));
+    expect(h.customer.asked).toEqual([SUMMARY]);
+    expect(h.shows).toEqual([{ message: { octapSigner: 1, id: 2, type: 'show' }, targetOrigin: SHOP }]);
+    expect(reply).toMatchObject({ ok: true, id: 2 });
+    const signer = await verifyTransactionSignature(fromBase64(bytes), reply!.signature as string);
+    expect(signer.toSuiPublicKey()).toBe(publicKey);
+  });
+
+  it('asks one question at a time, so a double click cannot confirm a second, unread one', async () => {
+    const publicKey = await newKey(h);
+    const answers: Array<(yes: boolean) => void> = [];
+    h.customer.answer = () => new Promise<boolean>((resolve) => answers.push(resolve));
+    const first = await txBytes();
+    const second = await txBytes();
+    // Both in flight at once, as a page calling sign twice would send them.
+    void h.send(request(2, 'sign', { publicKey, transactionBytes: first }));
+    void h.send(request(3, 'sign', { publicKey, transactionBytes: second }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.customer.asked).toHaveLength(1);
+    expect(h.shows.map((s) => s.message.id)).toEqual([2]);
+
+    answers[0]!(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.replies.find((r) => r.message.id === 2)?.message).toMatchObject({ ok: true });
+    // Only now is the second asked, with a dialog of its own.
+    expect(h.customer.asked).toHaveLength(2);
+    expect(h.shows.map((s) => s.message.id)).toEqual([2, 3]);
+    expect(h.replies.find((r) => r.message.id === 3)).toBeUndefined();
+
+    answers[1]!(false);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.replies.find((r) => r.message.id === 3)?.message).toMatchObject({ ok: false, error: 'declined' });
+  });
+
+  it('tells its parent every sign request waits for the customer, the queued one too', async () => {
+    const publicKey = await newKey(h);
+    h.customer.answer = () => new Promise<boolean>(() => undefined);
+    void h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    void h.send(request(3, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.waits).toEqual([2, 3]);
+    expect(h.shows.map((s) => s.message.id)).toEqual([2]);
+  });
+
+  it('closes a confirmation the page stopped waiting for, signs nothing for it, and asks the next at once', async () => {
+    const publicKey = await newKey(h);
+    const answers: Array<(yes: boolean) => void> = [];
+    h.customer.answer = () => new Promise<boolean>((resolve) => answers.push(resolve));
+    void h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.customer.asked).toHaveLength(1);
+
+    // The SDK gave up on request 2 (its timeout): it says so.
+    void h.send(request(9, 'cancel', { target: 2 }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.replies.find((r) => r.message.id === 2)?.message).toMatchObject({ ok: false, error: 'cancelled' });
+    expect(h.replies.find((r) => r.message.id === 2)?.message).not.toHaveProperty('signature');
+
+    // A later signature is asked straight away, not stuck behind the old question.
+    const bytes = await txBytes();
+    void h.send(request(3, 'sign', { publicKey, transactionBytes: bytes }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.shows.map((s) => s.message.id)).toEqual([2, 3]);
+    answers[1]!(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const signed = h.replies.find((r) => r.message.id === 3)?.message;
+    expect(signed).toMatchObject({ ok: true });
+    expect((await verifyTransactionSignature(fromBase64(bytes), signed!.signature as string)).toSuiPublicKey()).toBe(
+      publicKey,
+    );
+    // A late answer to the cancelled question changes nothing.
+    answers[0]!(true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(h.replies.filter((r) => r.message.id === 2)).toHaveLength(1);
+  });
+
+  it('skips a queued request the page stopped waiting for: never shown, never signed', async () => {
+    const publicKey = await newKey(h);
+    const answers: Array<(yes: boolean) => void> = [];
+    h.customer.answer = () => new Promise<boolean>((resolve) => answers.push(resolve));
+    void h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    void h.send(request(3, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    void h.send(request(9, 'cancel', { target: 3 }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    answers[0]!(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(h.replies.find((r) => r.message.id === 2)?.message).toMatchObject({ ok: true });
+    expect(h.replies.find((r) => r.message.id === 3)?.message).toMatchObject({ ok: false, error: 'cancelled' });
+    expect(h.customer.asked).toHaveLength(1);
+    expect(h.shows.map((s) => s.message.id)).toEqual([2]);
+  });
+
+  it('ignores a cancel for a request it does not hold', async () => {
+    expect(await h.send(request(9, 'cancel', { target: 42 }))).toMatchObject({ ok: true });
+  });
+
+  it('asks the next question even when the previous one failed', async () => {
+    const publicKey = await newKey(h);
+    let calls = 0;
+    h.customer.answer = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('the page went away');
+      return true;
+    };
+    const failed = await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(failed).toMatchObject({ ok: false });
+    const next = await h.send(request(3, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(next).toMatchObject({ ok: true });
+  });
+
+  it('signs nothing when the customer cancels, and says so', async () => {
+    const publicKey = await newKey(h);
+    h.customer.confirms = false;
+    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(reply).toEqual({
+      octapSigner: 1,
+      id: 2,
+      ok: false,
+      error: 'declined',
+      message: 'You cancelled. Nothing was signed.',
+    });
+    expect(h.customer.asked).toHaveLength(1);
+  });
+
+  it('never asks the customer about a transaction Core refuses', async () => {
+    const publicKey = await newKey(h);
+    h.approve.ok = false;
+    await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(h.customer.asked).toEqual([]);
+    expect(h.shows).toEqual([]);
+  });
+
+  it.each([
+    ['no summary', undefined],
+    ['an unknown kind', { ...SUMMARY, kind: 'TRANSFER' }],
+    ['points that are not a number', { ...SUMMARY, pointsAmount: '1500' }],
+    ['a claim that names no voucher', { ...SUMMARY, kind: 'VOUCHER_CLAIM', vouchers: [] }],
+    ['a use that names no voucher', { ...SUMMARY, kind: 'VOUCHER_USE', pointsAmount: 0, vouchers: [] }],
+  ])('signs nothing when Core gives %s to show', async (_case, summary) => {
+    const publicKey = await newKey(h);
+    h.approve.summary = summary;
+    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(reply).toMatchObject({ ok: false, error: 'unavailable' });
+    expect(reply).not.toHaveProperty('signature');
+    expect(h.customer.asked).toEqual([]);
+    expect(h.shows).toEqual([]);
+  });
+
+  it('signs nothing when it has no page to ask the customer on', async () => {
+    const frame = start({ noConfirm: true });
+    const publicKey = await newKey(frame);
+    const reply = await frame.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(reply).toMatchObject({ ok: false, error: 'unavailable' });
+    expect(reply).not.toHaveProperty('signature');
+    expect(frame.shows).toEqual([]);
   });
 
   it('signs nothing Core refuses, and says why', async () => {
@@ -398,5 +610,247 @@ describe("the signing frame's page", () => {
     });
     expect(html.match(/<\/script>/g)).toHaveLength(1);
     expect(html).toContain('\\u003c/script>');
+  });
+
+  it('styles only through its own nonce, and gives the script the page it asks the customer on', () => {
+    const html = renderSignerFramePage('nonce-1', {
+      organizationId: '11111111-1111-4111-8111-111111111111',
+      allowedOrigins: ['https://shop.example'],
+      approvePath: '/v1/identity/signer/approve',
+    });
+    expect(html).toContain('<style nonce="nonce-1">');
+    expect(html).toContain('document: window.document');
+    expect(html).toContain('language: window.navigator.language');
+    const policy = signerFramePolicy('nonce-1', ['https://shop.example']);
+    expect(policy).toContain("style-src 'nonce-nonce-1'");
+    expect(policy).toContain("default-src 'none'");
+  });
+});
+
+/**
+ * Just enough of a DOM for the frame's confirmation: elements with classes, text, attributes, children
+ * and listeners, and a document with a body and key listeners. Events carry `isTrusted`, as a browser's do.
+ */
+class FakeElement {
+  className = '';
+  textContent = '';
+  id = '';
+  type = '';
+  disabled = false;
+  readonly attributes: Record<string, string> = {};
+  readonly children: FakeElement[] = [];
+  parent: FakeElement | null = null;
+  private readonly listeners: Record<string, Array<(event: { isTrusted: boolean; key?: string }) => void>> = {};
+  constructor(
+    readonly tag: string,
+    private readonly doc: FakeDocument,
+  ) {}
+  append(...nodes: FakeElement[]) {
+    for (const node of nodes) {
+      node.parent = this;
+      this.children.push(node);
+    }
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes[name] = value;
+  }
+  addEventListener(type: string, listener: (event: { isTrusted: boolean }) => void) {
+    (this.listeners[type] ??= []).push(listener);
+  }
+  remove() {
+    if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+  focus() {
+    this.doc.activeElement = this;
+  }
+  click(isTrusted = true) {
+    for (const listener of this.listeners.click ?? []) listener({ isTrusted });
+  }
+  /** Every element under this one, depth first. */
+  all(): FakeElement[] {
+    return this.children.flatMap((child) => [child, ...child.all()]);
+  }
+}
+
+class FakeDocument {
+  activeElement: FakeElement | null = null;
+  readonly documentElement = { lang: '' };
+  readonly body = new FakeElement('body', this);
+  private readonly listeners = new Set<(event: { isTrusted: boolean; key: string }) => void>();
+  createElement(tag: string) {
+    return new FakeElement(tag, this);
+  }
+  addEventListener(_type: string, listener: (event: { isTrusted: boolean; key: string }) => void) {
+    this.listeners.add(listener);
+  }
+  removeEventListener(_type: string, listener: (event: { isTrusted: boolean; key: string }) => void) {
+    this.listeners.delete(listener);
+  }
+  key(key: string, isTrusted = true) {
+    for (const listener of [...this.listeners]) listener({ isTrusted, key });
+  }
+  /** The confirmation on screen, if any, and its parts. */
+  get dialog() {
+    const card = this.body.all().find((el) => el.attributes.role === 'dialog');
+    if (!card) return null;
+    const els = card.all();
+    const by = (cls: string) => els.filter((el) => el.className === cls);
+    return {
+      card,
+      title: by('title')[0]?.textContent,
+      shop: by('shop')[0]?.textContent,
+      rows: by('label').map((label, i) => [label.textContent, by('value')[i]?.textContent]),
+      note: by('note')[0]?.textContent,
+      cancel: by('cancel')[0]!,
+      confirm: by('confirm')[0]!,
+    };
+  }
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The frame's answer to one request, however long the customer takes. */
+async function replyTo(h: Harness, id: number) {
+  for (let i = 0; i < 400; i++) {
+    const found = h.replies.find((r) => r.message.id === id);
+    if (found) return found.message;
+    await pause(5);
+  }
+  return undefined;
+}
+
+describe("the signing frame's confirmation on its own page", () => {
+  const claim = {
+    kind: 'VOUCHER_CLAIM',
+    organizationName: 'Thread & Co.',
+    pointsAmount: 4000,
+    vouchers: [{ title: 'Giảm 50k', code: 'GIAM-50K' }],
+  };
+  const asked = async (h: Harness, doc: FakeDocument, id = 2) => {
+    const publicKey = await newKey(h);
+    const bytes = await txBytes();
+    void h.send(request(id, 'sign', { publicKey, transactionBytes: bytes }));
+    for (let i = 0; i < 50 && !doc.dialog; i++) await pause(5);
+    return { reply: replyTo(h, id), bytes, publicKey };
+  };
+
+  it('shows what Core says, in English, with Confirm held back until its delay has passed', async () => {
+    const doc = new FakeDocument();
+    const h = start({ document: doc as unknown as Document, language: 'en-US' });
+    h.approve.summary = claim;
+    const { reply, bytes, publicKey } = await asked(h, doc);
+    expect(doc.dialog).toMatchObject({
+      title: 'Get this voucher with your points?',
+      shop: 'At Thread & Co.',
+      rows: [
+        ['Voucher', 'Giảm 50k (GIAM-50K)'],
+        ['Points spent', '4,000 points'],
+      ],
+      note: 'Nothing is spent until you confirm.',
+    });
+    expect(doc.documentElement.lang).toBe('en');
+    expect(doc.dialog!.card.attributes['aria-modal']).toBe('true');
+    expect(doc.activeElement).toBe(doc.dialog!.cancel);
+    // Too early: a click meant for the store's page must not land on it.
+    expect(doc.dialog!.confirm.disabled).toBe(true);
+    doc.dialog!.confirm.click();
+    await pause(20);
+    expect(doc.dialog).not.toBeNull();
+    await pause(CONFIRM_DELAY_MS);
+    // A click the page made up is not the customer's.
+    doc.dialog!.confirm.click(false);
+    await pause(20);
+    expect(doc.dialog).not.toBeNull();
+    doc.dialog!.confirm.click();
+    const signed = await reply;
+    expect(signed).toMatchObject({ ok: true });
+    expect((await verifyTransactionSignature(fromBase64(bytes), signed!.signature as string)).toSuiPublicKey()).toBe(
+      publicKey,
+    );
+    expect(doc.dialog).toBeNull();
+  });
+
+  it('speaks Vietnamese to a Vietnamese browser', async () => {
+    const doc = new FakeDocument();
+    const h = start({ document: doc as unknown as Document, language: 'vi-VN' });
+    h.approve.summary = claim;
+    const { reply } = await asked(h, doc);
+    expect(doc.dialog).toMatchObject({
+      title: 'Đổi điểm lấy voucher này?',
+      shop: 'Tại Thread & Co.',
+      rows: [
+        ['Voucher', 'Giảm 50k (GIAM-50K)'],
+        ['Điểm bị trừ', '4.000 điểm'],
+      ],
+      note: 'Chưa có gì bị trừ cho tới khi bạn xác nhận.',
+    });
+    expect(doc.dialog!.cancel.textContent).toBe('Huỷ');
+    expect(doc.dialog!.confirm.textContent).toBe('Xác nhận');
+    expect(doc.documentElement.lang).toBe('vi');
+    doc.dialog!.cancel.click();
+    expect(await reply).toMatchObject({ ok: false, error: 'declined' });
+  });
+
+  it.each([
+    [
+      'one voucher used',
+      [{ title: 'Free coffee', code: null }],
+      'Use this voucher on this order?',
+      [['Voucher', 'Free coffee']],
+    ],
+    [
+      'several vouchers used',
+      [
+        { title: 'Free coffee', code: 'COFFEE' },
+        { title: 'Free shipping', code: 'SHIP' },
+      ],
+      'Use these vouchers on this order?',
+      [
+        ['Voucher', 'Free coffee (COFFEE)'],
+        ['Voucher', 'Free shipping (SHIP)'],
+      ],
+    ],
+  ])('names the vouchers of a use, and no points: %s', async (_case, vouchers, title, rows) => {
+    const doc = new FakeDocument();
+    const h = start({ document: doc as unknown as Document });
+    h.approve.summary = { kind: 'VOUCHER_USE', organizationName: '', pointsAmount: 0, vouchers };
+    const { reply } = await asked(h, doc);
+    expect(doc.dialog).toMatchObject({ title, shop: undefined, rows });
+    doc.key('Escape');
+    expect(await reply).toMatchObject({ ok: false, error: 'declined' });
+  });
+
+  it('words a points redemption, and a single point', async () => {
+    const doc = new FakeDocument();
+    const h = start({ document: doc as unknown as Document });
+    h.approve.summary = { kind: 'POINTS_REDEMPTION', organizationName: 'Bean Shop', pointsAmount: 1, vouchers: [] };
+    const { reply } = await asked(h, doc);
+    expect(doc.dialog).toMatchObject({ title: 'Use your points on this order?', rows: [['Points spent', '1 point']] });
+    doc.dialog!.cancel.click();
+    await reply;
+  });
+
+  it("cancels only on the customer's own Escape or click", async () => {
+    const doc = new FakeDocument();
+    const h = start({ document: doc as unknown as Document });
+    const { reply } = await asked(h, doc);
+    doc.key('Escape', false);
+    doc.key('Enter');
+    doc.dialog!.cancel.click(false);
+    await pause(20);
+    expect(doc.dialog).not.toBeNull();
+    doc.key('Escape');
+    expect(await reply).toMatchObject({ ok: false, error: 'declined' });
+    expect(doc.dialog).toBeNull();
+  });
+
+  it('takes its confirmation off the page when the page stops waiting', async () => {
+    const doc = new FakeDocument();
+    const h = start({ document: doc as unknown as Document });
+    const { reply } = await asked(h, doc);
+    void h.send(request(9, 'cancel', { target: 2 }));
+    expect(await reply).toMatchObject({ ok: false, error: 'cancelled' });
+    expect(doc.dialog).toBeNull();
   });
 });

@@ -279,7 +279,7 @@ export class RewardsService {
     const sponsored = await this.posRedemption.sponsorReservation(
       organizationId,
       { organizationEndUserId: req.organizationEndUserId, pointsAmount: claim.pointsCost!, idempotencyKey: key },
-      { ...hold, voucherTermsId: voucher.suiTermsId ?? undefined },
+      { ...hold, voucherTermsId: voucher.suiTermsId ?? undefined, voucherId: voucher.id },
     );
     if (sponsored.status !== 'PENDING') return this.getClaim(organizationId, claim.voucherOwnershipId);
     return { ...claim, digest: sponsored.digest, transactionBytes: sponsored.transactionBytes };

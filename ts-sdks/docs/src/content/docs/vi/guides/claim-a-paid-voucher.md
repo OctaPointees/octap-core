@@ -39,14 +39,16 @@ if (claim.status === 'RESERVED') {
   try {
     await auth.signAndFinalize(claim);
   } catch (error) {
-    if (error.code === 'outcome-unknown') {
+    if (error.code === 'signing-declined') {
+      // Khách huỷ ở hộp xác nhận của OctaP. Chưa trừ gì; cho khách thử lại.
+    } else if (error.code === 'outcome-unknown') {
       // Có thể đã thất bại, hoặc vẫn sẽ lên chain. Hãy đọc lại lần nhận, đừng bắt đầu lần mới.
     }
   }
 }
 ```
 
-Private key dùng để ký không bao giờ rời khỏi thiết bị. `signAndFinalize` không bao giờ tự thử lại, và chỉ nhận lần nhận `RESERVED` có bytes.
+Private key dùng để ký không bao giờ rời khỏi thiết bị. Trước khi ký, OctaP cho khách xem voucher và số điểm phải trả, rồi chờ khách xác nhận: trang của bạn không cần thêm bước xác nhận riêng. `signAndFinalize` không bao giờ tự thử lại, và chỉ nhận lần nhận `RESERVED` có bytes.
 
 Nếu cần chữ ký mà chưa muốn gửi đi, hãy dùng `auth.signTransaction(claim.transactionBytes)`, rồi gọi `finalizeVoucherClaim` trên server với chữ ký và digest.
 

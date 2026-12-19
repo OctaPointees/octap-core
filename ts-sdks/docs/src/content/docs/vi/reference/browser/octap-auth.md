@@ -103,7 +103,7 @@ auth.signAndFinalizeVoucherUse(use: SignableVoucherUse, options?: RequestOptions
 
 ## signTransaction
 
-Trả về chữ ký zkLogin cho transaction bytes dạng base64, và không gửi gì đi. Từ chối bytes có người gửi không phải khách hàng đang đăng nhập. Với lần giữ điểm trong sandbox (tạo bằng key `octap_test_`), hàm trả về `'sandbox'` ngay: không có transaction nào để ký, và chỉ digest sandbox chấp nhận chữ ký này.
+Trả về chữ ký zkLogin cho transaction bytes dạng base64, và không gửi gì đi. Từ chối bytes có người gửi không phải khách hàng đang đăng nhập. Trước khi ký, OctaP hiện hộp đè lên trang của bạn, cho khách thấy giao dịch làm gì (số điểm bị trừ, voucher được nhận hay được dùng) và chờ khách xác nhận; nếu khách huỷ, hàm báo lỗi `signing-declined` và không có gì được ký. Chỉ gọi hàm này, và các hàm `signAndFinalize`, ngay sau thao tác của khách, ví dụ khi khách bấm nút của bạn. Hãy đóng `<dialog>` gốc của trình duyệt (mở bằng `showModal()`) trước khi gọi: nó nằm trên hộp xác nhận của OctaP và khiến khách không bấm được. Điểm của lượt giữ bị huỷ sẽ về lại trong vòng 30 phút. Với lần giữ điểm trong sandbox (tạo bằng key `octap_test_`), hàm trả về `'sandbox'` ngay: không có transaction nào để ký, và chỉ digest sandbox chấp nhận chữ ký này.
 
 ```ts
 auth.signTransaction(transactionBytes: string): Promise<string>

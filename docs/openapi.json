@@ -39508,10 +39508,15 @@
           "signingDigest": {
             "description": "Base64 BLAKE2b-256 of the transaction's intent message: exactly what the session key signs.",
             "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SignerSummary",
+            "description": "What the transaction does, in Core's words: the frame shows it to the customer, who confirms\nbefore anything is signed. Built from what Core holds for these bytes, never from the store."
           }
         },
         "required": [
-          "signingDigest"
+          "signingDigest",
+          "summary"
         ]
       },
       "SignerController_page_Query": {
@@ -42496,6 +42501,60 @@
           "ZALO"
         ],
         "type": "string"
+      },
+      "SignerSummary": {
+        "description": "What a transaction waiting for the customer's signature does, as the signing frame shows it.",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Points spent at the till, a voucher bought with points, or vouchers used on an order.",
+            "enum": [
+              "POINTS_REDEMPTION",
+              "VOUCHER_CLAIM",
+              "VOUCHER_USE"
+            ],
+            "type": "string"
+          },
+          "organizationName": {
+            "description": "The organization's name, as its members see it.",
+            "type": "string"
+          },
+          "pointsAmount": {
+            "description": "Points leaving the customer's balance. 0 for a voucher use.",
+            "type": "number"
+          },
+          "vouchers": {
+            "description": "The voucher claimed, or each voucher used. Empty for a points redemption.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignerSummaryVoucher"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "organizationName",
+          "pointsAmount",
+          "vouchers"
+        ]
+      },
+      "SignerSummaryVoucher": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "title"
+        ]
       },
       "ZkLoginProofInputs": {
         "description": "The zkLogin proof for the merchant page's own ephemeral key, as `@mysten/sui/zklogin` reads it.",

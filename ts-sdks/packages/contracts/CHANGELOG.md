@@ -15,6 +15,11 @@ that builds a `ConsoleIdentity` must add it. The release batch bumps this to **0
 
 ### Added
 
+- `SignerApproval.summary` (required) and `SignerSummary` / `SignerSummaryVoucher`: what a transaction
+  waiting for the customer's signature does (`POINTS_REDEMPTION`, `VOUCHER_CLAIM` or `VOUCHER_USE`; the
+  organization's name, the points it spends, the vouchers it buys or uses), for the signing frame to
+  show the customer before it signs. Breaking only for code that builds a `SignerApproval`.
+
 - Budget alerts and earns waiting for budget: `BudgetAlertSettings`, `BudgetAlertsDto`,
   `UpdateBudgetAlertsRequest`, `BUDGET_ALERT_DEFAULTS` and `BUDGET_ALERT_LIMITS`
   (`GET/PUT /v1/console/organizations/:id/budget/alerts`); `EARN_AWAITING_BUDGET_HOURS`;

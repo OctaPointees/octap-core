@@ -116,6 +116,25 @@ describe('PosRedemptionService.reserve', () => {
     expect(redis.ttls.get('pos-redeem:reserve:digest-1')).toBe(600);
   });
 
+  it('keeps the voucher a claim buys with its bytes, so the signing frame can name it', async () => {
+    const redis = fakeRedis();
+    const previewSponsoredClaimVoucher = vi.fn(async () => ({ transactionBytes: 'bytes-1', digest: 'digest-1' }));
+    const hold = await pendingHold()();
+    await service({
+      redis,
+      creditsRepo: { findBeneficiaryAddress: async () => '0xbeneficiary' },
+      sponsoredTx: { previewSponsoredClaimVoucher },
+    }).sponsorReservation(
+      'org-1',
+      { organizationEndUserId: 'user-1', pointsAmount: 50, idempotencyKey: 'idem-1' },
+      { ...hold, voucherTermsId: '0xterms', voucherId: 'voucher-1' },
+    );
+    expect(JSON.parse((await redis.get('pos-redeem:reserve:digest-1'))!)).toEqual({
+      ...cachedReserve,
+      voucherId: 'voucher-1',
+    });
+  });
+
   it('rejects a non-positive amount', async () => {
     await expect(service().reserve('org-1', { ...reserveRequest, pointsAmount: 0 })).rejects.toThrow(
       /greater than zero/,

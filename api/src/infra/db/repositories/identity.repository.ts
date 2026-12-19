@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { SignerRefusedRepeatedlyEventData } from '@octap/contracts';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
+import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 import { requestLevelCheck } from './membership.repository.js';
 import { recordEvent, recordInternalEvent } from './events.repository.js';
@@ -181,6 +182,34 @@ export class IdentityRepository {
     await withTenant(this.db, organizationId, (tx) =>
       recordInternalEvent(tx, { organizationId, type: 'signer.refused_repeatedly', payload }),
     );
+  }
+
+  /**
+   * The vouchers a transaction waiting for a signature is about, as the signing frame shows them: the
+   * voucher a claim buys (`voucherId`) or the vouchers an order uses (`ownershipIds`, in their order).
+   * Only this organization's: another organization's ids find nothing.
+   */
+  async findVouchersToSign(
+    organizationId: string,
+    target: { voucherId?: string; ownershipIds?: string[] },
+  ): Promise<Array<{ title: string; code: string | null }>> {
+    return withTenant(this.db, organizationId, async (tx) => {
+      if (target.voucherId) {
+        return tx
+          .select({ title: vouchers.title, code: vouchers.code })
+          .from(vouchers)
+          .where(and(eq(vouchers.organizationId, organizationId), eq(vouchers.id, target.voucherId)));
+      }
+      const ids = target.ownershipIds ?? [];
+      if (!ids.length) return [];
+      const rows = await tx
+        .select({ id: voucherOwnerships.id, title: vouchers.title, code: vouchers.code })
+        .from(voucherOwnerships)
+        .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+        .where(and(eq(vouchers.organizationId, organizationId), inArray(voucherOwnerships.id, ids)));
+      const byId = new Map(rows.map((row) => [row.id, { title: row.title, code: row.code }]));
+      return ids.flatMap((id) => byId.get(id) ?? []);
+    });
   }
 
   /** What the hosted sign-in needs to know about an organization (OCT-394). */

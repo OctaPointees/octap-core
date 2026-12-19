@@ -119,6 +119,28 @@ function frameStore() {
   return store;
 }
 
+interface FakeFrameElement {
+  src: string;
+  title: string;
+  tabIndex: number;
+  style: Record<string, string>;
+  attributes: Record<string, string>;
+  focused: boolean;
+  contentWindow: unknown;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+  focus(): void;
+  remove(): void;
+}
+
+/** What the fake Core says each transaction does. */
+const SUMMARY = {
+  kind: 'VOUCHER_CLAIM',
+  organizationName: 'Thread & Co.',
+  pointsAmount: 3000,
+  vouchers: [{ title: '30,000 VND off orders from 150,000 VND', code: 'SGN30K' }],
+} as const;
+
 /**
  * A browser window that records the popups it opens and lets the test post messages from them. Its
  * document mounts Core's signing frame for real, with a fake Core that approves (or refuses) each
@@ -127,13 +149,25 @@ function frameStore() {
 function installBrowser() {
   const listeners = new Set<(event: MessageEvent) => void>();
   const popups: FakePopup[] = [];
-  const frames: Array<{ src: URL; removed: boolean }> = [];
+  const frames: Array<{ src: URL; removed: boolean; element: FakeFrameElement }> = [];
   const keys = frameStore();
   const sdkWindow: Record<string, unknown> = {};
   const last = (): FakePopup => popups.at(-1)!;
   /** A message from a window, as `postMessage` would deliver it. */
+  /**
+   * A message from a window, as a browser delivers it: each listener in turn, with the microtasks the
+   * one before it queued run in between (so an `await` it released continues before the next listener).
+   */
   const post = (data: unknown, { source = last() as unknown, origin = CORE } = {}): void => {
-    for (const listener of [...listeners]) listener({ data, source, origin } as MessageEvent);
+    const event = { data, source, origin } as MessageEvent;
+    const queue = [...listeners];
+    const next = () => {
+      const listener = queue.shift();
+      if (!listener) return;
+      listener(event);
+      queueMicrotask(() => queueMicrotask(next));
+    };
+    next();
   };
   const browser = {
     popups,
@@ -141,6 +175,11 @@ function installBrowser() {
     keys,
     /** Whether Core approves the frame's signatures, and whether its page loads at all. */
     approve: true,
+    /** The customer's answer in the frame's confirmation, and what the frame was asked to show. */
+    customerConfirms: true,
+    /** When set, the customer answers through it instead (a pending promise = still reading). */
+    answer: undefined as undefined | (() => Promise<boolean>),
+    confirmations: [] as unknown[],
     frameLoads: true,
     approvals: [] as Array<Record<string, unknown>>,
     blockPopups: false,
@@ -153,9 +192,9 @@ function installBrowser() {
     },
     createElement: undefined as unknown as (tag: string) => unknown,
   };
-  const mountFrame = (iframe: { src: string; contentWindow: unknown }) => {
+  const mountFrame = (iframe: FakeFrameElement) => {
     const src = new URL(iframe.src);
-    const record = { src, removed: false };
+    const record = { src, removed: false, element: iframe };
     frames.push(record);
     if (!browser.frameLoads) return record;
     let frameListener: ((event: MessageEvent) => void) | undefined;
@@ -187,6 +226,16 @@ function installBrowser() {
         crypto: globalThis.crypto,
         now: () => Date.now(),
         store: keys,
+        confirm: async (summary) => {
+          // The frame asked its parent to show it first: let that message land, then look.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          browser.confirmations.push({
+            summary,
+            frame: { ...record.element.style },
+            label: { ...record.element.attributes },
+          });
+          return browser.answer ? browser.answer() : browser.customerConfirms;
+        },
         fetch: (async (_path: string, init: RequestInit) => {
           const body = JSON.parse(String(init.body)) as { transactionBytes: string };
           browser.approvals.push(body);
@@ -198,7 +247,7 @@ function installBrowser() {
           const digest = blake2b(messageWithIntent('TransactionData', fromBase64(body.transactionBytes)), {
             dkLen: 32,
           });
-          return Response.json({ signingDigest: toBase64(digest) });
+          return Response.json({ signingDigest: toBase64(digest), summary: SUMMARY });
         }) as typeof fetch,
       },
     );
@@ -206,13 +255,17 @@ function installBrowser() {
   };
   const createElement = (tag: string) => {
     if (tag !== 'iframe') return undefined;
-    const iframe = {
+    const iframe: FakeFrameElement = {
       src: '',
       title: '',
       tabIndex: 0,
       style: {} as Record<string, string>,
+      attributes: {},
+      focused: false,
       contentWindow: null as unknown,
-      setAttribute: () => undefined,
+      setAttribute: (name: string, value: string) => void (iframe.attributes[name] = value),
+      removeAttribute: (name: string) => void delete iframe.attributes[name],
+      focus: () => void (iframe.focused = true),
       remove: () => {
         if (record) record.removed = true;
       },
@@ -226,6 +279,7 @@ function installBrowser() {
   };
   browser.createElement = createElement;
   vi.stubGlobal('document', {
+    activeElement: null,
     createElement,
     body: { appendChild: (element: { mount?: () => void }) => element.mount?.() },
   });
@@ -874,6 +928,105 @@ describe('signing', () => {
     expect(browser.frames.map((frame) => frame.src.toString())).toEqual([
       `${CORE}/v1/identity/signer?organizationId=${ORG}`,
     ]);
+  });
+
+  it("shows OctaP's frame over the page while the customer confirms, and hides it after", async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    await auth.signTransaction(await transactionBytes());
+    expect(browser.confirmations).toEqual([
+      {
+        summary: SUMMARY,
+        frame: expect.objectContaining({
+          display: 'block',
+          position: 'fixed',
+          zIndex: '2147483647',
+          // Clickable even under a store modal that sets pointer-events: none on body.
+          pointerEvents: 'auto',
+        }),
+        label: expect.not.objectContaining({ 'aria-hidden': 'true' }),
+      },
+    ]);
+    const frame = browser.frames[0]!.element;
+    expect(frame.style.display).toBe('none');
+    expect(frame.attributes['aria-hidden']).toBe('true');
+    expect(frame.tabIndex).toBe(-1);
+  });
+
+  it('reports a customer who cancelled, signs nothing, finalizes nothing, and stays signed in', async () => {
+    const core = fakeCore();
+    const auth = authWith(core);
+    await signIn(auth, browser);
+    browser.customerConfirms = false;
+    await expect(
+      errorFrom(
+        auth.signAndFinalize({ status: 'RESERVED', digest: 'DIGEST', transactionBytes: await transactionBytes() }),
+      ),
+    ).resolves.toMatchObject({ code: 'signing-declined', message: 'You cancelled. Nothing was signed.' });
+    expect(core.calls.filter((call) => call.path.endsWith('/finalize'))).toEqual([]);
+    expect(browser.frames[0]!.element.style.display).toBe('none');
+    expect(auth.currentUser).not.toBeNull();
+  });
+
+  describe('a confirmation that stalls', () => {
+    const CONFIRM_TIMEOUT_MS = 5 * 60_000;
+    /** Real time passes too: the fake frame answers through microtasks and short timers. */
+    const fakeClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(done()).toBe(true);
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it('after a confirmation times out, tells the frame, hides it, and the next signature is asked and signed', async () => {
+      const auth = authWith(fakeCore());
+      await signIn(auth, browser);
+      fakeClock();
+      browser.answer = () => new Promise<boolean>(() => undefined);
+      const abandoned = errorFrom(auth.signTransaction(await transactionBytes()));
+      await until(() => browser.confirmations.length === 1);
+      await vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS + 1);
+      // The customer's silence, not an outage.
+      await expect(abandoned).resolves.toMatchObject({ code: 'signing-timed-out' });
+      expect(browser.frames[0]!.element.style.display).toBe('none');
+
+      browser.answer = async () => true;
+      await expect(auth.signTransaction(await transactionBytes())).resolves.toEqual(expect.any(String));
+      expect(browser.confirmations).toHaveLength(2);
+    });
+
+    it('keeps a queued signature alive past 30 seconds while the customer reads the one before it', async () => {
+      const auth = authWith(fakeCore());
+      await signIn(auth, browser);
+      fakeClock();
+      const answers: Array<(yes: boolean) => void> = [];
+      browser.answer = () => new Promise<boolean>((resolve) => answers.push(resolve));
+      const first = auth.signTransaction(await transactionBytes());
+      const second = auth.signTransaction(await transactionBytes());
+      await until(() => answers.length === 1);
+      await vi.advanceTimersByTimeAsync(45_000);
+      answers[0]!(true);
+      await expect(first).resolves.toEqual(expect.any(String));
+      await until(() => answers.length === 2);
+      answers[1]!(true);
+      await expect(second).resolves.toEqual(expect.any(String));
+    });
+
+    it('fails what is in flight and hides the frame at once when the frame loads again', async () => {
+      const auth = authWith(fakeCore());
+      await signIn(auth, browser);
+      browser.answer = () => new Promise<boolean>(() => undefined);
+      const lost = errorFrom(auth.signTransaction(await transactionBytes()));
+      await until(() => browser.confirmations.length === 1);
+      await until(() => browser.frames[0]!.element.style.display === 'block');
+      const frame = browser.frames[0]!;
+      browser.post(
+        { octapSigner: 1, type: 'ready' },
+        { source: frame.element.contentWindow, origin: frame.src.origin },
+      );
+      await expect(lost).resolves.toMatchObject({ code: 'signer-unavailable' });
+      expect(frame.element.style.display).toBe('none');
+    });
   });
 
   it('reports a transaction Core did not prepare for this store, and stays signed in', async () => {

@@ -39,14 +39,16 @@ if (claim.status === 'RESERVED') {
   try {
     await auth.signAndFinalize(claim);
   } catch (error) {
-    if (error.code === 'outcome-unknown') {
+    if (error.code === 'signing-declined') {
+      // The customer cancelled in OctaP's confirmation. Nothing was spent; let them try again.
+    } else if (error.code === 'outcome-unknown') {
       // It may have failed, or may still land. Read the claim. Don't start a new one.
     }
   }
 }
 ```
 
-The private signing key never leaves the device. `signAndFinalize` never retries, and it refuses anything but a `RESERVED` claim with bytes.
+The private signing key never leaves the device. Before it signs, OctaP shows the customer the voucher and the points it costs, and waits for them to confirm: your page doesn't need its own confirmation step. `signAndFinalize` never retries, and it refuses anything but a `RESERVED` claim with bytes.
 
 If you need the signature without sending it, use `auth.signTransaction(claim.transactionBytes)`, then call `finalizeVoucherClaim` on your server with the signature and digest.
 
