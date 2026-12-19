@@ -53,6 +53,16 @@ def test_fixes_ocr_letter_for_digit_mixups_in_numbers():
     assert reading.representatives[1].national_id == "079200005678"
 
 
+def test_never_glues_the_next_line_onto_the_number():
+    # "Địa chỉ" folds to "DIA CHI", which reads as "01A" once OCR's letters are fixed.
+    text = CERTIFICATE.replace(
+        "Số giấy tờ pháp lý của cá nhân: 079200005678",
+        "Số định danh cá nhân: 079200005678\nĐịa chỉ liên lạc: Số 1 Lê Lợi, Quận 1",
+    ).replace("079 200 001 234", "O79 2OO OOI 234")
+    reading = parse_certificate_text(text)
+    assert [r.national_id for r in reading.representatives] == ["079200001234", "079200005678"]
+
+
 def test_reads_ocr_text_without_diacritics_and_a_name_on_the_next_line():
     text = """GIAY CHUNG NHAN DANG KY DOANH NGHIEP
 Ma so doanh nghiep: 0312345678-001

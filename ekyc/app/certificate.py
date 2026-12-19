@@ -31,7 +31,6 @@ PDF_DPI = 300
 MAX_PHOTO_SIDE = 3000
 
 TAX_ID = re.compile(r"^\d{10}(-\d{3})?$")
-NATIONAL_ID = re.compile(r"(?<!\d)\d{12}(?!\d)")
 # OCR mix-ups in fields that can only hold digits.
 DIGIT_FIXES = str.maketrans({"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "B": "8"})
 
@@ -124,10 +123,35 @@ def parse_certificate_text(text: str) -> CertificateReading:
     for name, block in blocks:
         if len(name.replace(" ", "")) < 4:
             continue
-        digits = re.sub(r"(?<=\d)[ .](?=\d)", "", " ".join(block).translate(DIGIT_FIXES))
-        found = NATIONAL_ID.search(digits)
-        reading.representatives.append(Representative(full_name=name, national_id=found.group(0) if found else None))
+        reading.representatives.append(Representative(full_name=name, national_id=_national_id(" ".join(block))))
     return reading
+
+
+# A run of digits and the letters OCR mistakes for them, in groups split by a space or a dot.
+NUMBER_RUN = re.compile(r"[0-9OQDILZSB]+(?:[ .][0-9OQDILZSB]+)*")
+
+
+def _national_id(block: str) -> str | None:
+    """The first 12-digit number in a representative's lines (upper case, no diacritics).
+
+    A group of the number holds a real digit, or sits between two that do: so OCR's letters for
+    digits are fixed inside a number, while a word next to it ("DIA CHI", which would read as "01A")
+    is never glued on.
+    """
+    for run in NUMBER_RUN.finditer(block):
+        groups = re.split(r"[ .]", run.group(0))
+        real = [any(c.isdigit() for c in group) for group in groups]
+        number: list[str] = []
+        for i, group in enumerate(groups + [""]):
+            inside = i < len(groups) and (real[i] or (0 < i < len(groups) - 1 and real[i - 1] and real[i + 1]))
+            if inside:
+                number.append(group)
+                continue
+            digits = "".join(number).translate(DIGIT_FIXES)
+            if re.fullmatch(r"\d{12}", digits):
+                return digits
+            number = []
+    return None
 
 
 def _ocr(image: np.ndarray) -> str:
