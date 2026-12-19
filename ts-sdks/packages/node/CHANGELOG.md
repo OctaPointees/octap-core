@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.0
+
+Needs `@octap/contracts` 0.7.0 or later.
+
 ### Changed
 
 - `earnPoints` no longer answers 422 when the issuance budget can't cover the earn: the earn comes back

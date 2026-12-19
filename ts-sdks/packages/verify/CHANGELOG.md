@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+## 0.3.1
+
+Needs `@octap/contracts` 0.7.0 or later. No code change: just the new minimum.
+
 ## 0.3.0
 
 Needs `@octap/contracts` 0.6.10 or later.
