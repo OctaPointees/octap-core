@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.0
+
+Needs `@octap/sdk` 0.9.0 or later. Removes tools, so check any persona that offered them.
+
 ### Changed
 
 - `get_budget` returns earns waiting for a top-up (`awaitingEarns`, `awaitingPoints`), the top-up that

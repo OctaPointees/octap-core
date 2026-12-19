@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.5.0
+
+Upgrade before Core's signing frame starts asking customers to confirm: on the old 30-second
+timeout, a real confirm wait reads as `signer-unavailable`.
+
 ### Changed
 
 - **The customer confirms before anything is signed.** `signTransaction`, `signAndFinalize` and
