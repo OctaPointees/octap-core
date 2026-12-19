@@ -29,7 +29,7 @@ Bản nháp không hiện với thành viên cho tới khi được phát hành.
 
 **Ai làm được:** Owner. Gói của bạn phải có **Voucher approval**.
 
-Trong **Settings › Vouchers**, bật **Vouchers need the Owner's approval to go live**. Khi đó voucher của Business Developer hoặc của API key sẽ chờ ở trạng thái **Awaiting approval**. Owner bấm **Approve**, hoặc **Reject** kèm lý do để người gửi xem. Voucher do chính Owner tạo không phải chờ.
+Trong **Vouchers › Voucher settings**, bật **Vouchers need the Owner's approval to go live**. Khi đó voucher của Business Developer hoặc của API key sẽ chờ ở trạng thái **Awaiting approval**. Owner bấm **Approve**, hoặc **Reject** kèm lý do để người gửi xem. Voucher do chính Owner tạo không phải chờ.
 
 ## Phát hành và tạm dừng
 
@@ -56,7 +56,7 @@ Voucher phải đang chạy và còn hàng. Thành viên phải đã từng đă
 
 ## Hoàn điểm và cấp lại
 
-**Ai làm được:** Owner đặt chính sách trong **Settings › Vouchers › Refund policy**: voucher nào được hoàn điểm (**Unused** chưa dùng, **Expired** hết hạn, **Already used** đã dùng), **Return to stock** (trả lại kho), và **Refund window** (thời hạn hoàn). Bấm **Review and publish** và ghi lý do. Mỗi phiên bản áp dụng cho voucher kích hoạt sau đó; mặc định chỉ hoàn voucher chưa dùng, không giới hạn thời gian.
+**Ai làm được:** Owner đặt chính sách trong **Vouchers › Voucher settings › Refund policy**: voucher nào được hoàn điểm (**Unused** chưa dùng, **Expired** hết hạn, **Already used** đã dùng), **Return to stock** (trả lại kho), và **Refund window** (thời hạn hoàn). Bấm **Review and publish** và ghi lý do. Mỗi phiên bản áp dụng cho voucher kích hoạt sau đó; mặc định chỉ hoàn voucher chưa dùng, không giới hạn thời gian.
 
 Việc hoàn điểm không làm trong console. Server của bạn hoàn điểm cho voucher đã đổi bằng điểm, hoặc cấp lại một voucher đã dùng thành voucher mới, bằng API key có quyền đọc và ghi. Mỗi voucher chỉ được hoàn điểm hoặc cấp lại, không bao giờ cả hai. Voucher nhận miễn phí và voucher tặng không bao giờ bị thu hồi. Xem [Quản lý voucher](/vi/guides/manage-vouchers/).
 

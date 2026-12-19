@@ -37362,14 +37362,29 @@
         ]
       },
       "PlatformOrganizationRequestsController_approve_Response": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string"
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "organizationId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "organizationId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "organizationId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "organizationId"
+            ]
           }
-        },
-        "required": [
-          "organizationId"
         ]
       },
       "PlatformOrganizationRequestsController_list_Response": {
@@ -37536,14 +37551,29 @@
         ]
       },
       "PlatformOrganizationRequestsController_reject_Response": {
-        "type": "object",
-        "properties": {
-          "organizationId": {
-            "type": "string"
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "organizationId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "organizationId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "organizationId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "organizationId"
+            ]
           }
-        },
-        "required": [
-          "organizationId"
         ]
       },
       "PlatformOrganizationsController_create_Body": {

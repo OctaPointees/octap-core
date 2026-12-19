@@ -7,7 +7,7 @@ description: Set your points rules, top up the budget, change the cap and the ea
 
 ## Set up the program
 
-1. Go to **Settings › Loyalty program** and click **Set your points rules**.
+1. Go to **Loyalty program** and click **Set your points rules**.
 2. Fill in the four steps:
    - **Point value**: what 1 point is worth, off a later purchase.
    - **% back**: the share of each purchase given back as points, above 0% and at most 50%.

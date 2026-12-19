@@ -69,7 +69,8 @@ describe('ConsoleOrganizationsService', () => {
       { email: 12 },
       { email: 'bad address@example.com' },
       { email: 'x'.repeat(255) + '@example.com' },
-      { email: 'dev@example.com', persona: 'BUSINESS_OWNER' },
+      { email: 'dev@example.com', persona: 'OWNER' },
+      { email: 'dev@example.com', persona: 'STAFF' },
     ]) {
       expect(() => service.invite('user', 'org', input)).toThrow('valid email');
     }
@@ -404,6 +405,7 @@ describe('ConsoleOrganizationsService', () => {
         organizationId: 'o',
         organizationName: 'Thread & Co',
         inviterName: 'Lan',
+        role: 'BUSINESS_DEVELOPER',
         expiresAt: new Date('2026-12-19T10:00:00Z'),
       },
       'a'.repeat(64),
@@ -412,6 +414,18 @@ describe('ConsoleOrganizationsService', () => {
     expect(email.text).toContain('as a Business Developer.');
     expect(email.text).toContain(`Accept the invitation: https://dash.octap.example/?invitation=${'a'.repeat(64)}`);
     expect(email.text).toContain('until 2026-12-19');
+    const ownerEmail = invitationEmailText(
+      {
+        invitationId: 'i',
+        organizationId: 'o',
+        organizationName: 'Thread & Co',
+        inviterName: 'Lan',
+        role: 'OWNER',
+        expiresAt: new Date('2026-12-19T10:00:00Z'),
+      },
+      'a'.repeat(64),
+    );
+    expect(ownerEmail.text).toContain('on OctaP as an Owner.');
     vi.unstubAllEnvs();
   });
 });

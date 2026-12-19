@@ -98,6 +98,8 @@ export interface InvitationEmailContext {
   organizationId: string;
   organizationName: string;
   inviterName: string;
+  /** The role the invitee joins with. */
+  role: 'OWNER' | 'BUSINESS_DEVELOPER';
   expiresAt: Date;
 }
 /** Makes the queued email for an invitation; null sends none (email isn't set up). */
@@ -1194,6 +1196,7 @@ export class ConsoleOrganizationsRepository {
     organizationId: string,
     email: string,
     token: string,
+    role: 'OWNER' | 'BUSINESS_DEVELOPER',
     compose: ComposeInvitationEmail = null,
   ) {
     return this.db.transaction(async (tx) => {
@@ -1217,7 +1220,7 @@ export class ConsoleOrganizationsRepository {
           organizationId,
           invitedById: userId,
           email,
-          role: 'BUSINESS_DEVELOPER',
+          role,
           token: hashToken(token),
           expiresAt: new Date(Date.now() + 7 * 86400_000),
         })
@@ -1292,6 +1295,7 @@ export class ConsoleOrganizationsRepository {
       organizationId: invitation.organizationId,
       organizationName: organization?.name ?? 'an organization',
       inviterName: inviter?.fullName ?? 'An Owner',
+      role: invitation.role === 'OWNER' ? 'OWNER' : 'BUSINESS_DEVELOPER',
       expiresAt: invitation.expiresAt,
     });
     await queueEmail(tx, email);
@@ -1320,11 +1324,17 @@ export class ConsoleOrganizationsRepository {
         .select({
           id: invitations.id,
           email: invitations.email,
+          role: invitations.role,
           status: invitations.status,
           expiresAt: invitations.expiresAt,
         })
         .from(invitations)
-        .where(and(eq(invitations.organizationId, organizationId), eq(invitations.role, 'BUSINESS_DEVELOPER')))
+        .where(
+          and(
+            eq(invitations.organizationId, organizationId),
+            inArray(invitations.role, ['OWNER', 'BUSINESS_DEVELOPER']),
+          ),
+        )
         .orderBy(desc(invitations.createdAt))
         .limit(100);
     });
@@ -1361,8 +1371,13 @@ export class ConsoleOrganizationsRepository {
       await this.member(tx, candidate.invitedById, candidate.organizationId, true);
       const [row] = await tx.select().from(invitations).where(eq(invitations.id, candidate.id)).for('update');
       if (row.status !== 'PENDING' || row.expiresAt.getTime() <= Date.now()) throw new ConsoleGoneError();
-      if (row.email !== identity.user.email.toLowerCase() || row.role !== 'BUSINESS_DEVELOPER')
+      if (
+        row.email !== identity.user.email.toLowerCase() ||
+        (row.role !== 'BUSINESS_DEVELOPER' && row.role !== 'OWNER')
+      )
         throw new ConsoleAccessError();
+      // The role the invitation names: an Owner's invitation needed the inviting Owner's email code.
+      const role = row.role;
       const existing = await tx.query.organizationMemberships.findFirst({
         where: and(
           eq(organizationMemberships.organizationId, row.organizationId),
@@ -1387,10 +1402,10 @@ export class ConsoleOrganizationsRepository {
       await requireTeamPlace(tx, row.organizationId);
       await tx
         .insert(organizationMemberships)
-        .values({ organizationId: row.organizationId, systemUserId: identity.user.id, role: 'BUSINESS_DEVELOPER' })
+        .values({ organizationId: row.organizationId, systemUserId: identity.user.id, role })
         .onConflictDoUpdate({
           target: [organizationMemberships.organizationId, organizationMemberships.systemUserId],
-          set: { role: 'BUSINESS_DEVELOPER', status: 'ACTIVE', updatedAt: new Date() },
+          set: { role, status: 'ACTIVE', updatedAt: new Date() },
         });
       await tx
         .update(invitations)
@@ -1402,6 +1417,7 @@ export class ConsoleOrganizationsRepository {
         targetType: 'invitation',
         targetId: row.id,
         actor: { type: 'USER', id: identity.user.id },
+        changes: { role },
       });
       return { organizationId: row.organizationId };
     });

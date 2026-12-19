@@ -20,9 +20,9 @@ Each row is what you see, why, and what to do.
 
 | You see | Why | Fix |
 | --- | --- | --- |
-| "No loyalty program yet. The Owner sets it up in Settings." | The points rules aren't live. | The Owner sets them in **Settings › Loyalty program**. See [Program and budget](/console/program-and-budget/). |
+| "No loyalty program yet. The Owner sets it up in Settings." | The points rules aren't live. | The Owner sets them in **Loyalty program**. See [Program and budget](/console/program-and-budget/). |
 | "At most N points fit under the cap. Raise the cap first." | A top-up can't take the budget past the cap. | Click **Raise cap**, then top up. |
-| "No sites yet, so customers can't sign in." | **Sign-in origins** is empty. | Add your store's site in **Settings › Customer sign-in**. |
+| "No sites yet, so customers can't sign in." | **Sign-in origins** is empty. | Add your store's site in **Customer sign-in**. |
 | "… hasn't signed in yet, so they can't receive vouchers." | The member never signed in from your site. | Ask them to sign in once, then give the voucher again. |
 
 ## Vouchers and campaigns

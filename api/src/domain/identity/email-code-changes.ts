@@ -110,6 +110,14 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     when: (body) => body.persona !== undefined,
     ownerOnly: true,
   },
+  // Before the next entry: inviting an Owner asks for a code, as making someone an Owner does.
+  {
+    name: 'inviting an Owner',
+    method: 'POST',
+    path: /^invitations$/,
+    when: (body) => body.persona === 'BUSINESS_OWNER',
+    ownerOnly: true,
+  },
   { name: 'inviting a staff member', method: 'POST', path: /^invitations$/, ownerOnly: true, noCodeInConsole: true },
   { name: 'asking to change the founder', method: 'POST', path: /^founder-change$/, ownerOnly: true },
 ];

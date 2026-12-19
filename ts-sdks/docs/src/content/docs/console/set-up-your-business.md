@@ -76,7 +76,7 @@ Once verified, the organization gets a free trial license. See [Plan and billing
 
 The dashboard shows a checklist:
 
-1. **Set your points rules** in **Settings › Loyalty program**. OctaP reviews them once. See [Program and budget](/console/program-and-budget/).
+1. **Set your points rules** in **Loyalty program**. OctaP reviews them once. See [Program and budget](/console/program-and-budget/).
 2. **Create an API key** for your server. See [Connect your systems](/console/connect-your-systems/).
 3. Add your store's site to **Customer sign-in** so customers can join. See [Members](/console/members/#customer-sign-in).
 4. **Choose a plan** before the trial ends.

@@ -91,7 +91,7 @@ export function invitationEmailText(context: InvitationEmailContext, token: stri
   return {
     subject: `${context.inviterName} invited you to ${context.organizationName} on OctaP`,
     text: [
-      `${context.inviterName} invited you to join ${context.organizationName} on OctaP as a Business Developer.`,
+      `${context.inviterName} invited you to join ${context.organizationName} on OctaP as ${context.role === 'OWNER' ? 'an Owner' : 'a Business Developer'}.`,
       '',
       `Accept the invitation: ${link}`,
       '',
@@ -100,6 +100,10 @@ export function invitationEmailText(context: InvitationEmailContext, token: stri
     ].join('\n'),
   };
 }
+
+/** An invitation's role as the console names it. */
+const personaOf = (role: string): ConsoleInvitation['persona'] =>
+  role === 'OWNER' ? 'BUSINESS_OWNER' : 'BUSINESS_DEVELOPER';
 
 /** A display name: 2–160 characters once trimmed. */
 function displayName(value: unknown): string {
@@ -552,10 +556,11 @@ export class ConsoleOrganizationsService {
       typeof input?.email !== 'string' ||
       input.email.length > 254 ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()) ||
-      (input.persona !== undefined && input.persona !== 'BUSINESS_DEVELOPER')
+      (input.persona !== undefined && input.persona !== 'BUSINESS_DEVELOPER' && input.persona !== 'BUSINESS_OWNER')
     )
-      throw new BadRequestException('A valid email and Business Developer invitation are required');
+      throw new BadRequestException('Send a valid email, and persona BUSINESS_DEVELOPER or BUSINESS_OWNER');
     const email = input.email.trim().toLowerCase();
+    const role = input.persona === 'BUSINESS_OWNER' ? 'OWNER' : 'BUSINESS_DEVELOPER';
     return this.run(async () => {
       const token = randomBytes(32).toString('hex');
       const row = await this.organizations.invite(
@@ -563,6 +568,7 @@ export class ConsoleOrganizationsService {
         orgId,
         email,
         token,
+        role,
         invitationEmailsConfigured() ? this.composer(email, token) : null,
       );
       return this.created(row, token);
@@ -598,7 +604,7 @@ export class ConsoleOrganizationsService {
         ...row,
         status: row.status === 'PENDING' && row.expiresAt.getTime() <= Date.now() ? 'EXPIRED' : row.status,
         expiresAt: row.expiresAt.toISOString(),
-        persona: 'BUSINESS_DEVELOPER' as const,
+        persona: personaOf(row.role),
         emailDelivery: emailDelivery(delivery.get(row.id)),
       }));
     });
@@ -613,7 +619,14 @@ export class ConsoleOrganizationsService {
   }
   /** An invitation as created or resent: its email is tried for a moment before answering. */
   private async created(
-    row: { id: string; email: string; status: ConsoleInvitation['status']; expiresAt: Date; emailId: string | null },
+    row: {
+      id: string;
+      email: string;
+      role: string;
+      status: ConsoleInvitation['status'];
+      expiresAt: Date;
+      emailId: string | null;
+    },
     token: string,
   ): Promise<CreatedConsoleInvitation> {
     const status = row.emailId ? await this.emails.tryNow(row.emailId, INVITATION_EMAIL_WAIT_MS) : null;
@@ -622,7 +635,7 @@ export class ConsoleOrganizationsService {
       email: row.email,
       status: row.status,
       expiresAt: row.expiresAt.toISOString(),
-      persona: 'BUSINESS_DEVELOPER' as const,
+      persona: personaOf(row.role),
       emailDelivery: emailDelivery(status),
       token,
     };

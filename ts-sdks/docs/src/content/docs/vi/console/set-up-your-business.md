@@ -76,7 +76,7 @@ Khi đã xác minh, organization nhận một license dùng thử miễn phí. X
 
 Dashboard hiện một danh sách việc cần làm:
 
-1. **Set your points rules** trong **Settings › Loyalty program**. OctaP duyệt bước này một lần. Xem [Chương trình và ngân sách](/vi/console/program-and-budget/).
+1. **Set your points rules** trong **Loyalty program**. OctaP duyệt bước này một lần. Xem [Chương trình và ngân sách](/vi/console/program-and-budget/).
 2. **Create an API key** cho server của bạn. Xem [Kết nối hệ thống](/vi/console/connect-your-systems/).
 3. Thêm website cửa hàng vào **Customer sign-in** để khách đăng ký được. Xem [Thành viên](/vi/console/members/#đăng-nhập-của-khách-hàng).
 4. **Choose a plan** trước khi hết hạn dùng thử.

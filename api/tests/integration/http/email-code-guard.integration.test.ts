@@ -41,6 +41,7 @@ describe('a code from the sign-in email before changes that affect customers', (
     { method: 'put', path: 'sign-in-origins', body: { origins: ['https://shop.example'] } },
     { method: 'patch', path: `staff/${developerId}`, body: { status: 'ACTIVE' } },
     { method: 'patch', path: `staff/${developerId}`, body: { persona: 'BUSINESS_OWNER' } },
+    { method: 'post', path: 'invitations', body: { email: 'second-owner@example.com', persona: 'BUSINESS_OWNER' } },
     { method: 'post', path: 'founder-change', body: { targetUserId: SOME_ID, reason: 'Sold' } },
   ];
   const send = (

@@ -28,7 +28,7 @@ Thành viên bị chặn không tích điểm, không dùng điểm, không nh�
 
 **Ai làm được:** Owner, kèm mã xác nhận qua email. Business Developer chỉ xem. Gói của bạn phải có **Membership levels**.
 
-1. Vào **Settings › Membership**.
+1. Vào **Membership levels**.
 2. Ở **Who runs the levels**, chọn **Off** (tắt), **OctaP runs the levels** (OctaP tự xếp hạng), hoặc **Your own code** (server của bạn gửi hạng của từng thành viên).
 3. Thêm tối đa 20 hạng, từ thấp lên cao, mỗi hạng có **Target** (mốc cần đạt) và hệ số thưởng điểm tùy chọn (1x đến 10x), hoặc chọn **Start from a template**.
 4. Chọn **How members move up**: **Points earned** (theo điểm tích), **Money spent** (theo số tiền chi), **Number of purchases** (theo số lần mua) hoặc **By hand** (thủ công).
@@ -41,7 +41,7 @@ Hệ số thưởng của hạng cộng dồn với hệ số của campaign, t�
 
 **Ai làm được:** Owner và Business Developer, kèm mã xác nhận qua email.
 
-Vào **Settings › Customer sign-in**.
+Vào **Customer sign-in**.
 
 - **Sign-in origins**: các website khách được phép đăng nhập, ví dụ `https://shop.example`. Chỉ ghi địa chỉ, không kèm đường dẫn; tối đa 20 website. Nếu để trống, không ai đăng ký được.
 - **Details to ask new customers**: ngoài họ tên và số điện thoại, trang đăng nhập hỏi thêm khách mới của cửa hàng những gì: ngày sinh, giới tính, địa chỉ, nghề nghiệp, thu nhập hằng tháng, tình trạng hôn nhân, và có đồng ý nhận ưu đãi qua email, SMS hoặc Zalo không. Khách có thể bỏ trống từng mục. Thông tin khách điền hiện trên trang thành viên và trong file xuất danh sách thành viên.

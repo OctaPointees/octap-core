@@ -1,19 +1,19 @@
 ---
 title: Team and security
-description: Invite and suspend Business Developers, hand over ownership, the email code, notifications, and what happens if OctaP suspends the organization.
+description: Invite Business Developers and Owners, suspend them, hand over ownership, the email code, notifications, and what happens if OctaP suspends the organization.
 ---
 
-## Invite a Business Developer
+## Invite a Business Developer or an Owner
 
-**Who can do this:** the Owner.
+**Who can do this:** an Owner.
 
-1. Open **Team** and click **Invite Business Developer**.
-2. Enter the **Email** of the Google account they sign in with, and click **Send invitation**.
-3. Enter the email code.
+1. Open **Team** and click **Invite**.
+2. Enter the **Email** of the Google account they sign in with, choose **Business Developer** or **Owner**, and click **Send invitation**.
+3. For an Owner, enter the email code. Inviting a Business Developer needs none.
 
 OctaP emails them a link. It works once, for that Google account, until it expires; you can also copy it and send it yourself. Under **Pending invitations**, **Resend** emails a new link (the earlier one stops working) and **Revoke** cancels it.
 
-A Business Developer builds the integration: API keys, webhook tests, voucher drafts, and reading members. See [who can do what](/console/overview/#who-can-do-what). Your plan limits how many team members you can have.
+A Business Developer builds the integration: API keys, webhook tests, voucher drafts, and reading members. An Owner joins with every Owner right, as if you had invited a Business Developer and clicked **Make Owner**. See [who can do what](/console/overview/#who-can-do-what). Your plan limits how many team members you can have.
 
 ## Suspend or restore access
 
@@ -37,6 +37,7 @@ Changes that affect your customers, or open a way to their data, ask for a 6-dig
 - adding a webhook endpoint, or changing its secret;
 - exporting a CSV or a large export file;
 - changing which sites may host the sign-in popup;
+- inviting an Owner, or changing a teammate's role;
 - giving a suspended staff member access again.
 
 Changes that reduce exposure don't ask: suspending a teammate, revoking a key, pausing a campaign, turning a webhook off. An AI app can't make any change on this list, nor create an API key or invite someone; make it in the console.

@@ -28,7 +28,7 @@ A blocked member can't earn or redeem points, or claim or use vouchers. Their po
 
 **Who can do this:** the Owner, with the email code. A Business Developer can read them. Your plan must include **Membership levels**.
 
-1. Go to **Settings › Membership**.
+1. Go to **Membership levels**.
 2. Under **Who runs the levels**, pick **Off**, **OctaP runs the levels**, or **Your own code** (your server sends each member's level).
 3. Add up to 20 levels, lowest first, each with a **Target** and optional extra points (1x to 10x), or **Start from a template**.
 4. Choose **How members move up**: **Points earned**, **Money spent**, **Number of purchases** or **By hand**.
@@ -41,7 +41,7 @@ A level's extra points add to a campaign's, up to 10x. To set one member's level
 
 **Who can do this:** Owner and Business Developer, with the email code.
 
-Go to **Settings › Customer sign-in**.
+Go to **Customer sign-in**.
 
 - **Sign-in origins**: the sites customers may sign in from, such as `https://shop.example`. Address only, no path; up to 20 sites. With none, nobody can join.
 - **Details to ask new customers**: besides name and phone, what the sign-in page asks a customer new to your store: date of birth, gender, address, occupation, monthly income, marital status, and consent to offers by email, SMS or Zalo. Each is optional for the customer. What they fill in shows on their member page and in the members export.

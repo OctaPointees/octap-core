@@ -7288,8 +7288,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "description": "Invitations are always for Business Developers. Every invitee verifies a phone number; only the first Owner passes eKYC.",
-        "const": "BUSINESS_DEVELOPER",
+        "description": "The role the invitee joins with; Business Developer when left out. Inviting an Owner needs a\ncode from the inviting Owner's sign-in email, as making someone an Owner does, and is never\ndone through an AI app. Every invitee verifies a phone number; only the first Owner passes eKYC.",
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
         "type": "string"
       }
     },
@@ -7311,8 +7314,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
+        "type": "string"
       },
       "status": {
         "enum": [
@@ -7549,8 +7555,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
+        "type": "string"
       },
       "status": {
         "enum": [
@@ -20298,7 +20307,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleInvitation": {
-    "description": "An invitation is always to join as a Business Developer; an Owner then promotes them if needed.",
+    "description": "An invitation to join as a Business Developer, or as an Owner (Khánh, 2026-12-20).",
     "type": "object",
     "properties": {
       "id": {
@@ -20308,8 +20317,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "persona": {
-        "type": "string",
-        "const": "BUSINESS_DEVELOPER"
+        "enum": [
+          "BUSINESS_DEVELOPER",
+          "BUSINESS_OWNER"
+        ],
+        "type": "string"
       },
       "status": {
         "enum": [

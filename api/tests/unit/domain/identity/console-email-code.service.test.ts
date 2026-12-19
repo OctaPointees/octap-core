@@ -116,7 +116,12 @@ describe('emailCodeChangeOf', () => {
     expect(emailCodeChangeOf('PATCH', at('staff/u-1'), ORG, { status: 'ACTIVE' })).toBe(
       'giving a staff member access again',
     );
-    expect(EMAIL_CODE_CHANGES.length).toBeGreaterThanOrEqual(14);
+    // Inviting an Owner asks for a code; inviting a Developer is listed but needs none in the console.
+    expect(emailCodeChangeOf('POST', at('invitations'), ORG, { email: 'a@b.co', persona: 'BUSINESS_OWNER' })).toBe(
+      'inviting an Owner',
+    );
+    expect(emailCodeChangeOf('POST', at('invitations'), ORG, { email: 'a@b.co' })).toBe('inviting a staff member');
+    expect(EMAIL_CODE_CHANGES.length).toBeGreaterThanOrEqual(15);
   });
 
   it('leaves everything else alone', () => {
