@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LevelCheckSignal } from '#domain/membership/level-check.signal.js';
 import type { CreditAccountEvent, CreditAccountEventPage } from '@octap/chain';
 import {
   CheckpointIndexerProcessor,
@@ -154,6 +155,7 @@ function processor(
   sui: { [K in keyof SuiTransactionBuilderClient]?: unknown } = {},
   rewardsRepo: { [K in keyof RewardsRepository]?: unknown } = {},
   unrecognised: { [K in keyof UnrecognisedActivityRepository]?: unknown } = {},
+  levelChecks?: LevelCheckSignal,
 ) {
   return new CheckpointIndexerProcessor(
     indexerRepo as IndexerRepository,
@@ -166,6 +168,7 @@ function processor(
       isPreparedUse: async () => true,
       ...unrecognised,
     }),
+    levelChecks,
   );
 }
 
@@ -264,6 +267,52 @@ describe('CheckpointIndexerProcessor.processNextPage', () => {
 
     expect(listCreditAccountEvents).toHaveBeenCalledWith({ order: 'descending', limit: 1 });
     expect(store.row).toEqual({ streamName: 'octap::credit_account', cursor: 'HEAD', lastCheckpoint: '900' });
+  });
+
+  it('asks for a level check only after the page that confirmed an earn has committed', async () => {
+    const store = fakeIndexerStore({ streamName: 'octap::credit_account', cursor: 'C0', lastCheckpoint: '400' });
+    const levelChecks = new LevelCheckSignal();
+    const committedWhenAsked: string[][] = [];
+    vi.spyOn(levelChecks, 'request').mockImplementation(() => void committedWhenAsked.push([...store.committedWrites]));
+    const confirmEarnOnChain = vi.fn(async (_params: unknown, t: FakeTx) => {
+      t.writes.push('confirm');
+      return { id: 'btx-1' };
+    });
+    await processor(
+      store.repo,
+      {
+        findCreditOwnershipBySuiAccountId: async () => ({ organizationCustomerId: 'user-1' }),
+        findTransactionByMemberAndIdempotency: async () => pendingEarnRow(),
+        confirmEarnOnChain,
+      },
+      { markSubmittedFromChain: async () => {} },
+      { listCreditAccountEvents: async () => page([earnedEvent()]) },
+      {},
+      {},
+      levelChecks,
+    ).processNextPage();
+    expect(confirmEarnOnChain).toHaveBeenCalledOnce();
+    expect(committedWhenAsked).toEqual([expect.arrayContaining(['confirm'])]);
+  });
+
+  it('asks for no level check for a page that confirmed nothing', async () => {
+    const store = fakeIndexerStore({ streamName: 'octap::credit_account', cursor: 'C0', lastCheckpoint: '400' });
+    const levelChecks = new LevelCheckSignal();
+    const request = vi.spyOn(levelChecks, 'request');
+    await processor(
+      store.repo,
+      {
+        findCreditOwnershipBySuiAccountId: async () => ({ organizationCustomerId: 'user-1' }),
+        findTransactionByMemberAndIdempotency: async () => pendingEarnRow(),
+        confirmEarnOnChain: async () => null,
+      },
+      { markSubmittedFromChain: async () => {} },
+      { listCreditAccountEvents: async () => page([earnedEvent()]) },
+      {},
+      {},
+      levelChecks,
+    ).processNextPage();
+    expect(request).not.toHaveBeenCalled();
   });
 
   it('a PENDING earn (operation UNKNOWN) is confirmed by the indexer alone', async () => {

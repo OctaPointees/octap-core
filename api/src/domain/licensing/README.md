@@ -102,6 +102,13 @@ finalize, balances, free claims and vouchers customers already hold never pass t
 features and other limits stay those of the last license. During the grace period nothing is
 refused.
 
+**Closing.** An organization giving notice before it closes (`closes_at` set) can't renew, so its
+expired license doesn't refuse POS reserves and paid voucher claims: customers spend their points
+until the closing date, at no charge (Hiếu 2026-12-18). It doesn't matter whether the license expired
+before or after the approval. They count on the license's last month, whose hard limit still holds.
+Earns are refused by the closing itself (409 `ORGANIZATION_CLOSING`). When the closing is cancelled,
+or paused by a suspension, the 402 applies again.
+
 **Notices.** `LicenseExpiryWorker` (worker process, at start and every
 `LICENSE_EXPIRY_POLL_INTERVAL_MS`, 15 minutes) calls `LicensesRepository.recordExpiryNotices`,
 which records `license.expiry_notice` (webhook + console events, subject `{ kind: 'license' }`) for
@@ -120,7 +127,8 @@ with several workers. When steps passed unseen, only the current one is sent. A 
 later one (it was renewed) sends nothing more, unless the next license (the earliest later one no
 upgrade replaced) lacks some of its features. Then the `DAYS_30`, `DAYS_7` and `DAYS_1` reminders
 still go out, with `featuresLost` and `nextPlanName`, so the Owner hears before the day the features
-stop. `GRACE` and `EXPIRED` never do: the next license starts on time. Archived organizations are skipped. The pass reads
+stop. `GRACE` and `EXPIRED` never do: the next license starts on time. Archived and closing
+organizations are skipped; after a cancelled closing, the next pass sends the current step. The pass reads
 across organizations: an RLS exception, like the outbox trim.
 
 **Renewal.** `LicensesRepository.renew` (`renewLicenseIn` in a caller's transaction) grants `months`

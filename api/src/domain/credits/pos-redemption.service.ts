@@ -2,6 +2,7 @@ import { Inject, Injectable, BadRequestException, ConflictException, NotFoundExc
 import type { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { CreditsRepository, requireReceiptReference } from '#infra/db/repositories/credits.repository.js';
+import { LicenseLimitError } from '#infra/db/repositories/license-enforcement.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { OperationPayloadConflictError, OperationsRepository } from '#infra/db/repositories/operations.repository.js';
 import { SponsoredTransactionService } from '../identity/sponsored-transaction.service.js';
@@ -133,6 +134,8 @@ export class PosRedemptionService {
       if (err instanceof OperationPayloadConflictError) {
         throw new ConflictException(err.message);
       }
+      // Its 402 says which limit, and is counted as a refusal (`LicenseRefusalInterceptor`).
+      if (err instanceof LicenseLimitError) throw err;
       throw new BadRequestException(err instanceof Error ? err.message : 'Failed to reserve redemption');
     }
 

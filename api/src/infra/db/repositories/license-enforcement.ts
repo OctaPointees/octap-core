@@ -10,6 +10,7 @@ import {
 import type { DrizzleDb } from '../postgres.provider.js';
 import { licenses, licenseUsage } from '../schema/licensing.schema.js';
 import { customers, organizationCustomers } from '../schema/members.schema.js';
+import { organizations } from '../schema/organizations.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
 import { recordEvent } from './events.repository.js';
 import { licensePeriod, licenseState } from './license-period.js';
@@ -146,14 +147,26 @@ export async function requireLicenseCapacity(
 }
 
 /**
+ * Whether the organization is giving its customers notice before closing (`closes_at` is set). Read on
+ * the server's own role, so it works inside a tenant's RLS block too.
+ */
+export async function isClosing(tx: DrizzleDb, organizationId: string): Promise<boolean> {
+  const [org] = await asOwnRole(tx, (own) =>
+    own.select({ closesAt: organizations.closesAt }).from(organizations).where(eq(organizations.id, organizationId)),
+  );
+  return Boolean(org?.closesAt);
+}
+
+/**
  * Counts one accepted transaction (an earn, a POS redeem or a paid voucher claim) against the
  * license month, in the caller's transaction, so a rollback gives it back. `acceptedAt` is the
  * transaction's own `created_at`, the clock `releaseLicenseTransaction` uses too, so a failure at a
  * month's edge gives the count back to the month that took it. One conditional update
  * takes it only below 110% of the limit: concurrent accepts queue on the counter's row and can't
  * overshoot. Crossing 80% or 100% records `license.usage_threshold`, once each per month. An
- * EXPIRED license (past its grace period) refuses it with 402 `LICENSE_EXPIRED`. Call it at the end
- * of the accept, to hold the counter's row as briefly as possible.
+ * EXPIRED license (past its grace period) refuses it with 402 `LICENSE_EXPIRED`, unless the
+ * organization is closing: it then counts on the license's last month. Call it at the end of the
+ * accept, to hold the counter's row as briefly as possible.
  */
 export async function takeLicenseTransaction(tx: DrizzleDb, organizationId: string, acceptedAt: Date): Promise<void> {
   const now = acceptedAt;
@@ -161,7 +174,8 @@ export async function takeLicenseTransaction(tx: DrizzleDb, organizationId: stri
   if (!license) return;
   // Past the grace period only new transactions stop (part 3); confirmations, reversals, balances
   // and vouchers already held never pass through here, so they keep working.
-  if (licenseState(license.endsAt, now) === 'EXPIRED') {
+  // A closing organization can't renew, and its customers were given until `closes_at` to spend points.
+  if (licenseState(license.endsAt, now) === 'EXPIRED' && !(await isClosing(tx, organizationId))) {
     throw new LicenseLimitError(
       {
         code: 'LICENSE_EXPIRED',
