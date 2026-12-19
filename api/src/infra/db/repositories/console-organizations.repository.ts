@@ -195,7 +195,8 @@ export async function settleApplication(
     // An approved organization starts on the trial (OCT-329).
     await grantTrialLicense(tx, org.id);
   }
-  // A rejected organization's eKYC review has nothing left to decide. An approved one's stays open.
+  // A rejected organization's eKYC review has nothing left to decide. An approved one's stays open
+  // (one waiting for a System Admin is approved with it first: `approveApplicationInReview`).
   if (!approve) {
     await tx
       .delete(organizationVerificationEvidence)

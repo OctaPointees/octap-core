@@ -37,6 +37,13 @@ export interface VerificationSubmitBodyDto {
   /** The person's own CCCD, 12 digits, when none is on file (a company, or a household without one). */
   nationalId?: string;
 }
+/** The text fields of an authorized person's papers; the files come as `certificate`, `letter`, `representativeFront`, `representativeBack`. */
+export interface AuthorizationPapersBodyDto {
+  /** The legal representative who signed the letter, as on their CCCD. */
+  representativeName: string;
+  /** Their CCCD number, 12 digits. */
+  representativeNationalId: string;
+}
 /** The text fields of a founder change request's multipart body; the files come as `documents`. */
 export interface FounderChangeRequestBodyDto {
   /** The new founder: an active Owner of the organization. */

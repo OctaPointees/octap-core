@@ -24,7 +24,12 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 /** A file still stored this long past its retention means the sweep has stopped. */
 const OVERDUE_GRACE_MS = 2 * HOUR_MS;
-const READ_ACTIONS = ['platform.verification_photo.read', 'platform.registration_certificate.read'];
+// The first is a photo; the others count as certificates (an authorized person's papers come with one).
+const READ_ACTIONS = [
+  'platform.verification_photo.read',
+  'platform.registration_certificate.read',
+  'platform.authorization_paper.read',
+];
 const REPORT_READS = 500;
 
 /** Looks by one System Admin within an hour that raise `MANY_READS` (`IDENTITY_READS_ALERT_PER_HOUR`). */

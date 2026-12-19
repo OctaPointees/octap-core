@@ -262,6 +262,40 @@ export const organizationRegistrationCertificates = pgTable(
 ).enableRLS();
 
 /**
+ * The papers of someone a company's legal representative authorized, sent with its certificate (the
+ * `organization_registration_certificates` row, `PENDING` until a System Admin decides; its status is
+ * theirs): the authorization letter and both sides of that representative's CCCD, packed in one file
+ * (`files` gives their names and types in order) and sealed like the certificate (this row's id as
+ * associated data). The files go with the certificate's (`CERTIFICATE_FILE_RETENTION_DAYS` after the
+ * decision, when replaced, or when consent is withdrawn). RLS on with no policy: Core only.
+ */
+export const organizationAuthorizationPapers = pgTable(
+  'organization_authorization_papers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    certificateId: uuid('certificate_id')
+      .notNull()
+      .unique()
+      .references(() => organizationRegistrationCertificates.id, { onDelete: 'cascade' }),
+    /** Who sent them: the authorized person, verified by eKYC. */
+    userId: uuid('user_id').notNull(),
+    /** `{ name, mimetype }[]`: `letter`, `representative-front`, `representative-back`. */
+    files: jsonb('files').notNull(),
+    /** The sealed files, here, or their key in the identity-files bucket (`file_key`); both null once deleted. */
+    fileEncrypted: bytea('file_encrypted'),
+    fileKey: text('file_key'),
+    fileDeletedAt: timestamp('file_deleted_at', { withTimezone: true }),
+    /** What OCR read from the certificate, for the System Admin: no full CCCD. Null when unreadable. */
+    certificateRead: jsonb('certificate_read'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('organization_authorization_papers_org_idx').on(t.organizationId, t.createdAt)],
+).enableRLS();
+
+/**
  * API CREDENTIAL: API keys provisioned for merchant POS and backend integration.
  */
 export const apiCredentials = pgTable(

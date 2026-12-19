@@ -133,9 +133,8 @@ variable "support_email" {
 variable "verification_review_email" {
   description = <<-EOT
     Where a business emails its papers, with the organization's ID, for a System Admin to verify it
-    by hand: Core's VERIFICATION_REVIEW_EMAIL, shown on the console once eKYC's tries are used up and
-    to someone a company's legal representative authorized. Not secret. Empty: the console says the
-    address isn't set up.
+    by hand: Core's VERIFICATION_REVIEW_EMAIL, shown on the console once eKYC's tries are used up.
+    Not secret. Empty: the console says the address isn't set up.
   EOT
   type        = string
   default     = ""

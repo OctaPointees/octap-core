@@ -47,26 +47,26 @@ Each organization has 5 tries. A certificate that doesn't match counts as one, w
 
 ## If a legal representative authorized you
 
-OctaP verifies a company automatically only for a legal representative its certificate lists. If you act for the company under an authorization letter, an OctaP admin verifies it by hand from papers you email:
+OctaP verifies a company automatically only for a legal representative its certificate lists. If you act for the company under an authorization letter, send the papers on the verification page and an OctaP admin checks them by hand:
 
 1. Verify your own identity first (step 1 above): the letter must name you and your CCCD.
-2. On the verification page, click **I’m not a legal representative: one authorized me**. It shows the organization ID and the address to write to.
-3. Email, with the organization ID in the subject:
-   - the business registration certificate;
-   - the authorization letter, signed by a legal representative the certificate lists (with the company seal if the company uses one). It authorizes you to register and manage the company’s OctaP account (“đăng ký và quản trị tài khoản OctaP”), names you and your CCCD, is dated within the last 12 months, and says the representative agrees that OctaP processes their details and CCCD;
-   - both sides of that legal representative’s CCCD.
+2. On the verification page, click **I’m not a legal representative: one authorized me**.
+3. Upload, each as a PDF or a clear photo (up to 10 MB):
+   - the **business registration certificate**;
+   - the **authorization letter**, signed by a legal representative the certificate lists (with the company seal if the company uses one). It authorizes you to register and manage the company’s OctaP account (“đăng ký và quản trị tài khoản OctaP”), names you and your CCCD, is dated within the last 12 months, and says the representative agrees that OctaP processes their details and CCCD;
+   - the **front** and the **back** of that legal representative’s CCCD.
 
-   Each as a PDF or a clear photo. The [letter template](/templates/octap-giay-uy-quyen-letter-of-authorization.docx) (Word, Vietnamese and English) says all of this; your own letter works too.
-4. You are notified when OctaP decides. Until then, the organization stays **Not verified**.
+   Then type that representative’s name and CCCD number as on their card, and click **Send for review**. The [letter template](/templates/octap-giay-uy-quyen-letter-of-authorization.docx) (Word, Vietnamese and English) says all of this; your own letter works too.
+4. The organization is **In review** until OctaP decides, and you are notified. If OctaP accepts the papers, the company is verified. If not, the page shows why: send corrected papers the same way. Sending papers uses none of your 5 tries.
 
-The same email works when the 5 tries are used up: send your CCCD, and for a company the business registration certificate, with the organization ID.
+When the 5 tries are used up, email your CCCD, and for a company the business registration certificate, with the organization ID to the address the page shows.
 
 ## Results
 
 | Status | Meaning |
 | --- | --- |
-| **Not verified** | Not verified yet. A failed try shows the reason, what to do, and the tries left. With none left, or for an authorized person, OctaP decides by hand from the papers you email. |
-| In review | The checks passed, but another OctaP account already holds this tax ID or CCCD, so OctaP decides by hand. |
+| **Not verified** | Not verified yet. A failed try shows the reason, what to do, and the tries left. With none left, OctaP decides by hand from the papers you email. Rejected authorization papers show the reason here. |
+| In review | OctaP checks it by hand: an authorized person’s papers, or the checks passed but another OctaP account already holds this tax ID or CCCD. |
 | **Verified** | Ready to use. You are the Owner. |
 | Not accepted | OctaP rejected it. This is final. |
 

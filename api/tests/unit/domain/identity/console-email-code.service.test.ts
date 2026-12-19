@@ -110,10 +110,13 @@ describe('emailCodeChangeOf', () => {
     expect(
       emailCodeChangeOf('POST', at('change-requests'), ORG.toUpperCase(), { requestType: 'PROGRAM_CAP_CHANGE' }),
     ).toBe('changing the budget cap');
+    expect(emailCodeChangeOf('POST', at('change-requests'), ORG, { requestType: 'PROVISION_PROGRAM' })).toBe(
+      'setting up the loyalty program',
+    );
     expect(emailCodeChangeOf('PATCH', at('staff/u-1'), ORG, { status: 'ACTIVE' })).toBe(
       'giving a staff member access again',
     );
-    expect(EMAIL_CODE_CHANGES.length).toBeGreaterThanOrEqual(13);
+    expect(EMAIL_CODE_CHANGES.length).toBeGreaterThanOrEqual(14);
   });
 
   it('leaves everything else alone', () => {

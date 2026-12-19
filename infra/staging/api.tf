@@ -230,8 +230,8 @@ resource "aws_ecs_task_definition" "api" {
       ]) : [],
       # Whom a suspended business writes to (OCT-439): the console banner and suspension webhooks.
       local.support_environment,
-      # Where a business emails its papers for a System Admin to verify it by hand (eKYC's tries used
-      # up, or an authorized person). Left out until it is set: the console says it isn't set up.
+      # Where a business emails its papers for a System Admin to verify it by hand once eKYC's tries
+      # are used up. Left out until it is set: the console says it isn't set up.
       var.verification_review_email == "" ? [] : [
         { name = "VERIFICATION_REVIEW_EMAIL", value = var.verification_review_email },
       ],

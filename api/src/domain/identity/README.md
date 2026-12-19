@@ -230,14 +230,31 @@ the person is and its business registration certificate names them as a legal re
   a 503, neither counted.
 - A company may have several legal representatives (Law on Enterprises 2020, Art. 12): any one of
   them verifies it.
-- **An Owner who is not the legal representative** (an authorized person). The app can't verify them:
-  their certificate fails with `not_legal_representative`, and the console shows `reviewEmail`. They
-  email the certificate, the authorization letter (giấy uỷ quyền) the representative signed and the
-  representative's CCCD, with the organization's ID. A System Admin checks the signature and the seal
-  against the certificate and the CCCD, and approves or rejects the organization by hand
-  (`POST /v1/platform/verifications/:id/approve | reject { reason }`, open for any `NOT_VERIFIED`
-  organization, audited `byHand`). Nothing is uploaded in the app for this; the queue doesn't list
-  them.
+- **An Owner who is not the legal representative** (an authorized person). Their own identity is
+  verified by eKYC first, as for a representative: the letter must name them. Then
+  `POST /v1/console/organizations/:id/verification/authorization` (multipart: `certificate`, `letter`
+  (the giấy uỷ quyền the representative signed), `representativeFront` and `representativeBack` (that
+  representative's CCCD), each a PDF or a photo up to 10 MB, and `representativeName` and
+  `representativeNationalId` as typed). It needs the `CERTIFICATE` consent, refuses the person's own
+  CCCD as the representative's (they upload the certificate themselves), and uses no try: the tries
+  don't stop it. The certificate is kept as a `PENDING` `organization_registration_certificates` row
+  with the representative as typed (replacing any earlier one); the letter and the CCCD photos go in
+  `organization_authorization_papers`, one sealed file (the row's id as associated data) tied to that
+  certificate, whose status is theirs. OCR reads the certificate for the System Admin when it can
+  (`certificate_read`: tax ID, company, each representative's name and CCCD's last 4); one it can't
+  read is still sent. The organization goes `IN_REVIEW` (`OrganizationVerification.authorization`),
+  audited `organization.authorization_sent`.
+- The System Admin finds it in the queue (`PlatformVerification.authorization`: the files, who sent
+  them as eKYC proved, what OCR read), opens each paper at
+  `GET /v1/platform/verifications/:id/papers/:name` (`letter`, `representative-front`,
+  `representative-back`; audited `platform.authorization_paper.read`, counted towards identity data
+  alerts) and the certificate as below, checks the signature and the seal against the certificate and
+  the CCCD, and decides: approving verifies the company with the typed representative on file (and
+  approves a waiting application); rejecting rejects the papers and returns the organization to
+  `NOT_VERIFIED` with the reason, to send corrected ones (a waiting application stays open). The files
+  go with the certificate's: `CERTIFICATE_FILE_RETENTION_DAYS` after the decision, at once when
+  replaced, or when the `CERTIFICATE` consent is withdrawn (which also takes waiting papers out of the
+  queue). Decided by Khánh, 2026-12-19, replacing the email of these papers.
 - The System Admin opens a kept certificate at `GET /v1/platform/verifications/:id/certificate`
   (audited, counted towards identity data alerts).
 - Not checked: the certificate's digital signature, or that the registry issued it. A forged
@@ -287,7 +304,8 @@ The steps of the check:
 - `GET /v1/console/organizations/:id/verification`: the status, attempts left, the newest attempt,
   the organization's type, whether a CCCD is on file, the System Admin's reason once they decided,
   and `reviewEmail` (`VERIFICATION_REVIEW_EMAIL`, null when unset): where the person sends their
-  documents, with the organization's ID, once the tries are used up.
+  documents, with the organization's ID, once the tries are used up; and `authorization`, an
+  authorized person's newest papers (waiting, accepted, or rejected with the reason).
 
 A System Admin works the queue at `GET /v1/platform/verifications` (checks left `IN_REVIEW` before
 2026-12-19; each item gives `claimConflict`: `TAX_ID` or `NATIONAL_ID` when another account's approved or verified

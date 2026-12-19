@@ -337,11 +337,11 @@ describe('ConsoleAccessGuard', () => {
     });
 
     it('leaves an Owner-only change to the route for a Business Developer, but asks the Owner for a code', async () => {
-      const invite = {
-        method: 'POST',
-        path: '/v1/console/organizations/org-a/invitations',
+      const levels = {
+        method: 'PUT',
+        path: '/v1/console/organizations/org-a/membership',
         params: { organizationId: 'org-a' },
-        body: { email: 'new@example.com' },
+        body: { enabled: false },
         headers: bearer('google'),
       };
       const developer = {
@@ -349,21 +349,34 @@ describe('ConsoleAccessGuard', () => {
         organizations: [{ organizationId: 'org-a', persona: 'BUSINESS_DEVELOPER' }],
       };
       const asDeveloper = setup(false, false, { identity: developer });
-      const { result, request } = asDeveloper.run(invite);
+      const { result, request } = asDeveloper.run(levels);
       await expect(result).resolves.toBe(true);
       expect(request.emailCodeVerified).toBeUndefined();
       expect(asDeveloper.emailCodes.isOpen).not.toHaveBeenCalled();
 
       const owner = { ...member, organizations: [{ organizationId: 'org-a', persona: 'BUSINESS_OWNER' }] };
-      const refused = await setup(false, false, { identity: owner })
-        .run(invite)
-        .result.catch((error) => error);
+      const asOwner = setup(false, false, { identity: owner });
+      const refused = await asOwner.run(levels).result.catch((error) => error);
       expect(refused.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      // Inviting someone and creating a key need no code in the console (Khánh, 2026-12-19).
+      const invite = {
+        ...levels,
+        method: 'POST',
+        path: '/v1/console/organizations/org-a/invitations',
+        body: { email: 'new@example.com' },
+      };
+      await expect(asOwner.run(invite).result).resolves.toBe(true);
+      const key = { ...invite, path: '/v1/console/organizations/org-a/api-credentials', body: { name: 'POS' } };
+      await expect(asOwner.run(key).result).resolves.toBe(true);
       // Changing a member is the Owner's too: the route refuses a Developer, with no code offered.
       await expect(asDeveloper.run({ ...block, headers: bearer('google') }).result).resolves.toBe(true);
       // A change both may make still asks a Developer for a code.
-      const key = { ...invite, path: '/v1/console/organizations/org-a/api-credentials', body: { name: 'POS' } };
-      const asked = await asDeveloper.run(key).result.catch((error) => error);
+      const webhook = {
+        ...invite,
+        path: '/v1/console/organizations/org-a/webhooks/endpoints',
+        body: { url: 'https://merchant.example/hooks' },
+      };
+      const asked = await asDeveloper.run(webhook).result.catch((error) => error);
       expect(asked.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
     });
 

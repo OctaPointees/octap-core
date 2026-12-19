@@ -40,8 +40,9 @@ only ever runs against the program provisioned for it.
   against the old policy in the moment between activation and the row update aborts with
   `EPolicyNotActive`; the earn submit path then resubmits once against the row's new policy.
 - `provisionForOrganization()` runs only for an approved `PROVISION_PROGRAM` change request
-  (`OrganizationProvisioningProcessor`): the Owner proposes the terms (earn rate, point expiry,
-  initial budget, optional budget cap), a System Admin approves, and the worker executes. The shard count is not a
+  (`OrganizationProvisioningProcessor`): any Owner proposes the terms (earn rate, point expiry,
+  initial budget, optional budget cap) with a code from their own sign-in email (`EMAIL_CODE_CHANGES`), a
+  System Admin approves, and the worker executes. The shard count is not a
   merchant term: the worker takes it from `PROGRAM_SHARD_COUNT` (1–16, default 1). There is no
   direct route or script: the merchant chooses its commercial terms and OctaP executes them.
 

@@ -29,17 +29,17 @@ Những thay đổi ảnh hưởng tới khách hàng, hoặc mở đường t�
 
 - chặn hoặc bỏ chặn thành viên;
 - đặt hạng thủ công cho thành viên, hoặc bỏ hạng đã đặt thủ công;
+- thiết lập chương trình loyalty (Owner nào cũng làm được, mỗi người với mã của mình);
 - đổi mức trần ngân sách;
 - đổi các hạng thành viên;
 - đổi các thông tin trang đăng nhập hỏi khách;
 - kết thúc hoặc lưu trữ campaign;
-- tạo API key;
 - thêm webhook endpoint, hoặc đổi secret của nó;
 - xuất file CSV hoặc file xuất lớn;
 - đổi các website được phép mở cửa sổ đăng nhập;
-- mời nhân viên, hoặc khôi phục quyền cho người đã bị tạm khóa.
+- khôi phục quyền cho nhân viên đã bị tạm khóa.
 
-Những thao tác giảm rủi ro thì không cần mã: tạm khóa đồng nghiệp, thu hồi key, tạm dừng campaign, tắt webhook. Ứng dụng AI không thực hiện được thay đổi nào trong danh sách trên; hãy làm trong console.
+Những thao tác giảm rủi ro thì không cần mã: tạm khóa đồng nghiệp, thu hồi key, tạm dừng campaign, tắt webhook. Ứng dụng AI không thực hiện được thay đổi nào trong danh sách trên, cũng không tạo được API key hay mời người khác; hãy làm trong console.
 
 ## Thông báo
 

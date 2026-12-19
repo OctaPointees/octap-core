@@ -150,6 +150,7 @@ describe('OpenAPI request and response schemas', () => {
   /** Handlers that answer with a document (`@DocumentFile`): a PDF or a photo. */
   const DOCUMENT_FILES = new Set([
     'PlatformVerificationsController_certificate',
+    'PlatformVerificationsController_paper',
     'PlatformFounderChangeDocumentsController_founderChangeDocument',
   ]);
   /** Handlers that redirect to a short-lived file URL (`@FileRedirect`): a 302, no body. */

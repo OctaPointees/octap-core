@@ -11,6 +11,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { OrganizationVerificationsRepository } from '#infra/db/repositories/organization-verifications.repository.js';
 import { randomBytes } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
@@ -186,6 +187,7 @@ export class ConsoleOrganizationsService {
     private readonly probe: WebsiteProbeClient,
     @Optional() private readonly monitor?: OnboardingMonitorService,
     @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
+    @Optional() private readonly verifications?: OrganizationVerificationsRepository,
   ) {}
 
   /**
@@ -402,8 +404,11 @@ export class ConsoleOrganizationsService {
   decide(userId: string, id: string, approve: boolean, reason?: unknown) {
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 1000)
       throw new BadRequestException('A review reason is required (up to 1000 characters)');
-    return this.run(() =>
-      this.organizations.decide(userId, id, approve, typeof reason === 'string' ? reason.trim() : undefined),
+    // Approving one whose identity check waits for a System Admin decides the check too.
+    return this.run(
+      async () =>
+        (approve && (await this.verifications?.approveApplicationInReview(userId, id, reason.trim()))) ||
+        this.organizations.decide(userId, id, approve, reason.trim()),
     );
   }
   organization(userId: string, orgId: string) {

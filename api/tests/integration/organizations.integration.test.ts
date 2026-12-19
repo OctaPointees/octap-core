@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { MONTH_MS } from '@octap/contracts';
 import { createTestApp } from './support/app.js';
 import { eventsOfType, resetDb, schema, seedOrganization, seedLicensePlans, testNationalId } from './support/db.js';
@@ -594,5 +596,70 @@ describe('organization management and program set-up through change requests', (
     )[0];
     await list(`?cursor=${foreign.id}`).expect(400);
     await list('', 'admin').expect(403);
+  });
+
+  // Last in the file: once on, the email code check stays on for the tests after it.
+  describe('setting the program up needs a code from the Owner’s own email', () => {
+    const saved = { delivery: process.env.OTP_DELIVERY, key: process.env.OTP_CODE_KEY };
+    const clear = async (pattern: string) => {
+      const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+      const keys = await redis.keys(pattern);
+      if (keys.length) await redis.del(...keys);
+    };
+    /** Asks for a code at the actor's sign-in email, reads it back from mock delivery and sends it. */
+    const unlock = async (actor: string) => {
+      await ctx
+        .http()
+        .post(`/v1/console/organizations/${orgId}/verification-code`)
+        .set('Authorization', auth(actor))
+        .expect(201);
+      const [message] = await ctx.db
+        .select({ code: schema.testMessages.code, destination: schema.oneTimeCodes.destination })
+        .from(schema.testMessages)
+        .innerJoin(schema.oneTimeCodes, eq(schema.oneTimeCodes.id, schema.testMessages.oneTimeCodeId))
+        .orderBy(desc(schema.testMessages.createdAt))
+        .limit(1);
+      expect(message.destination).toBe(`${actor}@example.com`);
+      await clear('otp:*');
+      await ctx
+        .http()
+        .post(`/v1/console/organizations/${orgId}/verification`)
+        .set('Authorization', auth(actor))
+        .send({ code: message.code })
+        .expect(200);
+    };
+    beforeAll(() => ctx.requireEmailCodes());
+    beforeEach(async () => {
+      process.env.OTP_DELIVERY = 'mock';
+      process.env.OTP_CODE_KEY = Buffer.alloc(32, 7).toString('base64');
+      await clear('otp:*');
+      await clear('email-code:*');
+    });
+    afterAll(() => {
+      for (const [name, value] of [
+        ['OTP_DELIVERY', saved.delivery],
+        ['OTP_CODE_KEY', saved.key],
+      ] as const)
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+    });
+
+    it('lets any Owner set it up, each with a code from their own sign-in email', async () => {
+      const second = (await ctx.http().post('/v1/console/auth/google').send({ idToken: 'owner2' })).body.user.id;
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: orgId, systemUserId: second, role: 'OWNER' });
+      const refused = await propose(terms, 'owner2').expect(403);
+      expect(refused.body).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      expect(refused.body.message).toContain('Setting up the loyalty program needs a code from your sign-in email');
+      // Another Owner's code is theirs alone.
+      await unlock('owner');
+      await propose(terms, 'owner2').expect(403);
+      await unlock('owner2');
+      const request = await propose(terms, 'owner2').expect(201);
+      expect(request.body).toMatchObject({ requestType: 'PROVISION_PROGRAM', status: 'PENDING' });
+      // A Business Developer gets the route's refusal, never asked for a code.
+      expect((await propose(terms, 'developer').expect(403)).body.code).not.toBe('EMAIL_CODE_REQUIRED');
+    });
   });
 });
