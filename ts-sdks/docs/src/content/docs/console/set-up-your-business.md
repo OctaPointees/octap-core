@@ -30,20 +30,43 @@ Open the organization and click **Verify organization**.
 2. **Step 2: Both sides of the CCCD**: clear photos of the front and back, 8 MB or less each.
 3. **Step 3: Camera check**: click **Start camera check** and do the actions it asks, such as turning your head or smiling.
 
-**Company**: verified by its legal representative, with their own account. You must be the person the certificate names.
+**Company**: verified by one of its legal representatives, with their own account, in two steps.
 
-1. Upload the **Business registration certificate** (PDF or photo, up to 10 MB), type the tax ID, the representative's name and CCCD number as printed, and click **Send the certificate**.
-2. Do the CCCD photos and the camera check, as above.
-3. OctaP confirms the certificate, then the company is verified.
+1. **Your identity**: type your own CCCD number, tick **The CCCD is mine.**, then the CCCD photos and the camera check, as above.
+2. **Business registration certificate**: upload it (PDF or photo, up to 10 MB) and click **Send the certificate**. Nothing is typed: OctaP reads it, checks that its tax ID is this company's and that it lists you as a legal representative, with your CCCD. If it does, the company is verified at once.
 
-The check asks for your consent first; you can withdraw it later on the same page. If your identity was verified before, a new household of yours is verified at once, and a company whose certificate names you needs no new camera check.
+The check asks for your consent first; you can withdraw it later on the same page. If your identity was verified before, a new household of yours is verified at once, and a company goes straight to its certificate.
+
+Each organization has 5 tries. A certificate that doesn't match counts as one, with its reason:
+
+| Reason | What to do |
+| --- | --- |
+| The certificate could not be read | Upload a sharp, complete copy: the PDF from the national business register, or a straight photo of every page in good light. |
+| The tax ID is not this company's | Upload the certificate of the company you registered, or correct the organization's tax ID. |
+| It does not list you as a legal representative | If a legal representative authorized you, see below. |
+
+## If a legal representative authorized you
+
+OctaP verifies a company automatically only for a legal representative its certificate lists. If you act for the company under an authorization letter, an OctaP admin verifies it by hand from papers you email:
+
+1. Verify your own identity first (step 1 above): the letter must name you and your CCCD.
+2. On the verification page, click **I’m not a legal representative: one authorized me**. It shows the organization ID and the address to write to.
+3. Email, with the organization ID in the subject:
+   - the business registration certificate;
+   - the authorization letter, signed by a legal representative the certificate lists (with the company seal if the company uses one). It authorizes you to register and manage the company’s OctaP account (“đăng ký và quản trị tài khoản OctaP”), names you and your CCCD, is dated within the last 12 months, and says the representative agrees that OctaP processes their details and CCCD;
+   - both sides of that legal representative’s CCCD.
+
+   Each as a PDF or a clear photo. The [letter template](/templates/octap-giay-uy-quyen-letter-of-authorization.docx) (Word, Vietnamese and English) says all of this; your own letter works too.
+4. You are notified when OctaP decides. Until then, the organization stays **Not verified**.
+
+The same email works when the 5 tries are used up: send your CCCD, and for a company the business registration certificate, with the organization ID.
 
 ## Results
 
 | Status | Meaning |
 | --- | --- |
-| **Not verified** | Not verified yet. A failed try shows the reason, what to do, and the tries left. |
-| In review | OctaP reviews it by hand: the automatic check couldn't decide, the tries ran out, or it is a company. |
+| **Not verified** | Not verified yet. A failed try shows the reason, what to do, and the tries left. With none left, or for an authorized person, OctaP decides by hand from the papers you email. |
+| In review | The checks passed, but another OctaP account already holds this tax ID or CCCD, so OctaP decides by hand. |
 | **Verified** | Ready to use. You are the Owner. |
 | Not accepted | OctaP rejected it. This is final. |
 
