@@ -293,8 +293,9 @@ export class ConsoleOrganizationsService {
   async registeredBusiness(userId: string, taxId: string): Promise<RegisteredBusiness> {
     const id = taxId.trim();
     if (!TAX_ID_PATTERN.test(id)) throw new BadRequestException('Invalid tax ID');
-    // Only an account that may apply asks the register: a verified phone, a name, room under its limit.
-    await this.run(() => this.organizations.requireApplicantReady(userId, true));
+    // Only an account with room under its limit asks the register. Not its phone or name yet: the
+    // application form asks those after this step, and applying requires them.
+    await this.run(() => this.organizations.requireApplicantReady(userId, false));
     await this.throttle(userId, 'tax-id');
     const result = await this.registry.lookup(id);
     if (!result)

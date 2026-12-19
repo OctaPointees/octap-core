@@ -306,8 +306,10 @@ describe('ConsoleOrganizationsService', () => {
       probe(problem),
     );
     await expect(service.apply('user', company)).rejects.toThrow('Verify your phone number');
-    // The register lookup asks the same first.
+    expect(refused).toHaveBeenLastCalledWith('user', true);
+    // The register lookup asks first too, but not for the phone and name: the form asks those after it.
     await expect(service.registeredBusiness('user', '0100109106')).rejects.toThrow('Verify your phone number');
+    expect(refused).toHaveBeenLastCalledWith('user', false);
     expect(lookup).not.toHaveBeenCalled();
     expect(problem).not.toHaveBeenCalled();
 

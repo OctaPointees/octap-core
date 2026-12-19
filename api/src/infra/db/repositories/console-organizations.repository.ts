@@ -303,8 +303,9 @@ export class ConsoleOrganizationsRepository {
    */
   async requireIdentifiersFree(userId: string, input: { taxId?: string; nationalId?: string }): Promise<void> {
     await this.db.transaction(async (tx) => {
-      // Only an account that may apply compares identifiers: a verified phone, room under its limit.
-      const own = await requireApplicantReady(tx, userId, true, false);
+      // Only an account with room under its limit compares identifiers. Not its phone or name yet:
+      // the application form asks those after this step, and applying requires them.
+      const own = await requireApplicantReady(tx, userId, false, false);
       if (input.taxId) await requireTaxIdFree(tx, own, input.taxId);
       if (!input.nationalId) return;
       const [person] = await tx

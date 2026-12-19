@@ -171,9 +171,10 @@ user holds against the limit.
   (run it once after deploying); until then they are not compared, and such a household can't be
   verified with an owner's identity (no silent overwrite of what may be someone else's CCCD): it
   verifies with eKYC.
-- **Before any lookup.** The details check (`POST organization-requests/check`), the register lookup
-  (`GET tax-ids/:taxId`) and applying first check the account may apply at all (a verified phone, its
-  name, room under its limit), and then count against a per-minute allowance (429 past it): the details
+- **Before any lookup.** The details check (`POST organization-requests/check`) and the register lookup
+  (`GET tax-ids/:taxId`) first check the account has room under its organization limit; applying also
+  needs a verified phone and the person's name. (The form asks the phone and the name after the details
+  step, so the early checks can't require them.) Then each counts against a per-minute allowance (429 past it): the details
   check and applying share `ONBOARDING_CHECKS_PER_MINUTE` (10 a person a minute); the register lookup
   has its own `TAX_ID_LOOKUPS_PER_MINUTE` (20), since the form looks a tax ID up as it is typed and a
   typo shouldn't use up the details check. Enough to fix a typo several times, too few to sweep CCCDs

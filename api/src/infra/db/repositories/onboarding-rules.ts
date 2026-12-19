@@ -52,7 +52,8 @@ export async function organizationsOfAccount(tx: DrizzleDb, userId: string): Pro
  * person's own name (`requirePhone`, false when a System Admin applies for them), and fewer than its
  * organization limit (`organizationLimitOf`). With `lock`, locks the account (FOR UPDATE, so two
  * applications at once queue up). Returns the account's organizations. Runs before anything that
- * fetches a page or compares a CCCD or tax ID, so an account that can't apply can't use those either.
+ * fetches a page or compares a CCCD or tax ID; the form's early checks (the details step, the
+ * register lookup) pass `requirePhone` false, since the form asks the phone and name after them.
  */
 export async function requireApplicantReady(
   tx: DrizzleDb,

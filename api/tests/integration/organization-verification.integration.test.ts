@@ -828,21 +828,23 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       await ctx.http().post('/v1/console/organization-requests/check').send(links).expect(401);
     });
 
-    it('checks the account may apply before any lookup, and limits lookups a minute', async () => {
+    it('checks the account has room before any lookup, asks the phone only to apply, and limits lookups', async () => {
       const check = (body: object) =>
         ctx.http().post('/v1/console/organization-requests/check').set('Authorization', bearer('other')).send(body);
       const links = { website: 'https://shop.example/', termsUrl: 'https://shop.example/terms' };
-      await ctx.db
-        .update(schema.systemUsers)
-        .set({ phoneVerifiedAt: null })
-        .where(eq(schema.systemUsers.id, ids.other));
-      expect((await check({ ...links, nationalId: '079200001234' }).expect(409)).body.message).toMatch(
+      const account = (values: Partial<typeof schema.systemUsers.$inferInsert>) =>
+        ctx.db.update(schema.systemUsers).set(values).where(eq(schema.systemUsers.id, ids.other));
+      // The form asks the phone and the name after the details step: the check doesn't need them yet.
+      await account({ phoneVerifiedAt: null, firstName: null });
+      await check({ ...links, nationalId: '079200005678' }).expect(200);
+      // Applying does.
+      expect((await apply(household('no-phone', '079200005678'), 'other').expect(409)).body.message).toMatch(
         /Verify your phone number/,
       );
-      await ctx.db
-        .update(schema.systemUsers)
-        .set({ phoneVerifiedAt: new Date() })
-        .where(eq(schema.systemUsers.id, ids.other));
+      // An account with no room left can't check at all.
+      await account({ organizationLimit: 0 });
+      expect((await check({ ...links, nationalId: '079200005678' }).expect(409)).body.message).toMatch(/at most/);
+      await account({ phoneVerifiedAt: new Date(), firstName: 'Other', organizationLimit: null });
       const lookup = () => ctx.http().get('/v1/console/tax-ids/0100109106').set('Authorization', bearer('other'));
       const answers = [];
       for (let i = 0; i < 21; i++) answers.push((await lookup()).status);
