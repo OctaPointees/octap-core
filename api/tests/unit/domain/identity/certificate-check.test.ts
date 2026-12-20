@@ -17,6 +17,7 @@ describe('a business registration certificate against the company and the person
     expect(certificateCheck(reading, '0312345678', person)).toEqual({
       reasons: [],
       representativeName: 'NGUYỄN VĂN AN',
+      byHand: false,
     });
     // As the register prints a branch's, case aside; and a name written without diacritics.
     expect(
@@ -36,6 +37,7 @@ describe('a business registration certificate against the company and the person
       expect(certificateCheck(unread, '0312345678', person)).toEqual({
         reasons: ['certificate_unreadable'],
         representativeName: null,
+        byHand: false,
       });
   });
 
@@ -49,14 +51,30 @@ describe('a business registration certificate against the company and the person
     expect(certificateCheck(reading, '0312345678', { ...person, nationalId: '079200009999' }).reasons).toEqual([
       'not_legal_representative',
     ]);
-    const noIds = { ...reading, representatives: reading.representatives.map((r) => ({ ...r, nationalId: null })) };
-    expect(certificateCheck(noIds, '0312345678', person)).toEqual({
-      reasons: ['not_legal_representative'],
-      representativeName: null,
-    });
     expect(certificateCheck(reading, '0100109106', { ...person, nationalId: '079200009999' }).reasons).toEqual([
       'tax_id_mismatch',
       'not_legal_representative',
     ]);
+  });
+
+  it('leaves one that names the person with no CCCD to compare to a System Admin', () => {
+    // Issued under their old 9-digit CMND, or a number OCR couldn't read.
+    const noIds = { ...reading, representatives: reading.representatives.map((r) => ({ ...r, nationalId: null })) };
+    expect(certificateCheck(noIds, '0312345678', person)).toEqual({
+      reasons: [],
+      representativeName: 'NGUYỄN VĂN AN',
+      byHand: true,
+    });
+    // Not another company's, nor someone else's, nor a person whose name eKYC didn't give.
+    expect(certificateCheck(noIds, '0100109106', person)).toMatchObject({
+      reasons: ['tax_id_mismatch', 'not_legal_representative'],
+      byHand: false,
+    });
+    for (const fullName of ['LÊ VĂN CƯỜNG', null])
+      expect(certificateCheck(noIds, '0312345678', { ...person, fullName })).toEqual({
+        reasons: ['not_legal_representative'],
+        representativeName: null,
+        byHand: false,
+      });
   });
 });

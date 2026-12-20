@@ -75,8 +75,13 @@ def _tidy_name(value: str) -> str:
     return " ".join(re.sub(r"[^A-ZÀ-Ỹa-zà-ỹĐđ ]", " ", value).split())
 
 
-NAME_LABEL = re.compile(r"HO\s*(VA|,)?\s*TEN\s*[:.]?")
-SEX_LABEL = re.compile(r"GIOI\s*TINH")
+# "Họ và tên" until 30/6/2025; "Họ, chữ đệm và tên" on the forms of Circular 68/2025/TT-BTC since.
+NAME_LABEL = re.compile(r"\bHO\s*[,.]?\s*(CHU\s*DEM\s*)?(VA|,)?\s*TEN\b(\s*KHAI\s*SINH)?(\s*\([^)]*\))?\s*[:.]?")
+# What may follow the name on its line.
+AFTER_NAME = re.compile(r"GIOI\s*TINH|SINH\s*NGAY|NGAY\s*SINH|NGAY\s*,\s*THANG|QUOC\s*TICH|SO\s*DINH\s*DANH")
+# A private enterprise (doanh nghiệp tư nhân) lists its owner, who is its legal representative (Law on
+# Enterprises 2020, Art. 190), under this heading instead.
+OWNER_HEADING = re.compile(r"^\W*(\d+\W*)?CHU\s+DOANH\s+NGHIEP\b")
 
 
 def parse_certificate_text(text: str) -> CertificateReading:
@@ -102,6 +107,8 @@ def parse_certificate_text(text: str) -> CertificateReading:
             break
 
     start = next((i for i, line in enumerate(folded) if "DAI DIEN THEO PHAP LUAT" in " ".join(line.split())), None)
+    if start is None and "DOANH NGHIEP TU NHAN" in whole:
+        start = next((i for i, line in enumerate(folded) if OWNER_HEADING.search(line)), None)
     if start is None:
         return reading
     # Each "Họ và tên" after the heading starts one representative; their ID is the first 12-digit
@@ -111,11 +118,12 @@ def parse_certificate_text(text: str) -> CertificateReading:
     for i in range(start, len(lines)):
         label = NAME_LABEL.search(folded[i])
         if label:
-            end = SEX_LABEL.search(folded[i], label.end())
+            end = AFTER_NAME.search(folded[i], label.end())
             name = _tidy_name(lines[i][label.end() : end.start() if end else None])
             if not name and i + 1 < len(lines) and not NAME_LABEL.search(folded[i + 1]):
                 name = _tidy_name(lines[i + 1])
-            current = (name, [])
+            # The rest of the line may hold their ID number too.
+            current = (name, [folded[i][end.start() :]] if end else [])
             blocks.append(current)
             continue
         if current:

@@ -238,7 +238,7 @@ describe('organization onboarding: phone, limits and eKYC', () => {
    */
   const uploadCertificate = (
     orgId: string,
-    fields: { taxId: string; representativeName: string; nationalId: string } | null,
+    fields: { taxId: string; representativeName: string; nationalId: string | null } | null,
     actor = 'applicant',
     file = pdf,
     contentType = 'application/pdf',
@@ -1318,6 +1318,62 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         .expect(403);
       await order().expect(201);
       await uploadCertificate(org.id, fields).expect(409); // Verified: nothing to upload.
+    });
+
+    it('leaves a certificate that gives no CCCD for the person to a System Admin, who can send it back', async () => {
+      const org = await seedOrganization(ctx.db, { organizationType: 'COMPANY', taxId: '0312345678' });
+      await ctx.db
+        .insert(schema.organizationMemberships)
+        .values({ organizationId: org.id, systemUserId: ids.applicant, role: 'OWNER' });
+      await provenIdentity('applicant', '079200009999');
+      // Issued under their old CMND: it names them, with no 12-digit number to compare.
+      const old = { taxId: '0312345678', representativeName: 'Nguyễn Văn An', nationalId: null };
+      const decide = (decision: 'approve' | 'reject', reason: string) =>
+        ctx
+          .http()
+          .post(`/v1/platform/verifications/${org.id}/${decision}`)
+          .set('Authorization', bearer('admin'))
+          .send({ reason });
+      const queue = async () =>
+        (await ctx.http().get('/v1/platform/verifications').set('Authorization', bearer('admin')).expect(200)).body;
+      const waits = async () =>
+        expect((await uploadCertificate(org.id, old).expect(201)).body).toMatchObject({
+          verificationStatus: 'IN_REVIEW',
+          attemptsLeft: VERIFICATION_ATTEMPTS,
+          certificate: { status: 'PENDING', representativeName: 'Nguyễn Văn An' },
+          authorization: null,
+        });
+
+      await waits();
+      expect(await queue()).toMatchObject([{ organizationId: org.id, certificate: { status: 'PENDING' } }]);
+      await uploadCertificate(org.id, old).expect(409); // Waiting: nothing more to send.
+
+      // Withdrawing the consent takes it back.
+      await consents(org.id, 'applicant', { CERTIFICATE: false }).expect(200);
+      expect(await organization(org.id)).toMatchObject({ verificationStatus: 'NOT_VERIFIED' });
+      expect(await queue()).toEqual([]);
+
+      // Sent back: not final, with the reason.
+      await waits();
+      await decide('reject', 'Send every page').expect(201);
+      const state = await ctx
+        .http()
+        .get(`/v1/console/organizations/${org.id}/verification`)
+        .set('Authorization', bearer('applicant'))
+        .expect(200);
+      expect(state.body).toMatchObject({
+        verificationStatus: 'NOT_VERIFIED',
+        certificate: { status: 'REJECTED', reason: 'Send every page' },
+      });
+
+      await waits();
+      await decide('approve', 'The register lists them').expect(201);
+      expect(await organization(org.id)).toMatchObject({
+        verificationStatus: 'VERIFIED',
+        representativeName: 'Nguyễn Văn An',
+      });
+      const [details] = await ctx.db.select().from(schema.organizationIdentityDetails);
+      expect(details).toMatchObject({ organizationId: org.id, nationalIdLast4: '9999' });
     });
 
     it('verifies a waiting company application from a photo of its certificate, and takes none for a household', async () => {

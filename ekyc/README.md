@@ -139,8 +139,10 @@ Deploying to staging: `infra/README.md`, "The eKYC service".
 - **No document authenticity check**: it doesn't detect a forged card or check the chip (NFC), and it
   doesn't check a certificate's digital signature or that the registry issued it: it only reads it.
 - **Certificates are read by layout labels** (`Mã số doanh nghiệp`, `Người đại diện theo pháp luật`,
-  `Họ và tên`). A certificate in another layout, or a poor photo, reads as nothing, which Core counts as a
-  failed try.
+  the name's `Họ và tên`, or `Họ, chữ đệm và tên` on the forms of Circular 68/2025/TT-BTC, in use since
+  1/7/2025; for a private enterprise, `Chủ doanh nghiệp`). A certificate in another layout, or a poor
+  photo, reads as nothing, which Core counts as a failed try. An old 9-digit CMND is left empty: Core
+  sends such a certificate to a System Admin.
 - One request at a time per task (the models aren't thread safe); ECS adds tasks for more.
 
 ## Reference

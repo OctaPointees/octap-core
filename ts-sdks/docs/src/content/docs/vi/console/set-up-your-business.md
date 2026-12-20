@@ -33,7 +33,7 @@ Mở organization và bấm **Verify organization**.
 **Công ty**: do một người đại diện theo pháp luật của công ty xác minh, bằng chính tài khoản của họ, qua hai bước.
 
 1. **Danh tính của bạn**: nhập số CCCD của chính bạn, tích **The CCCD is mine.**, rồi chụp CCCD và kiểm tra bằng camera như trên.
-2. **Giấy chứng nhận đăng ký doanh nghiệp**: tải lên (PDF hoặc ảnh, tối đa 10 MB) và bấm **Send the certificate**. Không cần nhập gì: OctaP đọc giấy, kiểm tra mã số thuế đúng là của công ty này và giấy ghi bạn là người đại diện theo pháp luật, kèm số CCCD của bạn. Nếu khớp, công ty được xác minh ngay.
+2. **Giấy chứng nhận đăng ký doanh nghiệp**: tải lên (PDF hoặc ảnh, tối đa 10 MB) và bấm **Send the certificate**. Không cần nhập gì: OctaP đọc giấy, kiểm tra mã số thuế đúng là của công ty này và giấy ghi bạn là người đại diện theo pháp luật, kèm số CCCD của bạn. Nếu khớp, công ty được xác minh ngay. Nếu giấy ghi tên bạn nhưng không có số CCCD 12 số (giấy cũ ghi CMND 9 số), quản trị viên OctaP sẽ kiểm tra thủ công và không tính lượt thử. Doanh nghiệp tư nhân do chủ doanh nghiệp xác minh.
 
 Trước khi kiểm tra, OctaP xin sự đồng ý của bạn; bạn có thể rút lại sau trên cùng trang đó. Nếu danh tính của bạn đã được xác minh trước đây, hộ kinh doanh mới của bạn được xác minh ngay, còn công ty thì chuyển thẳng sang bước giấy chứng nhận.
 
@@ -66,7 +66,7 @@ Khi đã hết 5 lượt thử, hãy gửi email CCCD của bạn, và với cô
 | Trạng thái | Ý nghĩa |
 | --- | --- |
 | **Not verified** | Chưa xác minh. Lần thử không đạt sẽ hiện lý do, cách khắc phục và số lần thử còn lại. Khi hết lượt, OctaP quyết định thủ công dựa trên giấy tờ bạn gửi qua email. Giấy uỷ quyền bị từ chối sẽ hiện lý do ở đây. |
-| In review | OctaP kiểm tra thủ công: giấy tờ của người được uỷ quyền, hoặc kiểm tra đã đạt nhưng một tài khoản OctaP khác đã dùng mã số thuế hoặc CCCD này. |
+| In review | OctaP kiểm tra thủ công: giấy tờ của người được uỷ quyền, giấy chứng nhận không ghi số CCCD của bạn, hoặc kiểm tra đã đạt nhưng một tài khoản OctaP khác đã dùng mã số thuế hoặc CCCD này. |
 | **Verified** | Sẵn sàng dùng. Bạn là Owner. |
 | Not accepted | OctaP từ chối. Quyết định này là cuối cùng. |
 

@@ -219,7 +219,14 @@ the person is and its business registration certificate names them as a legal re
   - nothing readable as a certificate, no tax ID or no representative: `certificate_unreadable`;
   - another tax ID than the company's: `tax_id_mismatch`;
   - no legal representative with the person's CCCD, or with it but under another name than their
-    card's (`isListedRepresentative`): `not_legal_representative`.
+    card's (`isListedRepresentative`): `not_legal_representative`;
+  - theirs by tax ID and name, but with no 12-digit CCCD readable for them (issued under their old
+    9-digit CMND, or OCR missed the number): no try is used; it waits for a System Admin (`PENDING`, the
+    organization `IN_REVIEW`), who checks it and the business register. Approving verifies the company;
+    rejecting sends it back (`NOT_VERIFIED`, with the reason), not final.
+
+  A private enterprise (doanh nghiệp tư nhân) has no legal representative section: its owner is its
+  legal representative (Law on Enterprises 2020, Art. 190), so the owner it lists counts.
 
   A match keeps the certificate (`ACCEPTED`, in `organization_registration_certificates`, the file
   sealed like the eKYC photos, the CCCD like the organization's; one before it is `REPLACED`), files

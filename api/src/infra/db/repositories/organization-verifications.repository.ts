@@ -122,14 +122,18 @@ export { comparableName };
  * be a business registration certificate with its details readable, carry the company's tax ID, and
  * name the person as one of its legal representatives, by their CCCD and, when their card gave one,
  * their name. Returns the matching representative's name as printed, when there is one.
+ *
+ * `byHand`: it is the company's and names the person, but gives no 12-digit CCCD for them to compare: a
+ * certificate issued under their old 9-digit CMND, or a number OCR couldn't read. A name alone proves
+ * nothing, and no new upload would add the number, so a System Admin looks at it instead.
  */
 export function certificateCheck(
   reading: CertificateReading,
   taxId: string | null,
   identity: { fullName: string | null; nationalId: string },
-): { reasons: CertificateCheckReason[]; representativeName: string | null } {
+): { reasons: CertificateCheckReason[]; representativeName: string | null; byHand: boolean } {
   if (!reading.isCertificate || !reading.taxId || reading.representatives.length === 0)
-    return { reasons: ['certificate_unreadable'], representativeName: null };
+    return { reasons: ['certificate_unreadable'], representativeName: null, byHand: false };
   const reasons: CertificateCheckReason[] = [];
   if (!taxId || reading.taxId.toUpperCase() !== taxId.toUpperCase()) reasons.push('tax_id_mismatch');
   const representative = reading.representatives.find(
@@ -137,8 +141,13 @@ export function certificateCheck(
       candidate.nationalId === identity.nationalId &&
       (!identity.fullName || isListedRepresentative(identity.fullName, [candidate.fullName])),
   );
-  if (!representative) reasons.push(NOT_LEGAL_REPRESENTATIVE);
-  return { reasons, representativeName: representative?.fullName ?? null };
+  if (representative) return { reasons, representativeName: representative.fullName, byHand: false };
+  const named = reading.representatives.find(
+    (candidate) => !candidate.nationalId && isListedRepresentative(identity.fullName, [candidate.fullName]),
+  );
+  if (named && reasons.length === 0) return { reasons, representativeName: named.fullName, byHand: true };
+  reasons.push(NOT_LEGAL_REPRESENTATIVE);
+  return { reasons, representativeName: null, byHand: false };
 }
 
 /**
@@ -356,18 +365,16 @@ export class OrganizationVerificationsRepository {
         removed.push(
           ...(await this.dropPapers(tx, eq(organizationAuthorizationPapers.organizationId, organizationId), now)),
         );
-        // Papers waiting for a System Admin can't be checked without their files: they are withdrawn too.
+        // A certificate (with papers or alone) waiting for a System Admin can't be checked without its file:
+        // it is withdrawn too.
         const waiting = await this.certificate(tx, organizationId);
-        const papersWaiting =
-          org.verificationStatus === 'IN_REVIEW' &&
-          waiting?.status === 'PENDING' &&
-          !!(await this.papers(tx, waiting.id));
-        if (papersWaiting)
+        const reviewing = org.verificationStatus === 'IN_REVIEW' && waiting?.status === 'PENDING';
+        if (reviewing)
           await tx
             .update(organizations)
             .set({ verificationStatus: 'NOT_VERIFIED', updatedAt: now })
             .where(eq(organizations.id, organizationId));
-        if (org.verificationStatus === 'NOT_VERIFIED' || papersWaiting)
+        if (org.verificationStatus === 'NOT_VERIFIED' || reviewing)
           await tx
             .update(c)
             .set({ status: 'REPLACED' })
@@ -803,8 +810,10 @@ export class OrganizationVerificationsRepository {
    * A company's certificate, as read: checked again (`certificateChecks`), then compared with the
    * company and the person (`certificateCheck`). A match keeps it, sealed, as `ACCEPTED` (replacing any
    * earlier one), files the person as the legal representative (their CCCD, and the name as printed),
-   * verifies the company and approves a waiting application, with no reviewer. Anything else is kept as
-   * a `FAILED` attempt with its reasons (the file is not kept), and counts as a try.
+   * verifies the company and approves a waiting application, with no reviewer. One that names the person
+   * with no CCCD to compare (`byHand`) is kept as `PENDING` and the organization goes `IN_REVIEW` for a
+   * System Admin, with no try used. Anything else is kept as a `FAILED` attempt with its reasons (the
+   * file is not kept), and counts as a try.
    */
   async recordCertificate(
     userId: string,
@@ -817,7 +826,7 @@ export class OrganizationVerificationsRepository {
     const result = await this.db.transaction(async (tx) => {
       const { org, application } = await this.subject(tx, userId, organizationId, 'update');
       const identity = await this.certificateChecks(tx, userId, org);
-      const { reasons, representativeName } = certificateCheck(reading, org.taxId, identity);
+      const { reasons, representativeName, byHand } = certificateCheck(reading, org.taxId, identity);
       if (reasons.length > 0 || !representativeName || !reading.taxId) {
         const [attempt] = await tx
           .insert(organizationVerifications)
@@ -875,12 +884,31 @@ export class OrganizationVerificationsRepository {
           mimetype: upload.mimetype,
           fileEncrypted: file.inline,
           fileKey: file.key,
-          status: 'ACCEPTED',
-          reason: 'Read automatically: it names the verified person as legal representative',
-          decidedAt: now,
+          ...(byHand
+            ? { status: 'PENDING' as const }
+            : {
+                status: 'ACCEPTED' as const,
+                reason: 'Read automatically: it names the verified person as legal representative',
+                decidedAt: now,
+              }),
           createdAt: now,
         })
         .returning();
+      if (byHand) {
+        await tx
+          .update(organizations)
+          .set({ verificationStatus: 'IN_REVIEW', verifiedAt: null, updatedAt: now })
+          .where(eq(organizations.id, organizationId));
+        await recordAudit(tx, {
+          organizationId,
+          action: 'organization.certificate_checked',
+          targetType: 'organization_registration_certificate',
+          targetId: id,
+          changes: { outcome: 'REVIEW', verificationStatus: 'IN_REVIEW', taxId: reading.taxId },
+        });
+        const [waiting] = await tx.select().from(organizations).where(eq(organizations.id, organizationId));
+        return this.view(tx, waiting, userId);
+      }
       await this.fileRepresentative(tx, org, certificate, identity.nationalId, now);
       await tx
         .update(organizations)
@@ -1423,8 +1451,8 @@ export class OrganizationVerificationsRepository {
    * papers, or a claim clash), or by hand on any `NOT_VERIFIED` one whose documents came by email (its
    * tries used up). Approval verifies it (and approves a waiting application), with the certificate's
    * legal representative on file. Rejection marks it `REJECTED` (and rejects a waiting application),
-   * except for papers: they are rejected and the organization goes back to `NOT_VERIFIED`, to send
-   * corrected ones. Photos kept for a review are deleted either way.
+   * except for a waiting certificate, alone or with papers: it is rejected and the organization goes
+   * back to `NOT_VERIFIED`, to send a corrected one. Photos kept for a review are deleted either way.
    */
   async review(adminId: string, organizationId: string, approve: boolean, reason: string, now = new Date()) {
     const removed: (string | null)[] = [];
@@ -1442,12 +1470,11 @@ export class OrganizationVerificationsRepository {
         .orderBy(desc(organizationVerifications.createdAt))
         .limit(1);
       const certificate = org.organizationType === 'COMPANY' ? await this.certificate(tx, organizationId) : null;
-      // An authorized person's papers, rejected, go back to them to send corrected ones: not final.
-      const papers =
-        org.verificationStatus === 'IN_REVIEW' && certificate?.status === 'PENDING'
-          ? await this.papers(tx, certificate.id)
-          : null;
-      const status = approve ? ('VERIFIED' as const) : papers ? ('NOT_VERIFIED' as const) : ('REJECTED' as const);
+      // A certificate waiting for review (with an authorized person's papers, or alone), rejected, goes
+      // back to the person to send a corrected one: not final.
+      const waiting = org.verificationStatus === 'IN_REVIEW' && certificate?.status === 'PENDING' ? certificate : null;
+      const papers = waiting ? await this.papers(tx, waiting.id) : null;
+      const status = approve ? ('VERIFIED' as const) : waiting ? ('NOT_VERIFIED' as const) : ('REJECTED' as const);
       await tx
         .update(organizations)
         .set({ verificationStatus: status, verifiedAt: approve ? now : null, updatedAt: now })
@@ -1500,7 +1527,7 @@ export class OrganizationVerificationsRepository {
           ...(papers ? { authorizationPapers: approve ? 'ACCEPTED' : 'REJECTED' } : {}),
         },
       });
-      // A waiting application stays open while rejected papers can be sent again.
+      // A waiting application stays open while a rejected certificate or papers can be sent again.
       if (org.status === 'PENDING_APPROVAL' && status !== 'NOT_VERIFIED') {
         const [application] = await tx
           .select()
