@@ -3166,6 +3166,37 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "$ref": "#/components/schemas/FounderChange",
     "description": "A request to change the organization's founder (`GET /v1/console/organizations/:id/founder-change`):\nthe newest one, or none. Ownership isn't handed over: the new founder is already an Owner, and the\nold one stays an Owner."
   },
+  "ConsoleFounderChangeController_personCardCheck_Body": {
+    "type": "object",
+    "properties": {
+      "consentVersion": {
+        "description": "The consent wording version the person agreed to (`IDENTITY_CONSENT_VERSION`).",
+        "type": "string"
+      }
+    },
+    "required": [
+      "consentVersion"
+    ]
+  },
+  "ConsoleFounderChangeController_personCardCheck_Response": {
+    "description": "The CCCD photos read alone, before the liveness check (`POST .../verification/card-check`), so photos\nthat would send the attempt to review are taken again first. Uses no try and keeps nothing.\n`readable` false: `issues` lists the card's own reasons (`id_unreadable`, `id_read_by_ocr_only`,\n`id_sources_disagree`, `id_expired`, `portrait_not_found`), then, unless it expired, hints why:\n`blurry`, `glare` (a reflection), `rotated` (taken sideways).",
+    "type": "object",
+    "properties": {
+      "readable": {
+        "type": "boolean"
+      },
+      "issues": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "issues",
+      "readable"
+    ]
+  },
   "ConsoleFounderChangeController_personVerificationChallenge_Body": {
     "type": "object",
     "properties": {
@@ -5564,6 +5595,25 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "ok"
+    ]
+  },
+  "ConsoleOnboardingController_checkCard_Response": {
+    "description": "The CCCD photos read alone, before the liveness check (`POST .../verification/card-check`), so photos\nthat would send the attempt to review are taken again first. Uses no try and keeps nothing.\n`readable` false: `issues` lists the card's own reasons (`id_unreadable`, `id_read_by_ocr_only`,\n`id_sources_disagree`, `id_expired`, `portrait_not_found`), then, unless it expired, hints why:\n`blurry`, `glare` (a reflection), `rotated` (taken sideways).",
+    "type": "object",
+    "properties": {
+      "readable": {
+        "type": "boolean"
+      },
+      "issues": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "issues",
+      "readable"
     ]
   },
   "ConsoleOnboardingController_onboardingStep_Body": {

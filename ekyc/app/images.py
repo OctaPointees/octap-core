@@ -75,3 +75,11 @@ def sharpness(image: np.ndarray) -> float:
 
 def brightness(image: np.ndarray) -> float:
     return float(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).mean())
+
+
+def glare_share(image: np.ndarray) -> float:
+    """The share of the image blown out to white by a reflection: bright and colourless. What a glare
+    covers is lost; the person has to take the photo again at another angle."""
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    blown = (hsv[:, :, 2] >= 245) & (hsv[:, :, 1] <= 40)
+    return float(blown.mean())

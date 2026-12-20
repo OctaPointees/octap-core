@@ -59,6 +59,25 @@ describe('EkycClient', () => {
     expect(form.get('expectedFullName')).toBe('An');
   });
 
+  it('reads a card alone and keeps only whether it will do, with its issues', async () => {
+    fetchMock.mockResolvedValue(
+      json(200, { idCard: { nationalId: '079200001234' }, readable: false, issues: ['id_unreadable', 7, 'blurry'] }),
+    );
+    expect(await new EkycClient().readCard(image('front'), image('back'))).toEqual({
+      readable: false,
+      issues: ['id_unreadable', 'blurry'],
+    });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('http://ekyc.internal:8080/v1/id-cards/read');
+    const form = init!.body as FormData;
+    expect([(form.get('front') as File).name, (form.get('back') as File).name]).toEqual(['front', 'back']);
+  });
+
+  it('takes an answer without readable for a card that will not do', async () => {
+    fetchMock.mockResolvedValue(json(200, { idCard: null }));
+    expect(await new EkycClient().readCard(image('front'), image('back'))).toEqual({ readable: false, issues: [] });
+  });
+
   it('leaves out what the card need not match', async () => {
     fetchMock.mockResolvedValue(json(200, { status: 'failed', reasons: [] }));
     await new EkycClient().verify({ token: 't', frames: [], front: image('f'), back: image('b'), mirrored: false });

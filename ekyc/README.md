@@ -24,11 +24,17 @@ onboarding and eKYC"). "What Core must do" below is what that does.
    card and what the person typed (`expectedNationalId`, `expectedFullName`) to
    `POST /v1/verifications`. The service:
    - reads the card: the **QR code** (`ID|old CMND|name|birth date|sex|address|issue date`), then the
-     back's **MRZ** (only fields whose ICAO check digit passes), then **Vietnamese OCR** of the front if
-     neither could be read. When the QR code and the MRZ disagree, it says so;
+     back's **MRZ** (only fields whose ICAO check digit passes; a back photographed sideways or upside
+     down is turned until it reads), then **Vietnamese OCR** of the front if neither could be read. When
+     the QR code and the MRZ disagree, it says so. The MRZ name has no check digit and is cut to its
+     line's 30 characters, so it counts as disagreeing only beyond 2 OCR slips (a letter wrong, missing or
+     extra), and the `<` fillers after it read as letters (`KHANH<<<<K`, `KHANHKKKK`) are dropped;
    - checks each photo: exactly one face, sharp and lit enough, the requested action done (turns are the
      person's own left and right; send `mirrored=true` if the app flipped the photos like a mirror),
-     and the same person as in the neutral photo;
+     and the same person as in the neutral photo. A camera that flips its picture itself (some webcam
+     drivers and virtual cameras) shows every turn the other way: when the challenge has turns both ways,
+     every turn shows the other one and every other action is done, the turns count as done
+     (`"mirrored": true` on those frames). One turn, or the same way twice, never passes like that;
    - runs **passive anti-spoofing** (two MiniFASNet models on the full photo) on the photos facing
      the camera: a printed photo, a screen or a mask scores low;
    - compares the neutral photo with the **card's portrait** (SFace cosine similarity).
@@ -64,7 +70,7 @@ are `{ "error": code, "message": text }`. Images: JPEG, PNG or WebP, up to 8 MB 
 | `GET /health` | | `{ "status": "ok" }` once the models are loaded |
 | `POST /v1/liveness/challenges` | | `{ challengeId, actions, expiresAt, token }` |
 | `POST /v1/selfie/check` | multipart `image`, `mirrored?` | `{ ok, faceFound, issues, liveScore, pose }`: feedback before the real capture |
-| `POST /v1/id-cards/read` | multipart `front`, `back` | `{ idCard, portraitFound }` |
+| `POST /v1/id-cards/read` | multipart `front`, `back` | `{ idCard, portraitFound, readable, issues }`: the card alone, before a verification. `readable` is false when the card would give a reason of its own (`id_unreadable`, `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired`, `portrait_not_found`), which `issues` lists, followed (unless expired) by hints why: `blurry`, `glare`, `rotated` |
 | `POST /v1/certificates/read` | multipart `file`: a business registration certificate, PDF or a JPEG, PNG or WebP photo, up to 10 MB | `{ isCertificate, taxId, companyName, representatives, source }` |
 | `POST /v1/verifications` | multipart `token`, `frames` (repeated, in order), `front`, `back`, `mirrored?`, `expectedNationalId?`, `expectedFullName?` | `{ status, reasons, challengeId, liveness, faceMatch, idCard }` |
 
@@ -134,6 +140,11 @@ Deploying to staging: `infra/README.md`, "The eKYC service".
 - **Liveness uses still photos**, one per action, not video. A prepared set of photos of the person
   doing each action would pass the action check; the passive anti-spoofing and the random order are
   what stand against it. A video stream with timing checks would be stronger.
+- **A card check that can't read a card takes time**: every fallback runs (QR on both sides, the MRZ
+  turned each way, OCR), about 9 s on half a vCPU. Each Tesseract run stops after 10 s. Keep
+  `OMP_THREAD_LIMIT=1` (the Dockerfile sets it): Tesseract's own threads on one vCPU double the time.
+- **Accepting a mirrored camera costs some of the random order**: the two turns may come in either order
+  when both are flipped. The neutral and smile frames, and passive anti-spoofing, still count.
 - **Plain OCR is weak.** Cards read by OCR alone go to review. Cards without QR or MRZ (the old
   12-digit cards without a chip) usually end up there.
 - **No document authenticity check**: it doesn't detect a forged card or check the chip (NFC), and it

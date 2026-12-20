@@ -53,6 +53,7 @@ describe('changing an organization’s founder', () => {
       };
     },
     verify: async () => answers.shift() ?? answer('passed'),
+    readCard: async () => ({ readable: false, issues: ['id_sources_disagree'] }),
   };
   const auth = (actor: string) => `Bearer ${actor}`;
   const route = (path = '') => `/v1/console/organizations/${orgId}/founder-change${path}`;
@@ -149,6 +150,23 @@ describe('changing an organization’s founder', () => {
       .where(eq(schema.systemUsers.id, ids.admin));
   });
 
+  it('checks the person’s CCCD photos alone, once they agreed to the check, using no try', async () => {
+    const check = (consentVersion?: string) => {
+      let call = ctx.http().post('/v1/console/me/verification/card-check').set('Authorization', auth('owner'));
+      if (consentVersion) call = call.field('consentVersion', consentVersion);
+      return call
+        .attach('front', png('front'), { filename: 'front.png', contentType: 'image/png' })
+        .attach('back', png('back'), { filename: 'back.png', contentType: 'image/png' });
+    };
+    await check().expect(400);
+    await check('2020-01-01').expect(400);
+    expect((await check(IDENTITY_CONSENT_VERSION).expect(200)).body).toEqual({
+      readable: false,
+      issues: ['id_sources_disagree'],
+    });
+    const state = await ctx.http().get('/v1/console/me/verification').set('Authorization', auth('owner')).expect(200);
+    expect(state.body).toMatchObject({ attemptsLeft: VERIFICATION_ATTEMPTS });
+  });
   it('applies once a System Admin approved and the new founder passed eKYC, and drops the documents', async () => {
     const asked = (await ask('founder', ids.owner, [pdf('registration'), png('cccd')]).expect(201))
       .body as FounderChange;

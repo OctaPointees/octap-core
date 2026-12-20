@@ -6,7 +6,9 @@ Three sources, most reliable first:
    date|sex|address|DDMMYYYY issue date`, so it carries the name with its diacritics.
 2. The machine-readable zone (MRZ) on the back, three lines of 30 characters (ICAO 9303 TD1). Read
    with Tesseract, then checked with its check digits: a field whose check digit fails is dropped.
-   It has the ID, birth date, sex, expiry date and the name without diacritics.
+   It has the ID, birth date, sex, expiry date and the name without diacritics. The name has no check
+   digit and is cut to fit its line, so it is compared with allowance for both (`mrz_name_agrees`).
+   A back photographed sideways or upside down is turned until the MRZ reads.
 3. Plain OCR of the front (Tesseract, Vietnamese), only for the 12-digit ID number and the name.
    The weakest source: a result from it alone is marked so, and leads to a review, not a pass.
 
@@ -30,6 +32,11 @@ MRZ_LINE = re.compile(r"^[A-Z0-9<]{8,32}$")
 MRZ_LENGTH = 30
 # OCR mix-ups in fields that can only hold digits.
 DIGIT_FIXES = str.maketrans({"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "G": "6", "B": "8"})
+# OCR slips allowed between the MRZ name and the card's name: the MRZ name has no check digit.
+MRZ_NAME_SLIPS = 2
+# The longest one Tesseract run may take. A hopeless photo otherwise costs tens of seconds per run on a
+# small CPU, and Core waits for the whole verification.
+TESSERACT_TIMEOUT_SECONDS = 10
 
 
 @dataclass
@@ -49,6 +56,8 @@ class IdCardResult:
     sources: list[str] = field(default_factory=list)  # "qr", "mrz", "ocr"
     # Fields on which two sources disagree, e.g. ["nationalId"].
     conflicts: list[str] = field(default_factory=list)
+    # Where `data.full_name` came from: an MRZ name is compared with allowance for OCR slips.
+    name_source: str | None = None
 
     def as_json(self) -> dict:
         d = self.data
@@ -173,12 +182,48 @@ def parse_mrz(lines: list[str]) -> IdCardData | None:
         data.sex = l2[7]
     surname, _, given = l3.partition("<<")
     name = " ".join(p for p in (surname.replace("<", " "), given.replace("<", " ")) if p.strip())
-    name = " ".join(name.split())
+    name = _without_filler_noise(" ".join(name.split()))
     if name and re.fullmatch(r"[A-Z ]+", name):
         data.full_name = name
     if not (data.national_id or data.date_of_birth):
         return None
     return data
+
+
+def _without_filler_noise(name: str) -> str:
+    """The `<` fillers after the name, read as letters (mostly `K`): `KHANHKKKK`, `KHANH K`. No
+    Vietnamese name has `KK` or a one-letter word, so a trailing run from `KK` on and a lone `K` go."""
+    name = re.sub(r"K{2,}[A-Z]*$", "", name).strip()
+    while name.endswith(" K"):
+        name = name[:-2].rstrip()
+    return name
+
+
+def mrz_name_of(full_name: str) -> str:
+    """A card's name as its MRZ prints it: `Nguyễn Văn An` is `NGUYEN<<VAN<AN`, cut to the line's 30
+    characters, read back as `NGUYEN VAN AN`."""
+    words = normalise_name(full_name).split()
+    if not words:
+        return ""
+    line = (words[0] + "<<" + "<".join(words[1:]))[:MRZ_LENGTH]
+    return " ".join(line.replace("<", " ").split())
+
+
+def mrz_name_agrees(full_name: str, mrz_name: str) -> bool:
+    """Whether a name read from the MRZ is `full_name` as the MRZ prints it (cut to fit), allowing
+    `MRZ_NAME_SLIPS` OCR slips (a letter wrong, missing or extra; `parse_mrz` already dropped the fillers
+    read as letters). Spaces don't count: OCR merges and splits words at the fillers."""
+    expected = mrz_name_of(full_name).replace(" ", "")
+    read = normalise_name(mrz_name).replace(" ", "")
+    if not expected or not read:
+        return False
+    previous = list(range(len(read) + 1))
+    for i, letter in enumerate(expected, start=1):
+        current = [i] + [0] * len(read)
+        for j, other in enumerate(read, start=1):
+            current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (letter != other))
+        previous = current
+    return previous[-1] <= MRZ_NAME_SLIPS
 
 
 def find_mrz_lines(text: str) -> list[str] | None:
@@ -193,19 +238,41 @@ def find_mrz_lines(text: str) -> list[str] | None:
     return None
 
 
-def read_mrz(image: np.ndarray) -> IdCardData | None:
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    height = gray.shape[0]
+def _ocr(image: np.ndarray, lang: str, config: str) -> str:
+    try:
+        return pytesseract.image_to_string(image, lang=lang, config=config, timeout=TESSERACT_TIMEOUT_SECONDS)
+    except RuntimeError:  # pytesseract's timeout: read as nothing
+        return ""
+
+
+def _mrz_in(gray: np.ndarray, whole: bool) -> IdCardData | None:
     config = "--psm 6 -c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<"
-    # The MRZ is the bottom third of the back; try the whole image too in case the photo is loose.
-    for region in (gray[int(height * 0.55) :], gray):
+    height = gray.shape[0]
+    # The MRZ is the bottom third of the back; the whole image too in case the photo is loose.
+    for region in (gray[int(height * 0.55) :], gray) if whole else (gray[int(height * 0.55) :],):
         region = cv2.resize(region, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
         region = cv2.threshold(region, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
-        lines = find_mrz_lines(pytesseract.image_to_string(region, lang="eng", config=config))
+        lines = find_mrz_lines(_ocr(region, "eng", config))
         if lines:
             data = parse_mrz(lines)
             if data:
                 return data
+    return None
+
+
+def read_mrz(image: np.ndarray) -> IdCardData | None:
+    """The MRZ, upright or turned: a card photographed sideways (a portrait photo) is tried turned a
+    quarter each way, a landscape one upside down, at its bottom only: each try costs a Tesseract run."""
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    data = _mrz_in(gray, whole=True)
+    if data:
+        return data
+    height, width = gray.shape[:2]
+    turns = (cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_90_CLOCKWISE) if height > width else (cv2.ROTATE_180,)
+    for turn in turns:
+        data = _mrz_in(cv2.rotate(gray, turn), whole=False)
+        if data:
+            return data
     return None
 
 
@@ -234,7 +301,7 @@ def parse_front_text(text: str) -> IdCardData | None:
 def read_front_text(image: np.ndarray) -> IdCardData | None:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     gray = cv2.resize(gray, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
-    return parse_front_text(pytesseract.image_to_string(gray, lang="vie", config="--psm 4"))
+    return parse_front_text(_ocr(gray, "vie", "--psm 4"))
 
 
 # --- Combining --------------------------------------------------------------------------------
@@ -260,6 +327,10 @@ def combine(qr: IdCardData | None, mrz: IdCardData | None, ocr: IdCardData | Non
     d = result.data
     d.national_id = pick("national_id", qr, mrz, ocr)
     d.full_name = pick("full_name", qr, ocr, mrz)
+    for name, source in (("qr", qr), ("ocr", ocr), ("mrz", mrz)):
+        if source and source.full_name:
+            result.name_source = name
+            break
     d.date_of_birth = pick("date_of_birth", qr, mrz)
     d.sex = pick("sex", qr, mrz)
     d.expiry_date = pick("expiry_date", mrz)
@@ -271,13 +342,17 @@ def combine(qr: IdCardData | None, mrz: IdCardData | None, ocr: IdCardData | Non
             result.conflicts.append("nationalId")
         if qr.date_of_birth and mrz.date_of_birth and qr.date_of_birth != mrz.date_of_birth:
             result.conflicts.append("dateOfBirth")
-        if qr.full_name and mrz.full_name and normalise_name(qr.full_name) != normalise_name(mrz.full_name):
+        # The MRZ name has no check digit: only a name that really differs is a disagreement.
+        if qr.full_name and mrz.full_name and not mrz_name_agrees(qr.full_name, mrz.full_name):
             result.conflicts.append("fullName")
     return result
 
 
 def read_id_card(front: np.ndarray, back: np.ndarray) -> IdCardResult:
-    qr = read_qr(front) or read_qr(back)
-    mrz = read_mrz(back) or read_mrz(front)
+    front_qr = read_qr(front)
+    qr = front_qr or read_qr(back)
+    # The MRZ is on the back. The front is tried too, for sides swapped, unless its QR code showed
+    # it is the front: that saves the slowest runs when the back can't be read.
+    mrz = read_mrz(back) or (None if front_qr else read_mrz(front))
     ocr = None if (qr or mrz) else read_front_text(front)
     return combine(qr, mrz, ocr)

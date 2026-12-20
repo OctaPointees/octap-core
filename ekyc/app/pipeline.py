@@ -19,14 +19,19 @@ from app import challenge as challenges
 from app.antispoof import AntiSpoof
 from app.config import Settings
 from app.faces import DetectedFace, FaceEngine, similarity
-from app.idcard import IdCardResult, read_id_card
-from app.images import brightness, sharpness
+from app.idcard import IdCardResult, mrz_name_agrees, read_id_card
+from app.images import brightness, glare_share, sharpness
 from app.landmarks import FaceShape, LandmarkEngine
 from app.names import normalise_name
 
 MIN_SHARPNESS = 40.0
 MIN_BRIGHTNESS, MAX_BRIGHTNESS = 40.0, 225.0
 MIN_FACE_SHARE, MAX_FACE_SHARE = 0.03, 0.65
+# Card photos, for the hints of a card check that can't read the card: sharper than this, and less of
+# the photo blown out to white by a reflection than this share.
+MIN_CARD_SHARPNESS = 50.0
+MAX_CARD_GLARE = 0.004
+TURNS = {"turn_left": "turn_right", "turn_right": "turn_left"}
 
 # Reasons that make a verification fail outright. Any other reason leads to "review": a System
 # Admin looks at it (the manual review in the onboarding flow).
@@ -135,6 +140,23 @@ def action_performed(action: str, shape: FaceShape, settings: Settings) -> bool:
     return False
 
 
+def mirrored_camera(actions: list[str], shapes: list[FaceShape | None], settings: Settings) -> bool:
+    """Whether the photos come from a camera that flips its picture like a mirror (some webcam drivers
+    and virtual cameras do, whatever the app asks): every turn shows the other way and every other
+    action is done. Only with turns both ways in the challenge, so a turn's direction still counts: a
+    photo set turning one way only, or turning the same way twice, never passes as mirrored."""
+    turns = [(action, shape) for action, shape in zip(actions, shapes, strict=True) if action in TURNS]
+    if {action for action, _ in turns} != set(TURNS):
+        return False
+    for action, shape in zip(actions, shapes, strict=True):
+        if shape is None:
+            return False
+        expected = TURNS.get(action, action)
+        if not action_performed(expected, shape, settings):
+            return False
+    return any(not action_performed(action, shape, settings) for action, shape in turns)
+
+
 @_locked
 def check_selfie(engines: Engines, image: np.ndarray, settings: Settings) -> dict:
     """Quality and passive liveness of one selfie, for feedback before the real capture."""
@@ -170,11 +192,13 @@ def _liveness(engines: Engines, frames: list[np.ndarray], actions: list[str], se
     results: list[dict] = []
     reference: np.ndarray | None = None
     live_scores: list[float] = []
+    shapes: list[FaceShape | None] = []
     for index, (frame, action) in enumerate(zip(frames, actions, strict=True)):
         # Passive anti-spoofing on the frames that face the camera; turned faces fool it.
         passive = action in (challenges.NEUTRAL, "eyes_closed", "smile")
         analysis = _analyse_selfie(engines, frame, settings, passive=passive)
         entry: dict = {"action": action, "performed": False, "issues": analysis.issues}
+        shapes.append(analysis.shape)
         if analysis.shape is None or analysis.embedding is None:
             reasons.append("no_face")
             results.append(entry)
@@ -184,8 +208,6 @@ def _liveness(engines: Engines, frames: list[np.ndarray], actions: list[str], se
         if analysis.live_score is not None:
             live_scores.append(analysis.live_score)
         entry["performed"] = action_performed(action, analysis.shape, settings)
-        if not entry["performed"]:
-            reasons.append("action_not_performed")
         if index == 0:
             reference = analysis.embedding
         elif reference is not None:
@@ -194,6 +216,12 @@ def _liveness(engines: Engines, frames: list[np.ndarray], actions: list[str], se
             if score < settings.same_person_threshold:
                 reasons.append("different_person_in_frames")
         results.append(entry)
+    if mirrored_camera(actions, shapes, settings):
+        for entry in results:
+            if entry["action"] in TURNS:
+                entry.update(performed=True, mirrored=True)
+    if any(shape is not None and not entry["performed"] for entry, shape in zip(results, shapes, strict=True)):
+        reasons.append("action_not_performed")
     live = min(live_scores) if live_scores else None
     if live is None or live < settings.live_threshold:
         reasons.append("spoof_suspected")
@@ -209,11 +237,37 @@ def _card_portrait(engines: Engines, front: np.ndarray) -> np.ndarray | None:
     return engines.faces.embed(front, faces[0]) if faces else None
 
 
+def card_photo_hints(front: np.ndarray, back: np.ndarray) -> list[str]:
+    """Why photos of a card that couldn't be read may have failed, for the person to fix: blurred,
+    a reflection, or taken sideways (`rotated`, a portrait photo). Hints only, never a reason."""
+    hints: list[str] = []
+    if min(sharpness(front), sharpness(back)) < MIN_CARD_SHARPNESS:
+        hints.append("blurry")
+    if max(glare_share(front), glare_share(back)) > MAX_CARD_GLARE:
+        hints.append("glare")
+    if any(image.shape[0] > image.shape[1] for image in (front, back)):
+        hints.append("rotated")
+    return hints
+
+
 @_locked
 def read_card(engines: Engines, front: np.ndarray, back: np.ndarray) -> dict:
+    """Reads the card alone, before any liveness check, so a photo that would send the verification to
+    review is taken again first. `readable` is whether the card gives no reason of its own (unreadable,
+    sources disagreeing, expired, no portrait); `issues` are those reasons, then hints why."""
     card = read_id_card(front, back)
     portrait = _card_portrait(engines, front)
-    return {"idCard": card.as_json(), "portraitFound": portrait is not None}
+    issues = card_reasons(card, None, None)
+    if portrait is None:
+        issues.append("portrait_not_found")
+    if issues and "id_expired" not in issues:
+        issues += card_photo_hints(front, back)
+    return {
+        "idCard": card.as_json(),
+        "portraitFound": portrait is not None,
+        "readable": not issues,
+        "issues": issues,
+    }
 
 
 # --- Everything together ---------------------------------------------------------------------
@@ -235,6 +289,10 @@ def card_reasons(card: IdCardResult, expected_id: str | None, expected_name: str
     if expected_name:
         if not data.full_name:
             reasons.append("name_unreadable")
+        elif card.name_source == "mrz":
+            # Read from the MRZ alone: no check digit, cut to fit its line.
+            if not mrz_name_agrees(expected_name, data.full_name):
+                reasons.append("name_mismatch")
         elif normalise_name(expected_name) != normalise_name(data.full_name):
             reasons.append("name_mismatch")
     return reasons

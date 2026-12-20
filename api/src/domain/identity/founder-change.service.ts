@@ -14,6 +14,7 @@ import {
   IDENTITY_CONSENT_VERSION,
   type FounderChange,
   type PersonVerification,
+  type VerificationCardCheck,
   type VerificationChallenge,
 } from '@octap/contracts';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
@@ -31,6 +32,7 @@ import {
   CERTIFICATE_SIGNATURES,
   MAX_FRAMES,
   OUTCOMES,
+  checkCardPhotos,
   image,
   reviewEmail,
   single,
@@ -134,6 +136,24 @@ export class FounderChangeService {
 
   async personState(userId: string): Promise<PersonVerification> {
     return { ...(await this.run(() => this.founderChanges.personState(userId))), reviewEmail: reviewEmail() };
+  }
+
+  /**
+   * The CCCD photos of the person's own check read alone, before the liveness check, once they agreed
+   * to the biometric check (`consentVersion`), so photos that would send it to review are taken again
+   * first. Uses no try and keeps nothing.
+   */
+  async personCardCheck(
+    userId: string,
+    uploads: VerificationUploads | undefined,
+    body: Record<string, unknown>,
+  ): Promise<VerificationCardCheck> {
+    if (text(body?.consentVersion) !== IDENTITY_CONSENT_VERSION)
+      throw new BadRequestException(
+        `Agree to the biometric check first: send consentVersion ${IDENTITY_CONSENT_VERSION}, the wording you were shown`,
+      );
+    await this.run(() => this.founderChanges.beginPerson(userId));
+    return checkCardPhotos(this.ekyc, this.redis, userId, uploads);
   }
 
   async personChallenge(userId: string, body: Record<string, unknown>): Promise<VerificationChallenge> {
