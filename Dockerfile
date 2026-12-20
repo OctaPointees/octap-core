@@ -62,6 +62,9 @@ COPY scripts/migrate.mjs scripts/
 COPY scripts/console-operator.mjs scripts/
 # Marks OctaP's own test and demo organizations verified once eKYC is on (docs: infra/README.md), as a one-off task.
 COPY scripts/mark-test-organizations-verified.mjs scripts/
+# Deletes a test account and what it alone owns (docs: infra/README.md), as a one-off task: Discord's
+# `/infra delete-account` runs it.
+COPY scripts/delete-account.mjs scripts/
 
 USER node
 EXPOSE 3000
