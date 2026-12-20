@@ -10,11 +10,13 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { IdentityService } from '#domain/identity/identity.service.js';
 import { CustomerPhoneService } from '#domain/identity/customer-phone.service.js';
+import { localeFrom } from '#domain/messages/locale.js';
 import type {
   CompleteSignInBodyDto,
   CustomerPhoneConfirmBodyDto,
@@ -37,6 +39,11 @@ import { Scopes } from '#infra/auth/scopes.decorator.js';
 import { Tenant } from '#infra/auth/tenant.decorator.js';
 import type { TenantContext } from '#infra/auth/tenant-context.js';
 import { renderSignInError, renderSignInPage } from './customer-sign-in.page.js';
+
+/** The request, for the reader's language (`Accept-Language`, optional). */
+interface LanguageRequest {
+  headers: { 'accept-language'?: string };
+}
 
 /** The part of Express's response the sign-in page sets its status through. */
 interface StatusResponse {
@@ -87,8 +94,17 @@ export class IdentityController {
   @Post('phone')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  sendPhoneCode(@Body() body: SignInPhoneBodyDto, @Ip() ip: string): Promise<SentPhoneCode> {
-    return this.identity.sendSignInPhoneCode(body?.requestId, body ?? {}, ip);
+  sendPhoneCode(
+    @Body() body: SignInPhoneBodyDto,
+    @Ip() ip: string,
+    @Req() req: LanguageRequest,
+  ): Promise<SentPhoneCode> {
+    return this.identity.sendSignInPhoneCode(
+      body?.requestId,
+      body ?? {},
+      localeFrom(req.headers['accept-language']),
+      ip,
+    );
   }
 
   /** The code: the number is verified, and sign-in finishes. */
@@ -115,8 +131,8 @@ export class CustomerPhoneController {
   @Post('send')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  send(@Body() body: CustomerPhoneSendBodyDto, @Ip() ip: string): Promise<SentPhoneCode> {
-    return this.phone.send(body ?? {}, ip);
+  send(@Body() body: CustomerPhoneSendBodyDto, @Ip() ip: string, @Req() req: LanguageRequest): Promise<SentPhoneCode> {
+    return this.phone.send(body ?? {}, localeFrom(req.headers['accept-language']), ip);
   }
 
   /** The code: the new number replaces the old one. */

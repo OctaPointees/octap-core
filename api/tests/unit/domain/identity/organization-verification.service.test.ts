@@ -400,14 +400,18 @@ describe('ConsolePhoneService', () => {
 
   it('sends a code with the user as requester', async () => {
     const { service, codes } = setupPhone();
-    expect(await service.send('u', { phoneNumber: '0912 345 678' }, '1.2.3.4')).toEqual({
+    expect(await service.send('u', { phoneNumber: '0912 345 678' }, 'vi', '1.2.3.4')).toEqual({
       phoneNumber: '+84912345678',
       expiresAt: new Date(1000).toISOString(),
       resendAfter: new Date(2000).toISOString(),
     });
     // Its own purpose, bound to the account: a customer's code, or another account's, never verifies it.
     const target = { destination: '+84912345678', purpose: 'CONSOLE_PHONE_VERIFY', scope: 'u' };
-    expect(codes.issue).toHaveBeenCalledWith(expect.objectContaining(target), { id: 'u', ip: '1.2.3.4' });
+    expect(codes.issue).toHaveBeenCalledWith(
+      expect.objectContaining(target),
+      { template: 'otp.phone_verify.onboarding', locale: 'vi' },
+      { id: 'u', ip: '1.2.3.4' },
+    );
     await service.confirm('u', { phoneNumber: '0912345678', code: '123456' });
     expect(codes.verify).toHaveBeenCalledWith(expect.objectContaining(target), '123456');
   });

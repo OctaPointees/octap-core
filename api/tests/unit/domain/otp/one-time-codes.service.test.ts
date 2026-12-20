@@ -2,10 +2,18 @@ import { HttpException, HttpStatus, ServiceUnavailableException } from '@nestjs/
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OneTimeCodesService, oneTimeCodeDelivery, type CodeTarget } from '#domain/otp/one-time-codes.service.js';
 import { MailError } from '#infra/clients/mail/mailer.js';
+import type { OtpMessage } from '#domain/messages/otp-messages.js';
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const EMAIL: CodeTarget = { channel: 'EMAIL', destination: 'person@example.com', purpose: 'SENSITIVE_CHANGE' };
 const SMS: CodeTarget = { channel: 'SMS', destination: '+84900000000', purpose: 'SENSITIVE_CHANGE' };
+const EMAIL_MESSAGE: OtpMessage = {
+  template: 'otp.sensitive_change',
+  locale: 'en',
+  organizationName: 'Tiệm Bánh Mai',
+  recipientEmail: EMAIL.destination,
+};
+const SMS_MESSAGE: OtpMessage = { template: 'otp.phone_verify.onboarding', locale: 'vi' };
 
 function smtpEnv() {
   vi.stubEnv('OTP_CODE_KEY', KEY);
@@ -48,27 +56,33 @@ describe('OneTimeCodesService', () => {
 
   it('answers 503 to issue and verify while codes are off', async () => {
     vi.stubEnv('OTP_CODE_KEY', '');
-    await expect(service().issue(EMAIL)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service().issue(EMAIL, EMAIL_MESSAGE)).rejects.toBeInstanceOf(ServiceUnavailableException);
     await expect(service().verify(EMAIL, '123456')).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it('refuses SMS codes on mainnet when codes are emailed for real', async () => {
     smtpEnv();
     vi.stubEnv('SUI_NETWORK', 'mainnet');
-    await expect(service().issue(SMS)).rejects.toThrow('Codes by SMS are not set up here');
+    await expect(service().issue(SMS, SMS_MESSAGE)).rejects.toThrow('Codes by SMS are not set up here');
     expect(codes.issue).not.toHaveBeenCalled();
   });
 
   it('emails the code and keeps a copy as a test message, except on mainnet', async () => {
     smtpEnv();
     mailer.send.mockResolvedValue(undefined);
-    await service().issue(EMAIL, {}, new Date('2026-01-01T00:00:00Z'));
+    await service().issue(EMAIL, EMAIL_MESSAGE, {}, new Date('2026-01-01T00:00:00Z'));
     const copy = codes.issue.mock.calls[0]![2] as { body: string; code: string; emailed: boolean };
     expect(copy).toMatchObject({ emailed: true, code: expect.stringMatching(/^\d{6}$/) });
-    expect(mailer.send.mock.calls[0]![0]).toMatchObject({ to: EMAIL.destination, text: copy.body });
+    const sent = mailer.send.mock.calls[0]![0] as { subject: string; html: string; inlineImages: { cid: string }[] };
+    expect(sent).toMatchObject({ to: EMAIL.destination, text: copy.body });
+    // The template's words: the business in the subject, the code in the HTML, the logo inside the email.
+    expect(sent.subject).toMatch(/^\d{6} - OctaP verification code for Tiệm Bánh Mai$/);
+    expect(sent.html).toContain(`<span>${copy.code.slice(0, 3)}</span>`);
+    expect(sent.inlineImages.map((image) => image.cid)).toEqual(['octap-logo']);
+    expect(copy.body.split('\n')[0]).toBe(`Your verification code: ${copy.code}`);
 
     vi.stubEnv('SUI_NETWORK', 'mainnet');
-    await service().issue(EMAIL, {}, new Date('2026-01-01T00:00:00Z'));
+    await service().issue(EMAIL, EMAIL_MESSAGE, {}, new Date('2026-01-01T00:00:00Z'));
     expect(codes.issue.mock.calls[1]![2]).toBeNull();
   });
 
@@ -76,7 +90,7 @@ describe('OneTimeCodesService', () => {
     smtpEnv();
     mailer.send.mockRejectedValue(new Error('smtp down'));
     codes.discard.mockRejectedValue(new Error('db down'));
-    await expect(service().issue(EMAIL, { ip: '203.0.113.1', id: 'user-1' })).rejects.toThrow(
+    await expect(service().issue(EMAIL, EMAIL_MESSAGE, { ip: '203.0.113.1', id: 'user-1' })).rejects.toThrow(
       'The code could not be sent. Try again.',
     );
     expect(codes.discard).toHaveBeenCalled();
@@ -88,7 +102,9 @@ describe('OneTimeCodesService', () => {
   it('keeps the code when the mail server is slow, since the email may still arrive', async () => {
     smtpEnv();
     mailer.send.mockRejectedValue(new MailError('no answer from SMTP within 10000 ms', true));
-    await expect(service().issue(EMAIL)).rejects.toThrow('If it arrives within 5 minutes, use that code');
+    await expect(service().issue(EMAIL, EMAIL_MESSAGE)).rejects.toThrow(
+      'If it arrives within 5 minutes, use that code',
+    );
     expect(codes.discard).not.toHaveBeenCalled();
     expect(redis.decr).not.toHaveBeenCalled();
   });
@@ -97,7 +113,7 @@ describe('OneTimeCodesService', () => {
     vi.stubEnv('OTP_CODE_KEY', KEY);
     vi.stubEnv('OTP_DELIVERY', 'mock');
     const scoped = { ...EMAIL, scope: 'organization:a' };
-    await service().issue(scoped);
+    await service().issue(scoped, EMAIL_MESSAGE);
     const [stored, , delivery] = codes.issue.mock.calls[0] as unknown as [
       Record<string, unknown>,
       Date,
@@ -118,13 +134,13 @@ describe('OneTimeCodesService', () => {
     smtpEnv();
     mailer.send.mockRejectedValue(new Error('smtp down'));
     redis.del.mockRejectedValue(new Error('redis down'));
-    await expect(service().issue(EMAIL)).rejects.toThrow('The code could not be sent. Try again.');
+    await expect(service().issue(EMAIL, EMAIL_MESSAGE)).rejects.toThrow('The code could not be sent. Try again.');
   });
 
   it('counts per IP and per requester before the destination, and expires a new counter', async () => {
     vi.stubEnv('OTP_CODE_KEY', KEY);
     vi.stubEnv('OTP_DELIVERY', 'mock');
-    await service().issue(SMS, { ip: '203.0.113.1', id: 'user-1' });
+    await service().issue(SMS, SMS_MESSAGE, { ip: '203.0.113.1', id: 'user-1' });
     expect(redis.incr.mock.calls.map(([counter]) => counter)).toEqual([
       'otp:hour:ip:203.0.113.1',
       'otp:hour:requester:user-1',
@@ -137,14 +153,14 @@ describe('OneTimeCodesService', () => {
     vi.stubEnv('OTP_CODE_KEY', KEY);
     vi.stubEnv('OTP_DELIVERY', 'mock');
     redis.incr.mockResolvedValue(21);
-    await expect(service().issue(SMS, { ip: '203.0.113.1' })).rejects.toThrow('Too many codes');
+    await expect(service().issue(SMS, SMS_MESSAGE, { ip: '203.0.113.1' })).rejects.toThrow('Too many codes');
     expect(redis.expire).not.toHaveBeenCalled();
 
     redis.incr.mockResolvedValue(1);
     redis.set.mockResolvedValue(null);
     redis.pttl.mockResolvedValue(42_100);
     const refused = await service()
-      .issue(SMS)
+      .issue(SMS, SMS_MESSAGE)
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(HttpException);
     expect((refused as HttpException).getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
@@ -155,9 +171,26 @@ describe('OneTimeCodesService', () => {
     vi.stubEnv('OTP_CODE_KEY', KEY);
     vi.stubEnv('OTP_DELIVERY', 'mock');
     redis.set.mockRejectedValue(new Error('redis down'));
-    await expect(service().issue(SMS)).rejects.toThrow('Codes cannot be sent right now');
+    await expect(service().issue(SMS, SMS_MESSAGE)).rejects.toThrow('Codes cannot be sent right now');
     redis.set.mockRejectedValue('not an error');
-    await expect(service().issue(SMS)).rejects.toThrow('Codes cannot be sent right now');
+    await expect(service().issue(SMS, SMS_MESSAGE)).rejects.toThrow('Codes cannot be sent right now');
+    expect(codes.issue).not.toHaveBeenCalled();
+  });
+
+  it("keeps the SMS template's text as the test message, and refuses a template for another channel first", async () => {
+    vi.stubEnv('OTP_CODE_KEY', KEY);
+    vi.stubEnv('OTP_DELIVERY', 'mock');
+    await service().issue(SMS, SMS_MESSAGE);
+    const copy = codes.issue.mock.calls[0]![2] as { body: string; code: string };
+    expect(copy.body).toBe(
+      `OctaP: Ma xac minh so dien thoai cho tai khoan doanh nghiep OctaP cua ban la ${copy.code}. Het han sau 5 phut. Khong chia se ma nay.`,
+    );
+
+    codes.issue.mockClear();
+    redis.set.mockClear();
+    await expect(service().issue(SMS, EMAIL_MESSAGE)).rejects.toThrow('otp.sensitive_change is not written for SMS');
+    // Nothing spent, nothing stored.
+    expect(redis.set).not.toHaveBeenCalled();
     expect(codes.issue).not.toHaveBeenCalled();
   });
 
@@ -171,7 +204,7 @@ describe('OneTimeCodesService', () => {
   it('matches only the code issued for the same target', async () => {
     vi.stubEnv('OTP_CODE_KEY', KEY);
     vi.stubEnv('OTP_DELIVERY', 'mock');
-    await service().issue(SMS);
+    await service().issue(SMS, SMS_MESSAGE);
     const kept = codes.issue.mock.calls[0]![0].codeHash as string;
     const code = (codes.issue.mock.calls[0]![2] as { code: string }).code;
     const check = (compare: (stored: string) => boolean) => (compare(kept) ? 'USED' : 'WRONG');

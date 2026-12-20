@@ -11,6 +11,7 @@ import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { AuditRepository } from '#infra/db/repositories/audit.repository.js';
 import { normalizeDestination } from '#domain/otp/destination.js';
 import { OneTimeCodesService, type CodeTarget } from '#domain/otp/one-time-codes.service.js';
+import type { Locale } from '#domain/messages/locale.js';
 
 /**
  * Who a window belongs to: the console session (`sessionId`, the cookie's value), or the user alone
@@ -47,9 +48,18 @@ export class ConsoleEmailCodeService {
   ) {}
 
   /** Sends a code to the user's own sign-in email. Any active member of the business may ask. */
-  async send(identity: ConsoleIdentity, organizationId: string, ip?: string): Promise<EmailCodeSent> {
-    this.requireMember(identity, organizationId);
-    const issued = await this.codes.issue(target(identity, organizationId), { id: identity.user.id, ip });
+  async send(identity: ConsoleIdentity, organizationId: string, locale: Locale, ip?: string): Promise<EmailCodeSent> {
+    const organization = this.requireMember(identity, organizationId);
+    const issued = await this.codes.issue(
+      target(identity, organizationId),
+      {
+        template: 'otp.sensitive_change',
+        locale,
+        organizationName: organization.name,
+        recipientEmail: identity.user.email,
+      },
+      { id: identity.user.id, ip },
+    );
     return {
       sentTo: maskEmail(identity.user.email),
       expiresAt: issued.expiresAt.toISOString(),
@@ -74,10 +84,12 @@ export class ConsoleEmailCodeService {
     return (await this.redis.exists(windowKey(holder, organizationId))) === 1;
   }
 
+  /** The user's membership of the business; 403 without one. */
   private requireMember(identity: ConsoleIdentity, organizationId: string) {
     const id = organizationId.toLowerCase();
-    if (!identity.organizations.some((org) => org.organizationId.toLowerCase() === id))
-      throw new ForbiddenException('Organization access required');
+    const organization = identity.organizations.find((org) => org.organizationId.toLowerCase() === id);
+    if (!organization) throw new ForbiddenException('Organization access required');
+    return organization;
   }
 }
 

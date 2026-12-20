@@ -4,6 +4,7 @@ import { ConsoleConflictError } from '#infra/db/repositories/console-access.js';
 import type { ConsoleOnboarding, ConsolePhone, ConsoleProfile, SentPhoneCode } from '@octap/contracts';
 import { ConsoleOnboardingRepository } from '#infra/db/repositories/console-onboarding.repository.js';
 import { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
+import type { Locale } from '#domain/messages/locale.js';
 import { consolePhoneTarget, customerPhoneNumber, wrongCode } from './customer-phone.js';
 
 const phoneTaken = () =>
@@ -43,11 +44,15 @@ export class ConsolePhoneService {
   }
 
   /** A code to the number. One already on another account gets a code too, and is refused after it. */
-  async send(userId: string, body: { phoneNumber?: unknown }, ip?: string): Promise<SentPhoneCode> {
+  async send(userId: string, body: { phoneNumber?: unknown }, locale: Locale, ip?: string): Promise<SentPhoneCode> {
     const phoneNumber = customerPhoneNumber(body?.phoneNumber);
     if (phoneNumber === (await this.onboardingRepo.phoneNumberOf(userId)))
       throw new BadRequestException('This is already your phone number.');
-    const issued = await this.codes.issue(consolePhoneTarget(phoneNumber, userId), { id: userId, ip });
+    const issued = await this.codes.issue(
+      consolePhoneTarget(phoneNumber, userId),
+      { template: 'otp.phone_verify.onboarding', locale },
+      { id: userId, ip },
+    );
     await this.monitor?.record({ userId, step: 'PHONE_CODE_SENT' });
     return {
       phoneNumber,

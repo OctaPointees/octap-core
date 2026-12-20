@@ -52,6 +52,19 @@ describe('Mailer', () => {
     expect(transport.close).toHaveBeenCalled();
   });
 
+  it('sends HTML with its images inside the email, shown inline by cid', async () => {
+    const mailer = new Mailer();
+    const image = { cid: 'octap-logo', filename: 'octap.png', contentType: 'image/png', content: Buffer.from('png') };
+    await mailer.send({ ...email, html: '<p>hi</p>', inlineImages: [image] }, 1000);
+    expect(transport.sendMail).toHaveBeenCalledWith({
+      from: 'OctaP <octap@example.com>',
+      ...email,
+      html: '<p>hi</p>',
+      attachments: [{ ...image, contentDisposition: 'inline' }],
+    });
+    mailer.onModuleDestroy();
+  });
+
   it('uses TLS from the start on port 465', async () => {
     vi.stubEnv('SMTP_PORT', '465');
     await new Mailer().send(email, 1000);

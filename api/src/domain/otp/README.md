@@ -4,6 +4,9 @@ A 6-digit code sent to a phone number by SMS or to an email address, for a purpo
 them (OCT-280's phone step) doesn't care which.
 
 - `one-time-codes.service.ts`: `issue()` and `verify()`.
+  - `issue()` takes the message to send as well as the target: a template from `domain/messages`
+    (one per flow, Vietnamese or English, by the reader's `Accept-Language`). Email codes go out as
+    HTML with a plain-text part; the SMS text, and a test message's body, is the template's.
   - A code works 5 minutes, once, and takes 5 wrong tries. A newer code for the same channel,
     destination and purpose replaces the older one.
   - Only an HMAC of the code is stored (`OTP_CODE_KEY`), bound to its channel, destination and
@@ -32,8 +35,10 @@ them (OCT-280's phone step) doesn't care which.
   request**, with a 10-second deadline. Off mainnet a copy is kept as a test message too
   (`emailed: true`), so the internal-otp site shows every code, sent or not (decided 2026-12-20); on
   mainnet nothing is kept in plain. A code lives 5 minutes, so there is
-  no queue or retry: when the send fails or runs out of time, the code is deleted, the resend wait
-  and the counts it took are given back, and the answer is 503, so the person can ask again at once.
+  no queue or retry. When the send fails, the code is deleted and only the resend wait is given back
+  (the hourly counts stay taken, so a failing mail server isn't asked again and again); the answer is
+  503, so the person can ask again at once. When it runs out of time, the code is kept, since the
+  email may still arrive, and the resend wait is given back too.
   SMS codes are still test messages (the test-message routes stay on off mainnet); on mainnet they
   are refused (503) until there is an SMS provider.
 

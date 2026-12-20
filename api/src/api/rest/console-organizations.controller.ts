@@ -15,6 +15,7 @@ import {
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
+import { localeFrom } from '#domain/messages/locale.js';
 import { ConsoleAccessGuard, McpWritable, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type {
   ChangeOrganizationSlugBodyDto,
@@ -146,7 +147,13 @@ export class ConsoleOrganizationsController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Body() body: ConsoleInvitationBodyDto,
   ) {
-    return this.organizations.invite(request.consoleIdentity.user.id, orgId, body);
+    // Written in the inviter's language: the invitee's isn't known yet.
+    return this.organizations.invite(
+      request.consoleIdentity.user.id,
+      orgId,
+      body,
+      localeFrom(request.headers['accept-language']),
+    );
   }
   @Get('organizations/:organizationId/invitations')
   @Header('Cache-Control', 'no-store')
@@ -161,7 +168,12 @@ export class ConsoleOrganizationsController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.organizations.resendInvitation(request.consoleIdentity.user.id, orgId, id);
+    return this.organizations.resendInvitation(
+      request.consoleIdentity.user.id,
+      orgId,
+      id,
+      localeFrom(request.headers['accept-language']),
+    );
   }
   @Post('organizations/:organizationId/invitations/:id/revoke')
   @Header('Cache-Control', 'no-store')

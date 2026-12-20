@@ -15,7 +15,7 @@ import type { AuditRepository } from '#infra/db/repositories/audit.repository.js
 const ORG = 'a1b2c3d4-0000-4000-8000-000000000001';
 const identity = {
   user: { id: 'user-1', email: 'Minh@Example.com' },
-  organizations: [{ organizationId: ORG, persona: 'BUSINESS_DEVELOPER' }],
+  organizations: [{ organizationId: ORG, name: 'Tiệm Bánh Mai', persona: 'BUSINESS_DEVELOPER' }],
 } as unknown as ConsoleIdentity;
 
 function setup(verified = true) {
@@ -40,7 +40,7 @@ function setup(verified = true) {
 describe('ConsoleEmailCodeService', () => {
   it('sends the code to the user’s own sign-in email, for any member of the business', async () => {
     const { service, codes } = setup();
-    await expect(service.send(identity, ORG, '10.0.0.1')).resolves.toEqual({
+    await expect(service.send(identity, ORG, 'vi', '10.0.0.1')).resolves.toEqual({
       sentTo: 'M***@Example.com',
       expiresAt: '2026-12-13T10:05:00.000Z',
       resendAfter: '2026-12-13T10:01:00.000Z',
@@ -53,9 +53,15 @@ describe('ConsoleEmailCodeService', () => {
         purpose: 'SENSITIVE_CHANGE',
         scope: `organization:${ORG.toLowerCase()}`,
       },
+      {
+        template: 'otp.sensitive_change',
+        locale: 'vi',
+        organizationName: 'Tiệm Bánh Mai',
+        recipientEmail: identity.user.email,
+      },
       { id: 'user-1', ip: '10.0.0.1' },
     );
-    await expect(service.send(identity, 'another-org')).rejects.toThrow('Organization access required');
+    await expect(service.send(identity, 'another-org', 'vi')).rejects.toThrow('Organization access required');
   });
 
   it('opens a 10-minute window per session and business for a right code, and audits it', async () => {
