@@ -27,10 +27,11 @@ from app.names import normalise_name
 MIN_SHARPNESS = 40.0
 MIN_BRIGHTNESS, MAX_BRIGHTNESS = 40.0, 225.0
 MIN_FACE_SHARE, MAX_FACE_SHARE = 0.03, 0.65
-# Card photos, for the hints of a card check that can't read the card: sharper than this, and less of
-# the photo blown out to white by a reflection than this share.
+# Card photos, for the hints of a card check that can't read the card: sharper than this, and no patch
+# blown out to white by a reflection larger than this share of the photo (0.2%: about 57 x 57 px at
+# 1600 x 1000). Set on few photos; hints only, never a reason.
 MIN_CARD_SHARPNESS = 50.0
-MAX_CARD_GLARE = 0.004
+MAX_CARD_GLARE = 0.002
 TURNS = {"turn_left": "turn_right", "turn_right": "turn_left"}
 
 # Reasons that make a verification fail outright. Any other reason leads to "review": a System
