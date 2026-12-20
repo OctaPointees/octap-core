@@ -121,6 +121,13 @@ describe('emailCodeChangeOf', () => {
       'inviting an Owner',
     );
     expect(emailCodeChangeOf('POST', at('invitations'), ORG, { email: 'a@b.co' })).toBe('inviting a staff member');
+    expect(emailCodeChangeOf('POST', at('api-credentials'), ORG, { name: 'POS' })).toBe('creating a live API key');
+    expect(emailCodeChangeOf('POST', at('api-credentials'), ORG, { name: 'POS', environment: 'LIVE' })).toBe(
+      'creating a live API key',
+    );
+    expect(emailCodeChangeOf('POST', at('api-credentials'), ORG, { name: 'POS', environment: 'SANDBOX' })).toBe(
+      'creating a sandbox API key',
+    );
     expect(EMAIL_CODE_CHANGES.length).toBeGreaterThanOrEqual(15);
   });
 

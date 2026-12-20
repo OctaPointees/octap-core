@@ -14,9 +14,9 @@ description: Set your points rules, top up the budget, change the cap and the ea
    - **Points last**: 6 to 36 months, or **Never expire**.
    - **Notice for changes**: 30 to 90 days. A change that gives members less starts this many days after you announce it.
    - **Budget** and **Budget cap**: how many points you may issue now, and the most the budget can reach with top-ups. **Member orders a month** and **Average order** only help size them.
-3. Add a reason for any figure the form flags, then click **Send for review**.
+3. Add a reason for any figure the form flags, type your organization's slug to confirm, then click **Set up the program**.
 
-OctaP reviews the set-up once. **Program requests** shows its progress. Members can earn once it shows **Live**. The console can't change point expiry after set-up.
+The set-up applies at once, with no review. **Program requests** shows its progress. Members can earn once it shows **Live**. The console can't change point expiry after set-up.
 
 ## Top up the budget
 

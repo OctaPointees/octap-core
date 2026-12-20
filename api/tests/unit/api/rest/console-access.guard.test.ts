@@ -358,7 +358,7 @@ describe('ConsoleAccessGuard', () => {
       const asOwner = setup(false, false, { identity: owner });
       const refused = await asOwner.run(levels).result.catch((error) => error);
       expect(refused.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
-      // Inviting someone and creating a key need no code in the console (Khánh, 2026-12-19).
+      // Inviting a Developer and creating a sandbox key need no code in the console (Khánh, 2026-12-19).
       const invite = {
         ...levels,
         method: 'POST',
@@ -367,7 +367,12 @@ describe('ConsoleAccessGuard', () => {
       };
       await expect(asOwner.run(invite).result).resolves.toBe(true);
       const key = { ...invite, path: '/v1/console/organizations/org-a/api-credentials', body: { name: 'POS' } };
-      await expect(asOwner.run(key).result).resolves.toBe(true);
+      await expect(asOwner.run({ ...key, body: { name: 'POS', environment: 'SANDBOX' } }).result).resolves.toBe(true);
+      // A live key needs one (Khánh, 2026-12-20); leaving out `environment` makes a live key.
+      for (const body of [{ name: 'POS' }, { name: 'POS', environment: 'LIVE' }]) {
+        const live = await asOwner.run({ ...key, body }).result.catch((error) => error);
+        expect(live.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      }
       // Changing a member is the Owner's too: the route refuses a Developer, with no code offered.
       await expect(asDeveloper.run({ ...block, headers: bearer('google') }).result).resolves.toBe(true);
       // A change both may make still asks a Developer for a code.

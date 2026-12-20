@@ -436,7 +436,7 @@ describe('issuance budget', () => {
       await unlock();
       for (const bad of [0, 1.5, '5000000', undefined]) await changeCap(bad).expect(400);
       expect((await changeCap(2_000_000, { confirmation: 'any-slug' }).expect(400)).body.message).toContain(
-        'only for a change to the program rules',
+        'only for the program set-up, a change to its rules',
       );
       // A Developer can't change the cap at all, even with a code, and a System Admin neither proposes
       // nor approves one.

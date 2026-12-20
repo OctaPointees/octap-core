@@ -1,9 +1,9 @@
 import { checkProgramTerms, expiryMsFor, flagReasonsProblem, MONTH_MS, type ProgramTermsDraft } from '@octap/contracts';
 
 /**
- * The terms a merchant chooses for its loyalty program, proposed by the Owner in a
- * `PROVISION_PROGRAM` change request and executed by the worker once a System Admin approves it.
- * The bands are `@octap/contracts`' `checkProgramTerms`, shared with the console and the admin review.
+ * The terms a merchant chooses for its loyalty program, sent by the Owner in a `PROVISION_PROGRAM`
+ * change request, confirmed with the organization's slug, and executed by the worker at once.
+ * The bands are `@octap/contracts`' `checkProgramTerms`, shared with the console.
  */
 export interface ProgramTermsInput {
   /** % back in basis points of the purchase value. */

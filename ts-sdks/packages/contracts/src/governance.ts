@@ -32,8 +32,8 @@ export interface GovernanceProposal {
   requestType: GovernanceRequestType;
   reason: string;
   /**
-   * The program terms are the merchant's to choose and are proposed by the organization's Owner
-   * only; a System Admin approves or rejects them with a reason, and never proposes them:
+   * The program terms are the merchant's to choose, so only the organization's Owner sends them; a
+   * System Admin never proposes them, and none waits for one:
    * - `PROVISION_PROGRAM`: `{ earnBps, pointValueVnd?, expiryMonths, noticeDays?, totalBudget, budgetCap?,
    *   expectedMonthlySales?, flagReasons? }` sets up the organization's loyalty program. `earnBps` is the
    *   % back in basis points (1–5000, i.e. above 0% and at most 50%), `pointValueVnd` the whole ₫ one
@@ -42,7 +42,9 @@ export interface GovernanceProposal {
    *   30), `totalBudget` a positive whole number of points it may issue, `budgetCap` the most it may
    *   ever be funded with, top-ups included: at least `totalBudget`, which it defaults to.
    *   `expectedMonthlySales` is the Owner's estimate of members' sales a month in ₫, kept on the request
-   *   only (never on the program) so the reviewer can judge the budget. Numbers outside the bands of
+   *   only (never on the program). Needs no review once `confirmation` holds the organization's slug:
+   *   it is created `APPROVED` and the worker sets the program up at once. One set-up at a time: while
+   *   one runs, or a program exists, another is a 409. Numbers outside the bands of
    *   `checkProgramTerms` are refused; each warning it raises needs the Owner's reason in
    *   `flagReasons`, keyed by its code. `expiryDays` is still accepted in place of `expiryMonths`
    *   from older consoles: it counts as the nearest whole number of months, through the same bands.

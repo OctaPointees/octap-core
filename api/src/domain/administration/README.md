@@ -35,10 +35,12 @@ result to the Owner as an event (console stream and webhooks; see "Results" belo
   counts as the nearest whole number of months and meets the same bands, so 30 days is refused. `totalBudget` a positive safe integer of points, `budgetCap` (optional) a
   safe integer of at least `totalBudget`, which it defaults to. Other fields, `shardCount` included, are rejected:
   Core sets the shard count (`PROGRAM_SHARD_COUNT` on the worker, default 1). The organization must
-  be ACTIVE with no program row and no PENDING/PROCESSING/UNKNOWN provisioning command, and only one
-  can wait for review at a time (409). Approval re-checks the program and command, then queues the
+  be ACTIVE with no program row and no PENDING/PROCESSING/UNKNOWN provisioning command (409). No
+  review: with `confirmation` set to the organization's slug (400 without it) the request is inserted
+  `APPROVED` (no reviewer, reason `OWNER_CONFIRMED_REASON`) and queues the
   `ORGANIZATION_PROGRAM_PROVISION` command (idempotency key `program-provision-<requestId>`) in the
-  same transaction. Point expiry never changes after this.
+  same transaction. A set-up sent before this still waits as PENDING and blocks another (409); a
+  System Admin's approval re-checks the program and command, then queues the same command.
 
 - TRANSFER_OWNERSHIP: no longer accepted (400). An organization may have several Owners, so an
   Owner makes a Business Developer another Owner (`PATCH …/staff/:userId`) instead. A request

@@ -10,6 +10,7 @@ import {
   ORGANIZATION_PROVISION_COMMAND,
 } from '#infra/db/repositories/organizations.repository.js';
 import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
+import { OWNER_CONFIRMED_REASON } from '#infra/db/repositories/governance.repository.js';
 import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { ProgramsService } from '#domain/programs/programs.service.js';
 import { OrganizationProvisioningProcessor } from '#domain/organizations/provisioning.processor.js';
@@ -62,22 +63,48 @@ describe('organization management and program set-up through change requests', (
       { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
     ]);
   });
-  const propose = (payload: object = terms, actor = 'owner', org = orgId) =>
+  /** Slugs of the organizations made in a test, for the Owner's confirmation; the default one's is fixed. */
+  const slugs = new Map<string, string>();
+  /** The Owner sets the program up, typing the organization's slug: it applies without review. */
+  const propose = (
+    payload: object = terms,
+    actor = 'owner',
+    org = orgId,
+    confirmation: string | null = slugs.get(org) ?? 'existing-tenant',
+  ) =>
     ctx
       .http()
       .post(`/v1/console/organizations/${org}/change-requests`)
       .set('Authorization', auth(actor))
-      .send({ requestType: 'PROVISION_PROGRAM', payload, reason: 'Launching our loyalty program' });
+      .send({
+        requestType: 'PROVISION_PROGRAM',
+        payload,
+        reason: 'Launching our loyalty program',
+        ...(confirmation === null ? {} : { confirmation }),
+      });
+  /** A set-up sent before set-ups applied at once: it still waits for a System Admin. */
+  const pending = async (payload: object = terms, org = orgId) =>
+    (
+      await ctx.db
+        .insert(schema.organizationChangeRequests)
+        .values({
+          organizationId: org,
+          requestedById: ids.owner,
+          requestType: 'PROVISION_PROGRAM',
+          payload: { ...payload, expectedStatus: 'ACTIVE', requestedReason: 'Launching our loyalty program' },
+          reason: 'Launching our loyalty program',
+        })
+        .returning()
+    )[0].id;
   const decide = (id: string, decision = 'approve', actor = 'admin') =>
     ctx
       .http()
       .post(`/v1/platform/change-requests/${id}/${decision}`)
       .set('Authorization', auth(actor))
       .send({ reason: 'Terms reviewed' });
-  /** The Owner proposes `terms` and a System Admin approves: one provisioning command is queued. */
+  /** The Owner sets up `terms`: it applies at once, and one provisioning command is queued. */
   const approved = async (org = orgId) => {
     const request = await propose(terms, 'owner', org).expect(201);
-    await decide(request.body.id).expect(201);
     return request.body.id as string;
   };
   const claim = () => new OperationsRepository(ctx.db).claimNextPending([ORGANIZATION_PROVISION_COMMAND]);
@@ -177,6 +204,7 @@ describe('organization management and program set-up through change requests', (
       await decide(request.body.id).expect(201);
       const resolved = await ctx.http().get(`/v1/organizations/resolve/${slug}`).expect(200);
       newIds.push(resolved.body.organizationId);
+      slugs.set(resolved.body.organizationId, slug);
       await approved(resolved.body.organizationId);
     }
     let sequence = 0;
@@ -290,18 +318,21 @@ describe('organization management and program set-up through change requests', (
     await ctx.http().get('/v1/organizations/resolve/BAD').expect(404);
     await ctx.http().get('/v1/organizations/resolve/a--b').expect(400);
   });
-  it('keeps one set-up request open, queues one command on approval, and refuses a second set-up', async () => {
+  it("applies the Owner's set-up at once once they type the slug, queues one command, and refuses a second", async () => {
+    // It applies without review, so the Owner confirms it by typing the organization's slug.
+    for (const confirmation of [null, 'existing', 'Existing-Tenant'])
+      expect((await propose(terms, 'owner', orgId, confirmation).expect(400)).body.message).toContain('slug');
+    expect(await ctx.db.select().from(schema.operations)).toEqual([]);
+
     const request = await propose().expect(201);
     expect(request.body).toMatchObject({
       requestType: 'PROVISION_PROGRAM',
+      status: 'APPROVED',
+      reason: OWNER_CONFIRMED_REASON,
       requestedById: ids.owner,
+      reviewedById: null,
       payload: { ...terms, requestedReason: 'Launching our loyalty program' },
     });
-    await propose({ ...terms, earnBps: 200 }).expect(409);
-    expect(await claim()).toEqual([]);
-    await decide(request.body.id, 'approve', 'owner').expect(403);
-    await decide(request.body.id).expect(201);
-    await decide(request.body.id).expect(409);
     const [queued] = await ctx.db.select().from(schema.operations);
     expect(queued).toMatchObject({
       tenantId: orgId,
@@ -312,22 +343,35 @@ describe('organization management and program set-up through change requests', (
     });
     const detail = await ctx.http().get(`/v1/platform/organizations/${orgId}`).set('Authorization', auth()).expect(200);
     expect(detail.body).toMatchObject({ program: null, provisioning: { status: 'PENDING', operationId: queued.id } });
-    // A set-up still running blocks another request.
-    await propose().expect(409);
-
-    // A rejection queues nothing, and a suspended organization can't ask.
-    await ctx.db.delete(schema.operations);
-    const rejected = await propose().expect(201);
-    await decide(rejected.body.id, 'reject').expect(201);
+    // A set-up still running blocks another, and there is nothing for a System Admin to decide.
+    await propose({ ...terms, earnBps: 200 }).expect(409);
+    await decide(request.body.id).expect(409);
+  });
+  it('still lets a System Admin decide a set-up sent before set-ups applied at once', async () => {
+    const waiting = await pending();
+    // It blocks another set-up until it is decided.
+    expect((await propose().expect(409)).body.message).toContain('waiting');
+    await decide(waiting, 'approve', 'owner').expect(403);
+    // A rejection queues nothing; an approval queues one command.
+    await decide(waiting, 'reject').expect(201);
     expect(await ctx.db.select().from(schema.operations)).toEqual([]);
-    const stranded = await propose().expect(201);
+    const accepted = await pending();
+    await decide(accepted).expect(201);
+    await decide(accepted).expect(409);
+    expect(await ctx.db.select().from(schema.operations)).toMatchObject([
+      { idempotencyKey: `program-provision-${accepted}`, status: 'PENDING' },
+    ]);
+
+    // A suspended organization's waiting set-up can't be approved.
+    await ctx.db.delete(schema.operations);
+    const stranded = await pending();
     await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgId));
-    await decide(stranded.body.id).expect(409);
+    await decide(stranded).expect(409);
     expect(await ctx.db.select().from(schema.operations)).toEqual([]);
     await ctx.http().get('/v1/organizations/resolve/existing-tenant').expect(404);
   });
-  it('refuses approval once a program exists, so two approvals never mint twice', async () => {
-    const first = await propose().expect(201);
+  it('refuses a set-up or an approval once a program exists, so nothing mints twice', async () => {
+    const first = await pending();
     await ctx.db.insert(schema.programs).values({
       organizationId: orgId,
       policyVersion: 1,
@@ -337,7 +381,8 @@ describe('organization management and program set-up through change requests', (
       totalBudget: 1,
       budgetCap: 1,
     });
-    await decide(first.body.id).expect(409);
+    await decide(first).expect(409);
+    await propose().expect(409);
     expect(await ctx.db.select().from(schema.operations)).toEqual([]);
   });
   it('provisions through the worker, shows the terms, and tells the Owner it is live', async () => {
@@ -412,7 +457,6 @@ describe('organization management and program set-up through change requests', (
       expectedMonthlySales: 100_000_000,
       flagReasons: { EARN_RATE_HIGH: 'Opening month: we give 15% back' },
     });
-    await decide(request.body.id).expect(201);
     const [job] = await claim();
     // The command carries the terms the chain and the program need, not the estimate or the reasons.
     expect(job.payload).not.toHaveProperty('expectedMonthlySales');
@@ -434,8 +478,7 @@ describe('organization management and program set-up through change requests', (
     });
   });
   it('sets up with the notice period the Owner chose, as version 1 of the rules', async () => {
-    const request = await propose({ ...terms, noticeDays: 90 }).expect(201);
-    await decide(request.body.id).expect(201);
+    await propose({ ...terms, noticeDays: 90 }).expect(201);
     const [job] = await claim();
     expect(job.payload).toMatchObject({ noticeDays: 90 });
     await processor().service.process(job);
@@ -449,8 +492,7 @@ describe('organization management and program set-up through change requests', (
     expect(rules.body.current).toMatchObject({ version: 1, change: 'SET_UP', noticeDays: 90 });
   });
   it('sets up points that never expire', async () => {
-    const request = await propose({ earnBps: 100, expiryMonths: null, totalBudget: 10000 }).expect(201);
-    await decide(request.body.id).expect(201);
+    await propose({ earnBps: 100, expiryMonths: null, totalBudget: 10000 }).expect(201);
     const [job] = await claim();
     expect(job.payload).toMatchObject({ expiryMonths: null });
     await processor().service.process(job);
@@ -458,8 +500,7 @@ describe('organization management and program set-up through change requests', (
     expect(own.body.program).toMatchObject({ expiryMonths: null, expiryDays: null });
   });
   it('keeps the budget cap the Owner chose at set-up, approved in the same decision', async () => {
-    const request = await propose({ ...terms, budgetCap: 50000 }).expect(201);
-    await decide(request.body.id).expect(201);
+    await propose({ ...terms, budgetCap: 50000 }).expect(201);
     const [job] = await claim();
     expect(job.payload).toMatchObject({ totalBudget: 10000, budgetCap: 50000 });
     await processor().service.process(job);
@@ -525,17 +566,18 @@ describe('organization management and program set-up through change requests', (
   it("lists the organization's own requests to its Owner and Business Developers, with the command outcome", async () => {
     const list = (query = '', actor = 'owner') =>
       ctx.http().get(`/v1/console/organizations/${orgId}/change-requests${query}`).set('Authorization', auth(actor));
-    const rejected = await propose().expect(201);
-    await decide(rejected.body.id, 'reject').expect(201);
+    const rejected = await pending();
+    await decide(rejected, 'reject').expect(201);
     const approvedId = await approved();
     const [job] = await claim();
     await processor(vi.fn(async () => Promise.reject(new Error('Network lost')))).service.process(job);
     // Another organization's request never shows.
     const other = (await seedOrganization(ctx.db, { name: 'Other', slug: 'other-tenant' })).id;
+    slugs.set(other, 'other-tenant');
     await ctx.db
       .insert(schema.organizationMemberships)
       .values({ organizationId: other, systemUserId: ids.owner, role: 'OWNER' });
-    await propose(terms, 'owner', other).expect(201);
+    const waitingId = await pending(terms, other);
 
     for (const actor of ['owner', 'developer']) {
       const page = await list('', actor).expect(200);
@@ -548,12 +590,13 @@ describe('organization management and program set-up through change requests', (
           payload: terms,
           requestedById: ids.owner,
           requestReason: 'Launching our loyalty program',
-          reviewReason: 'Terms reviewed',
+          reviewReason: OWNER_CONFIRMED_REASON,
           reviewedAt: expect.any(String),
+          appliedWithoutReview: true,
           command: { operationId: job.id, status: 'UNKNOWN', errorMessage: expect.stringContaining('reconciliation') },
         },
         {
-          id: rejected.body.id,
+          id: rejected,
           status: 'REJECTED',
           requestReason: 'Launching our loyalty program',
           reviewReason: 'Terms reviewed',
@@ -563,13 +606,14 @@ describe('organization management and program set-up through change requests', (
     }
     const waiting = await propose(terms, 'owner', other).expect(409);
     expect(waiting.body.message).toContain('waiting for review');
-    const pending = await ctx
+    const waitingList = await ctx
       .http()
       .get(`/v1/console/organizations/${other}/change-requests?status=PENDING&requestType=PROVISION_PROGRAM`)
       .set('Authorization', auth('owner'))
       .expect(200);
-    expect(pending.body.items).toMatchObject([
+    expect(waitingList.body.items).toMatchObject([
       {
+        id: waitingId,
         status: 'PENDING',
         requestReason: 'Launching our loyalty program',
         reviewReason: null,
@@ -581,7 +625,7 @@ describe('organization management and program set-up through change requests', (
     const first = await list('?limit=1').expect(200);
     expect(first.body.items.map((item: { id: string }) => item.id)).toEqual([approvedId]);
     const second = await list(`?limit=1&cursor=${first.body.nextCursor}`).expect(200);
-    expect(second.body).toEqual({ items: [expect.objectContaining({ id: rejected.body.id })], nextCursor: null });
+    expect(second.body).toEqual({ items: [expect.objectContaining({ id: rejected })], nextCursor: null });
     expect((await list('?status=REJECTED').expect(200)).body.items).toHaveLength(1);
     expect((await list('?requestType=BUDGET_TOP_UP').expect(200)).body.items).toEqual([]);
 
@@ -657,7 +701,7 @@ describe('organization management and program set-up through change requests', (
       await propose(terms, 'owner2').expect(403);
       await unlock('owner2');
       const request = await propose(terms, 'owner2').expect(201);
-      expect(request.body).toMatchObject({ requestType: 'PROVISION_PROGRAM', status: 'PENDING' });
+      expect(request.body).toMatchObject({ requestType: 'PROVISION_PROGRAM', status: 'APPROVED' });
       // A Business Developer gets the route's refusal, never asked for a code.
       expect((await propose(terms, 'developer').expect(403)).body.code).not.toBe('EMAIL_CODE_REQUIRED');
     });
