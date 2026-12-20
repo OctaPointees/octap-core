@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 
+import cv2
 import numpy as np
 import pytest
 
@@ -21,6 +22,8 @@ from app.idcard import (
     parse_front_text,
     parse_mrz,
     parse_qr_text,
+    read_qr,
+    repair_mrz_line,
 )
 from app.images import glare_share
 from app.landmarks import FaceShape
@@ -238,11 +241,69 @@ def test_not_a_mirrored_camera(actions, shapes):
     assert not mirrored_camera(actions, shapes, load_settings())
 
 
-def test_glare_share():
+def test_glare_share_is_the_largest_clipped_patch():
     image = np.full((100, 100, 3), 120, dtype=np.uint8)
     assert glare_share(image) == 0.0
     image[:10, :10] = 255
     assert glare_share(image) == pytest.approx(0.01)
+
+
+def test_a_bright_light_card_is_not_glare():
+    # A CCCD's pale background in a bright photo: near white and colourless, but not clipped.
+    image = np.full((100, 100, 3), (246, 249, 244), dtype=np.uint8)
+    assert glare_share(image) == 0.0
+    # Clipped pixels scattered over it (white print, noise) make no patch.
+    image[::4, ::4] = 255
+    assert glare_share(image) == pytest.approx(0.0001)
+
+
+@pytest.mark.parametrize(
+    ("read", "repaired"),
+    [
+        # `<<` read as `<K<`: four too many fillers, and the line is 34 long.
+        ("O402095M2902094VNM<K<K<K<K<<<<<<<2", "O402095M2902094VNM<<<<<<<<<<<2"),
+        ("IDVNM2040032533051204003253<<9", "IDVNM2040032533051204003253<<9"),
+        ("NGUYEN<<VAN<AN<<<<K<K<<<<<<<<<", "NGUYEN<<VAN<AN<<<<<<<<<<<<<<<<"),
+        # A K in a name is a letter: it is never alone between fillers.
+        ("KHUAT<<KIEN<<<<<<<<<<<<<<<<<<<", "KHUAT<<KIEN<<<<<<<<<<<<<<<<<<<"),
+    ],
+)
+def test_repair_mrz_line(read, repaired):
+    assert repair_mrz_line(read) == repaired
+
+
+def test_mrz_with_fillers_read_as_k_and_a_line_too_long_is_read():
+    line1, line2, line3 = td1_lines()
+    noisy = line2[:18] + "<K<K<K<K" + line2[22:]
+    assert len(noisy) > 30
+    text = f"{line1}\n{noisy.replace('0', 'O', 1)}\n{line3}\n"
+    data = parse_mrz(find_mrz_lines(text))
+    assert data is not None
+    assert (data.national_id, data.date_of_birth, data.expiry_date) == (NATIONAL_ID, "1999-01-02", "2039-01-02")
+
+
+def small_photo_of_a_dense_qr_code() -> np.ndarray:
+    """A card 900 px wide whose QR code holds as much as a real CCCD's (49 modules), a little soft as a
+    phone photo sent through a chat app: its modules are about 2.4 px, too few for the detector."""
+    address = "Số 12 Đường Lê Lợi, Phường Bến Nghé, Quận 1, Thành phố Hồ Chí Minh"
+    text = f"001099012345|123456789|Nguyễn Văn An|02011999|Nam|{address}|15062021"
+    qr = cv2.QRCodeEncoder.create().encode(text)
+    card = np.full((572, 900, 3), 232, dtype=np.uint8)
+    side = 117
+    qr = cv2.resize(qr, (side, side), interpolation=cv2.INTER_AREA)
+    printed = np.where(qr > 127, 232, 25).astype(np.uint8)
+    card[30 : 30 + side, 900 - 30 - side : 900 - 30] = cv2.cvtColor(printed, cv2.COLOR_GRAY2BGR)
+    card = cv2.GaussianBlur(card, (0, 0), 0.9)
+    return cv2.imdecode(cv2.imencode(".jpg", card, [cv2.IMWRITE_JPEG_QUALITY, 80])[1], cv2.IMREAD_COLOR)
+
+
+def test_a_small_qr_code_is_read_enlarged(monkeypatch):
+    photo = small_photo_of_a_dense_qr_code()
+    data = read_qr(photo)
+    assert data is not None and data.national_id == NATIONAL_ID
+    # It is the enlargement that reads it.
+    monkeypatch.setattr("app.idcard.QR_ENLARGEMENTS", ())
+    assert read_qr(photo) is None
 
 
 def test_scaled_box_stays_inside_the_image():

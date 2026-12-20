@@ -23,9 +23,12 @@ onboarding and eKYC"). "What Core must do" below is what that does.
 3. **Verify.** Core sends the challenge's token, the photos in the challenge's order, both sides of the
    card and what the person typed (`expectedNationalId`, `expectedFullName`) to
    `POST /v1/verifications`. The service:
-   - reads the card: the **QR code** (`ID|old CMND|name|birth date|sex|address|issue date`), then the
-     back's **MRZ** (only fields whose ICAO check digit passes; a back photographed sideways or upside
-     down is turned until it reads), then **Vietnamese OCR** of the front if neither could be read. When
+   - reads the card: the **QR code** (`ID|old CMND|name|birth date|sex|address|issue date`; in a small
+     photo, such as one sent through a chat app, also enlarged 2x and 1.5x up to 2400 px, as its
+     modules are too small to find), then the back's **MRZ** (only fields whose ICAO check digit
+     passes; a back photographed sideways or upside down is turned until it reads; fillers read as `K`,
+     `<<` coming out `<K<`, are put back and a line made too long by them is cut back to 30), then
+     **Vietnamese OCR** of the front if neither could be read. When
      the QR code and the MRZ disagree, it says so. The MRZ name has no check digit and is cut to its
      line's 30 characters, so it counts as disagreeing only beyond 2 OCR slips (a letter wrong, missing or
      extra), and the `<` fillers after it read as letters (`KHANH<<<<K`, `KHANHKKKK`) are dropped;
@@ -140,11 +143,15 @@ Deploying to staging: `infra/README.md`, "The eKYC service".
 - **Liveness uses still photos**, one per action, not video. A prepared set of photos of the person
   doing each action would pass the action check; the passive anti-spoofing and the random order are
   what stand against it. A video stream with timing checks would be stronger.
-- **A card check that can't read a card takes time**: every fallback runs (QR on both sides, the MRZ
-  turned each way, OCR), about 9 s on half a vCPU. Each Tesseract run stops after 10 s. Keep
+- **A card check that can't read a card takes time**: every fallback runs (QR on both sides, enlarged
+  in a small photo, the MRZ turned each way, OCR), about 6 s on one vCPU, 9 s on half. Each Tesseract run stops after 10 s. Keep
   `OMP_THREAD_LIMIT=1` (the Dockerfile sets it): Tesseract's own threads on one vCPU double the time.
 - **Accepting a mirrored camera costs some of the random order**: the two turns may come in either order
   when both are flipped. The neutral and smile frames, and passive anti-spoofing, still count.
+- **The card photo hints are set on few photos.** `glare` is the largest patch of clipped white
+  (every channel at least 250) over 0.2% of the photo: a light card in a bright photo is neither clipped
+  nor one patch, so it doesn't count. `blurry` is a sharpness under 50 at 1600 px. Measure both again on
+  a larger set of real photos.
 - **Plain OCR is weak.** Cards read by OCR alone go to review. Cards without QR or MRZ (the old
   12-digit cards without a chip) usually end up there.
 - **No document authenticity check**: it doesn't detect a forged card or check the chip (NFC), and it
