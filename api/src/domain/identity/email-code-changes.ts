@@ -31,9 +31,10 @@ interface EmailCodeChange {
    */
   ownerOnly?: true;
   /**
-   * Made in the console with no code, but still never through an AI app (MCP): creating an API key,
-   * whose secret an AI must not receive, and inviting a Business Developer or another Owner. Decided
-   * by Khánh, 2026-12-19: connecting a system or bringing in the team shouldn't wait for an email.
+   * Made in the console with no code, but still never through an AI app (MCP): creating a sandbox
+   * API key, whose secret an AI must not receive, and inviting a Business Developer. Decided by
+   * Khánh, 2026-12-19: connecting a test system or bringing in the team shouldn't wait for an email.
+   * A live key needs the code (Khánh, 2026-12-20): it reaches real members and points.
    */
   noCodeInConsole?: true;
 }
@@ -86,7 +87,14 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
   { name: 'changing what the sign-in page asks customers', method: 'PUT', path: /^sign-in-profile-fields$/ },
   { name: 'ending a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/end$`), ownerOnly: true },
   { name: 'archiving a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/archive$`), ownerOnly: true },
-  { name: 'creating an API key', method: 'POST', path: /^api-credentials$/, noCodeInConsole: true },
+  {
+    // A live key reaches real members and points; a body without `environment` makes a live one.
+    name: 'creating a live API key',
+    method: 'POST',
+    path: /^api-credentials$/,
+    when: (body) => body.environment !== 'SANDBOX',
+  },
+  { name: 'creating a sandbox API key', method: 'POST', path: /^api-credentials$/, noCodeInConsole: true },
   { name: 'adding a webhook endpoint', method: 'POST', path: /^webhooks\/endpoints$/ },
   {
     name: "changing a webhook endpoint's secret",

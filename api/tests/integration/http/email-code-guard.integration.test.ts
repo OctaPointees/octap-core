@@ -43,6 +43,8 @@ describe('a code from the sign-in email before changes that affect customers', (
     { method: 'patch', path: `staff/${developerId}`, body: { persona: 'BUSINESS_OWNER' } },
     { method: 'post', path: 'invitations', body: { email: 'second-owner@example.com', persona: 'BUSINESS_OWNER' } },
     { method: 'post', path: 'founder-change', body: { targetUserId: SOME_ID, reason: 'Sold' } },
+    { method: 'post', path: 'api-credentials', body: { name: 'POS', scope: 'read' } },
+    { method: 'post', path: 'api-credentials', body: { name: 'POS', scope: 'read', environment: 'LIVE' } },
   ];
   const send = (
     change: { method: 'post' | 'put' | 'patch' | 'delete'; path: string; body?: object },
@@ -177,8 +179,12 @@ describe('a code from the sign-in email before changes that affect customers', (
     for (const change of [
       { method: 'patch' as const, path: `staff/${developerId}`, body: { status: 'SUSPENDED' } },
       { method: 'patch' as const, path: `api-credentials/${SOME_ID}`, body: { name: 'x' } },
-      // Creating a key or inviting someone needs no code in the console (an AI app still can't).
-      { method: 'post' as const, path: 'api-credentials', body: { name: 'POS', scope: 'read' } },
+      // A sandbox key or a Developer's invitation needs no code in the console (an AI app still can't).
+      {
+        method: 'post' as const,
+        path: 'api-credentials',
+        body: { name: 'POS', scope: 'read', environment: 'SANDBOX' },
+      },
       { method: 'post' as const, path: 'invitations', body: { email: 'new@example.com' } },
       { method: 'post' as const, path: `campaigns/${SOME_ID}/pause` },
       { method: 'post' as const, path: `webhooks/endpoints/${SOME_ID}/disable` },
