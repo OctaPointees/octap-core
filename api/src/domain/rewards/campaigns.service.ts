@@ -83,9 +83,9 @@ export class CampaignsService {
 /**
  * Campaigns from the console (OCT-340). The Owner and a Business Developer read them and create them
  * as DRAFTs. Only the Owner moves a campaign's own status: activating a DRAFT is its approval, and
- * nothing is boosted before it. An earn opts into a campaign with `campaignId`, or gets an
- * auto-applied one (`campaign-boost.ts`). A DRAFT can be edited by either; an approved one only by the
- * Owner, and only its name, description, end and auto-apply (`CampaignsRepository.update`). Vouchers
+ * nothing is boosted before it. Only an earn that names a campaign (`campaignId`) gets its boost
+ * (`campaign-boost.ts`). A DRAFT can be edited by either; an approved one only by the Owner, and only
+ * its name, description and end (`CampaignsRepository.update`). Vouchers
  * join one when they are created, alone or in a batch, or later (`addVouchers`, `removeVouchers`).
  *
  * The bulk voucher actions (`…/vouchers/activate|pause|resume|archive`) are the batch ones
@@ -297,7 +297,6 @@ export function toCampaignDto(campaign: Campaign, now: Date = new Date()): Campa
     startsAt: campaign.startsAt.toISOString(),
     endsAt: campaign.endsAt.toISOString(),
     multiplierBps: campaign.multiplierBps,
-    autoApply: campaign.autoApply,
     earnBoostLive:
       campaign.status === 'ACTIVE' &&
       campaign.multiplierBps !== null &&
@@ -311,16 +310,34 @@ export function toCampaignDto(campaign: Campaign, now: Date = new Date()): Campa
   };
 }
 
-const CREATE_FIELDS = new Set(['name', 'description', 'startsAt', 'endsAt', 'multiplierBps', 'autoApply']);
+const CREATE_FIELDS = new Set(['name', 'description', 'startsAt', 'endsAt', 'multiplierBps']);
+
+/**
+ * `autoApply` was removed (2026-12-20): a campaign only boosts an earn that names it. A console or SDK
+ * from before still sends `autoApply: false`, which asks for nothing and is ignored; `true` is a 400
+ * that says what to do instead.
+ */
+function withoutAutoApply(input: Record<string, unknown>): Record<string, unknown> {
+  if (!('autoApply' in input)) return input;
+  if (input.autoApply !== false)
+    throw new BadRequestException(
+      "Campaigns no longer apply on their own: send the campaign's id as campaignId with each earn it boosts",
+    );
+  const rest = { ...input };
+  delete rest.autoApply;
+  return rest;
+}
 
 /** A `CreateCampaignRequest`, checked field by field; any problem is a 400. */
 export function parseCreate(
   body: unknown,
   now = Date.now(),
-): Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps' | 'autoApply'> {
+): Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'> {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new BadRequestException('Campaign body must be an object');
-  const input = body as Partial<Record<keyof CreateCampaignRequest, unknown>>;
+  const input = withoutAutoApply(body as Record<string, unknown>) as Partial<
+    Record<keyof CreateCampaignRequest, unknown>
+  >;
   if (Object.keys(input).some((key) => !CREATE_FIELDS.has(key)))
     throw new BadRequestException('Campaign body contains unsupported fields');
   const name = nameOf(input.name);
@@ -332,10 +349,7 @@ export function parseCreate(
   if (endsAt.getTime() <= now) throw new BadRequestException('endsAt must be in the future');
   if (startsAt.getTime() < now - PAST_DATE_GRACE_MS) throw new BadRequestException('startsAt cannot be in the past');
   const multiplierBps = multiplierOf(input.multiplierBps ?? null);
-  const autoApply = flagOf(input.autoApply ?? false, 'autoApply');
-  if (autoApply && multiplierBps === null)
-    throw new BadRequestException('Only a campaign with a multiplier can apply on its own');
-  return { name, description, startsAt, endsAt, multiplierBps, autoApply };
+  return { name, description, startsAt, endsAt, multiplierBps };
 }
 
 /**
@@ -345,7 +359,9 @@ export function parseCreate(
 export function parseUpdate(body: unknown, now = Date.now()): CampaignEdit {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new BadRequestException('Campaign body must be an object');
-  const input = body as Partial<Record<keyof UpdateCampaignRequest, unknown>>;
+  const input = withoutAutoApply(body as Record<string, unknown>) as Partial<
+    Record<keyof UpdateCampaignRequest, unknown>
+  >;
   if (Object.keys(input).some((key) => !CREATE_FIELDS.has(key)))
     throw new BadRequestException('Campaign body contains unsupported fields');
   const edit: CampaignEdit = {};
@@ -358,7 +374,6 @@ export function parseUpdate(body: unknown, now = Date.now()): CampaignEdit {
   }
   if (input.endsAt !== undefined) edit.endsAt = isoDate(input.endsAt, 'endsAt');
   if (input.multiplierBps !== undefined) edit.multiplierBps = multiplierOf(input.multiplierBps);
-  if (input.autoApply !== undefined) edit.autoApply = flagOf(input.autoApply, 'autoApply');
   if (Object.keys(edit).length === 0) throw new BadRequestException('Send at least one field to change');
   return edit;
 }
@@ -404,11 +419,6 @@ function multiplierOf(value: unknown): number | null {
       `multiplierBps must be a whole number above 10000 (1x) and at most ${CAMPAIGN_MAX_MULTIPLIER_BPS} (10x), or null`,
     );
   return value as number | null;
-}
-
-function flagOf(value: unknown, name: string): boolean {
-  if (typeof value !== 'boolean') throw new BadRequestException(`${name} must be true or false`);
-  return value;
 }
 
 function isoDate(value: unknown, field: string): Date {

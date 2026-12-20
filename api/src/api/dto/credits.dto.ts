@@ -37,7 +37,7 @@ export interface OrganizationTransactionQueryDto {
   type?: 'EARN' | 'REDEEM' | 'REVERSAL' | 'TRANSFER' | 'EXPIRY' | 'ADJUSTMENT';
   status?: 'PENDING' | 'AWAITING_BUDGET' | 'CONFIRMED' | 'FAILED' | 'REVERSED';
   memberId?: string;
-  /** One campaign's transactions: the earns it boosted (OCT-340), named or applied on its own; sandbox ones with a sandbox key. */
+  /** One campaign's transactions: the earns it boosted (OCT-340); sandbox ones with a sandbox key. */
   campaignId?: string;
   /**
    * One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.

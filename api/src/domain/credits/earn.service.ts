@@ -110,7 +110,6 @@ export class EarnService {
     if (estimatedPoints === 0) {
       const { transaction, newBalance } = await this.recordNoPoints(organizationId, request, {
         campaignMultiplierBps,
-        autoCampaignId: boost?.autoApplied ? boost.campaignId! : undefined,
         level,
       });
       return toEarnResponse(transaction, newBalance);
@@ -129,7 +128,6 @@ export class EarnService {
         metadata: request.metadata,
         // The request's own value, so a replay that changed it conflicts; the boost is new work's.
         campaignId: typeof request.campaignId === 'string' ? request.campaignId : undefined,
-        ...(boost?.autoApplied ? { autoCampaignId: boost.campaignId! } : {}),
         campaignMultiplierBps,
         multiplierBps,
         ...(level ? { level, levelBonusPoints } : {}),
@@ -137,27 +135,12 @@ export class EarnService {
         awaitingBudget: !covered,
         // The checks above ran outside the earn's transaction: an Owner could pause, end or edit the
         // campaign, or change the customer's level, in between. Checking again inside closes that window.
-        // An approved campaign's multiplier can't change, so its status, end and auto-apply are all that
-        // can have moved. A level that changed refuses the earn (409), and a retry gets the new level.
+        // An approved campaign's multiplier can't change, so its status and end are all that can have
+        // moved. A level that changed refuses the earn (409), and a retry gets the new level.
         gate: async (tx: DrizzleDb) => {
           if (boost?.campaignId) {
             const locked = await this.campaigns.findLocked(tx, organizationId, boost.campaignId);
-            const check = campaignBoost(
-              { find: async () => locked, findAutoApplied: async () => undefined },
-              organizationId,
-              boost.campaignId,
-            );
-            if (!boost.autoApplied) await check;
-            // The store named no campaign, so one applied on its own that ended, was paused or stopped
-            // applying on its own in between is never a 422 about it: the earn is retried (409), and
-            // the retry gets whatever applies then, or none.
-            else if (
-              !(await check.then(
-                () => locked!.autoApply,
-                () => false,
-              ))
-            )
-              throw new ConflictException('The campaign applied on its own changed while earning; try again');
+            await campaignBoost({ find: async () => locked }, organizationId, boost.campaignId);
           }
           if (!sameLevel(level, await this.membership.levelBoost(tx, organizationId, request.organizationEndUserId)))
             throw new ConflictException("The customer's membership level changed while earning; try again");
@@ -176,7 +159,7 @@ export class EarnService {
   private async recordNoPoints(
     organizationId: string,
     request: EarnPointsRequest,
-    boost: { campaignMultiplierBps: number; autoCampaignId?: string; level: LevelBoost | null } | null,
+    boost: { campaignMultiplierBps: number; level: LevelBoost | null } | null,
   ): Promise<{ transaction: LoyaltyTransaction; newBalance: number }> {
     return this.creditsRepo
       .recordNoPointsEarn({
@@ -187,7 +170,6 @@ export class EarnService {
         receiptReference: request.receiptReference,
         metadata: request.metadata,
         campaignId: typeof request.campaignId === 'string' ? request.campaignId : undefined,
-        ...(boost?.autoCampaignId ? { autoCampaignId: boost.autoCampaignId } : {}),
         ...(boost
           ? {
               multiplierBps: combinedMultiplierBps(

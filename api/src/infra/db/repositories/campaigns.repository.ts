@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { campaigns } from '../schema/campaigns.schema.js';
@@ -11,19 +11,17 @@ import { outsideRequestContext, SYSTEM_ACTOR } from '#observability/request-cont
 export type Campaign = typeof campaigns.$inferSelect;
 export type CampaignStatus = Campaign['status'];
 /** The fields an edit may set; which ones a status allows is `EDITABLE`. */
-export type CampaignEdit = Partial<
-  Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps' | 'autoApply'>
->;
+export type CampaignEdit = Partial<Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'>>;
 
 /**
  * What can still change, by status. A DRAFT is unapproved, so everything. Once approved (ACTIVE or
  * PAUSED) its start and multiplier are the terms earns were boosted with, sealed in the audit log, so
- * they stay; its name, description, end and auto-apply can still move. ENDED and ARCHIVED are final.
+ * they stay; its name, description and end can still move. ENDED and ARCHIVED are final.
  */
 const EDITABLE: Partial<Record<CampaignStatus, (keyof CampaignEdit)[]>> = {
-  DRAFT: ['name', 'description', 'startsAt', 'endsAt', 'multiplierBps', 'autoApply'],
-  ACTIVE: ['name', 'description', 'endsAt', 'autoApply'],
-  PAUSED: ['name', 'description', 'endsAt', 'autoApply'],
+  DRAFT: ['name', 'description', 'startsAt', 'endsAt', 'multiplierBps'],
+  ACTIVE: ['name', 'description', 'endsAt'],
+  PAUSED: ['name', 'description', 'endsAt'],
 };
 
 /** The statuses whose edit is the Owner's alone: the approved campaigns. */
@@ -101,7 +99,7 @@ export class CampaignsRepository {
 
   async create(
     organizationId: string,
-    values: Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'> & { autoApply?: boolean },
+    values: Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'>,
     createdByUserId: string,
     db: DrizzleDb = this.db,
   ): Promise<Campaign> {
@@ -124,7 +122,6 @@ export class CampaignsRepository {
           startsAt: campaign.startsAt.toISOString(),
           endsAt: campaign.endsAt.toISOString(),
           multiplierBps: campaign.multiplierBps,
-          autoApply: campaign.autoApply,
         },
       });
       return campaign;
@@ -173,42 +170,13 @@ export class CampaignsRepository {
   }
 
   /**
-   * The live campaign set to apply on its own (`autoApply`) that an earn naming none gets: ACTIVE,
-   * within its window, the highest multiplier, then the one ending first, then the oldest.
-   */
-  async findAutoApplied(
-    organizationId: string,
-    now = new Date(),
-    db: DrizzleDb = this.db,
-  ): Promise<Campaign | undefined> {
-    return withTenant(db, organizationId, async (tx) => {
-      const [campaign] = await tx
-        .select()
-        .from(campaigns)
-        .where(
-          and(
-            eq(campaigns.organizationId, organizationId),
-            eq(campaigns.autoApply, true),
-            eq(campaigns.status, 'ACTIVE'),
-            isNotNull(campaigns.multiplierBps),
-            lte(campaigns.startsAt, now),
-            gte(campaigns.endsAt, now),
-          ),
-        )
-        .orderBy(desc(campaigns.multiplierBps), asc(campaigns.endsAt), asc(campaigns.createdAt))
-        .limit(1);
-      return campaign;
-    });
-  }
-
-  /**
    * Changes the fields `EDITABLE` allows for the campaign's status, under its row lock (so an earn's
    * share lock waits, or sees the change), with one `campaign.updated` audit row of old and new values.
    * An approved campaign (`OWNER_ONLY_EDIT`) is the Owner's alone (`isOwner` says who this is), and
    * `approvedEdit` runs under the lock once the edit is known to be valid and to change something:
    * the caller's own check (the email code), which throws to refuse. One whose window is over is
    * ended, though the sweep may not have marked it yet, so it is final too. Checks the result as a
-   * whole: the window, an end still in the future, auto-apply only with a multiplier.
+   * whole: the window, and an end still in the future.
    */
   async update(
     organizationId: string,
@@ -239,8 +207,6 @@ export class CampaignsRepository {
       if (next.endsAt <= next.startsAt) throw new RewardsRuleError('INVALID', 'endsAt must be after startsAt');
       if (edit.endsAt !== undefined && next.endsAt <= now)
         throw new RewardsRuleError('INVALID', 'endsAt must be in the future');
-      if (next.autoApply && next.multiplierBps === null)
-        throw new RewardsRuleError('INVALID', 'Only a campaign with a multiplier can apply on its own');
       const changes: Record<string, { from: unknown; to: unknown }> = {};
       const shown = (value: unknown) => (value instanceof Date ? value.toISOString() : value);
       for (const field of fields) {

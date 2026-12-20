@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
 import {
-  boolean,
   check,
   index,
   integer,
@@ -26,9 +25,9 @@ export const campaignStatusEnum = pgEnum('campaign_status', ['DRAFT', 'ACTIVE', 
 /**
  * CAMPAIGN (OCT-340): an organization's named, time-boxed promotion ("Tết 2027", "weekend 2x points").
  * It can boost earn (`multiplierBps`, applied only to an earn that names the campaign, while it is
- * ACTIVE within `[startsAt, endsAt]`), and group vouchers (`vouchers.campaign_id`), or both. With
- * `autoApply` its boost also reaches an earn that names no campaign. The
- * multiplier is enforced on-chain too (`credit_account::earn`, at most 10x), and every boosted earn
+ * ACTIVE within `[startsAt, endsAt]`), and group vouchers (`vouchers.campaign_id`), or both. An earn
+ * that names no campaign gets no campaign boost: campaigns no longer apply on their own (2026-12-20,
+ * migration 0103 dropped `auto_apply`). The multiplier is enforced on-chain too (`credit_account::earn`, at most 10x), and every boosted earn
  * still comes out of the program's issuance budget.
  */
 export const campaigns = pgTable(
@@ -45,11 +44,6 @@ export const campaigns = pgTable(
     endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
     /** The earn boost in basis points (20000 is 2x); null for a campaign that only groups vouchers. */
     multiplierBps: integer('multiplier_bps'),
-    /**
-     * Its boost also applies to an earn that names no campaign, while it is live. When several are,
-     * the highest multiplier wins (then the one ending first). Only a campaign with a multiplier.
-     */
-    autoApply: boolean('auto_apply').default(false).notNull(),
     createdByUserId: uuid('created_by_user_id').references(() => systemUsers.id, { onDelete: 'set null' }),
     /** The Owner whose first activation approved it; null while DRAFT, or once that user is deleted. */
     approvedByUserId: uuid('approved_by_user_id').references(() => systemUsers.id, { onDelete: 'set null' }),
@@ -67,11 +61,6 @@ export const campaigns = pgTable(
       'campaigns_multiplier_range',
       sql`${t.multiplierBps} is null or (${t.multiplierBps} > 10000 and ${t.multiplierBps} <= 100000)`,
     ),
-    check('campaigns_auto_apply_boosts', sql`not ${t.autoApply} or ${t.multiplierBps} is not null`),
-    // An earn without a campaign looks for this organization's live auto-applied ones.
-    index('campaigns_org_auto_apply_idx')
-      .on(t.organizationId)
-      .where(sql`${t.autoApply} and ${t.status} = 'ACTIVE'`),
     pgPolicy('tenant_manage_campaigns', {
       for: 'all',
       to: authenticatedRole,

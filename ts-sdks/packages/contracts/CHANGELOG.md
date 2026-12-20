@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Breaking:** campaigns no longer apply on their own. `autoApply` is gone from `CampaignDto`,
+`CreateCampaignRequest` and `UpdateCampaignRequest`: a campaign only boosts an earn that names it as
+`campaignId`, and an earn that names none gets no campaign boost. Core ignores `autoApply: false` from
+an older client and refuses `autoApply: true` (400). `campaignAutoApplied` stays on transactions for
+earns recorded before, and is always false on new ones.
+
 ## 0.7.0
 
 Many breaking changes at once, across several weeks of PRs — read every **Breaking** note below
