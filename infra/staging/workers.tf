@@ -19,16 +19,19 @@ data "aws_kms_alias" "program_admin" {
 }
 
 locals {
-  # Gmail SMTP, for the API (codes, invitations tried at once) and the worker (the email queue).
+  # SMTP (Gmail by default, any provider with smtp_host), for the API (codes, invitations tried at
+  # once) and the worker (the email queue).
   smtp_environment = [
-    { name = "SMTP_HOST", value = "smtp.gmail.com" },
-    { name = "SMTP_PORT", value = "587" },
+    { name = "SMTP_HOST", value = var.smtp_host },
+    { name = "SMTP_PORT", value = var.smtp_port },
     { name = "SMTP_USER", value = var.smtp_user },
-    { name = "MAIL_FROM", value = "OctaP <${var.smtp_user}>" },
+    { name = "MAIL_FROM", value = var.mail_from != "" ? var.mail_from : "OctaP <${var.smtp_user}>" },
   ]
   email_enabled = var.smtp_user != "" && contains(var.api_feature_secrets, "SMTP_PASSWORD")
   # OCTAP_SUPPORT_EMAIL (OCT-439), for the API and the main worker, which applies scheduled suspensions.
-  support_email = var.support_email != "" ? var.support_email : var.smtp_user
+  # Falls back to smtp_user only when that is an address (Gmail); a provider's login (Resend's
+  # "resend") is not one.
+  support_email = var.support_email != "" ? var.support_email : (can(regex("@", var.smtp_user)) ? var.smtp_user : "")
   support_environment = local.support_email == "" ? [] : [
     { name = "OCTAP_SUPPORT_EMAIL", value = local.support_email },
   ]
