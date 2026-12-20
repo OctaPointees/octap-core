@@ -1,6 +1,9 @@
 name: Checks
 on:
+  # A dev -> main PR's commits already ran this on their push to dev; running it again on the PR
+  # itself would just duplicate that run.
   pull_request:
+    branches-ignore: [main]
   # What lands on a protected branch is checked too: a direct push (an admin bypass) has no PR run.
   push:
     branches: [dev, main]
