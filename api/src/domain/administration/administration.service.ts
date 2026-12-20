@@ -56,8 +56,9 @@ const REQUEST_TYPES = [
 ];
 /**
  * The commercial terms of the loyalty program: the merchant chooses them, so only the
- * organization's Owner proposes them, and a System Admin only approves or rejects (a top-up within
- * the approved cap needs no decision).
+ * organization's Owner proposes them. None waits for a System Admin any more: the set-up and every
+ * rule change apply once the Owner types the slug, a top-up within the cap at once, and a cap change
+ * with the Owner's email code.
  */
 const OWNER_PROPOSED = [
   'PROVISION_PROGRAM',
@@ -67,11 +68,10 @@ const OWNER_PROPOSED = [
   ...PROGRAM_RULE_REQUESTS,
 ];
 /**
- * The requests an Owner may confirm by typing the organization's slug, so they apply without review
- * (OCT-407): every change to the program's rules.
+ * The requests an Owner confirms by typing the organization's slug: the program's set-up and every
+ * change to its rules, which then apply without review (OCT-407), and closing the organization (#19).
  */
-/** Types the Owner confirms by typing the slug: program rule changes, and closing the organization (#19). */
-const CONFIRMED_TYPES = ['UPDATE_EARN_RATE', ...PROGRAM_RULE_REQUESTS, 'DEACTIVATE'];
+const CONFIRMED_TYPES = ['PROVISION_PROGRAM', 'UPDATE_EARN_RATE', ...PROGRAM_RULE_REQUESTS, 'DEACTIVATE'];
 @Injectable()
 export class AdministrationService {
   constructor(
@@ -107,13 +107,11 @@ export class AdministrationService {
       );
     if (!REQUEST_TYPES.includes(String(body?.requestType))) throw new BadRequestException('Invalid request type');
     if (platform && OWNER_PROPOSED.includes(String(body.requestType)))
-      throw new ForbiddenException(
-        "Program terms are proposed by the organization's Owner; a System Admin approves or rejects them",
-      );
+      throw new ForbiddenException("Program terms are set by the organization's Owner");
     const confirmation = body.confirmation;
     if (confirmation !== undefined) {
       if (!CONFIRMED_TYPES.includes(String(body.requestType)))
-        throw new BadRequestException('confirmation is only for a change to the program rules or closing');
+        throw new BadRequestException('confirmation is only for the program set-up, a change to its rules, or closing');
       if (typeof confirmation !== 'string' || confirmation.length > 100)
         throw new BadRequestException('confirmation must be the organization slug');
     }

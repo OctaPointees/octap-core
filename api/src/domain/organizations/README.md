@@ -16,9 +16,11 @@ System Admin Google-authenticated platform routes:
   initial Owner recorded separately. Approval uses OCT-208/OCT-39's existing atomic
   workflow; it grants Owner to that user, not implicitly to the requesting admin.
 
-Programs are not provisioned by a platform route. The Owner proposes the terms in a
-`PROVISION_PROGRAM` change request and a System Admin approves it (see
-`domain/administration/README.md`); approval queues the durable worker command. The merchant
+Programs are not provisioned by a platform route. The Owner sends the terms in a
+`PROVISION_PROGRAM` change request, typing the organization's slug as `confirmation`; it is
+created `APPROVED` with no review and queues the durable worker command at once (see
+`domain/administration/README.md`). A set-up sent before that still waits for a System Admin's
+decision, which queues the same command. The merchant
 chooses its commercial terms and OctaP executes them. The shard count is Core's
 (`PROGRAM_SHARD_COUNT` on the worker, 1–16, default 1).
 

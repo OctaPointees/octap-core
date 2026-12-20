@@ -14,9 +14,9 @@ description: Đặt quy tắc tích điểm, nạp thêm ngân sách, đổi m�
    - **Points last**: điểm có hạn 6 đến 36 tháng, hoặc **Never expire** (không hết hạn).
    - **Notice for changes**: 30 đến 90 ngày. Thay đổi bất lợi cho thành viên chỉ áp dụng sau ngần ấy ngày kể từ khi bạn thông báo.
    - **Budget** và **Budget cap**: số điểm được phát hành ngay bây giờ, và mức tối đa ngân sách có thể đạt khi nạp thêm. **Member orders a month** và **Average order** chỉ giúp ước lượng hai con số này.
-3. Ghi lý do cho con số nào bị đánh dấu, rồi bấm **Send for review**.
+3. Ghi lý do cho con số nào bị đánh dấu, gõ slug của tổ chức để xác nhận, rồi bấm **Set up the program**.
 
-OctaP duyệt phần thiết lập một lần. **Program requests** hiện tiến độ. Khi trạng thái là **Live**, thành viên bắt đầu tích điểm được. Console không đổi được hạn dùng điểm sau khi thiết lập.
+Phần thiết lập áp dụng ngay, không cần duyệt: bạn chỉ cần gõ slug của tổ chức để xác nhận. **Program requests** hiện tiến độ. Khi trạng thái là **Live**, thành viên bắt đầu tích điểm được. Console không đổi được hạn dùng điểm sau khi thiết lập.
 
 ## Nạp thêm ngân sách
 

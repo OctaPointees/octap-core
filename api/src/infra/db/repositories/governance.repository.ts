@@ -402,7 +402,10 @@ export class GovernanceRepository {
         'The program is still being set up or needs operator reconciliation; do not request another',
       );
   }
-  /** Checks a `PROVISION_PROGRAM` proposal: no program yet, and no other set-up waiting for review. */
+  /**
+   * Checks a `PROVISION_PROGRAM` proposal: no program yet, and no other set-up waiting. One the
+   * Owner sends now applies at once; a set-up sent before that change may still wait for a System Admin.
+   */
   private async provisionPayload(tx: Tx, orgId: string) {
     await this.assertNoProgram(tx, orgId);
     const [open] = await tx
@@ -677,15 +680,19 @@ export class GovernanceRepository {
         input.requestType === 'PROGRAM_CAP_CHANGE'
           ? await this.capChangePayload(tx, orgId, input.payload.budgetCap!)
           : undefined;
-      // A top-up within the cap needs no decision. An earn-rate or rule change needs none either once the
-      // Owner typed the organization's slug, and a cap change, up or down, once their email code checked out.
+      // A top-up within the cap needs no decision. The program's set-up, an earn-rate or a rule change need
+      // none either once the Owner typed the organization's slug (the merchant sets its own terms, within
+      // the bands checked here), and a cap change, up or down, once their email code checked out.
       if (ownerVerified !== (capChange !== undefined))
         throw new ConsoleValidationError(
           ownerVerified
             ? 'A verification code is only for changing the budget cap'
             : 'Changing the budget cap needs the code sent to your sign-in email: ask for one and send it back first',
         );
-      const ownerConfirmed = input.requestType === 'UPDATE_EARN_RATE' || ruleChange !== undefined;
+      const ownerConfirmed =
+        input.requestType === 'PROVISION_PROGRAM' ||
+        input.requestType === 'UPDATE_EARN_RATE' ||
+        ruleChange !== undefined;
       if (ownerConfirmed && input.confirmation !== org.slug)
         throw new ConsoleValidationError(
           "This change applies without review: set confirmation to the organization's slug, typed exactly",
@@ -740,6 +747,7 @@ export class GovernanceRepository {
         // top-up past the cap, an earn-rate change while another is running or UNKNOWN.
         if (input.requestType === 'BUDGET_TOP_UP') await this.queueTopUp(tx, orgId, row.id, input.payload.amount!);
         else if (input.requestType === 'PROGRAM_CAP_CHANGE') await this.applyCapChange(tx, orgId, payload);
+        else if (input.requestType === 'PROVISION_PROGRAM') await this.queueProvision(tx, orgId, row.id, payload);
         else await this.applyRuleChange(tx, orgId, row.id, input.requestType, payload);
         await recordChangeRequestAudit(tx, {
           organizationId: orgId,
