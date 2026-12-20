@@ -9,7 +9,8 @@
 // What goes:
 // - the `system_users` row; what it owns goes with it (memberships, invitations it sent, onboarding,
 //   person verifications, notification marks), and its name is taken off what it did elsewhere;
-// - every organization where it is an Owner and no other ACTIVE Owner is left, with all of its rows:
+// - every organization where it is an Owner and no other ACTIVE Owner is left, and every organization
+//   it applied for that has no Owner yet (an application waiting for a System Admin), with all its rows:
 //   the six tables that don't cascade from `organizations` are emptied first, and `audit_log`'s
 //   append-only trigger is switched off for this transaction only (the switch rolls back with it);
 // - in an organization shared with another Owner, only its membership, and a Google Drive
@@ -120,7 +121,27 @@ export async function planAccountDeletion(sql, email) {
     WHERE m.system_user_id = ${user.id}
     ORDER BY o.created_at
   `;
-  const doomed = memberships.filter((m) => m.role === 'OWNER' && m.otherOwners === 0);
+  // An organization it applied for has no membership until a System Admin approves it: only the
+  // CREATE_ORGANIZATION request names it (`initialOwnerId`, or the requester when a person applied
+  // for themselves). That request goes with the account, so the organization must go too, unless an
+  // Owner has joined it since.
+  const applications = await sql`
+    SELECT DISTINCT ON (o.id)
+      o.id, o.slug, o.name, o.status, 'APPLICANT' AS role, 0 AS "otherOwners",
+      (SELECT count(*)::int FROM organization_memberships other
+        WHERE other.organization_id = o.id AND other.system_user_id <> ${user.id}) AS "otherMembers"
+    FROM organization_change_requests r
+    JOIN organizations o ON o.id = r.organization_id
+    WHERE r.request_type = 'CREATE_ORGANIZATION'
+      AND (r.payload->>'initialOwnerId' = ${user.id}::text
+        OR (r.requested_by_id = ${user.id} AND r.payload->>'initialOwnerId' IS NULL))
+      AND NOT EXISTS (SELECT 1 FROM organization_memberships m
+        WHERE m.organization_id = o.id AND m.system_user_id = ${user.id})
+      AND NOT EXISTS (SELECT 1 FROM organization_memberships m
+        WHERE m.organization_id = o.id AND m.role = 'OWNER' AND m.status = 'ACTIVE')
+    ORDER BY o.id
+  `;
+  const doomed = [...memberships.filter((m) => m.role === 'OWNER' && m.otherOwners === 0), ...applications];
   const kept = memberships.filter((m) => !doomed.includes(m));
   const ids = doomed.map((org) => org.id);
 

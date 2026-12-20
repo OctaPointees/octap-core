@@ -152,6 +152,41 @@ describe('scripts/delete-account.mjs', () => {
     await expect(client`delete from audit_log where organization_id = ${shared.id}`).rejects.toThrow(/append-only/);
   });
 
+  it('deletes an organization it applied for, which has no membership until it is approved', async () => {
+    const dan = await user('dan@example.com');
+    const applied = await seedOrganization(db, { slug: 'applied', status: 'PENDING_APPROVAL' });
+    await client`insert into organization_change_requests (organization_id, requested_by_id, request_type, payload)
+      values (${applied.id}, ${dan.id}, 'CREATE_ORGANIZATION', ${JSON.stringify({ initialOwnerId: dan.id, requestedSlug: 'applied' })}::jsonb)`;
+    // Its eKYC try and consent there name the account without a foreign key: they go with the organization.
+    await client`insert into identity_consents (user_id, organization_id, purpose, granted, version)
+      values (${dan.id}, ${applied.id}, 'BIOMETRIC_CHECK', true, 'v1')`;
+    await client`insert into organization_verifications (organization_id, user_id, challenge_id, outcome, reasons, actions, frame_count)
+      values (${applied.id}, ${dan.id}, 'challenge-1', 'REVIEW', '{}', '{}', 0)`;
+    await audit(applied.id);
+
+    const plan = await script.planAccountDeletion(client, 'dan@example.com');
+    expect(plan.deleteOrganizations.map((org) => org.slug)).toEqual(['applied']);
+    expect(plan.deleteOrganizations[0].rows).toMatchObject({ identity_consents: 1, organization_verifications: 1 });
+
+    await script.deleteAccount(client, 'dan@example.com', { deleteFiles: async () => ({}) });
+    expect(await count('organizations', client`id = ${applied.id}`)).toBe(0);
+    expect(await count('identity_consents', client`user_id = ${dan.id}`)).toBe(0);
+    expect(await count('organization_verifications', client`user_id = ${dan.id}`)).toBe(0);
+    expect(await count('audit_log', client`organization_id = ${applied.id}`)).toBe(0);
+  });
+
+  it('keeps an organization it applied for once an Owner has joined it', async () => {
+    const dan = await user('dan@example.com');
+    const erin = await user('erin@example.com');
+    const applied = await seedOrganization(db, { slug: 'applied' });
+    await client`insert into organization_change_requests (organization_id, requested_by_id, request_type, payload)
+      values (${applied.id}, ${dan.id}, 'CREATE_ORGANIZATION', ${JSON.stringify({ initialOwnerId: dan.id })}::jsonb)`;
+    await member(applied.id, erin.id);
+
+    const plan = await script.planAccountDeletion(client, 'dan@example.com');
+    expect(plan.deleteOrganizations).toEqual([]);
+  });
+
   it('deletes nothing when it fails halfway', async () => {
     const { ana, solo } = await scene();
     // A row that blocks deleting the account, after the organization is gone: an announcement it
